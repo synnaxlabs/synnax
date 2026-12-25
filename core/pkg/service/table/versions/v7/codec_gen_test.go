@@ -62,6 +62,43 @@ var (
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 		}}),
 	}
+	fullyPopulatedButtonConfig = vis.ButtonConfig{
+		CommandChannel: channel.Key(2),
+		OnClickDelay:   telem.TimeSpan(3),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}}),
+		Mode: vis.ButtonMode("fire"),
+	}
+	fullyPopulatedSettableConfig = vis.SettableConfig{
+		CommandChannel: channel.Key(2),
+		OnClickDelay:   telem.TimeSpan(3),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(6),
+		StateChannel:     channel.Key(7),
+	}
+	fullyPopulatedSetpointConfig = vis.SetpointConfig{
+		CommandChannel: channel.Key(2),
+		OnClickDelay:   telem.TimeSpan(3),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(6),
+		StateChannel:     channel.Key(7),
+		Units:            "test_7",
+	}
+	fullyPopulatedSelectConfig = vis.SelectConfig{
+		CommandChannel: channel.Key(2),
+		OnClickDelay:   telem.TimeSpan(3),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}}),
+		StalenessTimeout: telem.TimeSpan(6),
+		StateChannel:     channel.Key(7),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+	}
 )
 
 var _ = Describe("Codec", func() {
@@ -146,6 +183,13 @@ var _ = Describe("Codec", func() {
 					Channels:       []channel.Key{channel.Key(14)},
 				},
 			}}),
+			Entry("button variant", v7.CellConfig{Variant: v7.ButtonCellConfig{ButtonConfig: fullyPopulatedButtonConfig, Label: "test_1"}}),
+			Entry("switch variant", v7.CellConfig{Variant: v7.SwitchCellConfig{SettableConfig: fullyPopulatedSettableConfig}}),
+			Entry("setpoint variant", v7.CellConfig{Variant: v7.SetpointCellConfig{
+				SetpointConfig: fullyPopulatedSetpointConfig,
+				Level:          text.Level("h1"),
+			}}),
+			Entry("select variant", v7.CellConfig{Variant: v7.SelectCellConfig{SelectConfig: fullyPopulatedSelectConfig}}),
 		)
 	})
 	Describe("Row", func() {
@@ -571,6 +615,41 @@ func FuzzDecodeCellConfig(f *testing.F) {
 				Channels:       []channel.Key{channel.Key(14)},
 			},
 		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.CellConfig{Variant: v7.ButtonCellConfig{ButtonConfig: fullyPopulatedButtonConfig, Label: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.CellConfig{Variant: v7.SwitchCellConfig{SettableConfig: fullyPopulatedSettableConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.CellConfig{Variant: v7.SetpointCellConfig{
+			SetpointConfig: fullyPopulatedSetpointConfig,
+			Level:          text.Level("h1"),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.CellConfig{Variant: v7.SelectCellConfig{SelectConfig: fullyPopulatedSelectConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

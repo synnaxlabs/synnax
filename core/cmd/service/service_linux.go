@@ -31,6 +31,7 @@ import (
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -226,15 +227,34 @@ func uninstall() error {
 	return err
 }
 
-// Start starts the Core service.
-func Start() error {
+// start starts the Core service.
+func start() error {
 	_, err := run("systemctl", "start", name)
 	return err
 }
 
 // startAndWait starts the Core service. It does not wait until the Core serves, because
 // systemd cannot tell.
-func startAndWait(context.Context, io.Writer) error { return Start() }
+func startAndWait(context.Context, io.Writer) error { return start() }
+
+// Launch starts the Core service after a change of it. It does not wait until the Core
+// serves, because systemd cannot tell.
+func Launch(context.Context, io.Writer) error { return start() }
+
+// StateDir returns an empty path, because the Core service of Linux has no state
+// folder.
+func StateDir() string { return "" }
+
+// AnswerTool makes execute the work of c. Linux has no management tool, so tool is
+// always nil.
+func AnswerTool(
+	c *cobra.Command,
+	execute func(c *cobra.Command, args []string, tool io.Reader) error,
+) {
+	c.RunE = func(c *cobra.Command, args []string) error {
+		return execute(c, args, nil)
+	}
+}
 
 // restart stops the Core service, waits until the Core exits, and starts it. It does
 // not wait until the Core serves, because systemd cannot tell.
@@ -253,30 +273,30 @@ func Stop() error {
 // Lookup returns the Core service on this host, or false when none is installed or
 // systemd does not run. It reads the data directory from the flags of the service
 // command, or from the config file that the command names.
-func Lookup() (Installation, bool, error) {
+func Lookup() (installation.Installation, bool, error) {
 	offline, err := systemdOffline()
 	if errors.Is(err, exec.ErrNotFound) || (err == nil && offline) {
-		return Installation{}, false, nil
+		return installation.Installation{}, false, nil
 	}
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	props, err := show("LoadState", "WorkingDirectory")
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	if props["LoadState"] != "loaded" {
-		return Installation{}, false, nil
+		return installation.Installation{}, false, nil
 	}
 	binary, args, err := execStart()
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
 	data, err := dataDir(args, props["WorkingDirectory"])
 	if err != nil {
-		return Installation{}, false, err
+		return installation.Installation{}, false, err
 	}
-	return Installation{Binary: binary, Data: data}, true, nil
+	return installation.Installation{Binary: binary, Data: data}, true, nil
 }
 
 // systemdOffline reports whether systemd does not manage this host, such as in a

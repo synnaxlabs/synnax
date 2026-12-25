@@ -16,14 +16,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 
-	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/synnax/cmd/service/internal/answer"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/manager"
 	"github.com/synnaxlabs/x/errors"
@@ -37,7 +39,6 @@ const (
 	system           = "Windows"
 	flagAutoStart    = "auto-start"
 	flagDelayedStart = "delayed-start"
-	flagAnswer       = "answer"
 )
 
 func core() scm.Service { return scm.Service{Name: name} }
@@ -160,7 +161,12 @@ func Is() (bool, error) { return svc.IsWindowsService() }
 
 // Run runs the Core as a Windows service.
 func Run() error {
-	return svc.Run(name, scm.Handler{
+	return svc.Run(name, scm.Handler{Session: session.Config{
+		Path:     ConfigPath(),
+		StateDir: installation.StateDir(),
+		// After an update, the new Core can fail before it is ready, such as when
+		// another program holds the port.
+		Starting: core().RestartAfterError,
 		Ready: func(ctx context.Context) error {
 			err := core().Configure()
 			tool, toolErr := tool()
@@ -169,9 +175,40 @@ func Run() error {
 			}
 			return errors.Combine(err, toolErr)
 		},
-		ConfigPath: ConfigPath(),
-		StateDir:   installation.StateDir(),
-	})
+		GoBack: findGoBack,
+		Resume: resumeUpdate,
+	}})
+}
+
+// findGoBack returns how an undo of the last update of data can put back its Core.
+func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) {
+	binary, err := core().Binary()
+	if err != nil {
+		return nil, err
+	}
+	return goback.Find(
+		ctx,
+		installation.Installation{Binary: binary}.Old(),
+		data,
+		func(version string) bool { return !manager.InVersion(version) },
+	)
+}
+
+// resumeUpdate starts the update that waits in a process of its own, because the update
+// stops the Core.
+func resumeUpdate(context.Context) error {
+	binary, err := core().Binary()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(binary, "update", "resume", "--when-idle")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 // tool returns the management tool beside the binary of the service.
@@ -197,32 +234,17 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 		"Delay service start until after Windows startup completes",
 	)
 	for _, change := range changes {
-		answerTool(change)
+		execute := change.RunE
+		AnswerTool(change, func(c *cobra.Command, args []string, _ io.Reader) error {
+			return execute(c, args)
+		})
 	}
 }
 
-// answerTool gives c a hidden flag that also sends its result to the pipe with an ID.
-func answerTool(c *cobra.Command) {
-	id := c.Flags().String(flagAnswer, "", "ID of the pipe that gets the result")
-	lo.Must0(c.Flags().MarkHidden(flagAnswer))
-	change := c.RunE
-	c.RunE = func(c *cobra.Command, args []string) error {
-		if *id == "" {
-			return change(c, args)
-		}
-		c.SilenceUsage = true
-		err := trustProgramData()
-		if err == nil {
-			err = change(c, args)
-		}
-		return errors.Combine(err, answer.Send(*id, err))
-	}
-}
-
-// trustProgramData sets the ProgramData variable to the folder that Windows has. A user
+// trustEnvironment sets the ProgramData variable to the folder that Windows has. A user
 // can set the variable for each process that Windows starts for them, also for one with
 // the rights of an administrator, and that process must not follow it.
-func trustProgramData() error {
+func trustEnvironment() error {
 	dir, err := windows.KnownFolderPath(
 		windows.FOLDERID_ProgramData,
 		windows.KF_FLAG_DEFAULT,
@@ -275,25 +297,23 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	// Windows forgets the path of the binary with the service.
-	tool, err := tool()
+	binary, err := core().Binary()
+	if errors.Is(err, scm.ErrNotInstalled) {
+		// An uninstall that failed can have deleted the service, and Windows forgets
+		// the path of the binary with it. That uninstall was a command of the same
+		// binary.
+		binary, err = os.Executable()
+	}
 	if err != nil {
 		return err
 	}
-	if err = core().Uninstall(); err != nil {
-		return err
-	}
-	err = tool.Remove(ctx)
-	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
-		// A record with no service holds nothing.
-		_, writeErr := fmt.Fprintf(
-			out,
-			"Warning: the record of a hold is still there: %v\n",
-			holdErr,
-		)
-		err = errors.Combine(err, writeErr)
-	}
-	return err
+	return core().Uninstall(
+		ctx,
+		out,
+		installation.Installation{Binary: binary},
+		installation.StateDir(),
+		manager.System(filepath.Dir(binary)),
+	)
 }
 
 // FinishUndo makes this computer fit Core version v, which an undo of an update put
@@ -315,11 +335,19 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	); err != nil {
 		return err
 	}
-	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
+	return errors.Combine(
+		errors.Wrapf(
+			tool.Remove(ctx, w),
+			"fix the cause, then delete %s and %s",
+			tool.Dir,
+			tool.Staging,
+		),
+		os.RemoveAll(installation.StateDir()),
+	)
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves.
-func Start() error { return core().Start() }
+// start starts the Core service. It returns at the launch, before the Core serves.
+func start() error { return core().Start() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running.

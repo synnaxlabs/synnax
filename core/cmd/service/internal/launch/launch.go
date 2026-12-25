@@ -24,6 +24,10 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// ErrPortInUse marks the error of a start that failed because another program holds a
+// port of the Core.
+var ErrPortInUse = errors.New("another program holds a port of the Core")
+
 // Progress is what a start of the service does.
 type Progress uint8
 
@@ -99,8 +103,9 @@ func withHint(text string, stateErr error) error {
 }
 
 // Launch ends a hold, starts the service, and waits until the Core serves. It writes
-// each step of the start to w. When the Core stops first, Launch returns the cause.
-// When a hold is on and the user may not end it, it returns the error of CheckHold.
+// each step of the start to w. When the Core stops first, Launch returns the cause,
+// marked with ErrPortInUse for a port that another program holds. When a hold is on and
+// the user may not end it, it returns the error of CheckHold.
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 	if err := endHold(w, cfg.Dir, cfg.Gate); err != nil {
 		held, heldErr := Held(cfg.Dir, cfg.Gate)
@@ -134,6 +139,12 @@ func Restart(
 		return errors.Wrap(err, "the Core did not stop, so it did not start again")
 	}
 	// Another administrator can put a hold on the Core during the stop.
+	return Start(ctx, w, cfg)
+}
+
+// Start is Launch for a start that no person asked for. While the start is off, it
+// changes nothing and returns the error of CheckStart.
+func Start(ctx context.Context, w io.Writer, cfg Config) error {
 	if err := CheckStart(cfg.Dir, cfg.Gate); err != nil {
 		return err
 	}
@@ -213,13 +224,17 @@ func stateSince(dir string, began telem.TimeStamp) (*installation.State, error) 
 // again, because the Core can write its last state after a look.
 func stopError(dir string, began telem.TimeStamp) error {
 	state, err := stateSince(dir, began)
-	if state != nil && state.Phase == installation.PhaseFailed && state.Cause != nil {
-		return errors.Newf(
-			"the Core did not start: %s",
-			Printable(state.Cause.Base().Message),
-		)
+	if state == nil || state.Phase != installation.PhaseFailed || state.Cause == nil {
+		return withHint("the Core stopped before it was ready", err)
 	}
-	return withHint("the Core stopped before it was ready", err)
+	err = errors.Newf(
+		"the Core did not start: %s",
+		Printable(state.Cause.Base().Message),
+	)
+	if _, ok := state.Cause.Variant.(installation.PortInUseCause); ok {
+		return errors.Mark(err, ErrPortInUse)
+	}
+	return err
 }
 
 // Printable returns text with a space in place of each control character. A client or

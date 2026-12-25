@@ -21,13 +21,18 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Groups } from "@/window/Group";
-import { Hero } from "@/window/Hero";
+import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
 
 const ICONS: Record<Core.Question, ReactElement> = {
   stop: <Icon.Stop />,
   restart: <Icon.Refresh />,
   port: <Icon.Edit />,
+  update: <Icon.Download />,
+  update_file: <Icon.Download />,
+  resume_update: <Icon.Download />,
+  go_back: <Icon.Undo />,
+  uninstall: <Icon.Delete />,
 };
 
 const PORTS = { lower: 1, upper: 65536 };
@@ -52,6 +57,7 @@ const Port = ({ close }: AnswerProps): ReactElement => {
           autoFocus
         />
       </Input.Item>
+      <Space />
       <Flex.Box x gap="small" justify="center">
         <Button.Button onClick={close}>Cancel</Button.Button>
         <Change.Button
@@ -67,19 +73,101 @@ const Port = ({ close }: AnswerProps): ReactElement => {
   );
 };
 
+interface UpdateProps extends AnswerProps {
+  /** Returns the change that installs the update, now or once nothing records. */
+  makeChange: (whenIdle: boolean) => Core.Change;
+  interrupts: boolean;
+}
+
+const Update = ({ makeChange, interrupts, close }: UpdateProps): ReactElement => (
+  <>
+    <Change.Button
+      change={makeChange(false)}
+      onAsk={close}
+      variant={interrupts ? "outlined" : "filled"}
+    >
+      {interrupts ? "Update now" : "Update"}
+    </Change.Button>
+    {interrupts && (
+      <Change.Button change={makeChange(true)} onAsk={close} variant="filled">
+        After recording
+      </Change.Button>
+    )}
+  </>
+);
+
 export interface QuestionProps extends AnswerProps {
   question: Core.Question;
 }
+
+interface AnswersProps extends AnswerProps {
+  question: Exclude<Core.Question, "port">;
+  interrupts: boolean;
+}
+
+const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement => {
+  const { latest = "" } = Native.useCore();
+  const props = { onAsk: close, variant: "filled" } as const;
+  const interruptStatus = interrupts ? "error" : undefined;
+  switch (question) {
+    case "stop":
+      return (
+        <Change.Button {...props} change={{ type: "stop" }} status="error">
+          Stop
+        </Change.Button>
+      );
+    case "restart":
+      return (
+        <Change.Button {...props} change={{ type: "restart" }} status={interruptStatus}>
+          Restart
+        </Change.Button>
+      );
+    case "update":
+      return (
+        <Update
+          makeChange={(whenIdle) => ({ type: "update", version: latest, whenIdle })}
+          interrupts={interrupts}
+          close={close}
+        />
+      );
+    case "update_file":
+      return (
+        <Update
+          makeChange={(whenIdle) => ({ type: "update_file", whenIdle })}
+          interrupts={interrupts}
+          close={close}
+        />
+      );
+    case "resume_update":
+      return (
+        <Change.Button {...props} change={{ type: "resume_update" }}>
+          Update now
+        </Change.Button>
+      );
+    case "go_back":
+      return (
+        <Change.Button {...props} change={{ type: "go_back" }} status="error">
+          Go back
+        </Change.Button>
+      );
+    case "uninstall":
+      return (
+        <Change.Button {...props} change={{ type: "uninstall" }} status="error">
+          Uninstall
+        </Change.Button>
+      );
+  }
+};
 
 /** The question before a change. It takes over the window. */
 export const Question = ({ question, close }: QuestionProps): ReactElement => {
   const core = Native.useCore();
   const { message, detail } = Core.describeQuestion(question, core);
   // The tasks that a person must start again come first, so a long list hides none.
-  const activities = (core.state?.activities ?? []).toSorted(
+  const activities = Core.listInterrupted(question, core).toSorted(
     (a, b) => Number(Core.staysStopped(b)) - Number(Core.staysStopped(a)),
   );
-  const interrupts = question !== "port" && activities.length > 0;
+  const interrupts = activities.length > 0;
   return (
     <div
       role="alertdialog"
@@ -98,6 +186,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
         >
           {ICONS[question]}
         </Logo.Mark>
+        <Space />
         <Flex.Box y align="center" gap="medium">
           <Text.Text level="h5" weight={500} color={11}>
             {message}
@@ -111,6 +200,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
             {detail}
           </Status.Description>
         </Flex.Box>
+        <Space />
         {question === "port" ? (
           <Port close={close} />
         ) : (
@@ -118,14 +208,7 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
             <Button.Button onClick={close} autoFocus>
               Cancel
             </Button.Button>
-            <Change.Button
-              change={{ type: question }}
-              onAsk={close}
-              variant="filled"
-              status={question === "stop" || interrupts ? "error" : undefined}
-            >
-              {question === "stop" ? "Stop" : "Restart"}
-            </Change.Button>
+            <Answers question={question} interrupts={interrupts} close={close} />
           </Flex.Box>
         )}
       </Hero>

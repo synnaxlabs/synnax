@@ -126,13 +126,6 @@
       "lyra-tabs__selector--scrollable",
       "lyra-tabs__tab"
     ],
-    "pluto/src/schematic/node/common/primitive/primitive.css": [
-      "lyra--disabled",
-      "lyra-btn",
-      "lyra-btn--filled",
-      "lyra-btn--outlined",
-      "lyra-select__label"
-    ],
     "pluto/src/schematic/node/general/button/button.css": [
       "lyra-btn",
       "lyra-btn--filled"
@@ -141,11 +134,7 @@
       "lyra-icon",
       "lyra-text"
     ],
-    "pluto/src/schematic/node/general/select/select.css": [
-      "lyra-btn",
-      "lyra-dialog__trigger",
-      "lyra-input"
-    ],
+    "pluto/src/schematic/node/general/select/select.css": ["lyra-input"],
     "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
     "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],

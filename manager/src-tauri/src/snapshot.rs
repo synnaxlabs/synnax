@@ -16,12 +16,13 @@ use std::path::Path;
 #[cfg(windows)]
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-#[cfg(target_os = "macos")]
-use serde::{Deserializer, de::Error};
-use serde_json::Value;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 #[cfg(windows)]
 use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+use crate::release::Version;
 
 /// What the Core on this computer does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -30,6 +31,8 @@ pub enum Condition {
     Running,
     Starting,
     Stopping,
+    /// The updater changes the version of the Core.
+    Updating,
     /// An administrator stopped the Core, so only an administrator can start it.
     Held,
     Stopped,
@@ -48,7 +51,38 @@ pub enum Change {
     Start,
     Stop,
     Restart,
-    SetPort { port: u16 },
+    SetPort {
+        port: u16,
+    },
+    /// Installs a release now, or once nothing records.
+    Update {
+        version: Version,
+        when_idle: bool,
+    },
+    /// Installs the file that the person chose.
+    UpdateFile {
+        when_idle: bool,
+    },
+    /// Installs the update that waits now.
+    ResumeUpdate,
+    CancelUpdate,
+    /// Undoes the last update.
+    GoBack,
+    /// Sets the first password. The password itself is never a part of a change, because
+    /// the pages get each change back.
+    Setup,
+    /// Removes the Core and this tool. Windows does that in its settings.
+    #[cfg(target_os = "macos")]
+    Uninstall,
+}
+
+/// A check for a new release that a person asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Check {
+    Checking,
+    Done,
+    Failed,
 }
 
 /// The last change that a person asked for.
@@ -72,9 +106,48 @@ pub struct Snapshot {
     pub hold: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<Request>,
+    /// The last update, as the updater wrote it. None when the pages need not show it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<Value>,
+    /// The newest release, when it is newer than the Core.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<Version>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    /// The name of the file for an update that the person chose last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     pub icon_hidden: bool,
     /// Whether FileVault holds the start of this Mac until a person logs in.
     pub file_vault: bool,
+}
+
+impl Snapshot {
+    /// Returns what the tool knows before it reads the state of the Core.
+    pub fn new(condition: Condition) -> Self {
+        Self {
+            host: String::new(),
+            condition,
+            state: None,
+            hold: None,
+            request: None,
+            update: None,
+            latest: None,
+            check: None,
+            file: None,
+            icon_hidden: false,
+            file_vault: false,
+        }
+    }
+
+    /// Returns whether a Core that works still has the password that it made itself.
+    pub fn is_setup_left(&self) -> bool {
+        self.condition == Condition::Running
+            && self
+                .state
+                .as_ref()
+                .is_some_and(|state| !state["setup"].is_null())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -103,6 +176,8 @@ pub struct Address {
 /// The parts of `core.json` that the tool itself reads.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Report {
+    #[serde(default)]
+    pub version: String,
     pub phase: Phase,
     step: String,
     /// The ID of the process of the Core.
@@ -120,7 +195,6 @@ pub struct Report {
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
 /// that size.
-#[cfg(target_os = "macos")]
 fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
     String::deserialize(value)?
         .parse()
@@ -155,12 +229,103 @@ impl Report {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum UpdatePhase {
+    Waiting,
+    Running,
+    Done,
+    Failed,
+}
+
+/// The parts of `update.json` that the tool itself reads.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Update {
+    #[serde(default)]
+    to: Option<String>,
+    phase: UpdatePhase,
+    step: String,
+    when_idle: bool,
+    /// The ID of the process of the updater.
+    process: u32,
+    /// When that process started, in nanoseconds since 1970.
+    #[serde(deserialize_with = "read_time")]
+    started: i64,
+    /// When the updater last wrote, in nanoseconds since 1970.
+    #[serde(deserialize_with = "read_time")]
+    pub updated: i64,
+}
+
+impl Update {
+    /// Returns the process that makes the update, and when it started. None when the
+    /// update waits or has a result.
+    pub fn updater(&self) -> Option<(u32, i64)> {
+        (self.phase == UpdatePhase::Running).then_some((self.process, self.started))
+    }
+
+    /// Returns whether an updater that lives makes the update now. The Core goes on
+    /// while the updater downloads an update that then waits.
+    fn is_on(&self) -> bool {
+        !(self.when_idle && self.step == "download")
+    }
+}
+
+/// What `update.json` holds.
+#[derive(Clone, Debug)]
+pub struct UpdateFile {
+    /// All of it, as the updater wrote it.
+    pub value: Value,
+    pub update: Update,
+}
+
+impl UpdateFile {
+    /// Reads the file at `path`. An update must never hide the state of the Core, so
+    /// this returns None for a file that this version of the tool does not know.
+    fn read(path: &Path) -> Option<Self> {
+        let result = read(path).and_then(|value| {
+            value
+                .map(|value| match Update::deserialize(&value) {
+                    Ok(update) => Ok(Self { value, update }),
+                    Err(e) => Err(format!("update.json: {e}")),
+                })
+                .transpose()
+        });
+        result.unwrap_or_else(|e| {
+            eprintln!("failed to read the last update: {e}");
+            None
+        })
+    }
+
+    /// Returns whether the update changes the Core now, and what the pages show of it.
+    ///
+    /// `live` tells whether the updater lives. `running` is the version of the Core that
+    /// runs, if one does.
+    pub fn judge(self, live: bool, running: Option<&str>) -> (bool, Option<Value>) {
+        let Self { mut value, update } = self;
+        let installed = running.is_some() && running == update.to.as_deref();
+        match update.phase {
+            UpdatePhase::Running if live => return (update.is_on(), Some(value)),
+            UpdatePhase::Waiting => return (false, Some(value)),
+            UpdatePhase::Running if !installed => {
+                value["phase"] = json!("failed");
+                value["error"] = json!("the updater stopped before the end of the update");
+            }
+            UpdatePhase::Failed if !installed => {}
+            UpdatePhase::Running | UpdatePhase::Failed | UpdatePhase::Done => {
+                return (false, None);
+            }
+        }
+        (false, Some(value))
+    }
+}
+
 /// The files in the state folder.
 #[derive(Default)]
 pub struct Files {
     pub state: Option<Value>,
     pub report: Option<Report>,
     pub hold: Option<Value>,
+    pub update: Option<UpdateFile>,
 }
 
 impl Files {
@@ -176,6 +341,7 @@ impl Files {
             state,
             report,
             hold: read(&dir.join("hold.json"))?,
+            update: UpdateFile::read(&dir.join("update.json")),
         })
     }
 }
@@ -382,7 +548,87 @@ mod tests {
         }
     }
 
-    /// The specs of the Core check that it writes this file.
+    fn update(phase: &str, step: &str) -> UpdateFile {
+        let value = json!({
+            "from": "0.63.0",
+            "to": "0.64.0",
+            "phase": phase,
+            "step": step,
+            "when_idle": step == "download",
+            "undo": false,
+            "process": 512,
+            "started": "1700000000000000000",
+            "updated": "1700000001000000000",
+        });
+        let update = Update::deserialize(&value).unwrap();
+        UpdateFile { value, update }
+    }
+
+    #[test]
+    fn shows_an_update_that_is_on_or_waits() {
+        for (phase, step, on) in [
+            ("running", "stop", true),
+            ("running", "restore", true),
+            // The Core goes on during the download of an update that then waits.
+            ("running", "download", false),
+            ("waiting", "download", false),
+        ] {
+            let file = update(phase, step);
+            let value = file.value.clone();
+            assert_eq!(file.judge(true, Some("0.63.0")), (on, Some(value)));
+        }
+        let mut now = update("running", "download");
+        now.update.when_idle = false;
+        assert!(now.judge(true, Some("0.63.0")).0);
+    }
+
+    #[test]
+    fn shows_an_update_that_waits_with_no_updater() {
+        let file = update("waiting", "download");
+        assert_eq!(file.update.updater(), None);
+        let value = file.value.clone();
+        assert_eq!(file.judge(false, None), (false, Some(value)));
+    }
+
+    #[test]
+    fn shows_a_failed_update_until_the_core_has_the_version() {
+        let value = update("failed", "start").value;
+        for running in [None, Some("0.63.0")] {
+            assert_eq!(
+                update("failed", "start").judge(false, running),
+                (false, Some(value.clone()))
+            );
+        }
+        for phase in ["failed", "done", "running"] {
+            assert_eq!(
+                update(phase, "start").judge(false, Some("0.64.0")),
+                (false, None)
+            );
+        }
+        assert_eq!(
+            update("done", "start").judge(false, Some("0.63.0")),
+            (false, None)
+        );
+    }
+
+    #[test]
+    fn says_that_an_updater_stopped() {
+        let file = update("running", "install");
+        assert_eq!(
+            file.update.updater(),
+            Some((512, 1_700_000_000_000_000_000))
+        );
+        let (on, value) = file.judge(false, None);
+        let value = value.unwrap();
+        assert!(!on);
+        assert_eq!(value["phase"], "failed");
+        assert_eq!(
+            value["error"],
+            "the updater stopped before the end of the update"
+        );
+    }
+
+    /// The specs of the Core check that it writes this file and the one of the update.
     #[test]
     fn reads_what_the_core_writes() {
         let state: Value =
@@ -396,6 +642,15 @@ mod tests {
         assert_eq!(report.addresses[0].host, "test-cell-2");
         assert_eq!(report.addresses[0].port, 9090);
         assert!(!report.addresses[0].secure);
+
+        let update: Value =
+            serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
+                .unwrap();
+        let update = Update::deserialize(&update).unwrap();
+        assert_eq!(update.updater(), Some((512, 1_766_500_000_123_000_000)));
+        assert_eq!(update.updated, 1_766_500_360_000_000_000);
+        assert_eq!(update.to.as_deref(), Some("0.64.0"));
+        assert!(update.is_on());
     }
 
     #[test]
@@ -404,11 +659,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let files = Files::read(&dir).unwrap();
         assert!(files.state.is_none() && files.report.is_none() && files.hold.is_none());
+        assert!(files.update.is_none());
         std::fs::write(dir.join("hold.json"), r#"{"user":"ana"}"#).unwrap();
         assert_eq!(
             Files::read(&dir).unwrap().hold,
             Some(json!({ "user": "ana" }))
         );
+        let path = dir.join("update.json");
+        std::fs::write(&path, update("waiting", "download").value.to_string()).unwrap();
+        assert!(Files::read(&dir).unwrap().update.is_some());
+        // The Core shows its state also beside an update from a later version.
+        std::fs::write(&path, r#"{"phase":"later"}"#).unwrap();
+        assert!(Files::read(&dir).unwrap().update.is_none());
         std::fs::write(dir.join("core.json"), r#"{"phase":"later"}"#).unwrap();
         assert!(Files::read(&dir).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -441,6 +703,15 @@ mod tests {
             serde_json::from_value::<Change>(json!({ "type": "set_port", "port": 9091 })).unwrap(),
             Change::SetPort { port: 9091 }
         );
+        let update = json!({ "type": "update", "version": "0.64.0", "when_idle": true });
+        assert_eq!(
+            serde_json::to_value(serde_json::from_value::<Change>(update.clone()).unwrap())
+                .unwrap(),
+            update
+        );
+        // A version ends up in a command, so nothing else may.
+        let hostile = json!({ "type": "update", "version": "0.64.0 -x", "when_idle": true });
+        assert!(serde_json::from_value::<Change>(hostile).is_err());
         assert_eq!(
             serde_json::to_value(Condition::Held).unwrap(),
             json!("held")

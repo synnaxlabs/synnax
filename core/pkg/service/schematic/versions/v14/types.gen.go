@@ -1284,6 +1284,8 @@ func (b ButtonSymbolConfig) Validate() error {
 type InputSymbolConfig struct {
 	LabeledConfig
 	vis.SettableConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the input.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Dimensions is the rendered size of the input in pixels. Zero sizes it to its
@@ -1318,6 +1320,8 @@ func (i InputSymbolConfig) Validate() error {
 type SelectSymbolConfig struct {
 	LabeledConfig
 	vis.SelectConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the select.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
@@ -1349,6 +1353,8 @@ func (s SelectSymbolConfig) Validate() error {
 type SetpointSymbolConfig struct {
 	LabeledConfig
 	vis.SetpointConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the setpoint.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Dimensions is the rendered size of the setpoint in pixels. Zero sizes it to its

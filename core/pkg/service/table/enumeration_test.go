@@ -91,6 +91,36 @@ var _ = Describe("Enumeration references", func() {
 		}))
 	})
 
+	It("Should list and hold the enumeration that a select sends", func(
+		ctx SpecContext,
+	) {
+		commands := table.Table{
+			Project: &proj.Key,
+			Name:    "commands",
+			Rows: []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
+				Variant: table.SelectCellConfig{Enumeration: &other.Key},
+			}), "a")},
+			Columns: []table.Column{{Key: "c0", Size: 80}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &commands)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, commands.Key)
+			})).To(Succeed())
+		})
+		Expect(enumSvc.Uses(ctx, db, other.Key)).
+			To(Equal([]resource.ID{table.ResourceID(commands.Key)}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return enumSvc.NewWriter(tx).Delete(ctx, other.Key)
+		})).To(MatchError(gorp.RestrictError{
+			Target:    gorp.NewTarget("enumeration", other.Key),
+			Holder:    gorp.NewTarget("table", commands.Key),
+			Reference: "rows.cells.config.enumeration",
+		}))
+	})
+
 	It("Should move a readout to the replacing enumeration", func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return enumSvc.NewWriter(tx).Replace(ctx, used.Key, other.Key)

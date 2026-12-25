@@ -14,16 +14,17 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Control } from "@/schematic/control";
+import { TestProvider } from "@/schematic/control/testutil";
+import { Lens } from "@/schematic/lens";
+import { Control as BaseControl } from "@/telem/control";
+import type { control } from "@/telem/control/aether";
 import {
   click,
   createControl,
   type Held,
   SELF,
   type TestControl,
-  TestProvider,
-} from "@/schematic/control/testutil";
-import { Lens } from "@/schematic/lens";
-import type { control } from "@/telem/control/aether";
+} from "@/telem/control/parts/testutil";
 import { render, type RenderResult } from "@/testutil";
 
 const VALVE = 1;
@@ -37,7 +38,7 @@ interface PartProps extends Partial<Control.IconProps> {
 }
 
 const Part = ({ part, channels, onSend, ...rest }: PartProps): ReactElement => {
-  const { lost, guard } = Control.usePart(part, part, channels);
+  const { lost, guard } = BaseControl.Parts.usePart(part, part, channels);
   return (
     <div data-testid={part} data-lost={lost}>
       <button data-testid={`${part}-body`} onClick={guard(() => onSend?.())} />
@@ -198,9 +199,11 @@ describe("schematic/control/Icon", () => {
     });
 
     it("should keep the room of an icon that a person placed", async () => {
-      const { icon, container } = mount({ floating: false });
+      const style = { translate: "4px 2px" };
+      const { icon, container } = mount({ floating: false, style });
       expect(icon()).toBeNull();
-      expect(container.querySelector(".pluto-control-icon__room")).not.toBeNull();
+      const room = container.querySelector<HTMLElement>(".pluto-control-icon__room");
+      expect(room?.style.translate).toEqual(style.translate);
     });
 
     it("should show in the Controls lens while nobody has control", () => {

@@ -13,7 +13,7 @@ import { page } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot } from "@/native/testutil";
+import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
 const renderPanel = async (snapshot: Core.Snapshot) => {
@@ -37,6 +37,18 @@ describe("Panel", () => {
     expect(getByRole("menu").element().getBoundingClientRect().height).toBe(height);
     const line = getByText(long).element().getBoundingClientRect();
     expect(line.right).toBeLessThan(window.innerWidth);
+  });
+
+  it("should keep the words of an update that waits inside the panel", async () => {
+    const { getByText } = await renderPanel(
+      pretendSnapshot("running", {
+        snapshot: { update: pretendUpdate({ to: "0.64.10", phase: "waiting" }) },
+      }),
+    );
+    // The word at the end of another item stands where this one must stand.
+    const { right } = getByText("Core keeps running").element().getBoundingClientRect();
+    const end = getByText("Waiting").element().getBoundingClientRect();
+    expect(end.right).toBeCloseTo(right, 0);
   });
 
   it("should line up the recordings with its items", async () => {

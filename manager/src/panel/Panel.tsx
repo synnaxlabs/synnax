@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Progress } from "@synnaxlabs/lyra/progress";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -26,6 +27,30 @@ import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
+
+const Update = (): ReactElement | null => {
+  const { condition, update } = Native.useCore();
+  if (update?.phase === "failed")
+    return (
+      <Status.Summary
+        level="small"
+        variant="error"
+        message={Core.describeUpdateFailure(update)}
+        center={false}
+        overflow="fade"
+      />
+    );
+  if (condition !== "updating" || update == null) return null;
+  const { value, label } = Core.measureUpdate(update);
+  return (
+    <Flex.Box y gap="medium" className={CSS.BE("panel", "progress")}>
+      <Progress.Progress value={value} aria-label={label} />
+      <Text.Text level="small" color={9}>
+        {label}
+      </Text.Text>
+    </Flex.Box>
+  );
+};
 
 const Header = (): ReactElement => {
   const core = Native.useCore();
@@ -73,6 +98,7 @@ const Header = (): ReactElement => {
           {reason}
         </Text.Text>
       )}
+      <Update />
       <Change.Failure hideError center={false} overflow="fade" />
     </Flex.Box>
   );
@@ -81,7 +107,8 @@ const Header = (): ReactElement => {
 /** What a person most likely wants now. Empty when the Core needs nothing. */
 const Actions = (): ReactElement | null => {
   const { closePanel, openConsole, openWindow } = Native.useBridge();
-  const { condition } = Native.useCore();
+  const core = Native.useCore();
+  const { condition } = core;
   const buttonProps = {
     role: "menuitem",
     size: "small",
@@ -90,8 +117,24 @@ const Actions = (): ReactElement | null => {
   } as const;
   switch (condition) {
     case "running":
+      if (!Core.isSetupLeft(core)) return null;
+      return (
+        <Flex.Box x className={CSS.BE("panel", "actions")}>
+          <Button.Button
+            {...buttonProps}
+            variant="filled"
+            onClick={() => {
+              closePanel();
+              openWindow();
+            }}
+          >
+            Finish setup
+          </Button.Button>
+        </Flex.Box>
+      );
     case "starting":
     case "stopping":
+    case "updating":
       return null;
     case "held":
     case "stopped":
@@ -147,11 +190,11 @@ const Actions = (): ReactElement | null => {
 
 /** What a click on the icon opens: the state of the Core, and what to do with it. */
 export const Panel = (): ReactElement => {
-  const { check, closePanel, hideIcon, openConsole, openWindow, resizePanel } =
+  const { change, check, closePanel, hideIcon, openConsole, openWindow, resizePanel } =
     Native.useBridge();
   const core = Native.useCore();
   const { title } = Core.describe(core);
-  const { condition, state } = core;
+  const { condition, state, latest, update } = core;
   const running = condition === "running";
   const waiting = Core.isWaiting(core);
 
@@ -208,6 +251,37 @@ export const Panel = (): ReactElement => {
               <Icon.Browser />
               Open Console
             </Menu.Item>
+            {Core.isUpdateWaiting(core) ? (
+              <Menu.Item
+                itemKey="cancel_update"
+                disabled={waiting}
+                className={CSS.BE("panel", "update")}
+                onClick={() => change({ type: "cancel_update" })}
+              >
+                <Icon.Time />
+                Cancel update to {update?.to}…
+                <Text.Text
+                  el="span"
+                  level="small"
+                  color={9}
+                  className={CSS.BE("panel", "end")}
+                >
+                  Waiting
+                </Text.Text>
+              </Menu.Item>
+            ) : (
+              Core.canAsk("update", core) && (
+                <Menu.Item
+                  itemKey="update"
+                  disabled={waiting}
+                  className={CSS.BE("panel", "update")}
+                  onClick={() => openWindow("update")}
+                >
+                  <Icon.Download />
+                  Update to {latest}…
+                </Menu.Item>
+              )
+            )}
             <Menu.Divider />
             <Menu.Item
               itemKey="restart"

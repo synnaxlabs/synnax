@@ -99,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/setup"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -397,6 +398,8 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
+	// Setup finds whether the first setup is left.
+	Setup *setup.Service
 	// ArcTask owns the stored configuration records of the arc task type.
 	ArcTask *arctask.Service
 	// RackTask owns the stored configuration records of the rack_status task type.
@@ -1167,6 +1170,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Authenticators:  authenticators,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
+		return nil, err
+	}
+	setupCfg := setup.ServiceConfig{
+		Instrumentation: cfg.Child("setup"),
+		Password:        l.Password,
+	}
+	// A person sets the password through a login with the old one, and a password in
+	// the start settings replaces theirs at the next start.
+	if authenticators.Password != nil && cfg.RootCredentials.Password == "" &&
+		cfg.RootPasswordFile != "" {
+		setupCfg.Username = cfg.RootCredentials.Username
+		setupCfg.PasswordFile = cfg.RootPasswordFile
+	}
+	if l.Setup, err = setup.NewService(setupCfg); !ok(err, nil) {
 		return nil, err
 	}
 	if rootPasswordChanged {
@@ -2048,13 +2065,13 @@ var typedDevices = []resource.Type{
 // channelPolicies returns what a heal does with each reference to the channel table:
 // the channels of line plots, logs, and video views, the display fields of schematics
 // and tables, the lists and read inputs of Arcs, and the reads, primary, and reset of
-// calculations move onto the channel that takes the path, while schematic command
-// fields, the Arc inputs that can write, the records that holders names, typed devices,
-// Kafka clusters, the index, statuses, and calculation outputs keep the deleted key. A
-// command field and an Arc input that can write keep it because a heal with no dialog,
-// such as a create, must never send commands or Arc output to a channel that no person
-// picked. The lists of an Arc only cache the channels that its text or functions name
-// at each compile.
+// calculations move onto the channel that takes the path, while the command fields of
+// schematics and tables, the Arc inputs that can write, the records that holders names,
+// typed devices, Kafka clusters, the index, statuses, and calculation outputs keep the
+// deleted key. A command field and an Arc input that can write keep it because a heal
+// with no dialog, such as a create, must never send commands or Arc output to a channel
+// that no person picked. The lists of an Arc only cache the channels that its text or
+// functions name at each compile.
 func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
 	return tree.Policies{
@@ -2068,6 +2085,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.command_channel"}:      keep,
+			{Table: "table", Name: "rows.cells.config.state_channel"}:        retarget,
 			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
@@ -2128,6 +2147,7 @@ var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.state_channel"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
 	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
 	gorp.ReferenceID{Table: "log", Name: "channels.channel"},

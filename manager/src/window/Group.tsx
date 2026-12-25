@@ -46,21 +46,26 @@ export const Group = ({
 );
 
 export interface LineProps extends PropsWithChildren {
-  label: ReactNode;
+  label?: ReactNode;
 }
 
-/** A line of a group: a label, and its value at the end. */
+/** A line of a group: a label, and its values at the end. */
 export const Line = ({ label, children }: LineProps): ReactElement => (
-  <Flex.Box
-    x
-    align="center"
-    justify="between"
-    gap="large"
-    className={CSS.BE("window", "line")}
-  >
-    <Text.Text level="small" color={9} className={CSS.BE("window", "label")}>
-      {label}
-    </Text.Text>
-    {children}
+  <Flex.Box x align="center" gap="large" className={CSS.BE("window", "line")}>
+    {label != null && (
+      <Text.Text level="small" color={9} className={CSS.BE("window", "label")}>
+        {label}
+      </Text.Text>
+    )}
+    <Flex.Box
+      x
+      align="center"
+      justify="end"
+      gap="small"
+      grow
+      className={CSS.BE("window", "values")}
+    >
+      {children}
+    </Flex.Box>
   </Flex.Box>
 );

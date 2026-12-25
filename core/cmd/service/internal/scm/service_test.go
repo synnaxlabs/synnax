@@ -12,22 +12,37 @@
 package scm_test
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"testing/fstest"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/manager"
+	"github.com/synnaxlabs/synnax/pkg/manager/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 )
+
+// held returns a function that keeps the file at path in its place until the function
+// that it returns.
+func held(path func() string) func(SpecContext) (func(), context.Context) {
+	return func(ctx SpecContext) (func(), context.Context) {
+		return Hold(path()), ctx
+	}
+}
 
 var _ = Describe("Service", func() {
 	It("Should tell when there is no service", func() {
@@ -35,12 +50,160 @@ var _ = Describe("Service", func() {
 		Expect(missing.Start()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Stop()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Configure()).To(MatchError(scm.ErrNotInstalled))
-		Expect(missing.Uninstall()).To(MatchError(scm.ErrNotInstalled))
+		Expect(missing.RestartAfterError()).To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Status()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Binary()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.StartType()).Error().To(MatchError(scm.ErrNotInstalled))
 		Expect(missing.Off()).To(BeFalse())
 		Expect(missing.Look()(nil)).Error().To(MatchError(scm.ErrNotInstalled))
+	})
+
+	Describe("Uninstall", func() {
+		var (
+			service  scm.Service
+			inst     installation.Installation
+			stateDir string
+			tool     manager.Tool
+		)
+		BeforeEach(func() {
+			dir := GinkgoT().TempDir()
+			service = scm.Service{Name: fmt.Sprintf(
+				"SynnaxCoreSpecUninstall%d-%d",
+				time.Now().UnixNano(),
+				GinkgoParallelProcess(),
+			)}
+			inst = installation.Installation{Binary: filepath.Join(dir, "synnax.exe")}
+			stateDir = filepath.Join(dir, "state")
+			self := MustSucceed(os.Executable())
+			tool = manager.Tool{
+				FS: testutil.PackTool(
+					"0.64.0",
+					MustSucceed(os.ReadFile(filepath.Clean(self))),
+				),
+				Dir:     filepath.Join(dir, "Manager"),
+				Staging: filepath.Join(dir, "Manager.new"),
+			}
+			Expect(installation.WriteUpdate(stateDir, installation.Update{
+				Phase: installation.UpdatePhaseWaiting,
+				Step:  installation.UpdateStepDownload,
+			})).To(Succeed())
+			Expect(os.WriteFile(inst.Waiting(), nil, 0o600)).To(Succeed())
+		})
+		uninstall := func(ctx context.Context, out io.Writer) error {
+			return service.Uninstall(ctx, out, inst, stateDir, tool)
+		}
+
+		It("Should tell when there is neither a service nor a tool", func(
+			ctx SpecContext,
+		) {
+			Expect(uninstall(ctx, GinkgoWriter)).To(MatchError(scm.ErrNotInstalled))
+			Expect(inst.Waiting()).To(BeAnExistingFile())
+		})
+
+		// An uninstall deletes the service first, so each try after it finds none.
+		DescribeTable("Should finish an uninstall that failed",
+			func(
+				ctx SpecContext,
+				message string,
+				fail func(SpecContext) (repair func(), uninstall context.Context),
+			) {
+				Expect(tool.Update(ctx)).To(Succeed())
+				repair, uninstallCtx := fail(ctx)
+				Expect(uninstall(uninstallCtx, GinkgoWriter)).
+					To(MatchError(SatisfyAll(
+						HavePrefix("the uninstall did not finish. Fix the cause, then "+
+							"uninstall again: "),
+						ContainSubstring(message),
+					)))
+				repair()
+				Expect(uninstall(ctx, GinkgoWriter)).To(Succeed())
+				Expect(tool.Installed()).To(BeFalse())
+				Expect(tool.Dir).ToNot(BeADirectory())
+				Expect(inst.Waiting()).ToNot(BeAnExistingFile())
+				Expect(installation.ReadUpdate(stateDir)).To(BeNil())
+				Expect(uninstall(ctx, GinkgoWriter)).
+					To(MatchError(scm.ErrNotInstalled))
+			},
+			Entry("to remove the last update", "update.json", held(
+				func() string { return filepath.Join(stateDir, "update.json") },
+			)),
+			Entry("to remove the binary of an update that waits", "synnax.exe.waiting",
+				held(func() string { return inst.Waiting() }),
+			),
+			Entry("to move the tool", "rename", held(
+				func() string { return filepath.Join(tool.Dir, "synnax-manager.exe") },
+			)),
+			Entry("to delete the moved tool", "failed to delete the files of the",
+				func(ctx SpecContext) (func(), context.Context) {
+					stuck := filepath.Join(tool.Staging, "stuck")
+					Expect(os.MkdirAll(tool.Staging, 0o700)).To(Succeed())
+					Expect(os.WriteFile(stuck, nil, 0o600)).To(Succeed())
+					release := Hold(stuck)
+					// The spec does not wait as long as an open tool can need.
+					uninstallCtx, cancel := context.WithCancel(ctx)
+					go func() {
+						defer GinkgoRecover()
+						defer cancel()
+						Eventually(tool.Dir).WithContext(ctx).
+							ShouldNot(BeADirectory())
+					}()
+					return release, uninstallCtx
+				},
+			),
+		)
+
+		It("Should go on with a warning when the tool cannot start", func(
+			ctx SpecContext,
+		) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			GinkgoT().Setenv(envRefuse, "yes")
+			out := gbytes.NewBuffer()
+			Expect(uninstall(ctx, out)).To(Succeed())
+			Expect(out).
+				To(gbytes.Say("Warning: .* did not unregister itself: .*no rights"))
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(tool.Dir).ToNot(BeADirectory())
+		})
+
+		It("Should only warn about a record of a hold", func(ctx SpecContext) {
+			Expect(tool.Update(ctx)).To(Succeed())
+			record := filepath.Join(stateDir, "hold.json")
+			Expect(os.WriteFile(record, nil, 0o600)).To(Succeed())
+			Hold(record)
+			out := gbytes.NewBuffer()
+			Expect(uninstall(ctx, out)).To(Succeed())
+			Expect(out).To(gbytes.Say("the record of a hold is still there: remove "))
+			Expect(tool.Installed()).To(BeFalse())
+		})
+
+		It("Should finish while Windows still has the deleted service", func(
+			ctx SpecContext,
+		) {
+			if !windows.GetCurrentProcessToken().IsElevated() {
+				Skip("only an administrator can install a service")
+			}
+			Expect(tool.Update(ctx)).To(Succeed())
+			Expect(service.Install(
+				MustSucceed(os.Executable()),
+				installation.StartTypeManual,
+			)).To(Succeed())
+			// Windows keeps a deleted service while a program has it open, or it runs.
+			services := MustSucceed(mgr.Connect())
+			open := MustSucceed(services.OpenService(service.Name))
+			release := Hold(filepath.Join(tool.Dir, "synnax-manager.exe"))
+			Expect(uninstall(ctx, GinkgoWriter)).
+				To(MatchError(ContainSubstring("rename")))
+			release()
+			Expect(service.Binary()).ToNot(BeEmpty())
+			Expect(uninstall(ctx, GinkgoWriter)).To(Succeed())
+			Expect(tool.Installed()).To(BeFalse())
+			Expect(open.Close()).To(Succeed())
+			Expect(services.Disconnect()).To(Succeed())
+			Eventually(func(g Gomega) {
+				g.Expect(service.Binary()).Error().
+					To(MatchError(scm.ErrNotInstalled))
+			}).Should(Succeed())
+		})
 	})
 
 	// These specs install a real service with its own name, which runs a Core with no
@@ -74,7 +237,15 @@ var _ = Describe("Service", func() {
 				stateDir,
 			)).To(Succeed())
 			// Ginkgo calls the last one first, and each one also after a failure.
-			DeferCleanup(service.Uninstall)
+			DeferCleanup(func(ctx SpecContext) error {
+				return service.Uninstall(
+					ctx,
+					GinkgoWriter,
+					installation.Installation{Binary: filepath.Join(dir, "synnax.exe")},
+					stateDir,
+					manager.Tool{FS: fstest.MapFS{}},
+				)
+			})
 			DeferCleanup(service.Stop)
 			// Windows starts no disabled service again after an error.
 			DeferCleanup(service.TurnOff)
@@ -139,12 +310,16 @@ var _ = Describe("Service", func() {
 			Expect(service.Binary()).To(BeEquivalentTo(exe))
 		})
 
-		It("Should turn the restart after an error on again", func() {
-			Expect(failureFlag()).To(BeTrue())
-			setFailureFlag(false)
-			Expect(service.Configure()).To(Succeed())
-			Expect(failureFlag()).To(BeTrue())
-		})
+		DescribeTable("Should turn the restart after an error on again",
+			func(turnOn func(scm.Service) error) {
+				Expect(failureFlag()).To(BeTrue())
+				setFailureFlag(false)
+				Expect(turnOn(service)).To(Succeed())
+				Expect(failureFlag()).To(BeTrue())
+			},
+			Entry("alone", scm.Service.RestartAfterError),
+			Entry("with the rights of users", scm.Service.Configure),
+		)
 
 		Describe("The rights of users", func() {
 			// usual is what Windows gives to users who are logged in, for a new
@@ -255,15 +430,12 @@ var _ = Describe("Service", func() {
 		}, SpecTimeout(startTimeout))
 
 		// An older version installed the service without the failure flag.
-		It("Should start again after an error once the Core served", func(
+		It("Should start again after an error before the Core ever served", func(
 			ctx SpecContext,
 		) {
 			setFailureFlag(false)
-			writeConfig(validConfig)
-			Expect(start(ctx)).To(Succeed())
-			Eventually(failureFlag).Should(BeTrue())
-			Expect(service.Stop()).To(Succeed())
 			expectRestart(ctx)
+			Expect(failureFlag()).To(BeTrue())
 		}, SpecTimeout(startTimeout))
 
 		It("Should not start again with a config that a person must fix", func(

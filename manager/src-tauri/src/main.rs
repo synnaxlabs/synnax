@@ -13,6 +13,7 @@
 
 mod copy;
 mod panel;
+mod release;
 mod service;
 mod setup;
 mod snapshot;
@@ -28,7 +29,8 @@ use std::sync::{Mutex, PoisonError};
 
 use panel::Panel;
 use snapshot::{Change, Snapshot};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use watch::Watcher;
 
 /// Starts the tool with its icon only, as the login entry does.
@@ -36,6 +38,9 @@ const BACKGROUND: &str = "--background";
 /// The event that carries a question to an open window, and the command that returns the
 /// one from before the window opened.
 const QUESTION: &str = "question";
+
+/// The question before an update to a file.
+const UPDATE_FILE: &str = "update_file";
 
 /// The question that waits for a window that opens.
 #[derive(Default)]
@@ -63,7 +68,7 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -76,6 +81,9 @@ fn open(background: bool) {
             core,
             change,
             check,
+            check_release,
+            choose_file,
+            dismiss_update,
             question,
             open_console,
             open_window,
@@ -97,7 +105,7 @@ fn open(background: bool) {
                 app.manage(Panel::new(app)?);
             }
             tray::open(app)?;
-            Watcher::start(app, hidden_path(app)?.exists());
+            Watcher::start(app, hidden_path(app)?.exists(), read_dismissed(app)?);
             if !background {
                 window::open(app)?;
             }
@@ -129,19 +137,76 @@ fn hidden_path(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(app.path().app_local_data_dir()?.join("icon-hidden"))
 }
 
+/// Returns the path of the file that names the failed update that the user dismissed.
+fn dismissed_path(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().app_local_data_dir()?.join("update-dismissed"))
+}
+
+fn read_dismissed(app: &AppHandle) -> tauri::Result<Option<i64>> {
+    // Without the file, or with a broken one, the tool shows the failure again.
+    let text = std::fs::read_to_string(dismissed_path(app)?).unwrap_or_default();
+    Ok(text.parse().ok())
+}
+
+/// Writes a file of this tool, and its folder when there is none.
+fn write_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(path, content)
+}
+
 #[tauri::command]
 fn core(watcher: State<'_, Watcher>) -> Snapshot {
     watcher.snapshot()
 }
 
 #[tauri::command]
-fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change) {
-    watcher.change(&app, change);
+fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change, password: Option<String>) {
+    watcher.change(&app, change, password);
 }
 
 #[tauri::command]
 fn check(watcher: State<'_, Watcher>) {
     watcher.check();
+}
+
+#[tauri::command]
+fn check_release(watcher: State<'_, Watcher>) {
+    watcher.check_release();
+}
+
+/// Lets the person choose the file for an update, then asks in the window whether to
+/// install it. The page never gets the path.
+#[tauri::command(async)]
+fn choose_file(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let dialog = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose the new version of the Core");
+    #[cfg(windows)]
+    let dialog = dialog.add_filter("Synnax Core", &["exe"]);
+    let Some(file) = dialog.blocking_pick_file() else {
+        return Ok(());
+    };
+    watcher.set_file(&app, file.into_path().map_err(|e| e.to_string())?);
+    window
+        .emit_to(window::LABEL, QUESTION, UPDATE_FILE)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn dismiss_update(app: AppHandle, watcher: State<'_, Watcher>) -> Result<(), String> {
+    let Some(failure) = watcher.dismiss_update() else {
+        return Ok(());
+    };
+    let path = dismissed_path(&app).map_err(|e| e.to_string())?;
+    write_file(&path, &failure.to_string()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -155,8 +220,7 @@ fn question(waiting: State<'_, Question>) -> Option<String> {
 
 #[tauri::command(async)]
 fn open_console(watcher: State<'_, Watcher>) -> Result<(), String> {
-    let url = watcher.console().ok_or("the Core serves no address")?;
-    service::open_url(&url).map_err(|e| e.to_string())
+    watcher.open_console()
 }
 
 // Windows blocks forever when a command that is not async makes a window.
@@ -203,10 +267,7 @@ fn hide_icon(
     panel: State<'_, Panel>,
 ) -> Result<(), String> {
     let path = hidden_path(&app).map_err(|e| e.to_string())?;
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(path, []).map_err(|e| e.to_string())?;
+    write_file(&path, "").map_err(|e| e.to_string())?;
     panel.close();
     watcher.set_icon_hidden(true);
     Ok(())

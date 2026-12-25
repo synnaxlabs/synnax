@@ -13,6 +13,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { primitive, type xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
@@ -21,10 +22,10 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
+import { Command } from "@/vis/command";
 import { Input as InputTelem } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
 
@@ -85,10 +86,10 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.InputNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.stringSink(commandChannel);
+  const sink = Command.stringSink(commandChannel);
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Deleted.useEither(stateChannel, commandChannel);
+  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
   const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,

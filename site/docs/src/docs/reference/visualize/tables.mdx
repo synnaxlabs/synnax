@@ -1,6 +1,8 @@
 ---
 title: "Tables"
-description: "Show the latest values of many channels in a grid of cells with labels."
+description:
+  "Show the latest values of many channels in a grid of cells with labels, and command
+  hardware from it."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -21,8 +23,9 @@ export const components = mdxOverrides;
 
 A table shows the latest values of channels in a grid of cells. A text cell holds a
 fixed label, and a readout cell shows the latest value of one channel: a number, text,
-or the name of a state. Use a table to watch many values at once, such as every
-temperature on a test stand.
+or the name of a state. Button, switch, setpoint, and select cells send commands. Use a
+table to watch many values at once, such as every temperature on a test stand, or to
+command many devices of one kind, such as a bank of heaters.
 
 <Divider.Divider x />
 
@@ -88,6 +91,22 @@ schematic show the same names and colors.
 
 <Divider.Divider x />
 
+## Command hardware from a cell
+
+1. Select a cell, then press **V** to open the component toolbar.
+2. Click **Change** in the toolbar header and select **Button**, **Switch**,
+   **Setpoint**, or **Select**. A column that is too narrow for the cell gets wider.
+3. On the **Control** tab, select the **Channel** under **Command**. The Console writes
+   the command to this channel.
+4. To show the state of the device, select the **Channel** under **State**. A button has
+   no state.
+5. For a select, pick an **Enumeration**. Its states are the options.
+
+To send commands, turn off editing and click the cell. The table takes control first, as
+a schematic does. See [manual control](/reference/control/manual).
+
+<Divider.Divider x />
+
 ## Add a label
 
 Double-click a text cell and type the label. To change its size, weight, alignment, or
@@ -127,8 +146,10 @@ Move the pointer over the table and click <Icon.EditOff /> (**Disable editing**)
 top right. The table hides its selection, and you cannot change it by accident.
 
 The setting applies only to this Console window. Other users and other windows can still
-edit the table. With editing off, you can also hide the row and column indicators. To
-center the table in its tab, click **Center table**.
+edit the table. You cannot turn on editing while you have control of the table. Open the
+component toolbar and click **Release control and enable editing**. With editing off,
+you can also hide the row and column indicators. To center the table in its tab, click
+**Center table**.
 
 <Divider.Divider x />
 
@@ -171,6 +192,26 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
 If that sample is older than the timeout, the cell shows the stale color at once.
+
+### Control cells
+
+What each cell writes is on the [manual control](/reference/control/manual) page.
+
+| Tab     | Group      | Field       | Cells                    | Description                                                                                           |
+| ------- | ---------- | ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Control | State      | Channel     | Switch, setpoint, select | The channel that reports the value of the device.                                                     |
+| Control | State      | Enumeration | Select                   | The options. The cell also shows the name of the state that the device reports.                       |
+| Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
+| Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
+| Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
+| Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
+| Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
+
+A setpoint and a select show the last command in the field, and the state that the
+device reports beside it. A cell that is too narrow for the state leaves it out, so
+widen the column to show it.
 
 ### Keyboard shortcuts
 
@@ -219,6 +260,29 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
+### A click on a control cell sends nothing
+
+<Problem.Body>
+<Problem.Cause>
+
+One of these:
+
+- Editing is on, so the click selects the cell.
+- The cell has no command channel, so it is dimmed.
+- Another writer controls the channel. The icon of the cell flashes, and a tooltip shows
+  who has control.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- **Editing is on** -> click <Icon.EditOff /> (**Disable editing**).
+- **The cell has no command channel** -> select one on the **Control** tab.
+- **Another writer has control** -> click the icon to take control of the cell. See
+  [take control of one symbol](/reference/control/manual#take-control-of-one-symbol).
+
+</Problem.Fix>
+</Problem.Body>
+
 ### I cannot select cells
 
 <Problem.Body>
@@ -229,7 +293,9 @@ You cannot edit the table in this window.
 </Problem.Cause>
 <Problem.Fix>
 
-- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**).
+- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**). If you
+  have control of the table, click **Release control and enable editing** in the
+  component toolbar.
 - **You do not have permission to edit the table** -> ask an administrator for access.
 
 </Problem.Fix>

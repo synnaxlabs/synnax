@@ -15,6 +15,26 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),
   z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Installs a release now, or once nothing records. */
+  z.object({
+    type: z.literal("update"),
+    version: z.string(),
+    whenIdle: z.boolean(),
+  }),
+  /** Installs the file that the person chose. */
+  z.object({ type: z.literal("update_file"), whenIdle: z.boolean() }),
+  /** Installs the update that waits now. */
+  z.object({ type: z.literal("resume_update") }),
+  z.object({ type: z.literal("cancel_update") }),
+  /** Undoes the last update. */
+  z.object({ type: z.literal("go_back") }),
+  /**
+   * Sets the first password. The password itself is never a part of a change, because
+   * the snapshot shows each one.
+   */
+  z.object({ type: z.literal("setup") }),
+  /** Removes the Core and this tool. Only macOS has it. */
+  z.object({ type: z.literal("uninstall") }),
 ]);
 /** A change of the Core that a person can ask for. */
 export type Change = z.infer<typeof changeZ>;
@@ -31,6 +51,13 @@ const FAILURES: Record<Change["type"], string> = {
   stop: "Failed to stop the Core",
   restart: "Failed to restart the Core",
   set_port: "Failed to change the port",
+  update: "Failed to update the Core",
+  update_file: "Failed to update the Core",
+  resume_update: "Failed to update the Core",
+  cancel_update: "Failed to cancel the update",
+  go_back: "Failed to go back",
+  setup: "Failed to set the password",
+  uninstall: "Failed to uninstall the Core",
 };
 
 /** @returns one short line that says that the change failed. */

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -23,8 +22,10 @@ import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 import { Group, Groups, Line } from "@/window/Group";
-import { Hero } from "@/window/Hero";
+import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
+import { Setup } from "@/window/Setup";
+import { UpdateFailure, Updates } from "@/window/Updates";
 
 const Summary = (props: Status.SummaryProps): ReactElement => (
   <div className={CSS.BE("window", "summary")}>
@@ -51,7 +52,7 @@ const Uptime = ({ host, started }: UptimeProps): ReactElement => {
 const State = (): ReactElement => {
   const core = Native.useCore();
   const { host, condition, state } = core;
-  if (condition === "running" && state != null)
+  if (condition === "running" && state != null && !Core.isSetupLeft(core))
     return <Uptime host={host} started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
   return (
@@ -63,11 +64,12 @@ const State = (): ReactElement => {
   );
 };
 
-interface ActionsProps {
+export interface HomeProps {
+  /** Called when a button needs an answer before it acts. */
   onAsk: (question: Core.Question) => void;
 }
 
-const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
+const Actions = ({ onAsk }: HomeProps): ReactElement | null => {
   const { check, openConsole } = Native.useBridge();
   const core = Native.useCore();
   const waiting = Core.isWaiting(core);
@@ -80,6 +82,7 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
   switch (core.condition) {
     case "starting":
     case "stopping":
+    case "updating":
       return null;
     case "running":
       return (
@@ -143,30 +146,34 @@ const Actions = ({ onAsk }: ActionsProps): ReactElement | null => {
 
 const OUTCOMES: Record<Core.Check["outcome"], Status.Variant> = {
   passed: "success",
+  active: "loading",
   failed: "error",
   skipped: "disabled",
 };
 
 interface ChecksProps {
-  state: installation.State;
+  title?: string;
+  checks: Core.Check[];
 }
 
-const Checks = ({ state }: ChecksProps): ReactElement => (
-  <Group title="Checks">
-    {Core.listChecks(state).map(({ label, result, outcome }) => (
+const Checks = ({ title, checks }: ChecksProps): ReactElement => (
+  <Group title={title}>
+    {checks.map(({ label, result, outcome }) => (
       <Text.Text key={label} gap="medium" className={CSS.BE("window", "check")}>
         <Status.Indicator variant={OUTCOMES[outcome]} />
         <Text.Text el="span" color={outcome === "skipped" ? 8 : 10} grow>
           {label}
         </Text.Text>
-        <Text.Text
-          el="span"
-          level="small"
-          status={outcome === "failed" ? "error" : undefined}
-          color={outcome === "failed" ? undefined : outcome === "skipped" ? 8 : 9}
-        >
-          {result}
-        </Text.Text>
+        {result != null && (
+          <Text.Text
+            el="span"
+            level="small"
+            status={outcome === "failed" ? "error" : undefined}
+            color={outcome === "failed" ? undefined : outcome === "skipped" ? 8 : 9}
+          >
+            {result}
+          </Text.Text>
+        )}
       </Text.Text>
     ))}
   </Group>
@@ -205,7 +212,7 @@ interface ValueProps {
 }
 
 const CopyValue = ({ name, children }: ValueProps): ReactElement => (
-  <Flex.Box x align="center" gap="small" className={CSS.BE("window", "value")}>
+  <>
     <Text.Text level="small" color={10} overflow="fade">
       {children}
     </Text.Text>
@@ -216,13 +223,13 @@ const CopyValue = ({ name, children }: ValueProps): ReactElement => (
       text={children}
       tooltip={`Copy ${name}`}
     />
-  </Flex.Box>
+  </>
 );
 
-const Facts = (): ReactElement | null => {
+const Facts = ({ onAsk }: HomeProps): ReactElement | null => {
   const { state } = Native.useCore();
   if (state == null) return null;
-  const { addresses, version, data } = state;
+  const { addresses, data } = state;
   return (
     <Group>
       {addresses.map(Core.formatAddress).map((address) => (
@@ -230,11 +237,7 @@ const Facts = (): ReactElement | null => {
           <CopyValue name="address">{address}</CopyValue>
         </Line>
       ))}
-      <Line label="Version">
-        <Text.Text level="small" color={10}>
-          {version}
-        </Text.Text>
-      </Line>
+      <Updates onAsk={onAsk} />
       {data.length > 0 && (
         <Line label="Data">
           <CopyValue name="path">{data}</CopyValue>
@@ -267,39 +270,54 @@ const Notes = (): ReactElement | null => {
   );
 };
 
-export interface HomeProps {
-  /** Called when a button needs an answer before it acts. */
-  onAsk: (question: Core.Question) => void;
-}
-
 /** The state of the Core, what to do now, and the facts behind it. */
 export const Home = ({ onAsk }: HomeProps): ReactElement => {
   const core = Native.useCore();
-  const { condition, state, request } = core;
+  const { condition, state, request, update } = core;
   const { error } = Core.describe(core);
+  const setupLeft = Core.isSetupLeft(core);
   return (
     <>
       <Hero>
         <Logo.Mark className={CSS.BE("window", "mark")} />
+        <Space />
         <State />
-        <Flex.Box x gap="small" justify="center">
-          <Actions onAsk={onAsk} />
-        </Flex.Box>
+        <Space />
+        {setupLeft ? (
+          <Setup />
+        ) : (
+          <Flex.Box x gap="small" justify="center">
+            <Actions onAsk={onAsk} />
+          </Flex.Box>
+        )}
         {request?.error != null && (
-          <div className={CSS.BE("window", "summary")}>
-            <Change.Failure />
-          </div>
+          <>
+            <Space />
+            <div className={CSS.BE("window", "summary")}>
+              <Change.Failure />
+            </div>
+          </>
         )}
       </Hero>
       <Groups>
-        {condition === "running" && state != null && (
+        {condition === "updating" && update != null && (
+          <Checks checks={Core.listUpdateSteps(update)} />
+        )}
+        <UpdateFailure />
+        {condition === "running" && state != null && !setupLeft && (
           <Recordings activities={state.activities} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}
         {condition === "failed" && error == null && state != null && (
-          <Checks state={state} />
+          <Checks title="Checks" checks={Core.listChecks(state)} />
         )}
-        {condition !== "failed" && <Facts />}
+        {condition === "failed" ? (
+          <Group>
+            <Updates onAsk={onAsk} />
+          </Group>
+        ) : (
+          condition !== "updating" && <Facts onAsk={onAsk} />
+        )}
         <Notes />
       </Groups>
     </>
