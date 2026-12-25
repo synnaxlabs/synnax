@@ -10,6 +10,7 @@ alives
 analysistest
 anlg
 anypb
+anys
 apiapikey
 apiarc
 apiarcdirectory
@@ -80,6 +81,7 @@ aveva
 azerty
 backticked
 badc
+basepb
 bazelignore
 bazelrc
 bazelversion
@@ -135,6 +137,7 @@ closables
 cmdcert
 cmdinst
 cmdstart
+cmps
 cmux
 cnsa
 codesign
@@ -143,6 +146,7 @@ codingame
 coeffs
 coldflow
 collab
+colorpb
 colortestutil
 colorv
 configdc
@@ -171,6 +175,7 @@ ddeath
 deadcode
 dealias
 dealiased
+dealiases
 debouncer
 debugf
 debugw
@@ -251,9 +256,11 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+filterpb
 flatnonzero
 flowmeters
 fmock
+foos
 forbidigo
 formspree
 framecodec
@@ -295,6 +302,7 @@ gpgconf
 gpgga
 graphv
 greptile
+groupdomain
 groupv
 groupversions
 grpcauth
@@ -407,6 +415,7 @@ mbar
 mbedtls
 megasecond
 megaseconds
+memberpb
 memkv
 memprofilerate
 memtable
@@ -435,6 +444,7 @@ multiplexors
 muxed
 muxes
 namedcolor
+nameds
 navigations
 nbirth
 ncmd
@@ -490,6 +500,7 @@ partitioner
 pathconv
 pathed
 pathops
+pbprimitives
 pcan
 pcss
 pdos
@@ -521,6 +532,7 @@ prerenders
 pressurant
 projectv
 projectversions
+protojson
 protowire
 prrt
 pymodbus
@@ -572,6 +584,7 @@ rngs
 rnode
 roleversions
 rotameter
+rowlevel
 rsaoaep
 rsapss
 rtph
@@ -602,6 +615,7 @@ selectables
 selsrc
 serverpb
 servicecolor
+servicething
 setpoints
 shiki
 siftstack
@@ -690,7 +704,9 @@ testonly
 testpass
 testutil
 tetratelabs
+textpb
 thermowell
+thingpb
 thrmcpl
 thrmstr
 timegroup
@@ -709,6 +725,8 @@ trustme
 truststore
 tsan
 tsfs
+tspaths
+tsranger
 tstypes
 turbopump
 twmb
@@ -721,6 +739,7 @@ ufeff
 uform
 unacked
 unactivated
+unaddressable
 unaries
 unban
 unbuilt

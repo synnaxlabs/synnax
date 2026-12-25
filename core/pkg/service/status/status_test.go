@@ -748,8 +748,10 @@ var _ = Describe("Status", Ordered, func() {
 			) {
 				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionAsc))).
 					To(Equal(ordered))
+				want := slices.Clone(ordered)
+				slices.Reverse(want)
 				Expect(keys(ctx, status.OrderByVariant(gorp.DirectionDesc))).
-					To(Equal(lo.Reverse(slices.Clone(ordered))))
+					To(Equal(want))
 			})
 
 			DescribeTable("Should page through every status once",
@@ -758,7 +760,7 @@ var _ = Describe("Status", Ordered, func() {
 					if dir == gorp.DirectionDesc {
 						slices.Reverse(want)
 					}
-					var got []status.Key
+					got := make([]status.Key, 0, len(want))
 					order := status.OrderByVariant(dir)
 					for range want {
 						page := retrieve(ctx, order, 1)

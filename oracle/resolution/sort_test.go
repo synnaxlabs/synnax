@@ -34,11 +34,12 @@ func sorted(name string, ref resolution.TypeRef, subs ...string) resolution.Fiel
 	}
 }
 
-// ranked returns a field that orders by the given members of its enum, then by then.
+// ranked returns a field, level, that orders by the given members of its enum, then by
+// then.
 func ranked(
-	name string, ref resolution.TypeRef, then string, members ...string,
+	ref resolution.TypeRef, then string, members ...string,
 ) resolution.Field {
-	f := sorted(name, ref, members...)
+	f := sorted("level", ref, members...)
 	dom := f.Domains["index"]
 	dom.Expressions = append(dom.Expressions, resolution.Expression{
 		Name: "then",
@@ -91,7 +92,7 @@ var _ = Describe("Sorts", func() {
 
 		It("Should rank the members in the order of the mark", func() {
 			sorts := MustSucceed(resolution.Sorts([]resolution.Field{
-				ranked("level", level, "name", "high", "low"), name,
+				ranked(level, "name", "high", "low"), name,
 			}, table))
 			Expect(sorts).To(HaveLen(2))
 			Expect(sorts[0].Name).To(Equal("level"))
@@ -106,9 +107,7 @@ var _ = Describe("Sorts", func() {
 		DescribeTable("Should read the enum of a type parameter",
 			func(param resolution.TypeParam) {
 				sorts := MustSucceed(resolution.Sorts([]resolution.Field{
-					ranked(
-						"level",
-						resolution.TypeRef{Name: "L", TypeParam: &param},
+					ranked(resolution.TypeRef{Name: "L", TypeParam: &param},
 						"name", "high", "low",
 					),
 					name,
@@ -131,28 +130,28 @@ var _ = Describe("Sorts", func() {
 					Error().To(MatchError(message))
 			},
 			Entry("that leaves out a member",
-				ranked("level", level, "name", "high"),
+				ranked(level, "name", "high"),
 				name,
 				"level: a sorted enum must be required and list each member once",
 			),
 			Entry("that repeats a member",
-				ranked("level", level, "name", "high", "high"),
+				ranked(level, "name", "high", "high"),
 				name,
 				"level: a sorted enum must be required and list each member once",
 			),
 			Entry("that repeats a member beside all of them",
-				ranked("level", level, "name", "high", "low", "high"),
+				ranked(level, "name", "high", "low", "high"),
 				name,
 				"level: a sorted enum must be required and list each member once",
 			),
 			Entry("that names no member",
-				ranked("level", level, "name", "high", "mid"),
+				ranked(level, "name", "high", "mid"),
 				name,
 				"level: a sorted enum must be required and list each member once",
 			),
 			Entry("on an optional enum",
 				func() resolution.Field {
-					f := ranked("level", level, "name", "high", "low")
+					f := ranked(level, "name", "high", "low")
 					f.Optional = true
 					return f
 				}(),
@@ -167,13 +166,13 @@ var _ = Describe("Sorts", func() {
 			),
 			Entry(
 				"whose then field does not exist",
-				ranked("level", level, "title", "high", "low"),
+				ranked(level, "title", "high", "low"),
 				name,
 				"level: a sorted enum needs @index then with an @index sorted text field",
 			),
 			Entry(
 				"whose then field is not sorted",
-				ranked("level", level, "name", "high", "low"),
+				ranked(level, "name", "high", "low"),
 				resolution.Field{
 					Name: "name", Type: resolution.TypeRef{Name: "string"},
 				},
@@ -181,7 +180,7 @@ var _ = Describe("Sorts", func() {
 			),
 			Entry(
 				"whose then field is not text",
-				ranked("level", level, "count", "high", "low"),
+				ranked(level, "count", "high", "low"),
 				sorted("count", resolution.TypeRef{Name: "int32"}),
 				"level: a sorted enum needs @index then with an @index sorted text field",
 			),
