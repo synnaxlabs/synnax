@@ -874,8 +874,13 @@ func (i *Iterator) accumulate(ctx context.Context) {
 // loadSegments loads the index segments of samples [start, end) of the current domain
 // into i.segments.
 func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err error) {
-	if i.Channel.IsIndex {
-		// An index channel timestamps itself, so the domain it reads is its segment.
+	own := i.Channel.IsIndex
+	if clock := i.internal.Clock(); clock != 0 {
+		// A key can store its own stamps first and data on another clock later.
+		own = clock == i.Channel.Key
+	}
+	if own {
+		// The domain timestamps itself, so it is its own segment.
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
 			Alignment: i.internal.Alignment().AddSamples(uint32(start)),
@@ -1379,6 +1384,13 @@ func (i *Iterator) readSamples(
 		return i.readReduced(r, series, offset, size)
 	}
 	if factor := i.stride; factor > 1 {
+		if series.DataType.HasKeyframes() {
+			return segmentRead{}, errors.Wrapf(
+				validate.ErrValidation,
+				"a stride cannot read %s samples: each can need the ones before it",
+				series.DataType,
+			)
+		}
 		skip := (factor - series.Alignment.SampleIndex()%factor) % factor
 		series.Alignment = series.Alignment.AddSamples(skip)
 		series.AlignmentMultiple = factor

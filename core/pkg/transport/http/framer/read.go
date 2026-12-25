@@ -23,7 +23,6 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
@@ -65,7 +64,7 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 		return err
 	}
 	keys, dataTypes := keysAndDataTypes(res.Channels)
-	iter, err := openRanges(ctx, res, keys, res.TimeRanges, nil, res.Contiguous)
+	iter, err := openRanges(ctx, res, keys, res.TimeRanges, res.Contiguous)
 	if err != nil {
 		return err
 	}
@@ -112,19 +111,17 @@ type rangeIterator struct {
 }
 
 // openRanges opens an iterator over keys that reads ranges, which holds at least one
-// range, and reads the keys of untimed with no time. contiguous is as in the config of
-// the iterator. Its errors name their channels through res.Name. The caller must close
-// it.
+// range. contiguous is as in the config of the iterator. Its errors name their channels
+// through res.Name. The caller must close it.
 func openRanges(
 	ctx context.Context,
 	res ReadResponse,
 	keys channel.Keys,
 	ranges []telem.TimeRange,
-	untimed channel.Keys,
 	contiguous bool,
 ) (*rangeIterator, error) {
 	name := func(err error) error { return res.Name(ctx, err) }
-	iter, err := res.OpenIterator(ctx, keys, ranges[0], untimed, contiguous)
+	iter, err := res.OpenIterator(ctx, keys, ranges[0], contiguous)
 	if err != nil {
 		return nil, name(err)
 	}
@@ -236,66 +233,12 @@ func readResponse(value any) (ReadResponse, error) {
 	return res, nil
 }
 
-// groupByIndex groups the channels of res by the index channel that timestamps them,
-// ordered by the first channel each group timestamps. Each group starts with its index.
-// A channel with no index, such as the output of a calculation, has a group of its own,
-// which starts with the channel, since the clocks of its series time it. It returns a
-// validation error when res leaves out the index of a channel, reads a channel with no
-// index untimed, or carries a limit reduction.
-func groupByIndex(res ReadResponse) ([][]channel.Channel, error) {
-	if _, ok := res.Reduction.Variant.(telem.LimitReduction); ok {
-		// A limit leaves non-numeric channels raw beside their reduced index, so their
-		// samples have no row.
-		return nil, errors.Wrap(
-			validate.ErrValidation,
-			"a CSV or TDMS read cannot take a limit reduction: use a stride",
-		)
-	}
-	all := slices.Concat(res.Channels, res.Indexes)
-	records := make(map[channel.Key]channel.Channel, len(all))
-	for _, ch := range all {
-		records[ch.Key()] = ch
-	}
-	position := make(map[channel.Key]int, len(all))
-	groups := make([][]channel.Channel, 0, len(all))
-	for _, ch := range res.Channels {
-		lead := ch.Index()
-		if lead == 0 && !slices.Contains(res.UntimedKeys, ch.Key()) {
-			lead = ch.Key()
-		}
-		index, ok := records[lead]
-		if !ok {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"channel %s has no index in the read: add its index to keys or set "+
-					"timestamps_included",
-				ch.Name,
-			)
-		}
-		i, ok := position[index.Key()]
-		if !ok {
-			i, position[index.Key()] = len(groups), len(groups)
-			groups = append(groups, []channel.Channel{index})
-		}
-		if !ch.IsIndex {
-			groups[i] = append(groups[i], ch)
-		}
-	}
-	return groups, nil
-}
-
-// column walks the samples of one channel. It reads the channel through its own
-// iterator, one chunk at a time, so it never holds more than one chunk ahead of the
-// samples written.
+// column walks the samples of one channel and their stamps. It reads the channel
+// through its own iterator, one chunk at a time, so it never holds more than one chunk
+// ahead of the samples written.
 type column struct {
-	key channel.Key
-	// index is the key of the index channel that timestamps the column, or the key of
-	// the column for a channel with no index.
-	index channel.Key
-	// stamps is true for the first column of the group of a channel with no index,
-	// which holds the stamps of the series of the channel.
-	stamps bool
-	name   string
+	key  channel.Key
+	name string
 	// dataType is the data type of the first pending series.
 	dataType telem.DataType
 	// size is the byte size of one sample of the first pending series, or 0 for a
@@ -306,59 +249,69 @@ type column struct {
 	done bool
 	// pending holds the series read for the channel that are not fully written.
 	pending []telem.Series
+	// times holds the stamps of the samples of each pending series.
+	times [][]telem.TimeStamp
 	// offset is the byte position of the next sample within the first pending series.
 	offset int
 	// position is the index of the next sample within the first pending series.
-	position uint32
+	position int
+	// err is the error that stopped the column before its iterator ended.
+	err error
 }
 
-func newColumn(ch channel.Channel) column {
-	c := column{key: ch.Key(), index: ch.Index(), name: ch.Name}
-	if c.index == 0 {
-		c.index = c.key
+// newColumns returns a column for each channel of res, in order. It returns a
+// validation error when res reads video or a channel with no time, or carries a limit
+// reduction.
+func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
+	if _, ok := res.Reduction.Variant.(telem.LimitReduction); ok {
+		// A limit leaves non-numeric channels raw beside the reduced ones, so their
+		// samples share no rows.
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"a CSV or TDMS read cannot take a limit reduction: use a stride",
+		)
 	}
-	return c
+	columns := make([]column, len(res.Channels))
+	for i, ch := range res.Channels {
+		if slices.Contains(res.UntimedKeys, ch.Key()) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"a CSV or TDMS read needs the time of channel %s: remove it from "+
+					"untimed_keys",
+				ch.Name,
+			)
+		}
+		stored, err := res.StoredTypes(ctx, ch.Key())
+		if err != nil {
+			return nil, res.Name(ctx, err)
+		}
+		if ch.DataType == telem.VideoT || slices.Contains(stored, telem.VideoT) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"a CSV or TDMS read cannot hold video: remove channel %s",
+				ch.Name,
+			)
+		}
+		columns[i] = column{key: ch.Key(), name: ch.Name}
+	}
+	return columns, nil
 }
 
-// newLeadColumn returns the first column of a group, which ch leads: the stamps of ch
-// when it is a data channel with no index, or else the samples of ch.
-func newLeadColumn(ch channel.Channel) column {
-	c := newColumn(ch)
-	c.stamps = !ch.IsIndex
-	return c
-}
-
-// openColumns opens an iterator for every column over the rows of its index. A column
-// whose index has no stamp in the rows gets no iterator and is done at once. On
+// openColumns opens an iterator for every column over the rows of its channel. A column
+// whose channel has no sample in the rows gets no iterator and is done at once. On
 // failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
-	var (
-		indexes = make(channel.Keys, len(columns))
-		stamped = make(set.Set[channel.Key])
-	)
-	for i, c := range columns {
-		indexes[i] = c.index
-		if c.stamps {
-			stamped.Add(c.key)
-		}
-	}
-	ranges, err := rowRanges(ctx, res, indexes.Unique(), stamped)
+	ranges, err := rowRanges(ctx, res, columns)
 	if err != nil {
 		return err
 	}
 	for _, c := range columns {
-		r := ranges[c.index]
+		r := ranges[c.key]
 		if len(r) == 0 {
 			c.done = true
 			continue
 		}
-		// A column takes its rows from its index, so it reads no time, unless it holds
-		// the stamps of its channel.
-		keys, untimed := channel.Keys{c.key}, channel.Keys{c.key}
-		if c.stamps {
-			untimed = nil
-		}
-		iter, err := openRanges(ctx, res, keys, r, untimed, true)
+		iter, err := openRanges(ctx, res, channel.Keys{c.key}, r, true)
 		if err != nil {
 			return errors.Combine(err, closeColumns(columns))
 		}
@@ -367,52 +320,42 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 	return nil
 }
 
-// rowRanges returns the time ranges that the columns of each index read: the ranges of
-// res, narrowed to its newest or oldest rows when res asks for them. A row is a stamp
-// of one or more of indexes, so a latest read of n rows holds the n newest stamps of
-// all indexes together. The ranges of an index end at its last stamp in those rows, so
-// a write that lands after the read adds no rows. An index with no stamp in the rows
-// gets no ranges. The stamps of each key of stamped, a channel with no index, are those
-// of the clocks of its series.
+// rowRanges returns the time ranges that each column reads: the ranges of res, narrowed
+// to its newest or oldest rows when res asks for them. A row is a stamp of a sample of
+// one or more columns, so a latest read of n rows holds the n newest stamps of all
+// columns together. The ranges of a column end at its last stamp in those rows, so a
+// write that lands after the read adds no rows. A column with no stamp in the rows gets
+// no ranges.
 func rowRanges(
 	ctx context.Context,
 	res ReadResponse,
-	indexes channel.Keys,
-	stamped set.Set[channel.Key],
+	columns []*column,
 ) (map[channel.Key][]telem.TimeRange, error) {
-	ranges := make(map[channel.Key][]telem.TimeRange, len(indexes))
+	ranges := make(map[channel.Key][]telem.TimeRange, len(columns))
 	count := int(max(res.Latest, res.Earliest))
 	if count == 0 {
-		for _, index := range indexes {
-			ranges[index] = res.TimeRanges
+		for _, c := range columns {
+			ranges[c.key] = res.TimeRanges
 		}
 		return ranges, nil
 	}
 	var (
 		stamps []telem.TimeStamp
-		last   = make(map[channel.Key]telem.TimeStamp, len(indexes))
+		last   = make(map[channel.Key]telem.TimeStamp, len(columns))
 	)
-	for _, index := range indexes {
-		iter, err := openRanges(
-			ctx,
-			res,
-			channel.Keys{index},
-			res.TimeRanges,
-			nil,
-			true,
-		)
+	for _, c := range columns {
+		iter, err := openRanges(ctx, res, channel.Keys{c.key}, res.TimeRanges, true)
 		if err != nil {
 			return nil, err
 		}
 		if err = drainer(res)(iter, func(fr Frame) error {
-			series := fr.Get(index).Series
-			if stamped.Contains(index) {
-				series = fr.TimeOf(index).Series
-			}
-			for _, s := range series {
-				read := unsafe.CastSlice[byte, telem.TimeStamp](s.Data)
+			for _, s := range fr.Get(c.key).Series {
+				read, err := c.stampsOf(fr, s)
+				if err != nil {
+					return err
+				}
 				if len(read) > 0 {
-					last[index] = read[len(read)-1]
+					last[c.key] = read[len(read)-1]
 				}
 				stamps = append(stamps, read...)
 			}
@@ -420,7 +363,7 @@ func rowRanges(
 		}); err != nil {
 			return nil, err
 		}
-		// Trim after each index, so stamps never holds more than two chunks.
+		// Trim after each column, so stamps never holds more than two chunks.
 		slices.Sort(stamps)
 		stamps = slices.Compact(stamps)
 		if res.Latest > 0 {
@@ -433,9 +376,9 @@ func rowRanges(
 		return ranges, nil
 	}
 	start, end := stamps[0], stamps[len(stamps)-1]
-	for index, stamp := range last {
+	for key, stamp := range last {
 		if stamp >= start {
-			ranges[index] = []telem.TimeRange{
+			ranges[key] = []telem.TimeRange{
 				{Start: start, End: min(stamp, end).Add(telem.Nanosecond)},
 			}
 		}
@@ -443,12 +386,13 @@ func rowRanges(
 	return ranges, nil
 }
 
-// closeColumns closes the iterator of every column and returns their read errors.
+// closeColumns closes the iterator of every column and returns the errors that stopped
+// the columns.
 func closeColumns(columns []*column) error {
 	var err error
 	for _, c := range columns {
 		if c.iter != nil {
-			err = errors.Combine(err, c.iter.Close())
+			err = errors.Combine(err, errors.Combine(c.err, c.iter.Close()))
 			c.iter = nil
 		}
 	}
@@ -470,25 +414,55 @@ func (c *column) sample() (sample []byte, n int) {
 			if n > 0 {
 				return sample, n
 			}
-			c.pending, c.offset, c.position = c.pending[1:], 0, 0
+			c.pending, c.times = c.pending[1:], c.times[1:]
 			c.head()
 		}
 		if c.done {
 			return nil, 0
 		}
 		if c.done = !c.iter.Next(IteratorAutoSpan); !c.done {
-			if c.stamps {
-				c.pending = c.iter.Value().TimeOf(c.key).Series
-			} else {
-				c.pending = c.iter.Value().Get(c.key).Series
-			}
-			c.head()
+			c.err = c.load(c.iter.Value())
+			c.done = c.err != nil
 		}
 	}
 }
 
-// head sets the data type and sample size of the column from its first pending series.
+// load sets the pending samples of the column to those that fr holds.
+func (c *column) load(fr Frame) error {
+	c.pending, c.times = nil, c.times[:0]
+	series := fr.Get(c.key).Series
+	for _, s := range series {
+		stamps, err := c.stampsOf(fr, s)
+		if err != nil {
+			return err
+		}
+		c.times = append(c.times, stamps)
+	}
+	c.pending = series
+	c.head()
+	return nil
+}
+
+// stampsOf returns the stamps in fr of the samples of s, a series of the column.
+func (c *column) stampsOf(fr Frame, s telem.Series) ([]telem.TimeStamp, error) {
+	bounds := s.AlignmentBounds()
+	for _, t := range fr.Get(channel.Key(s.Clock)).Series {
+		held := t.AlignmentBounds()
+		if held.Lower > bounds.Lower || bounds.Upper > held.Upper {
+			continue
+		}
+		stamps := unsafe.CastSlice[byte, telem.TimeStamp](t.Data)
+		step := t.Multiple()
+		from := (bounds.Lower.SampleIndex() - held.Lower.SampleIndex()) / step
+		to := (bounds.Upper.SampleIndex() - held.Lower.SampleIndex()) / step
+		return stamps[from:to], nil
+	}
+	return nil, errors.Newf("[api.Read] channel %s has samples with no time", c.name)
+}
+
+// head points the column at the first sample of its first pending series.
 func (c *column) head() {
+	c.offset, c.position = 0, 0
 	if len(c.pending) == 0 {
 		return
 	}
@@ -498,43 +472,31 @@ func (c *column) head() {
 	}
 }
 
-// time returns the stamp of the sample an index column points at, and reports whether
-// it has one.
+// time returns the stamp of the sample the column points at, and reports whether it has
+// one.
 func (c *column) time() (telem.TimeStamp, bool) {
-	sample, n := c.sample()
-	if n == 0 {
+	if _, n := c.sample(); n == 0 {
 		return 0, false
 	}
-	return telem.TimeStamp(telem.ByteOrder.Uint64(sample)), true
+	return c.times[0][c.position], true
 }
 
-// countBefore returns the number of samples of the index column's series, from the one
-// it points at, that come before next, or every sample left in the series when later is
-// false. Only valid when the column has a sample, and it comes before next. It takes
-// time in the log of the count, so a short count is cheap in a long series.
-func (c *column) countBefore(next telem.TimeStamp, later bool) int {
-	k := c.remaining()
-	if !later {
-		return k
-	}
-	data := c.pending[0].Data[c.offset:]
-	before := func(i int) bool {
-		return telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:])) < next
-	}
+// stamps returns the stamps of the samples left in the series the column points at.
+// Only valid when the column has a sample.
+func (c *column) stamps() []telem.TimeStamp { return c.times[0][c.position:] }
+
+// countBefore returns the number of stamps from the first on, which comes before next,
+// that come before next. It takes time in the log of the count, so a short count is
+// cheap in a long series.
+func countBefore(stamps []telem.TimeStamp, next telem.TimeStamp) int {
 	lo, hi := 0, 1
-	for hi < k && before(hi) {
-		lo, hi = hi, min(2*hi, k)
+	for hi < len(stamps) && stamps[hi] < next {
+		lo, hi = hi, min(2*hi, len(stamps))
 	}
 	return lo + 1 + sort.Search(
 		hi-lo-1,
-		func(i int) bool { return !before(lo + 1 + i) },
+		func(i int) bool { return stamps[lo+1+i] >= next },
 	)
-}
-
-// alignment returns the alignment of the sample the column points at. Only valid when
-// sample returns one.
-func (c *column) alignment() telem.Alignment {
-	return c.pending[0].Alignment.AddSamples(c.position * c.pending[0].Multiple())
 }
 
 // advance moves the column past the sample it points at, which occupies n bytes.
@@ -543,41 +505,11 @@ func (c *column) advance(n int) {
 	c.position++
 }
 
-// remaining returns the number of samples left in the series the column points at. Only
-// valid for a fixed-size data type, and when sample returns one.
-func (c *column) remaining() int {
-	return (len(c.pending[0].Data) - c.offset) / c.size
-}
-
 // skip moves the column past the next k samples of its series. Only valid for a
 // fixed-size data type, and when the series holds them.
 func (c *column) skip(k int) {
 	c.offset += k * c.size
-	c.position += uint32(k)
-}
-
-// clock returns the clock of the series that an index column points at: its key, or
-// the clock of the stamps that it holds. Only valid when the column has a sample.
-func (c *column) clock() uint32 {
-	if c.stamps {
-		return c.pending[0].Clock
-	}
-	return uint32(c.key)
-}
-
-// clockError returns an error when the series the column points at is not on the clock
-// of index, so its samples cannot pair with the samples of index. Only valid when the
-// column has a sample.
-func (c *column) clockError(index *column) error {
-	if c.pending[0].Clock != index.clock() {
-		return errors.Newf(
-			"[api.Read] channel %s has samples that do not pair with the time of its "+
-				"index channel %s",
-			c.name,
-			index.name,
-		)
-	}
-	return nil
+	c.position += k
 }
 
 // keyedName returns the name of ch followed by its key, which a CSV or TDMS export

@@ -42,8 +42,8 @@ type (
 	// StreamWriter is a channel-based writer for telemetry frames. Re-exported from
 	// [writer.StreamWriter].
 	StreamWriter = writer.StreamWriter
-	// PickedClocks maps each stored channel of a writer with no index channel to the
-	// clock that storage picked for its group. Re-exported from [writer.PickedClocks].
+	// PickedClocks maps each stored channel of a writer to the clock that storage
+	// picked for its group. Re-exported from [writer.PickedClocks].
 	PickedClocks = writer.PickedClocks
 )
 
@@ -95,15 +95,14 @@ type Writer struct {
 }
 
 // Clocks returns the clock that storage picked at the open for each stored channel of
-// the writer with no index channel. A frame holds the time of such a channel's group
-// under its clock.
+// the writer. A frame holds the time of a channel's group under its clock.
 func (w *Writer) Clocks() PickedClocks { return w.picked }
 
 // Write writes the given frame to the cluster, returning whether the write was
 // authorized. When the writer was opened with Sync set to false, authorization failures
 // are only surfaced on Commit or Close. The writer sets the alignment of each series in
 // frame and can set its time range, possibly after Write returns, so the caller must
-// not use frame again. Pass a ShallowCopy to keep using it.
+// not use frame again. Pass a copy to keep using it.
 func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 	res, err := w.exec(Request{Frame: frame, Command: CommandWrite}, *w.cfg.Sync)
 	if err != nil {
@@ -116,8 +115,8 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // Commit commits all writes since the last commit and returns the end of the commit.
 // authorized is false if the writer lacks control of a channel with samples to commit,
 // and the end is then zero. authorized is also false if a write since the last commit
-// was refused for no control. When the refused write landed in no channel of an index
-// group, the commit commits nothing in that group, unless a later write landed in it.
+// was refused for no control. When the refused write landed in no channel of a group,
+// the commit commits nothing in that group, unless a later write landed in it.
 // The next commit then commits the writes before the refused write, unless another
 // writer already stored them. The other groups commit as usual. The end is the latest
 // across the groups, and a group that commits nothing counts the end of its last
@@ -136,21 +135,15 @@ func (w *Writer) SetAuthority(cfg Config) error {
 	return err
 }
 
-// EndDomain commits the writer, then ends the domains of the given indexes and of the
-// data channels they index. The next write to an index starts a new domain at its first
+// EndDomain commits the writer, then ends the domains of the groups that clocks, taken
+// from Clocks, time. The next write to such a group starts a new domain at its first
 // timestamp, which frees the time before that timestamp for a writer in persist mode.
-// It returns false if another writer controls an index or one of its data channels. The
-// index and its data channels then keep their domains. It returns a validation error if
-// indexes is empty, or if a key is neither an index the writer was opened with nor a
-// clock that storage picked for the writer. A key may also be the index of a stored
-// data channel of the writer when the Clocks of its config hold the index. When the
-// writer does not write that index, EndDomain ends nothing on it or its data channels,
-// and returns false, with no error, while another writer controls the index or one of
-// the writer's channels on it. It returns an error that wraps access.ErrDenied for the
-// index of such a channel outside Clocks.
-func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
+// It returns false when another writer controls a channel of one of the groups, and
+// that group then keeps its domains. It returns a validation error if clocks is empty,
+// or if a key is no clock of the writer.
+func (w *Writer) EndDomain(clocks channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
-		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
+		Request{Command: CommandEndDomain, Config: Config{Keys: clocks}},
 		true,
 	)
 	if err != nil {

@@ -185,14 +185,10 @@ func (c *core) endsWithKeys(clock uint32, keys []uint32, offers []Offer) bool {
 }
 
 func (c *core) clockHeld(clock uint32) bool {
-	if ch := c.channels[clock]; ch != nil {
-		for _, claim := range ch.claims {
-			if claim.w != nil && !claim.pinned {
-				return true
-			}
-		}
-	}
-	return false
+	ch := c.channels[clock]
+	return ch != nil && slices.ContainsFunc(ch.claims, func(cl *claim) bool {
+		return cl.w != nil && !cl.pinned
+	})
 }
 
 func (c *core) canContinue(clock uint32, start telem.TimeStamp) bool {

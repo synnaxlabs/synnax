@@ -9,7 +9,6 @@
 
 import { channel, DataType, modbus } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -22,22 +21,13 @@ import { createModbusServer } from "@/feature/modbus/testutil";
 const client = createTestClient();
 
 const createChannels = async (count: number, dataType = DataType.UINT16) => {
-  const [index] = await createOldChannels(client, [
-    {
-      name: uniqueName("modbus_time"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    },
-  ]);
-  const channels = await createOldChannels(
-    client,
+  const channels = await client.channels.create(
     Array.from({ length: count }, () => ({
       name: uniqueName("modbus"),
       dataType,
-      index: index.key,
     })),
   );
-  return { index: index.key, channels: channels.map(({ key }) => key) };
+  return { channels: channels.map(({ key }) => key) };
 };
 
 const holdingRead = (address: number) =>

@@ -18,29 +18,20 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Dispatch", func() {
 	type frame = actions.Scoped[project.Key, project.Action]
-	var (
-		g group.Group
-		p project.Project
-	)
+	var p project.Project
 	write := func(ctx context.Context, fn func(project.Writer) error) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return fn(svc.NewWriter(tx).WithDispatchKey("dk"))
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		g = group.Group{Name: "Projects", Scope: resource.TypeProject}
 		p = project.Project{Name: "Before"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
 		Expect(write(ctx, func(w project.Writer) error {
 			return w.Create(ctx, &p)
 		})).To(Succeed())
@@ -71,10 +62,9 @@ var _ = Describe("Dispatch", func() {
 		return res
 	}
 
-	It("Should store the edited name and group", func(ctx SpecContext) {
-		Expect(apply(ctx, set("name", "After"), set("group", g.Key))).To(Succeed())
-		Expect(retrieve(ctx)).
-			To(Equal(project.Project{Key: p.Key, Name: "After", Group: &g.Key}))
+	It("Should store the edited name", func(ctx SpecContext) {
+		Expect(apply(ctx, set("name", "After"))).To(Succeed())
+		Expect(retrieve(ctx)).To(Equal(project.Project{Key: p.Key, Name: "After"}))
 	})
 
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {
@@ -86,15 +76,12 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx)).To(Equal(p))
 	})
 
-	It("Should refuse a group that cannot hold a project", func(ctx SpecContext) {
-		other := group.Group{Name: "Channels", Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &other)
-		})).To(Succeed())
-		err := apply(ctx, set("group", other.Key))
+	It("Should refuse a set of a group", func(ctx SpecContext) {
+		err := apply(ctx, set("group", uuid.New()))
 		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).
-			To(MatchError(ContainSubstring("a project cannot sit in a channel group")))
+		Expect(
+			err,
+		).To(MatchError(ContainSubstring(`[group]: the path names no editable field`)))
 		Expect(retrieve(ctx)).To(Equal(p))
 	})
 
@@ -126,55 +113,13 @@ var _ = Describe("Dispatch", func() {
 		}))
 	})
 
-	DescribeTable("Should broadcast the set of each edit route", func(
-		ctx SpecContext,
-		edit func(context.Context, project.Writer) error,
-		want func() project.Action,
-	) {
+	It("Should broadcast the set of a rename", func(ctx SpecContext) {
 		rec := record()
-		Expect(write(ctx, func(w project.Writer) error { return edit(ctx, w) })).
-			To(Succeed())
+		Expect(write(ctx, func(w project.Writer) error {
+			return w.Rename(ctx, p.Key, "After")
+		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].Actions).To(Equal([]project.Action{want()}))
-	},
-		Entry("a rename", func(ctx context.Context, w project.Writer) error {
-			return w.Rename(ctx, p.Key, "After")
-		}, func() project.Action { return set("name", "After") }),
-		Entry("a group change", func(ctx context.Context, w project.Writer) error {
-			return w.SetGroup(ctx, &g.Key, p.Key)
-		}, func() project.Action { return set("group", &g.Key) }),
-	)
-
-	It("Should broadcast one set for each project of a group change", func(
-		ctx SpecContext,
-	) {
-		other := project.Project{Name: "Other"}
-		Expect(write(ctx, func(w project.Writer) error {
-			return w.Create(ctx, &other)
-		})).To(Succeed())
-		rec := record()
-		Expect(write(ctx, func(w project.Writer) error {
-			return w.SetGroup(ctx, &g.Key, p.Key, other.Key)
-		})).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(2))
-		want := []project.Action{set("group", &g.Key)}
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         p.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions:     want,
-			},
-			{
-				Key:         other.Key,
-				DispatchKey: "dk",
-				Seq:         frames[1].Seq,
-				ID:          frames[1].ID,
-				Actions:     want,
-			},
-		}))
+		Expect(frames[0].Actions).To(Equal([]project.Action{set("name", "After")}))
 	})
 })

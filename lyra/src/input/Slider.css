@@ -1,0 +1,60 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A caller restyles the track and the thumb through these properties. */
+:where(.lyra-slider) {
+    --pluto-slider-track: linear-gradient(
+        to right,
+        var(--pluto-primary-z) calc(var(--pluto-slider-value) * 100%),
+        var(--pluto-gray-l5) 0
+    );
+    --pluto-slider-track-size: 4px;
+    --pluto-slider-thumb: #fff;
+
+    position: relative;
+    height: 4rem;
+    border-radius: 1rem;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+
+    &:focus-visible {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: var(--pluto-focus-ring-offset);
+    }
+
+    &::before {
+        position: absolute;
+        inset: 0;
+        height: var(--pluto-slider-track-size);
+        margin: auto;
+        border-radius: 1rem;
+        background: var(--pluto-slider-track);
+        content: "";
+    }
+}
+
+/* The thumb hangs over the track at both ends, so a press maps straight to a value. */
+.lyra-slider__thumb {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--pluto-slider-value) * 100%);
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--pluto-slider-thumb);
+    box-shadow:
+        0 0 0 1px rgb(0 0 0 / 25%),
+        0 1px 3px rgb(0 0 0 / 35%);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}

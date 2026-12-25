@@ -160,9 +160,7 @@ describe("ICD.configureEntries", () => {
       entry: bus.ReadEntry,
       dev: { name: string },
       stored: Task.StoredChannels["read"] = {},
-    ): Promise<
-      Record<string, { key: channel.Key; name: string; index: channel.Key }>
-    > => {
+    ): Promise<Record<string, { key: channel.Key; name: string }>> => {
       await ICD.configureEntries(client, [entry], dev, stored);
       const { key: rack } = await client.racks.create({
         name: uniqueName("udp_rack"),
@@ -187,13 +185,13 @@ describe("ICD.configureEntries", () => {
           const fields: ICD.Field[] = messages[0].payload.fields;
           const field = fields.find(({ key }) => key === binding.field);
           assertDefined(field);
-          return [field.name, { key: ch.key, name: ch.name, index: ch.index }] as const;
+          return [field.name, { key: ch.key, name: ch.name }] as const;
         }),
       );
       return Object.fromEntries(deployed);
     };
 
-    it("should give each field a channel with no index, whatever multiplexor value selects it", async () => {
+    it("should give each field a channel, whatever multiplexor value selects it", async () => {
       const dev = { name: uniqueName("port") };
       const deployed = await deploy(
         await createModeEntry(
@@ -206,11 +204,11 @@ describe("ICD.configureEntries", () => {
         dev,
       );
       // The bindings keep the order of the message.
-      expect(Object.values(deployed).map(({ name, index }) => [name, index])).toEqual([
-        [`${dev.name}_1_mode`, 0],
-        [`${dev.name}_1_speed`, 0],
-        [`${dev.name}_1_torque`, 0],
-        [`${dev.name}_1_level`, 0],
+      expect(Object.values(deployed).map(({ name }) => name)).toEqual([
+        `${dev.name}_1_mode`,
+        `${dev.name}_1_speed`,
+        `${dev.name}_1_torque`,
+        `${dev.name}_1_level`,
       ]);
     });
 

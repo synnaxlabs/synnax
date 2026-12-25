@@ -1431,17 +1431,6 @@ func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
 	return int64(n), err
 }
 
-// Keyframe implements domain.RangeReader.
-func (r *logReader) Keyframe(n int64) (int64, bool, error) {
-	r.live()
-	rd, buf := r.seeker()
-	back, ok, err := r.seg.KeyframeBack(rd, r.file, buf, int64(r.offset), uint32(n))
-	if err != nil || !ok {
-		return 0, false, err
-	}
-	return n - int64(back), true, nil
-}
-
 // seeker returns the segment reader that a search for a sample reads through, or nil
 // when reads are not checked, and the scratch space of the search.
 func (r *logReader) seeker() (*segment.Reader, []byte) {

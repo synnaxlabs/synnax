@@ -119,17 +119,12 @@ public:
     }
 };
 
-/// @brief returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
+/// @brief returns a channel of dt with key.
+synnax::channel::Channel
+channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
@@ -158,18 +153,13 @@ struct Config {
         this->read.message = m.key;
     }
 
-    /// @brief adds f to the message and binds it to a float64 channel with key that
-    /// index indexes.
+    /// @brief adds f to the message and binds it to a float64 channel with key.
     template<typename Payload, typename Field>
-    void bind(
-        Field f,
-        const synnax::channel::Key key,
-        const synnax::channel::Key index = 1
-    ) {
+    void bind(Field f, const synnax::channel::Key key) {
         f.key = x::uuid::create();
         std::get<Payload>(this->ic.messages.front().payload).fields.push_back(f);
         this->read.bindings.push_back({.field = f.key, .channel = key});
-        this->channels.insert_or_assign(key, channel(key, x::telem::FLOAT64_T, index));
+        this->channels.insert_or_assign(key, channel(key, x::telem::FLOAT64_T));
     }
 
     /// @brief adds a message of payload to the ICD, which names replies as its
@@ -245,6 +235,15 @@ std::pair<Receiver, x::errors::Error> receiver(
     return Receiver::create(entries, icds, channels, {}, datagram, std::move(now));
 }
 
+/// @brief returns channels a merged with channels b.
+std::map<synnax::channel::Key, synnax::channel::Channel> merged(
+    std::map<synnax::channel::Key, synnax::channel::Channel> a,
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &b
+) {
+    a.insert(b.begin(), b.end());
+    return a;
+}
+
 /// @brief returns the receiver of the entry of cfg on a stream, which sends requests.
 Receiver create(
     const Config &cfg,
@@ -269,6 +268,26 @@ x::errors::Error refused(
     return receiver(entries, icds, channels, false).second;
 }
 
+/// @brief returns the receiver of the entries of a and b, in that order, on a stream.
+Receiver create(const Config &a, const Config &b) {
+    return ASSERT_NIL_P(receiver(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false
+    ));
+}
+
+/// @brief returns the error of creating a receiver of the entries of a and b on a
+/// stream.
+x::errors::Error refused(const Config &a, const Config &b) {
+    return refused(
+        {a.entry(), b.entry()},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels)
+    );
+}
+
 /// @brief returns an unsigned binary field named name in the byte at offset.
 synnax::icd::UnsignedBinaryField
 byte_field(const std::string &name, const std::uint16_t offset) {
@@ -289,11 +308,10 @@ Config pairs(
 }
 
 /// @brief returns the config of lines that start with prefix and hold the value of
-/// channel key after a comma, on index channel index.
+/// channel key after a comma.
 Config lines(
     const std::string &prefix = "",
     const synnax::channel::Key key = 2,
-    const synnax::channel::Key index = 1,
     const std::string &name = "device"
 ) {
     Config cfg{
@@ -304,16 +322,15 @@ Config lines(
     synnax::icd::DelimitedTextField v;
     v.name = "v";
     v.position = 1;
-    cfg.bind<synnax::icd::TextPayload>(v, key, index);
+    cfg.bind<synnax::icd::TextPayload>(v, key);
     return cfg;
 }
 
 /// @brief returns the config of two-byte frames whose first byte is id, and whose byte
-/// at offset holds the value of channel key, on index channel index.
+/// at offset holds the value of channel key.
 Config tagged(
     const std::uint8_t id,
     const synnax::channel::Key key,
-    const synnax::channel::Key index,
     const std::string &name,
     const std::uint16_t offset = 1
 ) {
@@ -331,16 +348,15 @@ Config tagged(
         synnax::icd::FixedFraming{.length = 2},
         name
     };
-    cfg.bind<synnax::icd::BinaryPayload>(byte_field("v", offset), key, index);
+    cfg.bind<synnax::icd::BinaryPayload>(byte_field("v", offset), key);
     return cfg;
 }
 
 /// @brief returns the config of JSON lines that meet match, and whose /v holds the
-/// value of channel key, on index channel index.
+/// value of channel key.
 Config documents(
     std::optional<synnax::icd::JSONMatch> match,
     const synnax::channel::Key key,
-    const synnax::channel::Key index,
     const std::string &name
 ) {
     Config cfg{
@@ -351,7 +367,7 @@ Config documents(
     synnax::icd::FloatJSONField v;
     v.name = "v";
     v.pointer = "/v";
-    cfg.bind<synnax::icd::JSONPayload>(v, key, index);
+    cfg.bind<synnax::icd::JSONPayload>(v, key);
     return cfg;
 }
 
@@ -429,9 +445,9 @@ TEST(Receiver, StampsFrameAfterLastFrame) {
     ASSERT_EQ(times(second, 0), stamps({1}));
 }
 
-/// @brief it should keep each index group aligned with its own index when the
-/// multiplexors select the groups in different frames.
-TEST(Receiver, KeepsGroupsAlignedWithTheirIndexes) {
+/// @brief it should keep each group aligned with its own times when the multiplexors
+/// select the groups in different frames.
+TEST(Receiver, KeepsGroupsAlignedWithTheirTimes) {
     Config cfg{synnax::icd::BinaryPayload{}, synnax::icd::FixedFraming{.length = 2}};
     auto mux = byte_field("mux", 0);
     mux.key = x::uuid::create();
@@ -440,11 +456,11 @@ TEST(Receiver, KeepsGroupsAlignedWithTheirIndexes) {
     auto a = byte_field("a", 1);
     a.multiplexor = mux.key;
     a.multiplex_values = {1};
-    cfg.bind<synnax::icd::BinaryPayload>(a, 2, 1);
+    cfg.bind<synnax::icd::BinaryPayload>(a, 2);
     auto b = byte_field("b", 1);
     b.multiplexor = mux.key;
     b.multiplex_values = {2};
-    cfg.bind<synnax::icd::BinaryPayload>(b, 3, 4);
+    cfg.bind<synnax::icd::BinaryPayload>(b, 3);
     auto r = create(cfg);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 7, 2, 9, 1, 8});
@@ -715,18 +731,18 @@ TEST(Receiver, ReadsWordAsValueOfEntry) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
 }
 
-/// @brief it should write the other index groups of a frame with a field that does not
-/// decode, and warn about the field.
+/// @brief it should skip the frame of a field that does not decode, and warn about the
+/// field.
 TEST(Receiver, WarnsAboutFieldItCannotDecode) {
     Config cfg{synnax::icd::JSONPayload{}, synnax::icd::DelimitedFraming{}};
     synnax::icd::FloatJSONField v;
     v.name = "v";
     v.pointer = "/v";
-    cfg.bind<synnax::icd::JSONPayload>(v, 2, 1);
+    cfg.bind<synnax::icd::JSONPayload>(v, 2);
     auto w = v;
     w.name = "w";
     w.pointer = "/w";
-    cfg.bind<synnax::icd::JSONPayload>(w, 3, 4);
+    cfg.bind<synnax::icd::JSONPayload>(w, 3);
     auto r = create(cfg);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
@@ -738,8 +754,7 @@ TEST(Receiver, WarnsAboutFieldItCannotDecode) {
         res.warning.description,
         "field w: expected a number or boolean, got an object"
     );
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
+    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should skip a frame that belongs to no message without a warning.
@@ -864,7 +879,7 @@ std::vector<std::string> documents_of(const Memory &t) {
 /// @brief it should send a new time in a field with a now default at each send.
 TEST(Receiver, SendsNewTimeAtEachRequest) {
     Steady clock;
-    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    auto cfg = documents(std::nullopt, 2, "doc");
     synnax::icd::TimestampJSONField f;
     f.time_format = "unix_ns";
     f.default_ = synnax::icd::NowTimestampDefault{};
@@ -892,7 +907,7 @@ TEST(Receiver, SendsNewTimeAtEachRequest) {
 /// @brief it should send a new UUID in a field with a random default at each send.
 TEST(Receiver, SendsNewUUIDAtEachRequest) {
     Steady clock;
-    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    auto cfg = documents(std::nullopt, 2, "doc");
     synnax::icd::UUIDJSONField f;
     f.default_ = synnax::icd::RandomUUIDDefault{};
     const auto rq = cfg.request(one_field(f));
@@ -966,15 +981,6 @@ TEST(Receiver, DropsBytesWhenRequestFails) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
-/// @brief returns channels a merged with channels b.
-std::map<synnax::channel::Key, synnax::channel::Channel> merged(
-    std::map<synnax::channel::Key, synnax::channel::Channel> a,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &b
-) {
-    a.insert(b.begin(), b.end());
-    return a;
-}
-
 /// @returns the entry of cfg, which sends a message of start when the transport opens,
 /// and sends requests.
 synnax::bus::ReadEntry starting(
@@ -1015,7 +1021,7 @@ TEST(Receiver, SendsStartRequestAgainAfterReopen) {
 
 /// @brief it should send a new UUID in the start request at each connection.
 TEST(Receiver, SendsNewUUIDInStartRequestAfterReopen) {
-    auto cfg = documents(std::nullopt, 2, 1, "doc");
+    auto cfg = documents(std::nullopt, 2, "doc");
     synnax::icd::UUIDJSONField f;
     f.default_ = synnax::icd::RandomUUIDDefault{};
     const auto entry = starting(cfg, one_field(f));
@@ -1033,9 +1039,9 @@ TEST(Receiver, SendsNewUUIDInStartRequestAfterReopen) {
 /// @brief it should send the start request of each entry in task order, before the
 /// first request.
 TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstRequest) {
-    auto a = lines("A", 2, 1, "first");
-    const auto b = lines("B", 3, 4, "second");
-    auto c = lines("C", 5, 6, "third");
+    auto a = lines("A", 2, "first");
+    const auto b = lines("B", 3, "second");
+    auto c = lines("C", 5, "third");
     Steady clock;
     const auto rq = a.request(text("?"));
     const auto first = starting(a, text("a"), {rq});
@@ -1104,7 +1110,7 @@ TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
     };
     for (const auto &[name, framing, kind]: cases) {
         SCOPED_TRACE(name);
-        auto cfg = documents(std::nullopt, 2, 1, "doc");
+        auto cfg = documents(std::nullopt, 2, "doc");
         cfg.ic.framing = framing;
         const auto rq = cfg.request(synnax::icd::JSONPayload{});
         const auto entry = starting(cfg, synnax::icd::JSONPayload{}, {rq});
@@ -1158,8 +1164,8 @@ TEST(Receiver, RejectsStartRequestThatFramingCannotHold) {
 /// @brief it should return the error of a start request that fails to send, and send
 /// that request and those after it at the next read, but not those that went out.
 TEST(Receiver, SendsStartRequestsThatFailedAtNextRead) {
-    auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     const auto first = starting(a, text("a"));
     const auto second = starting(b, text("b"));
     auto r = ASSERT_NIL_P(
@@ -1177,14 +1183,9 @@ TEST(Receiver, SendsStartRequestsThatFailedAtNextRead) {
 
 /// @brief it should give each frame to the entry with a message that matches it.
 TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
-    const auto a = lines("A", 2, 1, "first");
-    const auto b = lines("B", 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = lines("A", 2, "first");
+    const auto b = lines("B", 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push("B,2\nA,1\n");
     x::telem::Frame fr;
@@ -1196,40 +1197,28 @@ TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
 }
 
-/// @brief it should list the channels, the time groups, and the index channels of each
-/// entry.
+/// @brief it should list the channels and the time groups of each entry.
 TEST(Receiver, ListsChannelsOfEachEntry) {
-    const auto a = lines("A", 2, 1, "first");
-    const auto b = lines("B", 3, 4, "second");
-    const auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = lines("A", 2, "first");
+    const auto b = lines("B", 3, "second");
+    const auto r = create(a, b);
     ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3}));
     ASSERT_EQ(
         r.time_groups(),
         (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
     );
-    ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
 }
 
-/// @brief it should open the writer of the source on the bound channels and the index
-/// channels of the entries, timed by one group for each index.
-TEST(Source, WritesBoundChannelsAndIndexes) {
+/// @brief it should open the writer of the source on the bound channels, with one time
+/// group for each entry.
+TEST(Source, WritesBoundChannels) {
     for (const bool disabled: {false, true}) {
-        const auto a = lines("A", 2, 1, "first");
-        const auto b = lines("B", 3, 4, "second");
-        auto r = ASSERT_NIL_P(receiver(
-            {a.entry(), b.entry()},
-            {a.ic, b.ic},
-            merged(a.channels, b.channels),
-            false
-        ));
+        const auto a = lines("A", 2, "first");
+        const auto b = lines("B", 3, "second");
+        auto r = create(a, b);
         const Source src(nullptr, nullptr, std::move(r), {}, disabled);
         const auto cfg = src.writer_config();
-        ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 3, 1, 4}));
+        ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 3}));
         ASSERT_EQ(
             cfg.time_groups,
             (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
@@ -1241,8 +1230,8 @@ TEST(Source, WritesBoundChannelsAndIndexes) {
 /// @brief it should give each line to the entry whose message has the longest prefix
 /// that starts it, whatever the task order.
 TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
-    const auto a = lines("$GP", 2, 1, "first");
-    const auto b = lines("$GPGGA", 3, 4, "second");
+    const auto a = lines("$GP", 2, "first");
+    const auto b = lines("$GPGGA", 3, "second");
     for (const auto &entries:
          {std::vector{a.entry(), b.entry()}, {b.entry(), a.entry()}}) {
         auto r = ASSERT_NIL_P(
@@ -1262,13 +1251,9 @@ TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
 
 /// @brief it should refuse two entries whose messages have the same prefix.
 TEST(Receiver, RejectsEntriesWithOnePrefix) {
-    const auto a = lines("T", 2, 1, "first");
-    const auto b = lines("T", 3, 4, "second");
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto a = lines("T", 2, "first");
+    const auto b = lines("T", 3, "second");
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1279,13 +1264,9 @@ TEST(Receiver, RejectsEntriesWithOnePrefix) {
 /// @brief it should refuse a JSON entry and a text entry on one transport, as it
 /// refuses messages of different formats in one entry.
 TEST(Receiver, RejectsJSONAndTextEntries) {
-    const auto a = documents(std::nullopt, 2, 1, "first");
-    const auto b = lines("T", 3, 4, "second");
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto a = documents(std::nullopt, 2, "first");
+    const auto b = lines("T", 3, "second");
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1300,14 +1281,9 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     first.value = "a";
     auto second = first;
     second.value = "b";
-    const auto a = documents(first, 2, 1, "first");
-    const auto b = documents(second, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = documents(first, 2, "first");
+    const auto b = documents(second, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push("not json\n");
     x::telem::Frame fr;
@@ -1318,16 +1294,16 @@ TEST(Receiver, WarnsAboutFrameThatNoEntryMatches) {
     ASSERT_TRUE(fr.empty());
 }
 
-/// @brief it should drop a JSON line whose index field repeats the last timestamp, and
-/// warn once the index has not increased for the stall delay.
-TEST(Receiver, WarnsWhenIndexFieldStalls) {
-    auto cfg = documents(std::nullopt, 2, 1, "doc");
+/// @brief it should drop a JSON line whose time field repeats the last timestamp, and
+/// warn once the time has not increased for the stall delay.
+TEST(Receiver, WarnsWhenTimeFieldStalls) {
+    auto cfg = documents(std::nullopt, 2, "doc");
     synnax::icd::TimestampJSONField ts;
     ts.name = "t";
     ts.pointer = "/t";
     ts.time_format = "unix_ns";
     cfg.bind<synnax::icd::JSONPayload>(ts, 1);
-    cfg.channels.insert_or_assign(1, channel(1, x::telem::TIMESTAMP_T, 1));
+    cfg.channels.insert_or_assign(1, channel(1, x::telem::TIMESTAMP_T));
     cfg.read.time = cfg.read.bindings.back().field;
     auto r = create(cfg);
     Memory t;
@@ -1359,26 +1335,20 @@ TEST(Receiver, WarnsWhenIndexFieldStalls) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(fr.empty());
-    ASSERT_EQ(res.warning.message, "Index timestamps not increasing");
+    ASSERT_EQ(res.warning.message, "Timestamps not increasing");
     ASSERT_EQ(
         res.warning.description,
-        "The timestamps of " + cfg.channels.at(1).name +
-            " have not increased for 5s or more, so the Driver drops their samples. "
-            "Check that the device updates its clock"
+        "The timestamps of t have not increased for 5s or more, so the Driver drops their samples. "
+        "Check that the device updates its clock"
     );
 }
 
 /// @brief it should give a binary frame to the entry with a message whose identifier it
 /// meets.
 TEST(Receiver, GivesBinaryFrameToEntryWithMatchingIdentifier) {
-    const auto a = tagged(1, 2, 1, "first");
-    const auto b = tagged(2, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = tagged(1, 2, "first");
+    const auto b = tagged(2, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{2, 7, 1, 5});
     x::telem::Frame fr;
@@ -1397,14 +1367,9 @@ TEST(Receiver, GivesJSONFrameToEntryWhoseRuleItMeets) {
     first.value = "a";
     auto second = first;
     second.value = "b";
-    const auto a = documents(first, 2, 1, "first");
-    const auto b = documents(second, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = documents(first, 2, "first");
+    const auto b = documents(second, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"type": "b", "v": 7})") + "\n");
     x::telem::Frame fr;
@@ -1417,8 +1382,8 @@ TEST(Receiver, GivesJSONFrameToEntryWhoseRuleItMeets) {
 
 /// @brief it should read two entries that read different messages of one ICD.
 TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
-    auto a = lines("A", 2, 1);
-    const auto b = lines("B", 3, 4);
+    auto a = lines("A", 2);
+    const auto b = lines("B", 3);
     a.ic.messages.push_back(b.ic.messages.front());
     const synnax::bus::ReadEntry second{.icd = a.ic.key, .messages = {b.read}};
     auto r = ASSERT_NIL_P(
@@ -1435,8 +1400,8 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
 /// @brief it should name the messages of the entry whose request the framing cannot
 /// hold, when two entries read one ICD.
 TEST(Receiver, NamesMessagesOfEntryWhoseRequestFramingCannotHold) {
-    auto a = lines("A", 2, 1);
-    auto b = lines("B", 3, 4);
+    auto a = lines("A", 2);
+    auto b = lines("B", 3);
     b.ic.messages.front().name = "reply";
     a.ic.messages.push_back(b.ic.messages.front());
     const auto first = a.entry({a.request(text("a"), 1)});
@@ -1457,7 +1422,7 @@ TEST(Receiver, NamesMessagesOfEntryWhoseRequestFramingCannotHold) {
 /// @brief it should say that the entry reads no messages when the framing cannot hold
 /// the request of an entry with no messages.
 TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsRequest) {
-    auto a = lines("A", 2, 1);
+    auto a = lines("A", 2);
     const synnax::bus::ReadEntry empty{
         .icd = a.ic.key,
         .requests = {a.request(text("b\n"), 1)},
@@ -1475,8 +1440,8 @@ TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsRequest) {
 /// the requests a and b at rates a_hz and b_hz on clock. The request a names A as its
 /// reply, and b names B.
 Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {
-    auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     const auto ra = a.request(text("a"), a_hz);
     const auto rb = b.request(text("b"), b_hz);
     return ASSERT_NIL_P(receiver(
@@ -1580,8 +1545,8 @@ TEST(Receiver, SendsNextRequestOnReply) {
 /// last request states.
 TEST(Receiver, HoldsNextRequestForReplyTimeOfMessage) {
     Steady clock;
-    auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     const auto ra = a.request(text("a"));
     a.ic.messages.back().reply_time = 30 * x::telem::MILLISECOND;
     const auto rb = b.request(text("b"));
@@ -1611,8 +1576,8 @@ TEST(Receiver, HoldsNextRequestForReplyTimeOfMessage) {
 /// message names no replies, through the frames that arrive.
 TEST(Receiver, HoldsNextRequestForReplyTimeOfRequestWithNoReplies) {
     Steady clock;
-    auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     const auto ra = a.request(text("a"), Replies{});
     const auto rb = b.request(text("b"));
     auto r = ASSERT_NIL_P(receiver(
@@ -1636,8 +1601,8 @@ TEST(Receiver, HoldsNextRequestForReplyTimeOfRequestWithNoReplies) {
 /// @brief Unruled holds the config of two messages X and Y of one ICD, read by two
 /// entries, whose lines have no prefix and hold the value of channel 2 or 3.
 struct Unruled {
-    Config x = lines("", 2, 1);
-    Config y = lines("", 3, 4);
+    Config x = lines("", 2);
+    Config y = lines("", 3);
     synnax::bus::ReadEntry second;
 
     Unruled() {
@@ -1831,13 +1796,8 @@ TEST(Receiver, RejectsEntriesThatReadOneMessage) {
 /// frame that no later entry matches.
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
     const auto a = pairs();
-    const auto b = tagged(1, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto b = tagged(1, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5, 2, 7});
     x::telem::Frame fr;
@@ -1852,14 +1812,9 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
 /// @brief it should give an entry that reads a text message with no prefix each frame
 /// that no later entry matches.
 TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
-    const auto a = lines("", 2, 1, "first");
-    const auto b = lines("T", 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = lines("", 2, "first");
+    const auto b = lines("T", 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1874,17 +1829,12 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
 /// @brief it should give an entry that reads a JSON message with no match rule each
 /// document that no later entry matches.
 TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
-    const auto a = documents(std::nullopt, 2, 1, "first");
+    const auto a = documents(std::nullopt, 2, "first");
     synnax::icd::StringJSONMatch rule;
     rule.pointer = "/type";
     rule.value = "b";
-    const auto b = documents(rule, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto b = documents(rule, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(
         std::string(R"({"type": "b", "v": 5})") + "\n" + R"({"type": "a", "v": 7})" +
@@ -1902,14 +1852,9 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
 /// @brief it should give the last entry, which reads a message with no prefix, each
 /// frame that no earlier entry matches.
 TEST(Receiver, GivesFrameOfNoOtherEntryToLastCatchAll) {
-    const auto a = lines("T", 2, 1, "first");
-    const auto b = lines("", 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto a = lines("T", 2, "first");
+    const auto b = lines("", 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push("T,5\nX,7\n");
     x::telem::Frame fr;
@@ -1924,14 +1869,10 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToLastCatchAll) {
 /// @brief it should refuse a JSON entry and a binary entry on one transport, as it
 /// refuses messages of different formats in one entry.
 TEST(Receiver, RejectsJSONAndBinaryEntries) {
-    const auto a = documents(std::nullopt, 2, 1, "first");
+    const auto a = documents(std::nullopt, 2, "first");
     Config b{synnax::icd::BinaryPayload{}, synnax::icd::DelimitedFraming{}, "second"};
-    b.bind<synnax::icd::BinaryPayload>(byte_field("v", 1), 3, 4);
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    b.bind<synnax::icd::BinaryPayload>(byte_field("v", 1), 3);
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1941,8 +1882,8 @@ TEST(Receiver, RejectsJSONAndBinaryEntries) {
 
 /// @brief it should refuse two entries that write one channel.
 TEST(Receiver, RejectsEntriesThatWriteOneChannel) {
-    const auto a = lines("A", 2, 1, "first");
-    const auto b = lines("B", 2, 1, "second");
+    const auto a = lines("A", 2, "first");
+    const auto b = lines("B", 2, "second");
     const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
@@ -1961,14 +1902,10 @@ TEST(Receiver, RejectsStreamICDWithoutFraming) {
 
 /// @brief it should refuse entries whose ICDs frame the stream differently.
 TEST(Receiver, RejectsICDsWithDifferentFramings) {
-    const auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    const auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     b.ic.framing = synnax::icd::DelimitedFraming{.delimiter = "\r\n"};
-    const auto err = refused(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused(a, b);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), "ICDs first and second frame the stream differently");
 }
@@ -1984,8 +1921,8 @@ TEST(Receiver, RejectsMissingICD) {
 /// @brief it should name the ICD of a message whose reader fails to create, when the
 /// entries read more than one ICD.
 TEST(Receiver, NamesICDOfMessageThatFails) {
-    const auto a = lines("A", 2, 1, "first");
-    const auto b = lines("B", 3, 4, "second");
+    const auto a = lines("A", 2, "first");
+    const auto b = lines("B", 3, "second");
     const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(err.data(), "message frame of ICD second: channel 3 does not exist");
@@ -1994,8 +1931,8 @@ TEST(Receiver, NamesICDOfMessageThatFails) {
 /// @brief it should name the ICD of a message that the task reads no fields of, when
 /// the entries read more than one ICD.
 TEST(Receiver, NamesICDOfMessageWithNoFieldsRead) {
-    const auto a = lines("A", 2, 1, "first");
-    auto b = lines("B", 3, 4, "second");
+    const auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
     b.read.bindings.clear();
     const auto err = refused({a.entry(), b.entry()}, {a.ic, b.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
@@ -2150,14 +2087,9 @@ TEST(Receiver, KeepsFrameThatMatchingEntryFailsToDecode) {
     synnax::icd::DelimitedTextField v;
     v.name = "v";
     v.position = 2;
-    a.bind<synnax::icd::TextPayload>(v, 2, 1);
-    const auto b = lines("T", 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    a.bind<synnax::icd::TextPayload>(v, 2);
+    const auto b = lines("T", 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push("TT,5\n");
     x::telem::Frame fr;
@@ -2171,24 +2103,18 @@ TEST(Receiver, KeepsFrameThatMatchingEntryFailsToDecode) {
     ASSERT_TRUE(fr.empty());
 }
 
-/// @brief it should write the other index groups of a frame whose field the matching
-/// entry fails to decode, warn about the field, and give the frame to no catch-all of
-/// another entry.
-TEST(Receiver, KeepsFrameWhoseFieldMatchingEntryFailsToDecode) {
+/// @brief it should skip a frame whose field the matching entry fails to decode, warn
+/// about the field, and give the frame to no catch-all of another entry.
+TEST(Receiver, SkipsFrameWhoseFieldMatchingEntryFailsToDecode) {
     synnax::icd::PresentJSONMatch rule;
     rule.pointer = "/v";
-    auto a = documents(rule, 2, 1, "first");
+    auto a = documents(rule, 2, "first");
     synnax::icd::FloatJSONField w;
     w.name = "w";
     w.pointer = "/w";
-    a.bind<synnax::icd::JSONPayload>(w, 3, 4);
-    const auto b = documents(std::nullopt, 5, 6, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    a.bind<synnax::icd::JSONPayload>(w, 3);
+    const auto b = documents(std::nullopt, 5, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": {}})") + "\n");
     x::telem::Frame fr;
@@ -2200,22 +2126,16 @@ TEST(Receiver, KeepsFrameWhoseFieldMatchingEntryFailsToDecode) {
         "message frame of ICD first: field w: expected a number or boolean, got an "
         "object"
     );
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
-    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
+    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should give a binary frame to the entry whose identifier it meets when
 /// that entry fails to decode it, warn about the error, and give the frame to no
 /// catch-all of another entry.
 TEST(Receiver, KeepsBinaryFrameThatMatchingEntryFailsToDecode) {
-    const auto a = tagged(1, 3, 4, "first", 2);
+    const auto a = tagged(1, 3, "first", 2);
     const auto b = pairs();
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto r = create(a, b);
     Memory t;
     t.push(std::vector<std::uint8_t>{1, 5});
     x::telem::Frame fr;
@@ -2235,16 +2155,11 @@ TEST(Receiver, KeepsBinaryFrameThatMatchingEntryFailsToDecode) {
 TEST(Receiver, WarnsAboutJSONFrameThatMeetsRulesOfTwoEntries) {
     synnax::icd::PresentJSONMatch v;
     v.pointer = "/v";
-    const auto a = documents(v, 2, 1, "first");
+    const auto a = documents(v, 2, "first");
     auto w = v;
     w.pointer = "/w";
-    const auto b = documents(w, 3, 4, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {a.entry(), b.entry()},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    const auto b = documents(w, 3, "second");
+    auto r = create(a, b);
     Memory t;
     t.push(std::string(R"({"v": 1, "w": 2})") + "\n");
     x::telem::Frame fr;

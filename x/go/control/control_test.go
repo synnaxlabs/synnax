@@ -44,11 +44,21 @@ var _ = Describe("State", func() {
 		Describe("Override", func() {
 			It("Should override zero-valued fields from other", func() {
 				s := control.Subject{Key: "mykey"}
-				other := control.Subject{Name: "myname", Group: 42}
-				result := s.Override(other)
-				Expect(result.Key).To(Equal("mykey"))
-				Expect(result.Name).To(Equal("myname"))
-				Expect(result.Group).To(Equal(uint32(42)))
+				source := &control.Reference{Type: "schematic", Key: "1"}
+				owner := &control.Reference{Type: "user", Key: "2"}
+				other := control.Subject{
+					Name:   "myname",
+					Group:  42,
+					Source: source,
+					Owner:  owner,
+				}
+				Expect(s.Override(other)).To(Equal(control.Subject{
+					Key:    "mykey",
+					Name:   "myname",
+					Group:  42,
+					Source: source,
+					Owner:  owner,
+				}))
 			})
 			It("Should override with non-zero values from other", func() {
 				s := control.Subject{Key: "original", Name: "original", Group: 1}
@@ -59,7 +69,13 @@ var _ = Describe("State", func() {
 				Expect(result.Group).To(Equal(uint32(2)))
 			})
 			It("Should return the base subject when other is zero-valued", func() {
-				s := control.Subject{Key: "mykey", Name: "myname", Group: 5}
+				s := control.Subject{
+					Key:    "mykey",
+					Name:   "myname",
+					Group:  5,
+					Source: &control.Reference{Type: "task", Key: "1"},
+					Owner:  &control.Reference{Type: "rack", Key: "2"},
+				}
 				result := s.Override(control.Subject{})
 				Expect(result).To(Equal(s))
 			})
@@ -149,6 +165,42 @@ var _ = Describe("State", func() {
 						control.Transfer[string]{From: &state1, To: &state1}.Occurred(),
 					).To(BeFalse())
 				},
+			)
+			DescribeTable(
+				"Should compare the subjects by key and the authorities",
+				func(change func(s *control.State[string]), occurred bool) {
+					state := func() *control.State[string] {
+						return &control.State[string]{
+							Subject: control.Subject{
+								Key:    "cat",
+								Name:   "Hat",
+								Source: &control.Reference{Type: "task", Key: "1"},
+							},
+							Resource:  "cookie",
+							Authority: 12,
+						}
+					}
+					to := state()
+					change(to)
+					Expect(
+						control.Transfer[string]{From: state(), To: to}.Occurred(),
+					).To(Equal(occurred))
+				},
+				Entry(
+					"with nothing changed",
+					func(*control.State[string]) {},
+					false,
+				),
+				Entry(
+					"with another subject",
+					func(s *control.State[string]) { s.Subject.Key = "dog" },
+					true,
+				),
+				Entry(
+					"with another authority",
+					func(s *control.State[string]) { s.Authority = 13 },
+					true,
+				),
 			)
 		})
 

@@ -66,8 +66,9 @@ type Config struct {
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
 	// whose alignment is a multiple of its factor. Of a calculation on a clock of its
 	// own, it keeps the first sample of the read and each factor-th one after it. A
+	// stride above 1 fails at stored video, whose frames need the ones before them. A
 	// limit reduces each channel in Bounds to about PointLimit points. Either way,
-	// every channel on one index keeps the same alignments. Under a limit, Next and
+	// every channel on one clock keeps the same alignments. Under a limit, Next and
 	// Prev with AutoSpan read every remaining sample in their direction when the read
 	// runs calculations.
 	//
@@ -331,15 +332,21 @@ func (s *Service) openCalculated(
 		}
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
+	storedTimes := lo.FilterMap(channels, func(
+		ch channel.Channel,
+		_ int,
+	) (channel.Key, bool) {
+		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
+	})
 	pc, err := openPacer(ctx, pacerConfig{
-		framer:    s.cfg.Framer,
-		modules:   modules,
-		bases:     sortedBases(calcGraph, bases),
-		keep:      keep,
-		untimed:   set.New(cfg.UntimedKeys...),
-		stored:    set.New(storedCfg.Keys...),
-		bounds:    cfg.Bounds,
-		chunkSize: cfg.ChunkSize,
+		framer:      s.cfg.Framer,
+		modules:     modules,
+		bases:       sortedBases(calcGraph, bases),
+		keep:        keep,
+		untimed:     set.New(cfg.UntimedKeys...),
+		storedTimes: storedTimes,
+		bounds:      cfg.Bounds,
+		chunkSize:   cfg.ChunkSize,
 	})
 	if err != nil {
 		return nil, nil, groupSizes{}, err
@@ -451,7 +458,7 @@ func (s *Service) newCalculationGraph(
 	}
 	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
-			if err = calcGraph.Add(ctx, ch, c); err != nil {
+			if err := calcGraph.Add(ctx, ch, c); err != nil {
 				return nil, err
 			}
 		}
@@ -459,21 +466,11 @@ func (s *Service) newCalculationGraph(
 	return calcGraph, nil
 }
 
-// timeKey returns the key whose read gives the group size of ch, a stored channel: its
-// index, or ch itself when it has none, since the clocks of its segments time it.
-func timeKey(ch channel.Channel) channel.Key {
-	if idx := ch.Index(); idx != 0 {
-		return idx
-	}
-	return ch.Key()
-}
-
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
-// follows its own index, or the clocks of its own segments when it has none. A
-// calculated channel follows the concrete channel at the end of its chain of primary
-// inputs. A calculated channel whose chain ends at a calculation with no primary
-// follows every concrete channel under that calculation. modules holds the calculations
-// of the read.
+// follows itself. A calculated channel follows the concrete channel at the end of its
+// chain of primary inputs. A calculated channel whose chain ends at a calculation with
+// no primary follows every concrete channel under that calculation. modules holds the
+// calculations of the read.
 func (s *Service) newGroupSizer(
 	limit telem.LimitReduction,
 	requested []channel.Channel,
@@ -484,17 +481,17 @@ func (s *Service) newGroupSizer(
 	byOutput := lo.KeyBy(modules, func(m compiler.Module) channel.Key {
 		return m.Channel.Key()
 	})
-	baseIndexes := make(map[channel.Key]channel.Key, len(bases))
+	stored := make(set.Set[channel.Key], len(bases))
 	for _, ch := range bases {
 		if !ch.Virtual {
-			baseIndexes[ch.Key()] = timeKey(ch)
+			stored.Add(ch.Key())
 		}
 	}
-	indexes := make(map[channel.Key][]channel.Key, len(requested))
+	sources := make(map[channel.Key]channel.Keys, len(requested))
 	for _, ch := range requested {
 		if !calcGraph.Contains(ch.Key()) {
 			if !ch.Virtual {
-				indexes[ch.Key()] = []channel.Key{timeKey(ch)}
+				sources[ch.Key()] = channel.Keys{ch.Key()}
 			}
 			continue
 		}
@@ -502,25 +499,22 @@ func (s *Service) newGroupSizer(
 		for byOutput[source].Primary != 0 {
 			source = byOutput[source].Primary
 		}
-		if idx, ok := baseIndexes[source]; ok {
-			indexes[ch.Key()] = []channel.Key{idx}
+		if stored.Contains(source) {
+			sources[ch.Key()] = channel.Keys{source}
 			continue
 		}
 		baseKeys, err := calcGraph.BaseKeys(source)
 		if err != nil {
 			return nil, err
 		}
-		var calcIndexes []channel.Key
-		for key := range baseKeys {
-			if idx, ok := baseIndexes[key]; ok {
-				calcIndexes = append(calcIndexes, idx)
-			}
-		}
-		indexes[ch.Key()] = calcIndexes
+		sources[ch.Key()] = lo.Filter(
+			baseKeys.Slice(),
+			func(key channel.Key, _ int) bool { return stored.Contains(key) },
+		)
 	}
 	return &groupSizer{
 		framer:  s.cfg.Framer,
 		limit:   limit,
-		indexes: indexes,
+		sources: sources,
 	}, nil
 }

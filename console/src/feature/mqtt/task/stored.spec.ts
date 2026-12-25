@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import type { channel } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -35,6 +36,7 @@ const BINDINGS = {
   ],
   writes: [
     { type: "plain" as const, topic: "plant/set", field: "f1", channel: 31 },
+    { type: "message" as const, topic: "plant/set", channel: 33 },
     {
       type: "sparkplug" as const,
       group: "plant",
@@ -58,7 +60,11 @@ describe("MQTT.Task stored bindings", () => {
         "plant/a#b#m1": { channels: { "/temp": 11 } },
         "spBv1.0/plant/line1//zone 1/temp": { channels: { "": 21 } },
       },
-      write: { "plant/set#f1": 31, "spBv1.0/plant/line1/ovenA/setpoint": 32 },
+      write: {
+        "plant/set#f1": 31,
+        "plant/set#": 33,
+        "spBv1.0/plant/line1/ovenA/setpoint": 32,
+      },
       edge: { "spBv1.0/plant/line1//mode": 41 },
     });
   });
@@ -113,28 +119,20 @@ describe("MQTT.Task stored bindings", () => {
 describe("MQTT.Task.saveStored", () => {
   const client = createTestClient();
 
-  const createIndexed = async (name: string) => {
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName(`${name}_time`),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [ch] = await createOldChannels(client, [
+  const createKey = async (name: string) => {
+    const [ch] = await client.channels.create([
       {
         name: uniqueName(name),
         dataType: "float64",
-        index: index.key,
       },
     ]);
     return ch.key;
   };
 
-  /** Creates a broker that reads one message on two indexes. */
-  const createTwoIndexBroker = async () => {
-    const temp = await createIndexed("temp");
-    const hum = await createIndexed("hum");
+  /** Creates a broker that reads two fields of one message. */
+  const createTwoFieldBroker = async () => {
+    const temp = await createKey("temp");
+    const hum = await createKey("hum");
     const message = uuid.create();
     const read = { type: "plain" as const, topic: "plant/a", message };
     const reads = [
@@ -146,8 +144,50 @@ describe("MQTT.Task.saveStored", () => {
     return { broker, reads, message };
   };
 
-  it("should keep the reads of a message on another index when a deploy leaves it alone", async () => {
-    const { broker, reads, message } = await createTwoIndexBroker();
+  it("should keep the channel of a whole message until a field takes it", async () => {
+    const [whole, cmd] = await client.channels.create(
+      ["whole", "cmd"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "float64",
+        virtual: true,
+      })),
+    );
+    const rack = await createRack(client);
+    const kept = { type: "message" as const, topic: "plant/set", channel: whole.key };
+    const { key } = await createTypedBroker(client, rack.key, { writes: [kept] });
+    /** Deploys a task that changes the command channels of the broker. */
+    const deploy = async (change: (write: Record<string, channel.Key>) => void) => {
+      const stored = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key }),
+      );
+      const before = deep.copy(stored.properties);
+      change(stored.properties.write);
+      await MQTT.Task.saveStored(client, stored, before);
+      return (await client.mqtt.brokers.retrieve({ key })).writes;
+    };
+    const [other, field] = [uuid.create(), uuid.create()];
+    const plain = {
+      type: "plain" as const,
+      topic: "plant/other",
+      field: other,
+      channel: cmd.key,
+    };
+    const writes = await deploy((write) => {
+      write[`plant/other#${other}`] = cmd.key;
+    });
+    expect(writes).toEqual([kept, plain]);
+    const taken = await deploy((write) => {
+      delete write["plant/set#"];
+      write[`plant/set#${field}`] = whole.key;
+    });
+    expect(taken).toEqual([
+      plain,
+      { type: "plain", topic: "plant/set", field, channel: whole.key },
+    ]);
+  });
+
+  it("should keep the reads of a message that a deploy leaves alone", async () => {
+    const { broker, reads, message } = await createTwoFieldBroker();
     const field = uuid.create();
     const stored = MQTT.Task.storedBrokerOf(broker);
     expect(stored.properties.read[`plant/a#${message}`].channels).toEqual({
@@ -172,10 +212,30 @@ describe("MQTT.Task.saveStored", () => {
     ]);
   });
 
+  it("should store a write after a person deletes the channel of another", async () => {
+    const gone = await createKey("gone");
+    const cmd = await createKey("cmd");
+    const { key: rack } = await createRack(client);
+    const { key } = await createTypedBroker(client, rack, {
+      writes: [{ type: "message", topic: "plant/old", channel: gone }],
+    });
+    await client.mqtt.brokers.retrieve({ key });
+    await client.channels.delete(gone);
+    const retrieve = async () => await client.mqtt.brokers.retrieve({ key });
+    await expect.poll(async () => (await retrieve()).writes).toEqual([]);
+    const stored = MQTT.Task.storedBrokerOf(await retrieve());
+    const before = stored.properties;
+    const properties = { ...before, write: { "plant/new#": cmd } };
+    await MQTT.Task.saveStored(client, { ...stored, properties }, before);
+    expect((await retrieve()).writes).toEqual([
+      { type: "message", topic: "plant/new", channel: cmd },
+    ]);
+  });
+
   it("should replace every read of a message that a deploy changes", async () => {
-    const { broker, message } = await createTwoIndexBroker();
+    const { broker, message } = await createTwoFieldBroker();
     const stored = MQTT.Task.storedBrokerOf(broker);
-    const next = await createIndexed("next");
+    const next = await createKey("next");
     const before = stored.properties;
     const properties = {
       ...before,

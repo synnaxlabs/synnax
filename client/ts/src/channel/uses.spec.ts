@@ -16,7 +16,6 @@ import { ni } from "@/ni";
 import {
   createTestClient,
   expectUsesFetchOnlyOnMatch,
-  newIndexedPair,
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
@@ -48,17 +47,6 @@ const createSchematic = async (ch: channel.Channel) => {
 };
 
 describe("Uses", () => {
-  it("should include the channel that reads an index channel", async () => {
-    const [index, data] = await newIndexedPair(client);
-    const [result] = await client.channels.retrieve({
-      where: { key: { eq: index.key }, used: { eq: true } },
-      includeUses: true,
-    });
-    expect(result.uses).toEqual([
-      { id: { type: "channel", key: String(data.key) }, direction: "read" },
-    ]);
-  });
-
   it("should keep only used or only unused channels", async () => {
     const used = await createChannel();
     const unused = await createChannel();

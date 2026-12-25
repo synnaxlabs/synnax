@@ -32,29 +32,15 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		db        *testDB
-		idx, data cesium.ChannelKey
-		keys      []cesium.ChannelKey
-		channels  []cesiumtestutil.Channel
-		live      = control.Subject{Key: "live", Name: "Live"}
-		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
+		db       *testDB
+		data     cesium.ChannelKey
+		live     = control.Subject{Key: "live", Name: "Live"}
+		backfill = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = openTestDB(ctx, xfs.NewMem())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		keys = []cesium.ChannelKey{idx, data}
-		channels = []cesiumtestutil.Channel{
-			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			{Key: data, Index: idx, DataType: telem.Int64T},
-		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		data = db.createStored(ctx, telem.Int64T)
 	})
-	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(make([]int64, len(seconds))),
-		})
-	}
 	open := func(
 		ctx SpecContext,
 		subject control.Subject,
@@ -64,7 +50,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, storageConfig{
 			ControlSubject: subject,
-			Channels:       keys,
+			Channels:       []cesium.ChannelKey{data},
 			Start:          start,
 			Mode:           mode,
 		}))
@@ -88,10 +74,10 @@ var _ = Describe("Service", func() {
 			return ok && chErr.Key == channel.Key(key)
 		}, fmt.Sprintf("a channel error of channel %d", key))
 	}
-	// deleteRange deletes tr from idx and names the holder in a refusal.
+	// deleteRange deletes tr from data and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
 		return db.svc.NameHolder(
-			db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr),
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr),
 		)
 	}
 
@@ -102,14 +88,14 @@ var _ = Describe("Service", func() {
 			start := 15 * telem.SecondTS
 			Expect(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: backfill,
-				Channels:       keys,
+				Channels:       []cesium.ChannelKey{data},
 				Start:          start,
 				Mode:           writer.ModePersistOnly,
 			})).Error().To(SatisfyAll(
 				MatchError(control.ErrHeld),
 				refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
 				Not(MatchError(ContainSubstring("control authority"))),
-				ofChannel(idx),
+				ofChannel(data),
 			))
 		})
 
@@ -123,10 +109,10 @@ var _ = Describe("Service", func() {
 				))
 				w := open(ctx, backfill, 0, writer.ModePersistOnly)
 				refused := SatisfyAll(
-					MatchError(validate.ErrValidation), holds, ofChannel(idx),
+					MatchError(validate.ErrValidation), holds, ofChannel(data),
 				)
 				// The log refuses the commit of the write.
-				MustSucceed(w.Write(ctx, frame(20)))
+				MustSucceed(w.Write(ctx, w.frame([]cesium.ChannelKey{data}, 20)))
 				Expect(w.Commit(ctx)).Error().To(refused)
 				Expect(w.Close()).To(refused)
 				Expect(l.Close()).To(Succeed())
@@ -157,7 +143,7 @@ var _ = Describe("Service", func() {
 				"live writer that opened before it",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				MustSucceed(l.Write(ctx, frame(100, 101)))
+				MustSucceed(l.Write(ctx, l.frame([]cesium.ChannelKey{data}, 100, 101)))
 				// The log moves the claim of a live writer at a commit.
 				MustSucceed(l.Commit(ctx))
 				b := open(
@@ -166,12 +152,14 @@ var _ = Describe("Service", func() {
 					20*telem.SecondTS,
 					writer.ModePersistOnly,
 				)
-				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
+				MustSucceed(
+					b.Write(ctx, b.frame([]cesium.ChannelKey{data}, 20, 25, 30)),
+				)
 				MustSucceed(b.Commit(ctx))
 				tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
 					refusal(tr, "writer "+backfill.String()),
-					ofChannel(idx),
+					ofChannel(data),
 				))
 				Expect(b.Close()).To(Succeed())
 				Expect(l.Close()).To(Succeed())
@@ -182,11 +170,11 @@ var _ = Describe("Service", func() {
 			"Should name a live writer whose domain starts before its open",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
-				MustSucceed(l.Write(ctx, frame(5, 6)))
+				MustSucceed(l.Write(ctx, l.frame([]cesium.ChannelKey{data}, 5, 6)))
 				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
 					refusal(tr, "writer "+live.String()),
-					ofChannel(idx),
+					ofChannel(data),
 				))
 				Expect(l.Close()).To(Succeed())
 			},
@@ -206,11 +194,15 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should name a writer with no holder as a writer", func(ctx SpecContext) {
+			clock := MustSucceed(newClockKeys(ctx, 1))[0]
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Types:    cesiumtestutil.Types(channels...),
-				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{clock, data},
+				Clock:    clock,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					clock: telem.TimestampT,
+					data:  telem.Int64T,
+				},
+				Start: 10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -221,14 +213,24 @@ var _ = Describe("Service", func() {
 			"Should keep a refused commit a validation error",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				clock := MustSucceed(newClockKeys(ctx, 1))[0]
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: keys,
-					Clock:    idx,
-					Types:    cesiumtestutil.Types(channels...),
-					Start:    1 * telem.SecondTS,
-					Bounded:  true,
+					Channels: []cesium.ChannelKey{clock, data},
+					Clock:    clock,
+					Types: map[cesium.ChannelKey]telem.DataType{
+						clock: telem.TimestampT,
+						data:  telem.Int64T,
+					},
+					Start:   1 * telem.SecondTS,
+					Bounded: true,
 				}))
-				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 30),
+						telem.NewSeriesV[int64](1, 30),
+					},
+				), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }
 				Expect(w.Commit(ctx, nil)).Error().To(WithTransform(named, SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -257,28 +259,19 @@ var _ = Describe("Service", func() {
 		ctx SpecContext,
 	) {
 		for i := range 20 {
-			d := GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesiumtestutil.Channel{Key: d, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			d := db.createStored(ctx, telem.Int64T)
 			start := telem.TimeStamp(10*(i+1)) * telem.SecondTS
 			w := MustSucceed(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: live,
-				Channels:       []cesium.ChannelKey{idx, d},
+				Channels:       []cesium.ChannelKey{d},
 				Start:          start,
 				Mode:           writer.ModePersistStream,
 			}))
-			MustSucceed(w.Write(ctx, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, d},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(
-						start/telem.SecondTS,
-						start/telem.SecondTS+1,
-					),
-					telem.NewSeriesV[int64](1, 2),
-				},
-			)))
+			second := start / telem.SecondTS
+			MustSucceed(w.Write(
+				ctx,
+				w.frame([]cesium.ChannelKey{d}, second, second+1),
+			))
 			closed := make(chan error, 1)
 			go func() { closed <- w.Close() }()
 			Eventually(ctx, func() error {
@@ -330,8 +323,7 @@ var _ = Describe("Service on a skipped directory", func() {
 	) {
 		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		})).To(Succeed())
 		Expect(open(ctx)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrMetaInvalid),

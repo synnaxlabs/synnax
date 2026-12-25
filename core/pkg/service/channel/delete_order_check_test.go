@@ -38,12 +38,11 @@ var _ = Describe("Delete order", func() {
 		chSvc = openService(ctx, node)
 	})
 
-	createIndex := func(ctx SpecContext) channel.Channel {
+	createStored := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Int64T,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chSvc.NewWriter(tx).Create(ctx, &ch)
@@ -52,15 +51,16 @@ var _ = Describe("Delete order", func() {
 	}
 	open := func(ctx context.Context, key channel.Key) (*framer.Writer, error) {
 		return node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
+			ControlSubject: control.Subject{Name: "waiting"},
 			Keys:           channel.Keys{key},
 			Start:          telem.SecondTS,
+			ArrivalTimed:   new(true),
 		})
 	}
 
 	It("Should fail as not found a writer open that waits out the commit of a delete "+
 		"of its stored channel", func(ctx SpecContext) {
-		ch := createIndex(ctx)
+		ch := createStored(ctx)
 		opened := make(chan error, 1)
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			Expect(chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
@@ -90,7 +90,7 @@ var _ = Describe("Delete order", func() {
 		"Should fail the commit of a delete, and keep the stored channel, when a writer "+
 			"opens on it after the Delete call",
 		func(ctx SpecContext) {
-			ch := createIndex(ctx)
+			ch := createStored(ctx)
 			type opened struct {
 				w   *framer.Writer
 				err error
@@ -116,7 +116,7 @@ var _ = Describe("Delete order", func() {
 			Expect(chSvc.NewRetrieve().
 				Where(channel.MatchKeys(ch.Key())).
 				Exists(ctx, node.DB)).To(BeTrue())
-			written := telem.NewSeriesSecondsTSV(1, 2)
+			written := telem.NewSeriesV[int64](1, 2)
 			Expect(o.w.Write(frame.NewUnary(ch.Key(), written))).To(BeTrue())
 			_, authorized := MustSucceed2(o.w.Commit())
 			Expect(authorized).To(BeTrue())

@@ -11,9 +11,11 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -25,8 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,16 +40,22 @@ type readResolver struct {
 	icds         *icd.Service
 	enumerations *enumeration.Service
 	channels     icdv0.Channels
-	servers      *server.Service
-	reads        read.Resolver
-	writes       write.Resolver
-	ins          alamos.Instrumentation
+	// imported is what converts the inline records of a v0.62 config.
+	imported icdv0.Channels
+	servers  *server.Service
+	reads    read.Resolver
+	statuses *status.Service
+	writes   write.Resolver
+	ins      alamos.Instrumentation
 }
 
 // resolve moves the inline requests and fields of cfg into a new ICD named name, then
 // checks each endpoint of cfg, and the request that it sends, against its ICD and its
 // channels, read through snap. It returns the write that creates the ICD and the
-// enumerations of its fields, or nil when cfg holds no inline fields.
+// enumerations of its fields, or nil when cfg holds no inline fields. One write stores
+// one task, so when the fields of an endpoint have more than one time, cfg reads only
+// the fields of the first. The write then also sets a warning status that names the
+// others. An import has no inline fields here, since importInline moved them.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -61,28 +72,139 @@ func (r readResolver) resolve(
 	if err != nil {
 		return nil, err
 	}
-	in := enumeration.NewPendingInterner()
-	ic, ok, err := v5.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
-	)
+	l, ok, err := r.lift(ctx, snap, name, cfg)
 	if err != nil {
 		return nil, err
 	}
 	pending := make(map[icd.Key]icd.ICD)
 	if ok {
-		pending[ic.Key] = ic
+		pending[l.ICD.Key] = l.ICD
 	}
-	err = r.check(ctx, snap, cfg, pending, in.Pending(), keep)
+	err = r.check(ctx, snap, cfg, pending, l.enumerations, keep)
 	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
-		if err != nil {
+		if err := r.create(ctx, tx, l); err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		warning, ok := unreadWarning(name, l.ResolvedRead)
+		if !ok {
+			return nil
+		}
+		warning.Variant, warning.Time = status.VariantWarning, telem.Now()
+		return r.statuses.NewWriter(tx).Set(ctx, &warning)
 	}, nil
+}
+
+// importInline is resolve for the inline requests and fields of cfg, a config from a
+// file. It creates the ICD and the enumerations, and warns through opts.
+func (r readResolver) importInline(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	opts imex.ImportOptions,
+	_ bool,
+	cfg *ReadConfig,
+) error {
+	l, ok, err := r.lift(ctx, tx, name, cfg)
+	if err != nil || !ok {
+		return err
+	}
+	if err := r.create(ctx, tx, l); err != nil {
+		return err
+	}
+	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {
+		return opts.Report(ctx, tx, r.statuses, r.ins, warning)
+	}
+	return nil
+}
+
+// liftedRead is what the lift of an inline config makes and does not store.
+type liftedRead struct {
+	v5.ResolvedRead
+	enumerations []enumeration.Enumeration
+}
+
+// lift moves the inline requests and fields of cfg into a new ICD named name. It
+// returns false when cfg holds none.
+func (r readResolver) lift(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	name string,
+	cfg *ReadConfig,
+) (liftedRead, bool, error) {
+	in := enumeration.NewPendingInterner()
+	resolved, ok, err := v5.ResolveReadConfig(
+		ctx, snap, r.imported, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
+	)
+	if err != nil {
+		return liftedRead{}, false, err
+	}
+	return liftedRead{ResolvedRead: resolved, enumerations: in.Pending()}, ok, nil
+}
+
+// create stores the enumerations and the ICD of l.
+func (r readResolver) create(ctx context.Context, tx gorp.Tx, l liftedRead) error {
+	if err := r.enumerations.NewWriter(tx).CreateMany(ctx, l.enumerations); err != nil {
+		return err
+	}
+	return r.icds.NewWriter(tx).Create(ctx, &l.ICD)
+}
+
+// unreadWarning returns a warning that names each field of resolved.Further, which the
+// task named name does not read. It returns false when there is none.
+func unreadWarning(name string, resolved v5.ResolvedRead) (status.Status[any], bool) {
+	icds := map[icd.Key]icd.ICD{resolved.ICD.Key: resolved.ICD}
+	var unread []string
+	for _, cfg := range resolved.Further {
+		for _, ep := range cfg.Endpoints {
+			at := readName(ep, icds)
+			for _, rm := range ep.Messages {
+				unread = append(unread, fieldNames(resolved.ICD, rm, at)...)
+			}
+		}
+	}
+	if len(unread) == 0 {
+		return status.Status[any]{}, false
+	}
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported a task without some of its fields",
+		Description: fmt.Sprintf(
+			"A read of an endpoint now stores all its values at one time. The file "+
+				"gives more than one time to an endpoint, so the task does not read "+
+				"%s. To read them, create a second task that reads the same message "+
+				"of ICD %q with their time.",
+			strings.Join(unread, ", "),
+			resolved.ICD.Name,
+		),
+	}, true
+}
+
+// fieldNames returns the name of the time field of rm and of each field that rm binds,
+// in the order of its message of ic, with the endpoint at that reads it.
+func fieldNames(ic icd.ICD, rm icd.ReadMessage, at string) []string {
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
+		return nil
+	}
+	p, ok := msg.Payload.Variant.(icd.JSONPayload)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, f := range p.Fields {
+		key := f.Base().Key
+		if rm.Time != nil && *rm.Time == key ||
+			slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
+				return b.Field == key
+			}) {
+			names = append(names, fmt.Sprintf("%q of %s", f.Base().Name, at))
+		}
+	}
+	return names
 }
 
 // check checks each enabled endpoint of cfg, and the request that it sends, against

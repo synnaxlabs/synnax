@@ -51,8 +51,8 @@ class Registry:
     ) -> Callable[[Callable[[Latest], None]], Callable[[Latest], None]]:
         """Registers the decorated function to run when filter_f passes.
 
-        filter_f runs on each frame that holds one of the channels, once every channel
-        has a value.
+        filter_f runs on each frame that holds samples of one of the channels, once
+        every channel has a value.
 
         :param channels: The channels the handler reads.
         :param filter_f: Returns true when the handler should run.
@@ -89,7 +89,7 @@ class Registry:
                 latest = Latest(state)
                 for h in self._handlers:
                     if (
-                        any(key in frame for key in h.channels)
+                        any(key in frame and len(frame[key]) > 0 for key in h.channels)
                         and h.channels.issubset(state.value)
                         and h.filter(latest)
                     ):

@@ -97,6 +97,8 @@ type WriteType = v0.WriteType
 const (
 	// PlainWriteType binds a field of a message published to a topic to a channel.
 	PlainWriteType WriteType = v0.PlainWriteType
+	// MessageWriteType binds the whole message published to a topic to a channel.
+	MessageWriteType WriteType = v0.MessageWriteType
 	// SparkplugWriteType binds a Sparkplug B tag to the channel whose commands write
 	// it.
 	SparkplugWriteType WriteType = v0.SparkplugWriteType
@@ -104,6 +106,9 @@ const (
 
 // PlainWrite binds a field of a message published to a topic to a channel.
 type PlainWrite = v0.PlainWrite
+
+// MessageWrite binds the whole message published to a topic to a channel.
+type MessageWrite = v0.MessageWrite
 
 // SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it.
 type SparkplugWrite = v0.SparkplugWrite

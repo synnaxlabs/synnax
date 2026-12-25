@@ -13,15 +13,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstdint>
 #include <deque>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -42,50 +39,6 @@ inline bool reopens(const x::errors::Error &err) {
     return kind == synnax::errors::Kind::TRANSIENT ||
            kind == synnax::errors::Kind::INTERRUPTED;
 }
-
-/// @brief the stamps of an index that the bus gave. It keeps at least the newest KEPT
-/// and at most twice as many, so it does not grow with the stream. Of the older ones it
-/// keeps only the first and the last, and counts each stamp between them as given: a
-/// stamp of another writer in a gap comes from the Core soon after the gap, while data
-/// on an old stamp of the bus can come at any time.
-class Shown {
-public:
-    static constexpr size_t KEPT = 1 << 14;
-
-private:
-    /// @brief the newest stamps, in order.
-    std::vector<std::int64_t> newest;
-    /// @brief the first and the last of the older stamps.
-    std::int64_t first = std::numeric_limits<std::int64_t>::max();
-    std::int64_t last = std::numeric_limits<std::int64_t>::min();
-
-public:
-    /// @brief adds stamps, which are in order.
-    void add(const std::vector<std::int64_t> &stamps) {
-        const auto size = static_cast<std::ptrdiff_t>(this->newest.size());
-        const bool follows = size == 0 || this->newest.back() <= stamps.front();
-        this->newest.insert(this->newest.end(), stamps.begin(), stamps.end());
-        if (!follows)
-            std::ranges::inplace_merge(this->newest, this->newest.begin() + size);
-        if (this->newest.size() <= 2 * KEPT) return;
-        const auto kept = this->newest.end() - KEPT;
-        this->first = std::min(this->first, this->newest.front());
-        this->last = std::max(this->last, *(kept - 1));
-        this->newest.erase(this->newest.begin(), kept);
-    }
-
-    /// @brief reports whether the bus gave each of stamps, which are in order.
-    [[nodiscard]] bool holds(const std::vector<std::int64_t> &stamps) const {
-        auto at = std::ranges::lower_bound(this->newest, stamps.front());
-        return std::ranges::all_of(stamps, [&](const std::int64_t stamp) {
-            if (this->first <= stamp && stamp <= this->last) return true;
-            at = std::find_if(at, this->newest.end(), [stamp](const std::int64_t s) {
-                return s >= stamp;
-            });
-            return at != this->newest.end() && *at == stamp;
-        });
-    }
-};
 
 /// @brief a pipeline Streamer that merges local bus frames with Core frames. The Core
 /// half reads on a background thread, so bus frames never wait for the Core. No
@@ -117,9 +70,6 @@ class Streamer final : public ::driver::pipeline::Streamer {
     bool server_done = false;
     std::atomic<bool> closed{false};
     x::errors::Error server_err{x::errors::NIL};
-
-    /// @brief the stamps of each index that the bus gave. Used only by poll().
-    std::unordered_map<synnax::channel::Key, Shown> shown;
 
     std::mutex notify_mu;
     std::condition_variable notify_cv;
@@ -170,16 +120,12 @@ public:
             if (local.frame.empty()) continue;
             VLOG(1) << "[bus.streamer] delivering local frame with "
                     << local.frame.size() << " channels (bypassed Core)";
-            this->record_shown(local.frame);
             return local;
         }
         std::lock_guard lock(this->server_mu);
-        while (!this->server_frames.empty()) {
+        if (!this->server_frames.empty()) {
             auto core = std::move(this->server_frames.front());
             this->server_frames.pop_front();
-            const bool sent_empty = core.frame.empty();
-            core.frame = this->drop_shown(std::move(core.frame));
-            if (core.frame.empty() && !sent_empty) continue;
             VLOG(1) << "[bus.streamer] delivering Core frame with " << core.frame.size()
                     << " channels";
             return core;
@@ -247,40 +193,6 @@ public:
     }
 
 private:
-    /// @brief whether series holds the stamps of the index key.
-    static bool
-    is_index(const synnax::channel::Key key, const x::telem::Series &series) {
-        return key != 0 && series.clock == key && !series.empty();
-    }
-
-    /// @brief records the stamps of each index in a frame of the bus.
-    void record_shown(const x::telem::Frame &frame) {
-        for (const auto &[key, series]: frame) {
-            if (is_index(key, series))
-                this->shown[key].add(series.values<std::int64_t>());
-        }
-    }
-
-    /// @brief removes from the channels of a Core frame each index whose stamps the bus
-    /// already gave, which the Core sends again beside the data of another writer. They
-    /// stay the time of that data.
-    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame) const {
-        if (this->shown.empty()) return std::move(frame);
-        const auto was_shown = [this](const auto key, const auto &series) {
-            if (!is_index(key, series)) return false;
-            const auto it = this->shown.find(key);
-            return it != this->shown.end() &&
-                   it->second.holds(series.template values<std::int64_t>());
-        };
-        std::vector<synnax::channel::Key> repeated;
-        for (const auto &[key, series]: frame)
-            if (was_shown(key, series)) repeated.push_back(key);
-        if (repeated.empty()) return std::move(frame);
-        return std::move(frame).keep([&repeated](const synnax::channel::Key key) {
-            return !std::ranges::contains(repeated, key);
-        });
-    }
-
     void run_core(x::errors::Error err) {
         if (this->core != nullptr) err = this->read_core();
         while (reopens(err) && this->breaker.running()) {
@@ -338,7 +250,7 @@ private:
         while (!err) {
             auto [frame, read_err] = this->core->read();
             err = read_err;
-            if (err || frame.empty()) continue;
+            if (err || (frame.empty() && !frame.has_times())) continue;
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(
@@ -362,7 +274,7 @@ private:
 class StreamerFactory final : public ::driver::pipeline::StreamerFactory {
     std::shared_ptr<::driver::pipeline::StreamerFactory> server;
     std::shared_ptr<Bus> bus;
-    x::control::Subject subject;
+    x::control::WriterSubject subject;
     x::breaker::Config breaker_config;
 
 public:
@@ -370,7 +282,7 @@ public:
     StreamerFactory(
         std::shared_ptr<::driver::pipeline::StreamerFactory> server,
         const std::shared_ptr<Bus> &bus,
-        x::control::Subject subject,
+        x::control::WriterSubject subject,
         x::breaker::Config breaker_config
     ):
         server(std::move(server)),

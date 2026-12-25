@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { canvas, value } from "@synnaxlabs/pluto/ether";
+import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -18,7 +20,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
@@ -26,6 +28,7 @@ import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
 import {
   createConsoleWrapper,
+  getBySelector,
   MONACO_TIMEOUT,
   selectTestProject,
   uniqueToken,
@@ -38,6 +41,8 @@ const renderAppPalette = async () => {
   const { wrapper, store } = await createConsoleWrapper({
     client,
     bindings: Command.BINDINGS,
+    additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
+    telemetry: true,
   });
   await selectTestProject(store, client);
   render(
@@ -211,30 +216,100 @@ describe("Palette", () => {
     });
   });
 
+  describe("channel plot", () => {
+    const getPlot = (): HTMLElement =>
+      getBySelector(document.body, ".console-channel-preview");
+
+    it("should draw only the channel where the arrow stops", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const names = Array.from({ length: 5 }, (_, i) => `${tok}_${i}`);
+      await client.channels.create(
+        names.map((name) => ({ name, dataType: DataType.FLOAT32 })),
+      );
+      const input = await openPalette();
+      fireEvent.change(input, { target: { value: tok } });
+      await Promise.all(names.map(findResult));
+      await waitFor(() => expect(getPlot().querySelector("canvas")).not.toBeNull());
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const wait = (ms: number): void =>
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+      const seen = new Set<Element>();
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+          fireEvent.keyUp(input, { key: "ArrowDown", code: "ArrowDown" });
+        });
+        seen.add(getPlot());
+        wait(100);
+        expect(getPlot().querySelector("canvas")).toBeNull();
+      }
+      expect(seen.size).toBe(4);
+      wait(50);
+      expect(getPlot().querySelectorAll("canvas")).toHaveLength(2);
+      expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
+    });
+
+    it.each([
+      { lines: 3, whole: true },
+      { lines: 30, whole: false },
+    ])(
+      "should fit under a calculation of $lines lines in a short pane",
+      async ({ lines, whole }) => {
+        const { client } = await renderAppPalette();
+        const name = uniqueName("calc");
+        const code = Array.from({ length: lines - 1 }, (_, i) => `v${i} := ${i}`);
+        await client.calculations.create({
+          name,
+          expression: [...code, "return 1"].join("\n"),
+        });
+        fireEvent.change(await openPalette(), { target: { value: name } });
+        await findResult(name);
+        await waitFor(() => {
+          getBySelector(document.body, ".console-code-preview");
+          getBySelector(getPlot(), "canvas");
+        });
+        // The browser reports a cut of the code within two frames.
+        await act(async () => {
+          await scheduler.nextFrame();
+          await scheduler.nextFrame();
+        });
+        const pane = getBySelector<HTMLElement>(
+          document.body,
+          ".console-palette__pane-body",
+        );
+        if (!whole) await within(pane).findByText(`${lines} lines`);
+        const box = getBySelector(pane, ".console-code-preview");
+        const { top, bottom, height } = getPlot().getBoundingClientRect();
+        expect(top).toBeGreaterThan(box.getBoundingClientRect().bottom);
+        expect(bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
+        const needed = Number.parseFloat(getComputedStyle(getPlot()).flexBasis);
+        expect(height).toBeGreaterThanOrEqual(needed);
+        expect(within(pane).queryByText(`${lines} lines`) == null).toBe(whole);
+      },
+    );
+  });
+
   describe("description", () => {
     const createChannels = async (
       client: ReturnType<typeof createTestClient>,
       tok: string,
       description: string,
     ) => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: uniqueName("time"),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [byName, byDescription] = await createOldChannels(client, [
+      const [byName, byDescription] = await client.channels.create([
         {
           name: `${tok}_pt`,
           dataType: DataType.FLOAT32,
-          index: index.key,
           description: `Pressure at the ${tok} outlet`,
         },
         {
           name: uniqueName("pt"),
           dataType: DataType.FLOAT32,
-          index: index.key,
           description,
         },
       ]);

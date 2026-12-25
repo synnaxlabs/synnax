@@ -1010,7 +1010,7 @@ std::optional<Master::Model> Master::read_model(const uint16_t pos) {
     if ((rec.mbx_proto & ECT_MBXPROT_COE) == 0) return model;
     const auto [count, err] = this->read_sdo(pos, DETECTED_MODULES_INDEX, 0);
     if (err.matches(coe::OBJECT_MISSING)) return model;
-    if (err) return std::nullopt;
+    if (err || count > coe::MAX_SUB_INDEX) return std::nullopt;
     auto &modules = std::get<3>(model);
     for (uint32_t i = 1; i <= count; ++i) {
         const auto [module, module_err] = this->read_sdo(

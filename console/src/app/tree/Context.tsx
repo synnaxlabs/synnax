@@ -23,7 +23,6 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
-import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { RTSP } from "@/feature/rtsp";
@@ -59,14 +58,14 @@ const GROUP_MEMBERS: Group.Member[] = [
   UDP.GROUP_MEMBER,
   WebSocket.GROUP_MEMBER,
   RTSP.GROUP_MEMBER,
-  Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
   Log.GROUP_MEMBER,
   Table.GROUP_MEMBER,
   Video.GROUP_MEMBER,
-  Panel.GROUP_MEMBER,
 ];
+
+const GROUP_ITEMS = Group.createTreeItems(GROUP_MEMBERS);
 
 const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
@@ -88,10 +87,9 @@ const TREE_ITEMS: Tree.Items = {
   ...WebSocket.TREE_ITEMS,
   ...RTSP.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
-  ...Group.createTreeItems(GROUP_MEMBERS),
+  ...GROUP_ITEMS,
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
-  ...Panel.TREE_ITEMS,
   ...Project.TREE_ITEMS,
   ...Rack.TREE_ITEMS,
   ...Schematic.TREE_ITEMS,
@@ -101,10 +99,20 @@ const TREE_ITEMS: Tree.Items = {
   ...Task.TREE_ITEMS,
 };
 
+const ROOT_ITEMS: Tree.Items = {
+  arc_directory: Arc.TREE_ITEMS.arc_directory,
+  channel: GROUP_ITEMS.group,
+  device: GROUP_ITEMS.group,
+};
+
 export interface ContextProps extends PropsWithChildren<{}> {}
 
 export const Context = ({ children }: ContextProps): ReactElement => (
-  <Tree.Provider items={TREE_ITEMS} contextMenus={PlatformGroup.TREE_CONTEXT_MENUS}>
+  <Tree.Provider
+    items={TREE_ITEMS}
+    rootItems={ROOT_ITEMS}
+    contextMenus={PlatformGroup.TREE_CONTEXT_MENUS}
+  >
     {children}
   </Tree.Provider>
 );

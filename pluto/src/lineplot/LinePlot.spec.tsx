@@ -14,7 +14,7 @@ import {
   query,
   type ranger,
 } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -437,22 +437,9 @@ describe("LinePlot", () => {
       x?: channel.Key;
       update: (next: Partial<LinePlot.LinePlotProps>) => void;
     }> => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
       const lines = await Promise.all(
         labels.map(async (label, i) => {
-          const [data] = await createOldChannels(client, [
-            {
-              name: id.create(),
-              dataType: "float32",
-              index: index.key,
-            },
-          ]);
+          const data = await newStoredChannel(client, DataType.FLOAT32);
           return { ...LINE, key: `${LINE.key}${i || ""}`, yChannel: data.key, label };
         }),
       );
@@ -460,9 +447,7 @@ describe("LinePlot", () => {
       let x: channel.Key | undefined;
       if (relative) await setRelative(key, lines);
       else if (xChannel) {
-        const [ch] = await createOldChannels(client, [
-          { name: id.create(), dataType: "float32", index: index.key },
-        ]);
+        const ch = await newStoredChannel(client, DataType.FLOAT32);
         x = ch.key;
         await setX(key, { channel: x, kind: { type: "value" } }, lines);
       }

@@ -70,7 +70,7 @@ This directory includes an example schematic (`schematic.json`) that provides a 
 interface for monitoring and controlling the example TPC system. To use it:
 
 1. Import the schematic into Console by dragging and dropping `schematic.json` into the
-   Console window, or by right-clicking a project in the projects toolbar and selecting
+   Console window, or by right-clicking a project in the project selector and selecting
    "Import components".
 2. Once imported, you'll need to connect the schematic elements to your channels. All
    channel keys in the schematic have been left empty so you can configure them for your

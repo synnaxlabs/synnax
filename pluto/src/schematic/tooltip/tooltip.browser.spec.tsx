@@ -8,11 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, connection, DataType, schematic } from "@synnaxlabs/client";
-import {
-  createOldChannels,
-  createTestClient,
-  newCalculatedChannel,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
@@ -216,13 +212,14 @@ describe("Tooltip.Panel", () => {
       expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 
-    it("should show the index channel of an earlier release without a kind icon", async () => {
-      const [index] = await createOldChannels(client, [
-        { name: id.create(), dataType: DataType.TIMESTAMP, isIndex: true },
-      ]);
-      renderTooltip(Node.createConfig({ variant: "readout", channel: index.key }));
+    it("should show a timestamp channel without a kind icon", async () => {
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+      });
+      renderTooltip(Node.createConfig({ variant: "readout", channel: ch.key }));
       const tooltip = await findTooltip();
-      const value = valueOf(labelOf(tooltip, index.name));
+      const value = valueOf(labelOf(tooltip, ch.name));
       expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 

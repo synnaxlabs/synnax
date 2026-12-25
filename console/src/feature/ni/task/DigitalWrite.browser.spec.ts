@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ni, type task } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -124,7 +124,6 @@ describe("DigitalWrite", () => {
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should deploy after a deploy that failed on a taken name", async () => {
@@ -230,7 +229,6 @@ describe("DigitalWrite", () => {
     expect(cmd.name).toBe(cmdName);
     const state = await client.channels.retrieve(c0.stateChannel);
     expect(state.name).toBe(stateName);
-    expect([cmd.index, state.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps, so a rename reaches the Core", async () => {
@@ -305,7 +303,7 @@ describe("DigitalWrite", () => {
     first.unmount();
     const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({
@@ -438,29 +436,16 @@ describe("DigitalWrite stored channels", () => {
     unmount();
   };
 
-  it("should keep channels on an index and give a new line ones with no index", async () => {
+  it("should keep its channels and give a new line new ones", async () => {
     const dev = await createNIDevice(client);
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("old_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [command] = await createOldChannels(client, [
-      {
-        name: uniqueName("do_cmd"),
-        dataType: "uint8",
-        index: index.key,
-      },
-    ]);
-    const [state] = await createOldChannels(client, [
-      {
-        name: uniqueName("do_state"),
-        dataType: "uint8",
-        index: index.key,
-      },
-    ]);
+    const command = await client.channels.create({
+      name: uniqueName("do_cmd"),
+      dataType: "uint8",
+    });
+    const state = await client.channels.create({
+      name: uniqueName("do_state"),
+      dataType: "uint8",
+    });
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({
@@ -472,8 +457,8 @@ describe("DigitalWrite stored channels", () => {
     const [kept, added] = channels;
     expect(kept.cmdChannel).toBe(command.key);
     expect(kept.stateChannel).toBe(state.key);
-    const made = await client.channels.retrieve([added.cmdChannel, added.stateChannel]);
-    expect(made.map((ch) => ch.index)).toEqual([0, 0]);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should refuse a second device with the same identifier", async () => {

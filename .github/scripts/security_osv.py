@@ -15,7 +15,7 @@ Usage: security_osv.py, from the repository root.
 Checks each Git submodule by its commit, each Bazel module in BAZEL by its release
 tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module by the
 release tag of its frozen source. OSV has no Git data for the other Bazel modules. It
-leaves out the vulnerabilities in FIPS_UNAFFECTED.
+leaves out the vulnerabilities in UNAFFECTED.
 """
 
 import json
@@ -37,23 +37,32 @@ BAZEL = {
 WASMTIME_VERSION = re.compile(r'^WASMTIME_VERSION = "([^"]+)"', re.MULTILINE)
 FIPS = ".github/scripts/build_openssl_fips.sh"
 FIPS_VERSION = re.compile(r"^OPENSSL_FIPS_VERSION=(\S+)$", re.MULTILINE)
-# OSV matches the whole OpenSSL source, and the module never moves to a fixed version,
-# so these would stay open. Only the module ships from this source, and the advisory of
-# each says that it is not affected. Each value says why.
-FIPS_UNAFFECTED = {
-    "CVE-2026-107493": "The module reads no PEM.",
-    "CVE-2026-107494": "The module has no QUIC.",
-    "CVE-2026-107496": "The module refuses a curve with a group order of 1.",
-    "CVE-2026-120666": "The module has no AES-SIV.",
-    "CVE-2026-121482": "The module checks no certificates.",
-    "CVE-2026-124709": "The module has no QUIC.",
-    "CVE-2026-35190": "The module has no TLS handshake.",
-    "CVE-2026-84785": "The module has no QUIC.",
-    "CVE-2026-84786": "The module has no DANE.",
-    "CVE-2026-88822": "The module has no QUIC.",
-    "CVE-2026-88823": "The module has no AES-GCM-SIV.",
-    "CVE-2026-95691": "The module has no QUIC.",
-    "CVE-2026-95692": "The module has no AES-GCM-SIV.",
+OPEN62541 = "vendor/open62541/open62541"
+# The vulnerabilities that cannot affect what the repository ships, by the location of
+# the dependency. Each value says why.
+UNAFFECTED = {
+    # OSV matches the whole OpenSSL source, and the module never moves to a fixed
+    # version, so these would stay open. Only the module ships from this source, and the
+    # advisory of each says that it is not affected.
+    FIPS: {
+        "CVE-2026-107493": "The module reads no PEM.",
+        "CVE-2026-107494": "The module has no QUIC.",
+        "CVE-2026-107496": "The module refuses a curve with a group order of 1.",
+        "CVE-2026-120666": "The module has no AES-SIV.",
+        "CVE-2026-121482": "The module checks no certificates.",
+        "CVE-2026-124709": "The module has no QUIC.",
+        "CVE-2026-35190": "The module has no TLS handshake.",
+        "CVE-2026-84785": "The module has no QUIC.",
+        "CVE-2026-84786": "The module has no DANE.",
+        "CVE-2026-88822": "The module has no QUIC.",
+        "CVE-2026-88823": "The module has no AES-GCM-SIV.",
+        "CVE-2026-95691": "The module has no QUIC.",
+        "CVE-2026-95692": "The module has no AES-GCM-SIV.",
+    },
+    # No 1.5 release has the fix. Remove an entry when the submodule moves to one.
+    OPEN62541: {
+        "CVE-2026-155822": "The Driver is only a client, and the bug is in the server.",
+    },
 }
 BAZEL_DEP = re.compile(
     r'bazel_dep\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"'
@@ -99,9 +108,8 @@ def queries(
 
 def affecting(path: str, vulns: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Returns the vulnerabilities that can affect what the repository ships."""
-    if path != FIPS:
-        return vulns
-    return [vuln for vuln in vulns if vuln["id"] not in FIPS_UNAFFECTED]
+    unaffected = UNAFFECTED.get(path, {})
+    return [vuln for vuln in vulns if vuln["id"] not in unaffected]
 
 
 def query_osv(query: dict[str, Any], url: str = OSV_URL) -> list[dict[str, Any]]:

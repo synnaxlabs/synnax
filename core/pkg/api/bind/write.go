@@ -170,6 +170,24 @@ func WriteRetrievable[RQ, RS freighter.Payload](
 	return write(s, withRetrievable(s, apply), false)
 }
 
+// WriteRights returns a handler that runs apply as Write does, and passes apply the
+// rights of the subject, by the committed policies that Write checks. Use it when apply
+// makes a record only for a subject that may.
+func WriteRights[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) freighter.UnaryHandler[RQ, RS] {
+	return write(s, func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
+		rights, err := s.cfg.RBAC.NewEnforcer(s.cfg.DB).
+			Rights(ctx, auth.GetSubject(ctx))
+		if err != nil {
+			var zero RS
+			return zero, err
+		}
+		return apply(ctx, tx, rights, req)
+	}, false)
+}
+
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
 // then rolls back every write. It returns the error that the write fails with, or nil
 // when the write would commit. Use it before work outside the transaction that a

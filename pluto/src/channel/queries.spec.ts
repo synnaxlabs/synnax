@@ -21,11 +21,11 @@ import {
 import {
   builtinsFetches,
   createChannelGroup,
-  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   holdResponses,
   isBuiltinsFetch,
+  newCalculatedChannel,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -183,7 +183,7 @@ describe("queries", () => {
       });
     });
 
-    it("should create a channel with no index", async () => {
+    it("should create a stored timestamp channel", async () => {
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
@@ -198,8 +198,7 @@ describe("queries", () => {
         expect(result.current.form.value().key).toBeGreaterThan(0);
       });
       const created = await client.channels.retrieve(result.current.form.value().key);
-      expect(created.isIndex).toBe(false);
-      expect(created.index).toBe(0);
+      expect(created.dataType.equals(DataType.TIMESTAMP)).toBe(true);
       expect(created.virtual).toBe(false);
     });
 
@@ -436,26 +435,20 @@ describe("queries", () => {
     });
 
     it("should change nothing when the Core refuses the data type", async () => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-          description: "Old text",
-        },
-      ]);
+      const { key } = await newCalculatedChannel(client, "return 1");
+      const before = await client.channels.retrieve(key);
       const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
-          key: index.key,
+          key,
           description: "New text",
           dataType: DataType.FLOAT32.toString(),
         });
       });
       expect(result.current.variant).toEqual("error");
-      const stored = await client.channels.retrieve(index.key);
-      expect(stored.dataType.equals(DataType.TIMESTAMP)).toBe(true);
-      expect(stored.description).toEqual("Old text");
+      const stored = await client.channels.retrieve(key);
+      expect(stored.dataType.equals(before.dataType)).toBe(true);
+      expect(stored.description).toEqual(before.description);
     });
   });
 
