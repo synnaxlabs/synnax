@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -26,7 +27,7 @@ import (
 var _ = Describe("Signals", func() {
 	It("Should stream the changes that a service publishes", func(ctx SpecContext) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -63,7 +64,7 @@ var _ = Describe("Signals", func() {
 
 	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -99,7 +100,7 @@ var _ = Describe("Signals", func() {
 		ctx SpecContext,
 	) {
 		env := testutil.OpenSignals(ctx)
-		svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc := MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -146,7 +147,7 @@ var _ = Describe("ItPublishesEntries", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = testutil.OpenSignals(ctx)
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
