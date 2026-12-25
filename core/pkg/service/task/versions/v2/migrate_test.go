@@ -145,7 +145,7 @@ var _ = Describe("Migrations", func() {
 				Entry(&migrated).
 				Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Key).ToNot(Equal(uuid.Nil()))
-			Expect(migrated.Rack).To(Equal(testRack.Key))
+			Expect(migrated.Rack).To(HaveValue(Equal(testRack.Key)))
 			Expect(migrated.Config).ToNot(HaveKey("data_saving"))
 			Expect(migrated.Config).To(HaveKey("key"))
 			Expect(migrated.ConfigHash).ToNot(BeEmpty())

@@ -83,11 +83,12 @@ export interface Pipe {
   source: End;
   target: End;
   variant: string;
-  /** bends are the corners of a path a person drew. The legs from each handle to its
-   * nearest corner are routed. */
+  /** bends are the corners of a path a person drew. The leg from a handle to its
+   * nearest corner is straight when the corner lies straight out of the handle, else
+   * routed. */
   bends: xy.XY[];
   /** unfinished is true for a pipe a person is still drawing. Its corners stay where
-   * the pen put them, and the router draws the leg to each handle. */
+   * the pen put them. */
   unfinished?: boolean;
   /** replaced is true for a pipe a person draws again. It draws nothing, but keeps the
    * sides it takes at its tees, so the pull turns no other end. */
@@ -400,6 +401,22 @@ const legOf = (
   };
 };
 
+/**
+ * straightLeg is the leg from a handle to a drawn corner that lies straight out of it,
+ * or null when the corner lies to a side. Like the parts between two drawn corners, it
+ * stays where it is, even beside or through a symbol.
+ */
+const straightLeg = (end: End, body: Body, corner: xy.XY): xy.XY[] | null => {
+  const from = endOf(end, body);
+  const out = Route.OUTWARD[end.handle.orientation];
+  const d = xy.sub(corner, from);
+  if (Math.abs(d.x * out.y - d.y * out.x) > SAME || xy.dot(d, out) <= SAME) return null;
+  return [
+    exitOf(body).free || exitOf(body).centered ? from : tuck(from, corner),
+    corner,
+  ];
+};
+
 /** fittingAt returns the fitting a line draws where its end, at point, meets a part. */
 const fittingAt = (
   { fitting, start }: End,
@@ -669,15 +686,15 @@ const previewJoin = (
 };
 
 /**
- * layout turns pipes into drawn lines. A pipe with drawn corners keeps them, and the
- * router draws the leg from each handle to its nearest corner. A pipe with a dragged
- * path keeps it. The router draws every other pipe clear of every body, keepout, and
- * drawn path. A pipe a person is still drawing routes after the others, so it never
- * moves them, and it never decides where a tee sits. Lines that meet at a center
- * straighten into tees, and each crossing bridges exactly one of its two lines. Where a
- * line passes through the wall of a container, it takes the wall's mark. Labels go
- * where `Labels.place` puts them. A pipe whose symbol is missing, or that the router
- * cannot draw, is left out.
+ * layout turns pipes into drawn lines. A pipe with drawn corners keeps them. The leg
+ * from a handle to its nearest corner is straight when the corner lies straight out of
+ * the handle, else routed. A pipe with a dragged path keeps it. The router draws every
+ * other pipe clear of every body, keepout, and drawn path. A pipe a person is still
+ * drawing routes after the others, so it never moves them, and it never decides where a
+ * tee sits. Lines that meet at a center straighten into tees, and each crossing bridges
+ * exactly one of its two lines. Where a line passes through the wall of a container, it
+ * takes the wall's mark. Labels go where `Labels.place` puts them. A pipe whose symbol
+ * is missing, or that the router cannot draw, is left out.
  */
 export const layout = ({
   bodies,
@@ -712,7 +729,11 @@ export const layout = ({
   const fixed: Route.Fixed[] = [];
   const settled: Route.Request[] = [];
   const unfinished: Route.Request[] = [];
-  const drawn = new Map<string, xy.XY[]>();
+  // drawn holds the corners of each drawn pipe and the legs that need no router.
+  const drawn = new Map<
+    string,
+    { bends: xy.XY[]; head: xy.XY[] | null; tail: xy.XY[] | null }
+  >();
   for (const { pipe, source, target } of resolved) {
     const requests = pipe.unfinished === true ? unfinished : settled;
     const bends =
@@ -720,13 +741,22 @@ export const layout = ({
         ? pipe.bends
         : settle(pipe, source, target);
     if (bends.length > 0) {
-      drawn.set(pipe.key, bends);
+      const last = bends[bends.length - 1];
+      const head = xy.equals(endOf(pipe.source, source), bends[0], SAME)
+        ? []
+        : straightLeg(pipe.source, source, bends[0]);
+      const tail = xy.equals(endOf(pipe.target, target), last, SAME)
+        ? []
+        : (straightLeg(pipe.target, target, last)?.reverse() ?? null);
+      drawn.set(pipe.key, { bends, head, tail });
       if (pipe.unfinished !== true)
-        fixed.push({ key: pipe.key, points: bends, width: pipe.width });
-      if (!xy.equals(endOf(pipe.source, source), bends[0], SAME))
-        requests.push(legOf(pipe, pipe.source, source, bends[0], true));
-      if (!xy.equals(endOf(pipe.target, target), bends[bends.length - 1], SAME))
-        requests.push(legOf(pipe, pipe.target, target, bends[bends.length - 1], false));
+        fixed.push({
+          key: pipe.key,
+          points: Pen.clean([...(head ?? []), ...bends, ...(tail ?? [])]),
+          width: pipe.width,
+        });
+      if (head == null) requests.push(legOf(pipe, pipe.source, source, bends[0], true));
+      if (tail == null) requests.push(legOf(pipe, pipe.target, target, last, false));
       continue;
     }
     const points = pipe.segments.length > 0 ? stitch(pipe, source, target) : null;
@@ -766,19 +796,13 @@ export const layout = ({
     for (const [key, points] of after) routed.set(key, points);
   }
   for (const [key, points] of routed) square.set(key, points);
-  for (const { pipe, source, target } of resolved) {
-    const bends = drawn.get(pipe.key);
-    if (bends == null) continue;
-    const head = xy.equals(endOf(pipe.source, source), bends[0], SAME)
-      ? []
-      : routed.get(`${pipe.key}${SOURCE_LEG}`);
-    const tail = xy.equals(endOf(pipe.target, target), bends[bends.length - 1], SAME)
-      ? []
-      : routed.get(`${pipe.key}${TARGET_LEG}`);
-    square.delete(`${pipe.key}${SOURCE_LEG}`);
-    square.delete(`${pipe.key}${TARGET_LEG}`);
+  for (const [key, { bends, ...legs }] of drawn) {
+    const head = legs.head ?? routed.get(`${key}${SOURCE_LEG}`);
+    const tail = legs.tail ?? routed.get(`${key}${TARGET_LEG}`);
+    square.delete(`${key}${SOURCE_LEG}`);
+    square.delete(`${key}${TARGET_LEG}`);
     if (head == null || tail == null) continue;
-    square.set(pipe.key, Pen.clean([...head, ...bends, ...tail]));
+    square.set(key, Pen.clean([...head, ...bends, ...tail]));
   }
   const junctions = new Map<string, Route.Junction>();
   for (const { pipe, source, target } of resolved)
@@ -893,12 +917,11 @@ export const layout = ({
   for (const b of bodies.values())
     if (b.wall != null) walled.push({ key: b.key, ...b.wall });
   if (walled.length > 0) {
-    const wireOf = new Map(resolved.map(({ pipe }) => [pipe.key, pipe.wire === true]));
     const through = walls.cross(
       lines.map((ln) => ({
         key: ln.key,
         points: ln.points,
-        wire: wireOf.get(ln.key) === true,
+        wire: pipeOf.get(ln.key)?.wire === true,
       })),
       walled,
     );

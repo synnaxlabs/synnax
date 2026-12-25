@@ -152,6 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
+		imported:     icd.ImportChannels(cfg.Channel),
 		reads:        read.NewResolver(cfg.ICD, channels),
 		ins:          cfg.Instrumentation,
 	}}
@@ -194,8 +195,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.writes.hash,
 			CheckReferences:  s.writes.checkReferences,
 			DetachReferences: s.writes.detachReferences,
-			HashedTables:     icd.HashedTables(),
+			HashedTables:     hashedTables(),
 			ResolveEntry:     s.writes.resolve,
+			InlineReads:      inlineReads,
 			ValidateEntry:    (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
@@ -238,7 +240,7 @@ func readServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -253,6 +255,23 @@ func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
 }
 
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Channels))
+	for i := range c.Inline.Channels {
+		keys[i] = &c.Inline.Channels[i].Channel
+	}
+	return keys
+}
+
 func scanRates(c *ScanConfig) []*telem.Rate {
 	return []*telem.Rate{&c.Rate}
 }
+
+// hashedTables returns the tables of the records that the hash of a config depends on:
+// those of its ICD messages, and the channels whose data types it binds.
+func hashedTables() []string { return append(icd.HashedTables(), "channel") }

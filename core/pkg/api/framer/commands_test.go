@@ -45,7 +45,7 @@ var _ = Describe("Task commands", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type:   taskType,
-			Rack:   r.Key,
+			Rack:   new(r.Key),
 			Name:   "Scanner",
 			Config: msgpack.EncodedJSON{},
 		}
@@ -93,7 +93,7 @@ var _ = Describe("Task commands", func() {
 		Expect(client.Send(apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
-				ControlSubject: testSubject,
+				ControlSubject: testWriter,
 			},
 		})).To(Succeed())
 		Expect(client.Receive()).

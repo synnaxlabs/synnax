@@ -218,7 +218,8 @@ Codec::State::State(
 
 x::errors::Error Codec::update(
     const std::vector<channel::Key> &keys,
-    const std::shared_ptr<freighter::Canceler> &canceler
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    const std::unordered_map<channel::Key, x::telem::DataType> &types
 ) {
     // The Core counts every update that carries keys, and both sides must agree on the
     // sequence number of each state.
@@ -229,7 +230,8 @@ x::errors::Error Codec::update(
     std::vector<x::telem::DataType> data_types;
     for (const auto &ch: channels) {
         state_keys.push_back(ch.key);
-        data_types.push_back(ch.data_type);
+        const auto named = types.find(ch.key);
+        data_types.push_back(named == types.end() ? ch.data_type : named->second);
     }
     std::lock_guard lock(*this->mu);
     this->states[++this->seq_num] = State(state_keys, data_types);
@@ -288,10 +290,55 @@ x::errors::Error check_length(const channel::Key key, const x::telem::Series &se
             ", more than a frame length field holds"
     );
 }
+
+x::errors::Error invalid_time(const std::string &message) {
+    return x::errors::Error(x::errors::VALIDATION, message);
 }
 
+std::string group_name(const std::uint32_t group) {
+    return "time group " + std::to_string(group);
+}
+
+/// @brief returns an error when a time of frame has no clock in clocks, holds a type
+/// that a clock cannot hold, or shares its group with another time.
 x::errors::Error
-Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
+check_times(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
+    if (frame.times == nullptr || frame.times->empty()) return x::errors::NIL;
+    if (clocks.empty())
+        return invalid_time(
+            "the writer declares no time_groups, so a frame cannot hold time by group"
+        );
+    const auto &times = *frame.times;
+    for (std::size_t i = 0; i < times.size(); i++) {
+        const auto &t = times[i];
+        if (t.group == x::telem::NO_GROUP)
+            return invalid_time("the frame holds a time with no time group");
+        if (t.group >= clocks.size())
+            return invalid_time(
+                "the frame holds time for " + group_name(t.group) +
+                ", but the writer has " + std::to_string(clocks.size()) +
+                (clocks.size() == 1 ? " time group" : " time groups")
+            );
+        if (!is_int64_like(t.series.data_type()))
+            return invalid_time(
+                "the time of " + group_name(t.group) + " is " +
+                t.series.data_type().name() + ", but a time must be timestamp or int64"
+            );
+        for (std::size_t j = 0; j < i; j++)
+            if (times[j].group == t.group)
+                return invalid_time(
+                    "the frame holds time for " + group_name(t.group) + " twice"
+                );
+    }
+    return x::errors::NIL;
+}
+}
+
+x::errors::Error Codec::encode(
+    const x::telem::Frame &frame,
+    std::vector<uint8_t> &output,
+    const std::vector<std::uint32_t> &group_clocks
+) {
     std::lock_guard lock(*this->mu);
     this->throw_if_uninitialized();
     auto &state = this->states.at(this->seq_num);
@@ -299,30 +346,37 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
         throw std::runtime_error("codec cannot encode a frame of a decode-only state");
     auto &ag = state.enc;
 
+    if (auto err = check_times(frame, group_clocks)) return err;
     this->entries.clear();
     for (std::size_t i = 0; i < frame.size(); i++) {
         const auto k = frame.channels->at(i);
-        const auto &ser = frame.series->at(i);
-        if (const auto it = state.index.find(k); it != state.index.end())
-            this->entries.push_back({k, i, static_cast<std::int64_t>(it->second)});
-        else if (ser.clock == k && is_int64_like(ser.data_type()))
-            this->entries.push_back({k, i, -1});
-        else
+        const auto index = state.index.find(k);
+        if (index == state.index.end())
             return x::errors::Error(
                 x::errors::VALIDATION,
                 "frame contains extra key " + std::to_string(k) +
                     " not provided when opening the writer"
             );
+        this->entries.push_back(
+            {k, i, static_cast<std::int64_t>(index->second), &frame.series->at(i)}
+        );
     }
+    if (frame.times != nullptr)
+        for (std::size_t i = 0; i < frame.times->size(); i++) {
+            const auto &t = frame.times->at(i);
+            this->entries.push_back(
+                {group_clocks[t.group], frame.size() + i, -1, &t.series}
+            );
+        }
     for (const auto &e: this->entries)
-        if (auto err = check_length(e.key, frame.series->at(e.raw))) return err;
+        if (auto err = check_length(e.key, *e.series)) return err;
     // Sorting by raw index within a key keeps frame order, as a stable sort would, and
     // needs no buffer.
     std::ranges::sort(this->entries, [](const Entry &a, const Entry &b) {
         return a.key != b.key ? a.key < b.key : a.raw < b.raw;
     });
-    const auto series_of = [&](const Entry &e) -> const x::telem::Series & {
-        return frame.series->at(e.raw);
+    const auto series_of = [](const Entry &e) -> const x::telem::Series & {
+        return *e.series;
     };
 
     Plan plan;
@@ -631,7 +685,9 @@ Codec::decode(const uint8_t *data, const size_t size) {
         const auto decode_series = [&](const channel::Key key) {
             x::telem::DataType dt = x::telem::TIMESTAMP_T;
             std::uint32_t clock = key;
-            if (const auto it = state->index.find(key); it != state->index.end()) {
+            const auto it = state->index.find(key);
+            const bool requested = it != state->index.end();
+            if (requested) {
                 const auto i = it->second;
                 dt = ag.data_types[i];
                 if (ordinal == next) {
@@ -682,6 +738,12 @@ Codec::decode(const uint8_t *data, const size_t size) {
                 const auto multiple = r.u32();
                 if (multiple > 1) s.alignment_multiple = multiple;
             }
+            if (!requested) {
+                if (frame.times == nullptr)
+                    frame.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+                frame.times->push_back(x::telem::GroupTime{.series = std::move(s)});
+                return;
+            }
             if (frame.channels == nullptr) {
                 frame.channels = std::make_unique<std::vector<channel::Key>>();
                 frame.series = std::make_unique<std::vector<x::telem::Series>>();
@@ -703,6 +765,7 @@ Codec::decode(const uint8_t *data, const size_t size) {
                 "remote ended the frame with the override for series " +
                 std::to_string(next) + " pending"
             };
+        frame.add_index_times();
         return {std::move(frame), x::errors::NIL};
     } catch (const Invalid &e) {
         if (state != nullptr) state->dec.dropped = true;

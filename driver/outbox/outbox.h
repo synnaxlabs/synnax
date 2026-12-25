@@ -39,6 +39,10 @@
 #include "driver/journal/journal.h"
 #include "driver/outbox/pb/call.pb.h"
 
+namespace grpc::status {
+class SetByKeyOrNameRequest;
+}
+
 namespace driver::outbox {
 /// @brief the magic of an outbox segment file.
 constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'S', 'G'};

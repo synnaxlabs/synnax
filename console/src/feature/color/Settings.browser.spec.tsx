@@ -127,7 +127,13 @@ describe("Color.Settings", () => {
     });
     expect(await screen.findByText(name)).toBeTruthy();
     expect(await screen.findByPlaceholderText("Color name")).toBeTruthy();
-    expect(screen.getAllByText("Auto").map(treatment)).not.toContain("code");
+    // Each color on the shared Core also shows Auto, and each treatment read restyles
+    // the page, so a search hides them and leaves the Auto of the form.
+    fireEvent.change(screen.getByPlaceholderText("Search colors"), {
+      target: { value: name },
+    });
+    await waitFor(() => expect(screen.queryAllByRole("option")).toHaveLength(0));
+    expect(screen.getAllByText("Auto").map(treatment)).toEqual(["prose"]);
   });
 
   it("should put new colors at the start of a palette in the order typed", async () => {

@@ -270,10 +270,8 @@ type Read struct {
 	// field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty binds the whole value.
 	Field string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the node.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -327,13 +325,6 @@ func (x *Read) GetField() string {
 		return x.Field
 	}
 	return ""
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Read) GetChannel() uint32 {
@@ -1414,10 +1405,8 @@ type UnresolvedReadPayload struct {
 	// field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty binds the whole value.
 	Field string `protobuf:"bytes,3,opt,name=field,proto3" json:"field,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,4,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the node.
-	Channel       uint32 `protobuf:"varint,5,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1471,13 +1460,6 @@ func (x *UnresolvedReadPayload) GetField() string {
 		return x.Field
 	}
 	return ""
-}
-
-func (x *UnresolvedReadPayload) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *UnresolvedReadPayload) GetChannel() uint32 {
@@ -1952,13 +1934,12 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x17secure_channel_lifetime\x18\x05 \x01(\x03R\x15secureChannelLifetime\x12'\n" +
 	"\x0fsession_timeout\x18\x06 \x01(\x03R\x0esessionTimeout\x12/\n" +
 	"\x11read_node_timeout\x18\a \x01(\x03H\x00R\x0freadNodeTimeout\x88\x01\x01B\x14\n" +
-	"\x12_read_node_timeout\"r\n" +
+	"\x12_read_node_timeout\"\\\n" +
 	"\x04Read\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
-	"\x05field\x18\x03 \x01(\tR\x05field\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"G\n" +
+	"\x05field\x18\x03 \x01(\tR\x05field\x12\x18\n" +
+	"\achannel\x18\x04 \x01(\rR\achannel\"G\n" +
 	"\x05Write\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x18\n" +
@@ -2036,13 +2017,12 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\x0e2'.service.opcua_server.pb.SecurityPolicyR\x06policy\x122\n" +
 	"\x12client_certificate\x18\x02 \x01(\tH\x00R\x11clientCertificate\x88\x01\x01\x12A\n" +
 	"\fserver_trust\x18\x03 \x01(\v2\x1e.service.opcua_server.pb.TrustR\vserverTrustB\x15\n" +
-	"\x13_client_certificate\"\x83\x01\n" +
+	"\x13_client_certificate\"m\n" +
 	"\x15UnresolvedReadPayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x14\n" +
-	"\x05field\x18\x03 \x01(\tR\x05field\x12\x14\n" +
-	"\x05index\x18\x04 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x05 \x01(\rR\achannel\"X\n" +
+	"\x05field\x18\x03 \x01(\tR\x05field\x12\x18\n" +
+	"\achannel\x18\x04 \x01(\rR\achannel\"X\n" +
 	"\x16UnresolvedWritePayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\tR\x04node\x12\x18\n" +

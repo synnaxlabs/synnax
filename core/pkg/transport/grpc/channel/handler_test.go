@@ -27,6 +27,35 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+var _ = Describe("Create", func() {
+	It("Should reject a virtual channel from a v0.62 client", func(ctx SpecContext) {
+		var received []channel.CreateRequest
+		transport.ChannelCreate.BindHandler(func(
+			_ context.Context,
+			req channel.CreateRequest,
+		) (channel.CreateResponse, error) {
+			received = append(received, req)
+			return channel.CreateResponse{}, nil
+		})
+		// v0.62 sent virtual on field 7 and left out an exclusive concurrency.
+		ch := protowire.AppendTag(nil, 2, protowire.BytesType)
+		ch = protowire.AppendString(ch, "pressure")
+		ch = protowire.AppendTag(ch, 4, protowire.BytesType)
+		ch = protowire.AppendString(ch, "float32")
+		ch = protowire.AppendTag(ch, 7, protowire.VarintType)
+		ch = protowire.AppendVarint(ch, 1)
+		b := protowire.AppendTag(nil, 1, protowire.BytesType)
+		b = protowire.AppendBytes(b, ch)
+		var decoded grpcchannel.CreateRequest
+		Expect(proto.Unmarshal(b, &decoded)).To(Succeed())
+		client := grpcchannel.NewChannelCreateServiceClient(conn)
+		Expect(client.Exec(ctx, &decoded)).Error().To(MatchError(ContainSubstring(
+			"unrecognized Concurrency value: CONCURRENCY_UNSPECIFIED",
+		)))
+		Expect(received).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Retrieve", func() {
 	var (
 		client   grpcchannel.ChannelRetrieveServiceClient
@@ -60,7 +89,6 @@ var _ = Describe("Retrieve", func() {
 					},
 				},
 				Leaseholder: &filter.Set[node.Key]{Eq: new(node.Key(1))},
-				IsIndex:     &filter.Bool{Eq: new(false)},
 				Virtual:     new(false),
 			},
 			SearchTerm: "pressure",

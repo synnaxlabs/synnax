@@ -10,8 +10,9 @@ design in the [RFCs](docs/tech/rfc), and code style in [AGENTS.md](AGENTS.md).
 
 `pnpm install` points Git at the hooks in `.githooks`. On each commit, the `pre-commit`
 hook runs `scripts/fix.sh --staged`, which adds copyright headers to the staged files,
-formats them, and stages the fixes. Skip it with `git commit --no-verify`. In a checkout
-made before the hooks, run `pnpm prepare` once. Hooks in `.git/hooks` no longer run;
+formats them, and stages the fixes. A commit that ends a merge fixes only the files that
+differ from both sides. Skip the hook with `git commit --no-verify`. In a checkout made
+before the hooks, run `pnpm prepare` once. Hooks in `.git/hooks` no longer run;
 `.githooks` holds the Git LFS hooks.
 
 ## Branches and pull requests
@@ -32,8 +33,10 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   pass.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
-  needs a live Core to review. `preview/docs`, `preview/foundation`, `preview/landing`,
-  and `preview/portal` do the same for each site on Vercel.
+  needs a live Core to review. Add `preview/devices` too when the review needs the
+  Driver with simulated devices and tasks. Such a preview uses twice the memory.
+  `preview/docs`, `preview/foundation`, `preview/landing`, and `preview/portal` do the
+  same for each site on Vercel.
 - A PR never bumps a version. Every manifest carries `0.0.0`, and Release resolves each
   version from Git tags.
 
@@ -61,10 +64,11 @@ a new approval and a new dispatch. The gate passes a fork once the author signs 
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
 A branch that `Agent - Issue` pushes, `agent/issue-*`, waits by the same rule: CI,
-`Check - Classify`, and `Preview` each fail their first job, and so run none of its
-code, until a maintainer approves the head. Then rerun the failed jobs of each run. Each
-push needs a new approval. The agent's change cannot touch `.github/workflows/`,
-`.github/agents/`, `.github/scripts/`, or `.github/actions/`.
+`Check - Classify`, `CodeQL`, `Preview`, and `Preview - Sites` each fail their first
+job, and so run none of its code, until a maintainer approves the head. Then rerun the
+failed jobs of each run. Each push needs a new approval. The agent's change cannot touch
+`.github/workflows/`, `.github/agents/`, `.github/scripts/`, `.github/actions/`, or
+`infra/agent-cli/`.
 
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue

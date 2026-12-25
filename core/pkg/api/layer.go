@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/avatar"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/calculation"
@@ -68,6 +69,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
+	rtspcamera "github.com/synnaxlabs/synnax/pkg/api/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
@@ -79,6 +81,7 @@ import (
 	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
+	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -133,6 +136,17 @@ type Transport struct {
 	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, password.DispatchResponse]
 	// AuthPasswordSet sets the caller's password or another user's.
 	AuthPasswordSet freighter.UnaryServer[password.SetRequest, password.SetResponse]
+	// AvatarSet gives the caller or another user a picture.
+	AvatarSet freighter.UnaryServer[avatar.SetRequest, struct{}]
+	// AvatarRemove records that the caller or another user wants no picture.
+	AvatarRemove freighter.UnaryServer[avatar.RemoveRequest, struct{}]
+	// AvatarReset deletes the avatar of the caller or another user.
+	AvatarReset freighter.UnaryServer[avatar.ResetRequest, struct{}]
+	// AvatarRetrieve reads the avatars of users.
+	AvatarRetrieve freighter.UnaryServer[
+		avatar.RetrieveRequest,
+		avatar.RetrieveResponse,
+	]
 	// USER
 	UserCreate   freighter.UnaryServer[user.CreateRequest, user.CreateResponse]
 	UserDelete   freighter.UnaryServer[user.DeleteRequest, struct{}]
@@ -224,6 +238,11 @@ type Transport struct {
 	LogRetrieve freighter.UnaryServer[log.RetrieveRequest, log.RetrieveResponse]
 	LogDelete   freighter.UnaryServer[log.DeleteRequest, struct{}]
 	LogDispatch freighter.UnaryServer[log.DispatchRequest, log.DispatchResponse]
+	// VIDEO
+	VideoCreate   freighter.UnaryServer[video.CreateRequest, video.CreateResponse]
+	VideoRetrieve freighter.UnaryServer[video.RetrieveRequest, video.RetrieveResponse]
+	VideoDelete   freighter.UnaryServer[video.DeleteRequest, struct{}]
+	VideoDispatch freighter.UnaryServer[video.DispatchRequest, video.DispatchResponse]
 	// TABLE
 	TableCreate   freighter.UnaryServer[table.CreateRequest, table.CreateResponse]
 	TableRetrieve freighter.UnaryServer[table.RetrieveRequest, table.RetrieveResponse]
@@ -467,6 +486,18 @@ type Transport struct {
 	]
 	WebSocketServerDelete freighter.UnaryServer[websocketserver.DeleteRequest, struct{}]
 
+	// RTSP CAMERA
+	RTSPCameraCreate freighter.UnaryServer[
+		rtspcamera.CreateRequest,
+		rtspcamera.CreateResponse,
+	]
+	RTSPCameraRetrieve freighter.UnaryServer[
+		rtspcamera.RetrieveRequest,
+		rtspcamera.RetrieveResponse,
+	]
+	RTSPCameraDispatch freighter.UnaryServer[rtspcamera.DispatchRequest, struct{}]
+	RTSPCameraDelete   freighter.UnaryServer[rtspcamera.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -540,6 +571,7 @@ type Layer struct {
 	KV           *kv.Service
 	Group        *group.Service
 	Log          *log.Service
+	Video        *video.Service
 	Auth         *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
@@ -547,6 +579,8 @@ type Layer struct {
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
+	// Avatar sets, removes, resets, and reads the pictures of users.
+	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
 	OIDC           *oidc.Service
 	Schematic      *schematic.Service
@@ -588,6 +622,7 @@ type Layer struct {
 	SerialPort      *serialport.Service
 	CANBus          *canbus.Service
 	WebSocketServer *websocketserver.Service
+	RTSPCamera      *rtspcamera.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -628,14 +663,16 @@ func (l *Layer) BindTo(t Transport) {
 		t.ConnectivityCheck,
 	)
 
-	// Session and key upkeep skip the gate so a client can renew its session or key and
-	// log out of an unlicensed Core.
+	// Session, key, and password upkeep skip the gate so a client can renew its session
+	// or key and log out of an unlicensed Core. A person sets their password there
+	// before they add the license.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
 		t.AuthAPIKeyRotate,
+		t.AuthPasswordSet,
 	)
 
 	// The license endpoints skip the gate so an unlicensed Core can be activated.
@@ -662,7 +699,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
-		t.AuthPasswordSet,
+
+		// AVATAR
+		t.AvatarSet,
+		t.AvatarRemove,
+		t.AvatarReset,
+		t.AvatarRetrieve,
 
 		// USER
 		t.UserCreate,
@@ -763,6 +805,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.LogRetrieve,
 		t.LogDelete,
 		t.LogDispatch,
+
+		// VIDEO
+		t.VideoCreate,
+		t.VideoRetrieve,
+		t.VideoDelete,
+		t.VideoDispatch,
 
 		// TABLE
 		t.TableCreate,
@@ -902,6 +950,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.WebSocketServerDispatch,
 		t.WebSocketServerDelete,
 
+		// RTSP CAMERA
+		t.RTSPCameraCreate,
+		t.RTSPCameraRetrieve,
+		t.RTSPCameraDispatch,
+		t.RTSPCameraDelete,
+
 		// ACCESS
 		t.AccessCreatePolicy,
 		t.AccessDeletePolicy,
@@ -1025,6 +1079,16 @@ func (l *Layer) BindTo(t Transport) {
 		l.Password.PrepareSet,
 		l.Password.Set,
 	))
+
+	// AVATAR
+	t.AvatarSet.BindHandler(bind.WritePrepared(
+		l.binder,
+		l.Avatar.PrepareSet,
+		l.Avatar.Set,
+	))
+	t.AvatarRemove.BindHandler(bind.Write(l.binder, l.Avatar.Remove))
+	t.AvatarReset.BindHandler(bind.Write(l.binder, l.Avatar.Reset))
+	bind.Retrieve(l.binder, t.AvatarRetrieve, l.Avatar.Retrieve)
 
 	// LICENSE
 	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
@@ -1171,6 +1235,12 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.LogRetrieve, l.Log.Retrieve)
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
+
+	// VIDEO
+	bind.Create(l.binder, t.VideoCreate, l.Video.Create, l.Video.Replay())
+	bind.Retrieve(l.binder, t.VideoRetrieve, l.Video.Retrieve)
+	t.VideoDelete.BindHandler(bind.Write(l.binder, l.Video.Delete))
+	t.VideoDispatch.BindHandler(bind.Write(l.binder, l.Video.Dispatch))
 
 	// TABLE
 	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
@@ -1386,6 +1456,17 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.WebSocketServerDelete.BindHandler(bind.Write(l.binder, l.WebSocketServer.Delete))
 
+	// RTSP CAMERA
+	bind.Create(
+		l.binder,
+		t.RTSPCameraCreate,
+		l.RTSPCamera.Create,
+		l.RTSPCamera.Replay(),
+	)
+	bind.Retrieve(l.binder, t.RTSPCameraRetrieve, l.RTSPCamera.Retrieve)
+	t.RTSPCameraDispatch.BindHandler(bind.Write(l.binder, l.RTSPCamera.Dispatch))
+	t.RTSPCameraDelete.BindHandler(bind.Write(l.binder, l.RTSPCamera.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1451,7 +1532,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcLSP.BindHandler(l.Arc.LSP)
 
 	// IMPORT/EXPORT
-	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
+	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
 	l.binder.RejectKeys(t.all()...)
 }
@@ -1522,6 +1603,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.Avatar, err = avatar.NewService(avatar.ServiceConfig{
+		DB:     cfg.Distribution.DB,
+		Avatar: cfg.Service.Avatar,
+		RBAC:   cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
 		Auth:         cfg.Service.Auth,
 		OIDC:         cfg.Service.OIDC,
@@ -1572,6 +1660,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
+		Activity:        cfg.Service.Activity,
 	}); err != nil {
 		return nil, err
 	}
@@ -1761,6 +1850,12 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	); err != nil {
 		return nil, err
 	}
+	if l.RTSPCamera, err = rtspcamera.NewService(rtspcamera.ServiceConfig{
+		Camera: cfg.Service.RTSP.Cameras,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
 		Chassis: cfg.Service.NI.Chassis,
 		Status:  cfg.Service.Status,
@@ -1811,6 +1906,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Log, err = log.NewService(log.ServiceConfig{
 		Log: cfg.Service.Log,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Video, err = video.NewService(video.ServiceConfig{
+		Video: cfg.Service.Video,
 	}); err != nil {
 		return nil, err
 	}

@@ -1,0 +1,146 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer_test
+
+import (
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Check: the relay order of a data channel that a session takes over",
+	func() {
+		const start = 10 * telem.SecondTS
+		// takeover opens the sessions of a case on data through open. It returns b, a
+		// function that the spec calls between the two writes of b, and a function that
+		// makes a lead data and returns a, which the spec calls while the second write
+		// of b is in flight.
+		type takeover func(
+			open func(name string, auth control.Authority) *writer.Writer,
+			key channel.Key,
+		) (b *writer.Writer, between func(), take func() *writer.Writer)
+		DescribeTable("Should relay the samples of the old holder, whose write is in "+
+			"flight, before the later samples of the new holder",
+			func(ctx SpecContext, sessions takeover) {
+				r := newTestRelay(10_000)
+				db := mustOpenRelayDB(ctx, r)
+				data := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+					Key:      data,
+					DataType: telem.Int64T,
+				})).To(Succeed())
+				key := channel.Key(data)
+				open := func(
+					name string,
+					auth control.Authority,
+				) *writer.Writer {
+					GinkgoHelper()
+					return MustSucceed(db.svc.Open(ctx, writer.Config{
+						ControlSubject:   control.Subject{Key: name, Name: name},
+						Keys:             channel.Keys{key},
+						Start:            start,
+						Authorities:      []control.Authority{auth},
+						EnableAutoCommit: new(true),
+						Sync:             new(true),
+					}))
+				}
+				next := func() frame.Frame {
+					GinkgoHelper()
+					var res relay.Response
+					Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
+					return res.Frame
+				}
+				// sample is value at the second value of w's clock.
+				sample := func(w *writer.Writer, value int64) frame.Frame {
+					return frame.NewUnary(
+						w.Clocks[key],
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(10+value)),
+					).Append(key, telem.NewSeriesV(value))
+				}
+				b, between, take := sessions(open, key)
+				Expect(b.Write(sample(b, 1))).
+					To(BeTrue())
+				between()
+				var (
+					a     *writer.Writer
+					aDone = make(chan bool, 1)
+				)
+				r.onSend(func() {
+					defer GinkgoRecover()
+					a = take()
+					go func() {
+						defer GinkgoRecover()
+						aDone <- MustSucceed(
+							a.Write(sample(a, 3)),
+						)
+					}()
+					// The write of a may go on only after the relay of b, which this
+					// hook holds.
+					Consistently(aDone, 500*time.Millisecond).ShouldNot(Receive())
+				})
+				MustSucceed(b.Write(sample(b, 2)))
+				Eventually(ctx, aDone).Should(Receive(BeTrue()))
+				relayed := make([]int64, 0, 3)
+				alignments := make([]telem.Alignment, 0, 3)
+				for range 3 {
+					for _, s := range next().Get(key).Series {
+						relayed = append(relayed, s.Unmarshal[int64]()...)
+						alignments = append(alignments, s.Alignment)
+					}
+				}
+				Expect(b.Close()).To(Succeed())
+				Expect(a.Close()).To(Succeed())
+				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+				Expect(DataOf(stored.Get(data))).
+					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+				Expect(relayed).To(Equal([]int64{1, 2, 3}))
+				// Each session has its own clock, so only the samples of b share one.
+				Expect(alignments).To(HaveLen(3))
+				Expect(alignments[1]).To(BeNumerically(">", alignments[0]))
+			},
+			Entry("when the new holder opens above it during the write",
+				takeover(func(
+					open func(string, control.Authority) *writer.Writer,
+					_ channel.Key,
+				) (*writer.Writer, func(), func() *writer.Writer) {
+					return open("b", 100),
+						func() {},
+						func() *writer.Writer { return open("a", 200) }
+				}),
+			),
+			Entry("when the new holder raises its authority during the write",
+				takeover(func(
+					open func(string, control.Authority) *writer.Writer,
+					key channel.Key,
+				) (*writer.Writer, func(), func() *writer.Writer) {
+					b := open("b", 100)
+					a := open("a", 50)
+					return b, func() {}, func() *writer.Writer {
+						Expect(a.SetAuthority(writer.Config{
+							Keys:        channel.Keys{key},
+							Authorities: []control.Authority{200},
+						})).To(Succeed())
+						return a
+					}
+				}),
+			),
+		)
+	},
+)

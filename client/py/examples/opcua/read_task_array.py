@@ -24,29 +24,12 @@ Before running this example:
 Use --tls to target the TLS-encrypted server instead.
 """
 
-import argparse
-
 import numpy as np
 
 import synnax as sy
+from examples.opcua import parse_device_name
 
-parser = argparse.ArgumentParser(description="Read array data from OPC UA server")
-parser.add_argument(
-    "--tls", action="store_true", help="Target the TLS-encrypted server"
-)
-parser.add_argument(
-    "--tls-auth",
-    action="store_true",
-    help="Target the TLS-encrypted server with username/password (port 4843)",
-)
-args = parser.parse_args()
-
-if args.tls_auth:
-    DEVICE_NAME = "OPC UA TLS Auth Server"
-elif args.tls:
-    DEVICE_NAME = "OPC UA TLS Server"
-else:
-    DEVICE_NAME = "OPC UA Server"
+DEVICE_NAME = parse_device_name("Read array data from OPC UA server")
 
 # We've logged in via the command-line interface, so there's no need to provide
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
@@ -55,26 +38,16 @@ client = sy.Synnax()
 # Retrieve the OPC UA server from Synnax
 server = client.opcua.servers.retrieve(name=DEVICE_NAME)
 
-# Create an index channel that will be used to store the timestamps for the data.
-opcua_array_time = client.channels.create(
-    name="opcua_array_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the my_array_0 and my_array_1 node data from the
 # server. These arrays are continuously updated with sine wave values by the OPC UA
 # server.
 my_array_0 = client.channels.create(
     name="my_array_0",
-    index=opcua_array_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 my_array_1 = client.channels.create(
     name="my_array_1",
-    index=opcua_array_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )

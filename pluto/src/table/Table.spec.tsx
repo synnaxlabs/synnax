@@ -12,7 +12,7 @@ import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/te
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, id, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +23,9 @@ import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { setpoint } from "@/vis/setpoint/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
@@ -47,7 +49,7 @@ const COL_SIZE = 72;
 const ROW_SIZE = 36;
 // A value cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
-  variant: "value",
+  variant: "readout",
   level: "h5",
   textColor: { type: "fixed", value: "#000000" },
 } as const;
@@ -97,14 +99,15 @@ describe("Table", () => {
   beforeEach(async () => {
     vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    // Canvas.useRegion measures against the lower2d canvas and bails without it.
-    const canvas = document.createElement("div");
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
     recorder = canvasTest.record();
     wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+      additionalRegistry: {
+        ...aetherTable.REGISTRY,
+        ...value.REGISTRY,
+        ...bandStrip.REGISTRY,
+        ...setpoint.REGISTRY,
+      },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
     });
@@ -124,10 +127,7 @@ describe("Table", () => {
     await loadTable(wrapper, key);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    document.querySelector(".pluto-canvas--lower2d")?.remove();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   const renderTable = (centered: boolean) => {
     const Wrapped = (): ReactElement => (
@@ -490,6 +490,33 @@ describe("Table", () => {
     });
   });
 
+  describe("adding rows", () => {
+    it("should add a whole number of rows when the user types a fraction", async () => {
+      const c = render(
+        <Table.Suspended tableKey={key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const control = await waitFor(() => {
+        const el = c.container.querySelector<HTMLElement>(
+          ".pluto-table-frame__add-row",
+        );
+        if (el == null) throw new Error("the add row control did not render");
+        return el;
+      });
+      const input = control.querySelector("input");
+      const button = control.querySelector("button");
+      if (input == null || button == null) throw new Error("the control is incomplete");
+      fireEvent.change(input, { target: { value: "2.4" } });
+      fireEvent.blur(input);
+      fireEvent.click(button);
+      await waitFor(async () =>
+        expect((await client.tables.retrieve(key)).rows).toHaveLength(3),
+      );
+    });
+  });
+
   describe("corner radius", () => {
     const corner = (name: keyof border.Radius): Record<string, number> => ({
       topLeft: 0,
@@ -540,8 +567,8 @@ describe("Table", () => {
       return radii;
     };
 
-    // CSS rounds the table's outer corners on the corner <td>, so a cell painting its
-    // background on the canvas has to clip to the same radius or it fills the corner
+    // CSS rounds the table's outer corners on the corner <td>, so a cell that draws a
+    // sparkline to its edge has to clip to the same radius or it fills the corner
     // square. The indicators hold the first row and column when shown, leaving the
     // bottom-right cell as the only data cell at a corner.
     it("rounds only the bottom-right cell when the indicators are shown", async () => {
@@ -844,6 +871,8 @@ describe("Table", () => {
 
     it("should blank the value cells a move displaces until it ends", async () => {
       const keys = ["a", "b", "c"];
+      const band = { key: "low", threshold: 0, color: "#ff0000" };
+      const redline = { bands: [band], smooth: false };
       const project = await client.projects.create({ name: "move_values" });
       const created = await client.tables.create({
         project: project.key,
@@ -851,7 +880,7 @@ describe("Table", () => {
         rows: [
           {
             size: ROW_SIZE,
-            cells: keys.map((k) => ({ key: k, config: VALUE_CONFIG })),
+            cells: keys.map((k) => ({ key: k, config: { ...VALUE_CONFIG, redline } })),
           },
         ],
         columns: keys.map(() => ({ size: COL_SIZE })),
@@ -863,7 +892,7 @@ describe("Table", () => {
         </Table.Suspended>,
         { wrapper },
       );
-      // The left edges of the cells the next render draws, ascending.
+      // The left edges of the cells and the bars the next render draws, ascending.
       const drawn = (): number[] => {
         const before = scissors().length;
         pumpRender();
@@ -872,14 +901,69 @@ describe("Table", () => {
           .map((s) => box.topLeft(s.args[0] as box.Box).x)
           .sort((a, b) => a - b);
       };
-      const ALL = keys.map((_, i) => Indicator.SIZE + i * COL_SIZE);
+      const edges = (i: number): number[] => {
+        const left = Indicator.SIZE + i * COL_SIZE;
+        return [left, left + 16];
+      };
+      const ALL = keys.flatMap((_, i) => edges(i));
       await waitFor(() => expect(drawn()).toEqual(ALL));
       // A lands past B, so A and B slide and C stays put.
       press(c.getByText("A"), { x: 100, y: 5 });
       await frame();
-      await waitFor(() => expect(drawn()).toEqual([ALL[2]]));
+      await waitFor(() => expect(drawn()).toEqual(edges(2)));
       release({ x: 100, y: 5 });
       await waitFor(() => expect(drawn()).toEqual(ALL));
+    });
+
+    it("should blank the state of a setpoint cell that a move displaces", async () => {
+      // Wide enough for a setpoint to show its state.
+      const size = 160;
+      const keys = ["a", "b", "c"];
+      const [command, state] = await client.channels.create(
+        ["command", "state"].map((name) => ({
+          name: `${name}_${id.create()}`,
+          dataType: "float64",
+          virtual: true,
+        })),
+      );
+      const project = await client.projects.create({ name: "move_setpoints" });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "move_setpoints_table",
+        rows: [
+          {
+            size: ROW_SIZE,
+            cells: keys.map((k) => ({
+              key: k,
+              config: {
+                variant: "setpoint" as const,
+                commandChannel: command.key,
+                stateChannel: state.key,
+              },
+            })),
+          },
+        ],
+        columns: keys.map(() => ({ size })),
+      });
+      await loadTable(wrapper, created.key);
+      const c = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const drawn = (): number => {
+        const before = scissors().length;
+        pumpRender();
+        return scissors().length - before;
+      };
+      await waitFor(() => expect(drawn()).toBe(3));
+      const to = { x: 1.5 * size, y: 5 };
+      press(c.getByText("A"), to);
+      await frame();
+      await waitFor(() => expect(drawn()).toBe(1));
+      release(to);
+      await waitFor(() => expect(drawn()).toBe(3));
     });
 
     it("should keep a press that never travels a click", async () => {
@@ -913,7 +997,9 @@ describe("Table", () => {
       const created = await client.tables.create({
         project: project.key,
         name: "sparse_table",
-        rows: [{ size: ROW_SIZE, cells: [{ key: "a", config: { variant: "value" } }] }],
+        rows: [
+          { size: ROW_SIZE, cells: [{ key: "a", config: { variant: "readout" } }] },
+        ],
         columns: [{ size: COL_SIZE }],
       });
       await loadTable(wrapper, created.key);
@@ -925,7 +1011,7 @@ describe("Table", () => {
       const { container } = render(<Wrapped />, { wrapper });
       await waitFor(() => {
         expect(container.querySelector(".pluto-table-frame")).not.toBeNull();
-        expect(container.querySelector(".pluto-table__cell--value")).not.toBeNull();
+        expect(container.querySelector(".pluto-table__cell--readout")).not.toBeNull();
       });
     });
   });

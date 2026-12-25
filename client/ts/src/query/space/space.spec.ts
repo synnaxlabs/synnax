@@ -823,7 +823,7 @@ describe("Answers", () => {
       const stop = answers.onChange(qA, (result) => {
         if (result !== undefined) seen.push(result);
       });
-      await vi.waitFor(() => expect(seen).toContain(1));
+      await expect.poll(() => seen).toContain(1);
       expect(seen).not.toContain(0);
       expect(fetch).toHaveBeenCalledTimes(1);
       stop();
@@ -841,7 +841,7 @@ describe("Answers", () => {
         if (result !== undefined) seen.push(result);
       });
       table.set(rec("a", 0));
-      await vi.waitFor(() => expect(seen).toContain(1));
+      await expect.poll(() => seen).toContain(1);
       expect(seen).not.toContain(0);
       stop();
     });
@@ -2507,9 +2507,8 @@ describe("Answers", () => {
         hooks,
       );
 
-    // Regression: an optimistic write to a member entry must render before the
-    // wholesale refetch lands, or the UI flashes the stale value.
-    it("notifies immediately when a member entry changes", async () => {
+    // watchMemberA retrieves a search whose one member is a, and watches it.
+    const watchMemberA = async () => {
       const table = newTable();
       const fetch = vi.fn(async () => {
         table.set("a", rec("a", 1));
@@ -2520,21 +2519,19 @@ describe("Answers", () => {
       answers.onChange({ searchTerm: "x" }, handler);
       await answers.retrieve({ searchTerm: "x" });
       handler.mockClear();
+      return { table, handler };
+    };
+
+    // Regression: an optimistic write to a member entry must render before the
+    // wholesale refetch lands, or the UI flashes the stale value.
+    it("notifies immediately when a member entry changes", async () => {
+      const { table, handler } = await watchMemberA();
       table.set("a", rec("a", 2));
       expect(handler).toHaveBeenCalledWith([rec("a", 2)]);
     });
 
     it("notifies immediately when a member entry is deleted", async () => {
-      const table = newTable();
-      const fetch = vi.fn(async () => {
-        table.set("a", rec("a", 1));
-        return ["a"];
-      });
-      const answers = searchSpace(table, fetch);
-      const handler = vi.fn();
-      answers.onChange({ searchTerm: "x" }, handler);
-      await answers.retrieve({ searchTerm: "x" });
-      handler.mockClear();
+      const { table, handler } = await watchMemberA();
       table.delete("a");
       expect(handler).toHaveBeenCalledWith([]);
     });
@@ -2654,16 +2651,7 @@ describe("Answers", () => {
     });
 
     it("does not notify for a change to a non-member entry", async () => {
-      const table = newTable();
-      const fetch = vi.fn(async () => {
-        table.set("a", rec("a", 1));
-        return ["a"];
-      });
-      const answers = searchSpace(table, fetch);
-      const handler = vi.fn();
-      answers.onChange({ searchTerm: "x" }, handler);
-      await answers.retrieve({ searchTerm: "x" });
-      handler.mockClear();
+      const { table, handler } = await watchMemberA();
       table.set("z", rec("z", 9));
       expect(handler).not.toHaveBeenCalled();
     });

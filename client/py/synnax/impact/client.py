@@ -41,6 +41,7 @@ from synnax.impact.types_gen import (
     UngroupGroupsResponse,
 )
 from x.fs import FilePath
+from x.telem import CrudeDataType, DataType
 
 
 class Pick(BaseModel):
@@ -117,11 +118,26 @@ def move_channels(
     return MoveChannelsChange(channels=keys, group=to)
 
 
-def rename_channel(key: channel.Key, name: str) -> RenameChannelChange:
+def rename_channel(
+    key: channel.Key,
+    name: str,
+    *,
+    description: str | None = None,
+    data_type: CrudeDataType | None = None,
+) -> RenameChannelChange:
     """Returns the change that renames the channel with key to name, and heals the
     tombstone at its new path.
+
+    :param description: The new description. An empty one removes it, and None leaves it
+        as it is.
+    :param data_type: The new data type. None leaves it as it is.
     """
-    return RenameChannelChange(channel=key, name=name)
+    return RenameChannelChange(
+        channel=key,
+        name=name,
+        description=description,
+        data_type=None if data_type is None else DataType(data_type),
+    )
 
 
 def rename_group(key: group_.Key, name: str) -> RenameGroupChange:

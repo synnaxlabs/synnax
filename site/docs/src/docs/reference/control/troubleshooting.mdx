@@ -16,17 +16,22 @@ Each entry starts from what you see, then gives the cause and the fix.
 
 ## Schematics
 
-### The schematic has no control button
+### The schematic or the table has no control button
 
 <Problem.Body>
 <Problem.Cause>
 
-Your role is Viewer. A viewer cannot control hardware.
+One of these:
+
+- No symbol or cell has a command channel.
+- Your role is Viewer. A viewer cannot control hardware.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Ask an administrator for the Operator role or higher.
+- **No command channel** -> turn on editing, and set the command channel of each symbol
+  or cell.
+- **Viewer** -> ask an administrator for the Operator role or higher.
 
 </Problem.Fix>
 </Problem.Body>
@@ -50,7 +55,7 @@ One of these:
 1. Turn off editing, and take control.
 2. Look at the [control legend](/reference/control/manual#control-legend) to see which
    writer controls the channel. To take over, see
-   [take absolute control](/reference/control/manual#take-absolute-control-of-one-channel).
+   [take control of one symbol](/reference/control/manual#take-control-of-one-symbol).
 3. Check the channels of the symbol. See
    [what each symbol writes](/reference/control/manual#what-each-symbol-writes).
 
@@ -174,33 +179,15 @@ See [how authority works](/reference/control/authority#how-authority-works).
 <Problem.Body>
 <Problem.Cause>
 
-On a channel with an index, a tie goes to the writer that got control first. A writer at
-255 does not take control from another writer at 255. On a virtual channel, every writer
-at the controlling authority or above it writes.
+On a data channel, a tie goes to the writer that got control first. A writer at 255 does
+not take control from another writer at 255. On a virtual channel, every writer at the
+controlling authority or above it writes.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Give automations a lower authority, such as 100, so that operators can take over at 255.
 See [control authority](/reference/control/authority).
-
-</Problem.Fix>
-</Problem.Body>
-
-### An operator takes a channel from an automation, but commands do nothing
-
-<Problem.Body>
-<Problem.Cause>
-
-The automation sets a per-channel authority with no default, such as
-`authority (vent_vlv_cmd 100)`. Its index channels stay at 255. The schematic also
-writes the index channel and loses it, so Synnax drops its writes to every channel on
-that index.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Give the authority line a default: `authority (100 vent_vlv_cmd 200)`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -358,14 +345,14 @@ See [Synnax drops commands with no error](#synnax-drops-commands-with-no-error).
 <Problem.Body>
 <Problem.Cause>
 
-`write_authorities` has more than one value. The controller adds the index channels to
-its write channels, so the counts do not match.
+`write_authorities` is a list, and its length is not the number of different channels in
+`write`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give one authority for all channels. Change it per channel with `set_authority` after
-the controller opens.
+Give one authority for all channels, or one for each channel in `write`, in the same
+order. Name each channel once.
 
 </Problem.Fix>
 </Problem.Body>

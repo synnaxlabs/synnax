@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -44,36 +43,17 @@ var _ = Describe("Strict retrieve", func() {
 		alone         channel.Channel
 		top           channel.Channel
 	)
-	stored := func(n string, key channel.LocalKey, g *group.Key) channel.Channel {
-		return channel.Channel{
-			Name:        n,
-			Leaseholder: node.KeyFree,
-			LocalKey:    key,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Group:       g,
-		}
-	}
 	BeforeEach(func(ctx SpecContext) {
 		u = MustSucceed(rbactestutil.CreateUser(
 			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 		))
-		shown = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		hidden = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := groupSvc.NewWriter(tx)
-			for _, g := range []*group.Group{&shown, &hidden} {
-				if err := w.Create(ctx, g); err != nil {
-					return err
-				}
-			}
-			return nil
-		})).To(Succeed())
+		shown = createChannelGroup(ctx, UniqueChannelName())
+		hidden = createChannelGroup(ctx, UniqueChannelName())
 		name, solo = UniqueChannelName(), UniqueChannelName()
-		inShown = stored(name, 1_000_301, &shown.Key)
-		inHidden = stored(name, 1_000_302, &hidden.Key)
-		alone = stored(solo, 1_000_303, &shown.Key)
-		top = stored(UniqueChannelName(), 1_000_304, nil)
+		inShown = storedChannel(name, 1_000_301, &shown.Key)
+		inHidden = storedChannel(name, 1_000_302, &hidden.Key)
+		alone = storedChannel(solo, 1_000_303, &shown.Key)
+		top = storedChannel(UniqueChannelName(), 1_000_304, nil)
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 			Set(ctx, &inShown, &inHidden, &alone, &top)).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
@@ -158,6 +138,15 @@ var _ = Describe("Strict retrieve", func() {
 		}}, true))
 		Expect(keysOf(res)).
 			To(Equal(channel.Keys{alone.Key(), top.Key(), top.Key(), alone.Key()}))
+	})
+
+	It("Should find a channel by key in a folder that the subject cannot see", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(retrieve(ctx, channel.Where{
+			Key: &filter.Set[channel.Key]{Eq: new(inHidden.Key())},
+		}, true))
+		Expect(keysOf(res)).To(Equal(channel.Keys{inHidden.Key()}))
 	})
 
 	It("Should refuse a key of zero as not found", func(ctx SpecContext) {
@@ -432,4 +421,16 @@ func otherWhereFields() []TableEntry {
 		}
 	}
 	return entries
+}
+
+// storedChannel returns a free virtual channel named name with key in the folder g, to
+// write past the writer.
+func storedChannel(name string, key channel.Key, g *group.Key) channel.Channel {
+	return channel.Channel{
+		Name:     name,
+		RawKey:   channel.FreeKey + key,
+		DataType: telem.Float32T,
+		Virtual:  true,
+		Group:    g,
+	}
 }

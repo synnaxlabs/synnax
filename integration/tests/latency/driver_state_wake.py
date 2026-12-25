@@ -16,7 +16,7 @@ from collections.abc import Callable
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_channel, create_time_index
+from framework.utils import create_channel
 from tests.latency.latency import Latency
 
 PAIRS = 1000
@@ -33,7 +33,8 @@ def _both_equal(a: int, b: int, value: int) -> Callable[[sy.Controller], bool]:
 class DriverStateWake(Latency):
     """Writes two output commands a few hundred microseconds apart, and fails if the
     state of the second takes more than half a state period. A subclass creates the
-    write task for its driver.
+    write task for its driver. Use a state rate of 10 Hz or less: a CI host can pause
+    for longer than half of a shorter period.
     """
 
     state_rate: sy.Rate = 10 * sy.Rate.HZ
@@ -50,24 +51,19 @@ class DriverStateWake(Latency):
         client = self.client
         cmds: list[sy.Channel] = []
         states: list[sy.Channel] = []
-        state_time = create_time_index(client, "state_wake_state_time")
         for i in range(2):
-            # Each command has its own index, so one command can be written alone.
-            cmd_time = create_time_index(client, f"state_wake_{i}_cmd_time")
             cmds.append(
-                create_indexed_channel(
+                create_channel(
                     client,
                     f"state_wake_{i}_cmd",
                     data_type=sy.DataType.UINT8,
-                    index_key=cmd_time.key,
                 )
             )
             states.append(
-                create_indexed_channel(
+                create_channel(
                     client,
                     f"state_wake_{i}_state",
                     data_type=sy.DataType.UINT8,
-                    index_key=state_time.key,
                 )
             )
         tsk = self.create_task(cmds, states)
@@ -147,7 +143,3 @@ class DriverNIStateWake(DriverStateWake):
 
 class DriverNIStateWake1Hz(DriverNIStateWake):
     state_rate = 1 * sy.Rate.HZ
-
-
-class DriverNIStateWake100Hz(DriverNIStateWake):
-    state_rate = 100 * sy.Rate.HZ
