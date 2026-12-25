@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -45,12 +46,12 @@ var _ = Describe("Writer", func() {
 		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
-		masters = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		masters = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
 		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -489,15 +490,15 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Channels", func() {
-		It("Should keep a channel that a slave binds from being deleted", func(
+		It("Should drop the binding of a deleted command channel", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(w.Apply(ctx, s.Key, set("write_bindings", []slave.WriteBinding{
 				{Index: 0x7000, SubIndex: 1, Command: chs[1]},
 			}))).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, chs[1], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).WriteBindings).To(BeEmpty())
 		})
 	})
 })

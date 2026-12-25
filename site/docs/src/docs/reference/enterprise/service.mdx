@@ -101,9 +101,9 @@ To install with no questions, run the installer with `/S` as an administrator:
 ```
 
 It installs the service, starts it now and when Windows starts, and keeps its data in
-`C:\ProgramData\Synnax\data`. When the computer has a Core service, the installer
-updates that Core and keeps its settings. The exit code is not 0 when the install or the
-update fails, or when the Core does not start.
+`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. When the computer
+has a Core service, the installer updates that Core and keeps its settings. The exit
+code is not 0 when the install or the update fails, or when the Core does not start.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -197,8 +197,34 @@ another setting, edit `config.yaml`, then run `synnax service restart`. Running
 
 <Fragment slot="macOS">
 
+The [macOS installer](/reference/enterprise?platform=macOS#install-the-core) installs
+the Core as a service and starts it. That service runs without TLS and with no license
+file, and listens on port 9090 of every network interface, so other computers can reach
+it. To add the flags below to the service, edit `config.yaml` in
+`/Library/Application Support/synnax-core`, then restart the service.
+
+To install with no questions, such as from a device management system, use the
+`installer` command. It opens no window:
+
+```bash
+sudo installer -pkg "synnax-setup-v<version>.pkg" -target /
+```
+
+When the Mac has a Core service, the installer updates that Core once nothing records,
+and keeps its settings. The command fails when the install or the update fails, or when
+the Core does not start. `/var/log/install.log` has the cause. The command waits up to 8
+minutes for the update. After that, the update goes on by itself.
+
+The installer does not change a program at `/usr/local/bin/synnax` that is not its own.
+Then `synnax` in a terminal starts that program, so use the full path of the installed
+Core: `"/Library/Application Support/synnax-core/synnax"`.
+
+### Install with your own flags
+
+To choose the flags before the first start, install the service yourself:
+
 1. Install the Core at `/usr/local/bin/synnax`. See
-   [Set up Synnax Enterprise](/reference/enterprise#install-the-core).
+   [Without the installer](/reference/enterprise?platform=macOS#without-the-installer).
 2. Install the service with the flags for the Core:
 
    ```bash
@@ -234,6 +260,34 @@ To change the port, run `sudo synnax service set port <port>`. To change another
 setting, edit `config.yaml`, then run `sudo synnax service restart`. Running
 `synnax service install` again does not change `config.yaml` when it exists. For each
 `service` command, see the [CLI reference](/reference/enterprise/cli-reference#service).
+
+### Keep the data of a Core that you started by hand
+
+A Core that you start in a terminal keeps its data in the `synnax-data` folder of the
+folder where you start it, or in the folder of its `--data` flag. The service has a data
+folder of its own, so it starts with no channels and none of your users. To move the old
+data to the service:
+
+1. Stop the old Core with **Ctrl+C**.
+2. Stop the service, and put its new data aside:
+
+   ```bash
+   cd "/Library/Application Support/synnax-core"
+   sudo ./synnax service stop
+   sudo mv data data-new
+   ```
+
+3. Copy the old data, and start the service:
+
+   ```bash
+   sudo cp -R ~/synnax-data data
+   sudo ./synnax service start
+   ```
+
+When the service has a newer version than the old Core, its first start updates the
+copy. The old folder does not change. Log in with a user of the old Core.
+
+### Start after a power failure
 
 A Mac stays off after a power failure. To make it start when the power comes back:
 
@@ -279,21 +333,24 @@ For a Core that runs only while you use the computer, use
 ## Control the Core with no terminal
 
 On Windows and macOS, the service comes with a tool named Synnax Core. Its icon is in
-the notification area of the Windows taskbar or in the macOS menu bar, from the next
-login of each user on. The Start menu and the Applications folder also open it. It needs
-no Synnax account.
+the notification area of the Windows taskbar or in the macOS menu bar. The installer
+opens it, and it starts at the next login of each user. The Start menu and the
+Applications folder also open it. It needs no Synnax account.
 
 The icon shows the state of the Core:
 
-| Icon       | State                                      |
-| ---------- | ------------------------------------------ |
-| No badge   | The Core works                             |
-| Three dots | The Core starts, stops, or updates         |
-| Arrow      | The Core works, and a new version is out   |
-| Square     | Someone stopped the Core                   |
-| `!`        | The Core stopped by itself or cannot start |
-| `?`        | The tool cannot see what the Core does     |
+| Icon       | State                                    |
+| ---------- | ---------------------------------------- |
+| No badge   | The Core works                           |
+| Three dots | The Core starts, stops, or updates       |
+| Arrow      | The Core works, and a new version is out |
+| Square     | Someone stopped the Core                 |
+| `!`        | The Core needs you: see the tool         |
+| `?`        | The tool cannot see what the Core does   |
 
+- **Finish the setup** -> a new Core has a password that it made itself. Enter one of
+  your own for the user `synnax`, and click **Finish setup**. It needs an administrator.
+  The tool deletes the file with the old password and opens the Console in your browser.
 - **See what records** -> click the icon. The panel shows the address of the Core and
   the tasks and clients that save data now. When the Core cannot start, it shows the
   cause.
@@ -306,7 +363,12 @@ The icon shows the state of the Core:
 - **Change the port** -> when another program uses the port of the Core, open Synnax
   Core and click **Use another port**. It needs an administrator.
 
-`synnax service uninstall` removes the tool.
+- **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
+  the version, and select **Uninstall the Core…**. It needs an administrator. On
+  Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
+  it, then uninstall again. The data and the settings stay, and a new install uses them
+  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
 have. The Windows installer installs it with no internet, but `synnax update` does not.
@@ -376,7 +438,8 @@ These commands apply to Windows and macOS:
 
 The Core keeps this status in a folder that each user of the computer can read:
 `C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
-holds the names of tasks and clients, but no telemetry and no password.
+holds the names of tasks and clients, and the username of a first setup that is left,
+but no telemetry and no password.
 
 <Divider.Divider x />
 

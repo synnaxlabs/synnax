@@ -19,7 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
@@ -37,6 +39,8 @@ type bindings struct {
 	reads  []broker.Read
 	writes []broker.Write
 	edge   []broker.EdgeCommand
+	// off holds the command channels of the disabled plain targets of the write tasks.
+	off []channel.Key
 	// messages holds the messages that the entries of the read tasks name, by topic.
 	messages map[string][]icd.ReadMessage
 }
@@ -92,6 +96,13 @@ func (s *Service) taskBindings(
 		if cfg.Device != nil {
 			b := of(*cfg.Device)
 			b.writes = append(b.writes, configWrites(*cfg)...)
+			for _, t := range cfg.Targets {
+				if p, ok := t.Variant.(PlainWriteTarget); ok && p.Disabled {
+					for _, cb := range write.ChannelBindings(p.Message) {
+						b.off = append(b.off, cb.Channel)
+					}
+				}
+			}
 		}
 	}
 	edges, err := retrieveAll[*EdgeConfig](ctx, tx)
@@ -254,23 +265,38 @@ type legacyReads struct {
 	} `json:"read"`
 }
 
-// storedReads returns the reads that the read properties of the legacy device of m
-// hold, in key order. The channel of a disabled field is only there. A topic with no
-// message key belongs to the one of messages that binds one of its channels, or else to
-// the first, unless that message has a key of its own. It leaves out a time channel and
-// a topic that messages lacks, such as a Sparkplug B tag, whose channel stays in its
-// task. It drops the properties, with a warning, when they do not decode.
-func (m *move) storedReads(messages map[string][]icd.ReadMessage) []broker.Read {
-	var p legacyReads
+// legacyWrites is a frozen copy of the write properties of a legacy MQTT device: the
+// command channel of each topic and of each Sparkplug B tag, whose key is its path in
+// the Sparkplug B namespace.
+type legacyWrites struct {
+	Write map[string]channel.Key `json:"write"`
+}
+
+// decodeStored returns the properties P of the legacy device of m. It drops them, with
+// a warning that names kind, when they do not decode.
+func decodeStored[P any](m *move, kind string) P {
+	var p, none P
 	if err := m.d.Properties.Unmarshal(&p); err != nil {
 		m.ins.L.Warn(
-			"dropped the stored reads of an MQTT device that do not decode",
+			"dropped the stored channels of an MQTT device that do not decode",
 			zap.String("key", m.d.Key),
 			zap.String("name", m.d.Name),
-			zap.Error(err),
+			zap.String("binding", kind),
 		)
-		return nil
+		return none
 	}
+	return p
+}
+
+// storedReads returns the reads that p holds, in key order. The channel of a disabled
+// field is only there. A topic with no message key belongs to the one of messages that
+// binds one of its channels, or else to the first, unless that message has a key of its
+// own. It leaves out a time channel and a topic that messages lacks, such as a
+// Sparkplug B tag, whose channel stays in its task.
+func storedReads(
+	p legacyReads,
+	messages map[string][]icd.ReadMessage,
+) []broker.Read {
 	var out []broker.Read
 	for _, k := range slices.Sorted(maps.Keys(p.Read)) {
 		src := p.Read[k]
@@ -306,18 +332,40 @@ func (m *move) storedReads(messages map[string][]icd.ReadMessage) []broker.Read 
 	return out
 }
 
+// storedWrites returns a write of the whole message for each topic of p whose command
+// channel no target of b has, in topic order. A person removed the target of such a
+// topic, or its task.
+func storedWrites(p legacyWrites, b bindings) []broker.Write {
+	held := set.New(b.off...)
+	for _, w := range b.writes {
+		held.Add(writeChannel(w))
+	}
+	var out []broker.Write
+	for _, topic := range slices.Sorted(maps.Keys(p.Write)) {
+		ch := p.Write[topic]
+		if !held.Contains(ch) && !strings.HasPrefix(topic, sparkplug.Namespace+"/") {
+			w := broker.MessageWrite{Topic: topic, Channel: ch}
+			out = append(out, broker.Write{Variant: w})
+		}
+	}
+	return out
+}
+
 // bindingsOf returns the bindings of the tasks of the legacy device of m, then the
-// reads that its properties store, that the broker can hold. It drops, with a warning,
-// a binding of a missing channel, a read of a channel that another read has, a repeat
-// of another binding, and an invalid binding. The first three drop with no warning for
-// a stored read.
+// reads and writes that its properties store, that the broker can hold. It drops, with
+// a warning, a binding of a missing channel, a read of a channel that another read has,
+// a repeat of another binding, and an invalid binding. The first three drop with no
+// warning for a stored read.
 func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error) {
 	var b bindings
 	if t := m.bindings[key]; t != nil {
 		b = *t
 	}
 	tasks := len(b.reads)
-	b.reads = slices.Concat(b.reads, m.storedReads(b.messages))
+	reads := storedReads(decodeStored[legacyReads](m, "read"), b.messages)
+	b.reads = slices.Concat(b.reads, reads)
+	writes := storedWrites(decodeStored[legacyWrites](m, "write"), b)
+	b.writes = slices.Concat(b.writes, writes)
 	found, err := m.existing(ctx, &b)
 	if err != nil {
 		return bindings{}, err
@@ -373,6 +421,8 @@ func readChannel(r broker.Read) channel.Key {
 func writeChannel(w broker.Write) channel.Key {
 	switch w := w.Variant.(type) {
 	case broker.PlainWrite:
+		return w.Channel
+	case broker.MessageWrite:
 		return w.Channel
 	case broker.SparkplugWrite:
 		return w.Channel
@@ -454,6 +504,8 @@ func idOfWrite(w broker.Write) writeID {
 	switch v := w.Variant.(type) {
 	case broker.PlainWrite:
 		return writeID{topic: v.Topic, field: v.Field}
+	case broker.MessageWrite:
+		return writeID{topic: v.Topic}
 	case broker.SparkplugWrite:
 		return writeID{
 			group:    v.Group,

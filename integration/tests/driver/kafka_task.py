@@ -258,7 +258,7 @@ class KafkaCase(SimulatorCase):
         delete_channels(self.client, [r.channel for r in reads])
 
     def release_channels(self) -> None:
-        """Delete the cluster, whose reads keep the task channels from deletion."""
+        """Delete the cluster before the task channels."""
         self.delete_cluster()
 
     @override

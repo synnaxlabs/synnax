@@ -12,6 +12,7 @@
 package service_test
 
 import (
+	"bufio"
 	"bytes"
 	"os"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/sys/unix"
 )
 
 // These specs only read this computer, and never change it.
@@ -67,7 +69,25 @@ var _ = Describe("macOS service", func() {
 		Entry("hold", "stop", "--hold"),
 		Entry("restart", "restart"),
 		Entry("set", "set", "port", "9091"),
+		Entry("setup", "setup"),
 	)
+
+	It("Should give the management tool the result of an uninstall", func() {
+		if os.Geteuid() == 0 {
+			Skip("root can change the service of this computer")
+		}
+		conns := MustSucceed(unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0))
+		tool := DeferClose(os.NewFile(uintptr(conns[0]), "tool"))
+		cmd := service.NewCmd()
+		cmd.SetArgs([]string{"uninstall", "--answer", "-"})
+		cmd.SetIn(DeferClose(os.NewFile(uintptr(conns[1]), "command")))
+		cmd.SetOut(GinkgoWriter)
+		cmd.SetErr(GinkgoWriter)
+		cmd.SilenceErrors = true
+		const refusal = "run this command as an administrator, with sudo"
+		Expect(cmd.Execute()).To(MatchError(refusal))
+		Expect(bufio.NewReader(tool).ReadString('\n')).To(Equal(refusal + "\n"))
+	})
 
 	It("Should refuse to stop for a user", func() {
 		if os.Geteuid() == 0 {
@@ -80,7 +100,14 @@ var _ = Describe("macOS service", func() {
 	It("Should list the commands that a person uses", func() {
 		out := MustSucceed(execute("--help"))
 		for _, name := range []string{
-			"install", "uninstall", "start", "stop", "restart", "set", "status",
+			"install",
+			"uninstall",
+			"start",
+			"stop",
+			"restart",
+			"set",
+			"setup",
+			"status",
 		} {
 			Expect(out).To(MatchRegexp(`(?m)^  ` + name + ` `))
 		}
