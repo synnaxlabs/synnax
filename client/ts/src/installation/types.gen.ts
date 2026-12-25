@@ -192,7 +192,7 @@ const backupZSchema = z.object({
   time: telem.timeStampZ,
   /**
    * version is the version of the Core that last opened the data before the backup, or
-   * `unknown` when no Core recorded one.
+   * `before-0.61.0` when no Core recorded one.
    */
   version: z.string(),
 });
