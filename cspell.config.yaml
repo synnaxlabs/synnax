@@ -44,6 +44,8 @@ ignoreRegExpList:
   - '(?<=["''`])[A-Za-z0-9+/]{8,}={1,2}(?=["''`])'
   # Data URIs, such as inline SVG backgrounds.
   - "data:[\\w/+.-]+[;,][^\\s\"')]*"
+  # Percent escapes, such as the %3C of an inline SVG.
+  - "%[0-9A-Fa-f]{2}"
   # GitHub advisory keys.
   - "GHSA(-[a-z0-9]{4}){3}"
   # Compiler warning flags, such as -Wmaybe-uninitialized.
