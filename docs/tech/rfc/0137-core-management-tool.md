@@ -263,13 +263,14 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 540 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 580 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
 | ------------------- | ---------- | ----------------------------------------- |
 | Running             | None       | Open Console                              |
 | Running, update out | Arrow      | Open Console                              |
+| Running, disk full  | "!"        | Open Console                              |
 | Starting, stopping  | Three dots | None                                      |
 | Updating            | Three dots | None; the steps show                      |
 | Stopped on hold     | Square     | Start Core, with the administrator shield |
@@ -372,8 +373,7 @@ which sees that root calls and asks for no Authorization right.
 0063): versions, the state folder, the service state, the last 10 MB of logs,
 `crash.log`, the update history, the free disk space, and `config.yaml` with every
 secret value replaced. The person chooses where to save it, and nothing is sent
-anywhere. "Log" opens a copy of the recent log in the same way. Phase 6 builds both, and
-the window has no button for them before that.
+anywhere. "Log" opens a copy of the recent log in the same way.
 
 ## 6 The Console
 
@@ -476,15 +476,15 @@ PR description names.
   on it. It adds the verbs of the control job that need an administrator.
 - **Phase 4** comes before phase 5, so that phase 5 changes both installers at once.
 
-| Phase | Scope                                               | Touches                                                                                                                                                             | Depends on |
-| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas`    | -          |
-| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                  | 1          |
-| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                           | 2          |
-| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site` | 3          |
-| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                    | 4          |
-| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                         | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                      | 3, 5, 6    |
+| Phase | Scope                                               | Touches                                                                                                                                                                                                                  | Depends on |
+| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas`                                                         | -          |
+| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                                                                       | 1          |
+| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                                                                                | 2          |
+| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site`                                                      | 3          |
+| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
+| 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
+| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                                                           | 3, 5, 6    |
 
 ### 8.0 Compatibility
 
@@ -495,7 +495,7 @@ stored record changes shape. `config.yaml` gains optional keys, which an older C
 ignores after an undo: it then redirects plain connections from the same computer to
 TLS, as today. Phase 5 pins that with a spec. Phase 2 tests three paths against the last
 stable release: an update, an update that fails, and an undo. Linux gains only the
-Console page.
+Console page and `synnax service support-file`.
 
 ## 9 What this RFC does not cover
 
