@@ -2865,7 +2865,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 	)
 
 	It(
-		"Should parse an optional union-typed field as std::optional",
+		"Should parse an optional union field as std::optional, null as absent",
 		func() {
 			source := `
 			@cpp output "out"
@@ -2885,7 +2885,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
-					`parser.has("custom_scale") ? std::optional<Scale>(parse_scale(parser.child("custom_scale"))) : std::nullopt`,
+					`parser.has("custom_scale") && !parser.field<x::json::json>("custom_scale").is_null() ? std::optional<Scale>(parse_scale(parser.child("custom_scale"))) : std::nullopt`,
 				)
 		},
 	)
