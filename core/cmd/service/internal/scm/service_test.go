@@ -408,7 +408,7 @@ var _ = Describe("Service", func() {
 			Expect(ok).To(BeTrue())
 			writeConfig(fmt.Sprintf(
 				"listen: 127.0.0.1:%d\ninsecure: true\nno-driver: true\nmem: true\n"+
-					"password: test-password\n",
+					"password: synnax-test-password\n",
 				addr.Port,
 			))
 			err := start(ctx)
