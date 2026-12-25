@@ -70,6 +70,14 @@ describe("Core.describe", () => {
     });
   });
 
+  it("should first tell of a full disk when a step of the setup is left", () => {
+    const state = { diskFull: true, setup: { username: "ana" } };
+    expect(Core.describe(pretendSnapshot("running", { state }))).toMatchObject({
+      variant: "error",
+      title: "Data is not being saved",
+    });
+  });
+
   it("should never call a Core that does not answer stopped", () => {
     const { title, reason, detail } = Core.describe(pretendSnapshot("unknown"));
     expect(`${title} ${reason} ${detail}`).not.toMatch(/stopped/i);

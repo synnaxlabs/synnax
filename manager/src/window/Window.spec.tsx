@@ -327,6 +327,23 @@ describe("Window", () => {
       expect(screen.queryByText("Nothing recording")).toBeNull();
     });
 
+    it("should warn of a full disk, and still ask for the password of the user", () => {
+      const state = {
+        activities: [],
+        diskFull: true,
+        setup: { username: "ana" },
+      };
+      const { setCore } = renderWindow(pretendSnapshot("running", { state }));
+      expect(screen.getByText("Data is not being saved")).toBeTruthy();
+      expect(screen.queryByText("Running")).toBeNull();
+      expect(screen.queryByText("Nothing recording")).toBeNull();
+      const field = screen.getByLabelText("New password for the user ana");
+      fireEvent.change(field, { target: { value: "secret" } });
+      setCore(pretendSnapshot("running", { state: { ...state, diskFull: false } }));
+      expect(screen.queryByText("Data is not being saved")).toBeNull();
+      expect(screen.getByLabelText("New password")).toHaveProperty("value", "secret");
+    });
+
     it("should first help with a port that another program holds", () => {
       const { setCore } = renderWindow(
         pretendSnapshot("failed", { state: { setup: { username: "synnax" } } }),

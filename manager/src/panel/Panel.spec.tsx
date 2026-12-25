@@ -152,6 +152,15 @@ describe("Panel", () => {
     expect(closePanel).toHaveBeenCalledOnce();
   });
 
+  it("should offer to finish the setup under a full disk", () => {
+    const state = { diskFull: true, setup: { username: "synnax" } };
+    renderPanel(pretendSnapshot("running", { state }));
+    expect(screen.getByText("Data is not being saved")).toBeTruthy();
+    expect(screen.getByText(/^The disk that holds/)).toBeTruthy();
+    expect(screen.queryByText("One step left: finish the setup")).toBeNull();
+    expect(item("Finish setup")).toBeTruthy();
+  });
+
   it("should offer no second change while one waits", () => {
     const { change } = renderPanel(
       pretendSnapshot("stopped", {

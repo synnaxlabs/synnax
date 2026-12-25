@@ -287,7 +287,7 @@ image or effect. A question, such as a stop, takes over the window.
 - "Just installed" shows only while the password in the `root-password` file still logs
   in, which the Core checks at start and after each change of that password. `core.json`
   then names the username. An old install that changed the password but kept the file
-  never shows it.
+  never shows it. A full disk shows first, above the field for the password.
 - The demo's "Data folder" button goes: Windows Explorer would offer that user lasting
   access to the folder. The window shows the path with a copy button.
 

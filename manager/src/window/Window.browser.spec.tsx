@@ -234,10 +234,13 @@ describe("Window", () => {
   describe("first setup", () => {
     const setupLeft = { activities: [], setup: { username: "synnax" } };
 
-    it("should show in full, with no scroll", async () => {
+    it.each([
+      ["in full", false],
+      ["in full under a full disk", true],
+    ])("should show %s, with no scroll", async (_, diskFull) => {
       const { container, getByRole } = await renderWindow(
         pretendSnapshot("running", {
-          state: setupLeft,
+          state: { ...setupLeft, diskFull },
           snapshot: { fileVault: true },
         }),
       );
@@ -260,6 +263,29 @@ describe("Window", () => {
       const finish = getByRole("button", { name: /^Finish setup/ }).element();
       const error = getByText(/^The new Core did not start/).element();
       for (const el of [field, finish, error]) expect(isInView(el)).toBe(true);
+    });
+
+    it("should keep a full disk, the field, the buttons, and an error in view", async () => {
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...setupLeft, diskFull: true },
+          snapshot: {
+            fileVault: true,
+            request: { change: { type: "setup" }, error: UPDATE_ERROR },
+          },
+        }),
+      );
+      const text = getByText(/^The disk that holds/).element();
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+      for (const el of [
+        getByText("Data is not being saved"),
+        getByText(/^The disk that holds/),
+        getByLabelText(/^New password/),
+        getByRole("button", { name: /^Finish setup/ }),
+        getByText(/^The new Core did not start/),
+        getByRole("button", { name: /^Save support file/ }),
+      ])
+        expect(isInView(el.element())).toBe(true);
     });
 
     it("should send the password with Enter, hidden until the person shows it", async () => {

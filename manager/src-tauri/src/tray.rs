@@ -212,7 +212,7 @@ pub fn highlight(app: &AppHandle, on: bool) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -289,12 +289,14 @@ mod tests {
         ] {
             let mut snapshot = Snapshot::new(Condition::Running);
             snapshot.latest = "0.64.0".parse().ok();
-            snapshot.state = Some(json!({ "data": data, "disk_full": true }));
-            assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
-            let words = tooltip(&snapshot);
-            assert!(words.starts_with("Synnax Core: Data is not being saved. Free space"));
-            assert!(words.ends_with(end), "{words}");
-            assert!(words.encode_utf16().count() <= MAX_TOOLTIP);
+            for setup in [Value::Null, json!({ "username": "synnax" })] {
+                snapshot.state = Some(json!({ "data": data, "disk_full": true, "setup": setup }));
+                assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
+                let words = tooltip(&snapshot);
+                assert!(words.starts_with("Synnax Core: Data is not being saved. Free space"));
+                assert!(words.ends_with(end), "{words}");
+                assert!(words.encode_utf16().count() <= MAX_TOOLTIP);
+            }
         }
     }
 }

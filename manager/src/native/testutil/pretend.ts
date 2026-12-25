@@ -185,6 +185,10 @@ const SCENES: Record<string, () => Core.Snapshot> = {
         },
       },
     }),
+  setup_disk_full: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], diskFull: true, setup: { username: "synnax" } },
+    }),
   no_details: () => ({ ...pretendSnapshot(), state: undefined }),
   waiting: () =>
     pretendSnapshot("held", { snapshot: { request: { change: { type: "start" } } } }),
