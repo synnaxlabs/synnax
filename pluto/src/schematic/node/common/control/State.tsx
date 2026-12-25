@@ -28,6 +28,14 @@ export interface State {
   deleted?: boolean;
 }
 
+/**
+ * @returns whether a symbol draws its control state.
+ * @param channels - The channels that the symbol sends commands to.
+ * @param deleted - Whether the Core deleted a channel of the symbol.
+ */
+export const isDrawn = (channels: channel.Key[], deleted: boolean): boolean =>
+  !deleted && channels.some(primitive.isNonZero);
+
 interface InternalProps
   extends
     Pick<Control.IconProps, "part" | "concealed">,
@@ -49,7 +57,7 @@ const Internal = (props: InternalProps): ReactElement => {
 /** State is the icon of who has control of a symbol that sends commands. */
 export const State = Grid.createItem<State>(
   ({ nodeKey, config, channels, deleted = false }) => {
-    if (deleted || !channels.some(primitive.isNonZero)) return null;
+    if (!isDrawn(channels, deleted)) return null;
     return (
       <Grid.Item itemKey="control" location="bottom" floating>
         <Internal part={nodeKey} concealed={config.hidden} />
