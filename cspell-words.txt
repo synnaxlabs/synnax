@@ -19,7 +19,6 @@ apiarcdirectory
 apiauth
 apibus
 apicalculation
-apicanbus
 apicertificate
 apichannel
 apicolor
@@ -48,24 +47,18 @@ apirack
 apiranger
 apiresource
 apirole
-apirtspcamera
 apischematic
 apisecret
-apiserialport
 apiserver
-apisession
 apisocket
 apistatus
 apisymbol
 apitable
 apitask
-apitcpserver
 apitestutil
-apiudpsocket
 apiuser
 apivideo
 apiview
-apiwebsocketserver
 appindicator
 approvable
 aqid
@@ -83,13 +76,11 @@ armhf
 asname
 assetsv
 asyncua
-authenticode
 authtestutil
 authv
 autocapture
 autoclean
 automations
-autorestart
 autosequence
 aveva
 azerty
@@ -116,7 +107,6 @@ bufbuild
 bugprone
 buildpack
 buildtools
-busctl
 bustestutil
 bwrap
 cacheonly
@@ -175,7 +165,6 @@ colortestutil
 colorv
 configdc
 configlegacy
-configw
 confluencetestutil
 copyrightignore
 coverprofile
@@ -269,7 +258,6 @@ errgroup
 errmatch
 errort
 errvar
-eservice
 ethcat
 ethercat
 ethercatmaster
@@ -282,7 +270,6 @@ favorited
 favoriting
 fctx
 fdata
-fdesetup
 feedthrough
 feff
 ffdxq
@@ -292,21 +279,17 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
-filevault
 flatnonzero
 flowmeters
 fmock
-folderid
 forbidigo
 formspree
 framecodec
 framertestutil
-français
 freighterctx
 freighterctxkeep
 freightertestutil
 freightfluence
-frfx
 fromdate
 fset
 fspath
@@ -330,7 +313,6 @@ githubcli
 gleak
 globex
 glog
-goback
 gocognit
 gofips
 gofmt
@@ -353,19 +335,12 @@ greptile
 groupv
 groupversions
 grpcauth
-grpccanbus
 grpcdevice
 grpcenumeration
 grpcframer
-grpchttpserver
 grpcicd
-grpcmodbusserver
-grpcserialport
 grpcserver
 grpcstatus
-grpctcpserver
-grpcudpsocket
-grpcwebsocketserver
 größe
 gstruct
 handleid
@@ -385,7 +360,6 @@ hotfires
 hotspot
 hotspots
 hresult
-hstring
 htmls
 httprequest
 httptestutil
@@ -409,7 +383,6 @@ interleavings
 interner
 ioav
 iovs
-isactive
 issubdtype
 itemless
 jitless
@@ -478,7 +451,6 @@ mapbox
 markable
 marshalers
 massflow
-maximizable
 mbar
 mbedtls
 megasecond
@@ -514,7 +486,6 @@ musllinux
 muxed
 muxes
 namedcolor
-natefinch
 navigations
 nbirth
 ncmd
@@ -535,7 +506,6 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
-nocloseprocess
 nodesselection
 nodiscard
 nodrag
@@ -544,7 +514,6 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
-noservice
 nosniff
 npcap
 nport
@@ -570,7 +539,6 @@ opcuav
 opfs
 oracleparser
 orientable
-otlptracehttp
 owrite
 paho
 panelversions
@@ -581,7 +549,6 @@ pathed
 pathops
 pcan
 pcss
-pcwstr
 pdos
 pebblefs
 pebblekv
@@ -600,8 +567,6 @@ piwheels
 pjdotson
 plottable
 plugindomain
-plutil
-pmset
 pointee
 pointwise
 policyversions
@@ -617,8 +582,6 @@ protowire
 prrt
 prüfstand
 psapi
-psecurity
-pwstr
 pymodbus
 pypa
 pytestmark
@@ -681,7 +644,6 @@ rtprio
 rtrimstr
 rtspcamera
 rtsps
-runas
 runsv
 rustls
 rvdt
@@ -706,9 +668,7 @@ selectables
 selsrc
 serverpb
 servicecolor
-setowner
 setpoints
-shellexecuteinfow
 shiki
 shirou
 shownormal
@@ -726,7 +686,6 @@ sparklines
 spatialv
 spctl
 spsc
-sqos
 srcs
 stageless
 statefuls
@@ -752,7 +711,6 @@ streq
 stringifier
 structpb
 styletest
-subcontainers
 subpackages
 subtabs
 suiteconfig
@@ -762,7 +720,6 @@ svcauth
 svcchannel
 svcdevice
 svcframer
-svchost
 svclayer
 svcs
 svcserver
@@ -809,7 +766,6 @@ tetratelabs
 thermowell
 thrmcpl
 thrmstr
-thttp
 timegroup
 timespan
 timestamppb
@@ -932,7 +888,6 @@ xlsp
 xmath
 xmsgpack
 xpem
-xsignal
 xstg
 xstrconv
 xtce
