@@ -19,8 +19,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -47,14 +49,23 @@ var _ = Describe("Recomputed", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		faulty = fstestutil.WrapFaultyFS(xfs.NewMem())
+		clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { Fail(err.Error()) },
+		}))
 		store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: "data",
 			Version: "0.0.0",
 			KVFS:    vfs.NewMem(),
 			TSFS:    faulty,
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
 		}))
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+		clocks.Bind(node.Channel)
 		db = node.DB
 		failed = nil
 		channels = openChannels(ctx, node)
