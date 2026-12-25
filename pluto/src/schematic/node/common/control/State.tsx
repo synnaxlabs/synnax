@@ -12,6 +12,7 @@ import { primitive } from "@synnaxlabs/x";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { Control } from "@/schematic/control";
+import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
 
 export const { usePart } = Control;
@@ -42,7 +43,9 @@ interface InternalProps
     Omit<ComponentPropsWithoutRef<"button">, "color" | "onClick" | "part"> {}
 
 const Internal = (props: InternalProps): ReactElement => {
-  const { side, floating } = Grid.useSlot();
+  const { side, floating, body } = Grid.useSlot();
+  // The setting can leave every size as it is, so nothing else measures the icon.
+  Keepout.useRemeasure(body, props.concealed);
   return (
     <Control.Icon
       side={side}

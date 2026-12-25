@@ -6820,6 +6820,51 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep clear of a placed icon that a person shows again", async () => {
+      const [a, b] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      // The icon of a setpoint draws over the clear spot below a.
+      const { key } = await renderSchematic(
+        [
+          pump("a", { x: 300, y: 200 }, a),
+          {
+            key: "b",
+            position: { x: 240, y: 297 },
+            config: {
+              variant: "setpoint",
+              commandChannel: b,
+              label: { hidden: true },
+              control: { hidden: true },
+              places: {
+                items: [{ item: "control", side: "top", nudge: xy.ZERO }],
+                sides: [],
+              },
+            },
+          },
+        ],
+        [],
+        [],
+        { control },
+      );
+      await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const before = boxIn("a", FLOATING);
+      await act(async () => {
+        await client.schematics.dispatch(
+          key,
+          schematic.set({
+            path: ["nodes", "b", "config", "control"],
+            value: { hidden: false },
+          }),
+        );
+      });
+      const shown = await waitFor(() => boxIn("b", ".pluto-control-icon"));
+      await settle();
+      expect(box.areaIsZero(box.intersection(shown, before))).toBe(false);
+      expect(box.areaIsZero(box.intersection(shown, boxIn("a", FLOATING)))).toBe(true);
+    });
+
     it("should keep clear of a symbol that comes to its spot", async () => {
       const command = await client.channels.create({
         name: `command_${uuid.create()}`,
