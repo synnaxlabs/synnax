@@ -456,9 +456,8 @@ func clamps(s resolution.Type, table *resolution.Table) []checkData {
 			_, fieldGuard := checkTarget(field)
 			_, boundGuard := checkTarget(bound)
 			return checkData{
-				Invalid: fmt.Sprintf(
-					"%s%sresult.%s > result.%s",
-					fieldGuard, boundGuard, memberName(field), memberName(bound),
+				Invalid: fieldGuard + boundGuard + fmt.Sprintf(
+					"result.%s > result.%s", memberName(field), memberName(bound),
 				),
 				Call: fmt.Sprintf(
 					"result.%s = result.%s",
