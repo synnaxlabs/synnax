@@ -238,6 +238,20 @@ var _ = Describe("Reporter", func() {
 		Eventually(current).Should(HaveField("DiskFull", BeFalse()))
 	})
 
+	It("Should show whether the Console can update the Core", func() {
+		r := open()
+		r.ConsoleUpdates(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(true)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("ConsoleUpdates", BeTrue()))
+		r.ConsoleUpdates(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(false)
+		clock.Advance(time.Second)
+		Eventually(current).Should(HaveField("ConsoleUpdates", BeFalse()))
+	})
+
 	It("Should not say after a stop that the disk is full", func() {
 		r := open()
 		r.DiskFull(true)
@@ -387,6 +401,7 @@ var _ = Describe("Reporter", func() {
 		r.Running(nil)
 		r.Activities(nil)
 		r.DiskFull(true)
+		r.ConsoleUpdates(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)

@@ -28,5 +28,6 @@
       "auto_start": true
     }
   ],
-  "disk_full": true
+  "disk_full": true,
+  "console_updates": true
 }

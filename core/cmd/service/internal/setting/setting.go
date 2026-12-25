@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -32,6 +33,9 @@ const (
 	encryptionName = "encryption"
 	// otherComputersName is the name of the setting that lets other computers connect.
 	otherComputersName = "other-computers"
+	// consoleUpdatesName is the name of the setting that lets an administrator update
+	// the Core from the Console.
+	consoleUpdatesName = installation.ConsoleUpdatesKey
 
 	on  = "on"
 	off = "off"
@@ -63,10 +67,13 @@ func Parse(name, value string) (Change, error) {
 		return parseSwitch(encryptionName, value, setEncryption)
 	case otherComputersName:
 		return parseSwitch(otherComputersName, value, setOtherComputers)
+	case consoleUpdatesName:
+		return parseSwitch(consoleUpdatesName, value, setConsoleUpdates)
 	default:
 		return Change{}, invalid(
 			"the setting is not known. The settings are " + portName + ", " +
-				encryptionName + ", and " + otherComputersName,
+				encryptionName + ", " + otherComputersName + ", and " +
+				consoleUpdatesName,
 		)
 	}
 }
@@ -80,6 +87,10 @@ func parseSwitch(
 	}
 	return Change{name: name, value: value, edit: set(value == on)}, nil
 }
+
+// Restarts reports whether the Core needs a restart to use the change. The Core reads
+// the setting console-updates again for each request.
+func (c Change) Restarts() bool { return c.name != consoleUpdatesName }
 
 func switchValue(isOn bool) string {
 	if isOn {
@@ -112,11 +123,17 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Restart func() error
+	// Follow waits until a Core that serves shows its config file again, after a change
+	// with no restart.
+	//
+	// [REQUIRED]
+	Follow func()
 }
 
-// Apply saves the change and restarts the Core with it. It changes nothing when the
-// Core cannot use the new value. When the Core does not start with the new value, Apply
-// puts the old file back, restarts the Core with that, and returns an error.
+// Apply saves the change and restarts the Core with it, unless Restarts is false. It
+// changes nothing when the Core cannot use the new value. When the Core does not start
+// with the new value, Apply puts the old file back, restarts the Core with that, and
+// returns an error.
 //
 // When other computers can connect already, Apply still opens the firewall for them,
 // without a restart. A Core from before 0.63 did not do that.
@@ -164,6 +181,10 @@ func (c Change) Apply(ctx context.Context, cfg Config) error {
 			errors.Wrapf(err, "failed to save %s %s", c.name, c.value),
 			closeFirewall(),
 		)
+	}
+	if !c.Restarts() {
+		cfg.Follow()
+		return nil
 	}
 	if err = cfg.Restart(); err == nil {
 		return nil

@@ -61,6 +61,19 @@ var _ = Describe("Parse", func() {
 		Entry("encryption with no value", "encryption", "", "encryption is on or off"),
 		Entry("other computers in capital letters", "other-computers", "ON",
 			"other-computers is on or off"),
+		Entry("updates from the Console that are true", "console-updates", "true",
+			"console-updates is on or off"),
+	)
+
+	DescribeTable("Should know which change needs a restart",
+		func(name, value string, restarts bool) {
+			Expect(MustSucceed(setting.Parse(name, value)).Restarts()).
+				To(Equal(restarts))
+		},
+		Entry("the port", "port", "9091", true),
+		Entry("encryption", "encryption", "on", true),
+		Entry("other computers", "other-computers", "off", true),
+		Entry("updates from the Console", "console-updates", "on", false),
 	)
 })
 
@@ -98,6 +111,8 @@ var _ = Describe("Change", func() {
 		restarts []string
 		// failures holds the error of each restart, in order.
 		failures []error
+		// follows holds the content of the config file at each call of Follow.
+		follows []string
 	)
 	freePort := func() uint16 {
 		GinkgoHelper()
@@ -125,7 +140,7 @@ var _ = Describe("Change", func() {
 	}
 	BeforeEach(func() {
 		path = filepath.Join(GinkgoT().TempDir(), "config.yaml")
-		restarts, failures = nil, nil
+		restarts, failures, follows = nil, nil, nil
 		cfg = setting.Config{
 			Path: path,
 			Save: func(data []byte) error { return os.WriteFile(path, data, 0o600) },
@@ -136,6 +151,7 @@ var _ = Describe("Change", func() {
 				}
 				return failures[len(restarts)-1]
 			},
+			Follow: func() { follows = append(follows, read()) },
 		}
 	})
 
@@ -230,6 +246,63 @@ var _ = Describe("Change", func() {
 			set(ctx, freePort()),
 		).To(MatchError(ContainSubstring("the disk is full")))
 		Expect(restarts).To(BeEmpty())
+	})
+
+	Describe("Updates from the Console", func() {
+		const config = "# Ask Ana before a change.\nlisten: localhost:9090\n"
+
+		DescribeTable("Should change only the setting, with no restart",
+			func(ctx SpecContext, value, before, after string) {
+				write(config + before)
+				Expect(apply(ctx, "console-updates", value)).To(Succeed())
+				Expect(read()).To(Equal(config + after))
+				Expect(restarts).To(BeEmpty())
+				Expect(follows).To(Equal([]string{read()}))
+			},
+			Entry("on in a file with no such key",
+				"on", "", "console-updates: true\n"),
+			Entry("on after off", "on",
+				"console-updates: false # no\n", "console-updates: true # no\n"),
+			Entry("off", "off", "console-updates: true\n", "console-updates: false\n"),
+			Entry("off with a key in capital letters", "off",
+				"Console-Updates: True\n", "Console-Updates: false\n"),
+			Entry("on in place of a value that is not a boolean", "on",
+				"console-updates: \"true\"\n", "console-updates: true\n"),
+			Entry("on in place of a word", "on",
+				"console-updates: yes\n", "console-updates: true\n"),
+		)
+
+		DescribeTable("Should refuse the value that the Core has",
+			func(ctx SpecContext, value, before string) {
+				write(config + before)
+				Expect(apply(ctx, "console-updates", value)).To(And(
+					matchInvalid(),
+					MatchError("the Core has console-updates "+value+" already"),
+				))
+				Expect(read()).To(Equal(config + before))
+				Expect(follows).To(BeEmpty())
+			},
+			Entry("on", "on", "console-updates: true\n"),
+			Entry("off", "off", "console-updates: false\n"),
+			Entry("off with no key", "off", ""),
+			Entry("off with a value that the Core counts as off", "off",
+				"console-updates: yes\n"),
+		)
+
+		It("Should change a file with two listeners", func(ctx SpecContext) {
+			write("listen:\n    - address: a:9090\n    - address: b:9091\n")
+			Expect(apply(ctx, "console-updates", "on")).To(Succeed())
+			Expect(read()).To(HaveSuffix("- address: b:9091\nconsole-updates: true\n"))
+		})
+
+		It("Should return why the save failed", func(ctx SpecContext) {
+			write(config)
+			cfg.Save = func([]byte) error { return errors.New("the disk is full") }
+			Expect(apply(ctx, "console-updates", "on")).To(MatchError(
+				"failed to save console-updates on: the disk is full",
+			))
+			Expect(follows).To(BeEmpty())
+		})
 	})
 
 	Describe("A start that fails with the new port", func() {
