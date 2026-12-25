@@ -123,11 +123,11 @@ dequeue() {
     fi
 }
 
-# Turns auto-merge on. GitHub refuses it to an App without the workflows permission
-# when the pull request changes a workflow, and this App has none. A pull request that
-# joins a stack after the stack read is left unchanged, as a stacked one is. So is one
-# whose base changed after the read to a branch that is not main or a release branch, and
-# a Dependabot one that changes a workflow, which a person queues.
+# Turns auto-merge on. GitHub refuses it to an App without the workflows permission when
+# the pull request changes a workflow, and this App has none. A pull request that joins
+# a stack after the stack read is left unchanged, as a stacked one is. So is one whose
+# base changed after the read to a branch that is not main or a release branch, and a
+# Dependabot one that changes a workflow, which a person queues.
 enable() {
     local out now
     out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
