@@ -52,6 +52,14 @@
     --pluto-table-control-min: 15rem;
 }
 
+/* The stale badge takes the room at the start of the cell, so a switch holds its place
+   when its state goes stale. */
+.pluto-table__stale {
+    position: absolute;
+    left: max(0.5rem, 50% - 6.5rem);
+    pointer-events: none;
+}
+
 /* The cell sizes it, to match the box that the canvas draws a number in. */
 .pluto-table__control-state {
     display: flex;

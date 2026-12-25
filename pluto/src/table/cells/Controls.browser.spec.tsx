@@ -11,7 +11,7 @@ import "@/table/Table.css";
 
 import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { box, id, TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -177,6 +177,25 @@ describe("Cell.Switch", () => {
     expect(choices(s)).toEqual(["On", "Off"]);
   });
 
+  it.each([240, 100])(
+    "should hold its place in a %d px cell while its state is stale",
+    async (width) => {
+      const s = await setup(
+        { ...SWITCH, stalenessTimeout: TimeSpan.SECOND.nanoseconds },
+        { width },
+      );
+      await s.receive(STATE, 1);
+      const badge = box.construct(
+        await s.findByRole("img", { name: "Stale" }, { timeout: 5000 }),
+      );
+      const control = box.construct(s.find(".pluto-table__switch"));
+      const cell = box.construct(s.find(".pluto-table__cell"));
+      expect(box.center(control).x).toBeCloseTo(box.center(cell).x, 0);
+      expect(box.right(badge)).toBeLessThan(box.left(control));
+      expect(box.left(badge)).toBeGreaterThan(box.left(cell));
+    },
+  );
+
   describe("with a hold", () => {
     afterEach(() => vi.useRealTimers());
 
@@ -295,6 +314,27 @@ describe("Cell.Select", () => {
     expect(state()).toBe("Slow");
     await s.receive(stateChannel, 2);
     await expect.poll(state).toBe("Fast");
+  });
+
+  it("should show a stale state in the staleness color alone", async () => {
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
+    const s = await setup(
+      {
+        variant: "select",
+        stateChannel,
+        commandChannel,
+        enumeration: key,
+        stalenessTimeout: TimeSpan.SECOND.nanoseconds,
+      },
+      { client },
+    );
+    await s.receive(stateChannel, 1);
+    const name = getComputedStyle(await s.findByText("Slow"));
+    await expect
+      .poll(() => name.color, { timeout: 5000 })
+      .toBe(resolve("var(--pluto-warning-m1)"));
+    expect(name.opacity).toBe("1");
   });
 });
 

@@ -36,7 +36,6 @@ import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Staleness } from "@/vis/staleness";
-import { staleness } from "@/vis/staleness/aether";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
 
@@ -56,9 +55,10 @@ type Variant = keyof typeof CONTROL_NAMES;
 /** The least width in px of a cell that shows every part of its control. */
 export const MIN_WIDTHS = {
   button: 100,
+  switch: 100,
   setpoint: 150,
   select: 180,
-} as const satisfies Partial<Record<Variant, number>>;
+} as const satisfies Record<Variant, number>;
 
 const COLOR = CSS.variable("symbol-color");
 
@@ -266,7 +266,11 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
       fillColor={resolve(props.fillColor)}
       controlRef={setAnchor}
     >
-      {stale && <Staleness.Badge />}
+      {stale && (
+        <div className={CSS.BE("table", "stale")}>
+          <Staleness.Badge />
+        </div>
+      )}
       <Input.Switch
         aria-label={CONTROL_NAMES.switch}
         value={state === ON}
@@ -399,14 +403,12 @@ const OptionState = ({
     stalenessTimeout,
   });
   const option = options.find((o) => o.key === key);
-  const style = { opacity: stale ? staleness.OPACITY : undefined };
   return (
     <State box={b}>
       <Text.Text
         level="h5"
         overflow="fade"
         color={stale ? Staleness.resolveColor(undefined, theme) : 11}
-        style={style}
       >
         {option == null ? "-" : Options.optionName(option)}
       </Text.Text>

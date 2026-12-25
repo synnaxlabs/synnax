@@ -89,6 +89,7 @@ const switch_: Spec<"switch"> = {
   name: CONTROL_NAMES.switch,
   Icon: Icon.Boolean,
   Form: SwitchForm,
+  minWidth: MIN_WIDTHS.switch,
   Cell: Switch,
   schema: table.CELL_CONFIG_SCHEMAS.switch,
 };
