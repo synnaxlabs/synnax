@@ -18,6 +18,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -38,6 +39,11 @@ import (
 )
 
 const channelName = "sy_history_change"
+
+// DependentsInterval is the least time between two publishes of the calculations that
+// depend on stored channels whose history changes. A backfill changes them all the
+// time, and each publish makes the open plots of the calculations read again.
+const DependentsInterval = telem.Second
 
 // Config configures the history change publisher.
 type Config struct {
@@ -104,8 +110,10 @@ func (c Config) Override(other Config) Config {
 
 // Publisher writes the history changes of channels stored on this Core to the
 // sy_history_change channel. A new, changed, or deleted calculation changes the whole
-// history of its output, and of each calculation that depends on the output. Each
-// sample is a JSON list of framer.HistoryChange with at most one change per channel.
+// history of its output, and of each calculation that depends on the output. A change
+// to a stored channel also changes the calculations that depend on it, which publish at
+// most once per DependentsInterval. Each sample is a JSON list of framer.HistoryChange
+// with at most one change per channel.
 type Publisher struct {
 	coalescer  *coalescer
 	publisher  io.Closer
@@ -135,6 +143,7 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 		Observer: observe.New[[]framer.HistoryChange](),
 		cfg:      cfg,
 		wake:     make(chan struct{}, 1),
+		waiting:  make(map[channel.Key]telem.TimeRange),
 	}
 	c.mu.changes = make(map[channel.Key]telem.TimeRange)
 	c.mu.calculated = make(set.Set[channel.Key])
@@ -161,9 +170,8 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	}, nil
 }
 
-// Run publishes the history changes until ctx ends or Close is called. Changes that
-// wait for the flush interval when Run returns are dropped. A second Run, or a Run
-// after Close, returns an error.
+// Run publishes the history changes until ctx ends or Close is called, and then the
+// changes that still wait. A second Run, or a Run after Close, returns an error.
 func (p *Publisher) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -225,19 +233,31 @@ type coalescer struct {
 		calculated set.Set[channel.Key]
 		sync.Mutex
 	}
+	// waiting holds the changes to stored channels whose dependents did not publish
+	// yet.
+	// Only run uses it and dependentsDue.
+	waiting map[channel.Key]telem.TimeRange
+	// dependentsDue is the earliest time of the next publish of dependents.
+	dependentsDue time.Time
 }
 
 func (c *coalescer) add(_ context.Context, change framer.HistoryChange) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	tr, ok := c.mu.changes[change.Key]
-	if ok {
-		tr = tr.Union(change.TimeRange)
-	} else {
-		tr = change.TimeRange
-	}
-	c.mu.changes[change.Key] = tr
+	merge(c.mu.changes, change.Key, change.TimeRange)
 	c.signal()
+}
+
+// merge makes the range of key in ranges span tr too.
+func merge(
+	ranges map[channel.Key]telem.TimeRange,
+	key channel.Key,
+	tr telem.TimeRange,
+) {
+	if old, ok := ranges[key]; ok {
+		tr = tr.Union(old)
+	}
+	ranges[key] = tr
 }
 
 // addCalculations records the output of each calculation that commit changes the values
@@ -260,53 +280,86 @@ func (c *coalescer) signal() {
 	}
 }
 
-// run publishes the changes after each flush interval until ctx ends.
+// run publishes the changes after each flush interval until ctx ends, and then the
+// changes that still wait.
 func (c *coalescer) run(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-c.wake:
-		}
-		due := make(chan struct{})
-		timer := c.cfg.Clock.RunAt(
-			c.cfg.Clock.Now().Add(c.cfg.FlushInterval.Duration()),
-			func() { close(due) },
-		)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-due:
-		}
-		if changes := c.drain(ctx); len(changes) > 0 {
-			c.Notify(ctx, changes)
-		}
+	for c.wait(ctx) {
+		c.flush(ctx, false)
+	}
+	c.flush(context.WithoutCancel(ctx), true)
+}
+
+// wait waits for a change, or for the time to publish the dependents of the changes
+// that wait, and then for the flush interval. It returns false when ctx ends.
+func (c *coalescer) wait(ctx context.Context) bool {
+	stop := func() bool { return false }
+	if len(c.waiting) > 0 {
+		stop = c.cfg.Clock.RunAt(c.dependentsDue, c.signal).Stop
+	}
+	select {
+	case <-ctx.Done():
+		stop()
+		return false
+	case <-c.wake:
+		stop()
+	}
+	due := make(chan struct{})
+	timer := c.cfg.Clock.RunAt(
+		c.cfg.Clock.Now().Add(c.cfg.FlushInterval.Duration()),
+		func() { close(due) },
+	)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return false
+	case <-due:
+		return true
 	}
 }
 
-// drain returns the changes recorded since the last drain, sorted by channel. When it
-// fails to find the calculations that read a changed one, it leaves the changed ones
-// for the next drain.
-func (c *coalescer) drain(ctx context.Context) []framer.HistoryChange {
+// flush publishes the changes recorded since the last flush, sorted by channel. It adds
+// the dependents of stored channels only when they are due, or when it is the last
+// flush. When it fails to find dependents, it leaves their changes for the next flush.
+func (c *coalescer) flush(ctx context.Context, last bool) {
 	ranges, calculated := c.take()
-	if len(calculated) > 0 {
-		dependents, err := c.dependents(ctx, calculated)
-		if err != nil {
-			if ctx.Err() == nil {
-				c.cfg.L.Error(
-					"failed to find the calculations that read a changed calculation",
-					zap.Error(err),
-				)
-			}
-			c.mu.Lock()
-			c.mu.calculated.Add(calculated.Slice()...)
-			c.signal()
-			c.mu.Unlock()
+	for key, tr := range ranges {
+		merge(c.waiting, key, tr)
+	}
+	changed := make(map[channel.Key]telem.TimeRange)
+	now := c.cfg.Clock.Now()
+	stored := len(c.waiting) > 0 && (last || !now.Before(c.dependentsDue))
+	if stored {
+		maps.Copy(changed, c.waiting)
+	}
+	for key := range calculated {
+		changed[key] = telem.TimeRangeMax
+	}
+	dependents, err := c.dependents(ctx, changed)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.cfg.L.Error(
+				"failed to find the calculations that depend on a changed channel",
+				zap.Error(err),
+			)
 		}
-		for key := range dependents {
-			ranges[key] = telem.TimeRangeMax
+		c.mu.Lock()
+		c.mu.calculated.Add(calculated.Slice()...)
+		c.signal()
+		c.mu.Unlock()
+	} else {
+		for key := range calculated {
+			merge(ranges, key, telem.TimeRangeMax)
 		}
+		for key, tr := range dependents {
+			merge(ranges, key, tr)
+		}
+		if stored {
+			clear(c.waiting)
+			c.dependentsDue = now.Add(DependentsInterval.Duration())
+		}
+	}
+	if len(ranges) == 0 {
+		return
 	}
 	changes := make([]framer.HistoryChange, 0, len(ranges))
 	for key, tr := range ranges {
@@ -315,7 +368,7 @@ func (c *coalescer) drain(ctx context.Context) []framer.HistoryChange {
 	slices.SortFunc(changes, func(a, b framer.HistoryChange) int {
 		return cmp.Compare(a.Key, b.Key)
 	})
-	return changes
+	c.Notify(ctx, changes)
 }
 
 // take returns the recorded changes and clears them.
@@ -335,10 +388,13 @@ func (c *coalescer) take() (map[channel.Key]telem.TimeRange, set.Set[channel.Key
 
 func (c *coalescer) dependents(
 	ctx context.Context,
-	outputs set.Set[channel.Key],
-) (found set.Set[channel.Key], err error) {
+	changed map[channel.Key]telem.TimeRange,
+) (found map[channel.Key]telem.TimeRange, err error) {
+	if len(changed) == 0 {
+		return nil, nil
+	}
 	err = c.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		found, err = c.cfg.Calculation.Dependents(ctx, snap, outputs.Slice()...)
+		found, err = c.cfg.Calculation.Dependents(ctx, snap, changed)
 		return err
 	})
 	return found, err

@@ -69,6 +69,16 @@ func openListStreamer(ctx context.Context, clock *timetestutil.Clock) (
 	next func() []distframer.HistoryChange,
 ) {
 	GinkgoHelper()
+	_, next = openListReceiver(ctx, clock)
+	return next
+}
+
+// openListReceiver does what openListStreamer does, and also returns receive, which
+// returns the next published list with no flush.
+func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
+	receive, next func() []distframer.HistoryChange,
+) {
+	GinkgoHelper()
 	var sigCh channel.Channel
 	Expect(channelSvc.NewRetrieve().
 		Where(channel.MatchNames("sy_history_change")).
@@ -88,16 +98,23 @@ func openListStreamer(ctx context.Context, clock *timetestutil.Clock) (
 		cancel()
 	})
 	Eventually(responses.Outlet()).Should(Receive())
-	return func() []distframer.HistoryChange {
+	receive = func() []distframer.HistoryChange {
 		GinkgoHelper()
-		Eventually(clock.Pending).Should(Equal(1))
-		clock.Advance(flushInterval.Duration())
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet()).Should(Receive(&res))
 		return slices.Concat(MustSucceed(
 			SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
 		)...)
 	}
+	next = func() []distframer.HistoryChange {
+		GinkgoHelper()
+		// The one other timer is that of the dependents.
+		Eventually(clock.Deadlines).
+			Should(ConsistOf(clock.Now().Add(flushInterval.Duration())))
+		clock.Advance(flushInterval.Duration())
+		return receive()
+	}
+	return receive, next
 }
 
 // openStreamer streams sy_history_change. next flushes the publisher on clock, and
@@ -150,6 +167,17 @@ func createChannel(ctx context.Context) channel.Key {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch.Key()
+}
+
+func nameOf(ctx context.Context, key channel.Key) string {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(channelSvc.NewRetrieve().
+		Where(channel.MatchKeys(key)).
+		Entry(&ch).
+		Exec(ctx, db),
+	).To(Succeed())
+	return ch.Name
 }
 
 func openWriter(
@@ -287,13 +315,7 @@ var _ = Describe("History", func() {
 				DB: db, Channel: channelSvc, Calculation: calcSvc,
 			}
 			input = createChannel(ctx)
-			var ch channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchKeys(input)).
-				Entry(&ch).
-				Exec(ctx, db),
-			).To(Succeed())
-			name = ch.Name
+			name = nameOf(ctx, input)
 		})
 
 		It("Should publish the whole history of a calculation that changes", func(
@@ -347,6 +369,83 @@ var _ = Describe("History", func() {
 				return calcSvc.NewWriter(tx).Delete(ctx, record.Key)
 			})).To(Succeed())
 			Expect(next()).To(ConsistOf(whole(calc.Key()), whole(reader.Key())))
+		})
+
+		Describe("Stored inputs", func() {
+			var (
+				direct, indirect channel.Channel
+				next             func() []distframer.HistoryChange
+			)
+			// changes returns one change over tr to the input and each dependent.
+			changes := func(tr telem.TimeRange) []distframer.HistoryChange {
+				return []distframer.HistoryChange{
+					{Key: input, TimeRange: tr},
+					{Key: direct.Key(), TimeRange: tr},
+					{Key: indirect.Key(), TimeRange: tr},
+				}
+			}
+			// past returns the range of a write of a sample at each of stamps.
+			past := func(first, last telem.TimeStamp) telem.TimeRange {
+				return (first * telem.SecondTS).Range(last*telem.SecondTS + 1)
+			}
+			BeforeEach(func(ctx SpecContext) {
+				direct = calculate(ctx, name+" * 2")
+				indirect = calculate(ctx, direct.Name+" + 1")
+				calculate(ctx, "1")
+				write(ctx, input, 50, 51, 52)
+				next = openListStreamer(ctx, clock)
+				next()
+			})
+
+			It("Should publish the dependents of a write into the past", func(
+				ctx SpecContext,
+			) {
+				write(ctx, input, 10, 11)
+				Expect(next()).To(ConsistOf(changes(past(10, 11))))
+			})
+
+			It("Should publish the dependents of a delete", func(ctx SpecContext) {
+				tr := (51 * telem.SecondTS).Range(52 * telem.SecondTS)
+				Expect(framerSvc.DeleteTimeRange(ctx, channel.Keys{input}, tr)).
+					To(Succeed())
+				Expect(next()).To(ConsistOf(changes(tr)))
+			})
+
+			It(
+				"Should collect the changes of dependents for the interval",
+				func(ctx SpecContext) {
+					write(ctx, input, 40, 41)
+					Expect(next()).To(ConsistOf(changes(past(40, 41))))
+					sent := clock.Now()
+					write(ctx, input, 30, 31)
+					Expect(next()).To(ConsistOf(changes(past(30, 31))[0]))
+					write(ctx, input, 20, 21)
+					Expect(next()).To(ConsistOf(changes(past(20, 21))[0]))
+					due := sent.Add(history.DependentsInterval.Duration())
+					Eventually(clock.Deadlines).Should(ConsistOf(due))
+					clock.Advance(due.Sub(clock.Now()))
+					// No later write wakes the publisher.
+					Expect(next()).To(ConsistOf(changes(past(20, 31))[1:]))
+					Consistently(clock.Pending).Should(BeZero())
+				},
+			)
+
+			It("Should publish an edit of a calculation before the interval", func(
+				ctx SpecContext,
+			) {
+				write(ctx, input, 40, 41)
+				next()
+				write(ctx, input, 30, 31)
+				Expect(next()).To(HaveLen(1))
+				Expect(
+					creator.Apply(
+						ctx, indirect.Key(), calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{Expression: "return 2"},
+						),
+					),
+				).To(Succeed())
+				Expect(next()).To(ConsistOf(whole(indirect.Key())))
+			})
 		})
 
 		It("Should not publish a rename of a calculation", func(ctx SpecContext) {
@@ -430,6 +529,35 @@ var _ = Describe("Publisher", func() {
 			}
 		}
 		Expect(next()).To(ConsistOf(whole(calc), whole(reader)))
+	})
+
+	It("Should publish the changes that wait when it stops", func(ctx SpecContext) {
+		creator := calctestutil.Creator{
+			DB: db, Channel: channelSvc, Calculation: calcSvc,
+		}
+		input := createChannel(ctx)
+		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: "return " + nameOf(ctx, input) + " * 2",
+		}))
+		sigs, pub, clock := openPublisher(ctx)
+		StartRun(sigs.Run)
+		stop := StartRun(pub.Run)
+		receive, next := openListReceiver(ctx, clock)
+		change := changeHistory(ctx, input)
+		of := func(tr telem.TimeRange) distframer.HistoryChange {
+			return distframer.HistoryChange{Key: calc.Key(), TimeRange: tr}
+		}
+		Expect(next()).To(ConsistOf(change, of(change.TimeRange)))
+		write(ctx, input, 5, 6)
+		first := historyChange(input, 5*telem.SecondTS, 6*telem.SecondTS+1)
+		Expect(next()).To(ConsistOf(first))
+		write(ctx, input, 3, 4)
+		second := historyChange(input, 3*telem.SecondTS, 4*telem.SecondTS+1)
+		stop()
+		Expect(receive()).To(ConsistOf(
+			second, of(first.TimeRange.Union(second.TimeRange)),
+		))
 	})
 
 	It("Should return an error from a Run after Close", func(ctx SpecContext) {

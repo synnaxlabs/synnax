@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -183,8 +182,63 @@ var _ = Describe("Recomputed", func() {
 			})
 			reader := calculate(ctx, "return "+reset.Name+" + 1")
 			calculate(ctx, "return "+base.Name+" * 5")
-			Expect(svc.Dependents(ctx, db, root.Key())).
-				To(Equal(set.New(root.Key(), reset.Key(), reader.Key())))
+			tr := (2 * telem.SecondTS).Range(3 * telem.SecondTS)
+			Expect(svc.Dependents(
+				ctx, db, map[channel.Key]telem.TimeRange{root.Key(): tr},
+			)).To(Equal(map[channel.Key]telem.TimeRange{
+				reset.Key(): tr, reader.Key(): tr,
+			}))
 		},
 	)
+
+	It("Should span the ranges of each channel that a calculation reads", func(
+		ctx SpecContext,
+	) {
+		a, b := create(ctx, telem.Float64T), create(ctx, telem.Float64T)
+		first := calculate(ctx, "return "+a.Name+" * 2")
+		both := calculate(ctx, "return "+first.Name+" + "+b.Name)
+		reader := calculate(ctx, "return "+both.Name+" + 1")
+		trA := (2 * telem.SecondTS).Range(3 * telem.SecondTS)
+		trB := (7 * telem.SecondTS).Range(9 * telem.SecondTS)
+		Expect(svc.Dependents(ctx, db, map[channel.Key]telem.TimeRange{
+			a.Key(): trA, b.Key(): trB,
+		})).To(Equal(map[channel.Key]telem.TimeRange{
+			first.Key():  trA,
+			both.Key():   trA.Union(trB),
+			reader.Key(): trA.Union(trB),
+		}))
+	})
+
+	It("Should reach the end of each window that a change is in", func(
+		ctx SpecContext,
+	) {
+		base := create(ctx, telem.Float64T)
+		windowed := func(input channel.Channel, d telem.TimeSpan) channel.Channel {
+			GinkgoHelper()
+			return calculate(ctx, "return "+input.Name, calculation.Operation{
+				Variant: calculation.MaxOperation{
+					Window: calculation.Window{Duration: &d},
+				},
+			})
+		}
+		short := windowed(base, 10*telem.Second)
+		long := windowed(short, telem.Minute)
+		at := func(end telem.TimeStamp) telem.TimeRange {
+			return (12 * telem.SecondTS).Range(end * telem.SecondTS)
+		}
+		dependents := func(tr telem.TimeRange) map[channel.Key]telem.TimeRange {
+			GinkgoHelper()
+			return MustSucceed(svc.Dependents(
+				ctx, db, map[channel.Key]telem.TimeRange{base.Key(): tr},
+			))
+		}
+		Expect(dependents(at(13))).To(Equal(map[channel.Key]telem.TimeRange{
+			short.Key(): at(20), long.Key(): at(60),
+		}))
+		Expect(dependents(telem.TimeRangeMax)).To(Equal(
+			map[channel.Key]telem.TimeRange{
+				short.Key(): telem.TimeRangeMax, long.Key(): telem.TimeRangeMax,
+			},
+		))
+	})
 })
