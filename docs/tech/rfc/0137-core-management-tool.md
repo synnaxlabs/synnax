@@ -447,6 +447,12 @@ restarts the Core.
   one year, and the Core renews it with no restart. A CA that exists keeps its date. The
   tool, `synnax service status`, and the log warn 60 days before it ends, and say what
   to do.
+- **Certificates of the operator**: The certificate folder can hold a CA or a node pair
+  that the operator put there. Turning on encryption makes only the pairs that are
+  missing, for version 0.62 after an undo, and never changes a file. When only one file
+  of a pair exists, the change stops and names it. An install with `--encrypt` checks
+  the CA pair in the same way, because an `auto` listener replaces a `ca.key` that has
+  no `ca.crt`.
 - **A wrong clock**: A computer with an empty clock battery starts years back, before
   the start of its CA. The Core still starts and records: the embedded Driver needs no
   certificate on a listener with `plain-loopback`. Other computers cannot connect, and

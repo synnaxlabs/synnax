@@ -423,6 +423,11 @@ without TLS and accepts connections from every computer. To encrypt them:
 
 Until step 2, the Consoles, scripts, and Drivers on other computers cannot connect.
 
+The Core signs its certificate with the `ca.key` in its certificate folder. A `node.crt`
+and `node.key` of your own stay there as they are, but the Core does not serve them. To
+serve them, see
+[Use your own certificate](/reference/enterprise/tls#use-your-own-certificate).
+
 The Synnax Core window does not show the two switches for a Core with more than one
 listener. The commands `synnax service set encryption` and
 `synnax service set other-computers` do the same as the switches. They refuse a Core

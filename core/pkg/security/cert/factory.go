@@ -267,6 +267,55 @@ func (f *Factory) CreateAll() error {
 	return errors.Mark(f.CreateNodePairIfStale(), ErrInvalid)
 }
 
+// CreateMissing creates the CA pair and the node pair where neither file of a pair
+// exists. It never changes a file on disk, so a caller that does not own the files can
+// use it. When only one file of a pair exists, it creates nothing and returns an error
+// that names both files. Each error wraps ErrInvalid.
+func (f *Factory) CreateMissing() error {
+	return errors.Mark(f.createMissing(), ErrInvalid)
+}
+
+func (f *Factory) createMissing() error {
+	if err := f.CheckCAPair(); err != nil {
+		return err
+	}
+	exists, err := f.wholePair(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
+	if err != nil {
+		return err
+	}
+	if err = f.CreateCAPairIfMissing(); err != nil || exists {
+		return err
+	}
+	return f.replaceNodePair()
+}
+
+// CheckCAPair returns an error that wraps ErrInvalid and names both files when only one
+// of the CA certificate and its private key exists.
+func (f *Factory) CheckCAPair() error {
+	_, err := f.wholePair(f.cfg.CACertPath, f.cfg.CAKeyPath)
+	return errors.Mark(err, ErrInvalid)
+}
+
+// wholePair returns whether both files exist, and an error when only one does.
+func (f *Factory) wholePair(certPath, keyPath string) (bool, error) {
+	certExists, err := f.cfg.FS.Exists(certPath)
+	if err != nil {
+		return false, err
+	}
+	keyExists, err := f.cfg.FS.Exists(keyPath)
+	if err != nil || certExists == keyExists {
+		return certExists && keyExists, err
+	}
+	has, lacks := certPath, keyPath
+	if keyExists {
+		has, lacks = keyPath, certPath
+	}
+	return false, errors.Newf(
+		"%s has %s but not %s. Put %s back, or move %s to another folder",
+		f.cfg.CertsDir, has, lacks, lacks, has,
+	)
+}
+
 // CreateNodePairIfStale creates the node certificate and its private key if either does
 // not exist, and replaces them when the existing certificate is not a leaf the CA
 // signed or does not cover every host in Hosts. Any other certificate is left

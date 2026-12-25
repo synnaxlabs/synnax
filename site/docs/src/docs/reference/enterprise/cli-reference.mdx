@@ -998,7 +998,9 @@ These flags are only for `install`:
 
 - `--encrypt` -> write the settings that the Windows and macOS installers use for a new
   Core. The Core makes its own certificate, and only programs on this computer can
-  connect. `synnax service set other-computers on` lets in the others.
+  connect. `synnax service set other-computers on` lets in the others. When the
+  certificate folder holds only one of `ca.crt` and `ca.key`, the command installs
+  nothing and says which file is missing.
 - `--auto-start` -> on Linux and Windows, start the service when the computer starts.
   Default true. On macOS, the service always does.
 - `--delayed-start` -> on Windows, start the service after Windows finishes starting.
@@ -1098,7 +1100,9 @@ synnax service set port 9091
 - `port` -> the port of the Core.
 - `encryption` -> `on` or `off`. With `on`, clients on other computers must use TLS. The
   Core makes a CA and a certificate for each name and address of the computer. Programs
-  on this computer can also connect without TLS.
+  on this computer can also connect without TLS. The command makes only the files that
+  are missing in the certificate folder, and never changes one that is there. When only
+  one file of a pair is there, it changes nothing and says which file is missing.
 - `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
   connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
   removes them.

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/synnaxlabs/synnax/cmd/cert"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
@@ -197,7 +197,7 @@ func (f *file) encrypt() error {
 
 // restrict lets only programs on this computer connect.
 func (f *file) restrict() error {
-	makes, err := isSet(f.root(), cert.FlagAutoCert)
+	makes, err := isSet(f.root(), cmdcert.FlagAutoCert)
 	if err != nil {
 		return err
 	}
@@ -235,8 +235,8 @@ func (f *file) listenItem(source string) (*yaml.Node, error) {
 	setCertSource(item, source)
 	*l.address = yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{item}}
 	// The Core refuses the setting beside a list, whose source does the same.
-	if find(f.root(), cert.FlagAutoCert) != nil {
-		set(f.root(), cert.FlagAutoCert, false)
+	if find(f.root(), cmdcert.FlagAutoCert) != nil {
+		set(f.root(), cmdcert.FlagAutoCert, false)
 	}
 	return item, nil
 }
