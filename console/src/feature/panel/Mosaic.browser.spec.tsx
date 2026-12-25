@@ -35,7 +35,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel, Panel as PPanel } from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PPanel, Synnax } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -714,7 +714,7 @@ describe("Panel.Mosaic channel drop", () => {
   const ChannelSource = ({ keys }: { keys: channel.Key[] }): ReactElement => {
     const { startDrag } = Haul.useDrag({ type: "test-source" });
     const { items } = Haul.useDraggingState();
-    const addPlotItem = LinePlot.useAddCreateHaulItem();
+    const synnax = Synnax.use();
     const granted = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
     return (
       <button
@@ -722,7 +722,10 @@ describe("Panel.Mosaic channel drop", () => {
         onDragStart={(event) =>
           startDrag({
             event,
-            items: addPlotItem(keys.map(Channel.createHaulItem)),
+            items: [
+              ...keys.map(Channel.createHaulItem),
+              ...(synnax == null ? [] : LinePlot.createHaulItems(keys, synnax)),
+            ],
             preview: null,
           })
         }

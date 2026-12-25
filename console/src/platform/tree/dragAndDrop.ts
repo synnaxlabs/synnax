@@ -15,7 +15,6 @@ import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { Access, Color } from "@synnaxlabs/pluto";
 import type { DragEvent, RefObject } from "react";
 
-import { LinePlot } from "@/platform/lineplot";
 import type { CanDropProps, Drop, Item } from "@/platform/tree/item";
 import { Store } from "@/platform/tree/store";
 import type { GetResource } from "@/platform/tree/types";
@@ -63,7 +62,6 @@ export const useDragAndDrop = ({
   const { startDrag, onDragEnd } = Haul.useDrag({ type: Base.HAUL_TYPE });
   // Only a drag preview reads the colors, so a color change must not re-render rows.
   const resolveColorRef = useSyncedRef(Color.useResolve());
-  const addPlotItem = LinePlot.useAddCreateHaulItem();
 
   const rootKey = resource.idToString(root);
 
@@ -136,11 +134,13 @@ export const useDragAndDrop = ({
     const dragged = selectedRef.current.includes(key)
       ? selectedRef.current.filter((k) => !Store.isMoreKey(k))
       : [key];
-    const items = addPlotItem(
-      getResource(dragged).flatMap((res) => [
-        Base.createHaulItem(resource.idToString(res.id)),
-        ...resolveItem(res.id.type).haulItems(res, client),
-      ]),
+    const resources = getResource(dragged);
+    const items = resources.flatMap((res) => [
+      Base.createHaulItem(resource.idToString(res.id)),
+      ...resolveItem(res.id.type).haulItems(res, client),
+    ]);
+    Map.groupBy(resources, ({ id }) => id.type).forEach((ofType, type) =>
+      items.push(...resolveItem(type).haulSelection(ofType, client)),
     );
     const pressed = getResource(key);
     const preview = resolveItem(pressed.id.type).haulPreview({

@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, lineplot, type panel, query } from "@synnaxlabs/client";
+import { channel, lineplot, type panel, query, type Synnax } from "@synnaxlabs/client";
 import type { Haul } from "@synnaxlabs/lyra/haul";
-import { Access, Channel, Mosaic, Synnax } from "@synnaxlabs/pluto";
+import { Access, Mosaic } from "@synnaxlabs/pluto";
 
 import { ChannelView } from "@/platform/channel-view";
 import { useCreateTab } from "@/platform/lineplot/useCreate";
@@ -25,29 +25,32 @@ const parseCreateKey = (key: string): channel.Key[] | undefined => {
 };
 
 /**
- * Returns a function that adds a yielding tab-create item to the items of a channel
- * drag. The layout opens the item as a new line plot of the channels where a pane takes
- * a new tab. The plot holds only the channels that open in a plot by default. With no
- * such channel, or no grant to create line plots, the drag gets no item. A channel that
- * the cache does not hold counts as one that opens in a plot.
+ * Returns the haul items that a drag of the channels carries to open them as one new
+ * line plot: a yielding tab-create item, which the layout resolves where a pane takes a
+ * new tab. The plot holds only the channels that open in a plot by default. With no
+ * such channel, or no grant to create line plots, returns no item. A channel that the
+ * cache does not hold counts as one that opens in a plot.
  */
-export const useAddCreateHaulItem = (): ((items: Haul.Item[]) => Haul.Item[]) => {
-  const client = Synnax.use();
-  const canCreate = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
-  return (items) => {
-    const channels = Channel.filterHaulItems(items).filter(({ key }) => {
-      const ch = client?.channels.watch(key).getCached();
-      return !query.isLive(ch) || ChannelView.of(ch) === "plot";
-    });
-    if (!canCreate || channels.length === 0) return items;
-    const key = `${CREATE_KEY_PREFIX}${channels.map(({ key }) => key).join(",")}`;
-    return [...items, Mosaic.createTabCreateHaulItem(key, { yielding: true })];
-  };
+export const createHaulItems = (
+  channels: channel.Key[],
+  client: Synnax,
+): Haul.Item[] => {
+  const plotted = channels.filter((key) => {
+    const ch = client.channels.watch(key).getCached();
+    return !query.isLive(ch) || ChannelView.of(ch) === "plot";
+  });
+  if (
+    plotted.length === 0 ||
+    !Access.createGranted({ client, id: lineplot.TYPE_RESOURCE_ID })
+  )
+    return [];
+  const key = `${CREATE_KEY_PREFIX}${plotted.join(",")}`;
+  return [Mosaic.createTabCreateHaulItem(key, { yielding: true })];
 };
 
 /**
  * Returns a function that resolves the key of a dropped tab-create item from
- * {@link useAddCreateHaulItem}. It creates the line plot and resolves to its tab. Any
+ * {@link createHaulItems}. It creates the line plot and resolves to its tab. Any
  * other key resolves to undefined.
  */
 export const useResolveCreateHaulKey = (): ((

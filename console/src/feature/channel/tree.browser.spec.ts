@@ -13,6 +13,7 @@ import {
   DataType,
   impact,
   lineplot,
+  panel,
   type resource,
   task as taskClient,
   udp,
@@ -232,6 +233,29 @@ describe("channel/tree", () => {
       expect(tab.resource.type).toEqual("lineplot");
       const plot = await client.lineplots.retrieve(tab.resource.key);
       expect(plot.channels.y1).toEqual([ch.key]);
+    });
+
+    it("should open one plot of every selected channel", async () => {
+      const a = await createChannel();
+      const b = await createChannel();
+      const { store } = await renderChannelTree(hostChannels(a, b), layoutWithGrant);
+      await screen.findByText("Create panel");
+      await screen.findByText(PLOT_GRANTED);
+      fireEvent.click(await findTreeRow(a.name));
+      fireEvent.click(await findTreeRow(b.name), { ctrlKey: true });
+      await userEvent.dragAndDrop(
+        await findTreeRow(b.name),
+        getBySelector(document, ".console-mosaic--empty"),
+      );
+      const tab = await resolveFocusedTab(store, client);
+      if (tab?.variant !== "resource") throw new Error("no plot tab");
+      const plot = await client.lineplots.retrieve(tab.resource.key);
+      expect(plot.channels.y1).toHaveLength(2);
+      expect(plot.channels.y1).toEqual(expect.arrayContaining([a.key, b.key]));
+      const pan = await client.panels.retrieve(
+        Session.Panel.selectSelected(store.getState())!,
+      );
+      expect(panel.tabs(pan.root)).toHaveLength(1);
     });
 
     it("should open no plot of a channel a plot cannot draw", async () => {

@@ -79,7 +79,6 @@ const RangeSource = ({ range }: { range: ranger.Payload }): ReactElement => {
 // Carries the plot item a channel drag gets, once the plot grant has loaded.
 const ChannelSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "channel_source" });
-  const addPlotItem = LinePlot.useAddCreateHaulItem();
   const granted = Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID);
   return (
     <div
@@ -87,7 +86,10 @@ const ChannelSource = ({ channelKey }: { channelKey: channel.Key }): ReactElemen
       onDragStart={(event) =>
         startDrag({
           event,
-          items: addPlotItem([Channel.createHaulItem(channelKey)]),
+          items: [
+            Channel.createHaulItem(channelKey),
+            ...LinePlot.createHaulItems([channelKey], client),
+          ],
           preview: <Haul.Preview name="channel" />,
         })
       }
