@@ -17,6 +17,7 @@ from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "auto_merge.sh"
 BOT = "synnax-claude-code[bot]"
+DEPENDABOT = "dependabot[bot]"
 
 Run = Callable[[dict[str, Any]], tuple[str, list[str]]]
 
@@ -340,8 +341,8 @@ def reviewed(gh: FakeGH) -> Callable[..., None]:
     return reviewed
 
 
-def human(**kwargs: Any) -> dict[str, Any]:
-    return pull(["review/human"], author=BOT, **kwargs)
+def human(author: str = BOT, **kwargs: Any) -> dict[str, Any]:
+    return pull(["review/human"], author=author, **kwargs)
 
 
 class TestApproval:
@@ -358,6 +359,46 @@ class TestApproval:
         decision, calls = run(human())
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
+
+    def test_turns_on_for_an_approved_dependabot_pull_request(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn auto-merge on for a review/human pull request that Dependabot
+        opened and a maintainer approved."""
+        reviewed(review("pjdotson", "APPROVED"))
+        decision, calls = run(human(DEPENDABOT))
+        assert decision == "enabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
+
+    def test_leaves_a_dependabot_workflow_update_to_a_person(
+        self, gh: FakeGH, env: dict[str, str], reviewed: Callable[..., None]
+    ) -> None:
+        """Should succeed with a notice when GitHub refuses auto-merge on an approved
+        Dependabot pull request that changes a workflow."""
+        reviewed(review("pjdotson", "APPROVED"))
+        gh.serve("api */pulls/7", human(DEPENDABOT))
+        gh.fail("pr merge", "GraphQL: refused without `workflows` permission")
+        out = execute(env)
+        assert out.returncode == 0
+        assert out.stdout.strip() == (
+            "::notice::unchanged: a person queues an update of a workflow"
+        )
+
+    def test_leaves_a_dependabot_pull_request_without_an_approval(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should not turn auto-merge on when nobody approved the head."""
+        reviewed(review("pjdotson", "APPROVED", commit="old"))
+        assert run(human(DEPENDABOT)) == ("unchanged", [])
+
+    def test_turns_off_after_dependabot_pushes(
+        self, run: Run, reviewed: Callable[..., None]
+    ) -> None:
+        """Should turn off its own auto-merge when Dependabot pushes a new head."""
+        reviewed(review("pjdotson", "APPROVED", commit="old"))
+        decision, calls = run(human(DEPENDABOT, enabled_by=BOT))
+        assert decision == "disabled"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
 
     def test_counts_only_reviews_of_the_head(
         self, run: Run, reviewed: Callable[..., None]
