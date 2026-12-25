@@ -35,7 +35,7 @@ describe("Input.DateTime near a clock change", () => {
     const onChange = vi.fn();
     render(
       <Input.DateTime
-        value={at("2026-11-03T19:00:00Z")}
+        value={at("2026-11-01T00:00:00Z")}
         onChange={onChange}
         bound={bound}
         aria-label="Time"
@@ -74,6 +74,17 @@ describe("Input.DateTime near a clock change", () => {
     const { onChange } = edit("yesterday", "end");
     fireEvent.click(screen.getByText(/^end of yesterday/));
     expect(onChange).toHaveBeenCalledWith(at("2026-11-03T04:59:59.999Z"));
+  });
+
+  it("should offer both ends of the clock hour for an end", () => {
+    const { onChange } = edit("this hour", "end");
+    expect(screen.getByText(/^start of this hour/)).toBeDefined();
+    fireEvent.click(screen.getByText(/^end of this hour/));
+    expect(onChange).toHaveBeenCalledWith(at("2026-11-03T20:59:59.999Z"));
+  });
+
+  it("should count the last hour back from now", () => {
+    expect(commit("last hour")).toBe(at("2026-11-03T19:00:00Z"));
   });
 
   it("should offer one reading for a phrase that names an instant", () => {

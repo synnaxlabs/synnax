@@ -132,6 +132,59 @@ describe("Input.suggestTimeRange", () => {
     expect(Input.suggestTimeRange("monday test", language, NOW)).toBeNull();
   });
 
+  describe.each([
+    ["hour", "hr", TimeSpan.HOUR, local(23, 14)],
+    ["minute", "min", TimeSpan.MINUTE, local(23, 14, 5)],
+    ["second", "sec", TimeSpan.SECOND, local(23, 14, 5)],
+  ])("one %s", (unit, short, span, start) => {
+    // Inside each unit, so a clock unit differs from the time before and after now.
+    const now = NOW.add(TimeSpan.milliseconds(500));
+    const read = (text: string) => Input.suggestTimeRange(text, language, now);
+
+    it("should read the last one as the time before now", () => {
+      const last = new TimeRange(now.sub(span), now);
+      expect(read(`last 2 ${unit}s`)?.end).toEqual(last.end);
+      for (const text of [
+        `last ${unit}`,
+        `Past ${unit}`,
+        `the last ${unit}`,
+        `in the last ${unit}`,
+        `within the past ${unit}`,
+        `this past ${unit}`,
+        `previous ${unit}`,
+        `last ${short}`,
+        `since last ${unit}`,
+        `last ${unit} to now`,
+      ])
+        expect(read(text), text).toEqual(last);
+    });
+
+    it("should read the next one as the time after now", () => {
+      const next = new TimeRange(now, now.add(span));
+      expect(read(`next 2 ${unit}s`)?.start).toEqual(next.start);
+      expect(read(`next ${unit}`)).toEqual(next);
+    });
+
+    it("should read this one as the unit of the clock", () => {
+      const clock = new TimeRange(start, start.add(span));
+      expect(read(`this ${unit}`)).toEqual(clock);
+      expect(read(`the current ${unit}`)).toEqual(clock);
+      expect(read(`since this ${unit}`)).toEqual(new TimeRange(start, now));
+    });
+  });
+
+  it("should keep a longer unit on the calendar", () => {
+    expect(Input.suggestTimeRange("last day", language, NOW)).toEqual(
+      new TimeRange(local(22, 0), local(23, 0)),
+    );
+    expect(Input.suggestTimeRange("last week", language, NOW)).toEqual(
+      new TimeRange(local(10, 0), local(17, 0)),
+    );
+    expect(Input.suggestTimeRange("this week", language, NOW)).toEqual(
+      new TimeRange(local(17, 0), local(24, 0)),
+    );
+  });
+
   it("should read an instant alone as the hour after it", () => {
     expect(Input.suggestTimeRange("3h ago", language, NOW)).toEqual(
       new TimeRange(NOW.sub(TimeSpan.hours(3)), NOW.sub(TimeSpan.hours(2))),
@@ -263,6 +316,26 @@ describe("clock changes", () => {
     expect(read("last 3 hours")).toEqual(
       range("2026-11-01T04:30:00Z", "2026-11-01T07:30:00Z"),
     );
+  });
+
+  it("should read this hour in each pass of a repeated hour", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const read = (now: string) =>
+      Input.suggestTimeRange("this hour", language, utc(now));
+    expect(read("2026-11-01T05:30:00Z")).toEqual(
+      range("2026-11-01T05:00:00Z", "2026-11-01T06:00:00Z"),
+    );
+    expect(read("2026-11-01T06:30:00Z")).toEqual(
+      range("2026-11-01T06:00:00Z", "2026-11-01T07:00:00Z"),
+    );
+  });
+
+  it("should start this hour on the clock in a zone with a half-hour offset", () => {
+    vi.stubEnv("TZ", "Asia/Kolkata");
+    // 14:05 in Kolkata.
+    expect(
+      Input.suggestTimeRange("this hour", language, utc("2026-08-23T08:35:00Z")),
+    ).toEqual(range("2026-08-23T08:30:00Z", "2026-08-23T09:30:00Z"));
   });
 
   it("should read a repeated time as the first and move a skipped time forward", () => {

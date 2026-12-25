@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import type { Language } from "@/input/time/suggest";
 
@@ -124,4 +124,51 @@ export const readDates = (doc: ReturnType<Language>, now: TimeStamp): PhraseDate
     else if (calendar) out.end = instantOf(end, endWall + 1, timezone);
     return out;
   });
+};
+
+const SHORT_UNITS: Record<string, TimeSpan> = {
+  hour: TimeSpan.HOUR,
+  hr: TimeSpan.HOUR,
+  minute: TimeSpan.MINUTE,
+  min: TimeSpan.MINUTE,
+  second: TimeSpan.SECOND,
+  sec: TimeSpan.SECOND,
+};
+
+const SHORT_UNIT_RE =
+  /^(?:(?:with)?in\s+)?(?:the\s+)?(last|past|this past|previous|next|this|current)\s+(hour|hr|minute|min|second|sec)$/i;
+
+// The start of the local clock unit that holds `now`. The fields of a Date cannot tell
+// the two passes of a repeated hour apart, so this rounds the instant itself.
+const startOfUnit = (now: TimeStamp, unit: TimeSpan): TimeStamp => {
+  const date = now.date();
+  const ms = date.getTime();
+  const wall = ms - date.getTimezoneOffset() * MINUTE_MS;
+  const size = Number(unit.milliseconds);
+  return new TimeStamp(new Date(ms - (((wall % size) + size) % size)));
+};
+
+/** A phrase date with both ends. */
+export interface ShortUnitDate extends PhraseDate {
+  start: TimeStamp;
+  end: TimeStamp;
+}
+
+/**
+ * Reads one hour, minute, or second named from now, which the parser puts at a wrong
+ * time. `last hour` is the hour before now and `next hour` the hour after it, as
+ * `last 2 hours` and `next 2 hours` count from now. `this hour` is the hour of the
+ * clock.
+ * @returns the date, or null for any other text.
+ */
+export const readShortUnit = (text: string, now: TimeStamp): ShortUnitDate | null => {
+  const match = SHORT_UNIT_RE.exec(text.trim());
+  if (match == null) return null;
+  const which = match[1].toLowerCase();
+  const unit = SHORT_UNITS[match[2].toLowerCase()];
+  if (which === "next") return { start: now, end: now.add(unit), calendar: false };
+  if (which !== "this" && which !== "current")
+    return { start: now.sub(unit), end: now, calendar: false };
+  const start = startOfUnit(now, unit);
+  return { start, end: start.add(unit), calendar: true };
 };
