@@ -18,6 +18,7 @@
   "ca": {
     "certificate": "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
     "fingerprint": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "starts": "1766000000000000000",
     "expires": "2397220000000000000"
   },
   "activities": [

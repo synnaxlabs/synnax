@@ -28,11 +28,34 @@ func NewAuthority(c *x509.Certificate) Authority {
 	return Authority{
 		Certificate: string(pem.EncodeToMemory(xpem.FromCertBytes(c.Raw))),
 		Fingerprint: cert.Fingerprint(c),
+		Starts:      telem.NewTimeStamp(c.NotBefore),
 		Expires:     telem.NewTimeStamp(c.NotAfter),
 	}
 }
 
-// EndsSoon reports whether the authority ends within 60 days after now, or ended.
-func (a Authority) EndsSoon(now time.Time) bool {
-	return !now.Before(a.Expires.Time().Add(-expiryWarning))
+// Warning returns what is wrong at now with the dates of the authority, and what a
+// person can do. It returns an empty string from the start of the authority until 60
+// days before its end. Call it with the time at which the person reads it, because a
+// person can correct the clock of the computer.
+func (a Authority) Warning(now time.Time) string {
+	const (
+		noTLS   = "no client can connect with TLS, which other computers need."
+		replace = " To replace it, see https://docs.synnaxlabs.com/reference/" +
+			"enterprise/tls#replace-the-ca."
+	)
+	ends := a.Expires.Time().In(now.Location())
+	switch {
+	case now.Before(a.Starts.Time()):
+		return "The date of this computer, " + now.Format(time.DateOnly) +
+			", is before the CA certificate was made, so " + noTLS +
+			" This computer still records data. Check its date and time."
+	case !now.Before(ends):
+		return "The CA certificate ended on " + ends.Format(time.DateOnly) +
+			", so " + noTLS + " This computer still records data." + replace
+	case !now.Before(ends.Add(-expiryWarning)):
+		return "The CA certificate ends on " + ends.Format(time.DateOnly) +
+			". After that, " + noTLS + replace
+	default:
+		return ""
+	}
 }

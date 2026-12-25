@@ -110,6 +110,10 @@ const authorityZSchema = z.object({
    * letters.
    */
   fingerprint: z.string(),
+  /**
+   * starts is when the certificate starts. A clock that shows an earlier time is wrong.
+   */
+  starts: telem.timeStampZ,
   /** expires is when the certificate ends. */
   expires: telem.timeStampZ,
 });

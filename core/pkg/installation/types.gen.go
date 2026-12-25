@@ -583,6 +583,9 @@ type Authority struct {
 	// Fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
 	// letters.
 	Fingerprint string `json:"fingerprint" msgpack:"fingerprint"`
+	// Starts is when the certificate starts. A clock that shows an earlier time is
+	// wrong.
+	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
 	// Expires is when the certificate ends.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }

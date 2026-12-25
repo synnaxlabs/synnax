@@ -144,6 +144,11 @@ Authority struct {
             is the SHA-256 of the certificate in DER, in hexadecimal with small letters.
         """
     }
+    starts      telem.TimeStamp {
+        @doc value """
+            is when the certificate starts. A clock that shows an earlier time is wrong.
+        """
+    }
     expires     telem.TimeStamp {
         @doc value "is when the certificate ends."
     }
