@@ -156,7 +156,7 @@ var _ = Describe("Launch", func() {
 			Should(HaveField("Phase", installation.PhaseRunning))
 		time.Sleep(time.Millisecond)
 		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should give up on a start that shows no progress", func(ctx SpecContext) {
 		cfg.Quiet = 10 * time.Millisecond

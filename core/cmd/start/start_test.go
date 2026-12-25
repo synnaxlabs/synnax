@@ -132,7 +132,7 @@ var _ = Describe("Core", func() {
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
-		})
+		}, SpecTimeout(startTimeout+time.Minute))
 
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
