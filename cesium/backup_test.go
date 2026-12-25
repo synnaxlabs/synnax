@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,6 +247,17 @@ var _ = Describe("Meta backup", func() {
 	})
 
 	Describe("RestoreMeta", func() {
+		It("Should count the channel directories in each pass", func() {
+			writeOldSamples(fs)
+			backUpMeta(fs, backup)
+			var calls [][2]int
+			Expect(cesium.RestoreMeta(fs, backup, "orphans", cesium.WithUndoProgress(
+				func(done, total int) { calls = append(calls, [2]int{done, total}) },
+			))).To(Succeed())
+			pass := [][2]int{{1, 2}, {2, 2}}
+			Expect(calls).To(Equal(slices.Concat(pass, pass)))
+		})
+
 		It(
 			"Should put back the metadata and move channels the backup does not know",
 			func(ctx SpecContext) {

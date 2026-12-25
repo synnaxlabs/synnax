@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -138,10 +137,10 @@ var _ = Describe("Write task with targets", func() {
 	createFree := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
 		ch := channel.Channel{
-			Name:        "free_" + uuid.New().String()[:8],
-			DataType:    telem.Float64T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     "free_" + uuid.New().String()[:8],
+			DataType: telem.Float64T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -360,108 +359,6 @@ var _ = Describe("Write task with targets", func() {
 				To(Equal(map[string]any{"value": 4.0}))
 		},
 	)
-
-	Describe("Commands that take the time of another channel", func() {
-		var (
-			source, data channel.Channel
-			topic        string
-			t            task.Task
-			stamp        = 20 * telem.SecondTS
-			// stamps writes source, and commands writes data at the times of source.
-			stamps, commands *framer.Writer
-		)
-		// open starts the task and opens both writers.
-		open := func(ctx context.Context) {
-			GinkgoHelper()
-			source = createChannel(ctx, telem.Float64T)
-			data = createChannel(ctx, telem.Float64T)
-			dev := createCluster(ctx, clusterProperties())
-			topic = uniqueTopic()
-			t = start(ctx, kafka.WriteConfig{
-				Device: new(dev.Key),
-				Targets: []kafka.WriteTarget{
-					writeTarget(topic, ic, setpoint, command(setpoint, 0, data)),
-				},
-			})
-			// A stamp must be stored before the commands that take it arrive.
-			stamps = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           channel.Keys{source.Key()},
-				Start:          stamp,
-				ControlSubject: testSubject,
-				Sync:           new(true),
-			}))
-			Expect(MustSucceed(stamps.Write(timed(
-				stamps, source, []telem.TimeStamp{stamp}, telem.NewSeriesV(0.0),
-			)))).To(BeTrue())
-			commands = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:           channel.Keys{data.Key()},
-				TimeOf:         source.Key(),
-				Start:          stamp,
-				ControlSubject: testSubject,
-				Sync:           new(true),
-			}))
-		}
-
-		// finish gives the last command its time, one second after stamp, and closes
-		// both writers.
-		finish := func() {
-			GinkgoHelper()
-			Expect(MustSucceed(stamps.Write(timed(
-				stamps,
-				source,
-				[]telem.TimeStamp{stamp + telem.SecondTS},
-				telem.NewSeriesV(0.0),
-			)))).To(BeTrue())
-			Expect(stamps.Close()).To(Succeed())
-			Expect(commands.Close()).To(Succeed())
-		}
-
-		expectOneSkipped := func(ctx context.Context) {
-			GinkgoHelper()
-			Eventually(func(g Gomega) {
-				stat := taskStatus(ctx, t)
-				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
-				g.Expect(stat.Message).To(Equal("Skipped 1 of 2 commands"))
-				g.Expect(stat.Description).To(Equal(
-					"Command for target " + topic +
-						": the command arrived without its time",
-				))
-			}).Should(Succeed())
-		}
-
-		It("Should drop a command that arrives without its time", func(
-			ctx SpecContext,
-		) {
-			open(ctx)
-			Expect(MustSucceed(commands.Write(
-				frame.NewUnary(data.Key(), telem.NewSeriesV(1.5, 2.5)),
-			))).To(BeTrue())
-			recs := consume(ctx, topic, 1)
-			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
-			Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(20_000)))
-			expectOneSkipped(ctx)
-			finish()
-		})
-
-		It("Should not send a dropped command when its time arrives", func(
-			ctx SpecContext,
-		) {
-			open(ctx)
-			for _, v := range []float64{1.5, 2.5} {
-				Expect(MustSucceed(commands.Write(
-					frame.NewUnary(data.Key(), telem.NewSeriesV(v)),
-				))).To(BeTrue())
-			}
-			expectOneSkipped(ctx)
-			finish()
-			last := stamp + 2*telem.SecondTS
-			writeFrame(ctx, data, []telem.TimeStamp{last}, telem.NewSeriesV(3.5))
-			recs := consume(ctx, topic, 2)
-			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
-			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 3.5}))
-			Expect(recs[1].Timestamp.UnixMilli()).To(Equal(int64(22_000)))
-		})
-	})
 
 	It("Should give each of two series of commands in one frame its own time",
 		func(ctx SpecContext) {

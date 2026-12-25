@@ -34,7 +34,7 @@ import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
 import { center } from "@/schematic/node/symboltest";
-import { createChannelTelem } from "@/schematic/node/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -109,7 +109,7 @@ const draw = async (
   lines = edges.map((e) => line(e)),
   synnax: Synnax | null = client,
 ) => {
-  const { sources, factory } = createChannelTelem({
+  const { sources, factory } = TelemTest.createChannels({
     [keys.rate]: VALUES.rate,
     [keys.boolean]: VALUES.boolean,
     [keys.uint8]: VALUES.uint8,
@@ -170,7 +170,7 @@ describe("Live lines", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: symbolNode.REGISTRY,
-      telemFactories: [createChannelTelem({ [keys.rate]: VALUES.rate }).factory],
+      telemFactories: [TelemTest.createChannels({ [keys.rate]: VALUES.rate }).factory],
     });
     const view = (faded: boolean, editable: boolean) => (
       <Wrapper>

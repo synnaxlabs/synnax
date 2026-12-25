@@ -23,6 +23,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -144,6 +145,47 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Details.Cmd).To(Equal("cmd-3"))
 	})
 
+	It("Should stream the records of a full disk, and store again once it has room",
+		func(ctx SpecContext) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key),
+				Topics: oneTopic(topic, stampedRecords(ctx, data)),
+			})
+			start(ctx, dt, t)
+			streamed, _ := openStreamer(ctx, data.Key())
+			// send produces a record, and waits until the task streams it.
+			send := func(second int) {
+				GinkgoHelper()
+				produceJSON(ctx, producer, topic, "", map[string]any{
+					"ts": float64(second) * 1e9, "v": float64(second),
+				})
+				var res framer.StreamerResponse
+				Eventually(streamed).WithTimeout(15 * time.Second).
+					Should(Receive(&res))
+				Expect(floats(res.Frame.Get(data.Key()).Series[0])).
+					To(Equal([]float64{float64(second)}))
+			}
+			setFull := func(full bool) {
+				GinkgoHelper()
+				disk.full.Store(full)
+				Eventually(layer.DiskFull).WithTimeout(15 * time.Second).
+					Should(Equal(full))
+			}
+			DeferCleanup(setFull, false)
+			send(10)
+			setFull(true)
+			send(11)
+			send(12)
+			setFull(false)
+			send(13)
+			Expect(floats(expectStored(ctx, data.Key(), 2))).
+				To(Equal([]float64{10, 13}))
+			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+		})
+
 	// fieldRecords returns the records of a topic that read the field key of m into
 	// data.
 	fieldRecords := func(
@@ -165,6 +207,22 @@ var _ = Describe("Read task", func() {
 		rec := &kgo.Record{Topic: topic, Value: value}
 		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
 	}
+
+	It("Should control its channels as the task", func(ctx SpecContext) {
+		data := createChannel(ctx, telem.Float64T)
+		dev := createCluster(ctx, clusterProperties())
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: new(dev.Key),
+			Topics: oneTopic(newTopic(), stampedRecords(ctx, data)),
+		})
+		start(ctx, dt, t)
+		Eventually(func() ([]distcontrol.State, error) {
+			return controlSvc.Retrieve(ctx, data.Key())
+		}).Should(ConsistOf(HaveField("Subject", And(
+			HaveField("Name", t.Name),
+			HaveField("Source", framer.SubjectReference(t.ResourceID())),
+		))))
+	})
 
 	It("Should write the fields of a text record", func(ctx SpecContext) {
 		level := icd.TextField{Variant: icd.DelimitedTextField{

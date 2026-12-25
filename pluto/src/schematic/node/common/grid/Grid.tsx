@@ -243,9 +243,15 @@ export interface SlotValue {
   side: location.Location;
   /** layout changes when the item can move without a change of size. */
   layout: string;
+  /** floating is true for an item that is on no side, which places itself. */
+  floating: boolean;
 }
 
-const SlotContext = createContext<SlotValue>({ side: "bottom", layout: "" });
+const SlotContext = createContext<SlotValue>({
+  side: "bottom",
+  layout: "",
+  floating: false,
+});
 SlotContext.displayName = "Grid.SlotContext";
 
 /** useSlot returns where the item that holds the caller draws. */
@@ -327,7 +333,7 @@ const Slot = ({
 }: SlotProps): ReactElement | null => {
   if (side.items.length === 0) return null;
   return (
-    <SlotContext value={{ side: side.side, layout }}>
+    <SlotContext value={{ side: side.side, layout, floating: false }}>
       <Flex.Box
         direction={side.direction}
         className={CSS.cls(
@@ -354,6 +360,24 @@ const Slot = ({
           </PlacedItem>
         ))}
       </Flex.Box>
+    </SlotContext>
+  );
+};
+
+interface FloatProps extends Pick<SlotProps, "layout" | "onDrag" | "held"> {
+  item: ItemProps;
+  offset: xy.XY;
+}
+
+const Float = ({ item, layout, onDrag, held, offset }: FloatProps): ReactElement => {
+  const { itemKey, location: side, children } = item;
+  const isHeld = held === itemKey;
+  const { x, y } = isHeld ? offset : xy.ZERO;
+  return (
+    <SlotContext value={{ side, layout, floating: true }}>
+      <PlacedItem itemKey={itemKey} x={x} y={y} held={isHeld} onDrag={onDrag}>
+        {children}
+      </PlacedItem>
     </SlotContext>
   );
 };
@@ -606,7 +630,7 @@ export const Grid: FC<GridProps> = ({
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
   const bodyLayout = `${orientation}|${insets}|${foot ?? 0}`;
-  const { sides, hints, held, startDrag } = usePlaceDrag({
+  const { sides, hints, held, offset, startDrag } = usePlaceDrag({
     nodeKey,
     bodyRef,
     items,
@@ -619,6 +643,9 @@ export const Grid: FC<GridProps> = ({
     onChange: (next) => onPlacesChange?.({ places: next }),
   });
   const slots = Places.layoutKey(sides);
+  const floats = items.filter(
+    ({ floating, itemKey }) => floating === true && !Places.holds(sides, itemKey),
+  );
   // Lines keep their way around an item until it lands.
   const layout = `${bodyLayout}|${Places.layoutKey(stored)}`;
   Keepout.useReport(nodeKey, bodyRef, layout);
@@ -641,6 +668,7 @@ export const Grid: FC<GridProps> = ({
       }
     />
   );
+  const onDrag = editable && !locked && onPlacesChange != null ? startDrag : undefined;
   return (
     <>
       {[...SIDES, ...(allowCenter ? ["center" as const] : [])].map((side) => (
@@ -648,9 +676,19 @@ export const Grid: FC<GridProps> = ({
           key={side}
           side={sides[side]}
           layout={slots}
-          onDrag={editable && !locked && onPlacesChange != null ? startDrag : undefined}
+          onDrag={onDrag}
           held={held}
           style={style}
+        />
+      ))}
+      {floats.map((item) => (
+        <Float
+          key={item.itemKey}
+          item={item}
+          layout={slots}
+          onDrag={onDrag}
+          held={held}
+          offset={offset}
         />
       ))}
       {hints != null && <Hints {...hints} />}

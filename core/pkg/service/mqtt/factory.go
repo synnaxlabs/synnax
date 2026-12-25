@@ -477,8 +477,11 @@ func (f *Factory) configureRead(
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
 		framer:     f.cfg.Framer,
-		subject:    control.Subject{Key: t.Key.String(), Name: t.Name},
-		ins:        f.cfg.Child(t.Key.String()),
+		subject: control.Subject{
+			Name:   t.Name,
+			Source: framer.SubjectReference(t.ResourceID()),
+		},
+		ins: f.cfg.Child(t.Key.String()),
 	}
 	w := writers{stored: make(map[channel.Key]channel.Keys)}
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {

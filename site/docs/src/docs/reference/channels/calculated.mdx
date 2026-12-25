@@ -42,8 +42,8 @@ output values.
   each of those times, every input supplies its last sample at or before that time.
 - **Data type** -> the return value sets the output type. For example, `return 1` gives
   `int64` and `return 1.0` gives `float64`. A derivative always gives `float64`.
-- **Timestamps** -> the output has no index channel. A calculation of one input, or one
-  with a [primary input](#primary-input), has the timestamps of that input. Any other
+- **Timestamps** -> a calculation of one input, or one with a
+  [primary input](#primary-input), has the timestamps of that input. Any other
   calculation has timestamps of its own. A read or a stream of the output also returns
   its timestamps.
 - **Chains** -> a calculation can read other calculated channels. A chain cannot loop
@@ -135,8 +135,8 @@ properties belong to the output channel.
 
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
-`output`, in place of `name`. The channel must be virtual. It cannot be an index or have
-another writer. Synnax keeps the channel's group and description.
+`output`, in place of `name`. The channel must be virtual, and it cannot have another
+writer. Synnax keeps the channel's group and description.
 
 <Client.Tabs
   unavailable={{
@@ -320,13 +320,13 @@ rename, move, or create of that channel. See [troubleshooting](#refused-channel-
 ### Pair inputs by sample time
 
 At each [output time](#output-times), Synnax takes the last sample of each input at or
-before that time. The inputs can use different indexes. A sample stays in use until the
+before that time. The inputs can have different times. A sample stays in use until the
 next sample of its input, however long that takes. So you can write an offset or a
 setpoint once and use it in a calculation from then on.
 
 For example, read `inlet_pressure - outlet_pressure` from 10 s up to 14 s. The two
-channels have separate indexes. The inlet has a sample each second. The outlet has
-samples at 9 s and 12.5 s.
+channels have samples at different times. The inlet has a sample each second. The outlet
+has samples at 9 s and 12.5 s.
 
 | Time   | Inlet sample used | Outlet sample used | Pressure drop |
 | ------ | ----------------- | ------------------ | ------------- |
@@ -413,8 +413,8 @@ While no input leads, the output then changes at once, 1 ns after the last outpu
 an input leads, the value of the late sample counts from the next output on. Past data
 uses the sample at its own time.
 
-A live signal from a virtual channel with no index has no stored timestamps. It supplies
-its newest value, and its samples give no output when another input has timestamps.
+A live signal from a virtual channel has no stored timestamps. It supplies its newest
+value, and its samples give no output when another input has timestamps.
 
 ### Primary input
 
@@ -524,10 +524,10 @@ Synnax receives, not one for each input sample. They reset in two ways:
   of `0s` does the same. A reset channel can still reset the operation.
 - **Reset channel** (`reset`) -> a `true` sample of a `boolean` reset channel resets the
   operation at the first [output time](#output-times) at or after the time of the `true`
-  sample. Each sample of a reset channel with no index takes the time at which Synnax
-  receives it. A schematic button or an Arc automation can write to the reset channel. A
-  late reset does not change samples that Synnax has already processed. The reset
-  channel is optional.
+  sample. Each sample of a virtual reset channel takes the time at which Synnax receives
+  it. A schematic button or an Arc automation can write to the reset channel. A late
+  reset does not change samples that Synnax has already processed. The reset channel is
+  optional.
 
 `derivative` has no window and no reset channel.
 
@@ -724,7 +724,6 @@ const avgWithStatus = await client.calculations.retrieve({
 <Problem.Item
   message={[
     "channel <name> stores its samples, so no calculation writes it",
-    "channel <name> is an index, so no calculation writes it",
     "the Core writes channel <name>, so no calculation writes it",
     "another record already writes channel <name>",
   ]}

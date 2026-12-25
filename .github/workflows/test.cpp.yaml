@@ -162,7 +162,7 @@ jobs:
             SYNNAX_PASSWORD
 
       - name: Install packages
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: runner.os == 'Linux' && inputs.apt_packages != ''
         env:
           PACKAGES: ${{ inputs.apt_packages }}
@@ -412,7 +412,7 @@ jobs:
         run: integration/scripts/clean_build_caches.sh 25
 
       - name: Install packages
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: inputs.apt_packages != ''
         env:
           PACKAGES: ${{ inputs.apt_packages }}

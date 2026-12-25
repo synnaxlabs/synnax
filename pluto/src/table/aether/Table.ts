@@ -42,6 +42,11 @@ const isCell = (c: aether.Component): c is aether.Component & Cell =>
   render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>(c) &&
   "box" in c;
 
+const isStyled = (
+  c: aether.Component,
+): c is aether.Component & Required<Pick<Cell, "textStyle">> =>
+  isCell(c) && c.textStyle != null;
+
 interface InternalState {
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
@@ -106,7 +111,7 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     const canvas = renderCtx.upper2d;
     canvas.save();
     try {
-      const style = this.children.find(isCell)?.textStyle?.();
+      const style = this.children.find(isStyled)?.textStyle();
       if (style != null) {
         canvas.font = style.font;
         canvas.textAlign = style.textAlign;

@@ -213,7 +213,7 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 		}
 	}
 	if before.Samples == 0 || afterGap.Samples == 0 ||
-		!afterGap.Follows(before) {
+		!afterGap.follows(before) {
 		return Pointer{}, false
 	}
 	afterGap.First = before.Last + 1
