@@ -248,7 +248,10 @@ var _ = Describe("Finish", func() {
 			Port:   MustSucceed(netip.ParseAddrPort(u.Host)).Port(),
 			Secure: u.Scheme == "https",
 		}})
-		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+		// The Reporter syncs the file after Running returns, and a busy disk can take
+		// seconds for that.
+		Eventually(installation.ReadState).WithContext(GinkgoT().Context()).
+			WithArguments(cfg.StateDir).
 			Should(HaveField("Phase", installation.PhaseRunning))
 	}
 	ask := func(password string) func() (string, error) {

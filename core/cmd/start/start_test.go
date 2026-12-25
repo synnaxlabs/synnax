@@ -117,19 +117,20 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).Should(And(
-				HaveField("Phase", installation.PhaseRunning),
-				HaveField("Step", installation.StepDriver),
-				HaveField("Activities", BeEmpty()),
-				HaveField("Addresses", ConsistOf(And(
-					HaveField("Host", "127.0.0.1"),
-					HaveField("Port", Not(BeZero())),
-					HaveField("Secure", BeFalse()),
-				))),
-			))
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(And(
+					HaveField("Phase", installation.PhaseRunning),
+					HaveField("Step", installation.StepDriver),
+					HaveField("Activities", BeEmpty()),
+					HaveField("Addresses", ConsistOf(And(
+						HaveField("Host", "127.0.0.1"),
+						HaveField("Port", Not(BeZero())),
+						HaveField("Secure", BeFalse()),
+					))),
+				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-			Eventually(installation.ReadState).WithArguments(dir).
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
 		})
 

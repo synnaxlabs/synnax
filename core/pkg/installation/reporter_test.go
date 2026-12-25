@@ -80,6 +80,11 @@ var _ = Describe("Reporter", func() {
 		state, err := current()
 		return state.Step, err
 	}
+	// eventually has no time limit, because the Reporter syncs the file and a busy disk
+	// can take seconds for that.
+	eventually := func(actual any) AsyncAssertion {
+		return Eventually(actual).WithContext(GinkgoT().Context())
+	}
 
 	Describe("OpenReporter", func() {
 		It("Should write at once that this process starts", func() {
@@ -108,7 +113,7 @@ var _ = Describe("Reporter", func() {
 			Expect(read().Cause).To(Equal(cause))
 			r.Running(nil)
 			clock.Advance(time.Second)
-			Eventually(current).Should(HaveField("Cause", BeNil()))
+			eventually(current).Should(HaveField("Cause", BeNil()))
 		})
 
 		It("Should keep a hold", func() {
@@ -174,12 +179,12 @@ var _ = Describe("Reporter", func() {
 		r.Running(addresses)
 		r.Activities(activities)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Phase", installation.PhaseRunning))
+		eventually(current).Should(HaveField("Phase", installation.PhaseRunning))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Phase", installation.PhaseStopping))
+		eventually(current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
 		Expect(read().Addresses).To(BeEmpty())
@@ -193,7 +198,7 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Deadlines()).To(Equal([]time.Time{start.Add(time.Second)}))
 		Expect(step()).To(Equal(installation.StepConfig))
 		clock.Advance(time.Second)
-		Eventually(step).Should(Equal(installation.StepServices))
+		eventually(step).Should(Equal(installation.StepServices))
 		Expect(clock.Pending()).To(BeZero())
 	})
 
@@ -209,7 +214,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(Equal(1))
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Activities", activities("Notebook")))
+		eventually(current).Should(HaveField("Activities", activities("Notebook")))
 		r.Activities(activities("Notebook"))
 		Expect(clock.Pending()).To(BeZero())
 		r.Activities(activities("Script"))
@@ -254,7 +259,7 @@ var _ = Describe("Reporter", func() {
 		}
 		r.GoBack(back)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("GoBack", back))
+		eventually(current).Should(HaveField("GoBack", back))
 		r.Close(nil)
 		Expect(read().GoBack).To(Equal(back))
 	})
@@ -264,10 +269,10 @@ var _ = Describe("Reporter", func() {
 		left := &installation.Setup{Username: "synnax"}
 		r.Setup(left)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Setup", left))
+		eventually(current).Should(HaveField("Setup", left))
 		r.Setup(nil)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("Setup", BeNil()))
+		eventually(current).Should(HaveField("Setup", BeNil()))
 		r.Close(nil)
 	})
 
@@ -301,12 +306,12 @@ var _ = Describe("Reporter", func() {
 		warnings := logs.FilterMessage("failed to write the state of the Core")
 		Expect(warnings.Len()).To(Equal(1))
 		clock.Advance(time.Second)
-		Eventually(clock.Pending).Should(Equal(1))
+		eventually(clock.Pending).Should(Equal(1))
 		Expect(logs.Len()).To(Equal(1))
 		Expect(os.Remove(dir)).To(Succeed())
 		dir = cfg.Dir
 		clock.Advance(time.Second)
-		Eventually(step).Should(Equal(installation.StepData))
+		eventually(step).Should(Equal(installation.StepData))
 		r.Close(nil)
 	})
 
