@@ -38,7 +38,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // Config is the configuration necessary for opening a Writer or StreamWriter.
@@ -111,9 +110,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to no groups.
 	TimeGroups []channel.Keys
-	// TimeOf is the stored data channel whose stamps the channels of Keys take, from
-	// its sample at Start. Samples written ahead of the source wait until the source
-	// commits their stamps. Needs Start.
+	// TimeOf is the stored data channel whose samples time the channels of Keys. A
+	// write holds the time of each sample, and fails when TimeOf stores no sample at
+	// one of them. A write can leave out samples of TimeOf. Needs Start, the time of a
+	// stored sample of TimeOf.
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
@@ -303,16 +303,19 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// DiskFull reports whether the disk has no room for samples. While it is full, a
+	// write that streams stores nothing, and any other write fails with
+	// storage.ErrDiskFull. So does a write of a writer with Config.TimeOf, since
+	// storage holds no sample of a live source then. Each write calls it, so it must
+	// not block.
+	//
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() bool
 	// Clock times the AutoIndexPersistInterval of each writer, and the first alignment
 	// of each channel that is not stored. It must be monotonic.
 	//
 	// [OPTIONAL] - Defaults to xtime.Real.
 	Clock xtime.Clock
-	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
-	// after its client is gone, so no caller gets them. It must not block.
-	//
-	// [OPTIONAL] - Defaults to a log of the error at the Error level.
-	ErrorHandler func(error)
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -328,6 +331,7 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
 	v.NotNil("clock", cfg.Clock)
+	v.NotNil("disk_full", cfg.DiskFull)
 	return v.Error()
 }
 
@@ -337,7 +341,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
-	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
+	cfg.DiskFull = override.Nil(cfg.DiskFull, other.DiskFull)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -389,17 +393,12 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
+	cfg, err := config.New(ServiceConfig{
+		Clock:    xtime.Real,
+		DiskFull: func() bool { return false },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.ErrorHandler == nil {
-		cfg.ErrorHandler = func(err error) {
-			cfg.L.Error(
-				"dropped samples of a writer whose client is gone",
-				zap.Error(err),
-			)
-		}
 	}
 	return &Service{
 		cfg:      cfg,
@@ -485,9 +484,6 @@ func (s *Service) NewTimedStream(
 	}
 	virtualKeys := keysOf(virtual)
 	if err = s.checkTime(ctx, cfg, stored, virtualKeys); err != nil {
-		return nil, nil, err
-	}
-	if err = checkStoredTypes(cfg, stored); err != nil {
 		return nil, nil, err
 	}
 	p := streamParts{cfg: cfg, virtual: virtual}
@@ -636,13 +632,7 @@ func (s *Service) resolve(
 			return nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		case k.Free():
 		case r.Virtual:
-			// A session gates a leased virtual channel as shared, whatever an old
-			// record holds.
-			virtual = append(virtual, channel.Channel{
-				Leaseholder: r.Leaseholder,
-				LocalKey:    r.LocalKey,
-				Virtual:     true,
-			})
+			virtual = append(virtual, r)
 		default:
 			stored = append(stored, r)
 		}
@@ -696,25 +686,6 @@ func (s *Service) openFree(p streamParts, withLeased bool) (StreamWriter, error)
 	a.kept = *p.cfg.Aligned
 	group := p.cfg.ControlSubject.Group
 	return s.newFree(p.cfg.Mode, *p.cfg.Sync, a, group, g, release), nil
-}
-
-// checkStoredTypes checks that storage can open each channel of stored with the type
-// that cfg.DataTypes names for it. Cesium has no segment format for video.
-func checkStoredTypes(cfg Config, stored []channel.Channel) error {
-	for _, ch := range stored {
-		dt, ok := cfg.DataTypes[ch.Key()]
-		if !ok {
-			continue
-		}
-		if dt != telem.VideoT {
-			continue
-		}
-		return validate.PathedError(channelInvalid(
-			ch.Key(),
-			"is not virtual, so the writer cannot write it as video",
-		), "data_types")
-	}
-	return nil
 }
 
 // withDataTypes sets the type of each channel of stored to the type that cfg.DataTypes

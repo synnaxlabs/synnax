@@ -73,16 +73,13 @@ var _ = Describe("Data types", func() {
 				DataTypes: map[channel.Key]telem.DataType{ch: "float"},
 			}
 		}, `has an unknown data type "float"`),
-		Entry("video for a stored channel", func() writer.Config {
-			return writer.Config{
-				Keys:      channel.Keys{other, ch},
-				DataTypes: map[channel.Key]telem.DataType{ch: telem.VideoT},
-			}
-		}, "is not virtual, so the writer cannot write it as video"),
 	)
 
-	It("Should write a stored channel in the type that the writer names, beside its "+
-		"segments of the declared type", func(ctx SpecContext) {
+	DescribeTable("Should write a stored channel in the type that the writer names, "+
+		"beside its segments of the declared type", func(
+		ctx SpecContext,
+		values telem.Series,
+	) {
 		write := func(cfg writer.Config, values telem.Series, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			cfg.Keys = channel.Keys{ch}
@@ -97,14 +94,27 @@ var _ = Describe("Data types", func() {
 		}
 		write(writer.Config{}, telem.NewSeriesV(1.5, 2.5), 10, 11)
 		write(writer.Config{
-			DataTypes: map[channel.Key]telem.DataType{ch: telem.StringT},
-		}, telem.NewSeriesV("a", "bb"), 20, 21)
+			DataTypes: map[channel.Key]telem.DataType{ch: values.DataType},
+		}, values, 20, 21)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(ch)))
 		series := fr.Get(cesium.ChannelKey(ch)).Series
 		Expect(series).To(HaveLen(2))
 		Expect(series[0].DataType).To(Equal(telem.Float64T))
 		Expect(series[0].Data).To(Equal(telem.NewSeriesV(1.5, 2.5).Data))
-		Expect(series[1].DataType).To(Equal(telem.StringT))
-		Expect(series[1].Data).To(Equal(telem.NewSeriesV("a", "bb").Data))
-	})
+		Expect(series[1].DataType).To(Equal(values.DataType))
+		Expect(series[1].Data).To(Equal(values.Data))
+	},
+		Entry("string", telem.NewSeriesV("a", "bb")),
+		Entry("video", telem.Series{
+			DataType: telem.VideoT,
+			Data: telem.NewSeriesV(
+				telem.EncodeVideoSample(telem.VideoSample{
+					Codec: telem.VideoCodecH264, Keyframe: true, Data: []byte{1, 2},
+				}),
+				telem.EncodeVideoSample(telem.VideoSample{
+					Codec: telem.VideoCodecH264, Data: []byte{3},
+				}),
+			).Data,
+		}),
+	)
 })

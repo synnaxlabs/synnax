@@ -123,7 +123,6 @@ describe("DigitalRead", () => {
     );
     expect(updated.channels.channels["0l0"]).toBe(c0.channel);
     expect(updated.channels.channels["0l1"]).toBe(c1.channel);
-    expect([defaultNamed.index, named.index]).toEqual([0, 0]);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

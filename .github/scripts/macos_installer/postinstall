@@ -1,0 +1,68 @@
+#!/bin/bash
+
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Installs the Core beside this script as the Core service of macOS, or updates the
+# installed one, then opens the management tool. macOS runs this script as root and
+# keeps what it prints in /var/log/install.log. The synnax command does each change.
+set -uo pipefail
+
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+SERVICE=/Library/LaunchDaemons/com.synnaxlabs.core.plist
+INSTALLED="/Library/Application Support/synnax-core/synnax"
+TOOL="/Applications/Synnax Core.app"
+
+# The user at the screen. It is root while nobody is logged in, and only the installer
+# command, which an administrator uses with no window, sets COMMAND_LINE_INSTALL.
+PERSON=$(stat -f %u /dev/console)
+[ -z "${COMMAND_LINE_INSTALL:-}" ] || PERSON=0
+
+as_person() { launchctl asuser "$PERSON" sudo -H -u "#$PERSON" "$@"; }
+
+# Runs the Core of this package. The Core takes each SYNNAX_ variable as a flag, so it
+# gets no variable of the installer.
+core() {
+    OUTPUT=$(env -i HOME=/var/root PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        "$SCRIPTS/synnax" "$@" 2>&1)
+    local code=$?
+    echo "$OUTPUT"
+    return $code
+}
+
+# Ends the install with the error of the last command. Installer itself does not tell a
+# person why a script failed.
+fail() {
+    local reason=${OUTPUT##*Error: }
+    if [ "$PERSON" != 0 ]; then
+        as_person osascript -e 'on run {title, reason}' \
+            -e 'display alert title message reason as critical giving up after 300' \
+            -e 'end run' "$1" "$reason"
+    fi
+    exit 1
+}
+
+# An update that lost power between its two renames leaves a service with no Core. Only an
+# install puts one back, and it keeps the settings and the data.
+if [ -e "$SERVICE" ] && [ -e "$INSTALLED" ]; then
+    core update from-package || fail "Failed to update Synnax Core"
+else
+    # Without --config, the command reads a config file in the home folder.
+    core service install --config "" --insecure || fail "Failed to install Synnax Core"
+    # The tool shows a person why the Core does not start, and what to do.
+    core service start || [ "$PERSON" != 0 ] || exit 1
+fi
+
+[ "$PERSON" != 0 ] || exit 0
+# An update takes the old tool away for a moment.
+for _ in 1 2 3 4 5; do
+    as_person open "$TOOL" && exit 0
+    sleep 2
+done
+echo "Failed to open $TOOL. The Core is installed." >&2

@@ -529,7 +529,7 @@ const Records: FC<RecordsProps> = ({
   const topics = PForm.useFieldValue(root.config.topics);
   const records = topics.flatMap((t) => t.records);
   const stored = storedOf(device);
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const pathOf = (record: string) =>
     recordPath(topicOf(ctx.get(root.config.topics).value, record), record);
@@ -571,7 +571,7 @@ const Records: FC<RecordsProps> = ({
         channels,
         [field],
         writtenChannels(all),
-        storedChannels,
+        dataTypes,
       )[0];
     },
     messageName: (key, held) => {

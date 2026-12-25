@@ -1,0 +1,90 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A button clicks over its full height, and draws its hover as a pill inside it. Where
+   the buttons sit inside the window's edges, the host sets how far their click areas
+   reach up to the top edge and right to the corner:
+   --pluto-window-buttons-reach-top and --pluto-window-buttons-reach-right. */
+.lyra-window__buttons {
+    align-self: stretch;
+}
+
+.lyra-window__button.lyra-btn.lyra-btn--text {
+    --pluto-hover-bg: transparent;
+    --pluto-active-bg: transparent;
+
+    width: 6rem;
+    height: 100%;
+    padding: 0;
+    border-radius: 0;
+    justify-content: center;
+
+    &::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: round(0.3333rem, 1px);
+        left: round(0.3333rem, 1px);
+        height: var(--pluto-height-medium);
+        translate: 0 -50%;
+        border-radius: var(--pluto-border-radius-tiny);
+        transition: var(--pluto-btn-transition);
+    }
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: calc(-1 * var(--pluto-window-buttons-reach-top, 0px)) 0 0;
+    }
+
+    &:hover::before {
+        background: var(--pluto-fill-hover);
+    }
+
+    &:active::before {
+        background: var(--pluto-fill-press);
+    }
+}
+
+.lyra-window__glyph {
+    position: relative;
+    flex-shrink: 0;
+    width: round(1.6667rem, 1px);
+    height: round(1.6667rem, 1px);
+}
+
+.lyra-window__buttons.lyra--inactive .lyra-window__button:not(:hover) {
+    color: var(--pluto-text-disabled);
+}
+
+/* The Windows close red, with a lighter press. Lyra's text button hover rule draws the
+   glyph in --pluto-text-color. */
+.lyra-window__button--close.lyra-btn.lyra-btn--text {
+    &::after {
+        right: calc(-1 * var(--pluto-window-buttons-reach-right, 0px));
+    }
+
+    &:hover {
+        --pluto-text-color: var(--pluto-white);
+
+        &::before {
+            background: var(--pluto-error-m1);
+        }
+    }
+
+    &:active {
+        --pluto-text-color: color-mix(in srgb, var(--pluto-white) 70%, transparent);
+
+        &::before {
+            background: color-mix(in srgb, var(--pluto-error-m1) 90%, transparent);
+        }
+    }
+}

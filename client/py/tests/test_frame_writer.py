@@ -47,6 +47,7 @@ from synnax.framer.writer import (
     AsyncWriter,
     Writer,
     WriterCommand,
+    WriterRequest,
 )
 from tests.channel import (
     RetrieveCounter,
@@ -133,12 +134,10 @@ class TestWriteTime:
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
         assert _times(client, data) == [int(t) for t in stamps]
 
-    def test_channel_with_no_index(self, client: sy.Synnax) -> None:
-        """Should store and read back the time of a data channel that has no index
-        channel."""
+    def test_stored_channel(self, client: sy.Synnax) -> None:
+        """Should store and read back the time of a data channel."""
         data = client.channels.create(name=random_name(), data_type=sy.DataType.FLOAT64)
         assert not data.virtual
-        assert data.index == 0
         stamps = seconds_linspace(1, count=3)
         with client.open_writer(stamps[0], data.key) as w:
             w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
@@ -207,17 +206,41 @@ class TestTimeGroups:
         assert _times(client, a) == [int(t) for t in seconds_linspace(1, count=1)]
         assert _times(client, b) == [int(t) for t in seconds_linspace(2, count=1)]
 
-    def test_time_of(self, client: sy.Synnax) -> None:
-        """Should store the samples at the stamps of the source channel."""
+    @pytest.mark.parametrize("is_df", [False, True])
+    def test_time_of(self, client: sy.Synnax, is_df: bool) -> None:
+        """Should store the samples of a mapping and of a DataFrame at the time of each
+        sample of a source channel with a gap."""
         source = create_stored(client, sy.DataType.FLOAT64)
-        stamps = seconds_linspace(1, count=3)
-        client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0, 3.0]})
+        for second in (1, 10):
+            stamps = seconds_linspace(second, count=2)
+            client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0]})
+        read = client.read(sy.TimeRange.MAX, [source.key])
+        time, doubled = read.time(source.key), read[source.key] * 2
+        assert len(time.series) == 2
         derived = create_stored(client, sy.DataType.FLOAT64)
-        with client.open_writer(stamps[0], derived.key, time_of=source.name) as w:
-            w.write(derived.key, [2.0, 4.0, 6.0])
+        start = sy.TimeSpan.SECOND
+        with client.open_writer(start, derived.key, time_of=source.name) as w:
+            if is_df:
+                w.write(pd.DataFrame({derived.key: doubled}, index=read.to_df().index))
+            else:
+                w.write({"time": time, derived.key: doubled})
             w.commit()
-        assert _times(client, derived) == [int(t) for t in stamps]
-        assert list(derived.read(sy.TimeRange.MAX)) == [2.0, 4.0, 6.0]
+        assert _times(client, derived) == _times(client, source)
+        assert list(derived.read(sy.TimeRange.MAX)) == [2.0, 4.0, 2.0, 4.0]
+
+    def test_time_of_no_sample(self, client: sy.Synnax) -> None:
+        """Should refuse the whole write when the source channel has no sample at one of
+        its times."""
+        source, derived = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
+        stamps = seconds_linspace(1, count=3)
+        client.write(stamps[0], {"time": stamps[:2], source.key: [1.0, 2.0]})
+        with (
+            pytest.raises(sy.ValidationError, match="has no stored sample at"),
+            client.open_writer(stamps[0], derived.key, time_of=source.key) as w,
+        ):
+            w.write({"time": stamps, derived.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        assert len(client.read(sy.TimeRange.MAX, derived.key)) == 0
 
     @pytest.mark.asyncio
     async def test_arrival_timed_async(
@@ -244,8 +267,8 @@ class TestTimeGroups:
 
     @pytest.mark.asyncio
     async def test_time_of_async(self, client: sy.Synnax) -> None:
-        """Should store the samples of an async time_of writer at the stamps of the
-        source channel, and refuse a time that a script gives."""
+        """Should store the samples of an async time_of writer at the times that the
+        source channel holds, and refuse a write with no time."""
         source = create_stored(client, sy.DataType.FLOAT64)
         stamps = seconds_linspace(1, count=2)
         client.write(stamps[0], {"time": stamps, source.key: [1.0, 2.0]})
@@ -253,15 +276,15 @@ class TestTimeGroups:
         async with await client.open_async_writer(
             stamps[0], derived.key, time_of=source.key
         ) as w:
-            await w.write(derived.key, [3.0, 4.0])
+            await w.write({"time": stamps, derived.key: [3.0, 4.0]})
             await w.commit()
         assert _times(client, derived) == [int(t) for t in stamps]
         refused = create_stored(client, sy.DataType.FLOAT64)
-        with pytest.raises(sy.ValidationError, match="takes its time from"):
+        with pytest.raises(sy.ValidationError, match="has no time in the write"):
             async with await client.open_async_writer(
                 stamps[0], refused.key, time_of=source.key
             ) as w:
-                await w.write({"time": stamps, refused.key: [5.0, 6.0]})
+                await w.write(refused.key, [5.0, 6.0])
                 await w.commit()
 
     def test_one_channel_with_time(
@@ -735,6 +758,14 @@ class TestWriter:
             assert granted.authorized
             assert granted.end == 2 * sy.TimeSpan.SECOND.nanoseconds + 1
 
+    def test_commit_result_unsaved(self) -> None:
+        """Should say that the Core did not save samples."""
+        transport = _EndableTransport()
+        writer = _open_endable(transport)
+        assert not writer.commit_result().unsaved
+        transport.end.unsaved = True
+        assert writer.commit_result().unsaved
+
     def test_commit_result_stream_ended_during_commit(self) -> None:
         transport = _EndableTransport()
         writer = _open_endable(transport)
@@ -788,24 +819,6 @@ class TestWriter:
             ),
         ):
             ...
-
-    def test_close_raises_dropped_samples(self, client: sy.Synnax) -> None:
-        """Should raise a SamplesDroppedError on close that names the source channel,
-        when a time_of writer wrote more samples than its source has."""
-        source, derived = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
-        start = sy.TimeSpan.SECOND
-        client.write(start, {"time": seconds_linspace(1, count=1), source.key: [1.0]})
-        with (
-            pytest.raises(
-                sy.SamplesDroppedError,
-                match=f'channel "{derived.name}": count 39: dropped samples with no '
-                f'timestamps from channel "{source.name}"',
-            ),
-            client.open_writer(start, derived.key, time_of=source.key) as w,
-        ):
-            w.write(derived.key, np.random.rand(40).astype(np.float64))
-            w.commit()
-        assert len(client.read(sy.TimeRange.MAX, derived.key)) == 1
 
     def test_set_authority_on_all_channels(
         self, client: sy.Synnax, stored_channel: sy.Channel
@@ -1217,9 +1230,9 @@ async def _serve_writer(
 
 
 _TIMED_CHANNELS = [
-    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64, index=4),
-    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64, index=5),
-    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64, index=4),
+    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64),
+    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64),
+    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64),
 ]
 
 
@@ -1618,10 +1631,12 @@ class TestAsyncWriterLoop:
 
 
 class _End:
-    """Whether a spec ended the writer stream, as the Core would."""
+    """Whether a spec ended the writer stream, as the Core would, and whether the Core
+    says that it did not save samples."""
 
     ended = False
     send_closed = False
+    unsaved = False
 
 
 class _EndableStream[RQ: BaseModel, RS: BaseModel]:
@@ -1630,17 +1645,21 @@ class _EndableStream[RQ: BaseModel, RS: BaseModel]:
     def __init__(self, res_t: type[RS], end: _End) -> None:
         self._res_t = res_t
         self._end = end
+        self._command = WriterCommand.OPEN
 
-    def send(self, request: RQ) -> None: ...
+    def send(self, request: RQ) -> None:
+        if isinstance(request, WriterRequest):
+            self._command = request.command
 
     def receive(self, *, timeout: float | None = None) -> RS:
         if self._end.ended or self._end.send_closed:
             raise EOF()
         return self._res_t(
-            command=WriterCommand.OPEN,
+            command=self._command,
             end=sy.Timestamp(0),
-            err=ExceptionPayload(type=None, data=None),
+            err=ExceptionPayload(type="nil", data=""),
             authorized=True,
+            unsaved=self._end.unsaved,
         )
 
     def received(self) -> bool:
