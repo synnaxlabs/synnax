@@ -10,7 +10,7 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic } from "@synnaxlabs/client";
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -25,8 +25,7 @@ import type { z } from "zod";
 import type { aether } from "@/aether/aether";
 import { Node } from "@/schematic/node";
 import { Places } from "@/schematic/node/common/places";
-import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -41,6 +40,20 @@ const renders = (): number => vi.mocked(Value.use).mock.calls.length;
 // The Core holds the names of the states of a built-in valve.
 const client = createTestClient();
 
+const createChannel = async (): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: `readout_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })
+  ).key;
+
+// A symbol shows a deleted badge once the Core answers that it does not hold a channel,
+// which moves the readout in the middle of a spec. So these channels exist.
+const READING = await createChannel();
+const COMMAND = await createChannel();
+
 const LAYOUT: Parameters<value.Value["layout"]>[0] = {
   region: box.ZERO,
   canvases: ["upper2d"],
@@ -49,9 +62,6 @@ const LAYOUT: Parameters<value.Value["layout"]>[0] = {
 };
 
 type Config = Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">;
-
-const READING = 5;
-const COMMAND = 7;
 
 const active = (extra: Partial<z.input<typeof schematic.stateBindingZ>> = {}) => ({
   key: "active",
@@ -87,12 +97,11 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
       updates++;
     }
   }
-  const { factory, sources } = createChannelTelem(readings);
+  const { factory, sources } = TelemTest.createChannels(readings);
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
       ...symbolNode.REGISTRY,
-      ...controlTest.createRegistry(),
       [value.Value.TYPE]: Probe,
     },
     telemFactories: [factory],
@@ -151,6 +160,9 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     region: () => region(),
     readout: () => find(".pluto-symbol__readout"),
     units: () => find(".pluto-readout__units")?.textContent,
+    // The recording canvas measures the units narrower than the page draws them, so
+    // this reads the width that the number asks for.
+    asked: () => parseFloat(find(".pluto-readout__reading")?.style.minWidth ?? ""),
     side: () =>
       ["top", "right", "bottom", "left"].find(
         (loc) =>
@@ -412,6 +424,11 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 10 });
       await expectNumber(s, "10.00");
       await expectInside(s);
+      // The box takes the width that the number asks for a frame later, with a render.
+      await vi.waitFor(() => expect(box.width(s.region())).toBeCloseTo(s.asked()));
+      // The first sample renders the symbol once, as it then has data.
+      s.sources.get(READING)?.setValue(15);
+      await expectNumber(s, "15.00");
       const before = renders();
       for (const v of [20, 30, 40]) {
         s.sources.get(READING)?.setValue(v);
@@ -424,20 +441,15 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 1 });
       await expectNumber(s, "1.00");
       await expectInside(s);
-      // The recording canvas measures the units narrower than the page draws them, so
-      // this reads the width that the number asks for.
-      const asked = (): string =>
-        s.readout()!.querySelector<HTMLElement>(".pluto-readout__reading")!.style
-          .minWidth;
-      const width = asked();
-      expect(parseFloat(width)).toBeGreaterThan(0);
+      const width = s.asked();
+      expect(width).toBeGreaterThan(0);
       // The box takes a new width a frame after the number that needs it.
       for (const v of [100, 99.99, 100]) {
         s.sources.get(READING)?.setValue(v);
         await expectNumber(s, v.toFixed(2));
         await new Promise(requestAnimationFrame);
       }
-      expect(asked()).toBe(width);
+      expect(s.asked()).toBe(width);
     });
 
     it("should show no unit for a range that is not a percent", async () => {

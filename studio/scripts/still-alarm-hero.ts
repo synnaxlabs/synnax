@@ -201,7 +201,7 @@ const limitTable = (keys: Map<string, channel.Key>): table.New => {
       cells: [
         add({ variant: "text", value: label, level: "h4", align: "start" }),
         add({
-          variant: "value",
+          variant: "readout",
           channel: key,
           precision: 1,
           level: "h3",

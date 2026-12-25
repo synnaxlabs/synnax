@@ -491,7 +491,7 @@ sequence main() {
 			ctx := analyze(bCtx, `compute(src_chan) -> out_chan`)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			sym := expressionNode(ctx)
-			output := MustBeOk(sym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(sym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(output.Type).To(Equal(types.F64()))
 			Expect(sym.Channels.Read).To(HaveKeyWithValue(uint32(20), "src_chan"))
 			Expect(*ctx.CallEdges).To(HaveLen(1))
@@ -576,7 +576,7 @@ src_chan -> demux() -> {
 			ctx := analyze(bCtx, `len(label) -> count`)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			sym := expressionNode(ctx)
-			output := MustBeOk(sym.Type.Outputs.Get(ir.DefaultOutputParam))
+			output := MustBeOK(sym.Type.Outputs.Get(ir.DefaultOutputParam))
 			Expect(output.Type).To(Equal(types.I64()))
 		})
 
@@ -1341,10 +1341,10 @@ sequence main() {
 			Expect(hasNamedOutputs).To(BeTrue())
 			Expect(demuxSymbol.Type.Outputs).To(HaveLen(2))
 
-			highParam := MustBeOk(demuxSymbol.Type.Outputs.Get("high"))
+			highParam := MustBeOK(demuxSymbol.Type.Outputs.Get("high"))
 			Expect(highParam.Type).To(Equal(types.F32()))
 
-			lowParam := MustBeOk(demuxSymbol.Type.Outputs.Get("low"))
+			lowParam := MustBeOK(demuxSymbol.Type.Outputs.Get("low"))
 			Expect(lowParam.Type).To(Equal(types.F32()))
 		})
 
@@ -3321,6 +3321,15 @@ sequence main() {
 				"u8_gate != 0",
 			),
 			Entry(
+				"numeric variable gate",
+				`x := u8_gate * 2
+				sequence main() {
+					stage first { x => next }
+					stage second {}
+				}`,
+				"x != 0",
+			),
+			Entry(
 				"bool channel gate",
 				`sequence main() {
 					stage first { bool_gate => next }
@@ -3502,6 +3511,68 @@ var _ = Describe("Trigger in select routing branches", func() {
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 	)
+
+	Describe("A name at the head of a branch", func() {
+		branchResolver := StaticResolver{
+			{Name: "flag", Kind: symbol.KindChannel, Type: types.Chan(types.Bool())},
+			{Name: "f32_ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32())},
+			{Name: "u8_ch", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
+		}
+		analyze := func(
+			bCtx SpecContext,
+			source string,
+		) context.Context[parser.IProgramContext] {
+			GinkgoHelper()
+			ast := MustSucceed(parser.Parse(source))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(branchResolver))
+			analyzer.AnalyzeProgram(ctx)
+			return ctx
+		}
+
+		DescribeTable("Should report a name whose type the func does not take",
+			func(bCtx SpecContext, source, message string) {
+				Expect(analyze(bCtx, source).Diagnostics.String()).To(
+					ContainSubstring(message),
+				)
+			},
+			Entry("a string variable", `
+		x := "hi"
+		func g() {v f32} f32 { return v }
+		flag -> select() -> { true: x -> g() -> f32_ch, false: u8_ch }`,
+				"upstream value type str does not match func 'g' trigger parameter "+
+					"'v' type f32",
+			),
+			Entry("a variable of a channel", `
+		x := f32_ch
+		func g() {v str} f32 { return 1.0 }
+		flag -> select() -> { true: x -> g() -> f32_ch, false: u8_ch }`,
+				"upstream value type f32 does not match func 'g' trigger parameter "+
+					"'v' type str",
+			),
+			Entry("a channel parameter", `
+		sequence main(p chan f32) {
+			stage run {
+				flag -> select() -> { true: p -> g() -> f32_ch, false: u8_ch }
+			}
+		}
+		func g() {v str} f32 { return 1.0 }
+		flag => main(f32_ch)`,
+				"upstream value type f32 does not match func 'g' trigger parameter "+
+					"'v' type str",
+			),
+			Entry("a value parameter", `
+		sequence main(p f32) {
+			stage run {
+				flag -> select() -> { true: p -> g() -> f32_ch, false: u8_ch }
+			}
+		}
+		func g() {v str} f32 { return 1.0 }
+		flag => main(1.0)`,
+				"upstream value type f32 does not match func 'g' trigger parameter "+
+					"'v' type str",
+			),
+		)
+	})
 })
 
 var _ = Describe("Routing entry strictness", func() {

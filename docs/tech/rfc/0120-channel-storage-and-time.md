@@ -504,6 +504,13 @@ names no clock key.
   contiguous range of alignments, so it can hold several. Until Phase 50, a read that
   names an index gets each stamp of it once, in the steps of the index, so the time of a
   series can lie in another frame of the read.
+- **Contiguous numbers**: A read or iterator request may set `contiguous`, false by
+  default. The samples of a calculation on a clock of its own then come with numbers
+  that rise by one, in few series. The numbers pair the series of one frame with their
+  times, and are not those of a live stream or of another read. A client sends it for a
+  read whose numbers it does not keep. A cache that joins blocks by number does not. The
+  cache of the newest samples sends it until a value has served samples, and then reads
+  exact numbers.
 - **Untimed keys**: A streamer or iterator request may list `untimed_keys`, a subset of
   its keys whose values a reader needs with no time: readouts, gauges, lights, and the
   other value displays. Staleness ages a sample from its series' time range
@@ -523,24 +530,24 @@ names no clock key.
   series, such as Python `client.read(tr, "temperature")`, marks its key untimed.
 - **Sources**: A writer's relay frame holds the time series of each present group under
   the group's clock, and a copy under each clock that a pause move put channels on,
-  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the stored
-  stamps that the writer waits for (RFC 0121 §5.8). The storage iterator adds, per chunk
-  and clock, the stamps of the alignment ranges of its data series, within the chunk
-  size. A reduced read reduces them as it does the data. The sources and the filters use
-  one test: a time series is in a frame only beside a data series of the same frame that
-  names its clock, or while the reader is owed the clock. An earlier frame owes a reader
-  a clock when a data series that the reader keeps goes past the stamps of the clock in
-  that frame: a writer on stored stamps streams its samples ahead of the stamps that are
-  visible to it, and the writer of the clock streams the rest later in a frame of its
-  own. The write tap and each streamer keep the time series of an owed clock until they
+  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the times of
+  its samples, which are stored stamps of the source, under the clock that holds each of
+  them (§4.8). The storage iterator adds, per chunk and clock, the stamps of the
+  alignment ranges of its data series, within the chunk size. A reduced read reduces
+  them as it does the data. The sources and the filters use one test: a time series is
+  in a frame only beside a data series of the same frame that names its clock, or while
+  the reader is owed the clock. An earlier frame owes a reader a clock when a data
+  series that the reader keeps goes past the stamps of the clock in that frame. Only a
+  writer that sets the clock and alignment of its own series, as a calculation session
+  does, can send such a frame: a `time_of` writer sends each value in one frame with its
+  time. The write tap and each streamer keep the time series of an owed clock until they
   reach the end of that data series. A reader stops being owed the clock at that end,
-  when the time series of the clock start a later domain, or when the reader changes its
-  keys. A writer on stored stamps also streams the stamps of its samples that went
-  ahead, at its first later write that finds them stored, so a reader gets each stamp at
-  least once. A streamer drops from such a repeat the one stretch of stamps that it got
-  because it was owed them. It keeps that stretch past the owed end, until the stamps of
-  the clock start a later domain, it changes its keys, or the relay drops a frame that
-  sent them. The encoder keeps each time series that reaches it.
+  when the time series of the clock start a later domain, or when the channel of that
+  data series leaves the keys of the reader or becomes untimed. The writer of a source
+  streams the stamps that a `time_of` writer sends too. A streamer drops the copy that
+  the `time_of` writer sends, unless it keeps a data series that names the clock. A
+  client pairs a stamp with a sample by alignment, so a stamp that comes twice changes
+  nothing. The encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
@@ -553,25 +560,26 @@ names no clock key.
   with no search.
 - **Calculations**: A calculation session stores nothing, names no clock, and takes no
   claim: its series carry the clocks of its inputs. Its relay frame holds the outputs,
-  with `Clock` set to its `<name>_time` key until Phase 44 and to the primary's clock
-  key from Phase 44 (§4.7), at the primary's alignments live and in history, and the
-  primary's time series for the same alignments. The calculator reads a relay stream and
-  writes through a writer (`core/pkg/service/framer/calculation/transform.go:45-63`), so
-  its outputs cannot ride in the input's frame. From Phase 21 that writer keeps the
-  clock and alignment of each series that the calculator sets, in a calculation session
-  only, and the free writer numbers and stamps every other series and clears the clock
-  of each data series that a client sends
-  (`core/pkg/distribution/framer/writer/free.go:209-228`). A spec streams a calculation
-  and its primary, reads both in history, and finds one alignment space for the clock. A
-  subscriber of both gets those stamps twice: 8 bytes per output sample.
+  with `Clock` set to its `<name>_time` key until Phase 44 and to its clock key from
+  Phase 44, the clock of its one input or named primary, or its own (§4.7), at the same
+  alignments live and in history, and the time series for the same alignments. The
+  calculator reads a relay stream and writes through a writer
+  (`core/pkg/service/framer/calculation/transform.go:45-63`), so its outputs cannot ride
+  in the input's frame. From Phase 21 that writer keeps the clock and alignment of each
+  series that the calculator sets, in a calculation session only, and the free writer
+  numbers and stamps every other series and clears the clock of each data series that a
+  client sends (`core/pkg/distribution/framer/writer/free.go:209-228`). A spec streams a
+  calculation of one input and that input, reads both in history, and finds one
+  alignment space for the clock. A subscriber of both gets those stamps twice: 8 bytes
+  per output sample.
 - **Filters**: A filter keeps a data series whose key was asked for, and a time series
   only beside a kept data series of the same frame that names its clock, at one compare
   per series. From Phase 44 until Phase 50 a time series from a calculation session is a
   time series only, not a series of the stored index that is the clock of the
-  calculation's primary, even when the request names that index, so a streamer of
+  calculation, even when the request names that index, so a streamer of
   `["time", "temperature"]` or of `temperature` alone gets no frame from a live
   calculation on `temperature`, and a spec holds both. From Phase 44 until Phase 50 a
-  calculation's frame keeps the primary's time series, so Arc and every reader that
+  calculation's frame keeps the time series of its output, so Arc and every reader that
   pairs by clock find it beside the output, and the readers keep it out of the index
   channel's entry in a calculation's frame (§4.4), so a calculation's frame adds no
   entry to `frame["time"]`. A spec streams `["time", "temperature", "temp_f"]` beside a
@@ -595,9 +603,7 @@ names no clock key.
   and `ReadResponse.Indexes` from the Core (`core/pkg/api/framer/framer.go:259-261`,
   `:295-298`). Until Phase 50 a read or a stream that names an index channel works.
   After it, a list that names `"time"` fails with an error that names
-  `frame.time(channel)`. A retired index name fails as any unknown name does: not found,
-  with a description that index channels are retired and that names
-  `frame.time(channel)`.
+  `frame.time(channel)`. A retired index name fails as any unknown name does: not found.
 - **Access**: A time series leaves the Core only beside data that the subject may read.
   No check runs on a hidden clock. Until Phase 50 a timed key whose index the subject
   may not read comes untimed, on reads, iterators, and streams, and `frame.time` fails
@@ -665,35 +671,79 @@ Inputs whose series have equal clock key, alignment, and length pair by position
 today. Every other case goes through a join node, which pairs inputs of one clock by
 alignment and inputs of two clocks by sample time:
 
-| Choice                        | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Output stamps                 | The primary input's stamps, clock key, and alignment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Primary input                 | Stored on the calculation record. When the user names none, the calculation service picks once at save: the input with the smallest median of its newest 16 intervals in one stored stretch, the first in the text on a tie, or, when no input has stored data, the first read that is not virtual. A virtual input is the primary only when every input is virtual. Reads never pick. A save whose text no longer reads the stored primary picks again by the same rule and announces the new one. The migration `v63_pick_calculation_primaries_by_path` (`core/pkg/service/calculation/primary.go`) runs once at the upgrade, after the one that writes channel paths in the text, and picks a primary for each record that has none or whose text does not read it, by the same rule and with the analyzer of a save. RFC 0119 §6.1 keeps a parse out of the migration that builds the records, and this one is a second step, which no record needs to exist. A failed read counts that input as having no stored data, and a record whose text does not analyze changes only at its next save                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Other inputs                  | The last value at or before each stamp, with no limit on its age. No interpolation. At a stamp that the primary repeats, which only data converted from v0.62 or older holds, each primary sample gets an output. There, an input with the primary's alignments and stamps gives the sample at the same position, and each other input gives its last sample at that stamp                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Reset channel                 | No join input. A `true` reset sample applies at the first primary stamp at or after its own stamp, live and in history. A reset channel with no samples never resets, and it raises no status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| No value yet                  | No output for a stamp before an input's first value, and a status on the calculation: message `Input has no value`, and a description of one sentence per missing input: "<input> has no value yet, so <output> has no output." Live, it comes after 4 steps of the calculation that each find such an input, with no output between them, and the first output clears it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Live wait budget              | 0. Live uses the newest value that has arrived. History uses stamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Windows (`avg`, `min`, `max`) | Multiples of the window length in absolute time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| History                       | One pass over the stored inputs. State carries across the chunks of one read. Each read starts new calculators. The read paces its inputs: one storage iterator per clock of the inputs, and each step moves the clock whose newest stamp is earliest, by a chunk of at most 32,768 samples, half the buffer cap. The unit is a view of §4.5, so a key whose clock changes in the range steps on each clock in turn. The read ends when the primary ends, and an input that ends stops stepping and holds its last sample. A run of equal stamps longer than the buffer cap fails the read loud (Buffers). An input's held sample is its last one at or before the next primary stamp, and its samples before the held one drop, also across a gap of the primary. So no input runs ahead of the join by more than one chunk, and a gap of the primary shows at its next chunk. A spec reads 10 chunks of the slower input with a 10-minute gap of the primary inside them, and a second case takes the slow input as the primary. A backward or `Latest` read, as the Core drains with `SeekLast` and `Prev` (`core/pkg/transport/http/framer/read.go:210-212`), finds its start on the primary alone, takes each input's look back from that start, and runs the forward pass up to where the step before began, so each later `Prev` covers the chunk before. A nested input paces through the stored inputs at the end of its chain. A spec reads the latest value when the slow input wrote last |
-| Live open                     | Each input opens its stream first. At the first stamp of the primary, each other input reads its newest stored sample at or before that stamp and each later one, up to the input's first streamed sample (the Driver reads off its control thread and does not wait; outputs before the read lands hold only live samples), one read per input of at most 65,536 samples or 64 MiB. So the samples that the stream brings do not count toward the limit, however far the writer is ahead. When the primary is further behind an input than that, its stamps before the oldest loaded sample get no live output, and history has them. A read of the newest sample alone could return the frame that the step computes, and leave its earlier stamps with no output. The held sample holds until the input's next one, whatever its age. A calculated input stores nothing, so it holds no value until its first output after the open, as on `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Buffers                       | Each input other than the primary keeps at most 65,536 samples past its held one. Live drops the oldest at the cap. A history read that reaches it fails with an error that names the input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| History look back             | One sample per input, whatever its age; one window for a window; to the read start for a running operation, as on `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Choice                        | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Output stamps                 | With one input, or a named primary, that input's stamps, clock key, and alignment. Every other calculation has a clock of its own. Its key is the low 20 bits of the output's key, with no node, so nothing stores it, and storage never holds it. The number of an output is a hash of the clock and the stretch of each sample that counted, plus the sum of their sample numbers. Of the samples that inputs hold on one clock at one stamp, the lowest number counts. When more than one sample counts, the hash also takes the clock that each input is on. So live, history, and each partial read give the same number, a number names one stamp, and the numbers of a stretch rise, by any step. A series spans its own samples, from the first stamp to 1 ns after the last.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Primary input                 | Only what a person names. The record stores no other pick, and a save removes a primary that the text no longer reads. A named primary leads alone, and each of its samples makes an output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Which samples make an output  | With no named primary, an input is fast when the median of its last 16 gaps, at least 2, is at most 0.75 s. It runs at a stamp that is one of its samples, or that lies between two of them at most 1.5 s apart. Of the inputs that are fast and run, the first in the text that no other one beats by more than 1.4 times leads, and only its samples make outputs. While none leads, or when the newest samples of all inputs are on one clock, each sample of every input makes one. Equal stamps make one output, with the last sample of each input. A store begun on v0.61.4 or older can hold a clock that falls. Each input of a calculation of two or more channels leaves out a sample whose stamp is below its newest one, until the check of old data removes it. A calculation of one channel has no join and gives an output for each sample that a read gives. A read that starts inside a fall gives its samples. Of equal stamps the last sample counts, also after a fall. A named primary gives an output for each sample that does not fall, repeats included. Each repeat is 1 ns after the output before it, but a read that also asks for the clock gives the stored stamps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Other inputs                  | The last value at or before each stamp, with no limit on its age. No interpolation. At a stamp that a named primary repeats, which only data converted from v0.62 or older holds, an input with the primary's alignments and stamps gives the sample at the same position, and each other input gives its last sample at that stamp                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Reset channel                 | No join input. A `true` reset sample applies at the first output stamp at or after its own stamp, live and in history. A reset channel with no samples never resets, and it raises no status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| No value yet                  | No output for a stamp before an input's first value, and a status on the calculation: message `Input has no value`, and a description of one sentence per missing input: "<input> has no value yet, so <output> has no output." Live, it comes after 4 steps of the calculation that each find such an input, with no output between them, and the first output clears it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Live wait budget              | 0 while an input leads and its frames arrive. A live join decides that the lead stopped 1.5 s after its last frame, or after 3 of its usual frame gaps if that is more, on a timer of the calculation group and of the Driver. A sample that arrives after its stamp was decided: see "Live with no named primary" below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Windows (`avg`, `min`, `max`) | Multiples of the window length in absolute time                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| History                       | One pass over the stored inputs. State carries across the chunks of one read. Each read starts new calculators. The read paces its inputs: one storage iterator per clock of the inputs, and each step moves the clock whose newest stamp is earliest, by a chunk of at most 32,768 samples, half the buffer cap. The unit is a view of §4.5, so a key whose clock changes in the range steps on each clock in turn. The read ends when the primary ends, and an input that ends stops stepping and holds its last sample. With no named primary, a run of equal stamps gives one output with its last value. A chunked read of a clock that falls gives each sample once, or fails with the error of storage. An input's held sample is its last one at or before the next primary stamp, and its samples before the held one drop, also across a gap of the primary. So no input runs ahead of the join by more than one chunk, and a gap of the primary shows at its next chunk. A spec reads 10 chunks of the slower input with a 10-minute gap of the primary inside them, and a second case takes the slow input as the primary. A backward or `Latest` read, as the Core drains with `SeekLast` and `Prev` (`core/pkg/transport/http/framer/read.go:210-212`), finds its start on the primary alone, takes each input's look back from that start, and runs the forward pass up to where the step before began, so each later `Prev` covers the chunk before. A nested input paces through the stored inputs at the end of its chain. A spec reads the latest value when the slow input wrote last. With no named primary, each stored input times the read: it ends when the last of them ends, and a backward read finds its start on the input that starts last, so an input that did not change for a day does not make a latest read cover the day                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Live open                     | Each input opens its stream first. At the first stamp of the primary, each other input reads its newest stored sample at or before that stamp and each later one, up to the input's first streamed sample (the Driver reads off its control thread; while its read is pending, a stamp waits only when it lacks an input of that read that has had no live sample, so its output comes late, at its own stamp, and a failed read ends the wait with no output; with a named primary, a stamp before the first live sample of an input gets no live output when that sample comes before the read lands, and history has it), one read per input of at most 65,536 samples or 64 MiB. So the samples that the stream brings do not count toward the limit, however far the writer is ahead. When the primary is further behind an input than that, its stamps before the oldest loaded sample get no live output, and history has them. A read of the newest sample alone could return the frame that the step computes, and leave its earlier stamps with no output. A read that fails because the Core is away starts again, at most 5 s later, until it works or the input has a live sample, and the warning of the missing input gives the cause. The held sample holds until the input's next one, whatever its age. With no named primary, the read starts 17 samples at or before the first stamp of any input. The join then passes no loaded sample that the input's first streamed frame can still bring, until 1.5 s after the open. The first stamp that the join passes is the exception: it waits only for an input that can lead. The join cannot tell a sample from before the open from one that the stream still brings, and a wait would hold the first output of every calculation of slow inputs for 1.5 s. A first frame that comes later gives no live output for the samples that the read held, and history has them. A calculated input stores nothing, so the read computes it from its stored inputs, as a history read does, with the same limits. An input whose values depend on where they start, a min, max, or average with no window or a stateful variable, at any level of its chain, holds no value until its first output after the open, as on `main`. The boolean `cumulative` on `arc.Calculation` tells the Driver so |
+| Buffers                       | A live input keeps at most 65,536 samples past its held one, except a named primary, and drops the oldest at the cap. A history read has no cap: the pace of its steps bounds its samples (History)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| History look back             | 17 samples per input, which are 16 gaps, or one sample with a named primary, whatever their age. For an input that is a calculation with a clock of its own, from the latest of the 17th last stamps of its inputs. One window for a window; to the read start for a running operation, as on `main`. A read also steps its inputs 1.5 s past its end, and gives no output there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 - **History is the canonical value**: Live output is the value at arrival: with a wait
   budget of 0 it differs from history only in three cases: where an input was late; in a
   running operation, which starts at the read start in history and at the open live
-  (below); and after a live open with a calculated input, which gives no output until
-  that input's first output, where history computes the input from its stored inputs.
-  The TypeScript cache replaces the alignment range that a historical read of a
-  calculation output covered, and keeps the live samples past it, so one plot can show a
-  running operation from more than one start, which decision 13 accepts. A block that a
-  stream still fills keeps its live samples. Once the stream has left the block and the
-  commit point has passed it, the cache expires its streamed samples
-  (`client/ts/src/framer/cache/store/store.ts:646-673`), so the next read of the block
-  fetches history, and the old samples stay drawn until that read lands. Specs of Phase
-  21 hold this.
+  (below); and after a live open with an input that is a running operation, which gives
+  no output until that input's first output. The TypeScript cache replaces the alignment
+  range that a historical read of a calculation output covered, and keeps the live
+  samples past it, so one plot can show a running operation from more than one start,
+  which decision 13 accepts. A block that a stream still fills keeps its live samples.
+  Once the stream has left the block and the commit point has passed it, the cache
+  expires its streamed samples (`client/ts/src/framer/cache/store/store.ts:646-673`), so
+  the next read of the block fetches history, and the old samples stay drawn until that
+  read lands. The commit point of a calculation is 5.5 s before now, not 1 s, since a
+  late input can change an output for 1.5 s in each of up to three levels of
+  calculations. Specs of Phase 21 hold this.
 - **Inputs with no clock**: A live-only input pairs by arrival with hold. Such a
   calculation has no historical values, and its live blocks are not replaced.
+- **Live with no named primary**: Live gives the outputs that the rule gives when it
+  decides each stamp once, in the order of the stamps, on the samples that have arrived.
+  It decides a stamp once no input that is already fast on those samples, and that has
+  not stopped, could change the lead there by sending again. An input stops 1.5 s after
+  its last frame, or after 3 of its usual frame gaps if that is longer. Before its first
+  frame, the 1.5 s count from the open, and again from the first frame of the first fast
+  input to send, so a calculation that opens on a quiet rig waits for each input once
+  the rig starts. The first time after its last frame in which every fast input was
+  quiet past its own limit does not count. Two frames of an input that arrive at one
+  time leave no gap, and the series of one frame are one arrival: live takes all of them
+  before it decides a stamp. Before the first frame of an input, a stamp also waits for
+  a loaded sample that this frame can still bring; the first stamp does not wait so. A
+  stamp before the first sample of an input is decided at once, with no output.
+
+  A sample whose stamp was decided before it arrived counts 1 ns after the last decided
+  stamp. It makes an output there while no input leads. While one leads, its value holds
+  until the next output, or until a newer sample of its own input replaces it. A sample
+  older than the newest one of its own input counts nowhere.
+
+  So live has the outputs of history when each sample arrives before its stamp is
+  decided, and no input sends again after it was taken as stopped. Else the outputs of
+  that stretch can be missing or have other stamps than history, and history has the
+  true ones.
+
+  Two slow inputs, each with a usual gap of more than 750 ms, never wait for each other,
+  at an open or later. Live first pairs the new samples of one with the old sample of
+  the other. When the other frame comes, it gives the right last value, 1 ns after the
+  last stamp. `main` waits for its primary, so live differs from it in three cases:
+
+  1. Blocks of several samples with equal stamps: the values before the last come only
+     in history. `main` gives all of them when its primary comes second. When its
+     primary comes first, it gives false ones, and the right ones never come live.
+  2. One sample in each frame, with equal stamps: live gives a mixed value, then the
+     right one. `main` gives only the right one when its primary comes second, and only
+     the mixed one when it comes first.
+  3. One sample in each frame, sent against the order of the stamps: live gives a mixed
+     value that history does not have, then the right one. `main` never gives the sum of
+     the two newest samples.
+
+- **Limit of windows**: `avg`, `min`, and `max` over a window give one value for each
+  batch of samples and window, so their history depends on the pages of the read and can
+  differ from live, as in v0.62.
 - **Running operations**: An operation that keeps state across samples with no window,
   such as `max` with no window or a stateful variable, keeps `main`'s behavior: a
   history read starts it at the read start, and live starts it at its open.
@@ -705,33 +755,36 @@ alignment and inputs of two clocks by sample time:
   (`core/pkg/service/framer/iterator/pacer.go:203-256`), and the window reset at the
   first stamp (`arc/go/stl/math/math.go:582-586`). The calculator sets the joined bounds
   and the windows of absolute time for its nodes, through the hosts that it builds; Arc
-  flows keep both as today, in the Go and C++ runtimes.
+  flows keep both as today, in the Go and C++ runtimes. A live Arc gives all series of a
+  channel in one frame in one cycle, each sample with its own time, so it gets each
+  output of a calculation of slow inputs.
 - **Time as a value**: `time.of(channel)` (NEW, in `arc/go/stl/time`) gives a channel's
   stamps as `i64 ns`, on that channel's clock: a source in a flow, and an expression in
   a function body or a calculation. The migration rewrites a read of a retired index
-  channel to `time.of` of a data channel that it times, from `DB.Keys` by the rule of
-  §4.10. The text pass rewrites a token only where its position and the compiler's
-  finished scope agree, and it takes path and quoted tokens too (decision 45). Its
-  candidates are the channel tokens of the release's grammar: bare, path, and quoted. It
-  resolves each from the program's parse, so a local, input, parameter, stage, or module
-  member of that name keeps its token, and it binds each channel token by the live
-  resolver, by key, before the retire. It rewrites only a token that binds to a retired
-  key, so a live channel never loses its reads, and it writes the new token in the form
-  of RFC 0119 §4.5 "Form". When RFC 0119's flip runs at the same start, this pass runs
-  after it. It leaves unchanged, and reports, a reference where the new text would be
-  captured, such as by a local named `time`, and text that does not parse. The step's
-  own spec holds bare, path, and quoted text; the golden corpus in
-  `core/pkg/service/arc/versions/v4` records RFC 0119's rename pass, not this step. No
-  builtin gives a sample's stamp today (`arc/go/stl/time/time.go:36-40`).
+  channel to `time.of` of a data channel that the index timed, by the rule of §4.10. The
+  text pass rewrites a token only where its position and the compiler's finished scope
+  agree, and it takes path and quoted tokens too (decision 45). Its candidates are the
+  channel tokens of the release's grammar: bare, path, and quoted. It resolves each from
+  the program's parse, so a local, input, parameter, stage, or module member of that
+  name keeps its token, and it binds each channel token by the live resolver, by key,
+  before the retire. It rewrites only a token that binds to a retired key, so a live
+  channel never loses its reads, and it writes the new token in the form of RFC 0119
+  §4.5 "Form". When RFC 0119's flip runs at the same start, this pass runs after it. It
+  leaves unchanged, and reports, a reference where the new text would be captured, such
+  as by a local named `time`, and text that does not parse. The step's own spec holds
+  bare, path, and quoted text; the golden corpus in `core/pkg/service/arc/versions/v4`
+  records RFC 0119's rename pass, not this step. No builtin gives a sample's stamp today
+  (`arc/go/stl/time/time.go:36-40`).
 - **Stored `<name>_time` records**: From Phase 21 to Phase 44 a calculation keeps its
-  `<name>_time` index as its clock, and the calculator writes its primary's stamps under
-  that key at the primary's alignments, so every reader that keys on a calculation's
-  index works as today. Phase 44 clears the index of each calculation record and deletes
-  each `<name>_time` index channel that nothing uses. First it moves each view onto the
-  output's new clock, through the references of RFC 0119: the index of the stored input
-  at the end of the primary chain, since a primary can be another calculation. With no
-  such clock, the views stay. An index that an Arc, a calculation, a schematic control,
-  or a task uses keeps its key and name, and becomes the output of a new calculation,
+  `<name>_time` index as its clock, and the calculator writes the stamps of its output
+  under that key, so every reader that keys on a calculation's index works as today.
+  Phase 44 clears the index of each calculation record and deletes each `<name>_time`
+  index channel that nothing uses. First it moves each view onto the index of the input
+  that times the calculation best, through the references of RFC 0119. It picks that
+  input once from the stored samples, as the fastest one, and follows it down when it is
+  another calculation. Nothing stores this pick. With no stored input at the end of the
+  chain, the views stay. An index that an Arc, a calculation, a schematic control, or a
+  task uses keeps its key and name, and becomes the output of a new calculation,
   `return time.of(<name>)`, so no stored text changes. An index that also times a
   channel that no calculation writes stays an index. One that times two calculations is
   deleted, or stays when a task refuses the delete, and a status names each use. A Sift
@@ -772,18 +825,23 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   (until Phase 50, an open that declares no groups keeps today's rule for the channels
   that have an index channel; see "Index channels"). **`arrival_timed`**: the framer
   stamps each present group on arrival, and a write that holds `"time"` fails.
-  **`time_of`**: the channels take the stored stamps of another channel, the source,
-  from `start`, in one group, and the writer waits for those stamps (RFC 0121 §5.8). The
-  writer follows its source key: each commit takes the stamps, clock, and alignment of
-  the source pointer that holds its first sample, as data follows its clock (RFC 0121
-  §5.7), and a commit that crosses a move of the source splits there. So a handoff or a
-  pause move of the source starts a new segment of the written channels on the new
-  clock. The wait ends with the open's error only when no open session of the source can
-  still write that stamp. A write that holds `"time"` fails, and so does an open whose
-  `start` is not a sample of the source, or whose source times itself (hard rule 4).
-  Until Phase 50, an open that mixes channels with and without an index channel fails
-  too: storage names each group of a writer by its clock, and both groups would take the
-  source's clock.
+  **`time_of`**: the channels go on the stored samples of another channel, the source,
+  from `start`, in one group. Each write brings the time of its samples under `"time"`,
+  as the script read it from the source, and Cesium puts each value on the source sample
+  with exactly that time. One time with no stored sample of the source refuses the whole
+  write, before anything is stored or streamed. The times rise from one write to the
+  next. A script can leave source samples out. Nothing waits: a value for a sample that
+  the source has not committed is refused. A match by count, with no time in the write,
+  stored values at wrong times with no error when the script and the Core did not see
+  the same samples, so the time comes with the value. The writer follows its source key:
+  the samples take the clock and alignment of the source pointer that holds their
+  stamps, as data follows its clock (RFC 0121 §5.7), and a write that crosses a move of
+  the source splits there. So a handoff or a pause move of the source starts a new
+  segment of the written channels on the new clock. A write with no `"time"` fails, and
+  so does an open whose `start` is not a stored sample of the source, or whose source
+  times itself (hard rule 4). Until Phase 50, an open that mixes channels with and
+  without an index channel fails too: storage names each group of a writer by its clock,
+  and both groups would take the source's clock.
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
@@ -835,7 +893,14 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   Each read pairs with the time series of its own clock, in Go and C++, and the Core
   runtime skips key 0, where it now retrieves the index of every stored read
   (`core/pkg/service/arc/runtime/dependencies.go:59-70`). Phase 41 holds the runtime
-  parts, before Phase 44 makes a channel with no index.
+  parts, before Phase 44 makes a channel with no index. The writer of a program still
+  names the index of each output until Phase 50, so its authority stays as on `main`.
+- **Late stamps in Arc**: A stamp can reach a program after its sample, as from an
+  aligned writer ahead of its times. The sample waits for its stamp, in both runtimes,
+  and a program that clears its state keeps the last time of each clock. At most 1,024
+  series of a channel and 16 MiB of a program wait. Past that, or when the clock passes
+  the sample with no stamp for it, the program skips the sample, and a warning names the
+  channel. The stored data stays complete. A calculation follows the same rule.
 - **Types**: A writer may name the type of each key at open, in a map from key to type
   (`data_types`); a key with no entry takes the declared type, and an index key takes
   only its own. The validator checks each series against the session's type, so a Driver
@@ -902,7 +967,8 @@ with client.open_writer(start, ["temperature"]) as w:
     w.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 t = client.read(tr, ["temperature"]).time("temperature")
 client.open_writer(start, ["temperature"], arrival_timed=True)
-client.open_writer(t0, ["derived"], time_of="temperature")
+with client.open_writer(t0, ["derived"], time_of="temperature") as w:
+    w.write({"time": t, "derived": derive(temperature)})
 with client.open_writer(start, ["a1", "b1"], time_groups=[["a1"], ["b1"]]) as w:
     w.write({"time": msg.time, msg.channel: msg.value})
 ```
@@ -980,19 +1046,22 @@ adds `TimeGroup` and the `WriterConfig` fields. `StreamerRequest.untimed_keys = 
 has no proto message: it runs only over Freighter, and its open request carries
 `untimed_keys` in the Go type `framer.IteratorRequest`
 (`core/pkg/distribution/framer/iterator/request.go:64-67`), as the read request does
-(`core/pkg/api/framer/framer.go:245-249`).
+(`core/pkg/api/framer/framer.go:245-249`). Both also carry the boolean `contiguous`,
+false by default (§4.5).
 
 **Errors:** Each message names channels and "time", never a clock.
 
 | Case                                   | Error                                                                                                                                                                           |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A partial declared group               | The write holds temperature but not pressure. A write holds all or none of the channels of a time group                                                                         |
-| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed or time_of                                                                             |
+| No time                                | The write has no time for temperature. Add "time", or open the writer with arrival_timed                                                                                        |
+| No time in a `time_of` writer          | derived has no time in the write. Add the "time" of each sample, as you read it from the time_of channel                                                                        |
+| A `time_of` time with no sample        | temperature has no stored sample at that time                                                                                                                                   |
 | Lengths differ                         | pressure has 2 samples, and its time has 3                                                                                                                                      |
 | Time goes back                         | Time out of order at sample 4. When channels have their own times, open the writer with time_groups                                                                             |
 | Time and no channel                    | The write holds "time" and no channels. An empty series, time or data, makes nothing present                                                                                    |
 | Time in a writer that takes none       | The writer takes its time on arrival, so a write cannot hold "time"                                                                                                             |
-| A `time_of` start that is not a sample | temperature has no sample at the start. A writer with time_of starts at a sample of that channel                                                                                |
+| A `time_of` start that is not a sample | temperature has no stored sample at the start. A writer with time_of starts at a stored sample of that channel                                                                  |
 | `"time"` in an open or read list       | "time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel's time                                                                          |
 | `frame.time` with no time              | The frame holds no time for temperature. The read marked it untimed, or its stamps are in another frame of the read. To get them in this frame, leave its index out of the read |
 | A new channel named `time`             | time is a reserved name                                                                                                                                                         |
@@ -1023,8 +1092,9 @@ continuation. A partial group from a task fails loud, as a partial index group d
   time (Kafka) or arrival (MQTT, HTTP). Its stored channels with no index channel take
   the time field even when that field also writes an index channel. Until Phase 50, a
   group on another index channel takes the field that writes that index, else the time
-  field when it writes no index channel, else the arrival time. The ICD field
-  `ReadMessage.index` becomes `time` in a new schema version at Phase 37
+  field when it writes no index channel, else the arrival time. The values of one read
+  share one time: the time of the read, unless the read names one of its own values. The
+  ICD field `ReadMessage.index` becomes `time` in a new schema version at Phase 37
   (`schemas/synnax/icd.oracle:713-718`), for every schema that embeds it, and the checks
   that the index field writes an index channel go
   (`core/pkg/service/icd/read/read.go:703-714`). An OPC UA read task has one task-level
@@ -1090,10 +1160,11 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:688-698`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: Each channel field keeps the link rule that `main` gives it, and this RFC
-changes none. Most typed devices declare `@ref kind use` with `@ref on_delete restrict`,
-map values included (`schemas/synnax/ni_device.oracle:187-207`). The read channels of
-the serial port, the TCP and WebSocket servers, the UDP socket, and the CAN bus detach
+**Port maps**: The phases below keep the link rule that `main` gives each channel field.
+Item 6 of the amendments to RFC 0081 below changes it later. In these phases, most typed
+devices declare `@ref kind use` with `@ref on_delete restrict`, map values included
+(`schemas/synnax/ni_device.oracle:187-207`). The read channels of the serial port, the
+TCP and WebSocket servers, the UDP socket, and the CAN bus detach
 (`tcp_server.oracle:28-41`). The MQTT broker's bindings are `restrict` too
 (`mqtt_broker.oracle:100-113`, `:137-143`). A channel appears once across the port maps
 of a device, which the save checks. For a channel on two ports, the migration keeps the
@@ -1131,8 +1202,13 @@ field of its typed device in a new schema version:
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
 3. **Provisioning** (Phase 54 of this RFC): Saving a hardware task makes the channels it
-   lacks in the same transaction. An injected proposer per integration gives names (the
-   port) and a folder named after the device. The folder sits at the root of the
+   lacks and updates the device bindings in the same transaction, for every integration
+   whose tasks make channels: NI, LabJack, OPC UA, EtherCAT, Modbus, HTTP, Kafka, MQTT,
+   RTSP, CAN, serial, TCP, UDP, and WebSocket. No client builds channel names or device
+   bindings after that. The save reads and writes the device inside its transaction, and
+   Gorp runs one write transaction at a time (`gorp/gorp.go`), so two saves on one
+   device keep the bindings of both. An injected proposer per integration gives names
+   (the port) and a folder named after the device. The folder sits at the root of the
    device's owner: the top of the channel tree for a Core-wide device, and the project's
    root once projects own channels. A folder name that is taken there gets a number
    (`mod1_2`), so two devices with one name get two folders.
@@ -1154,6 +1230,37 @@ field of its typed device in a new schema version:
    that matches a channel path and a device path of two channels fails an exact lookup
    and names both, so a new device named like a channel folder can break a lookup that
    worked.
+5. **Devices with no typed home** (RFC 0081 decision 9): The upgrade moves each device
+   that the Console or a public Python class of 0.62.1 could store, unless its address
+   is not valid, even when a typed table has no field for a part of it. A missing NI
+   resource name becomes the device key. A port or a PDO entry that the device cannot
+   have, or a Kafka broker that is not valid, is left out alone, and the device moves.
+   An EtherCAT slave with no usable network goes under a master named `No network`, on
+   the interface `none`, which no scan finds. An MQTT broker moves without a client
+   certificate that the Core cannot read, and keeps its server trust. One parameter in
+   the query of an HTTP host becomes the API key of a server with no auth. Any other
+   query moves to each request of its tasks and to its health check, and a request keeps
+   its own value of a parameter. The login of an HTTP host becomes basic auth. It is
+   left out beside an API key, or when each request and the health check set their own
+   `Authorization` header. A login that basic auth does not take, such as one with no
+   user name, becomes an API key in that header. A parameter that is not UTF-8 is left
+   out, as no record can hold it. An IPv4 address loses its leading zeros, and a device
+   is dropped when they can mean two addresses, as another address can be other
+   hardware. A limit out of its range takes the nearest value. Every other device is
+   dropped, as decision 9 says, and there is still no quarantine. A value of a device
+   never stops the upgrade. Each of these changes but the NI name, the zeros, and the
+   certificates that a Kafka CA text leaves out, and each drop, also raises a warning
+   status with no owner, so the log is not the only record. No status of the upgrade
+   holds a property that can be a password. Rejected: a copy of each dropped record in
+   the store, which no code reads and which can hold a password.
+6. **Channel bindings** (§3): The binding of a channel in an NI device, a LabJack
+   device, a Modbus server, an OPC UA server, an EtherCAT slave, an HTTP server, an MQTT
+   broker, or a Kafka cluster is `detach`, not `restrict`, as decision 15 has it for a
+   bus. A deleted channel leaves its device, and the next deploy makes a new one. The
+   config of a task still refuses the delete of a channel that it names. With
+   `restrict`, no one could delete a channel whose task is gone, as no form edits the
+   bindings. An RTSP camera keeps `restrict`: its read task names a path, not a channel,
+   so nothing else would refuse the delete of a channel in use.
 
 **Amendments to RFC 0113** (the first spool format is #6165's, which proto3 extends with
 new fields and no break):
@@ -1169,10 +1276,10 @@ new fields and no break):
    with a status that names it, only a segment that fails its own checks. An open
    refused for stored data, after a retry, skips, per key, the samples up to the end of
    the stored domain that holds the open's start, never up to the key's newest sample,
-   counts them in its status, as RFC 0113 drops an overlap, and opens again at the next
-   sample, so the frames of the outage that the Core never stored still write. It writes
-   the rest of the frame's groups, so a full Core disk never loses a spooled segment and
-   a bad one never blocks the spool.
+   counts in its status each frame that loses a sample, once, as RFC 0113 drops an
+   overlap, and opens again at the next sample, so the frames of the outage that the
+   Core never stored still write. It writes the rest of the frame's groups, so a full
+   Core disk never loses a spooled segment and a bad one never blocks the spool.
 2. **Authority in the spool**: The forwarder spools the frame after the local authority
    filter, as RFC 0113 §3.3 does, and records with it the keys that the filter dropped.
    When the dropped set of a frame changes, the drainer closes its writer and opens one
@@ -1193,15 +1300,13 @@ new fields and no break):
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
 3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`, and
-   item 2 except its part from Phase 50, which Phase 50 builds, and the spec that fills
-   the disk during a drain, which waits for a Core under test whose disk a spec can
-   fill: the drainer specs run on a Core in memory, and the fault file system of
-   `x/go/io/fs/testutil/fault` reaches only Go specs. Item 1 waits for the time groups
-   of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
-   7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
-   drains them and an index-keyed segment, with a spec that spools a group with no index
-   and drains it, and one that spools on one release and drains on the next with no
-   loss.
+   item 2 except its part from Phase 50, which Phase 50 builds. The integration test
+   `driver/outage_disk_full` fills the disk during a drain. Item 1 waits for the time
+   groups of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC
+   0113 Phase 7: it adds the fields of item 1 to #6165's records, fills them in the
+   forwarder, and drains them and an index-keyed segment, with a spec that spools a
+   group with no index and drains it, and one that spools on one release and drains on
+   the next with no loss.
 4. **Calculations on a rack** (RFC 0113 §3.5): The Driver runs a calculation through a
    C++ twin of the join node, with the live rules of §4.7, built at Phase 55 in
    `arc/cpp/stl`, so a rack never pairs inputs of two clocks by position (hard rule 2).
@@ -1213,90 +1318,93 @@ new fields and no break):
 ### 4.10 Migration
 
 Stored data and imports always migrate, and only what `core/v0.62.0` shipped is owed.
-The migration changes metadata only and runs at the first start, before any writer
-opens.
+The migration runs at the first start, before any writer opens. It changes metadata
+only, except for the copy of extra times in step 3.
 
 1. **Cesium**: The conversion of RFC 0121 §9 makes each old domain a sealed version 0
    segment with the old index key as its clock key. No byte format changes, since a
    clock is a `uint32` key in every record of RFC 0121.
-2. **Channel table**: A new last step of the chain
-   (`core/pkg/service/channel/versions/migrations.go:24-39`), with Cesium's `Keys`
-   injected, retires an index record when `Keys` marks its key as a clock, a key that a
-   kept segment of another key names, or lists no data for it. It reads `Keys` after the
-   start deletes of the pending-drop notes (RFC 0121 §4.1). For each retired record it
-   writes an entry to the retired index table (NEW, in `core/pkg/service/channel`): the
-   key and the path, the one fact that no other record or Cesium keeps once the record
-   goes. The data channels that a key times are not copied: each reader takes them from
-   `DB.Keys`. The holder steps read the entries in the same upgrade, and imports read
-   them later. The start deletes an entry once its key times no data (RFC 0121 §4.1 step
-   5), after a delete, a `synnax purge`, or a range delete; a stale entry binds a name
-   to a key with no data, which fails as no entry does. No API shows the table. It keeps
-   every other index record as a timestamp channel, which times itself. So this step and
-   the start check read one fact, and data of a kept key with no record also counts. It
-   mints channel v3, which drops `is_index`, `local_index`, and `concurrency`, keeps
-   `data_type` as the declared type, and stores `key` whole (RFC 0119 §4.0). The retired
-   records go after the holder steps, in one transaction, through a retire path of the
-   channel writer (NEW): the table delete
-   (`core/pkg/service/channel/writer.go:1189-1204`), so their links, groups, labels, and
-   policies go as on `main`, with no pending-drop note and no storage delete
-   (`:1208-1238`). Unlike `main`'s delete of retired channels
-   (`core/pkg/service/migrate.go:579-590`), Cesium keeps their stamps, and each retired
-   key stays a clock that its data names until its last user ends it (RFC 0121 §4.1).
-3. **Start check**: After the migrations and that delete, a clock that has a Core record
-   must never take a write. The Core starts with an error status that names the channel,
-   the framer refuses writes to that channel, and continuation never picks its key: the
-   Core names these keys to Cesium after this check and before any writer opens (RFC
-   0121 §5.8). It is the one check that Gorp and Cesium agree.
-4. **Holders**: Every holder of an index key migrates in its own chain or composition
+2. **Channel records**: The chain mints channel v3, which drops `is_index`,
+   `local_index`, and `concurrency`, keeps `data_type` as the declared type, and stores
+   `key` whole (RFC 0119 §4.0). The index of each channel stays as a fact for the holder
+   steps until the upgrade ends. The retire is no step of that chain. It is the last
+   composition migration, `v63_retire_indexes`, and it commits in one transaction with
+   the holder steps, so a crash leaves the store of v0.62 whole.
+
+   An index with samples goes when a channel that it times has samples, else it stays.
+   An index with no samples goes when it times a channel and is not virtual. Any other
+   index with no samples is deleted when no record holds it. An index that a record
+   refuses to give up, such as the only channel of an enabled task, stays as a timestamp
+   channel. It keeps its name, unless a program must stop on it: then it takes the next
+   free name (`daq_time_2`), so the program never binds it. The channels that an index
+   timed come from the v0.62 records, never from the keys in storage, which also name a
+   channel that moved to another index later.
+
+   For each index that timed a channel, also one that stays or that the upgrade deletes,
+   the step writes an entry to the retired index table (NEW, `RetiredClock` in
+   `core/pkg/service/channel`): its key, its path, the channels that it timed, and the
+   channel of its extra times. The entry keeps that channel, and `copied` says whether
+   the copy to it is done. Imports read the entries later. A start deletes an entry once
+   storage does not name its key, no copy is owed, and none of its channels has a
+   record. No API shows the table. The records go through `channel.Writer.RetireIndexes`
+   with no storage delete: Cesium keeps the stamps, and the key stays a clock until its
+   last user ends it (RFC 0121 §4.1).
+
+3. **Extra times**: An index can hold stamps that time no sample: event marks, or the
+   times of a deleted channel. When it holds any, the upgrade makes a channel
+   `<name>_extra`, and a warning says why. The stamps copy there after the commit and
+   before a writer opens. The entry holds that the copy is owed, so a start after a
+   crash ends it, with no stamp twice. A copy that fails raises a warning status, and
+   the next start tries again. Until it succeeds, the Core refuses writes to, deletes
+   of, and time range deletes of `<name>_extra`.
+4. **Recorded clocks**: After the migrations and before any writer opens, the Core names
+   to Cesium each stored timestamp channel, and each kept channel that timed others,
+   also after a change of its data type (`DB.SetRecordedClocks`, RFC 0121 §5.8). It
+   names the whole set again after a create or a delete of such a channel. Continuation
+   and pause moves never pick one of these keys as a clock, and no delete of other
+   channels takes its stamps. So no stamps of other data reach a user's channel. A kept
+   channel still takes writes, as data on the clock of the write.
+5. **Holders**: Every holder of an index key migrates in its own chain or composition
    step, at its own phase or at the upgrade that retires the records:
 
-| Holder                                                                                                                                                                         | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| NI, LabJack, OPC UA server, Modbus server, EtherCAT slave, HTTP server, Kafka cluster, MQTT broker, TCP server, WebSocket server, serial port, UDP socket, and CAN bus devices | A new schema version drops the index fields, each in its integration's phase (§4.9, Port maps)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| HTTP, Kafka, MQTT, and ICD messages                                                                                                                                            | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, WebSocket, CAN, and serial), and that step registers at once, since its readers move with it. At Phase 50 a new ICD schema version, with one for each schema that embeds the message, drops the time field's binding where its key holds a retired entry, and keeps it where it binds a timestamp data channel (§4.9), so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| OPC UA read                                                                                                                                                                    | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Sift                                                                                                                                                                           | From Phase 42 one more flow holds every channel with no index, which `core/v0.62.0` refuses. Its requests take their stamps from the clock of each series, one stamp of one clock per request. The flow takes the name of its task, or of its first channel, and no status text shows a clock key. Each such channel has a stored position under its own key, since its samples are in time order across clocks. At Phase 50 a composition step drops retired keys from `channels`, by the retired index table, before the records go, since the list is `restrict`, and turns the position of a retired key into one for each of its channels                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step, by the retired index table, clears a line plot axis that names a retired key, so the plot shows time (`schemas/synnax/lineplot.oracle:230`), and drops a y line or a log channel that names one. Not `DropDangling`, which keeps a dead key that the Core issued (RFC 0119)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Arc and calculation text and graph nodes                                                                                                                                       | A read of a retired key, by the retired index table, becomes `time.of` of a data channel that it times, from `DB.Keys` (RFC 0121 §4.1): the lowest key of those that the same program reads, else, among the keys with a record, the one with the latest last stamp that `DB.Keys` returns, which the upgrade status names. A graph `on` node that names one takes the same source. A graph `write` node that names one drops, with its edges, and the upgrade status names it, since the group carries its time. A calculation's `primary` or `reset` that names one moves to the data channel of its `time.of` rewrite, and the step compiles the record in the same action, as RFC 0119's retarget does, with a spec for a calculation that reads only an index. A retired key that times no data channel stays, and the compile fails with an error that names `time.of`. The step drops `authority` entries for index channels. A text write to one stays, and the compile fails with an error that says the group carries its time; the release notes name it |
-| Schematic symbol, table cell                                                                                                                                                   | Keeps a weak link, and the Console shows a missing channel. The release notes name the loss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Holder                                                                                                                                                                         | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NI, LabJack, OPC UA server, Modbus server, EtherCAT slave, HTTP server, Kafka cluster, MQTT broker, TCP server, WebSocket server, serial port, UDP socket, and CAN bus devices | A new schema version drops the index fields, each in its integration's phase (§4.9, Port maps)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| HTTP, Kafka, MQTT, and ICD messages                                                                                                                                            | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, WebSocket, CAN, and serial), and that step registers at once, since its readers move with it. An HTTP endpoint with several time fields splits into one task for each time. Phase 50 makes no further version, since no stable release shipped the one of Phase 37. The step to that version drops the binding of the field that was the index, and keeps it where no other field has a binding, so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                    |
+| OPC UA read                                                                                                                                                                    | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. At Phase 50 a composition step gives one time to each task that had several: each other time node, with the channels that it timed, goes to a new task with the same settings, and a warning names the new task. Channels that the Driver stamped share one time. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                           |
+| Sift                                                                                                                                                                           | One flow for each clock group holds the channels whose samples share their times, and has the name of its first channel (RFC 0104 §4.1). Each channel has a stored position under its own key, in one list. `core/v0.62.0` kept a position for each index, and in `behind` an earlier one for a channel whose values lagged its index. At Phase 50 a composition step gives each channel its own position, from `behind`, else from its index, and drops the index keys from the channels of each upload. An upload that then has no channel ends with a status that says so. The step reads the index of each channel, so it goes before the step that drops retired keys from the `channels` of a stream, since that list is `restrict`, and before the records go                                                                                                                                                                                                                                                              |
+| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step clears a line plot axis that names an index that timed a channel, so the plot shows time (`schemas/synnax/lineplot.oracle:230`). A y line or a log channel that names a retired key moves to a new calculated channel `time.of(<data channel>)` at the path of the index, and a warning names it when the index timed several channels                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Arc and calculation text and graph nodes                                                                                                                                       | A read of a retired key becomes `time.of` of one data channel that the index timed: the lowest key of those that the same program reads, else the one with the latest sample. An Arc that so follows one of several channels has a status that says it. A function input that got the index gets that data channel, and the function reads `time.of` of its input. A write to an index with no data beside it goes to `<name>_extra`. A text that sets its own times beside data stops, and its status names the line and what to do. An `authority` or a `control.set_authority` of an index moves to its data channels: after a moment with a call for the index the level is the lower of the two, and after any other moment with a call it is that of the data. The forms with no exact text stop with an error that names the line, and an Arc that names no index goes on with a warning (decision 46). A calculation's `primary` or `reset` moves to the data channel of its rewrite. An index that stays keeps its reads |
+| Schematic symbol, table cell                                                                                                                                                   | A value or a cell that reads a retired key moves to the calculated channel at the path of the index, as a line of a plot does. A symbol that writes one keeps a weak link, the Console shows a deleted channel, and a warning names the symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Task that sends an index                                                                                                                                                       | The binding moves to the calculated channel at the path of the index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Access policy                                                                                                                                                                  | A policy that names an index names the calculated channel and the channel of extra times that take its place, if any. Who may read a channel may read its times                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-- **Order**: The channel step writes the entries. The OPC UA read step and the ICD
-  rename register in their own phases (36 and 37), since their readers move with them.
-  The other holder steps merge dark in the phase of their integration (32 to 40), and at
-  Phase 43, each with an injected predicate that tells a retired key, which Phase 50
-  wires to the retired index table, so no step needs the table's type before Phase 50.
-  The Sift, line plot, and log steps merge at Phase 50 itself, since nothing calls them
-  before. All register at Phase 50 as composition migrations after the channel step and
-  before `Task.SyncConfigs` (`core/pkg/service/layer.go:1516-1558`), so task configs see
-  their edits. Each runs once, as a Gorp migration does. The retire runs last, so no
-  `restrict` link blocks it. A crash before the retire leaves the entries for the next
-  start, and the steps that already ran do not run again. No writer opens during the
-  upgrade: the metrics service opens after the composition migrations
-  (`core/pkg/service/layer.go:1711`).
-- **Imports**: Imports always migrate. A line plot, log, graph node, or Sift list key
-  that has no record and that `DB.Keys` marks as a clock takes its step's rule, so an
-  old plot draws against time. Arc or calculation text of a `core/v0.62.0` file binds
-  each bare token once, before RFC 0119's import pass writes paths: over the union of
-  live channels and retired entries whose last path segment is that name, as v0.62 bound
-  a name in any group, with v0.62's pick, the highest key. A live pick takes RFC 0119's
-  path. A retired pick takes `time.of` of a data channel that `DB.Keys` gives for that
-  key, by the rule for Arc text in the holders table above, in RFC 0119 §4.5's form, so
-  no import reads a stale copy. When both kinds match, the import report names both. A
-  path token binds the channel or entry of that path. A bare token that binds nothing
-  and reads `<name>_time` for a calculation `<name>` that it binds becomes
-  `time.of(<name>)`, since v0.62 named each calculation's index so
-  (`core/pkg/service/channel/writer.go:741`). A name whose clock has ended has no entry,
-  and the compile error names `time.of`. A v0.62 name that the upgrade renamed (RFC 0119
-  §4.0) matches no last segment; the import report names its token, and so do the
-  release notes. A match in a folder that also holds a `<name>_<n>` of RFC 0119's
-  renames goes to the import report, since v0.62's pick may be the renamed one. A spec
-  imports `ai_0 - time` where a retired `daq.time` and a live `lab.time` share the name,
-  and binds the retired one.
+- **Order**: The OPC UA read step and the ICD rename register in their own phases (36
+  and 37), since their readers move with them. Every other holder step registers at
+  Phase 50 as a composition migration, and `v63_retire_indexes` runs last but for the
+  graph step, so no `restrict` link blocks it. They commit together. After the commit
+  come the copy of extra times, then `Task.SyncConfigs`, so task configs see the edits.
+  The step that converts graph Arcs to text goes right after the retire, so the text
+  names the final channels. No writer opens during the upgrade.
+- **Imports**: A file of v0.62 imports as the upgrade would have changed the same
+  record. The version in the file tells it: each type holds its last v0.62 version as a
+  fixed number, so a file that v0.63 wrote never converts. A key moves on the decoded
+  record, before the drop of links with no target. A read task takes the time of each
+  channel from the entry that lists the channel, keeps the fields of one time, and a
+  warning names the others. A bare name in text binds over live channels and entries:
+  with one match it converts, with several it stays, and a warning names it.
+  `<name>_time` of a calculation `<name>` becomes `time.of(<name>)`. A name that no
+  channel and no entry has stays, and a warning gives its line and
+  `time.of(<data channel>)`. A graph Arc becomes text as at the upgrade, but stays a
+  graph when the importer may not retrieve a channel of it or a folder above one, and
+  the warning then names no channel. A conversion that fails refuses neither the file
+  nor the bundle. When an index timed several channels, an import takes the one with the
+  newest sample at the import, the upgrade the one at the upgrade.
 - **Specs**: Each step copies the Kafka three-layer specs
   (`core/pkg/service/kafka/versions/v1/migrate_test.go`,
   `core/pkg/service/kafka/migrate_test.go`), one per holder.
-- **Cost**: An index channel's stamps that no data sample uses stay stored and no longer
-  show, since the index is now a clock.
+- **Cost**: The first start takes longer than one of v0.62, in step with the count of
+  channels, and logs what it does.
 
 ### 4.11 Hard rules
 
@@ -1340,7 +1448,7 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 | Port to channel link                                          | the typed device (RFC 0081)                                                                          | the channel key type                               | the task config                                             |
 | Device path resolver                                          | each integration, injected at the API layer                                                          | its device package, channel paths                  | the channel service                                         |
 | Device name uniqueness                                        | a Gorp unique space over the typed device tables (RFC 0119 §4.1), then a scoped unique check in Gorp | Gorp                                               | a check across tables in a service                          |
-| The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last step of its chain                                    | Gorp, Cesium's `Keys`                              | outlive the data of its key; show in an API or search       |
+| The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last composition migration                                | Gorp, Cesium's `Keys`                              | show in an API or search                                    |
 
 One shallow package changes. `core/pkg/storage/ts`, which held only Cesium aliases, is
 gone, and callers import Cesium (`core/pkg/storage/layer.go:283`). Only the three calls
@@ -1427,16 +1535,15 @@ clocks (Phases 24 to 28), the producers and readers (Phases 29 to 45), and the r
 (Phases 46 to 50). Phases 51 to 54 follow, and Phase 55, the C++ join of rack
 calculations, may land any time after Phase 41. Each phase is one PR of up to about
 2,000 hand-written lines, specs and generated code not counted. Phase 8 is an exception:
-its codec piece is about 3,390 lines and ships alone. Phases 41 and 50 are the others:
-each is one PR, past the target if it must be, since each phase is one PR and a split
-would leave a release between the parts. At the upgrade, Phase 50 runs: the detach of
-each data channel's index on channel v2, whose `index` reference is `Restrict`
-(`core/pkg/service/channel/index.go:16-29`); the channel step, with its entries and
-channel v3; the holder steps; and the retire (§4.10). Phases 46 to 49 remove every
-client use of `is_index` and `index`, and Phase 50 removes the fields from the generated
-payloads with `schemas/synnax/channel.oracle`, so its regeneration breaks no user
-outside its touches. A phase that grows past the limit splits along its touches before
-it opens, each part green alone.
+its codec piece is about 3,390 lines and ships alone. Phase 41 is one PR, past the
+target if it must be, since a split would leave a release between the parts. Phase 50 is
+two PRs with no release between them: the first ends every runtime use of an index, and
+the second changes the records. At the upgrade the second runs the channel step, then
+the holder steps, then the retire (§4.10). Phases 46 to 49 remove every client use of
+`is_index` and `index`, and Phase 50 removes the fields from the generated payloads with
+`schemas/synnax/channel.oracle`, so its regeneration breaks no user outside its touches.
+A phase that grows past the limit splits along its touches before it opens, each part
+green alone.
 
 - **Shared storage fixes**: Today on the pointer log, every writer open seals its
   segments, a `client.write` loop steps the alignment counter at each call, and a
@@ -1449,21 +1556,21 @@ it opens, each part green alone.
   since a channel of an index channel stays on that index's clock (§4.8). An export or
   the cache join that does so fails on a series whose clock differs, with an error that
   names the channel and its index channel, and never drops it. A calculated channel's
-  series carries its primary's stamps under its `<name>_time` key from Phase 21, and its
-  primary's clock from Phase 44, which deletes the `<name>_time` records that nothing
-  uses.
-- **Releases**: Each phase is safe to release alone. Until Phase 50 the channels of each
-  index channel form one whole group on that index's clock (§4.8), and the storage
-  branch's shared clock writer keeps index channels under write control. So tasks, Arc
-  programs, and scripts that use index channels keep working at every phase. The release
-  notes name the six script breaks: a read of a stored `<name>_time` record that nothing
-  else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases 46 to 49
-  remove from each client; the CSV header, which has one `time` column from Phase 19 in
-  place of one column per index; the TDMS layout, which from Phase 19 has one `time`
-  group that holds the float channels, while each channel of another type keeps a group
-  of its own with a `time` channel, and in both formats a data channel named `time`
-  becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD read
-  message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
+  series carries its stamps under its `<name>_time` key from Phase 21, and under its
+  clock (§4.7) from Phase 44, which deletes the `<name>_time` records that nothing uses.
+- **Releases**: Each phase is safe to release alone, except the first PR of Phase 50:
+  that phase is two PRs, and `main` is not releasable between them. Until Phase 50 the
+  channels of each index channel form one whole group on that index's clock (§4.8), and
+  the storage branch's shared clock writer keeps index channels under write control. So
+  tasks, Arc programs, and scripts that use index channels keep working at every phase.
+  The release notes name the six script breaks: a read of a stored `<name>_time` record
+  that nothing else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases
+  46 to 49 remove from each client; the CSV header, which has one `time` column from
+  Phase 19 in place of one column per index; the TDMS layout, which from Phase 19 has
+  one `time` group that holds the float channels, while each channel of another type
+  keeps a group of its own with a `time` channel, and in both formats a data channel
+  named `time` becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD
+  read message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
   which the regenerated client models then drop with no error; and from Phase 50 a read
   that names a retired index by name or key, such as
   `client.read(tr, ["time", "temperature"])`, which fails with an error that names
@@ -1496,7 +1603,6 @@ from this table too.
 | 2 to 4, 18 | RFC 0121 Phase 6, the pointer log                                                                                                                                                                             |
 | 21, 24     | RFC 0119 Phase 3, the calculation record, which also stops the Core from reading node bits, so Phase 24 can give clock keys their range                                                                       |
 | 42         | Phase 44, which makes the stored channels with no index that it sends                                                                                                                                         |
-| 43         | RFC 0119 Phase 29, which builds the token form of RFC 0119 §4.5                                                                                                                                               |
 | 26, 27     | Phase 25, and for Phase 27 also the reads of users in parts. Neither waits for RFC 0121 Phases 7 and 8: no production channel moves between clocks, and no clock without a record exists, before Phase 44     |
 | 28 to 54   | RFC 0121 Phases 7 and 8, since from Phase 44 production channels move between clocks, which only the new layout holds and only Phase 7's read fixes keep within the read bound, and the read gate of Phase 18 |
 | 31         | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                                                                                            |
@@ -1512,18 +1618,16 @@ them pair inputs by sample time (§4.9).
 Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
 (`auto_index`) with its meaning on `main` until Phase 50: a write that holds the index
-uses its stamps, where an `arrival_timed` write fails. Phase 21 picks a primary for each
-calculation record that has none. Phase 44 deletes the stored `<name>_time` records that
-nothing uses, after it moves the views off them. Phases 32 to 40 mint one schema version
-each, with migrations, for each schema that the Port maps of §4.9 name: the NI device
-(from v2); the LabJack device, the OPC UA, Modbus, TCP, WebSocket, and HTTP servers, the
-EtherCAT slave, the Kafka cluster, the MQTT broker, the serial port, the UDP socket, and
-the CAN bus (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what
-`core/v0.62.0` shipped). Phase 37 mints one more for each schema that embeds the ICD
-message. Sift v0, line plot v11, and log v6 take no new shape. Phase 50 mints channel v3
-from v2, and the ICD schema version of the holders table with one for each schema that
-embeds the ICD message. A Sift flow, named after an index channel in `core/v0.62.0`,
-keeps that name in its config from Phase 42. Keys of `core/v0.62.0` keep their numbers.
+uses its stamps, where an `arrival_timed` write fails. Phase 44 deletes the stored
+`<name>_time` records that nothing uses, after it moves the views off them. Phases 32 to
+40 mint one schema version each, with migrations, for each schema that the Port maps of
+§4.9 name: the NI device (from v2); the LabJack device, the OPC UA, Modbus, TCP,
+WebSocket, and HTTP servers, the EtherCAT slave, the Kafka cluster, the MQTT broker, the
+serial port, the UDP socket, and the CAN bus (each from v0); and OPC UA, HTTP, Kafka,
+MQTT, and ICD (from what `core/v0.62.0` shipped). Phase 37 mints one more for each
+schema that embeds the ICD message. Line plot v11 and log v6 take no new shape. Phase 50
+mints channel v3 from v2, and a frozen copy of the Sift progress that `core/v0.62.0`
+stored in statuses. Keys of `core/v0.62.0` keep their numbers.
 
 | Pieces in flight                                              | Fate                                                                  | Phases                  |
 | ------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
@@ -1592,18 +1696,18 @@ what had landed when they were written. A landed phase gets no new issue.
 | 40    | Time MQTT reads by group and writes by frame time            | `core/pkg/service/mqtt`, `core/pkg/service/driver`, `core/pkg/service/layer.go`, `schemas/synnax/mqtt.oracle`, `console/src/feature/mqtt`, `schemas/synnax/versions`, `schemas/synnax/mqtt_broker.oracle`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 37                                             |
 | 41    | Pair Arc reads by clock and group its outputs                | `schemas/arc/ir.oracle`, `arc/go/analyzer`, `arc/go/ir`, `arc/go/stl/channels`, `arc/cpp/runtime`, `arc/cpp/stl/channels`, `core/pkg/service/arc/runtime`, `core/pkg/service/arc/task`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 31                                             |
 | 42    | Time Sift by clock                                           | `core/pkg/service/sift`, `schemas/synnax/sift.oracle`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 28                                             |
-| 43    | Read a channel's time in Arc and rewrite index reads         | `arc/go/stl/time`, `arc/cpp/stl/time`, `core/pkg/service/arc`, `core/pkg/service/calculation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 41                                             |
+| 43    | Read a channel's time in Arc                                 | `arc/go/stl/time`, `arc/cpp/stl/time`, `core/pkg/service/arc`, `core/pkg/service/calculation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 41                                             |
 | 44    | Accept stored channels with no index channel                 | `core/pkg/service/channel`, `core/pkg/api/channel`, `core/pkg/service/metrics`, `pluto/src/log`, `pluto/src/channel`, `core/pkg/service/framer`, `core/pkg/distribution/framer/iterator`, `core/pkg/service/calculation`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/icd/read`, `console/src/platform/channel`, `client/py/tests`, `client/ts/src/framer/cache`, `docs/agents/domain-model.md`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 19, 29, 30, 32, 33, 34, 35, 36, 38, 39, 40, 41 |
 | 45    | Move the examples and integration tests to time              | `client/py/examples`, `client/ts/examples`, `integration`, `scripts/runners`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 32, 33, 34, 35, 36, 37, 38, 39, 40, 43, 44     |
 | 46    | Remove index channels from the Python client                 | `client/py/synnax`, `client/py/tests`, `scripts/check_wheels_py.sh`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 45                                             |
 | 47    | Remove index channels from the Console                       | `console/src/feature`, `console/src/platform`, `pluto/src/channel`, `integration/console`, `docs/agents/ux`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 45                                             |
 | 48    | Remove index channels from the C++ and C clients             | `client/cpp`, `client/clib`, `client/lv`, `driver`, `arc/cpp/runtime`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 45                                             |
 | 49    | Remove index channels from TypeScript and Pluto              | `client/ts/src`, `pluto/src/telem`, `pluto/src/log`, `pluto/src/schematic`, `studio`, `client/ts/smoke`, `pluto/src/lineplot`, `pluto/src/vis/line`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | 45, 47                                         |
-| 50    | Retire index channel records                                 | `schemas/synnax/channel.oracle`, `core/cmd/start`, `client/ts/src/channel`, `client/py/synnax/channel`, `core/pkg`, `core/testdata`, `schemas/synnax/versions`, `client/cpp/channel`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 19, 42, 43, 44, 46, 48, 49                     |
+| 50    | Retire index channel records                                 | `schemas/synnax/channel.oracle`, `core/cmd/start`, `client/ts/src/channel`, `client/py/synnax/channel`, `core/pkg`, `core/testdata`, `schemas/synnax/versions`, `client/cpp/channel`, `client/py/synnax/framer`, `client/py/synnax/control`, `client/ts/src/framer`, `pluto/src/telem`, `driver`, `arc/cpp/runtime`, `arc/go`, `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 19, 42, 43, 44, 46, 48, 49                     |
 | 51    | Document time without index channels                         | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 50                                             |
 | 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `cesium/internal/unary`, `cesium/internal/domain`, `cesium/internal/index`, `core/pkg/distribution/framer`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `core/pkg/api/framer`, `core/pkg/service/icd`, `core/pkg/service/arc`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `client/cpp/framer`, `client/cpp/channel`, `driver/bypass`, `x/go/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 11, 14                                         |
 | 53    | Delete the old Cesium format                                 | `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1                                              |
-| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `console/src/platform/task`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 50                                             |
+| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 50                                             |
 | 55    | Pair rack calculation inputs in a C++ join node              | `arc/cpp/stl`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 21, 41                                         |
 
 ## 6 What this RFC does not cover
@@ -1711,11 +1815,10 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     which keeps a record that acts as an index channel and shows it to users.
 28. **An index channel that times no stored data stays a timestamp channel**:
     `core/v0.62.0` lets users write and read an index channel alone, so its samples are
-    user data. One with no samples at all retires, since it holds nothing to keep: a
-    task that was configured and never run leaves one. The test is Cesium's, not the
-    records': a test of records (a data record names the index) deletes an index whose
-    data channels are empty, and keeps one that times data of a kept key, which then
-    meets the start check.
+    user data. One with no samples goes, since it holds nothing to keep: a task that was
+    configured and never started leaves one. The test takes the channels of an index
+    from the records and their samples from Cesium. A test of storage alone gives an
+    index a channel that moved to another index before the upgrade.
 29. **`time.of(channel)` and a text rewrite**: Arc and calculations read a channel's
     stamps with one builtin. Rejected: a hidden alias, and a compile error with no
     rewrite, which breaks stored programs. The upgrade rewrites no text that names the
@@ -1783,14 +1886,22 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     the alignment numbers.
 43. **Authority per channel from Phase 50**: Rejected: authority per clock, which would
     hang on a key that no user sees.
-44. **A clock with a record raises a status at start, never a refused start**: The
-    framer refuses writes to that channel, so no stamps reach it, and the Core stays
-    operational. Rejected: a refused start, under which one bad record stops a running
-    system.
+44. **A clock with a record takes data, never the stamps of other data**: The Core names
+    these channels to Cesium before any writer opens, so no open picks one as a clock,
+    and a task that writes one goes on. Rejected: a refused start, under which one
+    record stops a running system, and a refusal of the writes to that channel, under
+    which the task stops.
 45. **The `time.of` text pass takes path and quoted tokens**: It takes path and quoted
     tokens, not bare ones only, and binds by the live resolver, since it runs on text
     after RFC 0119's flip. Rejected: bare tokens bound by v0.62's binding, which miss a
     path or a name that the flip changed.
+46. **Some Arcs stop at the upgrade, and one can act at another level**: An Arc in text
+    that sets its own times beside data stops, and so does one whose control level no
+    text gives: the levels of the index and the data cross, a call behind a function
+    would have to set several channels, or the level is no plain number and the channel
+    has its own limit. Two calls in one cycle can give a higher level than in v0.62,
+    with no warning. Rejected: a builtin that sets a time, and a level that the upgrade
+    guesses.
 
 ## 8 Open questions
 

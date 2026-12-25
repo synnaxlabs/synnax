@@ -20,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -234,7 +235,7 @@ func (a *appended) reserves() []log.Reserve {
 func config(a *appended) state.Config {
 	return state.Config{
 		Versions: set.New[uint16](0, 1),
-		Version:  1,
+		Version:  testutil.Version(1),
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,

@@ -116,6 +116,7 @@ class _OutageRestart(CounterCase):
         times, _ = self.read_counts(MANUAL, after)
         if len(times) > 0:
             self.fail(f"{MANUAL} has {len(times)} samples after the restart")
+        self.check_spool_delivered()
 
 
 class OutageRestartKill(_OutageRestart):

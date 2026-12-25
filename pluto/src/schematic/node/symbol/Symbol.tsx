@@ -16,6 +16,8 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
@@ -207,6 +209,43 @@ const readoutOf = (
   };
 };
 
+// MOVES is the least part of its range that a position leaves its lower bound by before
+// the symbol is active, so a noisy sensor never makes it so.
+const MOVES = 0.02;
+
+/**
+ * @returns whether a state that has a value is off its rest, such as an open valve or a
+ * pump that is on. A rate never says that a pump is on, and a number on a symbol that
+ * takes no command is a measurement.
+ */
+const isActive = (
+  { states, commands }: schematic.symbol.Spec,
+  drawing: schematic.symbol.Spec,
+  { value, missing }: Pick<Reads, "value" | "missing">,
+): boolean =>
+  states.some((state) => {
+    if (!value.has(state.key) || missing.has(state.key)) return false;
+    const v = Custom.matched(state, value);
+    if (state.type === "enumeration") {
+      const own = drawing.states.find(({ key }) => key === state.key);
+      return own?.type === "enumeration" && v !== Custom.restOf(state, own);
+    }
+    if (state.key === Flow.RATE.key || commands.length === 0) return false;
+    const { lower, upper } = state.bounds;
+    return Math.abs(v - lower) > MOVES * Math.abs(upper - lower);
+  });
+
+// isReading says whether the symbol measures a number, also while its readout hides.
+const isReading = (
+  spec: schematic.symbol.Spec,
+  bindings: Pick<schematic.StateBinding, "key" | "source">[],
+): boolean =>
+  spec.states.some(({ type, key }) => {
+    if (type !== "number") return false;
+    const source = bindings.find((b) => b.key === key)?.source;
+    return source?.type === "channel" && source.key != null;
+  });
+
 interface Reads {
   /** value holds the value of each state that has one, by its key. */
   value: ReadonlyMap<string, number>;
@@ -307,6 +346,8 @@ export const Node = ({
   const readout = readoutOf(resolved, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
+  const controlled = config.disabled ? [] : commandChannels;
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
   const { readings, set } = SymbolNode.use({
     aetherKey: nodeKey,
     sources: bind.sources(bind.channels(states)),
@@ -337,8 +378,18 @@ export const Node = ({
       setPromptVisible(true);
     },
   };
-  const clickOf = (interaction?: schematic.symbol.Interaction) =>
-    resolveClick(interaction, resolved.spec, bound.spec, config, reads, actions);
+  // The guard comes before a prompt, so a person never fills one that cannot send.
+  const clickOf = (interaction?: schematic.symbol.Interaction) => {
+    const click = resolveClick(
+      interaction,
+      resolved.spec,
+      bound.spec,
+      config,
+      reads,
+      actions,
+    );
+    return click == null ? undefined : guard(click);
+  };
   const interactions = bound.spec?.interactions ?? [];
   const onClick = clickOf(interactions.find(({ part }) => part == null));
   const partClicks: Record<string, () => void> = {};
@@ -347,7 +398,19 @@ export const Node = ({
     const click = clickOf(interaction);
     if (click != null) partClicks[interaction.part] = click;
   }
-  const unmatched = Custom.useUnmatched(bound.spec, value);
+  const { unmatched, abnormal } = Custom.useMatch(bound.spec, value);
+  const staleIndicated = bind.stale(states, readings);
+  const unknown = missing.size > 0 || unmatched;
+  Lens.useReport(nodeKey, {
+    active:
+      bound.spec != null &&
+      resolved.spec != null &&
+      isActive(bound.spec, resolved.spec, { value, missing }),
+    control: commandChannels.length > 0 && !config.disabled,
+    reading: bound.spec != null && isReading(bound.spec, states),
+    offNominal: abnormal,
+    lost: taken || deleted || staleIndicated || unknown,
+  });
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
@@ -393,14 +456,12 @@ export const Node = ({
         />
       )}
       <Control.State
+        nodeKey={nodeKey}
         config={config.control ?? DEFAULT_CONTROL}
-        channels={commandChannels}
+        channels={controlled}
         deleted={deleted}
       />
-      <Indicator.Corner
-        stale={bind.stale(states, readings)}
-        unknown={missing.size > 0 || unmatched}
-      />
+      <Indicator.Corner stale={staleIndicated} unknown={unknown} />
       {deleted && <Deleted.Item />}
       <Drawn
         {...bound}
@@ -429,7 +490,7 @@ export const Node = ({
             request={request}
             onSend={(s) => {
               setPromptVisible(false);
-              send(s);
+              guard(send)(s);
             }}
           />
         )}

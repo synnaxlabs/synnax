@@ -132,16 +132,8 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   // An edit of the ICD can give the time field another type.
   const lost =
     held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
-  // The old time field keeps a data channel, but not an index channel of an older
-  // release, so the choice waits for its channel.
-  const bound = Channel.useResult(
-    timeBinding == null || timeBinding.channel === 0
-      ? null
-      : { key: timeBinding.channel },
-  );
-  const pending = bound.variant === "loading";
   const setTime = (next: string | undefined) =>
-    set(readPath, withTime(get(readPath).value, next, bound.data?.isIndex === true));
+    set(readPath, withTime(get(readPath).value, next));
   const handleMode = (mode: TimingMode) =>
     setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
   const invalid = time != null && !givesTime(time);
@@ -165,7 +157,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
-          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
           <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
@@ -189,7 +180,6 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
             onChange={setTime}
             resourceName="field"
             allowNone={false}
-            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
@@ -436,6 +426,10 @@ export const RequireIdentifier = ({
 }: RequireIdentifierProps): ReactElement => (
   <IdentifierContext value={type}>{children}</IdentifierContext>
 );
+
+/** @returns the type of identifier that an enclosing RequireIdentifier needs. */
+export const useRequiredIdentifier = (): icd.IdentifierType | undefined =>
+  useContext(IdentifierContext);
 
 interface ProblemArgs extends MessageErrorProps {
   /** The type of identifier that the message needs. */

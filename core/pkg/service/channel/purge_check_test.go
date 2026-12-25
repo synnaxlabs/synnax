@@ -69,10 +69,8 @@ var _ = Describe("Purge check", func() {
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := DeferClose(MustSucceed(channel.OpenService(ctx, cfg)))
 		ch := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)

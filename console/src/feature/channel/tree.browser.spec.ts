@@ -23,7 +23,7 @@ import {
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
-  newIndexedPair,
+  newStoredChannel,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -77,24 +77,26 @@ const roles = new RoleClients(client);
 
 const Item = Channel.TREE_ITEMS.channel;
 
-const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
+const createChannel = async (
+  overrides: Partial<channelClient.Payload> = {},
+): Promise<channelClient.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
+    dataType: DataType.FLOAT32,
     ...overrides,
   });
 
-/** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
-const createLabJack = async (ch: channelClient.Channel) => {
-  const rack = await client.racks.create({ name: uniqueName("rack") });
-  return await client.labjack.devices.create({
+/** Creates an RTSP camera with a stream that writes ch, so it blocks a delete of ch. */
+const createCamera = async (ch: channelClient.Channel) => {
+  const rack = await client.racks.create({
+    name: uniqueName("rack"),
+    integrations: ["rtsp"],
+  });
+  return await client.rtsp.cameras.create({
     rack: rack.key,
-    name: uniqueName("t7"),
-    serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-    connection: "LJM_ctUSB",
-    model: "t7",
-    ports: { model: "t7", analogInput: { AIN0: ch.key } },
+    name: uniqueName("camera"),
+    address: { host: "10.0.0.5", port: 554 },
+    reads: [{ path: "/main", channel: ch.key }],
   });
 };
 
@@ -212,7 +214,6 @@ describe("channel/tree", () => {
     it("previews a channel with its data type", async () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT64,
-        isIndex: false,
       });
       expect(factsOf(ch)).toBe("float64");
     });
@@ -224,7 +225,7 @@ describe("channel/tree", () => {
 
   describe("onSelect", () => {
     it("creates a line plot for the selection when no plot is focused", async () => {
-      const [, ch] = await newIndexedPair(client);
+      const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -241,7 +242,7 @@ describe("channel/tree", () => {
     });
 
     it("adds the selection to the focused line plot", async () => {
-      const [, ch] = await newIndexedPair(client);
+      const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -283,7 +284,7 @@ describe("channel/tree", () => {
     });
 
     it("opens a virtual channel without an expression in a log", async () => {
-      const virtualCh = await createChannel({ isIndex: false, virtual: true });
+      const virtualCh = await createChannel({ virtual: true });
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -309,7 +310,7 @@ describe("channel/tree", () => {
     });
 
     it("leaves the data type out of the sidebar", async () => {
-      const ch = await createChannel();
+      const ch = await createChannel({ dataType: DataType.TIMESTAMP });
       await renderChannelTree(hostChannels(ch));
       const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
       expect(within(row).getByText(ch.name)).toBeVisible();
@@ -549,7 +550,6 @@ describe("channel/tree", () => {
     it("shows the new plan when a holder appears before the delete", async () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT32,
-        isIndex: false,
         virtual: true,
       });
       await renderChannelTree(hostChannels(ch));
@@ -567,12 +567,12 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
-    it("offers no Delete too for a blocker that the delete cannot remove", async () => {
+    it("offers no choice for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
-      const device = await createLabJack(index);
+      const camera = await createCamera(index);
       await openDelete(client, [index]);
       const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
-      await within(blocks).findByText(device.name);
+      await within(blocks).findByText(camera.name);
       expect(within(blocks).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await screen.findByText("1 record blocks the delete");
@@ -580,41 +580,19 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
-    it("says what to do when only some blockers offer Delete too", async () => {
-      const index = await createChannel();
-      await createLabJack(index);
-      const data = await createChannel({
-        dataType: DataType.FLOAT32,
-        isIndex: false,
-        index: index.key,
-      });
-      await openDelete(client, [index]);
-      await screen.findByRole("checkbox", { name: `${data.name} Delete too` });
+    it("says what to do when only some blockers offer a choice", async () => {
+      const ch = await createChannel();
+      await createCamera(ch);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
       await clickDelete();
       await screen.findByText("2 records block the delete");
       screen.getByText(
-        'Check "Delete too" where it shows, remove the channel from the rest, or ' +
-          "cancel.",
+        'Select "Remove from task" or "Delete task" where it shows, remove the ' +
+          "channel from the rest, or cancel.",
       );
-      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
-    });
-
-    // The device uses only the index, which the user opened the delete on.
-    it("names one channel to remove after Delete too picks a second", async () => {
-      const index = await createChannel();
-      await createLabJack(index);
-      const data = await createChannel({
-        dataType: DataType.FLOAT32,
-        isIndex: false,
-        index: index.key,
-      });
-      await openDelete(client, [index]);
-      fireEvent.click(
-        await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
-      );
-      await clickDelete();
-      await screen.findByText("1 record blocks the delete");
-      screen.getByText("Remove the channel from it, or cancel.");
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
     it("focuses the pick of the first blocker when the records arrive", async () => {
@@ -694,15 +672,11 @@ describe("channel/tree", () => {
     });
 
     it("keeps the records listed when a plan after a pick fails", async () => {
-      const ch = await createChannel();
-      const data = await createChannel({
-        isIndex: false,
-        index: ch.key,
-        dataType: DataType.FLOAT32,
-      });
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
       const { userClient, retrieve, grantRetrieve } = await createChannelUser(
         ch,
-        channelClient.resourceID(data.key),
+        taskClient.resourceID(task.key),
       );
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
@@ -710,16 +684,13 @@ describe("channel/tree", () => {
         resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
       });
       fireEvent.click(await screen.findByText("Delete"));
-      const pick = await screen.findByRole("checkbox", {
-        name: `${data.name} Delete too`,
-      });
+      await findChoiceOf(task.name);
+      await waitForDelete();
       // The plan needs retrieve on the channel, so losing it fails the next plan.
       await client.access.policies.delete(retrieve.key);
-      pick.focus();
-      fireEvent.click(pick);
+      await pickChoice(task.name, "Delete task");
       const failed = "Failed to update the records";
       await screen.findByText(failed);
-      expect(pick).toHaveFocus();
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
       await grantRetrieve();
       fireEvent.click(findLastButton("Try again"));
@@ -727,41 +698,9 @@ describe("channel/tree", () => {
       await waitFor(() =>
         expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
       );
-      expect(pick).toBeChecked();
-    });
-
-    it("keeps the records listed while the names of new records load", async () => {
-      const index = await createChannel();
-      const data = await createChannel({
-        isIndex: false,
-        index: index.key,
-        dataType: DataType.FLOAT32,
-      });
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [index]);
-      const pick = await screen.findByRole("checkbox", {
-        name: `${data.name} Delete too`,
-      });
-      // Until the task that the pick brings shows, each change keeps the channel in
-      // view and Delete locked.
-      const early = new Set<string>();
-      const observer = new MutationObserver(() => {
-        if (screen.queryByText(task.name) != null) return;
-        if (!screen.queryAllByText(data.name).some((el) => el.checkVisibility()))
-          early.add("records hidden");
-        if (findLastButton("Delete").getAttribute("aria-disabled") !== "true")
-          early.add("Delete open");
-      });
-      observer.observe(document.body, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true,
-      });
-      fireEvent.click(pick);
-      await screen.findByText(task.name);
-      observer.disconnect();
-      expect([...early]).toEqual([]);
+      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
+        `${task.name} Delete task`,
+      );
     });
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {

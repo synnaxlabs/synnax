@@ -26,9 +26,8 @@ import (
 type Digest struct {
 	DataType telem.DataType
 	// Name is the name of the channel, which errors name it by.
-	Name  string
-	Key   uint32
-	Index uint32
+	Name string
+	Key  uint32
 	// Virtual is true when the channel stores no samples.
 	Virtual bool
 }
@@ -37,69 +36,50 @@ type Digest struct {
 type Group struct {
 	// Channels are the keys of the group's outputs, in ascending order.
 	Channels []uint32
-	// Clock is the key that the group's time goes under. It is the index channel of the
-	// outputs, or zero until the writer names one.
+	// Clock is the key that the group's time goes under, or zero until SetClock names
+	// one.
 	Clock uint32
 }
 
-// NewGroups returns the groups of the channels of digests that outputs holds, by these
-// rules in order: an index is in no group; the outputs on one index form one group,
-// with the index as its clock; a virtual output with no index is in no group; the
-// outputs with no index in one group of compiled, the groups that the compiler merged,
-// form one group with no clock; any other output has a group of its own, with no
-// clock. The groups are in the order of their first channel.
+// NewGroups returns the groups of the channels of digests that outputs holds. The
+// stored outputs in one group of compiled, the groups that the compiler merged, form
+// one group. Any other stored output has a group of its own, and a virtual output is in
+// none. No group has a clock. The groups are in the order of their lowest key.
 func NewGroups(
 	digests []Digest,
 	outputs set.Set[uint32],
 	compiled []ir.TimeGroup,
 ) []Group {
-	var (
-		groups     []Group
-		byIndex    = make(map[uint32]int)
-		byCompiled = make(map[int]int)
-		merged     = make(map[uint32]int)
-		seen       = make(set.Set[uint32], len(digests))
-	)
+	merged := make(map[uint32]int)
 	for i, g := range compiled {
 		for _, key := range g.Channels {
 			merged[key] = i
 		}
 	}
+	var stored []uint32
 	for _, d := range digests {
-		if !outputs.Contains(d.Key) || seen.Contains(d.Key) {
+		if outputs.Contains(d.Key) && !d.Virtual {
+			stored = append(stored, d.Key)
+		}
+	}
+	slices.Sort(stored)
+	var (
+		groups     []Group
+		byCompiled = make(map[int]int)
+	)
+	for _, key := range stored {
+		c, ok := merged[key]
+		if !ok {
+			groups = append(groups, Group{Channels: []uint32{key}})
 			continue
 		}
-		seen.Add(d.Key)
-		switch {
-		case d.Index == d.Key:
-		case d.Index != 0:
-			if i, ok := byIndex[d.Index]; ok {
-				groups[i].Channels = append(groups[i].Channels, d.Key)
-				continue
-			}
-			byIndex[d.Index] = len(groups)
-			groups = append(groups, Group{Channels: []uint32{d.Key}, Clock: d.Index})
-		case d.Virtual:
-		default:
-			c, ok := merged[d.Key]
-			if !ok {
-				groups = append(groups, Group{Channels: []uint32{d.Key}})
-				continue
-			}
-			if i, ok := byCompiled[c]; ok {
-				groups[i].Channels = append(groups[i].Channels, d.Key)
-				continue
-			}
-			byCompiled[c] = len(groups)
-			groups = append(groups, Group{Channels: []uint32{d.Key}})
+		if i, ok := byCompiled[c]; ok {
+			groups[i].Channels = append(groups[i].Channels, key)
+			continue
 		}
+		byCompiled[c] = len(groups)
+		groups = append(groups, Group{Channels: []uint32{key}})
 	}
-	for _, g := range groups {
-		slices.Sort(g.Channels)
-	}
-	slices.SortFunc(groups, func(a, b Group) int {
-		return cmp.Compare(a.Channels[0], b.Channels[0])
-	})
 	return groups
 }
 
@@ -110,14 +90,31 @@ type buffer struct {
 	// the series, or an empty series until a read asks for them. It is nil, or as long
 	// as Series.
 	arrival []telem.Series
-	// ingested counts every series ingested for the channel.
-	ingested uint64
+	// ingested counts every series ingested for the channel, and added those since the
+	// last ClearReads of a channel that the program names.
+	ingested, added uint64
 	// arrived is the stamp of the cycle that ingested the series before number
 	// arrivedTo, when no read asked for its arrival stamps in that cycle.
 	arrived   telem.TimeStamp
 	arrivedTo uint64
+	// times holds the times of the newest series at the last ClearReads, when the
+	// newest series of its clock does not hold them.
+	times telem.Series
+	// runs holds the times of a clock that series wait for, in order, with those that
+	// touch joined. folded is the ingest number after the last series that is in runs.
+	runs   []telem.Series
+	folded uint64
+	// waits counts the series at the start of Series that waited for their times at the
+	// last ClearReads. ready counts those that got their times since then.
+	waits, ready int
+	// kept counts the series that the last ClearReads kept.
+	kept int
+	// waitBytes counts the bytes of the series that wait, without the newest one.
+	waitBytes int
 	// truncated is true once Ingest recorded a Truncation of the channel.
 	truncated bool
+	// skipped is true once ClearReads recorded a Skip of the channel.
+	skipped bool
 }
 
 // Truncation is a channel whose samples lose their fraction when the program reads
@@ -132,6 +129,23 @@ type Truncation struct {
 	// Key is the key of the channel.
 	Key uint32
 }
+
+// Skip is a channel with samples that the program did not use, because their times did
+// not arrive.
+type Skip struct {
+	// Name is the name of the channel at the compile.
+	Name string
+	// Key is the key of the channel.
+	Key uint32
+}
+
+const (
+	// maxWaits is the most series of one channel that wait for their times, without the
+	// newest one.
+	maxWaits = 1024
+	// maxWaitBytes is the most bytes of the series of a program that wait.
+	maxWaitBytes = 16 << 20
+)
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
 // in the order they were ingested.
@@ -148,9 +162,6 @@ type group struct {
 	writers int
 	// active is true when Flush sends times.
 	active bool
-	// named is true when the times that the program wrote to clock by name this cycle
-	// went to the body writes of an output.
-	named bool
 }
 
 // ProgramState manages channel I/O buffers and the time groups of the outputs.
@@ -159,32 +170,37 @@ type ProgramState struct {
 	reads map[uint32]*buffer
 	// writes holds this cycle's samples, except the writes that unstamped holds.
 	writes map[uint32]telem.Series
-	// unstamped holds body writes to grouped channels, and every write to an index,
-	// until Flush stamps them.
+	// unstamped holds body writes to grouped channels until Flush stamps them.
 	unstamped map[uint32]telem.Series
 	// positions records where body writes fall among each channel's timestamped writes.
 	positions       map[uint32][]position
 	activeWriteKeys []uint32
-	// indexes holds the key of each index channel that a digest names.
-	indexes set.Set[uint32]
 	// groups holds the groups of the program, numbered at load.
 	groups []group
 	// groupOf holds the number of the group of each output that has one.
 	groupOf map[uint32]int
-	// byClock holds the number of the group of each clock.
-	byClock map[uint32]int
 	// activeGroups holds the numbers of the groups that Flush sends.
 	activeGroups []int
 	// written holds the numbers of the groups that an output wrote to this cycle.
 	written []int
-	// held holds the newest series of each channel that the newest series of its clock
-	// does not hold. ClearReads fills it again on each call.
-	held []heldSeries
+	// waiting holds each buffer with series that wait for their times. ClearReads fills
+	// it again on each call.
+	waiting []*buffer
+	// late holds each buffer whose newest series gave up its times, which can still
+	// come. ClearReads fills it again on each call.
+	late []*buffer
+	// awaited holds the first alignment that a series waits for on each clock.
+	awaited map[uint32]telem.Alignment
+	// waitBytes is the sum of the waitBytes of all buffers.
+	waitBytes int
+	// brought is true when a time of an awaited clock came since the last ClearReads.
+	brought bool
+	// skips holds the skips since the last TakeSkips.
+	skips []Skip
 	// timed holds the time buffers that ClearReads trims or drops after the others.
 	timed []timedBuffer
-	// named holds each channel and clock that a digest or a group names. Storage or a
-	// calculator picks every other clock, and a channel can leave such a clock for
-	// good.
+	// named holds each channel that a digest names. Storage or a calculator picks the
+	// clocks, and a channel can leave a clock for good.
 	named set.Set[uint32]
 	// inUse holds each clock out of named that times the newest series of a channel.
 	// ClearReads fills it again on each call.
@@ -204,6 +220,11 @@ type ProgramState struct {
 	writeErr error
 	// truncations holds the truncations since the last TakeTruncations.
 	truncations []Truncation
+	// mostAdded is the most series ingested for one channel that the program names
+	// since the last ClearReads.
+	mostAdded uint64
+	// joins is true from JoinSeries to the next ClearReads.
+	joins bool
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -214,30 +235,22 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		writes:    make(map[uint32]telem.Series),
 		unstamped: make(map[uint32]telem.Series),
 		positions: make(map[uint32][]position),
-		indexes:   make(set.Set[uint32]),
 		named:     make(set.Set[uint32]),
 		inUse:     make(set.Set[uint32]),
+		awaited:   make(map[uint32]telem.Alignment),
 		groups:    make([]group, len(groups)),
 		groupOf:   make(map[uint32]int),
-		byClock:   make(map[uint32]int, len(groups)),
 		names:     make(map[uint32]string),
 		dataTypes: make(map[uint32]telem.DataType),
 	}
 	for _, d := range digests {
 		ps.names[d.Key], ps.dataTypes[d.Key] = d.Name, d.DataType
-		ps.named.Add(d.Key, d.Index)
-		if d.Index == d.Key && d.Key != 0 {
-			ps.indexes.Add(d.Key)
-		}
+		ps.named.Add(d.Key)
 	}
 	for i, g := range groups {
 		ps.groups[i] = group{clock: g.Clock, last: lastStamp{noStamp, noStamp}}
 		for _, key := range g.Channels {
 			ps.groupOf[key] = i
-		}
-		if g.Clock != 0 {
-			ps.byClock[g.Clock] = i
-			ps.named.Add(g.Clock)
 		}
 	}
 	return ps
@@ -246,16 +259,8 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 // SetClock sets the clock of the group of output to clock, so the next Flush sends the
 // time of the group under clock. It does nothing when output is in no group.
 func (ps *ProgramState) SetClock(output, clock uint32) {
-	g, ok := ps.groupOf[output]
-	if !ok || ps.groups[g].clock == clock {
-		return
-	}
-	if held, ok := ps.byClock[ps.groups[g].clock]; ok && held == g {
-		delete(ps.byClock, ps.groups[g].clock)
-	}
-	ps.groups[g].clock = clock
-	if clock != 0 {
-		ps.byClock[clock] = g
+	if g, ok := ps.groupOf[output]; ok {
+		ps.groups[g].clock = clock
 	}
 }
 
@@ -277,7 +282,12 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
-		if dt := ps.dataTypes[key]; !b.truncated && telem.Truncates(ser.DataType, dt) {
+		dt, reads := ps.dataTypes[key]
+		if reads {
+			b.added++
+			ps.mostAdded = max(ps.mostAdded, b.added)
+		}
+		if !b.truncated && telem.Truncates(ser.DataType, dt) {
 			b.truncated = true
 			ps.truncations = append(
 				ps.truncations,
@@ -286,9 +296,47 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 		}
 		if ser.Clock == 0 {
 			ps.arrivals = append(ps.arrivals, b)
+		} else if ser.Clock == key && len(ps.awaited) > 0 {
+			_, ok := ps.awaited[key]
+			ps.brought = ps.brought || ok
+		}
+	}
+	if ps.brought {
+		ps.countReady()
+	}
+	for _, b := range ps.late {
+		if _, ok := ps.timesOf(b, b.Series[0], b.Series[0].AlignmentBounds()); ok {
+			ps.mostAdded = max(ps.mostAdded, b.added+1)
 		}
 	}
 }
+
+// countReady counts the series that got the times they waited for. The times can come
+// after the data of a frame, so the whole frame must be in.
+func (ps *ProgramState) countReady() {
+	for _, b := range ps.waiting {
+		b.ready = 0
+		for _, ser := range b.Series[:b.waits] {
+			if _, ok := ps.timesOf(b, ser, ser.AlignmentBounds()); ok {
+				b.ready++
+			}
+		}
+		ps.mostAdded = max(ps.mostAdded, b.added+uint64(b.ready))
+	}
+}
+
+// MostAdded returns the most series that became ready since the last ClearReads for one
+// of the channels in the digests: those that Ingest added, and those of earlier cycles
+// whose times came. A source gives one series of its channel each cycle, so after that
+// many cycles each source has given all of them.
+func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
+
+// JoinSeries makes each source give all of its series at once until the next
+// ClearReads: one series with exactly the samples that it would give if each series had
+// a cycle of its own. A frame has several series of a channel when their alignments do
+// not follow each other, as the outputs of a calculation with no leading input do not.
+// Series with no clock still get one cycle each.
+func (ps *ProgramState) JoinSeries() { ps.joins = true }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
 // for the arrival stamps that ReadStamp makes. Call it before each call of a function
@@ -324,7 +372,7 @@ func (ps *ProgramState) ReadStamp(key uint32) telem.TimeStamp {
 		}
 		times = ps.arrivalStamps(b, i, ps.reserve)
 	} else {
-		times, ok = ps.timesOf(ser, ser.AlignmentBounds())
+		times, ok = ps.timesOf(b, ser, ser.AlignmentBounds())
 	}
 	if !ok || times.Len() == 0 {
 		return 0
@@ -369,9 +417,30 @@ func (ps *ProgramState) stampArrivals(now telem.TimeStamp) {
 	ps.arrivals = ps.arrivals[:0]
 }
 
-// timesOf returns the timestamps of ser, whose alignment bounds are ab, from the series
-// of its clock that holds it. It returns false when no series of the clock holds ser.
+// timesOf returns the timestamps of ser, a series of b whose alignment bounds are ab.
+// It returns false when a timestamp of ser did not come yet.
 func (ps *ProgramState) timesOf(
+	b *buffer,
+	ser telem.Series,
+	ab telem.AlignmentBounds,
+) (telem.Series, bool) {
+	if b.times.Clock == ser.Clock && within(b.times.AlignmentBounds(), ab) {
+		return timesIn([]telem.Series{b.times}, ser, ab)
+	}
+	if times := ps.reads[ser.Clock]; times != nil {
+		if t, ok := timesIn(times.Series, ser, ab); ok {
+			return t, true
+		}
+		times.fold()
+		return timesIn(times.runs, ser, ab)
+	}
+	return telem.Series{}, false
+}
+
+// timesIn returns the timestamps of ser, whose alignment bounds are ab, from the one of
+// times that holds it.
+func timesIn(
+	times []telem.Series,
 	ser telem.Series,
 	ab telem.AlignmentBounds,
 ) (telem.Series, bool) {
@@ -379,37 +448,87 @@ func (ps *ProgramState) timesOf(
 	// channels' series, and a data series can cover only part of the time series that
 	// holds it. A time series with the same bounds wins over one that holds it: an
 	// averaged result is one sample at the first alignment of a wider input.
-	times := ps.reads[ser.Clock]
-	if times == nil {
-		return telem.Series{}, false
-	}
-	same, holder := -1, -1
-	for i, t := range times.Series {
-		bounds := t.AlignmentBounds()
+	var (
+		t     telem.Series
+		found bool
+	)
+	for _, time := range times {
+		bounds := time.AlignmentBounds()
 		if bounds == ab {
-			same = i
-			break
+			return time, true
 		}
-		if holder == -1 && within(bounds, ab) {
-			holder = i
+		if !found && within(bounds, ab) {
+			t, found = time, true
 		}
 	}
-	switch {
-	case same != -1:
-		return times.Series[same], true
-	case holder != -1:
-		timeSeries := times.Series[holder]
-		var (
-			density = int64(timeSeries.DataType.Density())
-			start   = int64(ser.Alignment-timeSeries.Alignment) * density
-		)
-		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
-		timeSeries.Alignment = ser.Alignment
-		timeSeries.TimeRange = ser.TimeRange
-		return timeSeries, true
-	default:
+	if !found {
 		return telem.Series{}, false
 	}
+	var (
+		density = int64(t.DataType.Density())
+		start   = int64(ser.Alignment-t.Alignment) * density
+	)
+	t.Data = t.Data[start : start+ser.Len()*density]
+	t.Alignment = ser.Alignment
+	t.TimeRange = ser.TimeRange
+	return t, true
+}
+
+// fold joins each series of b, the buffer of a clock, that came since the last fold to
+// the runs of b.
+func (b *buffer) fold() {
+	first := b.first()
+	for i := max(b.folded, first) - first; i < uint64(len(b.Series)); i++ {
+		// An averaged time stands for several alignments, so it never joins.
+		if ser := b.Series[i]; ser.Len() > 0 && ser.Multiple() == 1 {
+			b.join(ser)
+		}
+	}
+	b.folded = b.ingested
+}
+
+// join adds ser to the runs of b. It never writes to the bytes of ser, which other
+// readers of its frame share.
+func (b *buffer) join(ser telem.Series) {
+	at := len(b.runs)
+	for at > 0 && b.runs[at-1].Alignment > ser.Alignment {
+		at--
+	}
+	ser.Data = slices.Clip(ser.Data)
+	b.runs = slices.Insert(b.runs, at, ser)
+	for i := max(at, 1); i < len(b.runs) && i <= at+1; {
+		var (
+			left, right = &b.runs[i-1], b.runs[i]
+			end         = left.AlignmentBounds().Upper
+			bounds      = right.AlignmentBounds()
+		)
+		if bounds.Lower > end {
+			i++
+			continue
+		}
+		if bounds.Upper > end {
+			*left = appendSeries(*left, tail(right, int(end-bounds.Lower)))
+		}
+		b.runs = slices.Delete(b.runs, i, i+1)
+	}
+}
+
+// trimRuns drops each time in the runs of b that is before from.
+func (b *buffer) trimRuns(from telem.Alignment) {
+	b.runs = slices.DeleteFunc(b.runs, func(run telem.Series) bool {
+		return run.AlignmentBounds().Upper <= from
+	})
+	if len(b.runs) > 0 && b.runs[0].Alignment < from {
+		b.runs[0] = tail(b.runs[0], int(from-b.runs[0].Alignment))
+	}
+}
+
+// TakeSkips returns and clears the skips that ClearReads recorded. It returns at most
+// one for each channel in the life of the state.
+func (ps *ProgramState) TakeSkips() []Skip {
+	skips := ps.skips
+	ps.skips = nil
+	return skips
 }
 
 // TakeTruncations returns and clears the truncations that Ingest recorded. It returns
@@ -444,7 +563,6 @@ func (ps *ProgramState) Flush(
 	if len(ps.activeWriteKeys) == 0 {
 		return fr, 0, false
 	}
-	ps.stampNamed()
 	highest := ps.stampGroups(now)
 	flushed := false
 	for _, key := range ps.activeWriteKeys {
@@ -475,49 +593,6 @@ func cleared(s telem.Series) telem.Series {
 	s.TimeRange = telem.TimeRangeZero
 	s.Alignment = 0
 	return s
-}
-
-// stampNamed gives the timestamps that the program wrote to an index by name this cycle
-// to the body writes of each channel in the group of the index, when they are as many.
-// When no channel takes them, they replace the timestamps of the group's other writes,
-// when they are as many, or else follow them. An index with no group writes them as its
-// samples.
-func (ps *ProgramState) stampNamed() {
-	for _, key := range ps.activeWriteKeys {
-		g, ok := ps.groupOf[key]
-		if !ok || ps.groups[g].clock == 0 {
-			continue
-		}
-		named, body := ps.unstamped[ps.groups[g].clock], ps.unstamped[key]
-		if len(named.Data) == 0 || named.Len() != body.Len() {
-			continue
-		}
-		ps.positions[key] = ps.positions[key][:0]
-		ps.stampWrite(key, g, body, named, true)
-		body.Data = body.Data[:0]
-		ps.unstamped[key] = body
-		ps.groups[g].named = true
-	}
-	for _, key := range ps.activeWriteKeys {
-		named := ps.unstamped[key]
-		if !ps.indexes.Contains(key) || len(named.Data) == 0 {
-			continue
-		}
-		if g, ok := ps.byClock[key]; !ok {
-			ps.appendWriteSeries(ps.writes, key, named)
-		} else {
-			switch grp := &ps.groups[g]; {
-			case grp.named:
-				grp.named = false
-			case grp.times.Len() == named.Len():
-				copy(grp.times.Data, named.Data)
-			default:
-				ps.appendTimes(g, named)
-			}
-		}
-		named.Data = named.Data[:0]
-		ps.unstamped[key] = named
-	}
 }
 
 // stampGroups gives every sample written this cycle to a grouped channel a timestamp
@@ -771,12 +846,6 @@ func (ps *ProgramState) breakTies(g int, made, now telem.TimeStamp) telem.TimeSt
 // allocating.
 const clearReadsReallocThreshold = 64
 
-// heldSeries is the newest series of a channel, with the clock that times it.
-type heldSeries struct {
-	clock  uint32
-	bounds telem.AlignmentBounds
-}
-
 // timedBuffer is the buffer of a clock, which ClearReads trims or drops after the
 // others.
 type timedBuffer struct {
@@ -785,92 +854,201 @@ type timedBuffer struct {
 }
 
 // ClearReads clears accumulated channel read buffers. It keeps the newest series of
-// each channel, and each time series that holds the newest series of a channel on its
-// clock. It drops a clock that the program does not name once it times no such series.
+// each channel with its times, and each older one that waits for its times. It records
+// a Skip for a channel with a series whose times can no longer come, or that waits
+// before one that has its times. It drops a clock that the program does not name once
+// it times no newest series and no series waits for it.
 func (ps *ProgramState) ClearReads() {
-	ps.held, ps.timed = ps.held[:0], ps.timed[:0]
+	ps.timed, ps.waiting, ps.late = ps.timed[:0], ps.waiting[:0], ps.late[:0]
+	ps.mostAdded = 0
+	ps.joins = false
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.
 	var (
 		lastClock uint32
 		newest    telem.AlignmentBounds
+		// stale is true when awaited can hold an alignment that nothing waits for.
+		stale = ps.brought
 	)
 	for key, b := range ps.reads {
+		b.added = 0
 		n := len(b.Series)
 		if n == 0 {
 			continue
 		}
 		last := b.Series[n-1]
 		if last.Clock == key {
-			if n > 1 || !ps.named.Contains(key) {
+			if n > 1 || b.folded > 0 || !ps.named.Contains(key) {
 				ps.timed = append(ps.timed, timedBuffer{clock: key, b: b})
 			}
 			continue
 		}
-		if last.Clock != 0 {
-			if last.Clock != lastClock {
-				lastClock, newest = last.Clock, telem.AlignmentBounds{}
-				if !ps.named.Contains(lastClock) {
-					ps.inUse.Add(lastClock)
-				}
-				if times := ps.reads[last.Clock]; times != nil &&
-					len(times.Series) > 0 {
-					newest = times.Series[len(times.Series)-1].AlignmentBounds()
-				}
+		if b.waits == n && !ps.brought {
+			ps.waiting = append(ps.waiting, b)
+			continue
+		}
+		if last.Clock == 0 && b.waits == 0 {
+			b.keepLast(1)
+			continue
+		}
+		if last.Clock != 0 && last.Clock != lastClock {
+			lastClock, newest = last.Clock, telem.AlignmentBounds{}
+			if !ps.named.Contains(lastClock) {
+				ps.inUse.Add(lastClock)
 			}
-			if bounds := last.AlignmentBounds(); !within(newest, bounds) {
-				ps.held = append(ps.held, heldSeries{clock: last.Clock, bounds: bounds})
+			if times := ps.reads[last.Clock]; times != nil && len(times.Series) > 0 {
+				newest = times.lastTime().AlignmentBounds()
 			}
 		}
-		if n > 1 {
-			keep(b, nil)
+		// The usual case: one new series, which has its times.
+		if n <= b.kept+1 && b.waits == 0 && within(newest, last.AlignmentBounds()) {
+			b.times = telem.Series{}
+			b.keepLast(1)
+			continue
+		}
+		stale = ps.settle(key, b) || stale
+	}
+	if stale {
+		clear(ps.awaited)
+		for _, b := range ps.waiting {
+			for _, ser := range b.Series[:b.waits] {
+				ps.await(ser)
+			}
 		}
 	}
+	ps.brought = false
 	for _, t := range ps.timed {
-		if !ps.named.Contains(t.clock) && !ps.inUse.Contains(t.clock) {
+		from, awaited := ps.awaited[t.clock]
+		if !awaited && !ps.named.Contains(t.clock) && !ps.inUse.Contains(t.clock) {
 			delete(ps.reads, t.clock)
 			continue
 		}
-		if len(ps.held) == 0 {
-			keep(t.b, nil)
-			continue
+		t.b.Series[len(t.b.Series)-1] = t.b.lastTime()
+		t.b.keepLast(1)
+		if awaited {
+			t.b.trimRuns(from)
+		} else {
+			t.b.runs, t.b.folded = nil, 0
 		}
-		keep(t.b, func(time telem.Series) bool {
-			bounds := time.AlignmentBounds()
-			for _, h := range ps.held {
-				if h.clock == t.clock && within(bounds, h.bounds) {
-					return true
-				}
-			}
-			return false
-		})
 	}
 }
 
-// keep leaves in b its newest series and each older series that kept accepts. A nil
-// kept accepts none.
-func keep(b *buffer, kept func(telem.Series) bool) {
-	newest, n := len(b.Series)-1, 0
-	for i, s := range b.Series {
-		if i < newest && (kept == nil || !kept(s)) {
+// settle keeps the newest series of b, the buffer of the channel key, and the series
+// before it that wait for their times. It reports whether a series stopped waiting.
+func (ps *ProgramState) settle(key uint32, b *buffer) bool {
+	var (
+		n       = len(b.Series)
+		old     = b.waits
+		judged  = min(b.kept-b.waits, n-1)
+		start   = n
+		named   = ps.named.Contains(key)
+		newest  telem.Series
+		skipped bool
+	)
+	for i := n - 1; i >= judged; i-- {
+		if i < old && !ps.brought && start == i+1 {
+			// No time came for the old series, so they all still wait.
+			start = 0
+			break
+		}
+		ser := b.Series[i]
+		if ser.Clock == 0 {
 			continue
 		}
-		b.Series[n] = s
-		if b.arrival != nil {
-			b.arrival[n] = b.arrival[i]
+		ab := ser.AlignmentBounds()
+		times, ok := ps.timesOf(b, ser, ab)
+		switch {
+		case ok && i == n-1:
+			newest = times
+		case ok:
+		case start == i+1 && named && ps.canCome(ser.Clock, ab.Upper):
+			start = i
+		default:
+			skipped = true
+			if i == n-1 && named {
+				ps.late = append(ps.late, b)
+			}
 		}
-		n++
 	}
+	b.times = newest
+	// The newest series never counts against a limit.
+	bytes := 0
+	for _, ser := range b.Series[start:max(start, n-1)] {
+		bytes += len(ser.Data)
+	}
+	ps.waitBytes += bytes - b.waitBytes
+	for start < n-1 && (n-1-start > maxWaits || ps.waitBytes > maxWaitBytes) {
+		size := len(b.Series[start].Data)
+		bytes, ps.waitBytes = bytes-size, ps.waitBytes-size
+		start++
+		skipped = true
+	}
+	b.waitBytes, b.waits, b.ready = bytes, n-start, 0
+	if skipped && named && !b.skipped {
+		b.skipped = true
+		ps.skips = append(ps.skips, Skip{Key: key, Name: ps.names[key]})
+	}
+	if start < n {
+		ps.waiting = append(ps.waiting, b)
+		for _, ser := range b.Series[max(start, old):] {
+			ps.await(ser)
+		}
+	}
+	b.keepLast(max(1, n-start))
+	return start > 0 && old > 0
+}
+
+// await records that ser waits for its times.
+func (ps *ProgramState) await(ser telem.Series) {
+	from, ok := ps.awaited[ser.Clock]
+	if !ok || ser.Alignment < from {
+		ps.awaited[ser.Clock] = ser.Alignment
+	}
+}
+
+// canCome reports whether clock can still bring times before end. The times of a clock
+// come in order.
+func (ps *ProgramState) canCome(clock uint32, end telem.Alignment) bool {
+	times := ps.reads[clock]
+	return times == nil || !slices.ContainsFunc(
+		times.Series,
+		func(t telem.Series) bool { return t.AlignmentBounds().Upper >= end },
+	)
+}
+
+// lastTime returns the time in b, the buffer of a clock, that brings the last stamps. A
+// result, and a time that comes again, only repeat stamps, so they replace no time.
+func (b *buffer) lastTime() telem.Series {
+	last := b.Series[0]
+	for _, t := range b.Series[1:] {
+		end, lastEnd := t.AlignmentBounds().Upper, last.AlignmentBounds().Upper
+		if t.Alignment.DomainIndex() != last.Alignment.DomainIndex() ||
+			end > lastEnd || (end == lastEnd && t.Len() > last.Len()) {
+			last = t
+		}
+	}
+	return last
+}
+
+// keepLast leaves the last n series in b.
+func (b *buffer) keepLast(n int) {
+	b.kept = n
+	drop := len(b.Series) - n
+	if drop <= 0 {
+		return
+	}
+	copy(b.Series, b.Series[drop:])
 	clear(b.Series[n:])
 	b.Series = b.Series[:n]
-	if cap(b.Series) > clearReadsReallocThreshold {
+	if cap(b.Series) > max(clearReadsReallocThreshold, 2*n) {
 		b.Series = slices.Clone(b.Series)
 	}
 	if b.arrival != nil {
+		copy(b.arrival, b.arrival[drop:])
 		clear(b.arrival[n:])
 		b.arrival = b.arrival[:n]
-		if cap(b.arrival) > clearReadsReallocThreshold {
+		if cap(b.arrival) > max(clearReadsReallocThreshold, 2*n) {
 			b.arrival = slices.Clone(b.arrival)
 		}
 	}
@@ -912,10 +1090,10 @@ func (ps *ProgramState) TakeWriteError() error {
 	return err
 }
 
-// bodyWrites returns the buffer that body writes to key go into. Writes to an index or
-// a grouped channel wait in unstamped until Flush stamps them.
+// bodyWrites returns the buffer that body writes to key go into. Writes to a grouped
+// channel wait in unstamped until Flush stamps them.
 func (ps *ProgramState) bodyWrites(key uint32) map[uint32]telem.Series {
-	if _, ok := ps.groupOf[key]; ok || ps.indexes.Contains(key) {
+	if _, ok := ps.groupOf[key]; ok {
 		return ps.unstamped
 	}
 	return ps.writes
@@ -967,36 +1145,25 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error 
 	}
 	g, ok := ps.groupOf[key]
 	if !ok {
-		// A flow into an index counts as a timestamp that the program wrote to it.
-		ps.appendWriteSeries(ps.bodyWrites(key), key, data)
+		ps.appendWriteSeries(ps.writes, key, data)
 		return nil
 	}
 	ps.markPosition(key, g)
-	ps.stampWrite(key, g, data, time, false)
+	ps.stampWrite(key, g, data, time)
 	return nil
 }
 
 // stampWrite buffers data for key and time for group g. Channels that share g write the
 // same samples of its time. Where the samples of key meet samples of the time that
-// another channel wrote this cycle, the time keeps the later of the two timestamps, or
-// the timestamp of time when named.
-func (ps *ProgramState) stampWrite(
-	key uint32,
-	g int,
-	data, time telem.Series,
-	named bool,
-) {
+// another channel wrote this cycle, the time keeps the later of the two timestamps.
+func (ps *ProgramState) stampWrite(key uint32, g int, data, time telem.Series) {
 	start := int(ps.writes[key].Len())
 	ps.appendWriteSeries(ps.writes, key, data)
 	stamps := unsafe.CastSlice[byte, telem.TimeStamp](ps.groups[g].times.Data)
 	incoming := unsafe.CastSlice[byte, telem.TimeStamp](time.Data)
 	shared := min(max(len(stamps)-start, 0), len(incoming))
 	for i, stamp := range incoming[:shared] {
-		if named {
-			stamps[start+i] = stamp
-		} else {
-			stamps[start+i] = max(stamps[start+i], stamp)
-		}
+		stamps[start+i] = max(stamps[start+i], stamp)
 	}
 	time.Data = time.Data[shared*int(telem.TimestampT.Density()):]
 	ps.appendTimes(g, time)

@@ -109,12 +109,11 @@ func openStreamer(
 	}
 }
 
-func createIndex(ctx context.Context) channel.Key {
+func createChannel(ctx context.Context) channel.Key {
 	GinkgoHelper()
 	ch := channel.Channel{
 		Name:     UniqueChannelName(),
-		DataType: telem.TimestampT,
-		IsIndex:  true,
+		DataType: telem.Float32T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -138,15 +137,22 @@ func openWriter(
 	return w
 }
 
+// writeAndCommit writes a sample to key at each of stamps, in seconds, and commits
+// them.
 func writeAndCommit(w *framer.Writer, key channel.Key, stamps ...telem.TimeStamp) {
 	GinkgoHelper()
-	Expect(w.Write(frame.NewUnary(key, telem.NewSeriesSecondsTSV(stamps...)))).
-		To(BeTrue())
+	Expect(w.Write(frame.NewMulti(
+		channel.Keys{w.Clocks()[key], key},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(stamps...),
+			telem.NewSeriesV(make([]float32, len(stamps))...),
+		},
+	))).To(BeTrue())
 	MustCommit(w)
 }
 
-// write writes stamps to key in one writer and closes it, releasing control so a later
-// write or delete can take the region.
+// write writes a sample to key at each of stamps, in seconds, in one writer, and closes
+// it, so that a later write or delete can take control of the region.
 func write(ctx context.Context, key channel.Key, stamps ...telem.TimeStamp) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -186,7 +192,7 @@ var _ = Describe("History", func() {
 	})
 
 	It("Should publish a write into the past", func(ctx SpecContext) {
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 20, 21)
 		write(ctx, key, 10, 11)
@@ -198,7 +204,7 @@ var _ = Describe("History", func() {
 	It(
 		"Should merge changes to one channel within a flush into one change",
 		func(ctx SpecContext) {
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			next := openStreamer(ctx, key, clock)
 			write(ctx, key, 20, 21)
 			write(ctx, key, 10, 11)
@@ -212,7 +218,7 @@ var _ = Describe("History", func() {
 	It(
 		"Should not publish writes at the end of the channel",
 		func(ctx SpecContext) {
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			w := openWriter(ctx, key, 10*telem.SecondTS)
 			writeAndCommit(w, key, 10, 11)
 			writeAndCommit(w, key, 12, 13)
@@ -221,7 +227,7 @@ var _ = Describe("History", func() {
 	)
 
 	It("Should publish a delete", func(ctx SpecContext) {
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		write(ctx, key, 10, 11, 12, 13)
 		tr := (11 * telem.SecondTS).Range(13 * telem.SecondTS)
@@ -252,7 +258,7 @@ var _ = Describe("Publisher", func() {
 	It("Should publish a change made before Run", func(ctx SpecContext) {
 		sigs, pub, clock := openPublisher(ctx)
 		StartRun(sigs.Run)
-		key := createIndex(ctx)
+		key := createChannel(ctx)
 		next := openStreamer(ctx, key, clock)
 		change := changeHistory(ctx, key)
 		Consistently(clock.Pending).Should(BeZero())
@@ -269,7 +275,7 @@ var _ = Describe("Publisher", func() {
 	It("Should stop Run on Close", func(ctx SpecContext) {
 		_, pub, clock := openPublisher(ctx)
 		StartRun(pub.Run)
-		changeHistory(ctx, createIndex(ctx))
+		changeHistory(ctx, createChannel(ctx))
 		Eventually(clock.Pending).Should(Equal(1))
 		Expect(pub.Close()).To(Succeed())
 		Expect(pub.Run(ctx)).To(MatchError(ContainSubstring("run called after close")))
@@ -295,7 +301,7 @@ var _ = Describe("Publisher", func() {
 		defer cancel()
 		errs := make(chan error, 1)
 		go func() { errs <- pub.Run(runCtx) }()
-		changeHistory(ctx, createIndex(ctx))
+		changeHistory(ctx, createChannel(ctx))
 		Eventually(clock.Pending).Should(Equal(1))
 		cancel()
 		Eventually(errs).Should(Receive(BeNil()))
@@ -307,7 +313,7 @@ var _ = Describe("Publisher", func() {
 			sigs, pub, clock := openPublisher(ctx)
 			stopSigs := StartRun(sigs.Run)
 			stopPub := StartRun(pub.Run)
-			key := createIndex(ctx)
+			key := createChannel(ctx)
 			next := openStreamer(ctx, key, clock)
 			change := changeHistory(ctx, key)
 			Expect(next()).To(Equal(change))
@@ -332,7 +338,7 @@ var _ = Describe("Publisher", func() {
 			sigs, pub, clock := openPublisher(ctx)
 			StartRun(sigs.Run)
 			StartRun(pub.Run)
-			changeHistory(ctx, createIndex(ctx))
+			changeHistory(ctx, createChannel(ctx))
 			Eventually(clock.Pending).Should(Equal(1))
 			clock.Advance(flushInterval.Duration())
 			if signalsFirst {

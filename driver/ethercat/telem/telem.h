@@ -275,6 +275,29 @@ public:
     }
 };
 
+/// @brief copies the bits of one entry from src to dest. Bits outside the entry keep
+/// their values.
+/// @param dest pointer to the first byte of the entry in the image to change.
+/// @param src pointer to the first byte of the entry in the image to copy.
+/// @param bit_offset bit offset within the first byte (0-7).
+/// @param bit_length total bit length of the entry.
+inline void copy_pdo(
+    uint8_t *dest,
+    const uint8_t *src,
+    const uint8_t bit_offset,
+    const uint8_t bit_length
+) {
+    const int end = bit_offset + bit_length;
+    for (int i = 0; 8 * i < end; ++i) {
+        const int lo = i == 0 ? bit_offset : 0;
+        const int hi = std::min(8, end - 8 * i);
+        const auto in_entry = static_cast<uint8_t>(
+            ((1u << hi) - 1) & ~((1u << lo) - 1)
+        );
+        dest[i] = static_cast<uint8_t>((dest[i] & ~in_entry) | (src[i] & in_entry));
+    }
+}
+
 /// @brief writes a sample value to a byte buffer as a PDO value. Bits outside the
 /// entry keep their values.
 /// @param dest pointer to the start of the PDO data in the buffer.

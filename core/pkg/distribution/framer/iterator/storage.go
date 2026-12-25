@@ -149,9 +149,8 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	}
 }
 
-// timedOf returns each key of cfg outside cfg.UntimedKeys that no index of cfg.Keys
-// times, so each frame of the read holds the stamps of its series. A channel with no
-// index takes the stamps of the clock of each of its segments.
+// timedOf returns each key of cfg outside cfg.UntimedKeys, so each frame of the read
+// holds the stamps of the series of the key.
 func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
@@ -160,33 +159,27 @@ func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error)
 		)
 	}
 	var (
-		timed   channel.Keys
-		read    = set.New(cfg.Keys...)
 		untimed = set.New(cfg.UntimedKeys...)
-		lookup  = make(channel.Keys, 0, len(cfg.Keys))
+		timed   = make(channel.Keys, 0, len(cfg.Keys))
 	)
 	for _, key := range cfg.Keys {
 		if !untimed.Contains(key) {
-			lookup = append(lookup, key)
+			timed = append(timed, key)
 		}
 	}
-	if len(lookup) == 0 {
+	if len(timed) == 0 {
 		return nil, nil
 	}
-	records, err := (*rp).Resolve(ctx, lookup)
+	records, err := (*rp).Resolve(ctx, timed)
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range lookup {
+	for _, key := range timed {
 		ch, ok := records[key]
 		// Storage holds no data of a virtual channel.
 		if !ok || ch.Virtual {
 			return nil, channel.Error{Key: key, Err: cesium.ErrChannelNotFound}
 		}
-		if index := ch.Index(); index != 0 && read.Contains(index) {
-			continue
-		}
-		timed = append(timed, key)
 	}
 	return timed, nil
 }

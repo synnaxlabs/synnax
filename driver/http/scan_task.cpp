@@ -8,8 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -17,7 +19,11 @@
 
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/pointer.h"
 
+#include "driver/codec/json.h"
+#include "driver/common/status.h"
+#include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
@@ -59,6 +65,11 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
         [](const auto &r) -> const std::string & { return r.pointer; },
         *expected
     );
+    const auto [parsed, err] = x::json::Pointer::parse(pointer);
+    if (err) return "The health check cannot read the response: " + err.data() + ".";
+    x::json::json::json_pointer ptr;
+    for (const auto &token: parsed.tokens)
+        ptr.push_back(token);
     const auto value = expected_value(*expected);
     x::json::json body;
     try {
@@ -66,7 +77,6 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
     } catch (const x::json::json::parse_error &e) {
         return "The response body is not valid JSON: " + std::string(e.what()) + ".";
     }
-    const auto ptr = x::json::json::json_pointer(pointer);
     auto missing = "The response body has no value at '" + pointer + "'.";
     try {
         // contains throws when an array index token overflows size_t.
@@ -79,9 +89,12 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
 
 /// @returns the health check request of server, or the error of a secret read or of
 /// the method.
-std::pair<Request, x::errors::Error>
-health_check_request(const srv::Server &server, const secret::Reader &reader) {
-    auto [conn, conn_err] = device::read_connection(server, reader);
+std::pair<Request, x::errors::Error> health_check_request(
+    const srv::Server &server,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
+) {
+    auto [conn, conn_err] = device::read_connection(server, reader, grant);
     if (conn_err) return {Request{}, conn_err};
     const auto &hc = server.health_check;
     auto [method, method_err] = parse_method(hc.method);
@@ -98,6 +111,17 @@ health_check_request(const srv::Server &server, const secret::Reader &reader) {
     // Every scan sends the same health check.
     request.idempotent = true;
     return {std::move(request), x::errors::NIL};
+}
+
+/// @returns the key of each enumeration that a JSON field of msg links.
+std::vector<synnax::enumeration::Key>
+linked_enumerations(const synnax::icd::Message &msg) {
+    std::set<synnax::enumeration::Key> keys;
+    if (const auto *p = std::get_if<synnax::icd::JSONPayload>(&msg.payload))
+        for (const auto &f: p->fields)
+            if (const auto *st = codec::states_of(f); st != nullptr)
+                keys.insert(st->enumeration);
+    return {keys.begin(), keys.end()};
 }
 
 /// @brief sets status from the reply to the health check of server.
@@ -232,39 +256,94 @@ bool Scanner::exec(
     const synnax::task::Task &,
     const std::shared_ptr<task::Context> &
 ) {
-    if (cmd.type != SAMPLE_CMD_TYPE) return false;
-    this->sample(cmd);
-    return true;
+    auto [grant, err] = this->reader->spend(cmd);
+    if (err) {
+        auto status = common::command_status(this->task, cmd);
+        status.message = "Failed to spend grant";
+        status.description = err.data();
+        this->ctx->set_status(status);
+        return true;
+    }
+    const auto &run = grant.has_value() ? grant->command : cmd;
+    if (run.type == SAMPLE_CMD_TYPE) {
+        this->sample(run);
+        return true;
+    }
+    if (run.type == TEST_CONNECTION_CMD_TYPE) {
+        this->test_connection(run, grant);
+        return true;
+    }
+    return false;
 }
 
-Request sample_request(
-    const device::ConnectionConfig &conn,
-    const ::synnax::http::ReadEndpoint &endpoint
-) {
-    auto request = build_requests(conn, {endpoint}).front();
+void Scanner::test_connection(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
+    x::json::Parser parser(cmd.args);
+    const auto server = srv::Server::parse(parser.child("server"));
+    auto status = common::command_status(this->task, cmd);
+    const auto fail = [&](const std::string &message, const std::string &description) {
+        status.message = message;
+        status.description = description;
+        this->ctx->set_status(status);
+    };
+    if (!parser.ok()) {
+        fail(
+            "Failed to parse test command",
+            common::config_err_description(parser.error())
+        );
+        return;
+    }
+    if (!grant.has_value() && curl::sends_secrets(server.auth, server.transport)) {
+        fail(
+            "Failed to connect to server",
+            "The command sends a server with a secret or a client certificate, so it "
+            "must carry a grant."
+        );
+        return;
+    }
+    auto [request, err] = health_check_request(server, *this->reader, grant);
+    if (err) {
+        fail("Failed to build health check", err.data());
+        return;
+    }
+    request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
+    const auto [resp, exec_err] = this->processor->execute(request);
+    srv::Status health{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .message = "Connected to server",
+    };
+    set_reply(health, server, resp, exec_err);
+    if (health.variant != synnax::status::VARIANT_SUCCESS) {
+        fail(health.message, health.description);
+        return;
+    }
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = health.message;
+    this->ctx->set_status(status);
+}
+
+std::pair<Request, x::errors::Error>
+sample_request(const device::ConnectionConfig &conn, ReadRequest &req) {
+    auto request = device::build_request(conn, req.config);
+    if (req.body.has_value()) {
+        std::vector<std::uint8_t> payload;
+        if (const auto err = req.body->encode(payload)) return {Request{}, err};
+        request.body.assign(payload.begin(), payload.end());
+    }
     request.max_response_size = std::min(
         request.max_response_size,
         SAMPLE_MAX_RESPONSE_SIZE
     );
     request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
-    return request;
+    return {std::move(request), x::errors::NIL};
 }
 
 void Scanner::sample(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const SampleCommandArgs args(parser);
-    validate_request(args.endpoint, parser);
-    synnax::task::Status status{
-        .name = this->task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = this->task.config_hash,
-            },
-        .owner = synnax::task::resource_id(this->task.key),
-    };
+    auto status = common::command_status(this->task, cmd);
     const auto fail = [&](const std::string &message, const std::string &description) {
         status.message = message;
         status.description = description;
@@ -277,6 +356,28 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         );
         return;
     }
+    codec::Enumerations enumerations;
+    if (const auto keys = linked_enumerations(args.message); !keys.empty()) {
+        auto [found, err] = this->ctx->client->enumerations.retrieve(keys);
+        if (err) {
+            fail("Failed to read the enumerations of the request", err.data());
+            return;
+        }
+        for (auto &en: found)
+            enumerations.emplace(en.key, std::move(en));
+    }
+    synnax::icd::ICD ic;
+    ic.messages = {args.message};
+    auto [req, req_err] = read_request(
+        ic,
+        ic.messages.front(),
+        args.request.bindings,
+        enumerations
+    );
+    if (req_err) {
+        fail("Failed to build the request", req_err.data());
+        return;
+    }
     const auto [conn, conn_err] = device::retrieve_connection(
         *this->ctx->client,
         *this->reader,
@@ -286,7 +387,11 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         fail("Failed to read the server", conn_err.data());
         return;
     }
-    const auto request = sample_request(conn, args.endpoint);
+    const auto [request, encode_err] = sample_request(conn, req);
+    if (encode_err) {
+        fail("Failed to build the request", encode_err.data());
+        return;
+    }
     const auto [resp, err] = this->processor->execute(request);
     if (err.matches(errors::TOO_LARGE_ERROR)) {
         fail(

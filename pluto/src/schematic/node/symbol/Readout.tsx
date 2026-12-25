@@ -14,6 +14,8 @@ import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
+import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -71,7 +73,9 @@ const Number = ({
     { x, y },
     `${layout} ${slot}`,
   );
+  const faded = Lens.useFaded(nodeKey);
   const { width, groupWidth } = Value.use({
+    faded,
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
     box,
@@ -84,6 +88,8 @@ const Number = ({
     minWidth: 0,
     placeholder: Primitive.PLACEHOLDER,
   });
+  // The canvas measures the default width after the box mounts.
+  Keepout.useRefit(nodeKey, groupWidth == null ? null : true);
   return (
     <Primitive.Box
       {...rest}
@@ -98,6 +104,7 @@ const Number = ({
 };
 
 const Internal = ({ name, className, ...rest }: InternalProps): ReactElement => {
+  Keepout.useRefit(rest.nodeKey, rest.names?.join("\n"));
   const cls = CSS.cls(CSS.BE("symbol", "readout"), className);
   if (name == null) return <Number {...rest} className={cls} />;
   const { nodeKey, channel, units, range, precision, notation, layout, ...box } = rest;

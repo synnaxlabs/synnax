@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
@@ -733,6 +734,16 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 			Entry(
+				"password set",
+				"/api/v1/auth/password/set",
+				func() any {
+					return apipassword.SetRequest{
+						Password:        "another",
+						CurrentPassword: creds.Password,
+					}
+				},
+			),
+			Entry(
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
@@ -747,6 +758,20 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 		)
+
+		It("Should not set a password without a session", func() {
+			_, body := post(
+				"/api/v1/auth/password/set",
+				"",
+				apipassword.SetRequest{
+					Password:        "another",
+					CurrentPassword: creds.Password,
+				},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
+		})
 
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(
@@ -927,13 +952,13 @@ var _ = Describe("HTTP", func() {
 				headers.Set("Content-Type", "application/json")
 				headers.Set("Cookie", cookie.Name+"="+cookie.Value)
 				headers.Set("Origin", origin)
-				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
 					ctx,
+					websocket.DefaultDialer,
 					"ws://"+host+"/api/v1/frame/stream",
 					headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				_, data := MustSucceed2(conn.ReadMessage())
 				var msg fhttp.WSMessage[struct{}]
 				Expect(json.Unmarshal(data, &msg)).To(Succeed())
@@ -991,6 +1016,20 @@ var _ = Describe("HTTP", func() {
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Expect(res.Cookies()).To(BeEmpty())
 		})
+		DescribeTable(
+			"Should read the cookie beside a cookie that another service on the host set",
+			func(other string) {
+				cookie := loginWithCookie("localhost:9090")
+				headers := withCookie("localhost:9090", cookie)
+				headers["Cookie"] = other + "; " + headers["Cookie"]
+				res := post("/api/v1/auth/session/renew", headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
+			},
+			Entry("a JSON value", `prefs={"theme":"dark"}`),
+			Entry("a value with a backslash", `path=C:\\data`),
+			Entry("a non-ASCII value", "lang=français"),
+			Entry("no name", "consent"),
+		)
 		It("Should keep the sessions of Cores on different ports apart", func() {
 			first := loginWithCookie("localhost:9090")
 			second := loginWithCookie("localhost:9091")
@@ -1336,7 +1375,7 @@ var _ = Describe("HTTP", func() {
 					"/api/v1/auth/api-key/create",
 					rootToken,
 					apiapikey.CreateRequest{
-						Subject: rack.ResourceIDs([]rack.Key{r.Key})[0],
+						Subject: r.Key.ResourceID(),
 						Name:    "rack",
 					},
 					&created,

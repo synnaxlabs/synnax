@@ -27,16 +27,21 @@ import (
 )
 
 // Configure configures the instrumentation for the application from the flags in
-// Viper. It returns an error if it cannot create the folder of the log file.
-func Configure() (alamos.Instrumentation, error) {
-	logger, err := configureLogger()
+// Viper. It returns an error if it cannot create the folder of the log file. Call
+// closeLog at the end of the command: Windows deletes no file that is open.
+func Configure() (
+	ins alamos.Instrumentation,
+	closeLog func() error,
+	err error,
+) {
+	logger, closeLog, err := configureLogger()
 	if err != nil {
-		return alamos.Instrumentation{}, err
+		return alamos.Instrumentation{}, nil, err
 	}
-	return alamos.New("sy", alamos.WithLogger(logger)), nil
+	return alamos.New("sy", alamos.WithLogger(logger)), closeLog, nil
 }
 
-func configureLogger() (*alamos.Logger, error) {
+func configureLogger() (*alamos.Logger, func() error, error) {
 	var (
 		verbose = viper.GetBool(FlagVerbose)
 		debug   = viper.GetBool(FlagDebug)
@@ -47,6 +52,7 @@ func configureLogger() (*alamos.Logger, error) {
 		consoleEncoderConfig = zap.NewProductionEncoderConfig()
 		level                = lo.Ternary(verbose, zap.DebugLevel, zap.InfoLevel)
 		errs                 = api.NewErrorCodec()
+		closeLog             = func() error { return nil }
 	)
 	if debug {
 		opts = append(opts, zap.Development())
@@ -66,18 +72,19 @@ func configureLogger() (*alamos.Logger, error) {
 
 	if path := viper.GetString(FlagLogFilePath); path != "" {
 		if err := xfs.CreatePrivateDir(filepath.Dir(path)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		fileOutput := zapcore.AddSync(&lumberjack.Logger{
+		file := &lumberjack.Logger{
 			Filename:   path,
 			MaxSize:    viper.GetInt(FlagLogFileMaxSize),
 			MaxBackups: viper.GetInt(FlagLogFileMaxBackups),
 			MaxAge:     viper.GetInt(FlagLogFileMaxAge),
 			Compress:   viper.GetBool(FlagLogFileCompress),
-		})
+		}
+		closeLog = file.Close
 		fileEncoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
 		cores = append(cores, alamos.CustomZapCore(
-			zapcore.NewCore(fileEncoder, fileOutput, level),
+			zapcore.NewCore(fileEncoder, zapcore.AddSync(file), level),
 			errs,
 		))
 	}
@@ -86,8 +93,8 @@ func configureLogger() (*alamos.Logger, error) {
 		ZapLogger: zap.New(zapcore.NewTee(cores...), opts...),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	zap.ReplaceGlobals(logger.Zap())
-	return logger, nil
+	return logger, closeLog, nil
 }

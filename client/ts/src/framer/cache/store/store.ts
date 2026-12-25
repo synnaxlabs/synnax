@@ -19,7 +19,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
@@ -110,13 +110,6 @@ export type InvalidateHandler = (
 ) => void;
 
 /**
- * @returns true when a calculation can write the channel's samples: for a calculated
- * channel, and for a virtual index, which times the outputs of an older release.
- */
-export const calculated = (p: channel.Payload): boolean =>
-  p.calculated || (p.virtual && p.isIndex);
-
-/**
  * Caches blocks of channel samples under one byte budget. The least recently used block
  * leaves first. A block holds the series of every data type of its channel and tile,
  * so a type change keeps history. A join appends streamed samples to the raw block of
@@ -191,9 +184,22 @@ export class Store {
     this.node = node;
   }
 
-  /** The time up to which reads trust history. Samples after it can still commit. */
-  get commitPoint(): TimeStamp {
-    return this.now().sub(reader.COMMIT_MARGIN);
+  /**
+   * @returns how long before now reads stop to trust the channel's history. A channel
+   * whose clock is that of a calculation takes the margin of the calculation.
+   */
+  commitMargin(ch: channel.Key): TimeSpan {
+    return this.calculated.has(ch) || channel.isCalculationClock(ch)
+      ? reader.CALCULATION_COMMIT_MARGIN
+      : reader.COMMIT_MARGIN;
+  }
+
+  /**
+   * @returns the time up to which reads trust the channel's history. A sample after it
+   * can still commit or change.
+   */
+  commitPoint(ch: channel.Key): TimeStamp {
+    return this.now().sub(this.commitMargin(ch));
   }
 
   /** @returns the block cached under the key, marking it the most recently used. */
@@ -380,6 +386,18 @@ export class Store {
     return this.names.get(ch);
   }
 
+  /**
+   * @returns true when the channel is a calculation with a clock of its own. Each of
+   * its stamps has one sample, and history can give the sample another number than the
+   * stream did. On the clock of an input, several samples can share a stamp.
+   */
+  hasOwnClock(ch: channel.Key): boolean {
+    const clock = this.clockOf.get(ch);
+    return (
+      this.calculated.has(ch) && clock != null && channel.isCalculationClock(clock)
+    );
+  }
+
   /** @returns true when the Core stores the channel's samples. */
   stored(ch: channel.Key): boolean {
     return this.leaseholders.has(ch);
@@ -487,11 +505,33 @@ export class Store {
       )
         return false;
     }
+    return this.cut(block, at);
+  }
+
+  private cut(block: cacheBlock.Raw, at: TimeStamp): boolean {
     return block.truncate(at, (s) => {
       if (s.clock === block.channel) return s;
       if (s.clock === 0) return undefined;
       return this.peekRaw(s.clock, block.tile)?.stampsOf(s);
     });
+  }
+
+  /**
+   * Moves the coverage of a calculated channel back to the commit point, since the
+   * outputs after it can still change. Call it once the channel has no stream, which
+   * reads up to its newest sample.
+   */
+  settle(ch: channel.Key): void {
+    if (!this.calculated.has(ch) || this.historyless.has(ch)) return;
+    const commitPoint = this.commitPoint(ch);
+    for (let i = cacheBlock.rawTile(commitPoint); i <= this.newestBlock(ch); i++) {
+      const block = this.peekRaw(ch, i);
+      if (block == null || block.joined || !block.coveredEnd.after(commitPoint))
+        continue;
+      if (!this.cut(block, TimeStamp.max(commitPoint, block.range.start)))
+        block.expire();
+      this.set(cacheBlock.rawKey(ch, i), block);
+    }
   }
 
   /**
@@ -721,7 +761,7 @@ export class Store {
     if (clock == null || tiles?.has(tile) !== true) return;
     // The reader trusts history only up to the commit point.
     const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
-    if (end.after(this.commitPoint)) return;
+    if (end.after(this.commitPoint(ch))) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of this.channelsOf.get(clock) ?? []) {
       if (key !== clock && !this.calculated.has(key)) continue;
@@ -731,8 +771,12 @@ export class Store {
       blocks.push(b);
     }
     tiles.delete(tile);
-    for (const b of blocks)
+    // History can number a time of an own clock anew, so no stamp of the stream stays.
+    const own = this.hasOwnClock(ch);
+    for (const b of blocks) {
+      if (own && b.channel === clock) b.trimStamps(b.range.end);
       if (b.expire()) this.set(cacheBlock.rawKey(b.channel, b.tile), b);
+    }
   }
 
   // Moves the clock's floor once more than half the sample limit streamed past it. The
@@ -742,7 +786,7 @@ export class Store {
   private trim(clock: number, open: cacheBlock.Raw): void {
     const prev = this.floors.get(clock);
     const keep = this.liveSamples / 4;
-    const committed = this.commitPoint;
+    const committed = this.commitPoint(open.channel);
     let since = 0;
     let next: Mark | null = null;
     walk: for (let i = open.tile; ; i--) {

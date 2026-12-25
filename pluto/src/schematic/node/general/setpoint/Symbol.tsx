@@ -11,19 +11,22 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
-import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { telem } from "@/telem/aether";
+import { Command } from "@/vis/command";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Value as BaseValue } from "@/vis/value";
 
@@ -40,6 +43,7 @@ interface UseReadbackProps {
 
 interface UseReadbackReturn {
   stale: boolean;
+  received: boolean;
   valueRef: RefCallback<HTMLParagraphElement>;
 }
 
@@ -62,9 +66,10 @@ const useReadback = ({
   const valueRef = useResize<HTMLParagraphElement>((_, el) =>
     setCellWidth(el.offsetWidth),
   );
-  const telem = BaseValue.stringSource({ channel });
-  const { stale } = BaseValue.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = BaseValue.use({
     aetherKey: `${nodeKey}-readback`,
+    faded,
     level,
     color: theme.colors.gray.l10,
     // The box ends at the value cell's right edge, and the clip keeps a long value
@@ -74,11 +79,11 @@ const useReadback = ({
       width: textInset + cellWidth,
     }),
     clip: true,
-    telem,
+    telem: BaseValue.stringSource({ channel }),
     minWidth: 0,
     stalenessTimeout,
   });
-  return { stale, valueRef };
+  return { stale, received, valueRef };
 };
 
 export const Symbol = ({
@@ -105,11 +110,11 @@ export const Symbol = ({
   },
 }: NodeProps<schematic.SetpointNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const sink = Telem.numberSink(commandChannel);
-  const source = Telem.numberSource(commandChannel);
+  const sink = Command.numberSink(commandChannel);
+  const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
-  const deleted = Deleted.useEither(stateChannel, commandChannel);
-  const { stale, valueRef } = useReadback({
+  const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);
+  const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
@@ -119,6 +124,13 @@ export const Symbol = ({
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
   );
+  const controlled = disabled ? [] : [commandChannel];
+  const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel) && !disabled,
+    reading: primitive.isNonZero(stateChannel),
+    lost: taken || Lens.isLost({ channel: stateChannel, stale, received, deleted }),
+  });
   return (
     <Grid.Grid
       nodeKey={nodeKey}
@@ -128,7 +140,12 @@ export const Symbol = ({
       onPlacesChange={onConfigChange}
       {...resize}
     >
-      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Control.State
+        nodeKey={nodeKey}
+        config={control}
+        channels={controlled}
+        deleted={deleted}
+      />
       <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <Label.Label
@@ -138,7 +155,7 @@ export const Symbol = ({
         onNameChange={onNameChange}
       />
       <Primitive.Setpoint
-        onSend={set}
+        onSend={guard(set)}
         value={value}
         units={units}
         fillColor={resolve(fillColor)}

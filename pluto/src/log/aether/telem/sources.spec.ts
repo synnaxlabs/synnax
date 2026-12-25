@@ -22,6 +22,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
+  newStoredChannel,
   SyntheticCore,
   type SyntheticCoreProps,
 } from "@synnaxlabs/client/testutil";
@@ -114,7 +115,7 @@ describe("StreamMultiChannelLog", () => {
     return client;
   };
 
-  // Opens a log that stamps the entries of channels with no index on the Core's clock.
+  // Opens a log that stamps the entries of virtual channels on the Core's clock.
   const open = (
     core: SyntheticCore,
     client: telem.Client | null,
@@ -287,8 +288,10 @@ describe("StreamMultiChannelLog", () => {
       variant: "warning",
       name: core.data[0].name,
       message: "Dropped log samples with no time",
+      description:
+        "The times of these samples did not arrive. Check that what writes to this " +
+        "channel also writes their times.",
     });
-    expect(statuses[0].description).not.toContain(String(a));
     expect(entriesOf(log)).toEqual([]);
     expect(log.value().status.variant).toBe("success");
   });
@@ -1827,12 +1830,12 @@ describe("StreamMultiChannelLog with a Core", () => {
     return log;
   };
 
-  it("should show the history of a stored channel with no index", async () => {
+  it("should show the history of a stored channel", async () => {
     const data = await admin.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
     });
-    expect([data.index, data.virtual]).toEqual([0, false]);
+    expect(data.virtual).toBe(false);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const time = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await admin.write(start, { time, [data.key]: [1, 2, 3] });
@@ -1847,25 +1850,84 @@ describe("StreamMultiChannelLog with a Core", () => {
     expect(log.timeRange?.start.valueOf()).toBe(start.valueOf());
   });
 
+  it("should show each output of a two-clock calculation once as it goes on, with its time", async () => {
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(100));
+    const writer = await admin.openWriter([a.key, b.key]);
+    closers.push(async () => await writer.close());
+    const write = async (from: number, to: number): Promise<void> => {
+      const samples = Array.from({ length: to - from }, (_, i) => from + i);
+      const stamps = samples.map((i) => start.add(TimeSpan.milliseconds(100 * i)));
+      await writer.write({
+        time: stamps,
+        [a.key]: samples,
+        [b.key]: samples,
+      });
+    };
+    await write(0, 400);
+    await writer.commit();
+    const log = open(admin, [output.key]);
+    const expectOutputs = async (count: number): Promise<void> => {
+      const samples = Array.from({ length: count }, (_, i) => i);
+      await expect
+        .poll(() => valuesOf(log.value().data, output.key), {
+          timeout: 10_000,
+          interval: 20,
+        })
+        .toEqual(samples.map((i) => String(2 * i)));
+      expect(stampsOf(log.value().data)).toEqual(
+        samples.map((i) => start.add(TimeSpan.milliseconds(100 * i)).valueOf()),
+      );
+    };
+    await expectOutputs(400);
+    // The stream numbers two for each output, and the page numbers one.
+    await write(400, 410);
+    await write(410, 450);
+    await expectOutputs(450);
+  });
+
+  it("should show each output of a two-clock calculation once across older pages", async () => {
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
+    const samples = Array.from({ length: PAGE + 1_500 }, (_, i) => i);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(2 * samples.length));
+    const stamps = samples.map((i) => start.add(TimeSpan.seconds(i)));
+    await admin.write(start, {
+      time: stamps,
+      [a.key]: samples,
+      [b.key]: samples,
+    });
+    const log = open(admin, [output.key]);
+    const poll = { timeout: 15_000, interval: 20 };
+    await expect.poll(() => log.value().data.length, poll).toBe(PAGE);
+    await expect
+      .poll(() => {
+        log.loadOlder();
+        return log.value().data.length;
+      }, poll)
+      .toBeGreaterThanOrEqual(samples.length);
+    expect(valuesOf(log.value().data, output.key)).toEqual(
+      samples.map((i) => String(2 * i)),
+    );
+    expect(stampsOf(log.value().data)).toEqual(stamps.map((t) => t.valueOf()));
+  }, 40_000);
+
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
-    const time = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const data = await newStoredChannel(admin);
     const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
-    await admin.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
+    await admin.write(start, { time: stamps, [data.key]: [1, 2, 3] });
     const reader = await createTestClientWithPolicy(admin, {
       name: id.create(),
       objects: [
-        channel.resourceID(time.key),
         channel.resourceID(data.key),
         channel.resourceID(output.key),
         framer.TYPE_RESOURCE_ID,

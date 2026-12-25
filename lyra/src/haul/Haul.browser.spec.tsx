@@ -10,7 +10,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
@@ -300,39 +300,44 @@ describe("Haul.useDropTarget on a button", () => {
     return <Button.Button {...props} {...dropProps} />;
   };
 
-  const border = (el: Element): string => computed(el, "border-top-color");
   const ring = (el: Element): string => computed(el, "box-shadow");
 
-  it("should paint the drop border once on a bordered button", async () => {
+  it("should tint a button over its own fill and ring it", async () => {
     await renderThemed(
       <Haul.Provider>
         <CatSource />
-        <Target variant="outlined" borderColor={5}>
-          Bordered
-        </Target>
+        <Target variant="outlined">Target</Target>
       </Haul.Provider>,
     );
-    const target = screen.getByText("Bordered");
+    const target = screen.getByText("Target");
+    const fill = computed(target, "background-color");
     fireEvent.dragStart(screen.getByTestId("source"), DRAG);
-    expect(border(target)).toBe(resolve("var(--haul-border-color)"));
-    expect(ring(target)).toBe("none");
+    expect(dropHighlight(target)).toBe("light");
+    expect(computed(target, "background-color")).toBe(fill);
+    expect(ring(target)).toContain(resolve("var(--haul-border-color)"));
+    expect(computed(target, "outline-style")).toBe("none");
     fireEvent.dragEnter(target, DRAG);
-    expect(border(target)).toBe(resolve("var(--haul-over-border-color)"));
-    expect(ring(target)).toBe("none");
+    expect(dropHighlight(target)).toBe("strong");
+    expect(computed(target, "background-color")).toBe(fill);
+    expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
+    expect(computed(target, "outline-color")).toBe(resolve("var(--pluto-primary-z)"));
+    expect(computed(target, "outline-width")).toBe("1px");
+    expect(computed(target, "outline-offset")).toBe("0px");
   });
 
-  it("should draw the drop border as a ring on a borderless button", async () => {
+  it("should keep the tint over the fill of a hovered button", async () => {
     await renderThemed(
       <Haul.Provider>
         <CatSource />
-        <Target variant="text">Borderless</Target>
+        <Target variant="outlined">Target</Target>
       </Haul.Provider>,
     );
-    const target = screen.getByText("Borderless");
+    const target = screen.getByText("Target");
+    await userEvent.hover(target);
+    const hovered = computed(target, "background-color");
     fireEvent.dragStart(screen.getByTestId("source"), DRAG);
-    expect(ring(target)).toContain(resolve("var(--haul-border-color)"));
-    fireEvent.dragEnter(target, DRAG);
-    expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
+    expect(computed(target, "background-color")).toBe(hovered);
+    expect(dropHighlight(target)).toBe("light");
   });
 });
 

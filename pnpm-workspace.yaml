@@ -17,6 +17,7 @@ packages:
   - drift
   - freighter/ts
   - lyra
+  - manager
   - oracle/lsp/extensions/vscode
   - pluto
   - site/common
@@ -35,47 +36,39 @@ fetchRetries: 5
 
 trustPolicy: no-downgrade
 trustPolicyExclude:
-  # Old major versions that predate provenance on their package, so the downgrade is
-  # against a newer release the tree never installs.
-  - 'semver@6.3.1'
   # The vercel/vercel monorepo stopped attaching provenance attestations partway through
   # each package's history. Every release still comes from the same GitHub Actions
   # trusted publisher and carries the same registry signature, so the only thing lost is
   # the attestation.
-  - '@vercel/cli-config@0.4.0'
-  - '@vercel/cli-exec@1.0.1'
-  - '@vercel/functions@3.11.3'
-  - '@vercel/oidc@4.0.9'
-  - '@vercel/oidc-aws-credentials-provider@3.3.21'
-  - '@vercel/routing-utils@6.6.1'
+  - '@vercel/cli-config@0.6.2'
+  - '@vercel/cli-exec@2.0.3'
+  - '@vercel/functions@4.0.6'
+  - '@vercel/oidc@6.0.6'
+  - '@vercel/oidc-aws-credentials-provider@4.0.6'
+  - '@vercel/routing-utils@6.6.5'
 lockfile:
   includeResolutionSettings: true
 
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
-  # GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w. glob 13 breaks on minimatch 11, so glob
-  # moves to 14 as well. Lift when eslint, typescript-estree, vsce, and
-  # vscode-languageclient move to it.
-  '@vercel/nft>glob': ^14.0.3
+  # GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w. Lift when vsce moves to it.
   minimatch@10: ^11.0.10
   # GHSA-72fp-85cc-g945 and others. node-pre-gyp 2.0.3 asks for tar 7, but loads it
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
   '@mapbox/node-pre-gyp>tar': ^8.0.2
-  # CVE-2026-140009. @remotion/renderer pins ws 8.21.0. Lift when Remotion moves to ws
-  # 8.23 or later.
-  '@remotion/renderer>ws': ^8.23.1
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, and
+  # GHSA-25qv-j4h4-x525, which only the ws repository lists. @remotion/renderer pins ws
+  # 8.23.0. Lift when Remotion moves to ws 8.23.4 or later.
+  '@remotion/renderer>ws': ^8.23.4
   # @remotion/bundler pins esbuild 0.28.1. Each package that does not declare esbuild
   # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest.
   # Lift when Remotion moves to esbuild 0.28.2 or later.
   '@remotion/bundler>esbuild': ^0.28.2
-  # CVE-2026-137201. @remotion/studio pins semver 7.5.3 up to its latest release. Lift
-  # when Remotion moves to semver 7.8.6 or later.
-  '@remotion/studio>semver': ^7.8.6
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.
-  '@codingame/monaco-vscode-api>dompurify': ^3.5.1
+  '@codingame/monaco-vscode-api>dompurify': ^3.5.2
   # GHSA-9j36-46c5-8qff, GHSA-2xp8-p559-r942, and GHSA-4x64-245j-54h4. svgo 4.1 and
   # css-select 6 both ask for css-what 7. Lift when svgo moves to css-what 8.1 or later.
   css-what@7: ^8.1.0
@@ -86,10 +79,6 @@ overrides:
   # domutils moves. Lift when postcss-html moves to htmlparser2 11 or later.
   'htmlparser2@9>domutils': ^4.1.0
 
-# Replaces makeRe(), which minimatch 11 removes. Lift with the minimatch override.
-patchedDependencies:
-  vscode-languageclient@11.0.0: patches/npm/vscode-languageclient@11.0.0.patch
-
 catalogMode: strict
 catalogPrune: true
 autoDedupe: true
@@ -98,45 +87,47 @@ allowBuilds:
   '@vscode/vsce-sign': false
   core-js: false
   esbuild: true
-  protobufjs: false
   sharp: true
 
 catalog:
-  '@arethetypeswrong/cli': ^0.18.5
+  '@arethetypeswrong/cli': ^0.18.6
   '@astrojs/check': ^0.9.12
-  '@astrojs/markdown-satteri': ^0.4.10
-  '@astrojs/mdx': ^8.1.6
-  '@astrojs/react': ^7.1.9
-  '@astrojs/vercel': ^11.0.22
-  '@aws-sdk/client-kms': ^3.1171.0
-  '@aws-sdk/client-s3': ^3.1171.0
-  '@babel/core': ^7.29.7
-  '@babel/plugin-transform-react-jsx': ^7.29.7
-  '@clerk/astro': ^4.1.26
-  '@codingame/monaco-vscode-api': ^39.0.5
-  '@codingame/monaco-vscode-editor-api': ^39.0.5
-  '@codingame/monaco-vscode-extension-api': ^39.0.5
-  '@codingame/monaco-vscode-languages-service-override': ^39.0.5
-  '@codingame/monaco-vscode-textmate-service-override': ^39.0.5
-  '@codingame/monaco-vscode-theme-defaults-default-extension': ^39.0.5
-  '@codingame/monaco-vscode-theme-service-override': ^39.0.5
-  '@electric-sql/pglite': ^0.5.16
-  '@eslint-react/eslint-plugin': ^5.30.4
+  '@astrojs/markdown-satteri': ^0.5.0
+  '@astrojs/mdx': ^8.2.0
+  '@astrojs/react': ^7.1.10
+  '@astrojs/vercel': ^12.0.2
+  '@aws-sdk/client-kms': ^3.1194.0
+  '@aws-sdk/client-s3': ^3.1194.0
+  '@babel/core': ^7.29.21
+  '@babel/plugin-transform-react-jsx': ^7.29.17
+  '@clerk/astro': ^4.2.1
+  '@codingame/monaco-vscode-api': ^41.0.0
+  '@codingame/monaco-vscode-editor-api': ^41.0.0
+  '@codingame/monaco-vscode-extension-api': ^41.0.0
+  '@codingame/monaco-vscode-languages-service-override': ^41.0.0
+  '@codingame/monaco-vscode-textmate-service-override': ^41.0.0
+  '@codingame/monaco-vscode-theme-defaults-default-extension': ^41.0.0
+  '@codingame/monaco-vscode-theme-service-override': ^41.0.0
+  # Held at 0.5. 0.6 moves the portal specs from Postgres 18 to 19. Lift when the
+  # production database runs Postgres 19.
+  '@electric-sql/pglite': ^0.5.17
+  '@eslint-react/eslint-plugin': ^5.30.9
   '@eslint/js': ^10.0.1
-  '@fontsource-variable/inter': ^5.3.0
-  # Held at 5.2.8. 5.3.0 drops the liga feature, so "->" no longer renders as an arrow.
+  '@fontsource-variable/inter': ^5.3.2
+  # Held at 5.2.8. Later versions, up to 5.3.1, drop the liga feature, so "->" no longer
+  # renders as an arrow.
   '@fontsource/geist-mono': 5.2.8
   '@juggle/resize-observer': ^3.4.0
-  '@neondatabase/serverless': ^1.2.1
+  '@neondatabase/serverless': ^1.2.2
   '@opentelemetry/api': ^1.10.0
   '@prettier/plugin-xml': ^3.4.2
-  '@reduxjs/toolkit': ^2.15.0
-  '@remotion/bundler': ^4.0.545
-  '@remotion/renderer': ^4.0.545
-  '@rolldown/plugin-babel': ^0.3.1
-  '@rollup/plugin-node-resolve': ^16.0.3
-  '@rollup/plugin-replace': ^6.0.3
-  '@stylistic/eslint-plugin': ^6.0.1
+  '@reduxjs/toolkit': ^2.16.0
+  '@remotion/bundler': ^4.0.551
+  '@remotion/renderer': ^4.0.551
+  '@rolldown/plugin-babel': ^0.3.2
+  '@rollup/plugin-node-resolve': ^16.1.0
+  '@rollup/plugin-replace': ^6.1.0
+  '@stylistic/eslint-plugin': ^6.1.0
   '@synnaxlabs/alamos': workspace:^
   '@synnaxlabs/arc': workspace:^
   '@synnaxlabs/bench': workspace:^
@@ -151,7 +142,7 @@ catalog:
   '@synnaxlabs/tsconfig': workspace:^
   '@synnaxlabs/vite-plugin': workspace:^
   '@synnaxlabs/x': workspace:^
-  '@tanstack/react-virtual': ^3.14.26
+  '@tanstack/react-virtual': ^3.15.4
   '@tauri-apps/api': ^2.13.0
   '@tauri-apps/cli': ^2.13.1
   '@tauri-apps/plugin-deep-link': ^2.6.3
@@ -163,101 +154,101 @@ catalog:
   '@tauri-apps/plugin-store': ^2.5.1
   '@tauri-apps/plugin-updater': ^2.14.1
   '@testing-library/react': ^16.3.3
-  '@testing-library/user-event': ^14.6.12
+  '@testing-library/user-event': ^14.6.15
   '@types/babel__core': ^7.20.5
   '@types/d3-scale': ^4.0.9
   '@types/d3-time': ^3.0.4
   '@types/hast': ^3.0.5
   '@types/jsdom': ^30.0.0
-  '@types/node': ^26.6.6
+  '@types/node': ^26.6.12
   '@types/pluralize': ^0.0.33
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
   '@types/ws': ^8.18.2
-  '@vercel/oidc-aws-credentials-provider': ^3.3.21
-  '@vitejs/plugin-react': ^6.3.0
-  '@vitest/browser-playwright': ^5.1.1
-  '@vitest/coverage-v8': ^5.1.1
+  '@vercel/oidc-aws-credentials-provider': ^4.0.6
+  '@vitejs/plugin-react': ^6.3.1
+  '@vitest/browser-playwright': ^5.1.2
+  '@vitest/coverage-v8': ^5.1.2
   '@vscode/vsce': ^4.1.1
-  '@xyflow/react': ^13.0.2
-  algoliasearch: ^5.65.0
-  astro: ^7.4.13
+  '@xyflow/react': ^13.1.0
+  algoliasearch: ^5.68.0
+  astro: ^7.5.2
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
-  compromise: ^14.20.0
-  compromise-dates: ^3.11.0
+  compromise: ^14.22.0
+  compromise-dates: ^3.13.0
+  cspell: ^9.8.0
   d3-scale: ^4.0.3
-  d3-time: ^3.1.0
-  dompurify: ^3.4.18
+  d3-time: ^3.1.1
+  dompurify: ^3.5.2
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   error-stack-parser: ^2.1.4
-  es-check: ^9.8.1
+  es-check: ^9.9.2
   esbuild: ^0.28.2
-  eslint: ^10.15.0
-  eslint-plugin-baseline-js: ^0.7.7
-  eslint-plugin-jsdoc: 65.4.12
+  eslint: ^10.17.0
+  eslint-plugin-baseline-js: ^0.7.8
+  eslint-plugin-jsdoc: 65.9.1
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-simple-import-sort: ^14.0.0
-  fake-indexeddb: ^6.2.8
-  fflate: ^0.8.3
-  globals: ^17.14.0
+  fake-indexeddb: ^6.2.9
+  fflate: ^0.8.4
+  globals: ^17.15.0
   gray-matter: ^4.0.3
   hast-util-from-html: ^2.1.0
-  hast-util-to-mdast: ^10.1.3
-  immer: ^11.2.10
-  jsdom: ^31.0.1
-  knip: ^6.46.0
-  mathjs: ^15.2.0
+  hast-util-to-mdast: ^10.1.4
+  immer: ^11.2.15
+  jsdom: ^31.3.0
+  knip: ^6.57.0
+  mathjs: ^15.3.0
   mdast-util-gfm: ^3.1.0
-  mdast-util-to-markdown: ^2.2.3
+  mdast-util-to-markdown: ^2.2.6
   playwright: ^1.66.0
   pluralize: ^8.0.0
-  postcss: ^8.5.30
+  postcss: ^8.5.35
   postcss-html: ^2.0.1
   postcss-selector-parser: ^7.2.1
   postcss-value-parser: ^4.2.0
   # Pinned exactly. posthog-js publishes several times a day, so a range resolves to a
   # release minutes old and trips the minimum release age gate.
-  posthog-js: 1.450.1
-  prettier: ^3.10.1
+  posthog-js: 1.467.3
+  prettier: ^3.10.3
   prettier-plugin-astro: ^1.1.2
   prettier-plugin-sh: ^0.20.2
   prettier-plugin-toml: ^4.1.0
   react: ^19.3.1
   react-dom: ^19.3.1
   react-icons: ^5.7.0
-  react-redux: ^9.3.1
+  react-redux: ^9.3.2
   remark: ^15.0.1
   remark-gfm: ^4.0.1
-  remotion: ^4.0.545
-  resend: ^6.39.0
-  rolldown: ~1.2.19
-  rollup: ^4.62.2
+  remotion: ^4.0.551
+  resend: ^6.50.0
+  rollup: ^5.2.0
   satteri: ^0.11.7
-  sharp: ^0.35.5
-  shiki: ^4.5.0
-  source-map-js: ^1.2.3
+  sharp: ^0.35.6
+  shiki: ^4.7.0
+  source-map-js: ^1.3.0
   strip-markdown: ^6.0.0
-  stylelint: ^18.0.0
-  stylelint-config-standard: ^41.0.0
-  tsx: ^4.23.15
-  turbo: ^2.11.13
-  typescript: ^7.0.2
-  typescript-eslint: ^8.73.0
+  stylelint: ^18.2.0
+  stylelint-config-standard: ^41.1.0
+  tsx: ^4.23.16
+  turbo: ^2.11.17
+  typescript: ^7.1.2
+  typescript-eslint: ^8.77.0
   undici: ^8.14.1
   uuid: ^14.0.3
-  vite: ^8.3.4
-  vitest: ^5.1.1
+  vite: ^8.4.5
+  vitest: ^5.1.2
   vitest-browser-react: ^2.3.0
-  vscode: npm:@codingame/monaco-vscode-extension-api@^39.0.5
-  vscode-jsonrpc: ^10.0.0
-  vscode-languageclient: ^11.0.0
+  vscode: npm:@codingame/monaco-vscode-extension-api@^41.0.0
+  vscode-jsonrpc: ^10.0.2
+  vscode-languageclient: ^12.0.0
   vscode-oniguruma: ^2.0.1
-  vscode-textmate: ^9.3.2
-  web-features: ^3.48.0
-  webpack: ^5.112.2
-  ws: ^8.23.0
+  vscode-textmate: ^9.4.1
+  web-features: ^3.51.0
+  webpack: ^5.114.1
+  ws: ^8.23.4
   zod: ^4.6.7
 
 # TypeScript 6 pins for tooling that needs the JS Compiler API, which TS 7 no longer
@@ -267,5 +258,9 @@ catalogs:
     typescript: ^6.0.3
 # Dependencies do not install agent skills into the repository.
 permissions:
+  '@reduxjs/toolkit':
+    skills: false
   compromise:
+    skills: false
+  posthog-js:
     skills: false

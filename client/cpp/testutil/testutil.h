@@ -56,36 +56,18 @@ extern std::mt19937 random_generator(const std::string &suite_name);
 /// @return a unique channel name.
 extern std::string make_unique_channel_name(const std::string &base_name);
 
+/// @brief creates a virtual channel with a unique name that starts with name.
 synnax::channel::Channel create_virtual_channel(
     const synnax::Synnax &client,
-    const x::telem::DataType &data_type = x::telem::FLOAT32_T
+    const x::telem::DataType &data_type = x::telem::FLOAT32_T,
+    const std::string &name = "virtual"
 );
 
-/// @brief creates a channel that the Core stores, with no index channel. A writer gives
-/// its time by group.
+/// @brief creates a channel that the Core stores. A writer gives its time by group.
 synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const x::telem::DataType &data_type = x::telem::FLOAT32_T
 );
-
-/// @brief creates an index channel, for a spec of a path that serves the index channels
-/// that a Core still holds.
-/// @param name the start of the unique name of the channel.
-synnax::channel::Channel
-create_index_channel(const synnax::Synnax &client, const std::string &name = "index");
-
-/// @brief creates a channel on the index channel with key index.
-/// @param name the start of the unique name of the channel.
-synnax::channel::Channel create_indexed_channel(
-    const synnax::Synnax &client,
-    const std::string &name,
-    const x::telem::DataType &data_type,
-    synnax::channel::Key index
-);
-
-/// @returns a new index channel, and a new float32 channel on it.
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(const synnax::Synnax &client);
 
 /// @brief sends body to the Core's HTTP API at path as the test user, for a route that
 /// the C++ client does not have.

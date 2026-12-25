@@ -18,8 +18,24 @@ import {
   payloadZ,
 } from "@/channel/types.gen";
 
-/** Contains parameters for creating a new channel. Only the Core sets builtin. */
-export type New = Omit<z.input<typeof payloadZ>, "builtin">;
+/**
+ * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
+ * field it does not know.
+ */
+export const newZ = z.strictObject(
+  payloadZ.pick({
+    name: true,
+    leaseholder: true,
+    dataType: true,
+    virtual: true,
+    concurrency: true,
+    group: true,
+    description: true,
+  }).shape,
+);
+
+/** The properties of a new channel. */
+export type New = z.input<typeof newZ>;
 
 /** A channel as a caller names it: a key, or a path that the Core reads. */
 export type Lookup = Key | Name;
@@ -80,6 +96,13 @@ export const recordLookup = (text: string): Lookup => {
 
 /** The lowest key that a channel can have: a key holds its Core above 20 bits. */
 export const MIN_KEY = 2 ** 20;
+
+/**
+ * @returns true when the clock of a series is a calculation's own, which is no channel.
+ * Such a clock gives each stamp one sample.
+ */
+export const isCalculationClock = (clock: number): boolean =>
+  clock > 0 && clock < MIN_KEY;
 
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>

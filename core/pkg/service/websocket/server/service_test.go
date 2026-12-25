@@ -17,14 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -469,7 +467,7 @@ var _ = Describe("Service", func() {
 			s := newServer()
 			s.Auth = auth.Auth{Variant: auth.BasicAuth{
 				Username: "admin",
-				Password: createSecret(ctx),
+				Password: new(createSecret(ctx)),
 			}}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Auth).To(Equal(s.Auth))
@@ -501,7 +499,7 @@ var _ = Describe("Service", func() {
 				return auth.BearerAuth{Token: k}
 			}),
 			Entry("basic", func(k secret.Key) auth.AuthVariant {
-				return auth.BasicAuth{Username: "admin", Password: k}
+				return auth.BasicAuth{Username: "admin", Password: new(k)}
 			}),
 			Entry("API key header", func(k secret.Key) auth.AuthVariant {
 				return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
@@ -652,16 +650,10 @@ var _ = Describe("Channels", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat := env.Status
+		rackSvc := env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		secrets, certs := openSecrets(ctx, db, stat, rackKey)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{

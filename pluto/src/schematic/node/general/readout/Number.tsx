@@ -9,10 +9,11 @@
 
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
@@ -52,10 +53,14 @@ export const Number = ({
   const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { ref: stripRef, box: stripBox } =
     BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const [offNominal, setOffNominal] = useState(false);
+  const faded = Lens.useFaded(nodeKey);
   const sample = Value.numberSource({ channel, rollingAverage });
-  const { width, groupWidth, stale } = Value.use({
+  const { width, groupWidth, stale, received } = Value.use({
     aetherKey: nodeKey,
+    faded,
     color: resolve(textColor),
+    fill: resolve(fillColor),
     level,
     box: loading ? box.ZERO : content,
     telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
@@ -69,6 +74,12 @@ export const Number = ({
     },
     stalenessTimeout,
     placeholder: Primitive.PLACEHOLDER,
+  });
+  Lens.useReport(nodeKey, {
+    reading: true,
+    offNominal: offNominal && redline.bands.length > 0,
+    lost:
+      unreadable || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame
@@ -85,6 +96,8 @@ export const Number = ({
           <BandStrip.BandStrip
             ref={stripRef}
             aetherKey={`${nodeKey}-strip`}
+            faded={faded}
+            onOffNominalChange={setOffNominal}
             box={loading ? box.ZERO : stripBox}
             source={sample}
             scale={redline}

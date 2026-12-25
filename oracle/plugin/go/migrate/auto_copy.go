@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
@@ -88,6 +89,8 @@ func generateAutoCopy(
 }
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
+
+var goPrimitives = goprimitives.Mapper()
 
 type fileData struct {
 	Package string
@@ -741,10 +744,12 @@ func (c *collector) sameMapShape(typ resolution.Type, oldMap resolution.TypeRef)
 // new version of oldRef: another primitive Go type, another declaration,
 // a union in place of a struct or the reverse, or another kind or size of list or map.
 func (c *collector) heldTypeChanged(oldRef, newRef resolution.TypeRef) bool {
-	oldGo, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
-	newGo, newPrim := typemap.PrimitiveGoType(newRef.Name)
+	_, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
+	_, newPrim := typemap.PrimitiveGoType(newRef.Name)
 	if oldPrim || newPrim {
-		return !oldPrim || !newPrim || oldGo != newGo
+		return !oldPrim || !newPrim ||
+			goPrimitives.Map(oldRef.Name).TargetType !=
+				goPrimitives.Map(newRef.Name).TargetType
 	}
 	if builtinKind(oldRef) != builtinKind(newRef) ||
 		len(oldRef.TypeArgs) != len(newRef.TypeArgs) || !sameSize(oldRef, newRef) {
@@ -822,17 +827,10 @@ func (c *collector) structFuncFromForms(
 			continue
 		}
 		name := naming.GetFieldName(oldField)
-		// A type moving to another resource copies when its shape holds, and
-		// otherwise needs a hand-written step that the build requires.
-		if c.declarationMismatch(oldField.Type, newField.Type) &&
-			c.movedResource(oldField.Type, newField.Type) {
-			if oldField.Optional == newField.Optional &&
-				c.sameShape(oldField.Type, newField.Type) {
-				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
-					oldField.Optional)
-			} else {
-				c.addHandField(&fn, goName, recv+"."+name, name)
-			}
+		if c.addMoved(
+			&fn, oldField.Type, newField.Type, recv+"."+name, name,
+			oldField.Optional, newField.Optional,
+		) {
 			continue
 		}
 		if !oldField.Optional && !newField.Optional &&
@@ -860,10 +858,10 @@ func (c *collector) structFuncFromForms(
 func (c *collector) addParents(
 	fn *funcData, recv string, oldSF, newSF resolution.StructForm,
 ) []resolution.TypeRef {
-	newExtends := make(set.Set[string], len(newSF.Extends))
+	newExtends := make(map[string]resolution.TypeRef, len(newSF.Extends))
 	for _, ext := range newSF.Extends {
 		if newParent, ok := ext.Resolve(c.newTable); ok {
-			newExtends.Add(naming.GetGoName(newParent))
+			newExtends[naming.GetGoName(newParent)] = ext
 		}
 	}
 	var copied []resolution.TypeRef
@@ -873,10 +871,14 @@ func (c *collector) addParents(
 			continue
 		}
 		name := naming.GetGoName(oldParent)
-		if !newExtends.Contains(name) {
+		newExt, ok := newExtends[name]
+		if !ok {
 			continue
 		}
-		c.addField(fn, ext, recv+"."+name, name, false)
+		accessor := recv + "." + name
+		if !c.addMoved(fn, ext, newExt, accessor, name, false, false) {
+			c.addField(fn, ext, accessor, name, false)
+		}
 		copied = append(copied, ext)
 	}
 	return copied
@@ -915,7 +917,8 @@ func (c *collector) unionFunc(
 		newForm := variantForm(newUF, nv, c.newTable)
 		vf := c.structFuncFromForms(variantName, "", "", "variant", oldForm, newForm)
 		fn.dropped = fn.dropped || c.dropsField(vf.Fields, oldForm, newForm) ||
-			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type))
+			(!ov.Inline && c.declarationMismatch(ov.Type, nv.Type) &&
+				!c.movedResource(ov.Type, nv.Type))
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
@@ -1130,6 +1133,26 @@ func sameEnumValues(a, b resolution.EnumForm) bool {
 		if old, ok := values[v.Name]; !ok || old != v.Value {
 			return false
 		}
+	}
+	return true
+}
+
+// addMoved adds to fn a field or parent whose type moved to another resource: a copy
+// when the shape holds, else a hand-written step that the build requires. It reports
+// false when the type did not move.
+func (c *collector) addMoved(
+	fn *funcData,
+	oldRef, newRef resolution.TypeRef,
+	accessor, goName string,
+	oldOptional, newOptional bool,
+) bool {
+	if !c.declarationMismatch(oldRef, newRef) || !c.movedResource(oldRef, newRef) {
+		return false
+	}
+	if oldOptional == newOptional && c.sameShape(oldRef, newRef) {
+		c.addMovedField(fn, oldRef, newRef, accessor, goName, oldOptional)
+	} else {
+		c.addHandField(fn, fn.GoName, accessor, goName)
 	}
 	return true
 }
@@ -1575,7 +1598,7 @@ func (c *collector) classifyMap(
 	if c.isSameType(valResolved) {
 		return classification{inline: accessor}
 	}
-	keyGo, ok := typemap.PrimitiveGoType(keyRef.Name)
+	keyGo, ok := c.primitiveGoType(keyRef.Name)
 	if !ok {
 		return classification{omit: true}
 	}
@@ -1587,6 +1610,29 @@ func (c *collector) classifyMap(
 		Type:     "map[" + keyGo + "]" + c.resolveNewTypeName(valResolved),
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
+}
+
+// primitiveGoType returns the Go type that the types plugin gives the primitive name,
+// and adds its import. It returns false when name is not a primitive.
+func (c *collector) primitiveGoType(name string) (string, bool) {
+	if _, ok := typemap.PrimitiveGoType(name); !ok {
+		return "", false
+	}
+	mapping := goPrimitives.Map(name)
+	if len(mapping.Imports) == 0 {
+		return mapping.TargetType, true
+	}
+	importPath := mapping.Imports[0].Path
+	imp, ok := c.imports[importPath]
+	if !ok {
+		imp = importEntry{Alias: naming.AssumedImportName(importPath), Path: importPath}
+		if alias, forced := c.aliases[importPath]; forced {
+			imp.Alias = alias
+		}
+		c.imports[importPath] = imp
+	}
+	_, typeName, _ := strings.Cut(mapping.TargetType, ".")
+	return imp.Alias + "." + typeName, true
 }
 
 // classifyNested copies a list or map held in another list or map when every type it

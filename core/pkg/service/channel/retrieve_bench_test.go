@@ -15,7 +15,6 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -88,8 +87,8 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	}
 }
 
-// createBenchChannels creates an index channel, a stored channel on it, and count
-// calculated channels off the stored channel. It returns the keys of the calculated
+// createBenchChannels creates a stored channel and count calculated channels. It
+// returns the keys of the calculated
 // channels.
 func createBenchChannels(
 	b *testing.B,
@@ -98,20 +97,9 @@ func createBenchChannels(
 	count int,
 ) []channel.Key {
 	b.Helper()
-	idx := channel.Channel{
-		Name:     "bench_time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).Create(b.Context(), &idx)
-	}); err != nil {
-		b.Fatalf("failed to create index channel: %v", err)
-	}
 	base := channel.Channel{
-		Name:       "bench_base",
-		DataType:   telem.Float32T,
-		LocalIndex: idx.LocalKey,
+		Name:     "bench_base",
+		DataType: telem.Float32T,
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).Create(b.Context(), &base)
@@ -121,10 +109,10 @@ func createBenchChannels(
 	calcs := make([]channel.Channel, count)
 	for i := range calcs {
 		calcs[i] = channel.Channel{
-			Name:        fmt.Sprintf("bench_calc_%d", i),
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     fmt.Sprintf("bench_calc_%d", i),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 	}
 	if err := db.WithTx(b.Context(), func(tx gorp.Tx) error {
@@ -153,7 +141,10 @@ func BenchmarkRetrieve(b *testing.B) {
 	env := newBenchEnv(b, count)
 	defer env.close(b)
 	ctx := b.Context()
-	virtual := channel.And(channel.MatchVirtual(true), channel.MatchIsIndex(false))
+	virtual := channel.And(
+		channel.MatchVirtual(true),
+		channel.MatchDataTypes(telem.Float32T),
+	)
 	entries := func(b *testing.B, where channel.Filter, n int) {
 		b.Helper()
 		var channels []channel.Channel
