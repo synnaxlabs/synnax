@@ -321,6 +321,8 @@ export const use = ({
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
   // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
+  // Whether the drag in progress sent a pan change, so its release is no click.
+  const pannedRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -355,7 +357,9 @@ export const use = ({
   ): void => {
     const stage = "end";
     const selection = selectionOf(box_, canvas, bound);
-    const isClick_ = isClick(box_) || (mode === "zoom" && isSmallZoom(selection));
+    const panned = mode === "pan" && pannedRef.current;
+    const isClick_ =
+      !panned && (isClick(box_) || (mode === "zoom" && isSmallZoom(selection)));
     if (isClick_ && mode === "zoom") setMaskBox(box.ZERO);
     const isContext = button === RIGHT_BUTTON;
     // This prevents clicks from being registered as a drag
@@ -366,7 +370,7 @@ export const use = ({
     setStateRef((prev) => {
       if (mode === "pan") {
         const next = handlePan(box_, prev, canvas);
-        if (next === null || box.equals(next, prev)) return prev;
+        if (!panned && box.equals(next, prev)) return prev;
         onChange?.({ box: next, mode, stage, cursor });
         return next;
       }
@@ -401,6 +405,10 @@ export const use = ({
     if (canvasRef.current == null) return;
     const mode = modeOf(gestures, button, held);
     const canvas = box.construct(canvasRef.current);
+    if (stage === "start") {
+      pannedRef.current = false;
+      prevCursorRef.current = cursor;
+    }
     // A drag can end in any mode. A select end clears its bound once it reads it.
     if (stage === "end" && mode !== "select") dragBoundRef.current = null;
     if (mode == null) return;
@@ -447,9 +455,13 @@ export const use = ({
     }
 
     setMaskBox((prev) => (!box.areaIsZero(prev) ? box.ZERO : prev));
-    if (xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD)
+    if (
+      stage === "during" &&
+      xy.distance(cursor, prevCursorRef.current) < CURSOR_TRANSLATION_THRESHOLD
+    )
       return;
     prevCursorRef.current = cursor;
+    if (stage === "during") pannedRef.current = true;
     const next = handlePan(box_, stateRef.current, canvas);
     onChange?.({ box: next, mode, stage, cursor });
   };
