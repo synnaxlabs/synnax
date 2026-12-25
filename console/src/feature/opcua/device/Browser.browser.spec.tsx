@@ -115,6 +115,25 @@ describe("Browser structures", () => {
     });
     await screen.findByText("TestMotor.Position.X");
   });
+
+  it("should show a node once when the root lists it twice", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const { wrapper } = await createConsoleWrapper({ client });
+    // A server lists a node once for each hierarchical reference to it.
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [MOTOR, MOTOR] },
+    });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
+    await root.answered;
+    expect(await screen.findAllByText("TestMotor")).toHaveLength(1);
+  });
 });
 
 const variable = (name: string): OPCUA.Device.ScannedNode => ({
@@ -537,6 +556,32 @@ describe("Browser limits", () => {
     await screen.findByText("TankLevel");
     expect(statuses).toHaveLength(1);
   });
+
+  it("should count each node once in the warning", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [TANK, TANK, PUMP], truncated: true },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    render(
+      <>
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({ message: "Showing the first 2 nodes" }),
+      ]),
+    );
+  });
 });
 
 describe("Browser shared nodes", () => {
@@ -547,7 +592,10 @@ describe("Browser shared nodes", () => {
         type: OPCUA.Device.BROWSE_COMMAND_TYPE,
         data: { channels: channels.map(variable) },
       });
-      fireEvent.click((await screen.findAllByText(name))[index]);
+      await waitFor(() =>
+        expect(screen.getAllByText(name).length).toBeGreaterThan(index),
+      );
+      fireEvent.click(screen.getAllByText(name)[index]);
       await browse.answered;
     };
     await expand("TankPressure", 0, ["Shared"]);

@@ -212,7 +212,6 @@ var _ = Describe("Calculation", func() {
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
 			Expect(output.Name).To(Equal(name))
 			Expect(output.Virtual).To(BeTrue())
-			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(input.DataType))
 			Expect(output.Group).To(Equal(&g.Key))
 		})

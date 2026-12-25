@@ -70,6 +70,10 @@ var (
 	imexSvc    *imex.Service
 	arcTable   *arc.Table
 	clock      *timetestutil.Clock
+	// moves and importRetired are the ImportOptions.Move and the ImportRetired of the
+	// suite. Nil means none.
+	moves         gorp.MoveFunc
+	importRetired func(arc.Arc) (arc.RetiredIndexes, error)
 	// calculationSvc stores the calculations of the suite.
 	calculationSvc *calculation.Service
 )
@@ -118,7 +122,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			racktestutil.CreateDriverRole(ctx, db, roleSvc),
 		),
 	}))
-	imexSvc = imex.NewService()
+	imexSvc = imex.NewService(imex.ServiceConfig{
+		Moves: func(imex.Envelope, imex.ImportOptions) gorp.MoveFunc { return moves },
+	})
 	arcTable = MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
 	arcTaskSvc = MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{
 		DB: db,
@@ -137,15 +143,26 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return rackSvc.NewWriter(tx).Create(ctx, testRack)
 	})).To(Succeed())
 	svc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-		DB:                  db,
-		Table:               arcTable,
-		Channel:             channelSvc,
-		Group:               groupSvc,
-		Task:                taskSvc,
-		MatchTasks:          arcTaskSvc.MatchArcs,
-		Status:              statusSvc,
-		Calculation:         calculationSvc,
-		ImEx:                imexSvc,
+		DB:          db,
+		Table:       arcTable,
+		Channel:     channelSvc,
+		Group:       groupSvc,
+		Task:        taskSvc,
+		MatchTasks:  arcTaskSvc.MatchArcs,
+		Status:      statusSvc,
+		Calculation: calculationSvc,
+		ImEx:        imexSvc,
+		ImportRetired: func(
+			_ context.Context,
+			_ gorp.Tx,
+			a arc.Arc,
+			_ imex.ImportOptions,
+		) (arc.RetiredIndexes, error) {
+			if importRetired == nil {
+				return arc.RetiredIndexes{}, nil
+			}
+			return importRetired(a)
+		},
 		TextSweepQuiescence: 5 * telem.Second,
 		TextSweepThreshold:  1,
 		TaskSyncDebounce:    5 * telem.Millisecond,

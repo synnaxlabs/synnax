@@ -63,8 +63,6 @@ interface Held extends cacheTile.Result {
   block?: cacheBlock.Block;
   // True once a history change named the tile. It draws until it reads again.
   stale: boolean;
-  // The refusal of the tile's time, when the caller may not read it.
-  timeStatus?: status.Status;
 }
 
 interface Memo {
@@ -357,7 +355,6 @@ export class Plot {
     const snapshot = {
       series: new MultiSeries(series),
       time: times == null ? undefined : new MultiSeries(times),
-      timeStatus: tiles.find((t) => t.timeStatus != null)?.timeStatus,
       stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
       end: this.end(tailSeries),
@@ -906,11 +903,7 @@ export class Plot {
         const block = cacheTile.isCut(spec)
           ? undefined
           : store.get(cacheTile.storeKey(spec));
-        const timeStatus =
-          result.denial == null
-            ? undefined
-            : status.fromException(result.denial, READ_FAILED);
-        this.held.set(key, { spec, ...result, block, stale: false, timeStatus });
+        this.held.set(key, { spec, ...result, block, stale: false });
         this.tileBreaker.reset();
         this.readFailure = null;
         this.changed();

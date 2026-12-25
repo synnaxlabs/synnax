@@ -69,23 +69,8 @@ var _ = Describe("Service", func() {
 	// update the rack r.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			secretType,
-		)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, environmentType, r.ResourceID())
+		testutil.GrantRetrieve(ctx, db, svc, u, secretType)
 	}
 	retrieveEnvironment := func(
 		ctx SpecContext,
@@ -106,14 +91,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			environmentType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, environmentType)
 	}
 	createEnvironment := func(
 		ctx SpecContext,
@@ -362,14 +340,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			testutil.Grant(ctx, db, svc, u, allWrites, environmentType, statusType)
-			testutil.Grant(
-				ctx,
-				db,
-				svc,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				secretType,
-			)
+			testutil.GrantRetrieve(ctx, db, svc, u, secretType)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apienvironment.CreateRequest{

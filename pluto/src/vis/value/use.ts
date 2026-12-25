@@ -43,10 +43,10 @@ export const use = ({
   box,
   telem,
   color,
+  fill,
   precision,
   minWidth,
   level = "small",
-  backgroundTelem,
   notation,
   location,
   stalenessColor,
@@ -57,16 +57,17 @@ export const use = ({
   group,
   sparkline,
   faded,
+  footer,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
     box,
     telem,
     color,
+    fill,
     precision,
     level,
     minWidth,
     notation,
-    backgroundTelem,
     stalenessColor,
     stalenessTimeout,
     location,
@@ -76,6 +77,7 @@ export const use = ({
     group,
     sparkline,
     faded,
+    footer,
   });
   const [, state, setState] = Aether.use({
     aetherKey,

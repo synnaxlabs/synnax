@@ -118,7 +118,7 @@ const textCell = (key: string, value: string): table.Cell => ({
 
 const valueCell = (key: string, channel: channel.Key, units = ""): table.Cell => ({
   key,
-  config: table.valueCellConfigZ.parse({ variant: "value", channel, units }),
+  config: table.readoutCellConfigZ.parse({ variant: "readout", channel, units }),
 });
 
 const createTable = (key: string, name: string, ch: Channels): table.New => ({
