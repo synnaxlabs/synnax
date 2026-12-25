@@ -884,6 +884,55 @@ TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
     EXPECT_EQ(this->slaves().size(), 2);
 }
 
+/// @brief it should save the slaves of the other masters when the Core refuses a
+/// master, and report the refusal.
+TEST_F(EtherCATScanTest, SavesTheSlavesBesideARefusedMaster) {
+    auto manager = std::make_unique<testutil::Manager>();
+    for (const auto *network: {"eth0", "bad interface"}) {
+        auto master = std::make_shared<testutil::Master>();
+        master->add_slave(identity(1, 0x2, 777, network));
+        manager->configure(network, master);
+    }
+    const auto pool = std::make_shared<engine::Pool>(
+        std::move(manager),
+        NO_SLAVE_CONFIGS
+    );
+    Scanner scanner(this->ctx, this->scan_task(), ScanTaskConfig{}, pool, NO_FILTER);
+    const auto err = scanner.scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("(" + std::to_string(this->rack.key) + ":bad interface)"),
+        std::string::npos
+    ) << err.data();
+    EXPECT_EQ(this->slave_at(1).serial, 777U);
+    EXPECT_EQ(this->slaves().size(), 1);
+}
+
+/// @brief it should save the other slaves of a bus when the Core refuses a slave, and
+/// report the refusal.
+TEST_F(EtherCATScanStatusTest, SavesTheSlavesBesideARefusedSlave) {
+    auto refused = identity(2, 0x2, 777);
+    // The Core takes input PDOs from 0x1A00 to 0x1BFF only.
+    refused.input_pdos = {
+        {.pdo_index = 0x1000,
+         .index = 0x6000,
+         .sub_index = 1,
+         .bit_length = 16,
+         .is_input = true,
+         .data_type = x::telem::INT16_T}
+    };
+    this->master->add_slave(refused);
+    const auto err = this->scanner->scan({.count = 1});
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    EXPECT_NE(
+        err.data().find("The Core refused to create Slave (1:2:777): "),
+        std::string::npos
+    ) << err.data();
+    const auto got = this->slaves();
+    ASSERT_EQ(got.size(), 1);
+    EXPECT_EQ(got.at(0).serial, 12345U);
+}
+
 /// @brief it should save no new slave for a slave whose serial number read fails,
 /// discover the slaves again every sixth scan, and report the slave once two
 /// rediscoveries in a row fail to read it.

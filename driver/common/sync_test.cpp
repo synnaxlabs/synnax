@@ -439,6 +439,42 @@ TEST(Sync, NamesEachRefusedHardware) {
     );
 }
 
+/// @brief it should give the type of the error when the Core refuses hardware with no
+/// text.
+TEST(Sync, NamesTheErrorTypeOfARefusalWithNoText) {
+    auto [sync, store] = new_sync();
+    store->alone_errs["02B"] = x::errors::Error(x::errors::VALIDATION, "");
+    const auto err = sync->sync({found("02B")});
+    ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The Core refused to create NI 9205 (02B): " + x::errors::VALIDATION.type() +
+            "."
+    );
+}
+
+/// @brief it should create hardware beside refused hardware with the text of its
+/// status as valid UTF-8.
+TEST(Sync, CreatesWithValidStatusTextBesideRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    auto res = found("01A");
+    res.status = Status{.message = "Bad \xFF"};
+    ASSERT_OCCURRED_AS(sync->sync({res, found("02B")}), REFUSED_ERROR);
+    ASSERT_EQ(store->stored.size(), 1);
+    ASSERT_EQ(store->stored[0].status.value().message, "Bad \xEF\xBF\xBD");
+}
+
+/// @brief it should forget refused hardware that a scan no longer finds.
+TEST(Sync, ForgetsRefusedHardwareThatIsGone) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    ASSERT_TRUE(sync->refused("02B").has_value());
+    ASSERT_NIL(sync->sync({}));
+    ASSERT_FALSE(sync->refused("02B").has_value());
+}
+
 /// @brief it should not mark hardware refused when its own create fails for now after
 /// the Core refuses the batch.
 TEST(Sync, KeepsHardwareWhoseOwnCreateFailsForNow) {

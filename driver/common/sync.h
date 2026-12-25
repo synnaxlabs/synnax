@@ -32,6 +32,7 @@
 #include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/common/common.h"
 #include "driver/errors/errors.h"
 
 namespace driver::common {
@@ -161,7 +162,8 @@ class Sync {
         x::telem::Timestamp retry_at;
     };
 
-    /// @brief the refused resources by match key. Sync writes it under scan_mu and mu.
+    /// @brief the refused resources that the latest scan found, by match key. Sync
+    /// writes it under scan_mu and mu.
     std::unordered_map<std::string, Refusal> refusals;
 
     /// @brief a found resource and what the scan decided for it.
@@ -174,12 +176,10 @@ class Sync {
     /// @brief returns the error that a scan reports for a refused resource, as one
     /// sentence.
     static x::errors::Error refused_error(const std::string &match, const Refusal &r) {
-        auto reason = r.err.data();
-        if (!reason.empty() && reason.back() != '.') reason += '.';
         return {
             r.err,
             "The Core refused to create " + r.resource.name + " (" + match +
-                "): " + reason,
+                "): " + error_sentence(r.err),
         };
     }
 
@@ -430,6 +430,9 @@ public:
             }
             std::ranges::reverse(results);
             std::ranges::reverse(snapshot);
+            std::erase_if(this->refusals, [&](const auto &entry) {
+                return !seen.contains(entry.first);
+            });
         }
         std::vector<Result> updated;
         std::vector<Result> to_create;
