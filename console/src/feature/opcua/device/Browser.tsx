@@ -25,7 +25,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax } from "@synnaxlabs/pluto";
-import { array, type optional } from "@synnaxlabs/x";
+import { array, type optional, unique } from "@synnaxlabs/x";
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -202,14 +202,18 @@ export const Browser = ({ target }: BrowserProps) => {
       setStat(status.create({ variant: "success", message: "Browsed OPC UA nodes" }));
       // A member's name carries its structure's name, so channels made from members of
       // different structures do not collide.
-      const nodes = channels.map((node) => ({
-        ...node,
-        name:
-          parent == null || node.field === ""
-            ? node.name
-            : `${parent.name}.${node.name}`,
-        key: nodeKey(node, parent),
-      }));
+      // A server lists a node once for each reference to it, so a node can repeat.
+      const nodes = unique.by(
+        channels.map((node) => ({
+          ...node,
+          name:
+            parent == null || node.field === ""
+              ? node.name
+              : `${parent.name}.${node.name}`,
+          key: nodeKey(node, parent),
+        })),
+        ({ key }) => key,
+      );
       opcNodesStore.setItem(nodes);
       const newNodes = nodes.map(({ key }): Tree.Node => ({ key, children: [] }));
       setInitialLoading(false);

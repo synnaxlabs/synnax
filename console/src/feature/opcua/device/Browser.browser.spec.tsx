@@ -115,6 +115,25 @@ describe("Browser structures", () => {
     });
     await screen.findByText("TestMotor.Position.X");
   });
+
+  it("should show a node once when the root lists it twice", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const { wrapper } = await createConsoleWrapper({ client });
+    // A server lists a node once for each hierarchical reference to it.
+    const root = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      data: { channels: [MOTOR, MOTOR] },
+    });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
+    await root.answered;
+    expect(await screen.findAllByText("TestMotor")).toHaveLength(1);
+  });
 });
 
 const variable = (name: string): OPCUA.Device.ScannedNode => ({
