@@ -200,7 +200,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	scopes := newPendingScopes()
-	if err = t.newScheduler(f, &drt, scopes); err != nil {
+	if err := t.newScheduler(f, &drt, scopes); err != nil {
 		return nil, err
 	}
 	drt.startReading = timer.Now()
@@ -241,11 +241,11 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		confluence.RecoverWithErrOnPanic(),
 		confluence.CancelOnFail(),
 	}
-	if err = in.flow(ctx, sCtx, opts...); err != nil {
+	if err := in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
 	late := newLateSamples(deps.Names)
-	if err = t.connectWriter(
+	if err := t.connectWriter(
 		ctx,
 		pipeline,
 		drt.writeKeys,
@@ -330,6 +330,7 @@ func (t *impl) newDataRuntime(
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
 		warnTruncated: t.warnTruncated,
+		warnSkipped:   t.warnSkipped,
 	}
 	var err error
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
@@ -655,8 +656,8 @@ func (t *impl) connectWriter(
 	}
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{
-			Name: t.prog.Name,
-			Key:  t.task.Key.String(),
+			Name:   t.prog.Name,
+			Source: framer.SubjectReference(t.task.ResourceID()),
 		},
 		Keys:        writeKeys,
 		Authorities: authorities,
@@ -669,7 +670,7 @@ func (t *impl) connectWriter(
 		TimeGroups: unclockedGroups(groups),
 		SkipsLate:  new(true),
 	}
-	wrt, picked, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
+	wrt, opened, err := t.factoryCfg.Framer.NewTimedStreamWriter(ctx, writerCfg)
 	if err != nil {
 		return err
 	}
@@ -678,7 +679,7 @@ func (t *impl) connectWriter(
 			continue
 		}
 		key := channel.Key(g.Channels[0])
-		clock := picked[key]
+		clock := opened.Clocks[key]
 		if clock == 0 {
 			return errors.Newf("writer picked no clock for channel %v", key)
 		}
@@ -1084,6 +1085,16 @@ func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
 	))
 }
 
+func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
+	t.warn(ctx, "Skipped samples of a channel", fmt.Sprintf(
+		"The automation may have left out some samples of %[1]s (%[2]d), because their "+
+			"times did not arrive. The stored data is complete. Check the writer that "+
+			"gives the times of %[1]s.",
+		skip.Name,
+		skip.Key,
+	))
+}
+
 type state struct {
 	nodes     *node.ProgramState
 	channel   *channels.ProgramState
@@ -1116,6 +1127,8 @@ type dataRuntime struct {
 	errorLogs *errorLogs
 	// warnTruncated warns that the program drops the fractions of a channel's samples.
 	warnTruncated func(context.Context, channels.Truncation)
+	// warnSkipped warns that the program did not use samples of a channel.
+	warnSkipped func(context.Context, channels.Skip)
 }
 
 func (d *dataRuntime) next(
@@ -1143,6 +1156,9 @@ func (d *dataRuntime) next(
 		return err
 	}
 	d.state.channel.ClearReads()
+	for _, skip := range d.state.channel.TakeSkips() {
+		d.warnSkipped(ctx, skip)
+	}
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {
 			return err

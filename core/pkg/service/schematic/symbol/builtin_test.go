@@ -23,7 +23,7 @@ import (
 
 func builtin(name string) symbol.Builtin {
 	GinkgoHelper()
-	return MustBeOk(lo.Find(symbol.Builtins(), func(b symbol.Builtin) bool {
+	return MustBeOK(lo.Find(symbol.Builtins(), func(b symbol.Builtin) bool {
 		return b.Name == name
 	}))
 }

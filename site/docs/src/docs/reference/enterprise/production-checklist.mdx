@@ -68,23 +68,25 @@ environment variable, or the `data` key of the config file sets it. The defaults
 | Docker                                                           | `/synnax/synnax-data` in the container, usually the `synnax-data` volume |
 | Windows service                                                  | `C:\ProgramData\Synnax\data`                                             |
 | systemd, as in [Run as a service](/reference/enterprise/service) | `/var/lib/synnax/data`                                                   |
+| macOS service                                                    | `/Library/Application Support/synnax-core/data`                          |
 | Synnax Desktop                                                   | See [Synnax Desktop data](/reference/desktop/data)                       |
 
 To find the data folder of a running Core, look for this line near the start of its log.
 A relative path is relative to the folder where the Core started:
 
 ```
-storage/layer.go:330  starting in directory  {"dirname": "synnax-data"}
+starting in directory  {"dirname": "synnax-data"}
 ```
 
-For a service, `synnax service status` also prints the data folder.
+For a service, `synnax service status`, run as an administrator, also prints the data
+folder.
 
 ### Copy the data folder
 
 For a Core that runs in a terminal, press **Ctrl+C**, copy the data folder, then start
 the Core again with the same flags. For a service:
 
-<Platform.Tabs exclude={["macOS"]}>
+<Platform.Tabs>
 <Fragment slot="Linux">
 
 For a Core that runs as a [systemd service](/reference/enterprise/service), the data
@@ -105,6 +107,19 @@ folder is `C:\ProgramData\Synnax\data`. Run in an administrator terminal:
 ```powershell
 synnax service stop
 robocopy C:\ProgramData\Synnax\data D:\Backups\synnax-data /E
+synnax service start
+```
+
+</Fragment>
+<Fragment slot="macOS">
+
+For a Core that runs as a [macOS service](/reference/enterprise/service), the data
+folder is in `/Library/Application Support/synnax-core`:
+
+```bash
+sudo synnax service stop
+sudo cp -a "/Library/Application Support/synnax-core/data" \
+  "/Volumes/Backups/synnax-data-$(date +%F)"
 synnax service start
 ```
 

@@ -21,9 +21,11 @@ import (
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	color "github.com/synnaxlabs/x/color/versions/v2"
 	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
+	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 var _ = Describe("MigrateCellConfig", func() {
@@ -47,20 +49,48 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("value with colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{
 				Channel:          1,
+				RollingAverage:   4,
+				Precision:        new(int32(3)),
+				Notation:         notation.NotationScientific,
+				Level:            text.LevelH2,
+				Units:            "psi",
 				FillColor:        &c,
 				TextColor:        &c,
 				StalenessColor:   &c,
 				StalenessTimeout: 5,
 			}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
 				Channel:          1,
-				RollingAverage:   1,
+				RollingAverage:   4,
+				Precision:        new(uint8(3)),
+				Notation:         notation.NotationScientific,
+				StalenessTimeout: 5 * telem.Second,
+				Units:            "psi",
+				Redline:          noBands,
 				FillColor:        fixed,
 				TextColor:        fixed,
+				Level:            text.LevelH2,
 				StalenessColor:   fixed,
-				StalenessTimeout: 5 * telem.Second,
-				Redline:          noBands,
 				Sparkline:        sparkline,
+			}},
+		),
+		Entry("value with a fill below its bands",
+			v6.CellConfig{Variant: v6.ValueCellConfig{
+				FillColor:        &c,
+				TextColor:        &c,
+				StalenessTimeout: 5,
+				Redline: color.Scale{Bands: []color.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+			}},
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				TextColor:        fixed,
+				Redline: colorv3.Scale{Bands: []colorv3.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+				Sparkline: sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -69,7 +99,7 @@ var _ = Describe("MigrateCellConfig", func() {
 		),
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
 				Channel:          1,
 				RollingAverage:   1,
 				StalenessTimeout: 5 * telem.Second,
@@ -83,7 +113,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{StalenessTimeout: seconds},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.StalenessTimeout).To(Equal(expected))
 		},
@@ -103,7 +133,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{RollingAverage: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.RollingAverage).To(Equal(expected))
 		},
@@ -118,7 +148,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{Precision: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.Precision).To(Equal(expected))
 		},
@@ -180,9 +210,9 @@ var _ = Describe("Migration", func() {
 			Expect(text.FillColor).To(Equal(fixed(1)))
 			Expect(text.TextColor).To(BeNil())
 			Expect(cells[1].Key).To(Equal("value"))
-			value, ok := cells[1].Config.Variant.(v7.ValueCellConfig)
+			value, ok := cells[1].Config.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
-			Expect(value.FillColor).To(Equal(fixed(3)))
+			Expect(value.FillColor).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))

@@ -45,11 +45,6 @@ type LayerConfig struct {
 	//
 	// [REQUIRED]
 	AdvertiseAddress string
-	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
-	// after its client is gone, so no caller gets them. It must not block.
-	//
-	// [OPTIONAL] - Defaults to a log of the error at the Error level.
-	ErrorHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -59,7 +54,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.AdvertiseAddress = override.String(c.AdvertiseAddress, other.AdvertiseAddress)
-	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
 
@@ -88,7 +82,7 @@ type Layer struct {
 	Identity cluster.Identity
 	// Host is the host node of the Core.
 	Host node.Node
-	// Channel is the distribution-layer channel allocator: it assigns local keys.
+	// Channel is the distribution-layer channel allocator: it assigns channel keys.
 	Channel *channel.Service
 	// Framer is for reading, writing, and streaming frames of telemetry.
 	Framer *framer.Service
@@ -138,7 +132,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
 		Instrumentation: cfg.Child("framer"),
 		TS:              cfg.Storage.TS,
-		ErrorHandler:    cfg.ErrorHandler,
+		DiskFull:        cfg.Storage.DiskFull,
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}

@@ -215,6 +215,7 @@ class TestComment:
             ".github/agents/setup.sh",
             ".github/scripts/fork_approved.sh",
             ".github/actions/setup-uv/action.yaml",
+            "infra/agent-cli/package.json",
         ],
     )
     def test_should_open_no_pull_request_for_a_protected_file(

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as clientColor, schematic } from "@synnaxlabs/client";
+import { type channel, color as clientColor, schematic } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -401,15 +401,21 @@ describe("Schematic toolbar Properties", () => {
 
   describe("places", () => {
     let state: schematic.StateBinding;
+    let command: channel.Key;
     beforeAll(async () => {
-      const channel = await client.channels.create({
-        name: uniqueName("valve_state"),
-        dataType: DataType.UINT8,
-        virtual: true,
-      });
+      const create = async (name: string): Promise<channel.Key> => {
+        const { key } = await client.channels.create({
+          name: uniqueName(name),
+          dataType: DataType.UINT8,
+          virtual: true,
+        });
+        return key;
+      };
+      command = await create("valve_command");
+      const key = await create("valve_state");
       state = schematic.stateBindingZ.parse({
         key: "active",
-        source: { type: "channel", key: channel.key },
+        source: { type: "channel", key },
       });
     });
 
@@ -424,6 +430,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1"],
         createConfig: createLiveValve,
+        names: { n1: "Vent", n2: "Purge", n3: "Fill" },
         ...params,
       });
       await openTab("Label");
@@ -477,6 +484,95 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => (await sidesOf(key, "n1")).toSorted())
         .toEqual(["label bottom", "readout bottom"]);
+    });
+
+    const createCommandValve = (): Record<string, unknown> => ({
+      ...createValveConfig(),
+      states: [{ ...state, source: { ...state.source, command } }],
+      control: { hidden: false },
+    });
+
+    describe("the items that the symbol draws", () => {
+      const shown = (): string[] =>
+        ["Name", "Readout", "Control"].filter(
+          (name) => screen.queryByRole("button", { name }) != null,
+        );
+
+      it("shows the control of a symbol that commands a channel", async () => {
+        await openPlaces({ createConfig: createCommandValve });
+        await expect.poll(shown).toEqual(["Name", "Readout", "Control"]);
+      });
+
+      it("leaves out the name of a symbol that has none", async () => {
+        await openPlaces({ createConfig: createCommandValve, names: {} });
+        await expect.poll(shown).toEqual(["Readout", "Control"]);
+      });
+
+      it("leaves out the control of a disabled symbol", async () => {
+        await openPlaces({
+          createConfig: () => ({ ...createCommandValve(), disabled: true }),
+        });
+        await expect.poll(shown).toEqual(["Name", "Readout"]);
+      });
+
+      it("leaves out the control once a channel of the symbol is deleted", async () => {
+        const { key: gone } = await client.channels.create({
+          name: uniqueName("valve_gone"),
+          dataType: DataType.UINT8,
+          virtual: true,
+        });
+        const { source } = state;
+        await openPlaces({
+          createConfig: () => ({
+            ...createCommandValve(),
+            states: [{ ...state, source: { ...source, command: gone } }],
+          }),
+        });
+        await expect.poll(shown).toEqual(["Name", "Readout", "Control"]);
+        await client.channels.delete(gone);
+        await expect.poll(shown).toEqual(["Name", "Readout"]);
+      });
+    });
+
+    describe("a control that nobody placed", () => {
+      const boxOf = (name: string): box.Box =>
+        box.construct(screen.getByRole("button", { name }));
+      const openControl = async (): Promise<string> => {
+        const key = await openPlaces({ createConfig: createCommandValve });
+        await screen.findByRole("button", { name: "Control" });
+        return key;
+      };
+      const isBeside = (): boolean =>
+        box.left(boxOf("Control")) >= box.right(boxOf("Readout")) &&
+        Math.abs(box.center(boxOf("Control")).y - box.center(boxOf("Readout")).y) < 1;
+
+      it("stays beside the readout and is not stored when the readout moves", async () => {
+        const key = await openControl();
+        expect(isBeside()).toBe(true);
+        const readout = box.center(boxOf("Readout"));
+        const name = box.center(boxOf("Name"));
+        const by = { x: name.x - readout.x, y: name.y - readout.y };
+        const drag = pressItem("Readout");
+        drag.move(by);
+        drag.drop(by);
+        await expect
+          .poll(async () => (await sidesOf(key, "n1")).toSorted())
+          .toEqual(["label top", "readout top"]);
+        await expect.poll(isBeside).toBe(true);
+      });
+
+      it("takes the side that a drag drops it on", async () => {
+        const key = await openControl();
+        const control = box.center(boxOf("Control"));
+        const name = box.center(boxOf("Name"));
+        const by = { x: name.x - control.x, y: name.y - control.y };
+        const drag = pressItem("Control");
+        drag.move(by);
+        drag.drop(by);
+        await expect
+          .poll(async () => await sidesOf(key, "n1"))
+          .toContain("control top");
+      });
     });
 
     it("moves only the dragged item of every symbol", async () => {
@@ -1075,7 +1171,7 @@ describe("Schematic toolbar Properties", () => {
       expect(input.placeholder).toBe("Mixed");
     });
 
-    it("hides the control chip of every selected symbol that has one", async () => {
+    it("hides the control icon of every selected symbol that has one", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2", "n3"],
         createConfig: (key) =>
@@ -1085,7 +1181,7 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Control");
       await screen.findByText("2 of 3");
-      fireEvent.click(getInputByItemLabel(result.container, "Control chip"));
+      fireEvent.click(getInputByItemLabel(result.container, "Control icon"));
       await expect
         .poll(
           async () =>

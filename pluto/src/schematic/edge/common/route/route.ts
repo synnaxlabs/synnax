@@ -9,7 +9,7 @@
 
 import { box, type location, xy } from "@synnaxlabs/x";
 
-import { rect } from "@/schematic/edge/common/rect";
+import { rect } from "@/schematic/rect";
 import type { diagram } from "@/vis/diagram/aether";
 
 /** Request asks for an orthogonal path between two handles. */
@@ -625,9 +625,9 @@ const routeOne = (
       (t1[axis] - s1[axis]) * sd[axis] <= 0 &&
       Math.abs(a[across] - b[across]) <= NEAR
     ) {
-      const span = bounds([a, b], 0);
+      const span = rect.bounds([a, b], 0);
       const blocks = (r: Clearance): boolean =>
-        overlaps(span, r) &&
+        rect.overlaps(span, r) &&
         (r.body == null ||
           (!box.equals(r.body, req.sourceBox) && !box.equals(r.body, req.targetBox)));
       if (!all.some(blocks)) return [s0, t0];
@@ -950,40 +950,16 @@ const sameRect = (a: Clearance, b: Clearance): boolean =>
   Math.abs(a.top - b.top) < DRIFT &&
   Math.abs(a.bottom - b.bottom) < DRIFT;
 
-/** bounds returns the box around points[from] up to points[to - 1], grown by m on each
- * side. */
-const bounds = (
-  points: xy.XY[],
-  m: number,
-  from = 0,
-  to = points.length,
-): rect.Rect => {
-  let left = Infinity;
-  let right = -Infinity;
-  let top = Infinity;
-  let bottom = -Infinity;
-  for (let i = from; i < to; i++) {
-    const { x, y } = points[i];
-    left = Math.min(left, x);
-    right = Math.max(right, x);
-    top = Math.min(top, y);
-    bottom = Math.max(bottom, y);
-  }
-  return { left: left - m, right: right + m, top: top - m, bottom: bottom + m };
-};
-
-const overlaps = (a: rect.Rect, b: rect.Rect): boolean =>
-  a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
-
 /** runsOf returns the box around each run of a path, grown by m on each side. */
 const runsOf = (points: xy.XY[], m: number): rect.Rect[] => {
   const out: rect.Rect[] = [];
-  for (let i = 1; i < points.length; i++) out.push(bounds(points, m, i - 1, i + 1));
+  for (let i = 1; i < points.length; i++)
+    out.push(rect.bounds(points, m, i - 1, i + 1));
   return out;
 };
 
 const anyOverlap = (a: rect.Rect[], b: rect.Rect[]): boolean =>
-  a.some((r) => b.some((q) => overlaps(r, q)));
+  a.some((r) => b.some((q) => rect.overlaps(r, q)));
 
 const endKey = ({ position, orientation }: diagram.EdgeEndpoint): string =>
   `${position.x},${position.y},${orientation}`;
@@ -1103,7 +1079,7 @@ export const route = ({
       fresh.push(req);
     else if (
       cache.owed.has(req.key) ||
-      anyOverlap(freed, [bounds(prev.points, opts.margin)])
+      anyOverlap(freed, [rect.bounds(prev.points, opts.margin)])
     ) {
       fresh.push(req);
       optional.add(req.key);
@@ -1160,7 +1136,7 @@ export const route = ({
   if (left.length > 0) {
     const moved = new Set(routed.map((r) => r.key));
     for (const [key, kept] of paths)
-      if (!moved.has(key) && anyOverlap(left, [bounds(kept.points, opts.margin)]))
+      if (!moved.has(key) && anyOverlap(left, [rect.bounds(kept.points, opts.margin)]))
         owed.add(key);
   }
   cache.paths = paths;
