@@ -15,7 +15,9 @@ It reads the runs that ended between the start of the last successful sweep that
 a dry run and the start of this one: CI runs in the merge queue, runs of Nightly and
 Test - HITL that the schedule or a person started on main, runs of Merge - Auto, and
 runs of a push to main. A merge queue run that ends cancelled counts only when a job in
-it failed or timed out. It sorts each failed job into one category:
+it failed or timed out. A Nightly or Test - HITL run that ends cancelled counts only
+when a job in it reached its time limit and no person cancelled it. It sorts each failed
+job into one category:
 
 - infra: failure_log.py found a fault of the runner, the disk, the memory, the network,
   a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
@@ -163,6 +165,8 @@ MAX_TESTS = 5
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
 TIMED_OUT = "exceeded the maximum execution time"
+# The annotation on each running job of a run that a person cancelled.
+CANCELED_BY = "The run was canceled by @"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
 # File names too common to tie a pull request title to one test.
@@ -413,14 +417,20 @@ def _unread(run: Run, job: Job, since: datetime | None) -> bool:
 
 
 def watched(run: Run, since: datetime, until: datetime) -> bool:
-    """Returns True if run ended in the window with a conclusion worth a look."""
+    """Returns True if run ended in the window with a conclusion worth a look. A run
+    ends cancelled when a job reaches its time limit, and only the annotations of its
+    jobs tell that from a run that a person cancelled."""
     name = _workflow(run)
+    on_main = _nightly(run) or (name == HITL and run["head_branch"] == "main")
     return (
         run["status"] == "completed"
         and since <= _time(run["updated_at"]) < until
         and (
             run["conclusion"] in RUN_FAILED
-            or (run["event"] == "merge_group" and run["conclusion"] == "cancelled")
+            or (
+                run["conclusion"] == "cancelled"
+                and (run["event"] == "merge_group" or on_main)
+            )
         )
         and (name in DIGESTED or not name.startswith(IGNORED))
     )
@@ -456,12 +466,13 @@ def _reported(run: Run) -> bool:
 
 def _posts_infra(run: Run) -> bool:
     """Returns True if Slack posts the infra faults of run when it gets no rerun: run is
-    a Nightly, or a run of a workflow in DIGESTED, that ended in failure. An unread run
-    can be in progress again, or a person can have cancelled it."""
+    a Nightly, or a run of a workflow in DIGESTED, that ended. An unread run can be in
+    progress again. A cancelled run has faults only when a job reached its time
+    limit."""
     return (
         (_nightly(run) or _digested(run))
         and run["status"] == "completed"
-        and run["conclusion"] in FAILED
+        and run["conclusion"] in (*FAILED, "cancelled")
     )
 
 
@@ -473,13 +484,18 @@ def names(jobs: list[Job]) -> str:
     return ", ".join(shown)
 
 
+def _cut(run: Run) -> bool:
+    """Returns True if run ended cancelled outside the merge queue."""
+    return bool(run["conclusion"] == "cancelled" and run["event"] != "merge_group")
+
+
 def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
     """Returns the jobs of run that failed. A job that reached its timeout ends
     cancelled with a runner. In the merge queue, Fail fast cancels every job of a run
     when one fails or is cancelled, so a run with no failed job returns the cancelled
-    job that ended first, for the caller to check for a timeout. When since is given,
-    a job of an earlier attempt that ended before since is left out, since the sweep
-    of that window read it."""
+    job that ended first. In any run that ended cancelled, the caller checks the
+    cancelled jobs for a timeout. When since is given, a job of an earlier attempt that
+    ended before since is left out, since the sweep of that window read it."""
     jobs = [
         j
         for j in jobs
@@ -497,11 +513,7 @@ def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> lis
         j
         for j in jobs
         if j["conclusion"] in FAILED
-        or (
-            j["conclusion"] == "cancelled"
-            and bool(j.get("runner_id"))
-            and run["conclusion"] != "cancelled"
-        )
+        or (j["conclusion"] == "cancelled" and bool(j.get("runner_id")))
     ]
 
 
@@ -570,13 +582,17 @@ class Sweep:
             " run_attempt}",
         )
 
-    def annotations(self, job: Job) -> str:
+    def annotations(self, job: Job, *, required: bool = False) -> str:
+        """Returns the annotation messages of job. When the read fails, it returns no
+        text, or raises if required."""
         try:
             return self.api(
                 f"repos/{self.repo}/check-runs/{job['id']}/annotations?per_page=100",
                 *("--paginate", "--jq", ".[].message"),
             )
         except subprocess.CalledProcessError:
+            if required:
+                raise
             return ""
 
     def verdict(self, job: Job, annotations: str) -> Verdict:
@@ -819,14 +835,23 @@ class Sweep:
         match = _QUEUE.match(run["head_branch"] or "")
         pr = int(match.group(1)) if match else None
         out: list[Failure] = []
-        for job in failed_jobs(run, self.jobs(run["id"]), since):
-            annotations = self.annotations(job)
-            # A cancelled job in the merge queue counts only when it timed out. Each
-            # job that a run cancels logs that the operation was canceled, so only
-            # GitHub's timeout annotation tells.
+        cut = _cut(run)
+        jobs = [
+            (j, self.annotations(j, required=cut))
+            for j in failed_jobs(run, self.jobs(run["id"]), since)
+        ]
+        if cut and (
+            not any(TIMED_OUT in notes for _, notes in jobs)
+            or any(CANCELED_BY in notes for _, notes in jobs)
+        ):
+            return []
+        for job, annotations in jobs:
+            # A cancelled job of the merge queue or of a cancelled run counts only when
+            # it timed out. Each job that a run cancels logs that the operation was
+            # canceled, so only GitHub's timeout annotation tells.
             if (
                 job["conclusion"] == "cancelled"
-                and run["event"] == "merge_group"
+                and (cut or run["event"] == "merge_group")
                 and TIMED_OUT not in annotations
             ):
                 continue

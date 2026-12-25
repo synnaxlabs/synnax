@@ -98,6 +98,63 @@ def run(id: int = 1, **fields: Any) -> dict[str, Any]:
     }
 
 
+def push(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed run of a push to main."""
+    return run(id, event="push", conclusion="failure", head_branch="main", **fields)
+
+
+def nightly(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed Nightly run."""
+    return run(id, event="schedule", conclusion="failure", head_branch="main", **fields)
+
+
+def dispatched(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed Nightly run that a person started on main."""
+    return run(
+        id,
+        **{
+            "name": "Nightly",
+            "path": ".github/workflows/nightly.yaml",
+            "event": "workflow_dispatch",
+            "conclusion": "failure",
+            "head_branch": "main",
+            **fields,
+        },
+    )
+
+
+def hitl(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed scheduled Test - HITL run."""
+    return run(
+        id,
+        **{
+            "name": "Test - HITL",
+            "path": ".github/workflows/test.hitl.yaml",
+            "event": "schedule",
+            "conclusion": "failure",
+            "head_branch": "main",
+            "display_title": "Test - HITL",
+            **fields,
+        },
+    )
+
+
+def merge_auto(id: int = 1, **fields: Any) -> dict[str, Any]:
+    """Returns a failed Merge - Auto run."""
+    return run(
+        id,
+        **{
+            "name": "Merge - Auto",
+            "path": ".github/workflows/merge.auto.yaml",
+            "event": "workflow_dispatch",
+            "conclusion": "failure",
+            "head_branch": "main",
+            "display_title": f"Merge - Auto #{12540 + id}",
+            **fields,
+        },
+    )
+
+
 def job(
     id: int, name: str, conclusion: str = "failure", runner: int = 9
 ) -> dict[str, Any]:
@@ -238,8 +295,23 @@ class TestWatched:
     def test_should_drop_a_run_that_ended_after_the_window(self) -> None:
         assert not watched(run(updated_at="2026-12-09T15:30:00Z"), SINCE, UNTIL)
 
-    def test_should_drop_a_cancelled_scheduled_run(self) -> None:
-        assert not watched(run(event="schedule"), SINCE, UNTIL)
+    @pytest.mark.parametrize(
+        ("cancelled", "kept"),
+        [
+            pytest.param(nightly(), True, id="scheduled-nightly"),
+            pytest.param(dispatched(), True, id="dispatched-nightly"),
+            pytest.param(dispatched(head_branch="sy-1-fix"), False, id="branch"),
+            pytest.param(hitl(), True, id="scheduled-hitl"),
+            pytest.param(hitl(event="workflow_dispatch"), True, id="dispatched-hitl"),
+            pytest.param(push(), False, id="push"),
+            pytest.param(merge_auto(), False, id="merge-auto"),
+        ],
+    )
+    def test_should_keep_a_cancelled_run_only_of_nightly_and_hitl_on_main(
+        self, cancelled: dict[str, Any], kept: bool
+    ) -> None:
+        cancelled = {**cancelled, "conclusion": "cancelled"}
+        assert watched(cancelled, SINCE, UNTIL) == kept
 
     def test_should_keep_a_startup_failure(self) -> None:
         assert watched(
@@ -856,31 +928,6 @@ class TestHold:
         assert fake.posted(r"issues$") == []
 
 
-def push(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed run of a push to main."""
-    return run(id, event="push", conclusion="failure", head_branch="main", **fields)
-
-
-def nightly(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed Nightly run."""
-    return run(id, event="schedule", conclusion="failure", head_branch="main", **fields)
-
-
-def dispatched(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed Nightly run that a person started on main."""
-    return run(
-        id,
-        **{
-            "name": "Nightly",
-            "path": ".github/workflows/nightly.yaml",
-            "event": "workflow_dispatch",
-            "conclusion": "failure",
-            "head_branch": "main",
-            **fields,
-        },
-    )
-
-
 class TestDispatchedNightly:
     """A Nightly that a person started."""
 
@@ -962,38 +1009,6 @@ class TestDispatchedNightly:
         )
         sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
         assert (slack(sweep(sweeper, SINCE, UNTIL, {1: 1})) is not None) == posts
-
-
-def hitl(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed scheduled Test - HITL run."""
-    return run(
-        id,
-        **{
-            "name": "Test - HITL",
-            "path": ".github/workflows/test.hitl.yaml",
-            "event": "schedule",
-            "conclusion": "failure",
-            "head_branch": "main",
-            "display_title": "Test - HITL",
-            **fields,
-        },
-    )
-
-
-def merge_auto(id: int = 1, **fields: Any) -> dict[str, Any]:
-    """Returns a failed Merge - Auto run."""
-    return run(
-        id,
-        **{
-            "name": "Merge - Auto",
-            "path": ".github/workflows/merge.auto.yaml",
-            "event": "workflow_dispatch",
-            "conclusion": "failure",
-            "head_branch": "main",
-            "display_title": f"Merge - Auto #{12540 + id}",
-            **fields,
-        },
-    )
 
 
 HITL_JOB = "Test (synnax-server-1)"
@@ -1916,6 +1931,95 @@ class TestStuckNightly:
             "event=workflow_dispatch": "2026-12-07T15:00:00Z&per_page=100",
             "event=push": "2026-12-09T09:00:00Z&per_page=100",
         }
+
+
+class TestTimeLimit:
+    """A Nightly or Test - HITL run that ended cancelled."""
+
+    LIMIT = "The job has exceeded the maximum execution time of 45m0s"
+    BY_PERSON = "The run was canceled by @someone.\nThe operation was canceled."
+    NAME = "CI / Python client / Test (macos-26-intel, Python 3.15t)"
+
+    def fake(
+        self, ended: dict[str, Any], annotations: dict[int, str | Exception]
+    ) -> Api:
+        """Returns a sweep of the run ended, which a job time limit or a person
+        cancelled. Job 5 passed its tests until then, job 6 was cancelled, job 7 got no
+        runner, and job 8 is the gate."""
+        source = HITL if "hitl" in ended["path"] else DISPATCHED
+        ended = {**ended, "conclusion": "cancelled"}
+        jobs = [
+            job(5, self.NAME, "cancelled"),
+            job(6, "core / Test", "cancelled"),
+            job(7, "Notify", "cancelled", runner=0),
+            job(8, "CI / OK"),
+        ]
+        notes = {rf"check-runs/{i}/annotations": n for i, n in annotations.items()}
+        # A pattern matches in order, so the ones of a job come before the one of all.
+        routes = {
+            **notes,
+            **api(
+                [],
+                jobs,
+                "##[error]The operation was canceled.\n",
+                **{
+                    source: lines(ended),
+                    r"actions/runs/1$": lines(ended),
+                    r"workflows/7/runs\?branch=main": "1\n",
+                },
+            ).routes,
+        }
+        return Api(routes)
+
+    def test_should_rerun_a_nightly_that_a_time_limit_ended(self) -> None:
+        fake = self.fake(dispatched(), {5: self.LIMIT})
+        _, result = run_sweep(fake)
+        assert [(f.job["id"], f.category) for f in result.failures] == [(5, "infra")]
+        assert result.reruns == {1: "rerun"}
+        assert len(fake.posted(r"runs/1/rerun-failed-jobs$")) == 1
+        assert slack(result) is None
+
+    def test_should_post_one_line_when_the_rerun_times_out(self) -> None:
+        fake = self.fake(dispatched(run_attempt=2), {5: self.LIMIT, 6: self.LIMIT})
+        _, result = run_sweep(fake)
+        assert fake.posted("rerun") == []
+        assert slack(result) == (
+            "*CI failures*\n• `Nightly` still has only infrastructure faults after its"
+            f" rerun: {self.NAME}, core / Test, <{URL}/actions/runs/1|run>"
+        )
+
+    def test_should_post_one_line_for_hitl(self) -> None:
+        fake = self.fake(hitl(), {5: self.LIMIT})
+        _, result = run_sweep(fake)
+        assert fake.posted("rerun") == []
+        assert slack(result) == (
+            "*CI failures*\n• `Test - HITL` has only infrastructure faults and got no"
+            f" rerun: {self.NAME}, <{URL}/actions/runs/1|run>"
+        )
+
+    @pytest.mark.parametrize("attempt", [1, 2])
+    @pytest.mark.parametrize("ended", [dispatched(), hitl()], ids=["nightly", "hitl"])
+    @pytest.mark.parametrize(
+        "annotations",
+        [
+            pytest.param({5: BY_PERSON, 6: BY_PERSON}, id="person"),
+            pytest.param({5: LIMIT, 6: BY_PERSON}, id="person-after-a-time-limit"),
+            pytest.param({}, id="no-annotation"),
+        ],
+    )
+    def test_should_stay_silent_when_no_time_limit_ended_the_run(
+        self, annotations: dict[int, str], ended: dict[str, Any], attempt: int
+    ) -> None:
+        fake = self.fake({**ended, "run_attempt": attempt}, {**annotations})
+        _, result = run_sweep(fake)
+        assert result.failures == []
+        assert fake.posted("") == []
+        assert slack(result) is None
+
+    def test_should_read_the_run_again_when_the_annotations_fail(self) -> None:
+        _, result = run_sweep(self.fake(dispatched(), {5: MISSING}))
+        assert result.failures == []
+        assert result.unread == {1: 1}
 
 
 class TestFixPr:
