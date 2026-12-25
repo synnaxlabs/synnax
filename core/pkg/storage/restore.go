@@ -124,14 +124,7 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err != nil {
 		return Restored{}, err
 	}
-	if exists, err := src.Exists(kvDir); err != nil {
-		return Restored{}, err
-	} else if !exists {
-		return Restored{}, errors.Newf("backup %s has no %s directory", name, kvDir)
-	}
-	// A backup of a database on the pointer log holds no Cesium directory, and the
-	// restore leaves the Cesium files as they are.
-	holdsTS, err := src.Exists(cesiumDir)
+	holdsTS, err := holdsCesium(src, name)
 	if err != nil {
 		return Restored{}, err
 	}
@@ -158,6 +151,21 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 		res.OrphanedDir = filepath.Join(b.cfg.Dirname, filepath.FromSlash(orphaned))
 	}
 	return res, nil
+}
+
+// holdsCesium returns whether src, the extracted backup name, holds a Cesium directory.
+// A
+// backup of a database on the pointer log holds none, and its restore leaves the Cesium
+// files as they are. It returns an error when src holds no key-value store.
+func holdsCesium(src xfs.FS, name string) (bool, error) {
+	exists, err := src.Exists(kvDir)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, errors.Newf("backup %s has no %s directory", name, kvDir)
+	}
+	return src.Exists(cesiumDir)
 }
 
 // finishRestore records version, the version of the restored backup, and removes the

@@ -28,7 +28,15 @@ func NewCmd() *cobra.Command {
 See each sub-command's help for details on how to use them.`,
 		Args: cobra.NoArgs,
 	}
-	caCmd := &cobra.Command{
+	caCmd, nodeCmd := newCACmd(), newNodeCmd()
+	AddFlags(caCmd)
+	AddFlags(nodeCmd)
+	group.AddCommand(caCmd, nodeCmd)
+	return group
+}
+
+func newCACmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "ca",
 		Short: "Generate a self-signed CA certificate",
 		Long:  "Generate a self-signed CA certificate.",
@@ -54,7 +62,10 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateCAPair()
 		},
 	}
-	nodeCmd := &cobra.Command{
+}
+
+func newNodeCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:   "node",
 		Short: "Generate a self-signed node certificate",
 		Long:  "Generate a self-signed node certificate.",
@@ -83,10 +94,6 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateNodePair()
 		},
 	}
-	AddFlags(caCmd)
-	AddFlags(nodeCmd)
-	group.AddCommand(caCmd, nodeCmd)
-	return group
 }
 
 // parseHosts returns the host of each address in args.
