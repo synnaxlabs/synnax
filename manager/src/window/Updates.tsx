@@ -14,6 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Change } from "@/change";
@@ -236,7 +237,7 @@ export const UpdateFailure = (): ReactElement | null => {
         overflow="wrap"
         className={CSS.BE("window", "error")}
       >
-        {installation.toSentence(update.error ?? "")}
+        {strings.completeSentence(update.error ?? "")}
       </Text.Text>
     </Group>
   );

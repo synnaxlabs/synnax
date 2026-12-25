@@ -189,6 +189,37 @@ describe("toProperNoun", () => {
   });
 });
 
+describe("startSentence", () => {
+  it.each([
+    ["the service did not stop", "The service did not stop"],
+    [" open /etc/synnax: no such file\n", "Open /etc/synnax: no such file"],
+    ["timeout", "Timeout"],
+    ["nginx.exe is another program", "nginx.exe is another program"],
+    ["/etc/synnax is not a folder", "/etc/synnax is not a folder"],
+    ["Access is denied.", "Access is denied."],
+    ["", ""],
+  ])("should start %j as %j", (message, expected) => {
+    expect(strings.startSentence(message)).toBe(expected);
+  });
+});
+
+describe("completeSentence", () => {
+  it.each([
+    ["the service did not stop in time", "The service did not stop in time."],
+    ["Access is denied.", "Access is denied."],
+    ["is the disk full?", "Is the disk full?"],
+    ["open /etc/synnax: no such file", "Open /etc/synnax: no such file."],
+    [
+      "nginx.exe is another program. Close it",
+      "nginx.exe is another program. Close it.",
+    ],
+    ["/etc/synnax is not a folder\n", "/etc/synnax is not a folder."],
+    ["", ""],
+  ])("should complete %j as %j", (message, expected) => {
+    expect(strings.completeSentence(message)).toBe(expected);
+  });
+});
+
 describe("toSentence", () => {
   const SPECS: [string, string][] = [
     ["sampleRate", "Sample rate"],

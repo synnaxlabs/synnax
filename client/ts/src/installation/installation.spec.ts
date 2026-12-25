@@ -119,22 +119,6 @@ describe("installation", () => {
     });
   });
 
-  describe("toSentence", () => {
-    it.each([
-      ["the service did not stop in time", "The service did not stop in time."],
-      ["Access is denied.", "Access is denied."],
-      ["open /etc/synnax: no such file", "Open /etc/synnax: no such file."],
-      [
-        "nginx.exe is another program. Close it",
-        "nginx.exe is another program. Close it.",
-      ],
-      ["/etc/synnax is not a folder\n", "/etc/synnax is not a folder."],
-      ["", ""],
-    ])("should show %j as %j", (error, sentence) => {
-      expect(installation.toSentence(error)).toBe(sentence);
-    });
-  });
-
   describe("describeUpdate", () => {
     it("should name both versions, and what the update keeps", () => {
       const { message, detail } = installation.describeUpdate("0.63.0", "0.64.0");

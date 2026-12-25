@@ -9,7 +9,7 @@
 
 import { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { type TimeStamp, url } from "@synnaxlabs/x";
+import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
 import {
   type Condition,
@@ -93,7 +93,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       // The message of this cause already says what to do.
       return {
         reason: "This version can't open its data",
-        detail: installation.toSentence(cause.message),
+        detail: strings.completeSentence(cause.message),
       };
     case "config_invalid":
       return {
@@ -115,7 +115,7 @@ const describeCause = (cause: installation.Cause, retry: string): Reason => {
       };
     case "other":
       return {
-        reason: installation.startSentence(cause.message),
+        reason: strings.startSentence(cause.message),
         detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
         error: cause.message,
       };

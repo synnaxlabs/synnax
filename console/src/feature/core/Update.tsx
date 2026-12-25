@@ -21,7 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { errors } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { useConnected } from "@/feature/core/poll";
@@ -133,7 +133,7 @@ const Failed = ({ update }: FailedProps): ReactElement => (
     }
     description={
       <Status.Description level="small" color={9}>
-        {installation.toSentence(update.error ?? "")}
+        {strings.completeSentence(update.error ?? "")}
       </Status.Description>
     }
   >
