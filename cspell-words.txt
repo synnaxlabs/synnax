@@ -236,6 +236,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -814,6 +815,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated
