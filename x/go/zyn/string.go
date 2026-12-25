@@ -157,7 +157,7 @@ func (s StringZ) Parse(data, dest any) error {
 	if s.dataType == UUIDT || destVal.Type() == reflect.TypeFor[uuid.UUID]() {
 		return s.setUUID(destVal, strData)
 	}
-	destVal.SetString(strData)
+	destVal.Set(reflect.ValueOf(strData).Convert(destVal.Type()))
 	return nil
 }
 

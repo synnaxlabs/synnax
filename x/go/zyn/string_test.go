@@ -30,6 +30,12 @@ func (t textMarshaler) MarshalText() ([]byte, error) { return []byte(t.text), t.
 
 var _ = Describe("String", func() {
 	Describe("Basic Parsing", func() {
+		Specify("interface destination", func() {
+			var dest any
+			Expect(zyn.String().Parse(12, &dest)).To(Succeed())
+			Expect(dest).To(Equal("12"))
+		})
+
 		Specify("string value", func() {
 			var dest string
 			Expect(zyn.String().Parse("hello", &dest)).To(Succeed())
