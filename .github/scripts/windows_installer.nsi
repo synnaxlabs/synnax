@@ -281,9 +281,10 @@ Section "Uninstall"
     Pop $0
     Pop $1
     ; The Core and this uninstaller stay, so a person can uninstall again. For a Core
-    ; that Windows cannot start, $0 is "error", which counts as 0 here. Such a Core never
-    ; finishes the uninstall, so the steps below do.
+    ; that Windows cannot start, $0 is "error". Such a Core never finishes the uninstall,
+    ; so the steps below do.
     ${If} $0 != 0
+    ${AndIf} $0 != "error"
         ${If} ${FileExists} "${TOOL}"
         ${OrIf} ${FileExists} "$INSTDIR\Manager.new\*.*"
             DetailPrint "$1"
