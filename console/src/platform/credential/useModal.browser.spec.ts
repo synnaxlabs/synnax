@@ -625,6 +625,33 @@ describe("useModal", () => {
     await expectPassword(username, password);
   });
 
+  it.each([
+    ["rename", "Set username"],
+    ["create", "Create password"],
+  ])("should show a taken username at its field on a %s", async (change, action) => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { username: taken } = await createTestUser(client, {
+      role,
+      username: uniqueName("user"),
+    });
+    const { key } =
+      change === "create"
+        ? await client.users.create({ name: uniqueName("user"), role })
+        : (await createTestUser(client, { role, username: uniqueName("user") })).user;
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(key) },
+    });
+    await screen.findByText(action);
+    await type("Username", taken);
+    if (change === "create") await type("Password", "created123");
+    fireEvent.click(findButton(action));
+    expect(await screen.findByText("Username is already taken")).toBeTruthy();
+    await type("Username", uniqueName("free"));
+    expect(screen.queryByText("Username is already taken")).toBeNull();
+  });
+
   it("should create a password for a user who has none", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);

@@ -13,6 +13,7 @@ import {
   createTestClientAs,
   createTestUser,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -28,6 +29,7 @@ import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitGranted,
+  CaptureStatuses,
   clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
@@ -137,6 +139,44 @@ describe("User.ProfileSettings", () => {
     await expect(
       createTestClientAs(username, next).auth.sessions.retrieve(),
     ).resolves.toBeDefined();
+  });
+
+  describe("a current password that the Core refuses", () => {
+    const renderCapturing = async (): Promise<() => string[]> => {
+      const { as } = await logInAs("Engineer");
+      let statuses: Status.NotificationSpec[] = [];
+      await renderAs(
+        as,
+        <>
+          <User.ProfileSettings />
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+        </>,
+      );
+      return () => statuses.map(({ message }) => message);
+    };
+
+    it("should show the error at the field and no notification", async () => {
+      const messages = await renderCapturing();
+      await type("Current password", "not-the-password");
+      await type("New password", "changed123");
+      fireEvent.click(findButton("Set password"));
+      expect(await screen.findByText("Current password is wrong")).toBeTruthy();
+      const field = screen.getByLabelText(/^Current password/);
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(messages()).toEqual([]);
+      await type("Current password", PASSWORD);
+      expect(screen.queryByText("Current password is wrong")).toBeNull();
+      fireEvent.click(findButton("Set password"));
+      expect(await screen.findByText("Successfully changed password")).toBeTruthy();
+    });
+
+    it("should ask for a missing current password at the field", async () => {
+      const messages = await renderCapturing();
+      await type("New password", "changed123");
+      fireEvent.click(findButton("Set password"));
+      expect(await screen.findByText("Current password is required")).toBeTruthy();
+      expect(messages()).toEqual([]);
+    });
   });
 
   it("should hide the password card when the Core refuses passwords", async () => {
