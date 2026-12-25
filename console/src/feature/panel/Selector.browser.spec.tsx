@@ -619,7 +619,7 @@ describe("Panel.Selector", () => {
       render(<Panel.Selector />, { wrapper });
     });
     for (const name of ["New panel", "New panel 2", "New panel 3"]) {
-      const [create] = screen.getAllByRole("button").slice(-1);
+      const [create] = (await screen.findAllByRole("button")).slice(-1);
       await act(async () => {
         fireEvent.click(create);
       });
