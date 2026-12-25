@@ -80,6 +80,11 @@ describe("List", () => {
     expect(dropHighlight(row("1"))).toBe("none");
   });
 
+  it("should not outline the row under a drag", async () => {
+    const row = await renderList();
+    expect(computed(row(DRAGGED_OVER), "outline-style")).toBe("none");
+  });
+
   describe("Columns", () => {
     const COLUMNS: List.Column[] = [
       { name: "Type", width: "60rem" },

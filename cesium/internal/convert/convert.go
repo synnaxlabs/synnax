@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -63,6 +64,13 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Pointers int
+	// Progress is called with the count of channels with storage that Read converted,
+	// and their total: first with done at 0, then after each channel. A pass that
+	// starts again, without a file that it cannot read, counts from 0 again. No two
+	// calls overlap. An error of Progress ends Read, which returns it.
+	//
+	// [OPTIONAL]
+	Progress func(done, total int) error
 }
 
 // Plan is what Read builds from a root of the old layout.
@@ -246,12 +254,34 @@ type reader struct {
 	ranges map[fileKey]telem.TimeRange
 	// next is the next alignment number.
 	next uint64
+	// mu guards done, the count of converted channels, ended, the error of Progress,
+	// and each call of Progress.
+	mu    sync.Mutex
+	done  int
+	ended error
+}
+
+// advance adds n to the count of converted channels, and calls Progress until it fails.
+func (r *reader) advance(n int) error {
+	if r.Progress == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ended == nil {
+		r.done += n
+		r.ended = r.Progress(r.done, len(r.channels))
+	}
+	return r.ended
 }
 
 // read reads the channels, then numbers the stretches of each index, then splits the
 // pointers of each data key, then drops the pointers whose bytes overlap.
 func (r *reader) read() error {
 	if err := r.list(); err != nil {
+		return err
+	}
+	if err := r.advance(0); err != nil {
 		return err
 	}
 	if err := r.indexes(); err != nil {
@@ -336,14 +366,23 @@ func (r *reader) dropOverlapsIn(
 }
 
 // each runs f for each index below n, readWidth at a time, and returns the error of the
-// lowest index that failed.
+// lowest index that failed. It starts no further call after a failure.
 func each(n int, f func(i int) error) error {
-	errs := make([]error, n)
-	var g errgroup.Group
+	var (
+		errs   = make([]error, n)
+		failed atomic.Bool
+		g      errgroup.Group
+	)
 	g.SetLimit(readWidth)
+	// The calls start in order, so each index below the first failure has started.
 	for i := range n {
+		if failed.Load() {
+			break
+		}
 		g.Go(func() error {
-			errs[i] = f(i)
+			if errs[i] = f(i); errs[i] != nil {
+				failed.Store(true)
+			}
 			return nil
 		})
 	}

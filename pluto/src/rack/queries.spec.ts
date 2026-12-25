@@ -15,7 +15,11 @@ import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Rack } from "@/rack";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  expectRename,
+  renderHookSuspended,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -264,26 +268,7 @@ describe("queries", () => {
       const testRack = await client.racks.create({
         name: "original_name",
       });
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = Rack.use({ key: testRack.key });
-          const rename = Rack.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: testRack.key,
-          name: "renamed_rack",
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.retrieve?.name).toEqual("renamed_rack");
-      });
+      await expectRename(Rack, wrapper, testRack.key, "original_name", "renamed_rack");
     });
 
     it("should update rack in list after rename", async () => {

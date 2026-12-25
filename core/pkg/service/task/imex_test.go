@@ -196,7 +196,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					if err := svc.NewWriter(tx).Create(ctx, t); err != nil {
 						return err
 					}
-					return MustBeOk(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
+					return MustBeOK(configs.Store(t.Type)).Delete(ctx, tx, t.Key)
 				})).To(Succeed())
 
 				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))

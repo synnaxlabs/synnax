@@ -62,7 +62,7 @@ func (s ScanConfig) Validate() error {
 // ReadConfig configures an RTSP read task, which reads one stream of a camera into a
 // video channel.
 type ReadConfig struct {
-	task.StartConfig
+	task.PersistConfig
 	// Device is the key of the RTSP camera to read from, if any.
 	Device *camera.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Path is the path of the stream to read. The camera binds it to the channel that

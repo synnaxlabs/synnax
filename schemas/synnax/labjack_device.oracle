@@ -290,7 +290,7 @@ Ports union on model Model {
             """
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
@@ -299,7 +299,7 @@ Ports union on model Model {
             @doc value     "maps a digital port to the channel that holds its samples."
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         digital_output map<T4DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
@@ -320,7 +320,7 @@ Ports union on model Model {
             """
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
@@ -329,7 +329,7 @@ Ports union on model Model {
             @doc value     "maps a digital port to the channel that holds its samples."
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         digital_output map<T7DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."
@@ -344,7 +344,7 @@ Ports union on model Model {
             """
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         analog_output  map<AnalogOutputPort, channel.CommandStatePair> = {} {
             @doc value "maps an analog output port to the channels that write to it."
@@ -353,7 +353,7 @@ Ports union on model Model {
             @doc value     "maps a digital port to the channel that holds its samples."
             @ref direction write
             @ref kind      use
-            @ref on_delete restrict
+            @ref on_delete detach
         }
         digital_output map<T8DigitalPort, channel.CommandStatePair> = {} {
             @doc value "maps a digital port to the channels that write to it."

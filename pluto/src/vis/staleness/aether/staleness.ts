@@ -20,6 +20,9 @@ const CONTEXT_KEY = aether.createContextKey<Provider>("pluto-vis-staleness");
 /** Nanoseconds without a sample before a source is considered stale. */
 export const DEFAULT_TIMEOUT = TimeSpan.seconds(5).nanoseconds;
 
+/** The opacity of stale data that keeps its own color. */
+export const OPACITY = 0.4;
+
 /**
  * stateZ is the staleness config and reported staleness that every source-backed
  * component adds to its state. The staleness crosses to the DOM on every transition.

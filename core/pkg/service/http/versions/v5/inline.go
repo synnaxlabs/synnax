@@ -168,7 +168,7 @@ func ResolveReadConfig(
 		return ResolvedRead{}, false, err
 	}
 	liftFills(ic, lifted, staged, inline, paths, timed, note)
-	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
+	if err := icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
 		return ResolvedRead{}, false, err
 	}
 	replies := ic.Messages
@@ -247,7 +247,7 @@ func splitTimes(
 			next.Bindings[j] = read.Bindings[at]
 		}
 		var err error
-		if reads[i], err = icdv1.MigrateReadMessage(ctx, next); err != nil {
+		if reads[i], err = icdv1.LiftReadMessage(ctx, next, found); err != nil {
 			return nil, err
 		}
 	}

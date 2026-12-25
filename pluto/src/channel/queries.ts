@@ -148,8 +148,6 @@ export const { use, useResult, useEnsure, createSelector, createResultSelector }
 
 export const useResultName = createResultSelector(({ name }) => name);
 
-export const useResultIsIndex = createResultSelector(({ isIndex }) => isIndex);
-
 /**
  * The key of the calculation that writes the channel, when the caller can retrieve
  * it.

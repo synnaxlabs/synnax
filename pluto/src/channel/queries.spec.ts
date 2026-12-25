@@ -185,7 +185,7 @@ describe("queries", () => {
       });
     });
 
-    it("should create a channel with no index", async () => {
+    it("should create a stored timestamp channel", async () => {
       const { result } = renderHook(() => Channel.useForm({ query: null }), {
         wrapper,
       });
@@ -200,8 +200,7 @@ describe("queries", () => {
         expect(result.current.form.value().key).toBeGreaterThan(0);
       });
       const created = await client.channels.retrieve(result.current.form.value().key);
-      expect(created.isIndex).toBe(false);
-      expect(created.index).toBe(0);
+      expect(created.dataType.equals(DataType.TIMESTAMP)).toBe(true);
       expect(created.virtual).toBe(false);
     });
 

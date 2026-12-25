@@ -813,21 +813,15 @@ def assert_sample_rate(
 
 
 def delete_channels(client: sy.Synnax, keys: list[int]) -> None:
-    """Delete channels by key, then the indexes they depend on. Missing keys are
-    skipped."""
-    channels: list[sy.Channel] = []
+    """Delete channels by key. Missing keys are skipped."""
+    found: list[int] = []
     for key in set(keys):
         try:
-            channels.append(client.channels.retrieve(key))
+            found.append(client.channels.retrieve(key).key)
         except sy.NotFoundError:
             pass
-    data_keys = [ch.key for ch in channels if not ch.is_index]
-    index_keys = {ch.index for ch in channels if not ch.is_index and ch.index != 0}
-    index_keys.update(ch.key for ch in channels if ch.is_index)
-    if data_keys:
-        client.channels.delete(data_keys)
-    if index_keys:
-        client.channels.delete(list(index_keys))
+    if found:
+        client.channels.delete(found)
 
 
 class TaskCase[TaskT: Task](TestCase):

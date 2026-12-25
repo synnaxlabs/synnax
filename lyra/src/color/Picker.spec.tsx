@@ -202,6 +202,23 @@ describe("Picker", () => {
       const [h] = color.hsva(onChange.mock.calls.at(-1)?.[0]);
       expect(h).toBeCloseTo(240, 0);
     });
+
+    it("should keep the hue of a gray through a change in the alpha input", () => {
+      const onChange = vi.fn();
+      const c = render(<Controlled initial="#0000ff" onChange={onChange} />, {
+        wrapper: Wrapper,
+      });
+      const plane = c.getByRole("slider", { name: "Saturation and brightness" });
+      for (let i = 0; i < 10; i++)
+        fireEvent.keyDown(plane, { key: "ArrowLeft", shiftKey: true });
+      const alpha = c.getByLabelText("Alpha percentage") as HTMLInputElement;
+      fireEvent.change(alpha, { target: { value: "50" } });
+      fireEvent.keyDown(alpha, { key: "Enter", code: "Enter" });
+      expect(color.opacity(onChange.mock.calls.at(-1)?.[0])).toBeCloseTo(0.5, 1);
+      fireEvent.keyDown(plane, { key: "ArrowRight", shiftKey: true });
+      const [h] = color.hsva(onChange.mock.calls.at(-1)?.[0]);
+      expect(h).toBeCloseTo(240, 0);
+    });
   });
 
   describe("recent colors", () => {

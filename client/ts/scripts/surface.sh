@@ -10,10 +10,10 @@
 # included in the file licenses/APL.txt.
 
 # Prints the public type surface of the TypeScript client: the declarations tsc emits
-# for every source file, sorted by path, without comments or private members. Compare
-# the output of two revisions to see if a pull request changes the client API. Build
-# the client's dependencies first (turbo build --filter=@synnaxlabs/client^...), or
-# their types resolve to any.
+# for every source file the npm package ships, sorted by path, without comments or
+# private members. Compare the output of two revisions to see if a pull request changes
+# the client API. Build the client's dependencies first (turbo build
+# --filter=@synnaxlabs/client^...), or their types resolve to any.
 #
 #   surface.sh [project-dir]
 #
@@ -28,7 +28,9 @@ trap 'rm -rf "$out"' EXIT
 pnpm --dir "$client" exec tsc -p "$project/tsconfig.build.json" --outDir "$out" \
     --removeComments --declarationMap false >&2
 cd "$out"
-find . -name '*.d.ts' | LC_ALL=C sort | while read -r file; do
+# package.json leaves out testutil, specs, and benches. The tsconfig drops the last two.
+find . -name '*.d.ts' ! -path '*/testutil/*' ! -name 'testutil.*' \
+    | LC_ALL=C sort | while read -r file; do
     echo "# ${file#./}"
     grep -Ev '^export \{\};$|^ +private ' "$file" || true
 done
