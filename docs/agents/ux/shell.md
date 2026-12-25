@@ -151,8 +151,9 @@
   Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
   "New plot" or "New log". A video channel always opens in a new video view: "Video" or
   "New video".
-- The palette is 81.5rem tall under its search field for every type of result and for
-  commands, so it never changes size as a person types.
+- The palette is 81.5rem tall under its search field for every type of result, so it
+  never changes size as a person types a name. The command list is as tall when it shows
+  every command, and shrinks to the ones that match.
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
   palette narrower than 140rem puts the pane under the list, 265 px tall, with the
   reading of a channel on its left half and the facts on its right. A short window takes

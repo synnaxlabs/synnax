@@ -346,7 +346,7 @@ describe("Palette", () => {
     });
   });
 
-  it("should be as tall for commands as for results, however many match", async () => {
+  it("should be as tall for every command as for results, and fit fewer", async () => {
     await setSize(1400, 900);
     const { client } = await renderAppPalette();
     const name = uniqueName("ch");
@@ -360,18 +360,15 @@ describe("Palette", () => {
     fireEvent.change(await paletteInput(), {
       target: { value: FeatureCommand.PREFIX },
     });
-    await screen.findAllByRole("option");
-    expect(heightOf()).toBe(results);
+    // Commands show as their permission queries answer, in whole items.
+    const item = await waitFor(() => screen.getAllByRole("option")[0]);
+    await waitFor(() =>
+      expect(Math.abs(heightOf() - results)).toBeLessThan(item.offsetHeight / 2),
+    );
     fireEvent.change(await paletteInput(), {
       target: { value: `${FeatureCommand.PREFIX}${READ_DOCS}` },
     });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
-    expect(heightOf()).toBe(results);
-    fireEvent.change(await paletteInput(), {
-      target: { value: `${FeatureCommand.PREFIX}${uniqueToken()}` },
-    });
-    await screen.findByText("No commands found");
-    expect(heightOf()).toBe(results);
+    await waitFor(() => expect(heightOf()).toBeLessThan(results / 2));
   });
 
   describe("description", () => {
@@ -439,13 +436,12 @@ describe("Palette", () => {
         },
       ]);
       fireEvent.change(await openPalette(), { target: { value: tok } });
-      const result = await findResult(ch.name);
-      const mark = await waitFor(() => {
-        const found = result.querySelector("mark");
-        if (found == null) throw new Error("no matched word");
-        return found;
+      await findResult(ch.name);
+      await waitFor(() => {
+        const mark = document.querySelector("[role=option] mark");
+        assert(mark != null);
+        expect(showsAtCenter(mark)).toBe(true);
       });
-      expect(showsAtCenter(mark)).toBe(true);
     });
 
     it("should keep the facts in view under a long description in a short pane", async () => {

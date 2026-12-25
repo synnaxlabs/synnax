@@ -90,8 +90,8 @@ describe("UsedBy.Summary", () => {
   });
 
   it.each([
-    { count: 4, names: 4, rest: null },
-    { count: 5, names: 4, rest: "and 1 more" },
+    { count: 5, names: 5, rest: null },
+    { count: 6, names: 4, rest: "and 2 more" },
     { count: 7, names: 4, rest: "and 3 more" },
   ])("should show $names of $count names", async ({ count, names, rest }) => {
     const channels = await createChannels(count);

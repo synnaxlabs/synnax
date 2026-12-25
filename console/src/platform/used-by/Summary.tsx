@@ -50,10 +50,12 @@ interface NamesProps {
 }
 
 const Names = ({ resources }: NamesProps): ReactElement => {
-  const rest = resources.length - SHOWN;
+  // One name takes no more room than the line that counts it.
+  const count = resources.length === SHOWN + 1 ? SHOWN + 1 : SHOWN;
+  const rest = resources.length - count;
   return (
     <Flex.Box y gap="small">
-      {resources.slice(0, SHOWN).map((r) => (
+      {resources.slice(0, count).map((r) => (
         <Name key={resource.idToString(r.id)} resource={r} />
       ))}
       {rest > 0 && (
