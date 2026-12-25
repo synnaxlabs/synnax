@@ -86,8 +86,23 @@ func validateScope(sc ir.Scope, topLevel set.Set[string]) error {
 		}
 	}
 	for _, a := range sc.Activations {
-		if err := validateActivation(sc, a); err != nil {
-			return err
+		if a.Kind == ir.EdgeKindUnspecified {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"scope %s has an activation with no kind",
+				sc.Key,
+			)
+		}
+		at := &sc
+		for _, key := range a.Path {
+			if at = memberScope(at, key); at == nil {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"scope %s has an activation with a path to no scope: %s",
+					sc.Key,
+					strings.Join(a.Path, "."),
+				)
+			}
 		}
 	}
 	at := &sc
@@ -132,28 +147,6 @@ func memberScope(sc *ir.Scope, key string) *ir.Scope {
 			if m.Scope != nil && m.Scope.Key == key {
 				return m.Scope
 			}
-		}
-	}
-	return nil
-}
-
-func validateActivation(sc ir.Scope, a ir.Activation) error {
-	if a.Kind == ir.EdgeKindUnspecified {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"scope %s has an activation with no kind",
-			sc.Key,
-		)
-	}
-	at := &sc
-	for _, key := range a.Path {
-		if at = memberScope(at, key); at == nil {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"scope %s has an activation with a path to no scope: %s",
-				sc.Key,
-				strings.Join(a.Path, "."),
-			)
 		}
 	}
 	return nil
@@ -336,33 +329,29 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 	for i, m := range state.members {
 		state.memberByKey[m.key] = i
 	}
+	// Register each activation of a gated scope (an entry point or an anonymous
+	// body's trigger) on the source node's per-output table, so markChanged
+	// needs zero scheduler-wide lookups.
 	if sc.Liveness == ir.LivenessGated {
-		b.registerActivations(state)
+		for _, a := range sc.Activations {
+			src, ok := b.nodes[a.On.Node]
+			if !ok {
+				continue
+			}
+			oidx := b.getOrCreateOutput(src, a.On.Param)
+			src.outputs[oidx].activates = append(
+				src.outputs[oidx].activates,
+				activation{
+					scope:      state,
+					continuous: a.Kind == ir.EdgeKindContinuous,
+					path:       memberPath(state, a.Path),
+				},
+			)
+		}
 	}
 	state.start = memberPath(state, sc.Start)
 	b.resolveTransitions(state, sc.Transitions)
 	return state
-}
-
-// registerActivations puts each activation of state, a gated scope (an entry point or
-// an anonymous body's trigger), on the source node's per-output table, so markChanged
-// needs zero scheduler-wide lookups.
-func (b *builder) registerActivations(state *scope) {
-	for _, a := range state.ir.Activations {
-		src, ok := b.nodes[a.On.Node]
-		if !ok {
-			continue
-		}
-		oidx := b.getOrCreateOutput(src, a.On.Param)
-		src.outputs[oidx].activates = append(
-			src.outputs[oidx].activates,
-			activation{
-				scope:      state,
-				continuous: a.Kind == ir.EdgeKindContinuous,
-				path:       memberPath(state, a.Path),
-			},
-		)
-	}
 }
 
 // memberPath returns the index of each member that keys names, from state down.
