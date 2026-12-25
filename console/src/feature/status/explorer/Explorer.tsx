@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, type view } from "@synnaxlabs/client";
+import { status, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -30,6 +30,7 @@ const PROPERTIES: View.Filter.Properties<status.Where> = {
 };
 
 const ORDERS: Record<view.StatusSort, status.Order> = {
+  severity: { field: "variant", descending: false },
   newest: { field: "time", descending: true },
   oldest: { field: "time", descending: false },
   name: { field: "name", descending: false },
@@ -57,7 +58,12 @@ const Internal = () => {
     <View.Form type="status" {...listProps} onWhereChange={setWhere} itemHeight={40}>
       <View.Toolbar properties={PROPERTIES}>
         {term === "" && (
-          <View.SortSelect value={sort} onChange={setSort} preview={!editable} />
+          <View.SortSelect
+            sorts={view.STATUS_SORTS}
+            value={sort}
+            onChange={setSort}
+            preview={!editable}
+          />
         )}
         {hasCreatePermission && (
           <Button.Button

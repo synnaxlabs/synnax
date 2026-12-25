@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { view } from "@synnaxlabs/client";
+import type { view } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
@@ -17,9 +17,11 @@ import { textShown } from "@/platform/view/tooltip";
 
 type Sort = view.RangeSort | view.StatusSort;
 
-export interface SortSelectProps {
-  value: Sort;
-  onChange: (value: Sort) => void;
+export interface SortSelectProps<S extends Sort> {
+  /** The sorts to offer, in the order of the menu. */
+  sorts: readonly S[];
+  value: S;
+  onChange: (value: S) => void;
   /** Whether the select only shows the sort. */
   preview: boolean;
 }
@@ -30,6 +32,7 @@ interface SortInfo {
 }
 
 const SORTS: Record<Sort, SortInfo> = {
+  severity: { name: "Severity", icon: <Icon.Status /> },
   newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
   oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
   name: { name: "Name", icon: <Icon.Text /> },
@@ -38,12 +41,13 @@ const SORTS: Record<Sort, SortInfo> = {
 const NAME_CLASS = CSS.BE("view", "sort-name");
 
 /** Selects the order of the records that a view lists. */
-export const SortSelect = ({
+export const SortSelect = <S extends Sort>({
+  sorts,
   value,
   onChange,
   preview,
-}: SortSelectProps): ReactElement => (
-  <Select.Simple<Sort>
+}: SortSelectProps<S>): ReactElement => (
+  <Select.Simple<S>
     resourceName="order"
     searchHidden
     value={value}
@@ -61,8 +65,8 @@ export const SortSelect = ({
       hideTooltip: textShown(NAME_CLASS),
     }}
   >
-    {view.RANGE_SORTS.map((sort) => (
-      <Select.Item<Sort>
+    {sorts.map((sort) => (
+      <Select.Item<S>
         key={sort}
         itemKey={sort}
         // A narrow toolbar hides the name in the trigger, and the menu keeps it.

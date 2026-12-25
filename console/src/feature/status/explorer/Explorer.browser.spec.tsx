@@ -104,18 +104,19 @@ describe("status explorer", () => {
   });
 });
 
-/** Creates three statuses with a label of their own and names not in order of time. */
+/** Creates three statuses with a label of their own that each sort lists differently. */
 const createSorted = async () => {
   const only = await createTestLabel(client, {
     name: uniqueName("label"),
     color: { type: "fixed", value: "#F00000" },
   });
   const prefix = uniqueName("sorted");
+  const variants = { b: "info", c: "error", a: "info" } as const;
   const [b, c, a] = await client.statuses.set(
-    ["b", "c", "a"].map((name, i) =>
+    Object.entries(variants).map(([name, variant], i) =>
       status.create({
         name: `${prefix}_${name}`,
-        variant: "info",
+        variant,
         message: "m",
         time: TimeStamp.seconds(i + 1),
         labels: [only.key],
@@ -133,7 +134,7 @@ const pick = async (from: RegExp, to: string) => {
 };
 
 describe("status explorer sort", () => {
-  /** Opens a view of three statuses, whose names are not in order of time. */
+  /** Opens a view of the three statuses of {@link createSorted}. */
   const renderView = async (as?: Client) => {
     const { only, ...sorted } = await createSorted();
     const { key: viewKey } = await client.views.create({
@@ -146,28 +147,76 @@ describe("status explorer sort", () => {
       as,
       tab: { variant: "resource", resource: view.resourceID(viewKey) },
     });
-    await renderLazy(<Explorer />, { wrapper });
-    return { ...sorted, viewKey };
+    const { unmount } = await renderLazy(<Explorer />, { wrapper });
+    const reopen = async () => {
+      unmount();
+      await renderLazy(<Explorer />, { wrapper });
+    };
+    return { ...sorted, viewKey, reopen };
   };
 
-  it("should list newest first, and move a status that takes a new time", async () => {
+  it("should offer the four sorts, severity first", async () => {
+    await renderView();
+    fireEvent.click(await screen.findByRole("button", { name: /Severity/ }));
+    await screen.findByRole("option", { name: "Name" });
+    expect(screen.getAllByRole("option").map((e) => e.textContent)).toEqual([
+      "Severity",
+      "Newest first",
+      "Oldest first",
+      "Name",
+    ]);
+  });
+
+  it("should list by severity, then by name", async () => {
     const { a, b, c, names } = await renderView();
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+  });
+
+  it("should not move a status by severity when only its time changes", async () => {
+    const { a, b, c, names } = await renderView();
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+    await client.statuses.set({ ...b, message: "beat", time: TimeStamp.seconds(10) });
+    expect(await screen.findByText("beat")).toBeTruthy();
+    expect(names()).toEqual([c.name, a.name, b.name]);
+  });
+
+  it("should move a status that turns into an error to the top", async () => {
+    const { a, b, c, names } = await renderView();
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+    await client.statuses.set({ ...b, variant: "error" });
+    await waitFor(() => expect(names()).toEqual([b.name, c.name, a.name]));
+  });
+
+  it("should move a status that takes a new time in an order by time", async () => {
+    const { a, b, c, names } = await renderView();
+    await pick(/Severity/, "Newest first");
     await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
     await client.statuses.set({ ...b, time: TimeStamp.seconds(10) });
     await waitFor(() => expect(names()).toEqual([b.name, a.name, c.name]));
   });
 
-  it("should list by the picked sort and save it to the view", async () => {
-    const { a, b, c, names, viewKey } = await renderView();
+  it("should list by each picked sort", async () => {
+    const { a, b, c, names } = await renderView();
+    await pick(/Severity/, "Newest first");
+    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
     await pick(/Newest first/, "Oldest first");
     await waitFor(() => expect(names()).toEqual([b.name, c.name, a.name]));
     await pick(/Oldest first/, "Name");
     await waitFor(() => expect(names()).toEqual([a.name, b.name, c.name]));
+    await pick(/Name/, "Severity");
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+  });
+
+  it("should save the picked sort to the view", async () => {
+    const { a, b, c, names, viewKey, reopen } = await renderView();
+    await pick(/Severity/, "Name");
     await waitFor(async () =>
       expect(await createTestClient().views.retrieve(viewKey)).toMatchObject({
         sort: "name",
       }),
     );
+    await reopen();
+    await waitFor(() => expect(names()).toEqual([a.name, b.name, c.name]));
   });
 
   it("should show the sort read-only to a subject who cannot update views", async () => {
@@ -181,9 +230,9 @@ describe("status explorer sort", () => {
       ],
     });
     const { a, b, c, names } = await renderView(reader);
-    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
-    fireEvent.click(screen.getByText("Newest first"));
-    expect(screen.queryByText("Oldest first")).toBeNull();
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+    fireEvent.click(screen.getByText("Severity"));
+    expect(screen.queryByText("Newest first")).toBeNull();
   });
 });
 
@@ -191,12 +240,12 @@ describe("status explorer sort of all statuses", () => {
   it("should hide the sort while the search holds a term", async () => {
     const { wrapper } = await createTabWrapper({ client, tab: TAB });
     await renderLazy(<Explorer />, { wrapper });
-    expect(await screen.findByText("Newest first")).toBeTruthy();
+    expect(await screen.findByText("Severity")).toBeTruthy();
     const search = screen.getByPlaceholderText("Search statuses...");
     fireEvent.change(search, { target: { value: "term" } });
-    await waitFor(() => expect(screen.queryByText("Newest first")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Severity")).toBeNull());
     fireEvent.change(search, { target: { value: "" } });
-    expect(await screen.findByText("Newest first")).toBeTruthy();
+    expect(await screen.findByText("Severity")).toBeTruthy();
   });
 
   it("should list by the picked sort and not keep it", async () => {
@@ -210,12 +259,12 @@ describe("status explorer sort of all statuses", () => {
       return unmount;
     };
     const close = await open();
-    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
-    await pick(/Newest first/, "Name");
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
+    await pick(/Severity/, "Name");
     await waitFor(() => expect(names()).toEqual([a.name, b.name, c.name]));
     close();
     await open();
-    await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
+    await waitFor(() => expect(names()).toEqual([c.name, a.name, b.name]));
   });
 });
 

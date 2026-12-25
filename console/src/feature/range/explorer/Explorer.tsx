@@ -9,7 +9,7 @@
 
 import "@/feature/range/explorer/Explorer.css";
 
-import { ranger, type view } from "@synnaxlabs/client";
+import { ranger, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock, useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -171,7 +171,12 @@ const Internal = (): ReactElement => {
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
         {searchTerm === "" && (
-          <View.SortSelect value={sort} onChange={setSort} preview={!editable} />
+          <View.SortSelect
+            sorts={view.RANGE_SORTS}
+            value={sort}
+            onChange={setSort}
+            preview={!editable}
+          />
         )}
         <Tree.LayoutSelect
           value={layout}

@@ -1090,6 +1090,19 @@ describe("range/explorer/Explorer", () => {
     });
   });
 
+  describe("sort", () => {
+    it("should offer the three sorts of ranges", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: /Newest first/ }));
+      await screen.findByRole("option", { name: "Name" });
+      expect(screen.getAllByRole("option").map((el) => el.textContent)).toEqual([
+        "Newest first",
+        "Oldest first",
+        "Name",
+      ]);
+    });
+  });
+
   describe("stored view", () => {
     it("should save the sort and the layout to the view", async () => {
       const stored = await client.views.create({
