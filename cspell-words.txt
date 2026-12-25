@@ -98,6 +98,7 @@ binfmt
 bitrates
 bluenviron
 bonilla
+bootout
 bootstrapper
 bsdtar
 bubblewrap
@@ -575,6 +576,7 @@ projectv
 projectversions
 protowire
 prrt
+psapi
 pymodbus
 pypa
 pytestmark
