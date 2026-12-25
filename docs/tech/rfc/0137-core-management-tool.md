@@ -222,8 +222,9 @@ service gets that flag, and two changes that it needs:
 - For codes 65 and 78 it reports a clean stop and puts the cause in `core.json`, so
   Windows does not try again and again.
 
-Microsoft says that the flag counts from the next start of the computer, so the docs
-tell an existing install to restart the computer once. macOS uses `KeepAlive` with
+Microsoft says that the flag counts from the next start of the computer. Windows applies
+it at once: the installer test in CI updates a 0.62 install, and the new Core starts
+again after an error with no restart of the computer. macOS uses `KeepAlive` with
 `SuccessfulExit: false` in the same way.
 
 ### 4.4 The macOS service
