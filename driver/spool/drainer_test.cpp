@@ -15,6 +15,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -324,8 +325,42 @@ protected:
         return times;
     }
 
-    /// @returns a drainer that reaches the Core through pipe and commits each frame.
-    [[nodiscard]] std::unique_ptr<Drainer> drainer_through(const CorePipe &pipe) const {
+    /// @brief writes a closed segment with one frame at each of times. The Core refuses
+    /// the frames at the positions in bad, whose samples are more than their times, for
+    /// a reason other than an overlap.
+    void write_refused_segment(
+        const std::vector<x::telem::Timestamp> &times,
+        const std::set<std::size_t> &bad
+    ) const {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        for (std::size_t i = 0; i < times.size(); i++) {
+            x::telem::Frame fr;
+            const auto value = static_cast<float>(i);
+            fr.emplace(
+                this->data.key,
+                x::telem::Series(std::vector<float>(bad.contains(i) ? 2 : 1, value))
+            );
+            fr.emplace_time(0, x::telem::Series(times[i]));
+            ASSERT_NIL(writer->write(fr));
+        }
+        ASSERT_NIL(writer->close());
+    }
+
+    /// @returns the values of a segment of write_refused_segment that the Core stores.
+    static std::vector<float>
+    kept_values(const std::size_t frames, const std::set<std::size_t> &bad) {
+        std::vector<float> values;
+        for (std::size_t i = 0; i < frames; i++)
+            if (!bad.contains(i)) values.push_back(static_cast<float>(i));
+        return values;
+    }
+
+    /// @returns a drainer that reaches the Core through pipe and commits each
+    /// commit_bytes of frames, by default each frame.
+    [[nodiscard]] std::unique_ptr<Drainer>
+    drainer_through(const CorePipe &pipe, const std::uint64_t commit_bytes = 1) const {
         auto cfg = test_client_config();
         cfg.host = "127.0.0.1";
         cfg.port = pipe.port;
@@ -333,7 +368,7 @@ protected:
             .spool = this->spool,
             .client = std::make_shared<synnax::Synnax>(cfg),
             .cluster = this->cluster,
-            .commit_bytes = 1,
+            .commit_bytes = commit_bytes,
             .poll_interval = x::telem::MILLISECOND * 5,
             .retry = {.base_interval = x::telem::MILLISECOND * 5},
         });
@@ -1146,6 +1181,59 @@ TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
     ASSERT_EQ(drainer->lost().frames, 1);
 }
 
+/// @brief it should lose only the frames that the Core refuses of a group, and send
+/// the others with few writers and commits.
+TEST_F(DrainerTest, SendsTheFramesAroundARefusedFrameInGroups) {
+    const auto times = outage_times();
+    const std::set<std::size_t> bad{20};
+    this->write_refused_segment(times, bad);
+    const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
+    this->count_syncs(syncs);
+    const CorePipe pipe(test_client_config().port);
+    const auto drainer = this->drainer_through(pipe, DEFAULT_COMMIT_BYTES);
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
+        kept_values(times.size(), bad)
+    );
+    // A writer for each frame would take 50 commits and 100 calls, as each open also
+    // reads the channels. The calls include the login and the checks of the client.
+    ASSERT_LE(pipe.calls(), 45);
+    ASSERT_LE(syncs->load(), 15);
+}
+
+/// @brief it should send no more than a few writers past one for each frame when the
+/// Core refuses every frame.
+TEST_F(DrainerTest, SendsFewExtraWritersWhenTheCoreRefusesEachFrame) {
+    const auto times = outage_times();
+    std::set<std::size_t> bad;
+    for (std::size_t i = 0; i < times.size(); i++)
+        bad.insert(i);
+    this->write_refused_segment(times, bad);
+    const CorePipe pipe(test_client_config().port);
+    const auto drainer = this->drainer_through(pipe, DEFAULT_COMMIT_BYTES);
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = times.size()}));
+    // Each open takes two calls.
+    ASSERT_LE(pipe.calls(), 2 * (times.size() + 15));
+}
+
+/// @brief it should lose only the refused frames when the Core refuses several of a
+/// group, next to each other and at both ends.
+TEST_F(DrainerTest, KeepsTheFramesBetweenRefusedFrames) {
+    const auto times = outage_times();
+    const std::set<std::size_t> bad{0, 7, 8, 9, 31, 33, 49};
+    this->write_refused_segment(times, bad);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = bad.size()}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND}),
+        kept_values(times.size(), bad)
+    );
+}
+
 /// @brief it should set aside a segment that fails its checks.
 TEST_F(DrainerTest, SetsAsideABadSegment) {
     this->write_segment({x::telem::Timestamp::now() - x::telem::HOUR});
@@ -1229,6 +1317,34 @@ TEST_F(DrainerTest, CountsAFrameWithNoTimestamp) {
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost().frames, 1);
+}
+
+/// @brief it should count only the frame with no timestamp, and send the frames after
+/// it through one writer.
+TEST_F(DrainerTest, SendsTheFramesAfterAFrameWithNoTimestampInOneGroup) {
+    const auto times = outage_times();
+    {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        x::telem::Frame fr;
+        fr.emplace(this->data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer->write(fr));
+        for (const auto &t: times)
+            ASSERT_NIL(writer->write(frame_at(this->data, t, 1.5f)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto syncs = std::make_shared<std::atomic<std::size_t>>(0);
+    this->count_syncs(syncs);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+    ASSERT_EQ(
+        this->stored(this->data, {times.front(), times.back() + x::telem::SECOND})
+            .size(),
+        times.size()
+    );
+    ASSERT_LE(syncs->load(), 5);
 }
 
 /// @brief it should deliver the good frames of a segment before it sets aside the
