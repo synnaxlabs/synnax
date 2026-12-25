@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -29,6 +30,21 @@ import (
 // one, and only with the corruption error. NewCorruption allows no refused Open.
 func runLog(
 	ctx context.Context,
+	ack crash.Ack,
+	profile crash.Profile,
+	ordered bool,
+) crash.Result {
+	GinkgoHelper()
+	return runLogOn(ctx, openCrashEngine, ack, profile, ordered)
+}
+
+// runLogOn runs the harness as runLog does, on the engines of open.
+func runLogOn(
+	ctx context.Context,
+	open func(
+		ack crash.Ack,
+		opts ...func() cesium.Option,
+	) func(context.Context, xfs.FS) (crash.Engine, error),
 	ack crash.Ack,
 	profile crash.Profile,
 	ordered bool,
@@ -46,7 +62,7 @@ func runLog(
 		opts = append(opts, cesium.WithReadsChecked)
 	}
 	return MustSucceed(crash.Run(ctx, crash.Config{
-		Open:           openCrashEngine(ack, opts...),
+		Open:           open(ack, opts...),
 		Commits:        8,
 		Stride:         1,
 		Profile:        profile,
