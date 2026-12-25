@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package hardware holds the configuration that the services of hardware records, such
-// as CAN buses and serial ports, open with.
+// Package hardware holds the configurations that the services of the records the Driver
+// connects to, such as CAN buses, serial ports, and Kafka clusters, open with.
 package hardware
 
 import (
