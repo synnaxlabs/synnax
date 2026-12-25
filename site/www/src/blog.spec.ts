@@ -80,9 +80,9 @@ describe("blog", () => {
     });
 
     it("should keep the ids that posts had on the docs site", async () => {
-      const guids = all(await get(rss), /<guid>([^<]+)<\/guid>/g);
-      for (const slug of MOVED) expect(guids).toContain(`${DOCS}/blog/${slug}`);
-      expect(new Set(guids).size).toBe(SLUGS.length);
+      const ids = all(await get(rss), /<guid>([^<]+)<\/guid>/g);
+      for (const slug of MOVED) expect(ids).toContain(`${DOCS}/blog/${slug}`);
+      expect(new Set(ids).size).toBe(SLUGS.length);
     });
   });
 
