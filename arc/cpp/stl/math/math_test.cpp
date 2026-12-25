@@ -1103,6 +1103,7 @@ TEST(MathDerivativeTest, U8InputNegativeDerivativeOutputsFloat64) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), -15.0);
 }
 
+/// @brief it should give nanoseconds per second for a time input.
 TEST(MathDerivativeTest, TimeInputGivesNanosecondsPerSecond) {
     TestSetup setup(types::Kind::I64, "derivative", {}, false, types::Kind::F64);
     const types::Unit ns{.dimensions = {.time = 1}, .scale = 1, .name = "ns"};
@@ -1150,6 +1151,7 @@ class MathDerivativeWideTest : public testing::Test {};
 using WideInts = testing::Types<int64_t, uint64_t>;
 TYPED_TEST_SUITE(MathDerivativeWideTest, WideInts);
 
+/// @brief it should subtract inputs that span the full range of the type.
 TYPED_TEST(MathDerivativeWideTest, SubtractsTheFullRangeOfTheType) {
     constexpr auto kind = std::is_signed_v<TypeParam> ? types::Kind::I64
                                                       : types::Kind::U64;
