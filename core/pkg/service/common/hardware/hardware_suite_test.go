@@ -19,5 +19,7 @@ import (
 
 func TestHardware(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Service Common Hardware Suite", SuiteConfig())
+	RunSpecs(t, "Hardware Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
