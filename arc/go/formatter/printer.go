@@ -1275,7 +1275,8 @@ func (p *printer) isUnaryMinus(tokType int) bool {
 func (p *printer) isKeyword(tokType int) bool {
 	switch tokType {
 	case parser.ArcLexerFUNC, parser.ArcLexerIF, parser.ArcLexerELSE,
-		parser.ArcLexerFOR, parser.ArcLexerRETURN,
+		parser.ArcLexerFOR, parser.ArcLexerRETURN, parser.ArcLexerBREAK,
+		parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
 		parser.ArcLexerNEXT, parser.ArcLexerNOT,
 		parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT, parser.ArcLexerEXPORT,

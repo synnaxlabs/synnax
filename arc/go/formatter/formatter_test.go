@@ -913,6 +913,22 @@ var _ = Describe("Formatter", func() {
 		Entry("whitespace-only input", "   \n\n   ", "   \n\n   "),
 	)
 
+	DescribeTable("Should keep a space after break and continue",
+		func(input, expected string) {
+			Expect(formatter.Format(input)).To(Equal(expected))
+		},
+		Entry(
+			"break before a statement on its line",
+			"func f() {\n    for {\n        break x := 1\n    }\n}",
+			"func f() {\n    for {\n        break x := 1\n    }\n}\n",
+		),
+		Entry(
+			"continue before a statement on its line",
+			"func f() {\n    for {\n        continue x := 1\n    }\n}",
+			"func f() {\n    for {\n        continue x := 1\n    }\n}\n",
+		),
+	)
+
 	DescribeTable(
 		"Blank Lines",
 		func(input, expected string) {
