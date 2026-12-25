@@ -149,21 +149,21 @@ func (s *Service) updateBlocks(encrypted bool) []UpdateBlock {
 func (b UpdateBlock) err() error {
 	switch b {
 	case UpdateBlockNoService:
-		return errors.New(
+		return invalid(
 			"only a Core that is a service of Windows or macOS updates from the Console",
 		)
 	case UpdateBlockSettingOff:
-		return errors.New(
+		return invalid(
 			"updates from the Console are off. An administrator can turn them on in " +
 				"the Synnax Core tool on the computer of the Core",
 		)
 	case UpdateBlockNotEncrypted:
-		return errors.New(
+		return invalid(
 			"the connection to the Core is not encrypted. Connect with TLS, or use " +
 				"the Synnax Core tool on the computer of the Core",
 		)
 	default:
-		return errors.Newf("the Core cannot update: %s", string(b))
+		return invalid("the Core cannot update: " + string(b))
 	}
 }
 

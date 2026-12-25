@@ -165,8 +165,10 @@ var _ = Describe("Update", func() {
 			GinkgoHelper()
 			show(installation.UpdatePhaseWaiting, "0.64.0")
 			for _, request := range []request{update, resume, cancel} {
-				Expect(request(ctx, encrypted)).
-					To(MatchError(ContainSubstring(message)))
+				Expect(request(ctx, encrypted)).To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
 			}
 			Expect(calls).To(BeEmpty())
 			Expect(MustSucceed(s.Info(encrypted)).UpdateBlocks).To(Equal(blocks))
