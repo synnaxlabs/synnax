@@ -128,7 +128,7 @@ export class Controller
   override schema = controllerStateZ;
   override methods = controllerMethodsZ;
 
-  private readonly registry = new Map<AetherControllerTelem, null>();
+  private readonly registry = new Set<AetherControllerTelem>();
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
   /**
@@ -229,7 +229,7 @@ export class Controller
 
     const keys = new Set<channel.Key>([]);
     const missing: Error[] = [];
-    for (const telem of this.registry.keys())
+    for (const telem of this.registry)
       try {
         const telemKeys = await telem.needsControlOf(client);
         telemKeys.forEach((k) => k !== 0 && keys.add(k));
@@ -617,21 +617,11 @@ export class Controller
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
   create<T>(spec: telem.Spec): T | null {
-    const { internal: i } = this;
-    const f = (): T | null => {
-      switch (spec.type) {
-        case SetChannelValue.TYPE: {
-          const sink = new SetChannelValue(this, i.runAsync, spec.props);
-          this.registry.set(sink, null);
-          return sink as T;
-        }
-        default:
-          return null;
-      }
-    };
-    const t = f();
-    if (t != null) this.updateNeedsControlOf();
-    return t;
+    if (spec.type !== SetChannelValue.TYPE) return null;
+    const sink = new SetChannelValue(this, this.internal.runAsync, spec.props);
+    this.registry.add(sink);
+    this.updateNeedsControlOf();
+    return sink as T;
   }
 }
 

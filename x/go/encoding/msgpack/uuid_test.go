@@ -50,7 +50,7 @@ var _ = Describe("UUID", func() {
 		Expect(xmsgpack.Codec.Decode(b, &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(key))
 	})
-	It("Should return an error for an unparseable UUID", func() {
+	It("Should return an error for an unparsable UUID", func() {
 		b := MustSucceed(msgpack.Marshal([]byte("not-a-uuid")))
 		var decoded uuid.UUID
 		Expect(msgpack.Unmarshal(b, &decoded)).To(MatchError(

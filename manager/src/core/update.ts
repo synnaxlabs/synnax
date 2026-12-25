@@ -21,8 +21,6 @@ interface Step {
 
 const STOP: Step = { key: "stop", label: "Stop the Core", doing: "stopping the Core" };
 
-const RESTORE = "restore";
-
 const listSteps = ({ undo, from, to, step }: installation.Update): Step[] => {
   if (undo) {
     const version = to ?? "the earlier version";
@@ -50,9 +48,9 @@ const listSteps = ({ undo, from, to, step }: installation.Update): Step[] => {
       doing: "updating the settings",
     },
   ];
-  if (step === RESTORE)
+  if (step === "restore")
     steps.push({
-      key: RESTORE,
+      key: "restore",
       label: `Put ${from} back`,
       doing: `putting ${from} back`,
     });
@@ -67,7 +65,7 @@ export const listUpdateSteps = (update: installation.Update): Check[] => {
     if (i === at) return { label, outcome: "active" };
     if (i > at) return { label, outcome: "skipped" };
     // The updater puts the old version back when the new one does not work.
-    const failed = update.step === RESTORE && key === "start";
+    const failed = update.step === "restore" && key === "start";
     return { label, outcome: failed ? "failed" : "passed" };
   });
 };

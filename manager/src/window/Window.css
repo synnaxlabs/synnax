@@ -61,7 +61,7 @@
     }
 }
 
-.manager-window__mark--stop > svg {
+:is(.manager-window__mark--stop, .manager-window__mark--uninstall) > svg {
     color: var(--pluto-error-z);
 }
 
@@ -81,6 +81,17 @@
 
 .manager-window__port {
     width: 20rem;
+}
+
+.manager-window__setup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3rem;
+}
+
+.manager-window__password {
+    width: 40rem;
 }
 
 .manager-window__summary {

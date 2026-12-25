@@ -21,12 +21,26 @@
 # the last one left. The install that follows reads only local files, and has no limit,
 # because a stopped install leaves dpkg broken.
 #
+# A hosted bot lists its mirrors by priority. Apt leaves the first one when it fails,
+# but not when it is slow, so an attempt that runs out of time swaps the first two. A
+# slow mirror can recover, so neither leaves the list.
+#
 # Usage: apt_install.sh PACKAGE...
 #        apt_install.sh --playwright COMMAND...
+#
+# Environment: APT_MIRRORS_FILE (optional) names the mirror list.
 
 set -euo pipefail
 
 scripts=$(dirname "$0")
+mirrors=${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}
+
+swap_mirrors() {
+    if grep -qs 'priority:1$' "$mirrors" && grep -qs 'priority:2$' "$mirrors"; then
+        sudo sed -i.bak -e 's/priority:1$/priority:first/' \
+            -e 's/priority:2$/priority:1/' -e 's/priority:first$/priority:2/' "$mirrors"
+    fi
+}
 
 # Usage: download WHAT APT-GET-ARGUMENT...
 download() {
@@ -38,6 +52,7 @@ download() {
         # 137 is the status when apt ignores the first signal.
         ((status == 124 || status == 137)) || return "$status"
         echo "The download of $what did not finish in 2 minutes (try $attempt of 3)."
+        swap_mirrors
     done
     echo "::error::The download of $what did not finish in 3 attempts of 2 minutes. A" \
         "package mirror is too slow; run the job again."

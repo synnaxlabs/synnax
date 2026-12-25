@@ -24,6 +24,7 @@ import { Native } from "@/native";
 import { Group, Groups, Line } from "@/window/Group";
 import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
+import { Setup } from "@/window/Setup";
 import { UpdateFailure, Updates } from "@/window/Updates";
 
 const Summary = (props: Status.SummaryProps): ReactElement => (
@@ -51,7 +52,7 @@ const Uptime = ({ host, started }: UptimeProps): ReactElement => {
 const State = (): ReactElement => {
   const core = Native.useCore();
   const { host, condition, state } = core;
-  if (condition === "running" && state != null)
+  if (condition === "running" && state != null && !Core.isSetupLeft(core))
     return <Uptime host={host} started={state.started} />;
   const { variant, title, detail } = Core.describe(core);
   return (
@@ -274,6 +275,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
   const core = Native.useCore();
   const { condition, state, request, update } = core;
   const { error } = Core.describe(core);
+  const setupLeft = Core.isSetupLeft(core);
   return (
     <>
       <Hero>
@@ -281,9 +283,13 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         <Space />
         <State />
         <Space />
-        <Flex.Box x gap="small" justify="center">
-          <Actions onAsk={onAsk} />
-        </Flex.Box>
+        {setupLeft ? (
+          <Setup />
+        ) : (
+          <Flex.Box x gap="small" justify="center">
+            <Actions onAsk={onAsk} />
+          </Flex.Box>
+        )}
         {request?.error != null && (
           <>
             <Space />
@@ -298,7 +304,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
           <Checks checks={Core.listUpdateSteps(update)} />
         )}
         <UpdateFailure />
-        {condition === "running" && state != null && (
+        {condition === "running" && state != null && !setupLeft && (
           <Recordings activities={state.activities} />
         )}
         {error != null && <ErrorText>{error}</ErrorText>}

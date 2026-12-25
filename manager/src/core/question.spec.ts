@@ -44,6 +44,8 @@ describe("questions", () => {
       ["stop", [writer, task("A", true)], "Stop 2 recordings and the Core?"],
       ["restart", [], "Restart the Core?"],
       ["restart", [writer], "Interrupt 1 recording to restart the Core?"],
+      ["uninstall", [], "Uninstall the Core?"],
+      ["uninstall", [writer], "Stop 1 recording and uninstall the Core?"],
     ])("should count what a %s interrupts", (question, activities, message) => {
       expect(ask(question, activities).message).toBe(message);
     });
@@ -181,6 +183,23 @@ describe("questions", () => {
       const can = pretendSnapshot("failed", { state: { goBack } });
       expect(Core.canAsk("go_back", can)).toBe(true);
       expect(Core.canAsk("go_back", pretendSnapshot("failed"))).toBe(false);
+    });
+
+    it.each<[Core.Condition, boolean]>([
+      ["running", true],
+      ["held", true],
+      ["failed", true],
+      ["starting", false],
+      ["updating", false],
+      ["unknown", false],
+    ])("should ask to uninstall a Core that is %s: %s", (condition, asks) => {
+      expect(Core.canAsk("uninstall", pretendSnapshot(condition))).toBe(asks);
+    });
+
+    it("should not ask to uninstall a Core while the tool gets its update", () => {
+      const update = pretendUpdate({ phase: "running" });
+      const updating = pretendSnapshot("running", { snapshot: { update } });
+      expect(Core.canAsk("uninstall", updating)).toBe(false);
     });
   });
 });

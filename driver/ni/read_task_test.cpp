@@ -492,7 +492,7 @@ TEST_F(AnalogReadTest, testStopAbortsBlockedRead) {
 }
 
 /// @brief it should correctly coerce read data types to the channel data type.
-TEST_F(AnalogReadTest, testDataTypeCoersion) {
+TEST_F(AnalogReadTest, testDataTypeCoercion) {
     data_channel.data_type = x::telem::FLOAT32_T;
     parse_config();
 

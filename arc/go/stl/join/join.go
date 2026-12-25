@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	xtypes "github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/synnaxlabs/x/zyn"
 )
@@ -60,14 +61,10 @@ func Symbol(inputs []types.Type, arrival []bool, primary int) *symbol.Symbol {
 		Value: int64(primary),
 	})
 	for i, a := range arrival {
-		var flag uint8
-		if a {
-			flag = 1
-		}
 		props.Inputs = append(props.Inputs, types.Param{
 			Name:  arrivalParam(i),
 			Type:  types.U8(),
-			Value: flag,
+			Value: xtypes.BoolToUint8(a),
 		})
 	}
 	return &symbol.Symbol{

@@ -13,6 +13,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
+	"sync"
 	"time"
 
 	psnet "github.com/shirou/gopsutil/v4/net"
@@ -51,30 +53,30 @@ func (e *PortInUseError) Unwrap() error { return e.cause }
 // holderTimeout bounds the search for the program that holds a port.
 const holderTimeout = 5 * time.Second
 
-// answerTimeout bounds the wait for a program that already listens on a port.
+// answerTimeout bounds the search for programs that already listen on a port.
 const answerTimeout = time.Second
 
 // listen binds the port of l with bind, a Config.Listen. It returns a *PortInUseError
-// when another program holds the port.
+// when another program holds the port. taken is what findTaken returned for l.
 func listen(
 	ctx context.Context,
 	bind func(ctx context.Context, network, address string) (net.Listener, error),
 	l Listener,
+	taken bool,
 ) (net.Listener, error) {
 	if err := l.checkIPv6Loopback(ctx, bind); err != nil {
 		return nil, err
 	}
-	answered, dialErr := l.answered(ctx)
 	lis, err := bind(ctx, "tcp", l.bindAddress())
 	if err == nil {
-		if !answered {
+		if !taken {
 			return lis, nil
 		}
 		err = lis.Close()
 	} else if !isPortInUse(err) {
-		return nil, errors.Combine(err, dialErr)
+		return nil, err
 	}
-	return nil, l.portInUse(errors.Combine(err, dialErr))
+	return nil, l.portInUse(err)
 }
 
 // portInUse returns the *PortInUseError of a port that l cannot use because of cause.
@@ -114,32 +116,85 @@ func (l Listener) checkIPv6Loopback(
 	return nil
 }
 
-func isLoopbackHost(host string) bool {
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
+// localAddresses returns the addresses of this computer at which another program can
+// accept the connections of this computer to l, although l binds its port.
+//
+// A Listener with Loopback set has none, because its bind finds such a program. The
+// name of this computer on a network, and an IP address that a router has for it, have
+// none, because another computer can answer them.
+func (l Listener) localAddresses() ([]string, error) {
+	if l.Loopback || *l.Address.Port == 0 {
+		return nil, nil
+	}
+	host := l.Address.Host
+	ip, err := netip.ParseAddr(host)
+	isIP := err == nil
+	if isIP && !ip.Unmap().IsUnspecified() {
+		if local, err := xnet.IsLocal(ip); err != nil || !local {
+			return nil, err
+		}
+		return []string{xnet.HostPort(l.Address, 0)}, nil
+	}
+	if !isIP && host != "" && host != "localhost" {
+		return nil, nil
+	}
+	return []string{
+		xnet.HostPort(xnet.Address{Host: loopbackHost, Port: l.Address.Port}, 0),
+		ipv6LoopbackAddress(int(*l.Address.Port)),
+	}, nil
 }
 
-// answered reports whether a program already accepts the connections of this computer
-// to the address of l. macOS and Windows bind a port on every interface while another
-// program holds it on one of them, and that program keeps its connections.
+// findTaken returns, for each of listeners, whether another program already accepts the
+// connections of this computer to it. macOS and Windows bind a port on every interface
+// while another program holds it on one of them, and that program keeps its
+// connections.
 //
-// It checks only a loopback host, because another computer can answer at any other.
-func (l Listener) answered(ctx context.Context) (bool, error) {
-	if l.Loopback || *l.Address.Port == 0 || !isLoopbackHost(l.Address.Host) {
-		return false, nil
+// Call it before the Core binds a port, or the program that it finds is the Core.
+func findTaken(ctx context.Context, listeners ...Listener) ([]bool, error) {
+	var (
+		dialer    = net.Dialer{Timeout: answerTimeout}
+		addresses = make([][]string, len(listeners))
+		taken     = make([]bool, len(listeners))
+		wg        sync.WaitGroup
+		mu        sync.Mutex
+		closeErr  error
+	)
+	for i, l := range listeners {
+		var err error
+		if addresses[i], err = l.localAddresses(); err != nil {
+			return nil, err
+		}
 	}
-	dialer := net.Dialer{Timeout: answerTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", xnet.HostPort(l.Address, 0))
-	if err == nil {
-		return true, conn.Close()
+	for i := range listeners {
+		for _, address := range addresses[i] {
+			wg.Go(func() {
+				conn, err := dialer.DialContext(ctx, "tcp", address)
+				if err != nil {
+					// No program answers, so the bind decides whether the port is free.
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				taken[i] = true
+				closeErr = errors.Combine(closeErr, conn.Close())
+			})
+		}
 	}
-	// No program answers, so the bind decides whether the port is free.
-	return false, nil
+	wg.Wait()
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	return taken, nil
 }
 
 // CheckPort binds the port of the Listener and lets it go, to tell whether Serve can
 // bind it now. It returns a *PortInUseError when another program holds the port.
 func (l Listener) CheckPort(ctx context.Context) error {
-	bound, err := listen(ctx, (&net.ListenConfig{}).Listen, l)
+	taken, err := findTaken(ctx, l)
+	if err != nil {
+		return err
+	}
+	bound, err := listen(ctx, (&net.ListenConfig{}).Listen, l, taken[0])
 	if err != nil {
 		return err
 	}

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -197,7 +198,7 @@ func readLicenseKey() (string, error) {
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read the --%s file", FlagLicenseFile)
 	}
-	return strings.TrimSpace(string(b)), nil
+	return strings.TrimSpace(string(encoding.TrimBOM(b))), nil
 }
 
 // GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
