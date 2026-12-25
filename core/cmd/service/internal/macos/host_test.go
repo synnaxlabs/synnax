@@ -440,7 +440,7 @@ var _ = Describe("Host", func() {
 			func(path func() string) {
 				Expect(host.Install(io.Discard, core)).To(Succeed())
 				inst := installation.Installation{Binary: host.Binary()}
-				binaries := []string{inst.Old(), inst.New(), inst.Waiting()}
+				binaries := [...]string{inst.Old(), inst.New(), inst.Waiting()}
 				for _, binary := range binaries {
 					Expect(os.WriteFile(binary, nil, 0o755)).To(Succeed())
 				}
@@ -464,9 +464,10 @@ var _ = Describe("Host", func() {
 				Expect(os.RemoveAll(blocked)).To(Succeed())
 				Expect(host.Uninstall()).To(Succeed())
 				Expect(host.Installed()).To(BeFalse())
-				gone := append(binaries, host.Binary(), control)
-				for _, path := range gone {
-					Expect(path).ToNot(BeAnExistingFile())
+				Expect(host.Binary()).ToNot(BeAnExistingFile())
+				Expect(control).ToNot(BeAnExistingFile())
+				for _, binary := range binaries {
+					Expect(binary).ToNot(BeAnExistingFile())
 				}
 				Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
 			},
