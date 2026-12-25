@@ -110,7 +110,7 @@ const itemRenderProp = Component.renderProp(NodeItem);
 const SEARCH_ICON = <Icon.Search color={9} />;
 
 interface Browse extends BrowseResponse {
-  /** Why the nodes leave out children or structure members of the parent. */
+  /** Why the children leave out the members of the node's structure. */
   warning?: string;
 }
 
