@@ -97,13 +97,15 @@ install_fails() {
 
 install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
 
-# Waits until the log of the installer has an error with the text $1. macOS can write the
-# output of a script to the log after the installer exits.
+# Waits until the log of the installer has an error with the text $1. macOS can write
+# the output of a script to the log after the installer exits.
 wait_install_error() {
     local deadline=$((SECONDS + 30))
     until install_errors | grep -F "$1"; do
-        [ $SECONDS -lt $deadline ] \
-            || fail "after 30 s, $INSTALL_LOG does not say '$1', only: $(install_errors)"
+        if [ $SECONDS -ge $deadline ]; then
+            install_errors || true
+            fail "after 30 s, no error in $INSTALL_LOG says '$1'"
+        fi
         sleep 1
     done
 }
