@@ -416,6 +416,41 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(holder, POLL).toBeNull();
   });
 
+  it("should send the commands given just before it is deleted", async () => {
+    const ch = await createStored();
+    const { controller, holder, handle } = await setup([ch.key]);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: ch.key }),
+    );
+    assert(command != null);
+    controller.acquire();
+    await expect.poll(holder, POLL).toEqual(CONTROLLER_NAME);
+    command.set(1);
+    command.set(0);
+    command.cleanup();
+    handle.deleteChild(CONTROLLER_KEY);
+    await expect.poll(holder, POLL).toBeNull();
+    expect(Array.from(await client.read(TimeRange.MAX, ch.key))).toEqual([1, 0]);
+  });
+
+  it("should not keep control when released before a command opens its writer", async () => {
+    const ch = await createStored();
+    const { openWriter, finishOpen, writeCount, closeCount } = gateWriter();
+    const { controller, holder } = await setup([ch.key], openWriter);
+    const command = controller.create<control.SetChannelValue>(
+      control.setChannelValue({ channel: ch.key }),
+    );
+    assert(command != null);
+    await expect.poll(() => controller.state.needsControlOf, POLL).toContain(ch.key);
+    command.set(1);
+    controller.release();
+    finishOpen();
+    await expect.poll(() => closeCount(), POLL).toEqual(1);
+    await expect.poll(() => controller.state.status, POLL).toEqual("released");
+    expect(writeCount()).toEqual(1);
+    await expect.poll(holder, POLL).toBeNull();
+  });
+
   it("should need control of only the channel a sink writes", async () => {
     const ch = await createStored();
     const { controller } = await setup([ch.key]);
