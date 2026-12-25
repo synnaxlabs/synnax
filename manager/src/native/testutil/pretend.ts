@@ -15,6 +15,40 @@ import type { Bridge } from "@/native/bridge";
 
 const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
 
+const AUTHORITY: installation.Authority = {
+  certificate: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+  fingerprint: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
+};
+
+/** What a new Core reports, which encrypts and serves only its own computer. */
+export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+  addresses: [
+    {
+      host: "test-cell-2",
+      port: 9090,
+      secure: true,
+      loopback: true,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
+/** What an encrypted Core reports that lets other computers connect. */
+export const PRETEND_SHARED: Partial<installation.State> = {
+  addresses: [
+    {
+      host: "test-cell-2",
+      port: 9090,
+      secure: true,
+      loopback: false,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
 const RECORDINGS: installation.Activity[] = [
   {
     type: "task",
@@ -109,7 +143,15 @@ export const pretendSnapshot = (
     process: 412,
     started: ago(TimeSpan.hours(27)),
     updated: TimeStamp.now(),
-    addresses: [{ host: "test-cell-2", port: 9090, secure: false }],
+    addresses: [
+      {
+        host: "test-cell-2",
+        port: 9090,
+        secure: false,
+        loopback: false,
+        plainLoopback: false,
+      },
+    ],
     activities: RECORDINGS,
     data: "/Library/Application Support/synnax-core/data",
     ...STATES[condition],
@@ -134,6 +176,7 @@ export const pretend = (
   checkRelease: () => {},
   chooseFile: () => {},
   dismissUpdate: () => {},
+  saveCertificate: () => {},
   openConsole: () => {},
   openWindow: () => {},
   closeWindow: () => {},
@@ -159,6 +202,24 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           started: ago(TimeSpan.minutes(i + 1)),
           autoStart: i % 3 !== 0,
         })),
+      },
+    }),
+  encrypted: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  shared: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
+  shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
+  firewall_closed: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [] },
+      snapshot: { firewallOpen: false },
+    }),
+  certificate_ends: () =>
+    pretendSnapshot("running", {
+      state: {
+        ...PRETEND_SHARED,
+        ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
+        activities: [],
       },
     }),
   other: () =>

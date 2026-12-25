@@ -28,6 +28,10 @@ const ICONS: Record<Core.Question, ReactElement> = {
   stop: <Icon.Stop />,
   restart: <Icon.Refresh />,
   port: <Icon.Edit />,
+  encryption_on: <Icon.Lock />,
+  encryption_off: <Icon.Unlock />,
+  other_computers_on: <Icon.Computer />,
+  other_computers_off: <Icon.Computer />,
   update: <Icon.Download />,
   update_file: <Icon.Download />,
   resume_update: <Icon.Download />,
@@ -123,6 +127,32 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
           Restart
         </Change.Button>
       );
+    case "encryption_on":
+    case "encryption_off": {
+      const on = question === "encryption_on";
+      return (
+        <Change.Button
+          {...props}
+          change={{ type: "set_encryption", on }}
+          status={on ? interruptStatus : "error"}
+        >
+          {on ? "Encrypt" : "Stop encrypting"}
+        </Change.Button>
+      );
+    }
+    case "other_computers_on":
+    case "other_computers_off": {
+      const on = question === "other_computers_on";
+      return (
+        <Change.Button
+          {...props}
+          change={{ type: "set_other_computers", on }}
+          status={on ? interruptStatus : "error"}
+        >
+          {on ? "Let them connect" : "Only this computer"}
+        </Change.Button>
+      );
+    }
     case "update":
       return (
         <Update

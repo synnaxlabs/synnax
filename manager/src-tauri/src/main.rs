@@ -30,7 +30,7 @@ use std::sync::{Mutex, PoisonError};
 use panel::Panel;
 use snapshot::{Change, Snapshot};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use watch::Watcher;
 
 /// Starts the tool with its icon only, as the login entry does.
@@ -85,6 +85,7 @@ fn open(background: bool) {
             choose_file,
             dismiss_update,
             question,
+            save_certificate,
             open_console,
             open_window,
             close_panel,
@@ -216,6 +217,40 @@ fn question(waiting: State<'_, Question>) -> Option<String> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
+}
+
+/// Saves a copy of the certificate that other computers must trust, where the person
+/// says.
+#[tauri::command(async)]
+fn save_certificate(
+    app: AppHandle,
+    watcher: State<'_, Watcher>,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    let snapshot = watcher.snapshot();
+    let certificate = snapshot
+        .certificate()
+        .ok_or("the Core has no certificate")?;
+    let dialog = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Save the certificate of the Core")
+        .add_filter("Certificate", &["crt"])
+        .set_file_name("ca.crt");
+    let Some(file) = dialog.blocking_save_file() else {
+        return Ok(());
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::write(&path, certificate) {
+        app.dialog()
+            .message(e.to_string())
+            .parent(&window)
+            .title("Failed to save the certificate")
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]

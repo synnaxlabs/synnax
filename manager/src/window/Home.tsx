@@ -21,6 +21,8 @@ import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
+import { Connections } from "@/window/Connections";
+import { CopyValue } from "@/window/CopyValue";
 import { Group, Groups, Line } from "@/window/Group";
 import { Hero, Space } from "@/window/Hero";
 import { Recordings } from "@/window/Recordings";
@@ -206,26 +208,6 @@ const ErrorText = ({ children }: ErrorTextProps): ReactElement => (
   </Group>
 );
 
-interface ValueProps {
-  name: string;
-  children: string;
-}
-
-const CopyValue = ({ name, children }: ValueProps): ReactElement => (
-  <>
-    <Text.Text level="small" color={10} overflow="fade">
-      {children}
-    </Text.Text>
-    <Button.Copy
-      variant="text"
-      size="tiny"
-      textColor={8}
-      text={children}
-      tooltip={`Copy ${name}`}
-    />
-  </>
-);
-
 const Facts = ({ onAsk }: HomeProps): ReactElement | null => {
   const { state } = Native.useCore();
   if (state == null) return null;
@@ -318,6 +300,7 @@ export const Home = ({ onAsk }: HomeProps): ReactElement => {
         ) : (
           condition !== "updating" && <Facts onAsk={onAsk} />
         )}
+        {!setupLeft && <Connections onAsk={onAsk} />}
         <Notes />
       </Groups>
     </>

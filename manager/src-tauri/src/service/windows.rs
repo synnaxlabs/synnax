@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 use windows::Win32::Foundation::{
@@ -35,8 +36,9 @@ use windows::Win32::System::Services::{
     SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
     SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOP_PENDING, StartServiceW,
 };
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
+    CREATE_NO_WINDOW, GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
 };
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use windows::Win32::UI::Shell::{
@@ -47,7 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Content, Input, Refusal, open_content, read_answer};
+use super::{Content, Input, Refusal, on_or_off, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
@@ -249,6 +251,10 @@ fn command(change: Change) -> String {
         Change::Stop => "service stop --hold".to_owned(),
         Change::Restart => "service restart".to_owned(),
         Change::SetPort { port } => format!("service set port {port}"),
+        Change::SetEncryption { on } => format!("service set encryption {}", on_or_off(on)),
+        Change::SetOtherComputers { on } => {
+            format!("service set other-computers {}", on_or_off(on))
+        }
         Change::Update { version, when_idle } => {
             format!("update {version}{}", when_idle_flag(when_idle))
         }
@@ -428,6 +434,44 @@ pub fn is_file_vault_on() -> bool {
     false
 }
 
+/// The rules that let other computers reach the Core, as `synnax service set` names them.
+const FIREWALL_RULES: [&str; 2] = [
+    "Synnax Core (private and domain networks)",
+    "Synnax Core (public networks, same subnet)",
+];
+
+/// Returns whether Windows Firewall has each rule of the Core.
+pub fn is_firewall_open() -> Option<bool> {
+    let mut open = true;
+    for name in FIREWALL_RULES {
+        open &= has_firewall_rule(name)
+            .inspect_err(|e| eprintln!("failed to look for a firewall rule: {e}"))
+            .ok()?;
+    }
+    Some(open)
+}
+
+/// Returns whether Windows Firewall has a rule for incoming connections with the name.
+/// Windows answers in the language of the user, and only the exit code tells.
+fn has_firewall_rule(name: &str) -> std::io::Result<bool> {
+    use std::os::windows::process::CommandExt;
+
+    let mut folder = [0; 260];
+    // SAFETY: Windows writes no more than the length of the buffer.
+    let length = unsafe { GetSystemDirectoryW(Some(&mut folder)) } as usize;
+    let folder = String::from_utf16_lossy(folder.get(..length).unwrap_or_default());
+    // Windows gives the folder, so no other program with the name can start instead.
+    let status = Command::new(Path::new(&folder).join("netsh.exe"))
+        .args(["advfirewall", "firewall", "show", "rule"])
+        .arg(format!("name={name}"))
+        .arg("dir=in")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .status()?;
+    Ok(status.success())
+}
+
 /// Returns whether the user has a light taskbar.
 pub fn is_taskbar_light() -> bool {
     CURRENT_USER
@@ -471,6 +515,17 @@ mod tests {
             reason,
             "the Core is turned off in Windows Services, where an administrator can turn it on"
         );
+    }
+
+    #[test]
+    fn looks_for_the_firewall_rules_that_the_core_makes() {
+        let rules = &contract()["windows"]["firewall_rules"];
+        assert_eq!(*rules, serde_json::json!(FIREWALL_RULES));
+        let name = format!("Synnax spec {:032x}", random().unwrap());
+        assert!(!has_firewall_rule(&name).unwrap());
+        // Each Windows computer has a rule. The word "all" stands for any.
+        assert!(has_firewall_rule("all").unwrap());
+        assert!(is_firewall_open().is_some());
     }
 
     #[test]

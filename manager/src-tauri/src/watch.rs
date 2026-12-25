@@ -123,6 +123,7 @@ impl Watcher {
                 snapshot: Snapshot {
                     host: service::host(),
                     icon_hidden,
+                    firewall_open: service::is_firewall_open(),
                     file_vault: service::is_file_vault_on(),
                     ..Snapshot::new(Condition::Unknown)
                 },
@@ -325,6 +326,10 @@ impl Watcher {
                 Change::Uninstall if done => return app.exit(0),
                 _ => {}
             }
+            if matches!(change, Change::SetOtherComputers { .. }) {
+                let open = service::is_firewall_open();
+                Self::inner(&watcher).snapshot.firewall_open = open;
+            }
             watcher.finish(change, before.failure, result);
             if done
                 && change == Change::Setup
@@ -445,6 +450,10 @@ fn send(app: &AppHandle, snapshot: &Snapshot) {
 /// Returns the URL of the Console at an address that the Core listens on, as this
 /// computer reaches it.
 fn console_url(address: &Address) -> String {
+    // The browser trusts no certificate that the Core made, and needs none here.
+    if address.plain_loopback {
+        return format!("http://localhost:{}", address.port);
+    }
     let scheme = if address.secure { "https" } else { "http" };
     let host = match address.host.as_str() {
         "" | "0.0.0.0" | "::" | "127.0.0.1" | "::1" => "localhost".to_owned(),
@@ -746,23 +755,26 @@ mod tests {
 
     #[test]
     fn opens_the_console_on_this_computer() {
-        for (host, secure, want) in [
-            ("", false, "http://localhost:9090"),
-            ("0.0.0.0", false, "http://localhost:9090"),
-            ("::", false, "http://localhost:9090"),
-            ("127.0.0.1", false, "http://localhost:9090"),
-            ("::1", false, "http://localhost:9090"),
-            ("fd00::12", false, "http://[fd00::12]:9090"),
+        for (host, secure, plain_loopback, want) in [
+            ("", false, false, "http://localhost:9090"),
+            ("0.0.0.0", false, false, "http://localhost:9090"),
+            ("::", false, false, "http://localhost:9090"),
+            ("127.0.0.1", false, false, "http://localhost:9090"),
+            ("::1", false, false, "http://localhost:9090"),
+            ("fd00::12", false, false, "http://[fd00::12]:9090"),
             (
                 "synnax.example.com",
                 true,
+                false,
                 "https://synnax.example.com:9090",
             ),
+            ("synnax.example.com", true, true, "http://localhost:9090"),
         ] {
             let address = Address {
                 host: host.into(),
                 port: 9090,
                 secure,
+                plain_loopback,
             };
             assert_eq!(console_url(&address), want);
         }

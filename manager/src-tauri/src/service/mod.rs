@@ -15,10 +15,13 @@ mod macos;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use macos::{change, host, is_file_vault_on, observe, open_url, process_start, state_dir};
+pub use macos::{
+    change, host, is_file_vault_on, is_firewall_open, observe, open_url, process_start, state_dir,
+};
 #[cfg(windows)]
 pub use windows::{
-    change, host, is_file_vault_on, is_taskbar_light, observe, open_url, process_start, state_dir,
+    change, host, is_file_vault_on, is_firewall_open, is_taskbar_light, observe, open_url,
+    process_start, state_dir,
 };
 
 use std::fs::File;
@@ -92,6 +95,11 @@ fn open_content(change: Change, input: Input) -> Result<Option<Content>, Refusal
     }))
 }
 
+/// Returns the value of a setting that is on or off, as the Core takes it.
+fn on_or_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
 /// Reads the answer of a `synnax` command: "ok", or why it failed.
 fn read_answer(answer: &str) -> Result<(), Refusal> {
     match answer.strip_suffix('\n') {
@@ -114,6 +122,10 @@ pub mod testutil {
             Change::Stop,
             Change::Restart,
             Change::SetPort { port: 9091 },
+            Change::SetEncryption { on: true },
+            Change::SetEncryption { on: false },
+            Change::SetOtherComputers { on: true },
+            Change::SetOtherComputers { on: false },
             Change::Update {
                 version,
                 when_idle: false,

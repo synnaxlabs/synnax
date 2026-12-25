@@ -54,6 +54,14 @@ pub enum Change {
     SetPort {
         port: u16,
     },
+    /// Makes other computers use TLS, or ends that.
+    SetEncryption {
+        on: bool,
+    },
+    /// Lets other computers connect, through Windows Firewall too, or ends that.
+    SetOtherComputers {
+        on: bool,
+    },
     /// Installs a release now, or once nothing records.
     Update {
         version: Version,
@@ -118,6 +126,10 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub icon_hidden: bool,
+    /// Whether Windows Firewall has the rules of the Core, which let in other computers.
+    /// None on macOS, and when Windows does not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_open: Option<bool>,
     /// Whether FileVault holds the start of this Mac until a person logs in.
     pub file_vault: bool,
 }
@@ -136,8 +148,14 @@ impl Snapshot {
             check: None,
             file: None,
             icon_hidden: false,
+            firewall_open: None,
             file_vault: false,
         }
+    }
+
+    /// Returns the certificate that other computers must trust, in PEM.
+    pub fn certificate(&self) -> Option<&str> {
+        self.state.as_ref()?["ca"]["certificate"].as_str()
     }
 
     /// Returns whether a Core that works still has the password that it made itself.
@@ -171,6 +189,9 @@ pub struct Address {
     pub host: String,
     pub port: u16,
     pub secure: bool,
+    /// Whether a program on this computer can also connect without TLS.
+    #[serde(default)]
+    pub plain_loopback: bool,
 }
 
 /// The parts of `core.json` that the tool itself reads.
@@ -641,7 +662,14 @@ mod tests {
         assert_eq!(report.started, 1_766_500_000_123_000_000);
         assert_eq!(report.addresses[0].host, "test-cell-2");
         assert_eq!(report.addresses[0].port, 9090);
-        assert!(!report.addresses[0].secure);
+        assert!(report.addresses[0].secure);
+        assert!(report.addresses[0].plain_loopback);
+        let mut snapshot = Snapshot::new(Condition::Running);
+        assert_eq!(snapshot.certificate(), None);
+        let certificate = state["ca"]["certificate"].as_str().unwrap();
+        assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        snapshot.state = Some(state.clone());
+        assert_eq!(snapshot.certificate(), Some(certificate));
 
         let update: Value =
             serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))

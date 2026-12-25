@@ -144,6 +144,11 @@
     padding: 0 1rem;
 }
 
+/* The border of the button ends where the other values end. */
+.manager-window__action {
+    margin-right: 1rem;
+}
+
 .manager-window__check {
     height: 4rem;
 }

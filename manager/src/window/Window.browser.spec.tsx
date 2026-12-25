@@ -15,14 +15,20 @@ import { page, userEvent } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import {
+  pretend,
+  PRETEND_ENCRYPTED,
+  PRETEND_SHARED,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 import { Window } from "@/window";
 
 const renderWindow = async (
   snapshot: Core.Snapshot,
   overrides?: Partial<Native.Bridge>,
 ) => {
-  await page.viewport(420, 540);
+  await page.viewport(420, 640);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Window />
@@ -132,7 +138,7 @@ describe("Window", () => {
   it("should take the room for a failed update from the space around the mark", async () => {
     const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {
       const { container, unmount } = await renderWindow(
-        pretendSnapshot("running", { snapshot }),
+        pretendSnapshot("running", { state: PRETEND_SHARED, snapshot }),
       );
       const rect = container
         .querySelector(".manager-window__mark")
@@ -217,6 +223,51 @@ describe("Window", () => {
         .element(getByRole("heading", { name: "Uninstall the Core?" }))
         .toBeInTheDocument();
       expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connections", () => {
+    it.each([
+      ["encrypts", PRETEND_ENCRYPTED],
+      ["other computers reach", PRETEND_SHARED],
+    ])("should show a Core that %s in full, with no scroll", async (_, state) => {
+      const { container } = await renderWindow(pretendSnapshot("running", { state }));
+      expect(measureOverflow(getGroups(container))).toBe(0);
+      const list = container.querySelector(".manager-window__group--scrolls");
+      expect(measureOverflow(list)).toBe(0);
+    });
+
+    it("should end the button for the firewall where the switches end", async () => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...PRETEND_SHARED, activities: [] },
+          snapshot: { firewallOpen: false },
+        }),
+      );
+      const add = getByRole("button", { name: /^Add rule/ }).element();
+      const knob = container.querySelector(".lyra-input__switch-indicator");
+      expect(add.getBoundingClientRect().right).toBeCloseTo(
+        knob?.getBoundingClientRect().right ?? 0,
+        0,
+      );
+    });
+
+    it.each([
+      ["Encrypt connections", PRETEND_SHARED],
+      ["Encrypt connections", {}],
+      ["Let other computers connect", PRETEND_SHARED],
+      ["Let other computers connect", PRETEND_ENCRYPTED],
+    ])("should keep the question of %s in view", async (name, state) => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", { state }),
+        { platform: "windows" },
+      );
+      await getByRole("checkbox", { name }).click();
+      const cancel = getByRole("button", { name: "Cancel" });
+      await expect.element(cancel).toBeInTheDocument();
+      expect(isInView(cancel.element())).toBe(true);
+      const body = container.querySelector(".manager-window") ?? container;
+      expect(measureOverflow(body)).toBe(0);
     });
   });
 

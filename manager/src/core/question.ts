@@ -10,6 +10,7 @@
 import type { installation } from "@synnaxlabs/client";
 import * as z from "zod";
 
+import { readConnections } from "@/core/connections";
 import { formatTime } from "@/core/describe";
 import type { Snapshot } from "@/core/snapshot";
 import { canUpdate, isUpdateWaiting } from "@/core/update";
@@ -18,6 +19,10 @@ export const questionZ = z.enum([
   "stop",
   "restart",
   "port",
+  "encryption_on",
+  "encryption_off",
+  "other_computers_on",
+  "other_computers_off",
   "update",
   "update_file",
   "resume_update",
@@ -30,12 +35,21 @@ export type Question = z.infer<typeof questionZ>;
 /** @returns whether the question still makes sense. */
 export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
   const { condition, state, latest, update } = snapshot;
+  const connections = readConnections(snapshot);
   switch (question) {
     case "stop":
     case "restart":
       return condition === "running";
     case "port":
       return condition === "failed" && state?.cause?.type === "port_in_use";
+    case "encryption_on":
+      return connections?.encrypted === false;
+    case "encryption_off":
+      return connections?.encrypted === true;
+    case "other_computers_on":
+      return connections?.otherComputers === false;
+    case "other_computers_off":
+      return connections?.otherComputers === true;
     case "update":
       return canUpdate(snapshot) && latest != null;
     case "update_file":
@@ -90,6 +104,43 @@ const describeGoBack = (goBack?: installation.GoBack): string => {
   return `${lost}${tool}`;
 };
 
+const UNENCRYPTED =
+  "anyone on the network can read the passwords and the data that they send";
+
+/** @returns what changes for the other computers, once the Core restarted. */
+const describeSetting = (
+  question:
+    "encryption_on" | "encryption_off" | "other_computers_on" | "other_computers_off",
+  snapshot: Snapshot,
+): string => {
+  const { encrypted, otherComputers } = readConnections(snapshot) ?? {};
+  switch (question) {
+    case "encryption_on":
+      return "Consoles, scripts, and Drivers on other computers must then use TLS, and trust the certificate of this Core. On this computer, `localhost` works as before.";
+    case "encryption_off":
+      return otherComputers
+        ? `Consoles, scripts, and Drivers on other computers must then turn off TLS, and ${UNENCRYPTED}.`
+        : "Only this computer can connect now. If you let in others later, they connect without encryption.";
+    case "other_computers_on": {
+      const firewall =
+        snapshot.firewallOpen == null ? "" : " Windows Firewall gets a rule for them.";
+      const risk = encrypted
+        ? ""
+        : ` Connections are not encrypted, so ${UNENCRYPTED}.`;
+      return `A Desktop license works only on this computer. Other computers need an Enterprise license.${firewall}${risk}`;
+    }
+    case "other_computers_off":
+      return "Consoles, scripts, and Drivers on other computers lose their connection to this Core.";
+  }
+};
+
+const SETTINGS = {
+  encryption_on: ["Encrypt connections", "encrypt connections"],
+  encryption_off: ["Stop encrypting connections", "stop encrypting connections"],
+  other_computers_on: ["Let other computers connect", "let other computers connect"],
+  other_computers_off: ["Let only this computer connect", "let in only this computer"],
+} as const;
+
 export interface Prompt {
   message: string;
   /** What the change does, in full sentences, with code in backticks. */
@@ -125,6 +176,21 @@ export const describeQuestion = (question: Question, snapshot: Snapshot): Prompt
         detail:
           "Every Console, script, and Driver that connects to this Core must then use the new port.",
       };
+    case "encryption_on":
+    case "encryption_off":
+    case "other_computers_on":
+    case "other_computers_off": {
+      const [alone, purpose] = SETTINGS[question];
+      const restart = recording
+        ? `Recording stops when the Core restarts.${describeLeftStopped(activities)}`
+        : "The Core restarts.";
+      return {
+        message: recording
+          ? `Interrupt ${countRecordings(activities)} to ${purpose}?`
+          : `${alone}?`,
+        detail: `${restart} ${describeSetting(question, snapshot)}`,
+      };
+    }
     case "update":
     case "resume_update":
       return {
