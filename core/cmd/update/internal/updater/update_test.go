@@ -21,6 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/update/internal/updater"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/release"
+	releasetest "github.com/synnaxlabs/synnax/pkg/release/testutil"
 	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -50,6 +52,13 @@ var _ = Describe("Update", func() {
 		To:    new("0.61.0"),
 		Phase: installation.UpdatePhaseDone,
 		Step:  installation.UpdateStepStart,
+	}
+	waiting := installation.Update{
+		From:     "0.60.0",
+		To:       new("0.61.0"),
+		Phase:    installation.UpdatePhaseWaiting,
+		Step:     installation.UpdateStepDownload,
+		WhenIdle: true,
 	}
 	failed := func(step installation.UpdateStep, err error) *installation.Update {
 		return &installation.Update{
@@ -320,6 +329,59 @@ var _ = Describe("Update", func() {
 		})
 	})
 
+	Describe("A release", func() {
+		BeforeEach(func() { h.publish("0.61.0") })
+
+		It("Should download the Core, and replace the installed one",
+			func(ctx SpecContext) {
+				Expect(updater.New(h.cfg).Release(ctx, "0.61.0", false)).To(Succeed())
+				Expect(h.calls).To(Equal([]string{"stop 0.60.0", "start 0.61.0"}))
+				Expect(h.update()).To(HaveValue(Equal(done)))
+				Expect(h.installed()).To(Equal("0.61.0"))
+				Expect(h.cfg.Installation.New()).ToNot(BeAnExistingFile())
+				Expect(h.out.String()).To(HavePrefix("Downloading Core 0.61.0.\n"))
+			})
+
+		It("Should keep the checked download until nothing records",
+			func(ctx SpecContext) {
+				Expect(updater.New(h.cfg).Release(ctx, "0.61.0", true)).To(Succeed())
+				Expect(h.calls).To(BeEmpty())
+				Expect(h.update()).To(HaveValue(Equal(waiting)))
+				Expect(h.installed()).To(Equal("0.60.0"))
+				Expect(h.cfg.Installation.New()).ToNot(BeAnExistingFile())
+				Expect(installed(h.cfg.Installation.Waiting())).To(Equal("0.61.0"))
+				Expect(updater.New(h.cfg).Resume(ctx, true)).To(Succeed())
+				Expect(h.installed()).To(Equal("0.61.0"))
+			})
+
+		DescribeTable("Should show a download that failed",
+			func(ctx SpecContext, whenIdle bool) {
+				h.cfg.Release.MLDSAKeys = map[string]string{
+					"1": releasetest.NewSigner().MLDSAKey,
+				}
+				err := updater.New(h.cfg).Release(ctx, "0.61.0", whenIdle)
+				Expect(err).To(MatchError(release.ErrSignature))
+				expectOld()
+				Expect(h.calls).To(BeEmpty())
+				update := failed(installation.UpdateStepDownload, err)
+				update.WhenIdle = whenIdle
+				Expect(h.update()).To(Equal(update))
+			},
+			Entry("of an update now", false),
+			Entry("of an update that waits", true),
+		)
+
+		It("Should refuse a version that is not a Core version",
+			func(ctx SpecContext) {
+				err := updater.New(h.cfg).Release(ctx, "latest", true)
+				Expect(err).To(MatchError(
+					"latest is not a Core version, such as 0.61.0.",
+				))
+				Expect(errors.Is(err, validate.ErrValidation)).To(BeTrue())
+				Expect(h.update()).To(BeNil())
+			})
+	})
+
 	It("Should refuse a file that is not a Core", func(ctx SpecContext) {
 		f := h.file()
 		f.Content = strings.NewReader("not a binary")
@@ -374,13 +436,6 @@ var _ = Describe("Update", func() {
 	})
 
 	Describe("An update that waits", func() {
-		waiting := installation.Update{
-			From:     "0.60.0",
-			To:       new("0.61.0"),
-			Phase:    installation.UpdatePhaseWaiting,
-			Step:     installation.UpdateStepDownload,
-			WhenIdle: true,
-		}
 		BeforeEach(func(ctx SpecContext) {
 			Expect(from(ctx, true)).To(Succeed())
 			Expect(h.update()).To(HaveValue(Equal(waiting)))
@@ -498,6 +553,51 @@ var _ = Describe("Update", func() {
 				versiontest.WriteBinary(h.next, "0.60.0")
 				return h.file()
 			}, Succeed()),
+		)
+
+		It("Should give way to a release that waits", func(ctx SpecContext) {
+			versiontest.WriteBinary(h.next, "0.62.0")
+			h.publish("0.62.0")
+			Expect(updater.New(h.cfg).Release(ctx, "0.62.0", true)).To(Succeed())
+			next := waiting
+			next.To = new("0.62.0")
+			Expect(h.update()).To(HaveValue(Equal(next)))
+			Expect(installed(h.cfg.Installation.Waiting())).To(Equal("0.62.0"))
+		})
+
+		DescribeTable("Should wait on after a release that installs nothing",
+			func(
+				ctx SpecContext,
+				to string,
+				downloads bool,
+				matcher OmegaMatcher,
+			) {
+				versiontest.WriteBinary(h.next, "0.62.0")
+				h.publish("0.62.0")
+				h.cfg.Release.Ed25519Keys = map[string]string{
+					"1": releasetest.NewSigner().Ed25519Key,
+				}
+				for _, whenIdle := range []bool{false, true} {
+					h.out.Reset()
+					Expect(updater.New(h.cfg).Release(ctx, to, whenIdle)).To(matcher)
+					Expect(strings.Contains(h.out.String(), "Downloading")).
+						To(Equal(downloads))
+					Expect(h.calls).To(BeEmpty())
+					Expect(h.update()).To(HaveValue(Equal(waiting)))
+					Expect(h.cfg.Installation.New()).ToNot(BeAnExistingFile())
+				}
+				Expect(resume(ctx, true)).To(Succeed())
+				Expect(h.installed()).To(Equal("0.61.0"))
+			},
+			Entry("an older Core", "0.59.0", false, MatchError(HavePrefix(
+				"Core 0.59.0 is older than the installed Core 0.60.0.",
+			))),
+			Entry("the installed Core", "0.60.0", false, Succeed()),
+			Entry("a Core with a wrong signature", "0.62.0", true,
+				MatchError(release.ErrSignature)),
+			Entry("a Core with no release", "0.63.0", true, MatchError(HavePrefix(
+				"Core 0.63.0 has no signed release file ",
+			))),
 		)
 
 		It("Should end with a cancel", func(ctx SpecContext) {
