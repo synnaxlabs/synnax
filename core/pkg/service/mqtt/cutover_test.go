@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -33,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -768,6 +770,201 @@ var _ = Describe("DeviceMigration", func() {
 			b := MustSucceed(retrieve(ctx, dev))
 			Expect(b.Writes).To(BeEmpty())
 			Expect(b.Reads).To(BeEmpty())
+		})
+
+		Describe("Stored reads", func() {
+			var idx channel.Channel
+			BeforeEach(func(ctx SpecContext) {
+				idx = createChannels(ctx, telem.TimestampT)[0]
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					StageIndexFacts(ctx, tx, idx.Key(), data[0].Key(), data[1].Key())
+					return nil
+				})).To(Succeed())
+			})
+
+			// storeProps makes the device store reads, by source.
+			storeProps := func(ctx SpecContext, reads map[string]any) {
+				GinkgoHelper()
+				dev.Properties = map[string]any{"read": reads}
+				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+					To(Succeed())
+			}
+			source := func(channels map[string]any) map[string]any {
+				return map[string]any{"index": idx.Key(), "channels": channels}
+			}
+			plainRead := func(
+				topic string,
+				message icd.MessageKey,
+				pointer payload.Pointer,
+				ch channel.Channel,
+			) broker.Read {
+				return broker.Read{Variant: broker.PlainRead{
+					Topic: topic, Message: message, Pointer: pointer, Channel: ch.Key(),
+				}}
+			}
+			reads := func(ctx SpecContext) []broker.Read {
+				GinkgoHelper()
+				run(ctx)
+				return MustSucceed(retrieve(ctx, dev)).Reads
+			}
+
+			It(
+				"Should give the broker the channel of a field that a task does not read",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						"plant/a#" + m.Key.String(): source(map[string]any{
+							"/speed": data[0].Key(),
+							"/off":   data[1].Key(),
+							"/ts":    idx.Key(),
+						}),
+					})
+					storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+						plainRead("plant/a", m.Key, "/off", data[1]),
+					))
+				},
+			)
+
+			It("Should give the broker the channels of a disabled entry",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						"plant/a#" + m.Key.String(): source(
+							map[string]any{"/speed": data[0].Key()},
+						),
+					})
+					storeRead(ctx, &key, mqtt.ReadEntry{Variant: mqtt.PlainReadEntry{
+						Disabled: true,
+						Topic:    "plant/a",
+						ICD:      ic.Key,
+						Messages: []icd.ReadMessage{{Message: m.Key}},
+					}})
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+					))
+				},
+			)
+
+			It("Should give the broker the reads of a device with no task",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						"plant/a#" + m.Key.String(): source(
+							map[string]any{"/speed": data[0].Key()},
+						),
+						"spBv1.0/g/n//tank/level": source(
+							map[string]any{"": data[1].Key()},
+						),
+						"spBv1.0/g/n/d/flow": source(
+							map[string]any{"": virtual.Key()},
+						),
+					})
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+						broker.Read{Variant: broker.SparkplugRead{
+							Group:    "g",
+							EdgeNode: "n",
+							Tag:      "tank/level",
+							Channel:  data[1].Key(),
+						}},
+						broker.Read{Variant: broker.SparkplugRead{
+							Group:    "g",
+							EdgeNode: "n",
+							Device:   "d",
+							Tag:      "flow",
+							Channel:  virtual.Key(),
+						}},
+					))
+				},
+			)
+
+			It("Should keep the channel of a task over a stored one",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						// The pointer of a task, with an older channel.
+						"plant/a#" + m.Key.String(): source(
+							map[string]any{"/speed": data[1].Key()},
+						),
+						// The channel of a task, at an older topic.
+						"plant/0#" + m.Key.String(): source(
+							map[string]any{"/speed": data[0].Key()},
+						),
+					})
+					storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+					))
+				},
+			)
+
+			It("Should keep the first of two stored reads of one channel, and none of "+
+				"a missing channel",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						"plant/a#" + m.Key.String(): source(
+							map[string]any{"/speed": data[0].Key(), "/gone": 999999},
+						),
+						"plant/b#" + m.Key.String(): source(
+							map[string]any{"/speed": data[0].Key()},
+						),
+					})
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+					))
+				},
+			)
+
+			It("Should give a topic with no message to the message that binds one of "+
+				"its channels",
+				func(ctx SpecContext) {
+					first := jsonMessage(
+						"first",
+						nil,
+						jsonField("speed", "/speed", icd.FloatJSONField{}),
+					)
+					both := createICD(ctx, first, m)
+					storeProps(ctx, map[string]any{
+						"plant/a": source(map[string]any{
+							"/speed": data[0].Key(), "/off": data[1].Key(),
+						}),
+					})
+					entry := mqtt.PlainReadEntry{
+						Topic: "plant/a",
+						ICD:   both.Key,
+						Messages: []icd.ReadMessage{
+							{Message: first.Key},
+							{Message: m.Key, Bindings: []icd.ReadBinding{
+								{Field: fieldKey(m, 0), Channel: data[0].Key()},
+							}},
+						},
+					}
+					storeRead(ctx, &key, mqtt.ReadEntry{Variant: entry})
+					Expect(reads(ctx)).To(HaveExactElements(
+						plainRead("plant/a", m.Key, "/speed", data[0]),
+						plainRead("plant/a", m.Key, "/off", data[1]),
+					))
+				},
+			)
+
+			It("Should give a topic that no task reads a message of its own",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{
+						"plant/a": source(map[string]any{"/speed": data[0].Key()}),
+					})
+					Expect(reads(ctx)).To(HaveExactElements(HaveField("Variant", And(
+						HaveField("Topic", BeEquivalentTo("plant/a")),
+						HaveField("Message", Not(BeZero())),
+						HaveField("Channel", data[0].Key()),
+					))))
+				},
+			)
+
+			It("Should move a device whose stored reads do not decode",
+				func(ctx SpecContext) {
+					storeProps(ctx, map[string]any{"plant/a": "bad"})
+					storeRead(ctx, &key, plainEntry("plant/a", data[0]))
+					Expect(reads(ctx)).To(HaveLen(1))
+				},
+			)
 		})
 
 		It("Should copy no read of a config with no broker", func(ctx SpecContext) {

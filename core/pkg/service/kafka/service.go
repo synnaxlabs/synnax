@@ -137,6 +137,9 @@ type Service struct {
 	writes   writeResolver
 	closer   xio.MultiCloser
 	cfg      ServiceConfig
+	// offReads holds the reads of the disabled fields that ICDMigration moved, by
+	// cluster, until DeviceMigration stores them.
+	offReads map[cluster.Key][]cluster.Read
 }
 
 // OpenService opens the Kafka service with the provided configuration. If error is nil,

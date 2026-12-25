@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -77,8 +78,19 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
+			indexes, err := channel.TimingIndexes(tx)
+			if err != nil {
+				return err
+			}
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
+				m := move{
+					svc:     s,
+					tx:      tx,
+					ins:     ins,
+					d:       d,
+					reads:   reads,
+					indexes: indexes,
+				}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
@@ -103,11 +115,13 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 }
 
 type move struct {
-	svc     *Service
-	tx      gorp.Tx
-	ins     alamos.Instrumentation
-	d       device.Device
-	reads   map[cluster.Key][]cluster.Read
+	svc   *Service
+	tx    gorp.Tx
+	ins   alamos.Instrumentation
+	d     device.Device
+	reads map[cluster.Key][]cluster.Read
+	// indexes holds the index channels that timed another channel.
+	indexes set.Set[channel.Key]
 	secrets []secret.Key
 	certs   []certificate.Key
 }

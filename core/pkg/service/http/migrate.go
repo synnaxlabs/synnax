@@ -22,7 +22,8 @@ import (
 // ICDMigration returns the migration that moves the staged fields of each read config
 // into an ICD named after its task. A field with enum values gets an enumeration. An
 // endpoint whose fields have more than one time keeps the fields of one, and each other
-// time goes to a new task that split creates.
+// time goes to a new task that split creates. The channel of a disabled field goes to
+// DeviceMigration, which must run after it on s.
 func (s *Service) ICDMigration(
 	names config.TaskNames,
 	split config.SplitTask,
@@ -57,6 +58,7 @@ func (s *Service) ICDMigration(
 					if err != nil {
 						return err
 					}
+					s.keepOff(cfg.Key, staged)
 					if err = s.resolver.icds.NewWriter(tx).
 						Create(ctx, &resolved.ICD); err != nil {
 						return err

@@ -20,7 +20,8 @@ import (
 )
 
 // ICDMigration returns the migration that moves the staged records of each read config
-// into an ICD named after its task. A field with enum values gets an enumeration.
+// into an ICD named after its task. A field with enum values gets an enumeration. The
+// channel of a disabled field goes to DeviceMigration, which must run after it on s.
 func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 	const key = "v63_kafka_read_icd"
 	return migrate.New(
@@ -52,6 +53,7 @@ func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 					if err != nil {
 						return err
 					}
+					s.keepOff(cfg.Device, staged, ic)
 					return s.resolver.icds.NewWriter(tx).Create(ctx, &ic)
 				},
 			).Run(ctx, tx, ins)
