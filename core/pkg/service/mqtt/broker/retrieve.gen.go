@@ -196,6 +196,11 @@ func newIndexes() indexes {
 							targets = make([]channel.Key, 0, len(e.Writes))
 						}
 						targets = append(targets, v2.Channel)
+					case MessageWrite:
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Writes))
+						}
+						targets = append(targets, v2.Channel)
 					case SparkplugWrite:
 						if targets == nil {
 							targets = make([]channel.Key, 0, len(e.Writes))
@@ -212,6 +217,10 @@ func newIndexes() indexes {
 						if v9.Channel == t {
 							return []string{"writes", strconv.Itoa(i7), "channel"}
 						}
+					case MessageWrite:
+						if v9.Channel == t {
+							return []string{"writes", strconv.Itoa(i7), "channel"}
+						}
 					case SparkplugWrite:
 						if v9.Channel == t {
 							return []string{"writes", strconv.Itoa(i7), "channel"}
@@ -224,6 +233,10 @@ func newIndexes() indexes {
 				e.Writes = slices.DeleteFunc(e.Writes, func(v3 Write) bool {
 					switch v4 := v3.Variant.(type) {
 					case PlainWrite:
+						if v4.Channel == t {
+							return true
+						}
+					case MessageWrite:
 						if v4.Channel == t {
 							return true
 						}
@@ -244,6 +257,11 @@ func newIndexes() indexes {
 				for i5 := range e.Writes {
 					switch v6 := e.Writes[i5].Variant.(type) {
 					case PlainWrite:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Writes[i5].Variant = v6
+					case MessageWrite:
 						if t, ok := to[v6.Channel]; ok {
 							v6.Channel = t
 						}

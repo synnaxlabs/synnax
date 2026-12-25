@@ -167,6 +167,24 @@ Write union on type {
 
         @doc value "binds a field of a message published to a topic to a channel."
     }
+    message {
+        topic   string      {
+            @doc value         """
+                is the topic to publish to. It holds no wildcards and no leading $.
+            """
+            @go validate       pattern "^[^$+#\u0000][^+#\u0000]*$" "Topic must not be empty, start with $, or hold +, #, or NUL"
+            @validate required
+        }
+        channel channel.Key {
+            @doc value         "is the channel whose commands set the whole message."
+            @ref direction     read
+            @ref kind          use
+            @ref on_delete     detach
+            @validate required
+        }
+
+        @doc value "binds the whole message published to a topic to a channel."
+    }
     sparkplug {
         group     string      {
             @doc value         "is the Sparkplug group ID of the edge node."

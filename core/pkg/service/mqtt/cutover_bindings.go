@@ -374,6 +374,8 @@ func writeChannel(w broker.Write) channel.Key {
 	switch w := w.Variant.(type) {
 	case broker.PlainWrite:
 		return w.Channel
+	case broker.MessageWrite:
+		return w.Channel
 	case broker.SparkplugWrite:
 		return w.Channel
 	default:
@@ -454,6 +456,8 @@ func idOfWrite(w broker.Write) writeID {
 	switch v := w.Variant.(type) {
 	case broker.PlainWrite:
 		return writeID{topic: v.Topic, field: v.Field}
+	case broker.MessageWrite:
+		return writeID{topic: v.Topic}
 	case broker.SparkplugWrite:
 		return writeID{
 			group:    v.Group,
