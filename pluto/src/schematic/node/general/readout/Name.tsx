@@ -28,6 +28,7 @@ interface UnnamedProps {
   position: xy.XY;
   level: text.Level;
   color?: Value.UseProps["color"];
+  fill?: Value.UseProps["fill"];
 }
 
 // Unnamed draws the number of a channel that names no entry where a name would show. It
@@ -38,6 +39,7 @@ const Unnamed = ({
   position,
   level,
   color,
+  fill,
 }: UnnamedProps): ReactElement => {
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const faded = Lens.useFaded(nodeKey);
@@ -46,6 +48,7 @@ const Unnamed = ({
     faded,
     level,
     color,
+    fill,
     box,
     location: location.CENTER,
     telem: Value.stringSource({ channel }),
@@ -122,6 +125,7 @@ export const Name = ({
           position={position}
           level={level}
           color={color}
+          fill={resolve(fillColor)}
         />
       )}
     </Frame>

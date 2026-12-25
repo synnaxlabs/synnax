@@ -152,6 +152,7 @@ describe("Cell.Readout kinds", () => {
   // canvas, and name returns what the page shows.
   const setup = async (config: Partial<table.ReadoutCellConfig>, cell = CELL) => {
     let number = (): string | undefined => undefined;
+    let numberColor = (): color.Color | undefined => undefined;
     let drawn = (): box.Box | undefined => undefined;
     let text = (): string | undefined => undefined;
     let textColor = (): color.Crude | undefined => undefined;
@@ -159,6 +160,7 @@ describe("Cell.Readout kinds", () => {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         number = () => this.layout(LAYOUT)?.text;
+        numberColor = () => this.layout(LAYOUT)?.color;
         drawn = () => this.layout(LAYOUT)?.box;
       }
       override afterDelete(): void {
@@ -224,6 +226,7 @@ describe("Cell.Readout kinds", () => {
         textSources.get(channel)?.setValue(sample);
       },
       number: () => number(),
+      numberColor: () => numberColor(),
       drawn: () => box.translate(drawn() ?? box.ZERO, box.topLeft(find("td"))),
       text: () => text(),
       textColor: () => textColor(),
@@ -279,6 +282,16 @@ describe("Cell.Readout kinds", () => {
       await s.send(13);
       await expectShown(s, { number: "13.00", page: "psi" });
       expect(s.renders()).toBe(0);
+    });
+
+    it("should stay gray on a dark fill with no text color", async () => {
+      const s = await setup({
+        channel: await createChannel(),
+        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
+      });
+      await s.send(12);
+      await expectShown(s, { number: "12.00" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
     it("should hide the units of a deleted channel", async () => {
@@ -344,6 +357,30 @@ describe("Cell.Readout kinds", () => {
       expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
       await s.send(1);
       await expectShown(s, { page: "Open" });
+    });
+
+    it("should keep the text color of a number that has no name", async () => {
+      const white = color.construct("#ffffff");
+      const s = await setup({
+        channel: await createChannel(DataType.UINT8),
+        enumeration: await createNames(createEntry("Open", 1)),
+        textColor: { type: "fixed", value: white },
+        fillColor: { type: "fixed", value: color.construct("#003366") },
+      });
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.numberColor()).toEqual(white);
+    });
+
+    it("should keep a number with no text color gray on a dark fill", async () => {
+      const s = await setup({
+        channel: await createChannel(DataType.UINT8),
+        enumeration: await createNames(createEntry("Open", 1)),
+        fillColor: { type: "fixed", value: color.construct("#1a1a1a") },
+      });
+      await s.send(7);
+      await expectShown(s, { number: "7.00" });
+      expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
     it("should show no units, redline, or sparkline", async () => {

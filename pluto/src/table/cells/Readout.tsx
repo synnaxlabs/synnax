@@ -155,6 +155,8 @@ const Frame = ({
   );
 };
 
+// The color is for text on the page. A number on the canvas takes only a color that the
+// person picked, because the canvas may replace it to keep the number legible.
 const useColors = ({
   textColor,
   stalenessColor,
@@ -182,7 +184,10 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    textColor,
+    fillColor,
   } = props;
+  const resolve = Color.useResolve();
   const colors = useColors(props);
   const sample = Value.numberSource({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
@@ -194,6 +199,8 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     width: unitsLeft,
   } = Value.use({
     ...colors,
+    color: resolve(textColor),
+    fill: resolve(fillColor),
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
     telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
@@ -284,7 +291,10 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
     box: b,
     stalenessTimeout,
     deleted,
+    textColor,
+    fillColor,
   } = props;
+  const resolve = Color.useResolve();
   const colors = useColors(props);
   const { states, entry, unnamed, stale } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
@@ -322,6 +332,8 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
       {unnamed && (
         <Unnamed
           {...colors}
+          color={resolve(textColor)}
+          fill={resolve(fillColor)}
           aetherKey={cellKey}
           box={b}
           telem={Value.stringSource({ channel })}
