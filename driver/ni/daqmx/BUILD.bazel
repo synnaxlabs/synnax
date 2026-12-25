@@ -43,6 +43,9 @@ cc_library(
     ],
 )
 
+# NI-DAQmx 26.8 (2026 Q4). nidaqmx.h is an exact copy of imports/include/NIDAQmx.h
+# from github.com/ni/grpc-device v2.21.0, which NI publishes under the MIT license in
+# LICENSE. Take the next version from there too, not from an NI installer.
 cc_library(
     name = "nidaqmx_official",
     hdrs = [
