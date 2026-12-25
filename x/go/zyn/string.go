@@ -178,7 +178,8 @@ func formatString(dataVal reflect.Value) (string, error) {
 	return "", invalidStringTypeError(dataVal)
 }
 
-// setUUID parses str as a UUID and stores it in a string or UUID destination.
+// setUUID parses str as a UUID and stores it in a string destination or a destination
+// that can hold a UUID.
 func (s StringZ) setUUID(destVal reflect.Value, str string) error {
 	parsedUUID, err := uuid.Parse(str)
 	if err != nil {
@@ -188,7 +189,7 @@ func (s StringZ) setUUID(destVal reflect.Value, str string) error {
 		destVal.SetString(parsedUUID.String())
 		return nil
 	}
-	if destVal.Type() == reflect.TypeFor[uuid.UUID]() {
+	if reflect.TypeFor[uuid.UUID]().AssignableTo(destVal.Type()) {
 		destVal.Set(reflect.ValueOf(parsedUUID))
 		return nil
 	}

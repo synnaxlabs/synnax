@@ -359,6 +359,18 @@ var _ = Describe("String", func() {
 				Expect(dest).To(Equal(u.String()))
 			})
 
+			Specify("interface destination", func() {
+				var dest any
+				Expect(
+					zyn.String().
+						UUID().
+						Parse("123e4567-e89b-12d3-a456-426614174000", &dest),
+				).To(Succeed())
+				Expect(dest).To(Equal(
+					uuid.MustParse("123e4567-e89b-12d3-a456-426614174000"),
+				))
+			})
+
 			Specify("invalid string UUID", func() {
 				var dest string
 				Expect(
