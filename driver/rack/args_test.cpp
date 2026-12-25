@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -48,6 +49,22 @@ TEST(ArgsTest, EnableIntegrationsRunsOnlyThose) {
     const auto cfg = load({"--enable-integrations", "http,serial"}, err);
     ASSERT_NIL(err);
     EXPECT_EQ(cfg.integrations, (std::vector<std::string>{"http", "serial"}));
+}
+
+/// @brief it should reject an option that the Driver does not have, or that has one
+/// dash.
+TEST(ArgsTest, RejectUnknownOptions) {
+    const std::vector<std::pair<std::vector<std::string>, std::string>> cases = {
+        {{"-port", "9091"}, "-port: unknown option, use --port"},
+        {{"-port=9091"}, "-port: unknown option, use --port"},
+        {{"--prot=9091"}, "--prot: unknown option"},
+    };
+    for (const auto &[flags, expected]: cases) {
+        x::errors::Error err;
+        load(flags, err);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_EQ(err.data(), expected);
+    }
 }
 
 /// @brief it should run each integration once when --enable-integrations repeats it.
