@@ -65,6 +65,17 @@
         cursor: grab;
     }
 
+    /* A drag across cells selects the cells, not their text. */
+    &.lyra--editable .pluto-table__cell {
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    &.lyra--editable .pluto-table__cell [contenteditable="true"] {
+        -webkit-user-select: text;
+        user-select: text;
+    }
+
     & .pluto-table-frame__move-source {
         position: absolute;
         z-index: 1;
@@ -262,6 +273,13 @@
             background: var(--pluto-primary-z-15);
         }
     }
+}
+
+/* Measures text for the fit of a column. */
+.pluto-table__probe {
+    position: absolute;
+    visibility: hidden;
+    white-space: nowrap;
 }
 
 /*
