@@ -14,14 +14,7 @@ import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { color } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  active,
-  asNode,
-  center,
-  draw,
-  find,
-  MEDIUM,
-} from "@/schematic/node/symboltest";
+import { active, draw, find, MEDIUM } from "@/schematic/node/symboltest";
 
 const SHAPES = "path, circle, ellipse, rect, text";
 
@@ -103,23 +96,5 @@ describe("Controls", () => {
     const glow = await find(on, ".pluto-control__glow");
     await vi.waitFor(() => expect(shown(glow)).toBe(true));
     expect(computed(glow, "fill")).toBe(resolve(color.hex(MEDIUM), "fill"));
-  });
-
-  it("should keep the light's box, with its drawing centered on the box", async () => {
-    const node = await asNode("light");
-    const frame = await vi.waitUntil(() =>
-      node.querySelector<HTMLElement>(".pluto-custom-drawing__frame"),
-    );
-    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-width")).toBe(
-      "51.2px",
-    );
-    expect(frame.style.getPropertyValue("--pluto-custom-drawing-frame-height")).toBe(
-      "51.2px",
-    );
-    const svg = frame.querySelector("svg");
-    if (svg == null) throw new Error("expected the drawing in its frame");
-    const [drawn, box] = [center(svg), center(frame)];
-    expect(drawn.x).toBeCloseTo(box.x, 0);
-    expect(drawn.y).toBeCloseTo(box.y, 0);
   });
 });

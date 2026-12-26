@@ -59,6 +59,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -190,12 +191,15 @@ type Transport struct {
 	InstallationResumeUpdate freighter.UnaryServer[installation.ResumeUpdateRequest, struct{}]
 	InstallationCancelUpdate freighter.UnaryServer[installation.CancelUpdateRequest, struct{}]
 	// FRAME
-	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
-	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
+	FrameWriter              freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator            freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer            freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete              freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeleteOutsideRanges freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeletePreview       freighter.UnaryServer[framer.PreviewDeleteRequest, framer.DeletePreview]
+	FrameDiskUsage           freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
+	FrameRead                freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData       freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -424,6 +428,18 @@ type Transport struct {
 	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
 	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
+	// LOGIX CONTROLLER
+	LogixControllerCreate freighter.UnaryServer[
+		logixcontroller.CreateRequest,
+		logixcontroller.CreateResponse,
+	]
+	LogixControllerRetrieve freighter.UnaryServer[
+		logixcontroller.RetrieveRequest,
+		logixcontroller.RetrieveResponse,
+	]
+	LogixControllerDispatch freighter.UnaryServer[logixcontroller.DispatchRequest, struct{}]
+	LogixControllerDelete   freighter.UnaryServer[logixcontroller.DeleteRequest, struct{}]
+
 	// MODBUS SERVER
 	ModbusServerCreate freighter.UnaryServer[
 		modbusserver.CreateRequest,
@@ -593,39 +609,40 @@ type Layer struct {
 	// Avatar sets, removes, resets, and reads the pictures of users.
 	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
-	OIDC           *oidc.Service
-	Schematic      *schematic.Service
-	Symbol         *symbol.Service
-	View           *view.Service
-	Secret         *secret.Service
-	Certificate    *certificate.Service
-	Table          *table.Service
-	Panel          *panel.Service
-	Label          *label.Service
-	Color          *color.Service
-	Enumeration    *enumeration.Service
-	Calculation    *calculation.Service
-	Rack           *rack.Service
-	Task           *task.Service
-	NIDevice       *nidevice.Service
-	NIChassis      *nichassis.Service
-	ModbusServer   *modbusserver.Service
-	OPCUAServer    *server.Service
-	HTTPServer     *httpserver.Service
-	LabJackDevice  *labjackdevice.Service
-	EtherCATMaster *ethercatmaster.Service
-	EtherCATSlave  *ethercatslave.Service
-	MQTTBroker     *mqttbroker.Service
-	KafkaCluster   *kafkacluster.Service
-	Policy         *policy.Service
-	Role           *role.Service
-	Arc            *arc.Service
-	Status         *status.Service
-	ImEx           *imex.Service
-	Batch          *batch.Service
-	binder         *bind.Service
-	namer          *channel.Namer
-	config         config.LayerConfig
+	OIDC            *oidc.Service
+	Schematic       *schematic.Service
+	Symbol          *symbol.Service
+	View            *view.Service
+	Secret          *secret.Service
+	Certificate     *certificate.Service
+	Table           *table.Service
+	Panel           *panel.Service
+	Label           *label.Service
+	Color           *color.Service
+	Enumeration     *enumeration.Service
+	Calculation     *calculation.Service
+	Rack            *rack.Service
+	Task            *task.Service
+	NIDevice        *nidevice.Service
+	NIChassis       *nichassis.Service
+	LogixController *logixcontroller.Service
+	ModbusServer    *modbusserver.Service
+	OPCUAServer     *server.Service
+	HTTPServer      *httpserver.Service
+	LabJackDevice   *labjackdevice.Service
+	EtherCATMaster  *ethercatmaster.Service
+	EtherCATSlave   *ethercatslave.Service
+	MQTTBroker      *mqttbroker.Service
+	KafkaCluster    *kafkacluster.Service
+	Policy          *policy.Service
+	Role            *role.Service
+	Arc             *arc.Service
+	Status          *status.Service
+	ImEx            *imex.Service
+	Batch           *batch.Service
+	binder          *bind.Service
+	namer           *channel.Namer
+	config          config.LayerConfig
 
 	SiftEnvironment *environment.Service
 	TCPServer       *tcpserver.Service
@@ -747,6 +764,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameIterator,
 		t.FrameStreamer,
 		t.FrameDelete,
+		t.FrameDeleteOutsideRanges,
+		t.FrameDeletePreview,
+		t.FrameDiskUsage,
 		t.FrameRead,
 		t.FrameTimesWithData,
 
@@ -899,6 +919,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.KafkaClusterRetrieve,
 		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
+
+		// LOGIX CONTROLLER
+		t.LogixControllerCreate,
+		t.LogixControllerRetrieve,
+		t.LogixControllerDispatch,
+		t.LogixControllerDelete,
 
 		// MODBUS SERVER
 		t.ModbusServerCreate,
@@ -1159,8 +1185,10 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameWriter.BindHandler(l.Framer.Write)
 	t.FrameIterator.BindHandler(l.Framer.Iterate)
 	t.FrameStreamer.BindHandler(l.Framer.Stream)
-	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
-	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
+	t.FrameDelete.BindHandler(l.Framer.Delete)
+	t.FrameDeleteOutsideRanges.BindHandler(l.Framer.DeleteOutsideRanges)
+	t.FrameDeletePreview.BindHandler(l.Framer.PreviewDelete)
+	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)
 	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
@@ -1362,6 +1390,19 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.KafkaClusterRetrieve, l.KafkaCluster.Retrieve)
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
+
+	// LOGIX CONTROLLER
+	bind.Create(
+		l.binder,
+		t.LogixControllerCreate,
+		l.LogixController.Create,
+		l.LogixController.Replay(),
+	)
+	bind.Retrieve(l.binder, t.LogixControllerRetrieve, l.LogixController.Retrieve)
+	t.LogixControllerDispatch.BindHandler(
+		bind.Write(l.binder, l.LogixController.Dispatch),
+	)
+	t.LogixControllerDelete.BindHandler(bind.Write(l.binder, l.LogixController.Delete))
 
 	// MODBUS SERVER
 	bind.Create(
@@ -1596,6 +1637,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Held:              auth.HeldTables(),
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
+		Carriers:          project.Carriers(),
 		Mirrors:           svcchannel.MirrorTables(),
 		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
@@ -1693,6 +1735,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
 		Activity:        cfg.Service.Activity,
+		Ranger:          cfg.Service.Ranger,
 	}); err != nil {
 		return nil, err
 	}
@@ -1936,6 +1979,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Environment: cfg.Service.Sift.Environments,
 		Status:      cfg.Service.Status,
 	}); err != nil {
+		return nil, err
+	}
+	if l.LogixController, err = logixcontroller.NewService(
+		logixcontroller.ServiceConfig{
+			Controller: cfg.Service.Logix.Controllers,
+			Status:     cfg.Service.Status,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.ModbusServer, err = modbusserver.NewService(modbusserver.ServiceConfig{

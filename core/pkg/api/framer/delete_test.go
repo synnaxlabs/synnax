@@ -10,14 +10,19 @@
 package framer_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,7 +63,7 @@ var _ = Describe("Delete by keys and names", func() {
 	) {
 		byKey, keyHasData := written(ctx)
 		byName, nameHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{byKey.Key()},
 			Names:  []string{byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -73,7 +78,7 @@ var _ = Describe("Delete by keys and names", func() {
 		both, bothHasData := written(ctx)
 		byName, nameHasData := written(ctx)
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Keys:   channel.Keys{both.Key()},
 			Names:  []string{both.Name, byName.Name},
 			Bounds: telem.TimeRangeMax,
@@ -87,7 +92,7 @@ var _ = Describe("Delete by keys and names", func() {
 		ctx SpecContext,
 	) {
 		_, otherHasData := written(ctx)
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
 		Expect(otherHasData()).To(BeTrue())
@@ -103,7 +108,6 @@ var _ = Describe("Delete by keys and names", func() {
 			)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
-				db,
 				apiframer.DeleteRequest{
 					Names:  []string{ch.Name},
 					Bounds: telem.TimeRangeMax,
@@ -118,7 +122,7 @@ var _ = Describe("Delete by keys and names", func() {
 		func(ctx SpecContext) {
 			byKey, keyHasData := written(ctx)
 			missing := UniqueChannelName()
-			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
+			Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
 				Keys:   channel.Keys{byKey.Key()},
 				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,
@@ -126,4 +130,31 @@ var _ = Describe("Delete by keys and names", func() {
 			Expect(keyHasData()).To(BeTrue())
 		},
 	)
+
+	It("Should read each name in the project of the request", func(ctx SpecContext) {
+		ch, hasData := written(ctx)
+		p := project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+		Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+			To(Succeed())
+		missing := uuid.New()
+		req := apiframer.DeleteRequest{
+			Names:   []string{ch.Name},
+			Project: &missing,
+			Bounds:  telem.TimeRangeMax,
+		}
+		notFound := And(
+			MatchError(query.ErrNotFound),
+			MatchError("project "+missing.String()+" not found"),
+		)
+		Expect(apiSvc.Delete(rootCtx(ctx), req)).Error().To(notFound)
+		Expect(apiSvc.DeleteOutsideRanges(rootCtx(ctx), req)).Error().To(notFound)
+		preview := apiframer.PreviewDeleteRequest{DeleteRequest: req}
+		Expect(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Error().To(notFound)
+		Expect(hasData()).To(BeTrue())
+		preview.Project = &p.Key
+		Expect(MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), preview)).Size).
+			To(BeNumerically(">", 0))
+		MustSucceed(apiSvc.Delete(rootCtx(ctx), preview.DeleteRequest))
+		Expect(hasData()).To(BeFalse())
+	})
 })

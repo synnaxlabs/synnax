@@ -11,6 +11,8 @@ section: minor
 - The right-click menu of a table acts on every selected cell. Use it to cut, to add or
   delete several rows or columns, and to make their sizes equal. A menu that is taller
   than the window now scrolls.
+- A readout cell of a table shows `--` until its channel has data, as a readout on a
+  schematic does.
 - With several table cells selected, the component toolbar has the same tabs as a
   schematic. It tells you how many cells each group changes, and sets the weight and the
   alignment of every text cell.

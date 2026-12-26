@@ -11,7 +11,7 @@ import type { status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -57,11 +57,12 @@ const renderNotice = async (key: string) => {
 };
 
 describe("Settings.NOTIFICATIONS", () => {
-  it("should open the Core page from the notice of an update that it can install", async () => {
-    const { store, project } = await renderNotice(
-      `${Version.CORE_UPDATE_KEY_PREFIX}-v9.9.9`,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+  it.each([
+    ["an update that it can install", Version.CORE_UPDATE_KEY_PREFIX, "Update"],
+    ["a version that it refuses", Version.CORE_REFUSED_KEY_PREFIX, "Open settings"],
+  ])("should open the Core page from the notice of %s", async (_, keyPrefix, name) => {
+    const { store, project } = await renderNotice(`${keyPrefix}-v9.9.9`);
+    fireEvent.click(screen.getByRole("button", { name }));
     const { key: owner } = await client.users.current.retrieve();
     await waitFor(async () => {
       const drafts = await client.panels.retrieve({
@@ -77,8 +78,25 @@ describe("Settings.NOTIFICATIONS", () => {
     ]);
   });
 
+  it("should offer the button only while a project is open", async () => {
+    const { store, project } = await renderNotice(
+      `${Version.CORE_UPDATE_KEY_PREFIX}-v9.9.9`,
+    );
+    act(() => {
+      store.dispatch(Session.Project.clearSelected());
+    });
+    expect(screen.getByText("Core v9.9.9 available")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    act(() => {
+      store.dispatch(Session.Project.select(project));
+    });
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+
   it("should offer no button on another notice", async () => {
     await renderNotice("coreUpdate-v9.9.9");
-    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(Update|Open settings)$/ }),
+    ).toBeNull();
   });
 });

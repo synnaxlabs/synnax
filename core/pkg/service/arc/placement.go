@@ -235,7 +235,7 @@ func (w Writer) validateEntry(
 		case sameProject(owner, at.project):
 			return errNameUsed(name)
 		case owner == nil:
-			return errName("%q is already used Core-wide", name)
+			return errName("%q is already used in Global", name)
 		case at.project == nil:
 			return errName("%q is already used in a project", name)
 		}

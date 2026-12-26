@@ -29,6 +29,7 @@ import (
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
@@ -563,6 +564,25 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&d).
 					Exec(ctx, tx)
 				return gorp.FormatKey(d.Key), err
+			}, false, true),
+			Entry("Logix controller", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				b bindings,
+			) (string, error) {
+				c := logix.Controller{
+					Key:     uuid.New(),
+					Rack:    layer.Rack.EmbeddedKey,
+					Name:    "Turbine PLC",
+					Address: net.Address{Host: "turbine"},
+					Path:    "1,0",
+					Reads:   []logix.Read{{Tag: "Speed", Channel: b.state}},
+					Writes:  []logix.Write{{Tag: "Start", Channel: b.cmd}},
+				}
+				err := gorp.NewCreate[logix.Key, *logix.Controller]().
+					Entry(&c).
+					Exec(ctx, tx)
+				return gorp.FormatKey(c.Key), err
 			}, false, true),
 			Entry("Modbus server", func(
 				ctx SpecContext,

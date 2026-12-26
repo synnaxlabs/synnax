@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -56,10 +56,6 @@ export const Activities = ({
   diskFull,
 }: ActivitiesProps): ReactElement | null => {
   if (activities.length === 0) return null;
-  const sorted = activities.toSorted(
-    (a, b) =>
-      Number(installation.staysStopped(b)) - Number(installation.staysStopped(a)),
-  );
   return (
     <Flex.Box
       el="ul"
@@ -68,7 +64,7 @@ export const Activities = ({
       aria-label={diskFull ? "Not being saved" : "Recording now"}
       className={CSS.BE("core-service", "activities")}
     >
-      {sorted.map((activity) => (
+      {installation.sortActivities(activities).map((activity) => (
         <Text.Text
           el="li"
           key={`${activity.type}:${activity.name}:${activity.started.toString()}`}

@@ -425,6 +425,7 @@ var _ = Describe("Check: the levels of the programs that v0.62.1 shipped", func(
 			Expect(res.Stops).To(BeEmpty())
 			Expect(res.Limits).To(BeEmpty())
 			inputs := func() map[channel.Key]float64 {
+				GinkgoHelper()
 				in := make(map[channel.Key]float64)
 				for _, key := range reads {
 					if random.IntN(3) == 0 {

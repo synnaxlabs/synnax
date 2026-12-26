@@ -33,6 +33,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -72,6 +73,7 @@ const StaleWrapper = createSynnaxWrapper({
     ),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -95,6 +97,7 @@ describe("Select.Symbol under the active lens", () => {
       client,
       additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [factory],
+      controlled: true,
       renderContext: canvasTest.record(),
     });
     const { getByText } = renderNode(

@@ -171,8 +171,8 @@ func (s *Service) RetrieveBuiltins(
 // DispatchRequest carries an action sequence to apply to one named color.
 type DispatchRequest = actions.DispatchRequest[color.Key, color.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
+// of the project that a move into a group of another project needs.
 type DispatchResponse = actions.DispatchResponse[color.Action]
 
 // Dispatch applies the actions to the named color atomically. Subscribers to the named
@@ -182,7 +182,7 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[color.Action](
+	return actions.Added(
 		s.internal.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),

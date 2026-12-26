@@ -253,6 +253,7 @@ mod tests {
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["macos"];
+        assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["socket"], SOCKET);
         assert_eq!(contract["right"], RIGHT);
         let mut lines: Vec<_> = changes()

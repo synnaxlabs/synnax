@@ -97,7 +97,7 @@ Base struct {
     project   project.Key?  {
         @cpp omit
         @doc value     """
-            is the project that holds the Arc. Absent when the Arc is Core-wide.
+            is the project that holds the Arc. Absent when the Arc is global.
         """
         @pb omit
         @ref kind      place

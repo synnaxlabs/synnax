@@ -15,8 +15,8 @@
 A Core's configuration becomes a tree of JSON files that a team keeps in Git. The Core
 stays the truth: the Console and the files are two ways to edit it, and Git records
 history. A person applies files with `sy apply` or with Pull in the Console, after a
-plan that shows every change. Each project, and the Core-wide part, applies and records
-its commit alone, so teams that share one Core work apart. No file holds the key of its
+plan that shows every change. Each project, and the Global tier, applies and records its
+commit alone, so teams that share one Core work apart. No file holds the key of its
 record: the Core matches a record by its folder and its name. Milestone 1 makes the
 whole configuration go through files and back. Milestone 2 puts a Git repository in the
 Core, so the Console can pull, commit, and push, and a range can record the commits in
@@ -44,15 +44,16 @@ stand must not reach the others.
   symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
   statuses, recorded data, users, API keys, secret values, or hardware facts that the
   Driver finds.
-- **Tier**: Whether a record belongs to one project or to the whole Core (Core-wide).
-- **Unit**: One project, or the Core-wide part. The unit of apply and of commit.
+- **Tier**: Whether a record belongs to one project or to the whole Core (Global). A
+  global record is a record in no project.
+- **Unit**: One project, or the Global tier. The unit of apply and of commit.
 - **Tree**: The folder of files that holds a Core's configuration.
 - **Apply**: Make one unit of the Core match the tree, after a plan.
 - **Copy**: Bring records from another Core's tree as new records. A copy never deletes.
 - **Plan**: Every record that an apply or a copy touches, with the choice for each (RFC
   0119 §2).
 - **Path space**: The paths that a project's records can name: the project's own records
-  and the Core-wide records.
+  and the global records.
 - **Wiring**: The map on a device from each port or address to the channel that it reads
   or writes.
 
@@ -66,9 +67,9 @@ stand must not reach the others.
 3. **Names in files, keys in the Core**: A file names each record by its folder and
    name, and each link by path or name (stored-data principle 11.3). Only the parts
    inside a record keep their keys (§4.0).
-4. **Links go one way**: A project record points at its own project or at Core-wide
-   records. A Core-wide record points only at Core-wide records (architecture principle
-   1, applied to data).
+4. **Links go one way**: A project record points at its own project or at global
+   records. A global record points only at global records (architecture principle 1,
+   applied to data).
 5. **One home for each fact**: Wiring lives on the device. Hardware facts stay in the
    Core (stored-data principle 10.1).
 6. **One write path**: Apply, copy, and restore go through the import plan of SY-6721,
@@ -78,8 +79,8 @@ stand must not reach the others.
 
 ### 4.0 The tree
 
-Core-wide records sit at the root of the tree by type. Each project repeats the same
-layout under `projects/<project>/`:
+Global records sit at the root of the tree by type. Each project repeats the same layout
+under `projects/<project>/`:
 
 ```
 synnax.json                                  {"format": 1}
@@ -145,22 +146,22 @@ projects/stand_3/panels/operations.json
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its file holds its shipped name in
   `builtin` and matches by it, so a renamed one is not created twice. A built-in color
-  stays Core-wide. Built-in roles and policies are not in the tree, since the Core
-  refuses a change to them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
+  stays global. Built-in roles and policies are not in the tree, since the Core refuses
+  a change to them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
 
 ### 4.1 Projects and tiers
 
-| Type                                                         | Tier                      |
-| ------------------------------------------------------------ | ------------------------- |
-| Views (schematic, line plot, log, table), shared panels      | One project, or Core-wide |
-| Tasks; Arc programs, modules, and directories                | One project, or Core-wide |
-| Channels and channel folders                                 | One project, or Core-wide |
-| Devices                                                      | One project, or Core-wide |
-| Enumerations, named colors, custom symbols, ICDs             | One project, or Core-wide |
-| Racks, ranges, labels, secrets, certificates, access records | Always Core-wide          |
+| Type                                                         | Tier                   |
+| ------------------------------------------------------------ | ---------------------- |
+| Views (schematic, line plot, log, table), shared panels      | One project, or Global |
+| Tasks; Arc programs, modules, and directories                | One project, or Global |
+| Channels and channel folders                                 | One project, or Global |
+| Devices                                                      | One project, or Global |
+| Enumerations, named colors, custom symbols, ICDs             | One project, or Global |
+| Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
 field, apart from the record's `group` placement (stored-data principle 10.9). Views
@@ -169,7 +170,7 @@ its shape. A folder takes the tier of its top parent, as a group move already mo
 records to the project of the new top parent (`schemas/synnax/group.oracle:65-72`).
 
 A device folder is the exception. It sits under the device's rack (`@group pinned`,
-`schemas/synnax/ni_device.oracle:125-133`), and racks are always Core-wide, so a device
+`schemas/synnax/ni_device.oracle:125-133`), and racks are always global, so a device
 folder takes no tier. A person sets a device's project apart from its folder, and a
 device file names its folder from its rack down.
 
@@ -180,11 +181,23 @@ deleters: a running task would not stop, and recorded data would go with no plan
 Phase 2 adds projects to the plan, and the plan lists every record that a project takes
 with it.
 
-A record with no project is Core-wide, so every existing task, Arc program, channel,
-device, and shared item starts Core-wide. A device that the Driver finds starts
-Core-wide, and a person moves it into a project. A move between tiers needs write access
-to both the project and the Core-wide part. A project filters lists in the Console, but
-never hides a running task.
+A record with no project is global, so every existing task, Arc program, channel,
+device, and shared item starts global. A device that the Driver finds joins the project
+of its chassis or master. With no such project, it starts global, and a person moves it
+into one. A project filters lists in the Console, but never hides a running task.
+
+A move between tiers needs `update` on the record and on each project that it leaves or
+joins. Nothing can grant access to the Global tier, since it is no record.
+
+A chassis or master that moves into a project takes its modules or slaves with it. A
+module or slave that changes project through its chassis or master needs `update` on
+that chassis or master, and not on the projects. The Driver writes such a move after a
+scan, and it has no access to projects. So a role that can edit devices but no project
+can also move a module to another project through its chassis. Of the built-in roles,
+only the Driver can. A module or slave keeps its project when its new chassis or master
+is global. When it is wired to channels of the project that it would leave, the Core
+refuses the move (§4.2), and the scan task shows the error until a person changes the
+wiring.
 
 ### 4.2 Paths, names, and links
 
@@ -221,24 +234,24 @@ Phase 2 adds two rules with the field:
 
 - **Names**: Directly below the root, the name check refuses a name that the same
   project or the other tier holds.
-- **Sight**: A program sees the entries of its own project and the Core-wide ones. So
-  each lookup by import path takes the unit of the program that it reads for: a compile,
-  a module hash, the module list of the editor, and the editor's own checks. The search
+- **Sight**: A program sees the entries of its own project and the global ones. So each
+  lookup by import path takes the unit of the program that it reads for: a compile, a
+  module hash, the module list of the editor, and the editor's own checks. The search
   for the programs that import a module (`core/pkg/service/arc/importers.go:77`) goes
-  the other way and finds each program that sees the module. So a change to a Core-wide
+  the other way and finds each program that sees the module. So a change to a global
   module reaches its importers in every project.
 
 The language server reads the unit from the stored record that a document's URI names
 (`core/pkg/service/arc/service.go:501`). The form that creates a calculation is the
 exception, since the record does not exist yet. There the unit is the one that the form
 will save the calculation in: the tier of its folder, or, with no folder, the project
-that the form was opened in, and Core-wide outside a project. When a person changes
-where it will be saved, the completions and errors follow at once. An edit form uses the
+that the form was opened in, and Global outside a project. When a person changes where
+it will be saved, the completions and errors follow at once. An edit form uses the
 stored channel, as above. Phase 7 builds this.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
-from the Core-wide root. For a Core-wide record, it walks from the Core-wide root only.
+from the Global root. For a global record, it walks from the Global root only.
 
 **Lookups outside a project**: A client, a writer, a streamer, or a Console search that
 names no project matches the path in every unit. RFC 0119 §4.2 says that no lookup is
@@ -248,21 +261,21 @@ units hold fails and names both, as RFC 0120 §4.9 item 4 does for a channel pat
 device path. A client names a project to get one match (Phase 6).
 
 **One owner for each top-level name**: The Core refuses a create, rename, or move that
-would give a project and the Core-wide tier the same top-level name for two folders of
-one tree, or for two records of one type. The error names the project. So in one
-project's path space, the first segment of a path names one tier, and a path names at
-most one record of a type. Two projects may hold the same path. The rule covers every
-two-tier type, since a file names channels, modules, shared items, and views by path.
+would give a project and the Global tier the same top-level name for two folders of one
+tree, or for two records of one type. The error names the project. So in one project's
+path space, the first segment of a path names one tier, and a path names at most one
+record of a type. Two projects may hold the same path. The rule covers every two-tier
+type, since a file names channels, modules, shared items, and views by path.
 
 **The tier check**: A Gorp unique index maps one value to one entry
-(`gorp/unique.go:79`), so it cannot say "a Core-wide name clashes with every project,
-and projects never clash with each other". The tier check is NEW: the scoped unique
-check that RFC 0120 §4.9 item 4 asks for. It keeps the owners of each name, and refuses
-a write when the same owner or the other tier holds the name. Its nearest analog is the
+(`gorp/unique.go:79`), so it cannot say "a global name clashes with every project, and
+projects never clash with each other". The tier check is NEW: the scoped unique check
+that RFC 0120 §4.9 item 4 asks for. It keeps the owners of each name, and refuses a
+write when the same owner or the other tier holds the name. Its nearest analog is the
 unique index. Top-level names and device names use the same check.
 
 **Device names**: A device name is unique in its project's path space: two projects may
-each hold `mod1`, but `mod1` cannot be both a project device and a Core-wide device. RFC
+each hold `mod1`, but `mod1` cannot be both a project device and a global device. RFC
 0120 §4.9 item 4 says the same, and no built code enforces it yet (only `serial` has a
 unique index). The tier check enforces it. A search across the Core shows the project
 beside each device. An NI scan names a device after its model
@@ -279,23 +292,22 @@ in their unit when the type has no folder. Labels, roles, policies, secrets,
 certificates, and projects become unique by name in the Core. A migration at Core start
 renames each name that breaks one of these rules, devices and view folders included,
 with a numbered suffix, and reports the renames in one status. This covers a project
-view and a Core-wide view that share a top-level name today.
+view and a global view that share a top-level name today.
 
-**Links go one way**: A project record points at its own project's records or at
-Core-wide records. A Core-wide record points only at Core-wide records. Nothing points
-from one project into another. Two types may point anywhere: a range, which is not
-configuration, and an access policy, which controls access to the records that it names.
-A policy's file names each record by type, project, and path. On a rebuilt Core, the
-Core-wide part applies before the projects exist. So its plan leaves out each policy
-that names a missing record and lists it, and the next Core-wide apply creates it. Gorp
-checks this rule in the write, beside the unique and acyclic checks
-(`gorp/reference.go:116-129`). The schema marks each record's owner field and each link
-that the rule covers, so Gorp knows owners, not projects. A move between tiers that
-would break the rule is refused, and the plan lists the links in the way. The check
-covers only the links that a write adds, so a link that an older release stored keeps
-working, such as a panel's link to a view of another project. No path can name its
-target, so an export leaves the link out and lists it, and an apply keeps the record's
-link, as for a marked field (§4.0).
+**Links go one way**: A project record points at its own project's records or at global
+records. A global record points only at global records. Nothing points from one project
+into another. Two types may point anywhere: a range, which is not configuration, and an
+access policy, which controls access to the records that it names. A policy's file names
+each record by type, project, and path. On a rebuilt Core, the Global tier applies
+before the projects exist. So its plan leaves out each policy that names a missing
+record and lists it, and the next apply of the Global tier creates it. Gorp checks this
+rule in the write, beside the unique and acyclic checks (`gorp/reference.go:116-129`).
+The schema marks each record's owner field and each link that the rule covers, so Gorp
+knows owners, not projects. A move between tiers that would break the rule is refused,
+and the plan lists the links in the way. The check covers only the links that a write
+adds, so a link that an older release stored keeps working, such as a panel's link to a
+view of another project. No path can name its target, so an export leaves the link out
+and lists it, and an apply keeps the record's link, as for a marked field (§4.0).
 
 ### 4.3 Devices and wiring
 
@@ -346,18 +358,18 @@ Driver writes two fields of an OPC UA server:
   3). The next export writes each one into its folder file and into the device's wiring.
   The plan lists each new channel, so a typing mistake shows before the apply.
   Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
-  that a person can wire new hardware in one file. When the device is Core-wide, its new
-  channel and wiring are Core-wide changes, so a project apply names them and stops
-  (§4.4).
+  that a person can wire new hardware in one file. When the device is global, its new
+  channel and wiring are global changes, so a project apply names them and stops (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
   or after a copy, the plan lists each such file, and a person matches it once to a
-  Core-wide device that the Driver found. The apply writes the file's fields to that
-  record and moves it into the unit. That move needs access to both tiers (§4.1). A
-  person without it leaves the device out, or asks someone who has it to move the device
-  first. The plan then matches the file to that project device. The Console may suggest
-  a match by device type and port count.
+  device that the Driver found. That device is global, or already in the project through
+  its chassis or master. The apply writes the file's fields to that record and moves a
+  global one into the unit. That move needs `update` on the device and on the project
+  (§4.1). A person without it leaves the device out, or asks someone who has it to move
+  the device first. The plan then matches the file to that project device. The Console
+  may suggest a match by device type and port count.
 - **A set-up device with no record**: The apply creates it from the file. Its rack is
   required too (`schemas/synnax/modbus_server.oracle:425`), so a person picks the rack
   in the plan. A Core with one rack needs no pick.
@@ -380,8 +392,7 @@ Driver writes two fields of an OPC UA server:
 
 ### 4.4 Apply
 
-`sy apply projects/stand_3` applies one project. `sy apply .` applies the Core-wide
-part.
+`sy apply projects/stand_3` applies one project. `sy apply .` applies the Global tier.
 
 - **Finding the project**: The Core finds the project by the folder that its stored
   commit names (§6.15), then by the `name` in `project.json`. So a project that was
@@ -442,9 +453,9 @@ part.
   base is a conflict. Deletes go through the RFC 0119 delete plan, and a delete that
   removes recorded data needs its own yes.
 - **Units**: Each unit records the commit it last applied. A project apply that needs a
-  Core-wide change names it and stops, and a person with Core-wide access applies the
-  Core-wide part first. The one exception is a match that moves a found device into the
-  project (§4.3), for a person with access to both tiers.
+  global change names it and stops, and a person with global access applies the Global
+  tier first. The one exception is a match that moves a found device into the project
+  (§4.3), for a person with `update` on the device and on the project.
 - **One transaction**: A unit applies in one Gorp transaction, so one bad record stops
   the whole unit. The channel writer takes a `gorp.Tx` today
   (`core/pkg/service/channel/service.go:369`).
@@ -464,15 +475,15 @@ once (§4.3). A device that a person set up travels with its connection, which s
 points at the source's equipment. So the plan shows each copied connection, and a person
 confirms or changes it before the copy applies. Racks, hardware facts, and secret values
 never travel. The copy binds secrets and certificates by name. The plan lists each link
-with no match on the target, such as a secret or a Core-wide channel.
+with no match on the target, such as a secret or a global channel.
 
 A copy carries each custom symbol, named color, and enumeration that its views use. A
 copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
-record of the new project, so it needs no Core-wide access. On the target, a missing one
-is created. One at the same path with other contents keeps the target's version by
-default, and the plan offers the copied one with its uses. This departs from RFC 0114's
-rule that a schematic import carries no symbols, because a copied view with missing
-symbols is broken.
+record of the new project, so it needs no global access. On the target, a missing one is
+created. One at the same path with other contents keeps the target's version by default,
+and the plan offers the copied one with its uses. This departs from RFC 0114's rule that
+a schematic import carries no symbols, because a copied view with missing symbols is
+broken.
 
 ### 4.6 Ranges and old versions
 
@@ -557,11 +568,11 @@ root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Pha
 passes the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
-Core-wide records. Phases 8 and 10 migrate the names that break the rules of §4.2 at
-Core start, and Phase 9 keeps stored links as they are. Bundles from v0.62 hold keys,
-and they still import as copies through the legacy path. The path format of SY-6540
-(#10874) shipped in no stable release, so Phase 12 may change it. Phase 20 adds specs
-that apply a tree from the last stable release.
+global records. Phases 8 and 10 migrate the names that break the rules of §4.2 at Core
+start, and Phase 9 keeps stored links as they are. Bundles from v0.62 hold keys, and
+they still import as copies through the legacy path. The path format of SY-6540 (#10874)
+shipped in no stable release, so Phase 12 may change it. Phase 20 adds specs that apply
+a tree from the last stable release.
 
 | Phase | Scope                                                     | Touches                                                                                                                                                                                        | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
@@ -609,13 +620,13 @@ that apply a tree from the last stable release.
    to find the record (§4.4). The Git prototype (PR #5350, closed unmerged) kept keys in
    files.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
-   stands. Core-wide-only records let one team's change reach every stand. Two tiers
-   serve both, at the cost of an optional `project` field on tasks, Arc programs and
+   stands. Global-only records let one team's change reach every stand. Two tiers serve
+   both, at the cost of an optional `project` field on tasks, Arc programs and
    directories, channels, enumerations, named colors, custom symbols, ICDs, and every
    typed device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
-   channels. A Core-wide view of Core-wide channels serves a site overview.
+   channels. A global view of global channels serves a site overview.
 5. **JSON in v1**: Grafana Git Sync stores "dashboards as JSON files". Metabase writes
    YAML. JSON needs no new parser in the Core. Reading YAML, and writing small edits
    that keep a person's format and comments, is a later goal.
@@ -646,23 +657,23 @@ that apply a tree from the last stable release.
     mapping on the device. The cost: a reviewer opens the device file to see what a port
     writes.
 12. **Device names unique in a project's path space**: Names unique across the whole
-    Core would force every stand to rename identical hardware. The cost: a Core-wide
-    search must show the project.
+    Core would force every stand to rename identical hardware. The cost: a search of the
+    whole Core must show the project.
 13. **Apply never deploys**: A deploy moves hardware. Apply is a configuration change,
     and a person deploys each task after it. The Git prototype restarted the running
     tasks that a pull changed.
 14. **Top-level names decide the tier**: A check of every full path across two trees
     costs a walk of both trees on each write. A check of top-level names costs one
     lookup and keeps the paths of the two tiers apart. The cost: a project cannot have a
-    top-level folder with the name of a Core-wide one. This is stricter than refusing
-    only a shared full path, and it keeps every channel folder in one tier.
+    top-level folder with the name of a global one. This is stricter than refusing only
+    a shared full path, and it keeps every channel folder in one tier.
 15. **One record for each unit's applied commit**: Each unit records the commit it last
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
-    by its project, with a fixed key for the Core-wide unit, as built-in records use. It
+    by its project, with a fixed key for the Global unit, as built-in records use. It
     holds the commit hash, the unit's path in the repository at that commit, the user,
     and the time, and it deletes with its project. The path is there because a project
     rename moves the folder, and the base is in the old one. A field on the project was
-    the other option, but the Core-wide unit has no record, so the fact would have two
+    the other option, but the Global unit has no record, so the fact would have two
     homes. AVEVA System Platform keeps a DeployedVersion on each instance for the same
     job.
 16. **A restored record gets a new key**: The files relink it by name. This departs from

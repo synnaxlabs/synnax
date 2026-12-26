@@ -171,11 +171,15 @@ var _ = Describe("Sequence", func() {
 			out, _ := h.Flush()
 			Expect(drainStrings(out, 101)).To(Equal([]string{"after"}))
 		}
-		args := append(make([]any, 0, 1+len(names)), advancesPast)
+		entries := make([]TableEntry, 0, len(names))
 		for _, name := range names {
-			args = append(args, Entry(name, steps[name]))
+			entries = append(entries, Entry(name, steps[name]))
 		}
-		DescribeTable("Should advance past the step once its node runs", args...)
+		DescribeTable(
+			"Should advance past the step once its node runs",
+			advancesPast,
+			entries,
+		)
 	})
 
 	// A nested sequence is one step of its parent: when its last step

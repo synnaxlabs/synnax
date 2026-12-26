@@ -18,13 +18,13 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -61,18 +61,8 @@ type checker struct {
 	// retry is the time from a round that a claim or a change cut short to the next
 	// one.
 	retry time.Duration
-	// started is closed once the orphan pass is done, which would remove a check file
-	// in progress.
-	started  chan struct{}
-	stop     chan struct{}
-	exit     chan struct{}
-	stopping sync.Once
-	mu       struct {
-		sync.Mutex
-		// began is true once run starts, and closed once close runs, so close waits
-		// only for a run that started.
-		began, closed bool
-	}
+	// stop is closed to end run.
+	stop chan struct{}
 	// targets holds the targets of the next round, newest last stamp first.
 	targets []target
 	// reads holds the three reads of a block.
@@ -140,9 +130,7 @@ func newChecker(
 		l:       l,
 		history: history,
 		retry:   retry,
-		started: make(chan struct{}),
 		stop:    make(chan struct{}),
-		exit:    make(chan struct{}),
 		stepped: make(chan error, 1),
 	}
 	for i := range c.reads {
@@ -153,40 +141,38 @@ func newChecker(
 	return c
 }
 
-// start lets run check targets, once the orphan pass is done. targets can hold a target
-// more than once.
-func (c *checker) start(targets []target) {
-	slices.SortFunc(targets, func(a, b target) int {
+// add makes seg, a segment of key that the orphan pass found, a target when it needs a
+// check. Call it only before run.
+func (c *checker) add(key ChannelKey, seg state.Segment) {
+	if t, ok := targetOf(key, seg); ok {
+		c.targets = append(c.targets, t)
+	}
+}
+
+// sortTargets puts the newest last stamp first, and drops a target that add got twice.
+func (c *checker) sortTargets() {
+	slices.SortFunc(c.targets, func(a, b target) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg, b.seg))
 	})
-	targets = slices.CompactFunc(targets, func(a, b target) bool {
+	c.targets = slices.CompactFunc(c.targets, func(a, b target) bool {
 		return a.seg == b.seg
 	})
-	slices.SortStableFunc(targets, func(a, b target) int {
+	slices.SortStableFunc(c.targets, func(a, b target) int {
 		return cmp.Compare(b.last, a.last)
 	})
-	c.targets = targets
-	close(c.started)
 }
 
 // run checks the targets in rounds: once at the start, and again retry after a round
 // that a claim or a change cut short. It returns nil after a round that cut none short
-// or at close, and the error of ctx or of a failed state otherwise.
+// or once stop is closed, and the error of ctx or of a failed state otherwise.
 func (c *checker) run(ctx context.Context) error {
-	c.mu.Lock()
-	if c.mu.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	c.mu.began = true
-	c.mu.Unlock()
-	defer close(c.exit)
+	c.sortTargets()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.stop:
 		return nil
-	case <-c.started:
+	default:
 	}
 	for {
 		again, err := c.round(ctx)
@@ -203,18 +189,6 @@ func (c *checker) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-	}
-}
-
-// close stops run, which drops a check in progress, and waits for it to return.
-func (c *checker) close() {
-	c.mu.Lock()
-	c.mu.closed = true
-	began := c.mu.began
-	c.mu.Unlock()
-	c.stopping.Do(func() { close(c.stop) })
-	if began {
-		<-c.exit
 	}
 }
 
@@ -240,7 +214,7 @@ func (c *checker) round(ctx context.Context) (again bool, err error) {
 
 // check checks t, and logs a failure. It reports whether a claim or a change cut the
 // check short, so that the next round tries t again. It returns only an error of ctx,
-// of close, or of a failed state.
+// of stop, or of a failed state.
 func (c *checker) check(ctx context.Context, t target) (retry bool, err error) {
 	defer func() { c.sg = pass{} }()
 	fields := []zap.Field{zap.Uint32("key", t.key), zap.Uint64("segment", t.seg)}
@@ -754,14 +728,14 @@ func (c *checker) cutPointer(
 		}
 		var err error
 		if b.i > 0 && p.Alignment < from {
-			if t.Left, err = c.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
+			if t.Left, err = c.e.cutAt(rd, buf, key, seg, p, from, b.prev); err != nil {
 				return err
 			}
 		}
 		if !split {
 			return nil
 		}
-		if t.Right, err = c.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
+		if t.Right, err = c.e.cutAt(rd, buf, key, seg, p, to, b.next); err != nil {
 			return err
 		}
 		// The next cut counts its samples from this one.
@@ -771,48 +745,13 @@ func (c *checker) cutPointer(
 	return nil
 }
 
-// cutAt returns the cut of pointer p of seg, a segment of key, at the sample at
-// alignment at, which p holds after its first sample. stamp is the last kept stamp
-// before a left cut, or the stamp of the sample at a right cut.
-func (c *checker) cutAt(
-	rd *segment.Reader,
-	buf *[]byte,
-	key ChannelKey,
-	seg state.Segment,
-	p state.Pointer,
-	at telem.Alignment,
-	stamp telem.TimeStamp,
-) (*log.Cut, error) {
-	k := at.SampleIndex() - p.Alignment.SampleIndex()
-	dt := telem.DataTypeCode(seg.DataType).DataType()
-	var offset uint32
-	if dt.IsVariable() {
-		if *buf == nil {
-			*buf = make([]byte, segment.BlockSize)
-		}
-		edge := &state.Edge{Segment: seg, Pointer: p}
-		var err error
-		if offset, err = c.e.variableOffset(rd, *buf, key, edge, int(k)); err != nil {
-			return nil, err
-		}
-	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
-	}
-	return &log.Cut{
-		Segment:   seg.ID,
-		Offset:    offset,
-		Alignment: uint64(at),
-		Stamp:     int64(stamp),
-	}, nil
-}
-
 // logCheck writes the check file of seg, a segment of key, with the sums of the segment
 // in progress, makes it durable, and then logs the Check of seg. It removes the file
 // when the state refuses the Check as stale. After any other error, the log can hold
 // the Check, so the file stays for the orphan pass of the next open. It returns an
 // error that wraps state.ErrStale when a Drop took key.
 func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
-	name := checkName(key, seg.ID)
+	name := names.Check(key, seg.ID)
 	b := c.sg.com.EncodeChecks(c.sg.from, c.sg.sums)
 	if err := c.writeChecks(key, name, b); err != nil {
 		return err
@@ -842,7 +781,7 @@ func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 	if err := c.createChecks(key, name, b); err != nil {
 		return err
 	}
-	err := c.e.fs.SyncDir(keyToDirName(key))
+	err := c.e.fs.SyncDir(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Wrapf(state.ErrStale, "a Drop took key %d during the sync of "+
 			"%s: %v", key, name, err)

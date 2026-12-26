@@ -195,7 +195,7 @@ const writes = (
       )
         continue;
       if (f === "scale" && source.variant === "symbol")
-        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+        out.push([f, Schematic.Node.clampScale(target, source.scale)]);
       else out.push([f, fieldOf(source, f)]);
     }
   // A tank that takes another shape turns or squares its box, as the shape field does.

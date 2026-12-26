@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/enumeration/v1"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/http/v0"
 import "schemas/x/versions/payload/v0"
@@ -598,6 +599,9 @@ ICD struct extends v0.ICD {
             when a retrieve request asks for them.
         """
         @go marshal omit
+    }
+    project project.Key?   {
+        @doc value "is the project that holds the ICD. Absent when global."
     }
 
     @go imex hand

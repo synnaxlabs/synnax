@@ -350,7 +350,7 @@ var _ = Describe("Projects", func() {
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				`name: "limits" is already used Core-wide`,
+				`name: "limits" is already used in Global`,
 			),
 			Entry(
 				"Core-wide, held in a project",
@@ -368,7 +368,7 @@ var _ = Describe("Projects", func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateDirectory(ctx, &d, root)
 			})).To(MatchError(ContainSubstring(
-				`name: "limits" is already used Core-wide`,
+				`name: "limits" is already used in Global`,
 			)))
 		})
 
