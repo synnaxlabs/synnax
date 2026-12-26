@@ -532,7 +532,8 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	if err != nil {
 		return err
 	}
-	g.L.Info("hydrating calculated channel graph", zap.Int("count", len(h.channels)))
+	channels := h.channels
+	g.L.Info("hydrating calculated channel graph", zap.Int("count", len(channels)))
 	var (
 		pass     int
 		analyzer = g.newAnalyzer(tx)
@@ -543,11 +544,11 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		if !changed {
 			break
 		}
-		if pass > len(h.channels)+1 {
+		if pass > len(channels)+1 {
 			g.L.Warn(
 				"hydration fixpoint did not converge, breaking",
 				zap.Int("pass", pass),
-				zap.Int("channels", len(h.channels)),
+				zap.Int("channels", len(channels)),
 			)
 			break
 		}
@@ -570,7 +571,7 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	}
 	g.L.Info(
 		"hydration complete",
-		zap.Int("channels", len(h.channels)),
+		zap.Int("channels", len(channels)),
 		zap.Int("invalid", h.invalid),
 		zap.Int("repairs", len(h.repairs)),
 		zap.Int("passes", pass),
@@ -1153,11 +1154,22 @@ func (g *Graph) reconcileQueued(
 			if !calculated {
 				continue
 			}
-			ch, retyped, ok := g.reconcileNode(ctx, tx, key, c, analyzer, next)
+			refetched, found, err := g.fetchChannel(ctx, tx, key)
+			if err != nil || !found {
+				if err != nil {
+					g.L.Warn(
+						"failed to refetch channel during reconciliation",
+						zap.Stringer("channel", key),
+						zap.Error(err),
+					)
+				}
+				continue
+			}
+			retyped, ok := g.reconcileNode(ctx, tx, refetched, c, analyzer, next)
 			if !ok {
 				continue
 			}
-			valid = append(valid, ch)
+			valid = append(valid, refetched)
 			if retyped {
 				updates = append(updates, g.mu.nodes[key].Channel)
 			}
@@ -1167,46 +1179,35 @@ func (g *Graph) reconcileQueued(
 	return updates, valid
 }
 
-// reconcileNode inspects the calculated channel at key again, with its calculation c,
-// and adds its dependents to next when they can change. It returns the stored channel
-// and whether its data type changed, or false for ok when the channel is not valid.
-// g.mu must be held.
+// reconcileNode inspects ch, a stored calculated channel, again with its calculation c,
+// and adds its dependents to next when they can change. It returns whether the data
+// type of ch changed, or false for ok when ch is not valid. g.mu must be held.
 func (g *Graph) reconcileNode(
 	ctx context.Context,
 	tx gorp.Tx,
-	key channel.Key,
+	ch channel.Channel,
 	c calculation.Calculation,
 	analyzer *compiler.Analyzer,
 	next set.Set[channel.Key],
-) (ch channel.Channel, retyped, ok bool) {
-	refetched, found, err := g.fetchChannel(ctx, tx, key)
-	if err != nil || !found {
-		if err != nil {
-			g.L.Warn(
-				"failed to refetch channel during reconciliation",
-				zap.Stringer("channel", key),
-				zap.Error(err),
-			)
-		}
-		return channel.Channel{}, false, false
-	}
+) (retyped, ok bool) {
+	key := ch.Key()
 	nd := g.mu.nodes[key]
 	oldInvalid, oldType := nd.invalid, nd.DataType
-	newNode, err := g.inspectNode(ctx, refetched, c, analyzer)
+	newNode, err := g.inspectNode(ctx, ch, c, analyzer)
 	g.upsertNode(newNode)
 	if err != nil {
 		g.L.Info(
 			"dependent channel became invalid after reconciliation",
 			zap.Stringer("channel", key),
-			zap.String("name", refetched.Name),
+			zap.String("name", ch.Name),
 			zap.Error(err),
 		)
 		g.setNodeStatus(
 			ctx,
 			tx,
-			calculation.StatusFromError(c.Key, refetched.Name, err),
+			calculation.StatusFromError(c.Key, ch.Name, err),
 		)
-		return channel.Channel{}, false, false
+		return false, false
 	}
 	if oldInvalid || g.stale(key, &nd.calculation.Expression, c) {
 		g.clearNodeStatus(ctx, tx, c)
@@ -1216,7 +1217,7 @@ func (g *Graph) reconcileNode(
 		g.L.Debug(
 			"dependent channel DataType changed during reconciliation",
 			zap.Stringer("channel", key),
-			zap.String("name", refetched.Name),
+			zap.String("name", ch.Name),
 			zap.String("old", string(oldType)),
 			zap.String("new", string(newNode.DataType)),
 		)
@@ -1224,7 +1225,7 @@ func (g *Graph) reconcileNode(
 	if oldInvalid || retyped {
 		g.enqueueDependents(key, next)
 	}
-	return refetched, retyped, true
+	return retyped, true
 }
 
 func (g *Graph) removeNode(key channel.Key) {
