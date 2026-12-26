@@ -208,8 +208,9 @@ func (d *skipDB) stored(ctx SpecContext, key cesium.ChannelKey) [][]int64 {
 		}
 		return seconds
 	}
-	var all [][]int64
-	for _, s := range read(telem.TimeRangeMax) {
+	series := read(telem.TimeRangeMax)
+	all := slices.Grow([][]int64(nil), len(series))
+	for _, s := range series {
 		seconds := secondsOf(s)
 		first, last := seconds[0], seconds[len(seconds)-1]
 		Expect(s.TimeRange).To(Equal(telem.TimeRange{
@@ -960,19 +961,15 @@ var _ = Describe("Writer calls that skip a channel", func() {
 			write(at{10, 11})(ctx, d)
 			commit(11)(ctx, d)
 			next := waiting(ctx, d)
-			_, skipped, err := next.Write(
+			_, skipped := MustSucceed2(next.Write(
 				ctx,
 				d.frame(20, 21),
 				once(skipClock, skipA),
-			)
-			Expect(err).To(Or(
-				Succeed(),
-				MatchError(ContainSubstring("reaches the claim of another writer")),
 			))
-			Expect(err != nil || skipped).To(BeTrue())
-			_, _, commitErr := next.Commit(ctx, nil)
-			Expect(commitErr).To(Or(Succeed(), MatchError(err)))
-			Expect(next.Close(ctx)).To(Or(Succeed(), MatchError(err)))
+			Expect(skipped).To(BeTrue())
+			end, _ := MustSucceed2(next.Commit(ctx, nil))
+			Expect(end).To(Equal(20 * telem.SecondTS))
+			Expect(next.Close(ctx)).To(Succeed())
 			write(at{12})(ctx, d)
 			commit(12)(ctx, d)
 			has(skipClock, []int64{10, 11, 12})(ctx, d)
