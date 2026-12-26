@@ -11,7 +11,7 @@ import type { status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -76,6 +76,21 @@ describe("Settings.NOTIFICATIONS", () => {
     expect(Object.values(windows).map(({ settings }) => settings.section)).toEqual([
       Settings.SERVICE_SECTION,
     ]);
+  });
+
+  it("should offer the button only while a project is open", async () => {
+    const { store, project } = await renderNotice(
+      `${Version.CORE_UPDATE_KEY_PREFIX}-v9.9.9`,
+    );
+    act(() => {
+      store.dispatch(Session.Project.clearSelected());
+    });
+    expect(screen.getByText("Core v9.9.9 available")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    act(() => {
+      store.dispatch(Session.Project.select(project));
+    });
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
   });
 
   it("should offer no button on another notice", async () => {

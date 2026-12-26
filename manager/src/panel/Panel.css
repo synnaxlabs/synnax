@@ -45,6 +45,7 @@
 .manager-panel__end {
     display: grid;
     grid-auto-flow: column;
+    gap: 0.5rem;
     align-items: center;
     margin-left: auto;
 }

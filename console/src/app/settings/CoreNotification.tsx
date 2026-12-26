@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 import { SERVICE_SECTION, useOpen } from "@/app/settings/tab";
 import { Notifications } from "@/platform/notifications";
 import { Version } from "@/platform/version";
+import { Session } from "@/session";
 
 interface OpenCoreActionProps {
   label: string;
@@ -33,13 +34,17 @@ const createNotification = (
   keyPrefix: string,
   label: string,
 ): Notifications.Notification => {
-  const CoreNotification: Notifications.Notification = ({ status, silence }) => (
-    <Status.Notification
-      status={status}
-      silence={silence}
-      actions={[<OpenCoreAction key="open" label={label} />]}
-    />
-  );
+  const CoreNotification: Notifications.Notification = ({ status, silence }) => {
+    // The page opens in a tab, and only a project holds tabs.
+    const canOpen = Session.Project.useSelectIsAnySelected();
+    return (
+      <Status.Notification
+        status={status}
+        silence={silence}
+        actions={canOpen ? <OpenCoreAction label={label} /> : undefined}
+      />
+    );
+  };
   CoreNotification.match = Notifications.matchPrefix(keyPrefix);
   return CoreNotification;
 };
