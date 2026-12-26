@@ -114,12 +114,13 @@ var _ = Describe("The end of a clock", func() {
 		"none", func(ctx SpecContext) {
 		values := func(key channel.Key) []float64 {
 			GinkgoHelper()
-			out := []float64{}
-			for _, s := range MustSucceed(node.Storage.TS.Read(
+			series := MustSucceed(node.Storage.TS.Read(
 				ctx,
 				telem.TimeRangeMax,
 				uint32(key),
-			)).Get(uint32(key)).Series {
+			)).Get(uint32(key)).Series
+			out := make([]float64, 0, len(series))
+			for _, s := range series {
 				out = append(out, s.Unmarshal[float64]()...)
 			}
 			return out
