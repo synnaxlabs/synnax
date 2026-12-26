@@ -382,6 +382,23 @@ describe("Panel.useOpenTab", () => {
       expect(panel.findTab(doc.root, tabKey)).toBeDefined();
     });
 
+    it("numbers the panel while another has the default name", async () => {
+      const me = (await client.users.current.retrieve()).key;
+      const proj = await testProject();
+      await client.panels.create({ name: "New panel", project: proj });
+      const { wrapper, store } = await createPanelWrapper({ client, project: proj });
+      // Stands in for the strip, which keeps the list live.
+      const visible = client.panels.watch({ where: panel.visibleTo(proj, me) });
+      onTestFinished(visible.onChange(() => {}));
+      await visible.retrieve();
+      const tabKey = uuid.create();
+      await openTab(wrapper, { variant: "view", key: tabKey, type: "created" });
+      await resolveFocusedTab(store, client, (t) => t.key === tabKey);
+      const panelKey = Session.Panel.selectSelected(store.getState());
+      if (panelKey == null) throw new Error("no panel selected after create");
+      expect((await client.panels.retrieve(panelKey)).name).toBe("New panel 2");
+    });
+
     it("gives the panel the icon registered for the tab's type", async () => {
       const { wrapper, store } = await createPanelWrapper({ client });
       const { result } = renderHook(() => Panel.useOpenTab(), {
@@ -448,6 +465,19 @@ describe("Panel.useOpenTab", () => {
       expect(panel.findTab(draft.root, tabKey)).toBeDefined();
       const after = await client.panels.retrieve(shared.key);
       expect(panel.findTab(after.root, tabKey)).toBeUndefined();
+    });
+
+    it("keeps the name of a new draft when a shared panel has it", async () => {
+      const { proj, wrapper, store } = await setup();
+      await client.panels.create({ ...DRAFT, project: proj });
+      await openTab(
+        wrapper,
+        { variant: "view", key: uuid.create(), type: "drafted" },
+        { draft: DRAFT },
+      );
+      await waitFor(async () =>
+        expect(await client.panels.retrieve(selected(store))).toMatchObject(DRAFT),
+      );
     });
 
     it("opens in the selected panel when it is a draft of the user", async () => {
