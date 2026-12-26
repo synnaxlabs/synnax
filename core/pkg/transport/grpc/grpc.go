@@ -229,6 +229,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiframer.DiskUsageRequest,
 		apiframer.DiskUsage,
 	]{}
+	t.FrameTimesWithData = noop.UnaryServer[
+		apiframer.TimesWithDataRequest,
+		apiframer.TimesWithDataResponse,
+	]{}
 
 	// USER
 	t.UserCreate = noop.UnaryServer[user.CreateRequest, user.CreateResponse]{}

@@ -106,9 +106,9 @@ opens:
 2. The Console opens in your browser. Log in as `synnax` with that password, then
    continue with [step 4](#activate-the-license).
 
-The service runs without TLS and listens on port 9090 of every network interface, so
-other computers on the network can reach it. To change this, see
-[Run the Core as a service](/reference/enterprise/service).
+At first, only programs on this computer can connect. To
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect),
+use the switch in the Synnax Core window. Their connections are encrypted.
 
 ### Without the installer
 
@@ -162,23 +162,9 @@ When you click **Finish**, the **Synnax Core** window opens:
 2. The Console opens in your browser. Log in as `synnax` with that password, then
    continue with [step 4](#activate-the-license).
 
-The service runs without TLS and listens on port 9090 of every network interface, so
-other computers on the network can reach it. To limit it to this computer, open
-`C:\ProgramData\Synnax\config.yaml` as an administrator, replace the
-`listen: localhost:9090` line with a listener that sets
-[`loopback`](/reference/enterprise/cli-reference#listener-loopback), then restart the
-service. The host must be `localhost` or `127.0.0.1`:
-
-```yaml
-listen:
-  - address: localhost:9090
-    loopback: true
-```
-
-A `loopback` key outside the `listen` list has no effect. You can also block the port
-with a firewall. To use TLS, edit the same file. See
-[Run the Core as a service](/reference/enterprise/service) and
-[Set up TLS](/reference/enterprise/tls).
+At first, only programs on this computer can connect. To
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect),
+use the switch in the Synnax Core window. Their connections are encrypted.
 
 Verify the installation in a **PowerShell** terminal:
 

@@ -120,6 +120,8 @@ func (g *GRPCBranch) Serve(ctx BranchContext) error {
 	if *ctx.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
+	} else if ctx.PlainLoopback {
+		lis = plainLoopbackListener{Listener: lis}
 	}
 	served := make(chan error, 1)
 	go func() { served <- g.server.Serve(lis) }()
@@ -167,5 +169,7 @@ func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
 	// If we're running in secure mode, use mux credentials that pass TLS handshake
 	// information from the TLS multiplexer to the grpc server, which allows
 	// our services that need mTLS to validate against it.
-	return grpc.Creds(&fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation})
+	return grpc.Creds(plainLoopbackCredentials{
+		MuxCredentials: &fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation},
+	})
 }

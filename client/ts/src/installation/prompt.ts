@@ -13,7 +13,11 @@ import type { Activity, State } from "@/installation/types.gen";
 export const staysStopped = (activity: Activity): boolean =>
   activity.type === "task" && !activity.autoStart;
 
-const describeLeftStopped = (activities: Activity[]): string => {
+/**
+ * @returns what stays stopped after a restart, as a sentence after a space, or nothing
+ * when each activity starts again by itself.
+ */
+export const describeLeftStopped = (activities: Activity[]): string => {
   const count = activities.filter(staysStopped).length;
   if (count === 0) return "";
   if (count === 1)

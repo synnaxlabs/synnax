@@ -202,14 +202,6 @@ func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if rc.FillColor != nil {
-		w.Bool(true)
-		if err := rc.FillColor.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
-		w.Bool(false)
-	}
 	return nil
 }
 
@@ -283,19 +275,6 @@ func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			rc.TextColor = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv color.Ref
-			if err = hv.DecodeOrc(r); err != nil {
-				return err
-			}
-			rc.FillColor = &hv
 		}
 	}
 	return nil

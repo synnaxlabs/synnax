@@ -61,6 +61,11 @@ export const snapshotZ = z.object({
   request: requestZ.optional(),
   /** Whether the user hid the icon of the tool. */
   iconHidden: z.boolean(),
+  /**
+   * Whether Windows Firewall has the rules of the Core, which let in other computers.
+   * Absent on macOS, and when the tool cannot tell.
+   */
+  firewallOpen: z.boolean().optional(),
   /** Whether FileVault holds the start of this Mac until a person logs in. */
   fileVault: z.boolean(),
 });

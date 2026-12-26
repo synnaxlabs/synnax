@@ -57,6 +57,8 @@ export interface Target {
   secure: boolean;
   /** True when the Console reaches the Core through its CNSA 2.0 proxy. */
   cnsa2: boolean;
+  /** The SHA-256 of the CA certificate that a person accepted for the Core. */
+  ca?: string;
   /** True when the user may take the Console past the minor version of the Core. */
   latestGranted: boolean;
 }
@@ -73,6 +75,7 @@ export const useTarget = (): Target | null => {
     version: nodeVersion,
     secure: !core.insecure,
     cnsa2: core.cnsa2,
+    ca: core.ca,
     latestGranted,
   };
 };
@@ -97,6 +100,7 @@ export const find = async (
     coreVersion: target.version,
     secure: target.secure,
     cnsa2: target.cnsa2,
+    ca: target.ca,
   });
   if (served != null) {
     const update = new Update(served);

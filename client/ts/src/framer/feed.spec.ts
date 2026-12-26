@@ -930,4 +930,77 @@ describe("Feed", () => {
       }
     });
   });
+
+  describe("onHistoryChange", () => {
+    const streaming = async (core: SyntheticCore): Promise<void> =>
+      await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
+
+    it("should call the handler when a user deletes samples", async () => {
+      const data = await newStoredChannel(client);
+      const direct = client.openFeed();
+      const handler = vi.fn();
+      direct.onHistoryChange(data.key, handler);
+      let second = 0;
+      try {
+        // The stream of the changes can open after a delete, so each try deletes anew.
+        await expect
+          .poll(async () => {
+            const start = TimeStamp.seconds(++second);
+            await client.write(start, { time: start, [data.key]: 1 });
+            await client.delete(data.key, TimeRange.MAX);
+            return handler.mock.calls.length;
+          }, POLL)
+          .toBeGreaterThan(0);
+      } finally {
+        await direct.close();
+      }
+    });
+
+    it("should call only the handlers of the channel that changed", async () => {
+      const core = createCore();
+      const direct = core.openFeed(OPTIONS);
+      const [a, b] = core.data.map((ch) => ch.key);
+      const [onA, onB] = [vi.fn(), vi.fn()];
+      const stop = direct.onHistoryChange(a, onA);
+      direct.onHistoryChange(b, onB);
+      const change = new TimeRange(START, START.add(TimeSpan.SECOND));
+      try {
+        await streaming(core);
+        core.rewrite(a, change, 1);
+        await expect.poll(() => onA.mock.calls.length, POLL).toBe(1);
+        expect(onB).not.toHaveBeenCalled();
+        stop();
+        core.rewrite(a, change, 1);
+        core.rewrite(b, change, 1);
+        await expect.poll(() => onB.mock.calls.length, POLL).toBe(1);
+        expect(onA).toHaveBeenCalledOnce();
+      } finally {
+        await direct.close();
+      }
+    });
+
+    it("should call the handler after a reconnect", async () => {
+      const core = createCore();
+      const direct = core.openFeed(OPTIONS);
+      const handler = vi.fn();
+      direct.onHistoryChange(core.data[0].key, handler);
+      try {
+        await streaming(core);
+        expect(handler).not.toHaveBeenCalled();
+        core.restart();
+        await expect.poll(() => handler.mock.calls.length, POLL).toBeGreaterThan(0);
+      } finally {
+        await direct.close();
+      }
+    });
+
+    it("should refuse a handler once the feed closes", async () => {
+      const core = createCore();
+      const direct = core.openFeed(OPTIONS);
+      await direct.close();
+      expect(() => direct.onHistoryChange(core.data[0].key, vi.fn())).toThrow(
+        UnexpectedError,
+      );
+    });
+  });
 });

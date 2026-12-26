@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -14,7 +15,9 @@ import type { Core } from "@/core";
 import { Native } from "@/native";
 import {
   pretend,
+  PRETEND_ENCRYPTED,
   PRETEND_GO_BACK,
+  PRETEND_SHARED,
   pretendSnapshot,
   pretendUpdate,
 } from "@/native/testutil";
@@ -35,6 +38,7 @@ const renderWindow = (
     dismissUpdate: vi.fn(),
     minimizeWindow: vi.fn(),
     openConsole: vi.fn(),
+    saveCertificate: vi.fn(),
     showIcon: vi.fn(),
   };
   const bridge = pretend(snapshot, {
@@ -312,6 +316,104 @@ describe("Window", () => {
       fireEvent.blur(input);
       fireEvent.click(button(/^Use port 9090/));
       expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connections", () => {
+    const CODE = "XJ4B-NP4P-AHH6-UQKB";
+    const setting = (name: string): HTMLInputElement => screen.getByLabelText(name);
+    const ENCRYPT = "Encrypt connections";
+    const OTHERS = "Let other computers connect";
+
+    it.each<[string, Core.Snapshot, boolean, boolean]>([
+      ["an older install", pretendSnapshot(), false, true],
+      [
+        "a new install",
+        pretendSnapshot("running", { state: PRETEND_ENCRYPTED }),
+        true,
+        false,
+      ],
+    ])("should show the settings of %s", (_, snapshot, encrypts, others) => {
+      renderWindow(snapshot);
+      expect(setting(ENCRYPT).checked).toBe(encrypts);
+      expect(setting(OTHERS).checked).toBe(others);
+    });
+
+    it.each<[string, string, string, Core.Change]>([
+      [
+        ENCRYPT,
+        "Stop encrypting connections?",
+        "Stop encrypting",
+        { type: "set_encryption", on: false },
+      ],
+      [
+        OTHERS,
+        "Let other computers connect?",
+        "Let them connect",
+        { type: "set_other_computers", on: true },
+      ],
+    ])("should change '%s' only after a question", (name, message, answer, change) => {
+      const state = { ...PRETEND_ENCRYPTED, activities: [] };
+      const { change: spy } = renderWindow(pretendSnapshot("running", { state }));
+      fireEvent.click(setting(name));
+      expect(screen.getByRole("alertdialog", { name: message })).toBeTruthy();
+      expect(spy).not.toHaveBeenCalled();
+      fireEvent.click(button(new RegExp(`^${answer}`)));
+      expect(spy).toHaveBeenCalledExactlyOnceWith(change);
+    });
+
+    it("should keep the settings away from a Core that a person must set up", () => {
+      const state = { setup: { username: "synnax" }, activities: [] };
+      renderWindow(pretendSnapshot("running", { state }));
+      expect(screen.queryByLabelText(ENCRYPT)).toBeNull();
+    });
+
+    it("should show the code, and save the certificate, for other computers", () => {
+      const { saveCertificate, setCore } = renderWindow(
+        pretendSnapshot("running", { state: PRETEND_SHARED }),
+      );
+      expect(screen.getByText(CODE)).toBeTruthy();
+      expect(screen.queryByText(/no other computer can connect/)).toBeNull();
+      fireEvent.click(button("Save certificate"));
+      expect(saveCertificate).toHaveBeenCalledOnce();
+      setCore(pretendSnapshot("running", { state: PRETEND_ENCRYPTED }));
+      expect(screen.queryByText(CODE)).toBeNull();
+    });
+
+    it("should warn about a clock that is behind until a person corrects it", () => {
+      const right = TimeStamp.now();
+      vi.useFakeTimers({ now: new Date(2010, 0, 1) });
+      try {
+        const starts = right.sub(TimeSpan.days(30));
+        const expires = right.add(TimeSpan.days(365));
+        const ca = { certificate: "", fingerprint: "ab".repeat(32), starts, expires };
+        renderWindow(pretendSnapshot("running", { state: { ...PRETEND_SHARED, ca } }));
+        const warning = /^The date of this computer, 2010-01-01, is before/;
+        expect(screen.getByText(warning)).toBeTruthy();
+        vi.setSystemTime(right.date());
+        act(() => {
+          vi.advanceTimersByTime(TimeSpan.MINUTE.milliseconds);
+        });
+        expect(screen.queryByText(warning)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should offer the firewall rule without a question, and only when it is missing", () => {
+      const withFirewall = (firewallOpen: boolean): Core.Snapshot =>
+        pretendSnapshot("running", { snapshot: { firewallOpen } });
+      const { change, setCore } = renderWindow(withFirewall(false), "windows");
+      const warning = /^Windows Firewall may block other computers/;
+      expect(screen.getByText(warning)).toBeTruthy();
+      fireEvent.click(button(/^Add rule/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({
+        type: "set_other_computers",
+        on: true,
+      });
+      setCore(withFirewall(true));
+      expect(screen.queryByText(warning)).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Add rule/ })).toBeNull();
     });
   });
 

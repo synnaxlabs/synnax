@@ -179,7 +179,7 @@ describe("ReadoutForm kinds", () => {
     await findByText("Sparkline");
     unmount();
     renderReadoutForm({ enumeration }, "style");
-    await screen.findByText("Fill");
+    await screen.findByText("Appearance");
     expect(screen.queryByText("Sparkline")).toBeNull();
   });
 });

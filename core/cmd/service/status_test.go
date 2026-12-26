@@ -93,6 +93,43 @@ var _ = Describe("FormatStatus", func() {
 		))
 	})
 
+	Describe("The certificate authority", func() {
+		show := func(left time.Duration) string {
+			core := state(installation.PhaseRunning)
+			core.Ca = &installation.Authority{
+				Fingerprint: "ba7816bf8f01cfea414140de5dae2223" +
+					"b00361a396177a9cb410ff61f20015ad",
+				Expires: telem.NewTimeStamp(time.Now().Add(left)),
+			}
+			return format(
+				service.StatusInfo{Installed: true, ProcessID: 42, Core: core},
+			)
+		}
+		const day = 24 * time.Hour
+
+		It("Should show its code", func() {
+			Expect(show(100 * day)).To(And(
+				ContainSubstring("Certificate code: XJ4B-NP4P-AHH6-UQKB\n"),
+				Not(ContainSubstring("Warning")),
+			))
+		})
+
+		It("Should warn when its dates are wrong", func() {
+			end := time.Now().Add(-day).Format(time.DateOnly)
+			Expect(show(-day)).To(ContainSubstring(
+				"Warning: The CA certificate ended on " + end + ", so no client can",
+			))
+		})
+
+		It("Should say when the fingerprint is not valid", func() {
+			core := state(installation.PhaseRunning)
+			core.Ca = &installation.Authority{Expires: telem.TimeStampMax}
+			Expect(format(
+				service.StatusInfo{Installed: true, ProcessID: 42, Core: core},
+			)).To(ContainSubstring("Certificate code: Not available: "))
+		})
+	})
+
 	It("Should say that a full disk saves nothing, and what to do", func() {
 		core := state(installation.PhaseRunning)
 		core.Data = "/var/lib/synnax"

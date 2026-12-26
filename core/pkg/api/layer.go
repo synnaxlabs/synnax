@@ -194,6 +194,7 @@ type Transport struct {
 	FrameDeletePreview freighter.UnaryServer[framer.DeleteRequest, framer.DeletePreview]
 	FrameDiskUsage     freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
 	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -745,6 +746,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameDeletePreview,
 		t.FrameDiskUsage,
 		t.FrameRead,
+		t.FrameTimesWithData,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -1152,11 +1154,11 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameWriter.BindHandler(l.Framer.Write)
 	t.FrameIterator.BindHandler(l.Framer.Iterate)
 	t.FrameStreamer.BindHandler(l.Framer.Stream)
-	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
 	t.FrameDelete.BindHandler(l.Framer.Delete)
 	t.FrameDeletePreview.BindHandler(l.Framer.PreviewDelete)
 	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)
+	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)

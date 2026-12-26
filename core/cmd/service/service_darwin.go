@@ -36,6 +36,15 @@ const (
 	system = "macOS"
 )
 
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = ""
+
+// firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
+// signed programs by default.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return nil
+}
+
 func core() macos.Host { return macos.System() }
 
 // ConfigDir returns the directory where the service config file is stored.

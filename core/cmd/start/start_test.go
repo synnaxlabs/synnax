@@ -11,8 +11,13 @@ package start_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,17 +26,24 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	securitycert "github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Core", func() {
@@ -134,6 +146,146 @@ var _ = Describe("Core", func() {
 			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
 		}, SpecTimeout(startTimeout+time.Minute))
+
+		Describe("The certificate authority", func() {
+			var certs string
+			observeWarnings := func() (*observer.ObservedLogs, alamos.Instrumentation) {
+				GinkgoHelper()
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				)
+				return logs, alamos.New("start", alamos.WithLogger(logger))
+			}
+			// serve starts and stops a Core with one listener, and returns the last
+			// state that it wrote while it served, with the bytes of the file.
+			serve := func(
+				ctx SpecContext,
+				l map[string]any,
+				cfgs ...start.CoreConfig,
+			) (installation.State, string) {
+				GinkgoHelper()
+				viper.Set(start.FlagInsecure, false)
+				viper.Set(cert.FlagCertsDir, certs)
+				viper.Set(listener.FlagListen, []any{l})
+				core := newCore(append(
+					[]start.CoreConfig{{Reporter: reporter}},
+					cfgs...,
+				)...)
+				errs := runCore(ctx, core)
+				select {
+				case <-core.Ready():
+				case err := <-errs:
+					Expect(err).ToNot(HaveOccurred())
+					Fail("the Core stopped before it was ready")
+				}
+				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+					Should(HaveField("Phase", installation.PhaseRunning))
+				state := MustSucceed(installation.ReadState(dir))
+				file := MustSucceed(fs.ReadFile(os.DirFS(dir), "core.json"))
+				core.Stop()
+				Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+				return *state, string(file)
+			}
+			BeforeEach(func() { certs = GinkgoT().TempDir() })
+
+			It("Should report the CA that signs, and no private key", func(
+				ctx SpecContext,
+			) {
+				state, file := serve(ctx, map[string]any{
+					"address":        "localhost:0",
+					"loopback":       true,
+					"plain-loopback": true,
+					"cert":           map[string]any{"source": "auto"},
+				})
+				Expect(state.Addresses).To(ConsistOf(And(
+					HaveField("Secure", BeTrue()),
+					HaveField("Loopback", BeTrue()),
+					HaveField("PlainLoopback", BeTrue()),
+				)))
+				Expect(state.Ca).ToNot(BeNil())
+				block, rest := pem.Decode([]byte(state.Ca.Certificate))
+				Expect(rest).To(BeEmpty())
+				onDisk, _ := pem.Decode(
+					MustSucceed(fs.ReadFile(os.DirFS(certs), "ca.crt")),
+				)
+				Expect(block.Bytes).To(Equal(onDisk.Bytes))
+				sum := sha256.Sum256(block.Bytes)
+				Expect(state.Ca.Fingerprint).To(Equal(hex.EncodeToString(sum[:])))
+				ca := MustSucceed(x509.ParseCertificate(block.Bytes))
+				Expect(state.Ca.Starts).To(Equal(telem.NewTimeStamp(ca.NotBefore)))
+				Expect(state.Ca.Expires).To(Equal(telem.NewTimeStamp(ca.NotAfter)))
+				Expect(file).ToNot(ContainSubstring("PRIVATE KEY"))
+			}, SpecTimeout(startTimeout+time.Minute))
+
+			DescribeTable("Should serve and warn while the CA is outside its dates",
+				func(ctx SpecContext, age time.Duration, warning string) {
+					factory := MustSucceed(securitycert.NewFactory(
+						securitycert.FactoryConfig{
+							CertsDir: certs,
+							KeySize:  testutil.SmallKeySize,
+							Now: func() time.Time {
+								return time.Now().Add(-age)
+							},
+						},
+					))
+					Expect(factory.CreateCAPair()).To(Succeed())
+					viper.Set(start.FlagNoDriver, false)
+					logs, ins := observeWarnings()
+					state, _ := serve(
+						ctx,
+						map[string]any{
+							"address":        "localhost:0",
+							"plain-loopback": true,
+							"cert":           map[string]any{"source": "auto"},
+						},
+						start.CoreConfig{Instrumentation: ins},
+					)
+					Expect(state.Ca).ToNot(BeNil())
+					Expect(logs.FilterMessageSnippet(warning).Len()).To(Equal(1))
+				},
+				Entry(
+					"because the clock of the computer is behind",
+					-365*24*time.Hour,
+					"is before the CA certificate was made",
+					SpecTimeout(startTimeout+time.Minute),
+				),
+				Entry(
+					"because it ended",
+					21*365*24*time.Hour,
+					"The CA certificate ended on",
+					SpecTimeout(startTimeout+time.Minute),
+				),
+			)
+
+			It("Should serve and warn when there is no CA file", func(
+				ctx SpecContext,
+			) {
+				factory := MustSucceed(securitycert.NewFactory(
+					securitycert.FactoryConfig{
+						CertsDir: certs,
+						KeySize:  testutil.SmallKeySize,
+						Hosts:    []string{"localhost"},
+					},
+				))
+				Expect(factory.CreateCAPair()).To(Succeed())
+				Expect(factory.CreateNodePair()).To(Succeed())
+				Expect(os.Remove(filepath.Join(certs, "ca.crt"))).To(Succeed())
+				logs, ins := observeWarnings()
+				state, _ := serve(
+					ctx,
+					map[string]any{
+						"address": "localhost:0",
+						"cert":    map[string]any{"source": "file"},
+					},
+					start.CoreConfig{Instrumentation: ins},
+				)
+				Expect(state.Ca).To(BeNil())
+				Expect(logs.FilterMessageSnippet(
+					"failed to read the certificate authority",
+				).Len()).To(Equal(1))
+			}, SpecTimeout(startTimeout+time.Minute))
+		})
 
 		It("Should report a full disk", func(ctx SpecContext) {
 			viper.Set(start.FlagMem, false)

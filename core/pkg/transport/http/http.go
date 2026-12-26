@@ -316,6 +316,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/disk-usage",
 		),
+		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
+			router,
+			"/api/v1/frame/times-with-data",
+		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,
 			"/api/v1/frame/read",

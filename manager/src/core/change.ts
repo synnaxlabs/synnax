@@ -15,6 +15,10 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),
   z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Makes other computers use TLS, or ends that. */
+  z.object({ type: z.literal("set_encryption"), on: z.boolean() }),
+  /** Lets other computers connect, through Windows Firewall too, or ends that. */
+  z.object({ type: z.literal("set_other_computers"), on: z.boolean() }),
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
   /** Installs a release now, or once nothing records. */
@@ -53,6 +57,8 @@ const FAILURES: Record<Change["type"], string> = {
   stop: "Failed to stop the Core",
   restart: "Failed to restart the Core",
   set_port: "Failed to change the port",
+  set_encryption: "Failed to change the encryption",
+  set_other_computers: "Failed to change who can connect",
   log: "Failed to open the log",
   support_file: "Failed to save the support file",
   update: "Failed to update the Core",

@@ -61,6 +61,7 @@ export const tauri = (): Bridge => ({
   checkRelease: () => send("check_release"),
   chooseFile: () => send("choose_file"),
   dismissUpdate: () => send("dismiss_update"),
+  saveCertificate: () => send("save_certificate"),
   openConsole: () => send("open_console"),
   openWindow: (question) => send("open_window", { question }),
   closeWindow: () => void getCurrentWindow().close().catch(console.error),

@@ -105,6 +105,7 @@ var _ = Describe("Authorization", func() {
 		Entry("start under a hold", "start-held", "start-held"),
 		Entry("restart", "restart", "restart"),
 		Entry("change the port", "set port 9091", "set port to 9091"),
+		Entry("encrypt", "set encryption on", "set encryption to on"),
 	)
 
 	It("Should do each request of the management tool", func() {
@@ -124,6 +125,10 @@ var _ = Describe("Authorization", func() {
 			HavePrefix("stop for "),
 			"restart",
 			"set port to 9091",
+			"set encryption to on",
+			"set encryption to off",
+			"set other-computers to on",
+			"set other-computers to off",
 			"log",
 			"support",
 		))

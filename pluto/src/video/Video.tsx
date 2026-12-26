@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Synnax } from "@/synnax";
-import { streamVideo } from "@/video/aether";
+import { playVideo, streamVideo } from "@/video/aether";
 import { Base, type BaseProps } from "@/video/Base";
 import { useChannel, useRedo, useSingleDispatch, useUndo } from "@/video/queries";
 import { useKey } from "@/video/Suspended";
@@ -26,14 +26,14 @@ const useUndoRedo = (key: video.Key): Menu.UndoRedoItemsProps => {
   return { undo, redo, canUndo, canRedo };
 };
 
-export interface VideoProps extends Omit<BaseProps, "telem"> {
+export interface VideoProps extends Omit<BaseProps, "telem" | "recording"> {
   /** Whether a dropped channel becomes the channel of the view. */
   editable?: boolean;
 }
 
 /**
- * Shows the live video of the channel of a stored video view. Render it within a
- * `Video.Suspended`.
+ * Shows the live and the recorded video of the channel of a stored video view. Render
+ * it within a `Video.Suspended`.
  */
 export const Video = ({
   editable = true,
@@ -78,10 +78,12 @@ export const Video = ({
     );
   // A stream of a channel that holds no video fails, so it waits for the data type.
   const waits = message != null || result.variant === "loading";
+  const source = channel == null || waits ? undefined : { channel };
   return (
     <Base
       {...dropProps}
-      telem={channel == null || waits ? undefined : streamVideo({ channel })}
+      telem={source && streamVideo(source)}
+      recording={source && playVideo(source)}
       undoRedo={undoRedo}
       emptyContent={channel == null ? (emptyContent ?? notice) : notice}
       {...rest}

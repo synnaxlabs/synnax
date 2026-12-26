@@ -18,7 +18,7 @@ import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
 import { CONTROL_NAMES } from "@/table/cells/Controls";
-import { controlColorFallback, type FormProps } from "@/table/cells/Forms";
+import { colorFallbacks, type FormProps } from "@/table/cells/Forms";
 import { Button } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
@@ -33,7 +33,7 @@ const TABS: Properties.TabKey[] = ["control", "style"];
 const ColorField = (): ReactElement => (
   <Color.Field
     path={buttonPath.fillColor}
-    fallback={controlColorFallback(Theming.use())}
+    fallback={colorFallbacks.controlColor(Theming.use())}
   />
 );
 
@@ -46,6 +46,8 @@ const ControlForm = ({
   tab,
   onTabChange,
   appearance,
+  fillField,
+  bordersSection,
   children,
 }: ControlFormProps): ReactElement => (
   <Properties.Tabs tabs={TABS} tab={tab} onTabChange={onTabChange}>
@@ -58,6 +60,8 @@ const ControlForm = ({
           {appearance}
           <ColorField />
         </Form.Section>
+        {fillField != null && <Form.Section title="Cell">{fillField}</Form.Section>}
+        {bordersSection}
       </Form.Sections>
     </Tabs.Content>
   </Properties.Tabs>

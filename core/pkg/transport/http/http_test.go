@@ -186,6 +186,11 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
+			Entry(
+				"unary frame time ranges",
+				http.MethodPost,
+				"/api/v1/frame/times-with-data",
+			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),

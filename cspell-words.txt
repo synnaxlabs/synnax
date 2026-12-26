@@ -5,6 +5,7 @@ actool
 addf
 addopts
 advapi
+advfirewall
 aexpression
 affordances
 airtd
@@ -88,6 +89,7 @@ aveva
 azerty
 backticked
 badc
+basex
 bazelbuild
 bazelignore
 bazelrc
@@ -310,6 +312,7 @@ genproto
 genrule
 getconf
 getfixturevalue
+getifaddr
 getrandom
 gexec
 gfni
@@ -342,6 +345,8 @@ gpgconf
 gpgga
 graphv
 greptile
+gridline
+gridlines
 groupv
 groupversions
 grpcauth
@@ -452,6 +457,7 @@ llms
 llvmpipe
 loadgen
 localappdata
+localsubnet
 logtext
 lookback
 lsan
@@ -509,6 +515,7 @@ ndeath
 neondatabase
 nestif
 nethttp
+netsh
 networkidle
 nichassis
 nico
@@ -549,6 +556,7 @@ olet
 omittable
 omitzero
 omron
+ondequeue
 onln
 onsi
 opcua
@@ -619,6 +627,7 @@ randn
 rangerv
 rawfile
 rbactestutil
+rcgen
 rdiv
 rdynamic
 readback
@@ -637,6 +646,7 @@ relinks
 relock
 relocks
 relogin
+remoteip
 renamable
 renameable
 renderable
@@ -686,6 +696,8 @@ scrollport
 sddl
 secrettestutil
 secretversions
+sectestutil
+securitycert
 sedosaur
 seldon
 selectables
@@ -710,6 +722,7 @@ sparkline
 sparklines
 spatialv
 spctl
+splitn
 spsc
 srcs
 stageless

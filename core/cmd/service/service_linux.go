@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -458,7 +457,7 @@ func status() (StatusInfo, error) {
 			info.DataDir = v.GetString(cmdstart.FlagData)
 			info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 			info.CertsDir = v.GetString(cert.FlagCertsDir)
-			info.Listen = v.GetString(listener.FlagListen)
+			info.Listen = listenAddress(v)
 			info.Insecure = v.GetBool(cmdstart.FlagInsecure)
 		}
 	}
