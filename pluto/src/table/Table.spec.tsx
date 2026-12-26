@@ -1402,6 +1402,16 @@ describe("Table", () => {
       c.press("ArrowDown");
       c.expectSelected("a2");
     });
+
+    it("should light the corner only while every cell is selected", async () => {
+      const c = await renderSelectable();
+      const corner = c.container.querySelector(".pluto-table__select-all");
+      assertDefined(corner);
+      fireEvent.click(corner);
+      expect(corner.classList.contains("lyra--selected")).toBe(true);
+      fireEvent.click(c.getByText("cell a1"), { ctrlKey: true });
+      expect(corner.classList.contains("lyra--selected")).toBe(false);
+    });
   });
 
   describe("resizing rows and columns", () => {
@@ -1475,6 +1485,24 @@ describe("Table", () => {
       await drag(c.getByLabelText("Resize row 2"), 50);
       await c.expectSizes([100, 200, 50], [60, 90, 80]);
     });
+
+    it.each([
+      ["column B", ["b0", "b1", "b2"]],
+      ["row 2", ["a1", "b1", "c1"]],
+    ])(
+      "should render only the cells of %s while a drag resizes it",
+      async (name, of) => {
+        const content = vi.spyOn(Cell.REGISTRY.text, "Content");
+        const c = await renderSizes([]);
+        const handle = c.getByLabelText(`Resize ${name}`);
+        await press(handle, 20);
+        content.mockClear();
+        fireEvent.pointerMove(window, at(330));
+        await act(scheduler.nextFrame);
+        const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+        expect(new Set(rendered)).toEqual(new Set(of));
+      },
+    );
 
     it("should stop the group when its smallest column reaches the floor", async () => {
       const c = await renderSizes(A_AND_B);

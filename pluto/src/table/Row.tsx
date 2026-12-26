@@ -69,9 +69,12 @@ export const Row = memo(
   }: RowProps): ReactElement => {
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
-    const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
+    // A new size of one row gives every row a new list of cells. The radii read only its
+    // length, so the corner cells do not render.
+    const { length } = cells;
+    const borderRadii = Array.from({ length }, (_, i) => {
       const left = i === 0;
-      const right = i === cells.length - 1;
+      const right = i === length - 1;
       if ((!top && !last) || (!left && !right)) return undefined;
       return {
         topLeft: top && left ? topLeft : 0,
