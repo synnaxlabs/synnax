@@ -1,0 +1,75 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/label/v2"
+import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/telem/v0"
+
+Key = uuid {
+    @doc value "is the key of a cleanup rule."
+}
+
+Protection struct {
+    label label.Key?      {
+        @doc value        """
+            is the label of the ranges whose data the entry keeps. Absent for the data
+            inside any range.
+        """
+        @validate non_nil
+    }
+    keep  telem.TimeSpan? {
+        @doc value    """
+            is how long the entry keeps the data, at least one hour. Absent keeps it
+            forever.
+        """
+        @validate min 1h
+    }
+
+    @doc value  "keeps the data inside ranges longer than the base time of a rule."
+    @go marshal
+}
+
+Rule struct {
+    key         Key = create    {
+        @doc value "is the key of the rule."
+        @key
+    }
+    target      resource.ID?    {
+        @doc value """
+            is the project, channel folder, or channel whose data the rule cleans up.
+            Absent for the whole Core. The rule nearest to a channel applies to it: its
+            own, then that of its folder, of each folder above, of its project, and of
+            the Core.
+        """
+    }
+    keep        telem.TimeSpan? {
+        @doc value    """
+            is how long the rule keeps data, at least one hour. Absent keeps it forever.
+        """
+        @validate min 1h
+    }
+    keep_longer Protection[]    {
+        @doc value """
+            is the data that the rule keeps longer than its base time. When several
+            entries cover the same data, the longest time applies.
+        """
+    }
+    starts      telem.TimeStamp {
+        @doc value """
+            is when the rule starts to delete. The Core sets it to 24 hours after a
+            person makes the rule or shortens a time of it.
+        """
+    }
+
+    @doc value     "tells the Core how long to keep the telemetry of its target."
+    @go entry      "cleanup_rule"
+    @go marshal
+    @go migrate
+    @resource type "cleanup_rule"
+}

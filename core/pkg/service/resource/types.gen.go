@@ -111,6 +111,8 @@ const (
 	TypeLogixController Type = versions.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = versions.TypeCommit
+	// TypeCleanupRule identifies a cleanup rule.
+	TypeCleanupRule Type = versions.TypeCleanupRule
 )
 
 // ID is a unique identifier for a Resource. An example:

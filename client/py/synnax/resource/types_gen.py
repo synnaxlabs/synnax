@@ -113,6 +113,8 @@ TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
 
 TYPE_COMMIT: Literal["commit"] = "commit"
 
+TYPE_CLEANUP_RULE: Literal["cleanup_rule"] = "cleanup_rule"
+
 
 Type = Literal[
     "arc",
@@ -165,4 +167,5 @@ Type = Literal[
     "video",
     "logix_controller",
     "commit",
+    "cleanup_rule",
 ]
