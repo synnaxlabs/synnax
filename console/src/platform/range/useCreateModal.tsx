@@ -20,7 +20,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { primitive, uuid } from "@synnaxlabs/x";
+import { primitive, TimeRange, uuid } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import type { z } from "zod";
 
@@ -162,3 +162,27 @@ const Create = ({
 export const useCreateModal = Modals.createPrompt<ranger.Key, CreateModalParams>(
   Create,
 );
+
+/** The time a new child starts with, which never leaves the time of its parent. */
+const childTimeRange = (parent: TimeRange): TimeRange => {
+  const now = TimeStamp.now();
+  return Ranger.getStage(parent, now) === "in_progress"
+    ? new TimeRange(now, parent.end)
+    : parent;
+};
+
+/**
+ * Returns a function that opens a dialog to create a child of a range. The child of a
+ * running range starts now and ends with its parent. Any other child starts with the
+ * time of its parent.
+ */
+export const useCreateChildModal = (): ((
+  parent: ranger.Range,
+) => Promise<ranger.Key | null>) => {
+  const openCreate = useCreateModal();
+  return ({ key, timeRange }) =>
+    openCreate({
+      parent: key,
+      timeRange: childTimeRange(timeRange.makeValid()).string,
+    });
+};

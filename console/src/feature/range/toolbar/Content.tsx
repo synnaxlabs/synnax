@@ -721,6 +721,7 @@ export const Content = (): ReactElement => {
   const groups = useGroups();
   const openExplorer = Explorer.useOpenTab();
   const openCreate = Range.useCreateModal();
+  const openCreateChild = Range.useCreateChildModal();
   const { capture } = Analytics.use();
   const { updateAsync: create } = Ranger.useCreate();
   const { update: setTimeRange } = Ranger.useSetTimeRange();
@@ -780,8 +781,7 @@ export const Content = (): ReactElement => {
       }),
     onStartChild: (range) => {
       // The child starts now, so only a running range takes it in place.
-      if (!isRunning(runningRef.current, range.key))
-        return void openCreate({ parent: range.key });
+      if (!isRunning(runningRef.current, range.key)) return void openCreateChild(range);
       openSuggested({ startedAt: TimeStamp.now(), parent: range.key });
     },
   };

@@ -138,6 +138,20 @@ describe("Range.ContextMenu", () => {
     });
   });
 
+  it("should create the child of an ended range with the time of its parent", async () => {
+    const rng = await createTestRange(client, { name: uniqueName("ended") });
+    await renderMenu([rng]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Start child range" }));
+    const name = createTestRangeName(client, "child");
+    fireEvent.change(await screen.findByLabelText("Range name"), {
+      target: { value: name },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    const child = await findCreated(name);
+    expect(child.parent).toBe(rng.key);
+    expect(child.timeRange).toEqual(rng.timeRange);
+  });
+
   describe("labels", () => {
     it("should add a label that some ranges hold to all of them, then remove it from all", async () => {
       const lbl = await createTestLabel(client, {
