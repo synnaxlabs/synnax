@@ -1126,6 +1126,7 @@ var _ = Describe("Pause moves", func() {
 				// A writer with no start opens at the time of the clock.
 				start(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(1000, 0))))
 				session := func() *cesium.Writer {
+					GinkgoHelper()
 					cfg := cesium.WriterConfig{
 						Types:  chTypes,
 						Groups: []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
