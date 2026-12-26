@@ -29,8 +29,8 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
-; The entry in the list of installed programs of Windows. The Console has the key up to
-; 0.62 too, under HKCU, and Windows lists only one program for a key.
+; The entry in the list of installed programs of Windows. The Console installs for one
+; user with the key up to 0.62, and Windows lists only one program for a key.
 !define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
 !define LISTED_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
