@@ -8,17 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, table } from "@synnaxlabs/client";
-import { type direction, type location, unique, type xy } from "@synnaxlabs/x";
+import { type direction, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
-import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
-import { setCellFillColor } from "@/table/format";
-import { addCols, addRows, clearCopy, type Growth } from "@/table/insert";
+import { clearCopy, ENDS, type Growth, insert } from "@/table/insert";
 import { type Block, blockOf, layoutOf } from "@/table/layout";
+import { type Copy, place } from "@/table/place";
 import type { Preview } from "@/table/preview";
-import { type Need, widen } from "@/table/sizing";
 
 /** How far a fill goes past the selected block. */
 export interface Extent {
@@ -135,21 +133,15 @@ const continueChannels = (
 // addLike adds the rows or columns that a fill needs past the end of the table. Each
 // one has the look of the one it repeats.
 const addLike = (t: table.Table, dir: direction.Direction, likes: number[]): Growth => {
-  const add = dir === "y" ? addRows : addCols;
   const actions: table.Action[] = [];
   let grown = t;
   for (const like of likes) {
-    const added = add(grown, { like, clear: clearCopy });
+    const added = insert(grown, dir, { like, clear: clearCopy });
     actions.push(...added);
     grown = table.reduceAll(grown, added).next;
   }
   return { actions, grown };
 };
-
-const ENDS = {
-  x: { first: "left", last: "right" },
-  y: { first: "top", last: "bottom" },
-} as const satisfies Record<direction.Direction, Record<string, location.Outer>>;
 
 // linesOf returns the lines of a cell that repeats another. An outer line of the table
 // does not repeat, and stays at the edge.
@@ -204,9 +196,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const names = new Set<string>();
   const missing = new Map<string, string[]>();
   const cells: PlannedCell[] = [];
-  const changes: table.Action[] = [];
-  const borders = new Map<string, table.Borders>();
-  const needs: Need[] = [];
+  const copies: Copy[] = [];
 
   for (let lane = start[across]; lane <= end[across]; lane++) {
     const line = Array.from({ length }, (_, i) => {
@@ -220,7 +210,6 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
     for (const { to, from, cycle } of steps) {
       const { x, y } = at(lane, start[dir] + to);
       const target = grown.rows[y].cells[x];
-      const { key } = target;
       const source = line[from];
       const continued = continueChannels(
         source.config,
@@ -234,32 +223,26 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       const config = Cell.setText(continued.config, text);
       if (labels.length === 0 && text !== "") labels.push({ text });
 
-      changes.push(
-        table.setCell({ cell: { key, config } }),
-        ...setCellFillColor(grown.rows[y].key, target, source.fillColor),
-      );
-      borders.set(
-        key,
-        linesOf(
+      cells.push({ x, y, key: target.key, labels });
+      // A column never grows past the one that it repeats, whose width a person set.
+      const { size: like } = t.columns[at(lane, start[dir] + from).x];
+      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
+      copies.push({
+        x,
+        y,
+        config,
+        fillColor: source.fillColor,
+        borders: linesOf(
           { cell: source, index: start[dir] + from, count: size },
           { cell: target, index: start[dir] + to, count: sizeOf(grown) },
           dir,
         ),
-      );
-      cells.push({ x, y, key, labels });
-      // A column never grows past the one that it repeats, whose width a person set.
-      const { size: like } = t.columns[at(lane, start[dir] + from).x];
-      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      needs.push({ x, width: Math.min(minWidth, like) });
+        width: Math.min(minWidth, like),
+      });
     }
   }
   return {
-    actions: [
-      ...added,
-      ...changes,
-      ...widen(grown.columns, needs),
-      ...Borders.replace(grown.rows, borders),
-    ],
+    actions: [...added, ...place(grown, copies)],
     grown,
     cells,
     names: [...names],

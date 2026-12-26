@@ -23,7 +23,7 @@ import { useColumns, useRows } from "@/table/queries";
  * erase its cells. Renders nothing otherwise.
  */
 export const DeleteItems = (): ReactElement | null => {
-  const { editable, cells, removeRows, removeColumns, erase } = useContext();
+  const { editable, cells, remove, erase } = useContext();
   const rows = useRows();
   const columns = useColumns();
   if (!editable || cells.length === 0) return null;
@@ -41,7 +41,12 @@ export const DeleteItems = (): ReactElement | null => {
       {targets.rows.length > 0 && (
         <Menu.Item
           itemKey="deleteRow"
-          onClick={() => removeRows(targets.rows.map((y) => rows[y].key))}
+          onClick={() =>
+            remove(
+              "y",
+              targets.rows.map((y) => rows[y].key),
+            )
+          }
         >
           <Icon.Delete.Row />
           {`Delete ${rowName}`}
@@ -50,7 +55,12 @@ export const DeleteItems = (): ReactElement | null => {
       {targets.columns.length > 0 && (
         <Menu.Item
           itemKey="deleteCol"
-          onClick={() => removeColumns(targets.columns.map((x) => columns[x].key))}
+          onClick={() =>
+            remove(
+              "x",
+              targets.columns.map((x) => columns[x].key),
+            )
+          }
         >
           <Icon.Delete.Col />
           {`Delete ${columnName}`}
