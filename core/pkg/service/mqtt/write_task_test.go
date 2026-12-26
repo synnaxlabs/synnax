@@ -921,7 +921,7 @@ var _ = Describe("Write task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
 						"plant/x", ic, m, channelBinding(m, 0, ch),
-					)), "target plant/x: the ICD Plant does not have the message"
+					)), "target plant/x: the ICD " + ic.Name + " does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",
