@@ -130,6 +130,31 @@ var _ = Describe("Paths", Ordered, func() {
 			Expect(at).To(Equal(channel.Place{Name: stand + "_2"}))
 		})
 
+		It("Should number a Core-wide name past each project that holds it", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			held := UniqueChannelName()
+			for _, name := range []string{held, held + "_2"} {
+				// The Writer takes no channel folder at the top of a project, so the
+				// spec stores each one with no check.
+				Expect(gorp.WrapWriter[group.Key, *group.Group](tx).Set(
+					ctx,
+					&group.Group{
+						Key:   uuid.New(),
+						Name:  name,
+						Scope: resource.TypeChannel,
+						Parent: &resource.ID{
+							Type: resource.TypeProject, Key: uuid.New().String(),
+						},
+					},
+				)).To(Succeed())
+			}
+			at, ok := MustSucceed2(svc.VacantPlace(ctx, tx, held))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Name: held + "_3"}))
+		})
+
 		It("Should return false when a folder on the path does not exist", func(
 			ctx SpecContext,
 		) {

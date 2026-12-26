@@ -175,30 +175,32 @@ var _ = Describe("Siblings of two tiers", func() {
 			)).To(MatchError("name: a group named pressure already exists"))
 		})
 
-		It("Should name a second holder when it passes over the first", func(
-			ctx SpecContext,
-		) {
-			targets := map[group.Key]gorp.Target{}
-			for _, project := range []uuid.UUID{stand3, stand4} {
-				key := store(ctx, project, "pressure")
-				targets[key] = gorp.NewTarget("group", key)
-			}
-			for key, passed := range targets {
+		DescribeTable(
+			"Should name the holder in one project when it passes over the other",
+			func(ctx SpecContext, passed, named int) {
+				keys := []group.Key{
+					store(ctx, stand3, "pressure"), store(ctx, stand4, "pressure"),
+				}
+				namesOther := HaveField("Holder", gorp.NewTarget("group", keys[named]))
 				err := svc.CheckArrivals(
-					ctx, db, group.ArrivalsOf(top), set.New(passed), nil,
+					ctx,
+					db,
+					group.ArrivalsOf(top),
+					set.New(gorp.NewTarget("group", keys[passed])),
+					nil,
 				)
-				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err)).Holder).
-					ToNot(Equal(passed))
+				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err))).To(namesOther)
 				err = svc.CheckArrivals(
 					ctx, db, group.ArrivalsOf(top), nil,
 					func(id resource.ID) (bool, error) {
-						return id != group.ResourceID(key), nil
+						return id != group.ResourceID(keys[passed]), nil
 					},
 				)
-				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err)).Holder).
-					ToNot(Equal(passed))
-			}
-		})
+				Expect(MustBeOK(errors.AsType[gorp.UniqueError](err))).To(namesOther)
+			},
+			Entry("that was stored first", 0, 1),
+			Entry("that was stored last", 1, 0),
+		)
 	})
 
 	Describe("Sibling", func() {
