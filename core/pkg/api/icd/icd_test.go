@@ -622,6 +622,28 @@ var _ = Describe("ICD", func() {
 			}))
 		})
 
+		It("Should number the taken name of a new ICD on request", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+			createICD(ctx, "Fridge bus")
+			req := apiicd.ImportRequest{
+				Name:   "Fridge bus",
+				Format: icd.ImportFormatDBC,
+				Data: MustSucceed(
+					os.ReadFile("../../service/icd/testdata/basic.dbc"),
+				),
+			}
+			Expect(importFile(AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Fridge bus already exists")),
+			))
+			req.RenameIfTaken = true
+			res := MustSucceed(importFile(AuthedCtx(ctx, u), req))
+			Expect(res.ICD.Name).To(Equal("Fridge bus (1)"))
+		})
+
 		It("Should reject an import that is not granted", func(ctx SpecContext) {
 			ic := createICD(ctx, "Locked")
 			Expect(importFile(

@@ -173,6 +173,20 @@ var _ = Describe("Import", func() {
 		res := MustSucceed(importBundle(importCtx(ctx, u), files))
 		Expect(res.Project.Name).To(Equal("Foldered"))
 	})
+	It("Should number a taken name when the params ask for it", func(ctx SpecContext) {
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		files := newBundle("Stand 3")
+		MustSucceed(importBundle(importCtx(ctx, u), files))
+		Expect(importBundle(importCtx(ctx, u), files)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("Stand 3 already exists")),
+		))
+		fctx := AuthedCtx(ctx, u)
+		fctx.Set("params", `{"filename":"Imported.zip","rename_if_taken":true}`)
+		res := MustSucceed(importBundle(fctx, files))
+		Expect(res.Project.Name).To(Equal("Stand 3 (1)"))
+	})
 	It("Should name an unnamed project from the legacy file_name param", func(
 		ctx SpecContext,
 	) {
