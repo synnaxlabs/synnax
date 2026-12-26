@@ -86,7 +86,7 @@ var _ = Describe("Data types", func() {
 			cfg.Start = seconds[0] * telem.SecondTS
 			w := MustSucceed(openWith(ctx, cfg))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[ch], ch},
+				channel.Keys{w.Clocks()[ch], ch},
 				[]telem.Series{telem.NewSeriesSecondsTSV(seconds...), values},
 			))).To(BeTrue())
 			MustCommit(w)
