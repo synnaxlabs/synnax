@@ -42,6 +42,7 @@ export const AddCountControl = ({
         size="tiny"
         showDragHandle={false}
         className={CSS.B("table-add-count-input")}
+        tooltip={`Up to ${strings.count(COUNT_BOUNDS.upper, resourceName)}`}
       />
       <Button.Button
         size="tiny"
