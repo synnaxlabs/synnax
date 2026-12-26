@@ -143,16 +143,21 @@ var _ = Describe("Output", func() {
 			w.writeColumns(inputs, columns...)
 		}
 		fr := out.next()
-		var keys channel.Keys
-		if !p.virtual {
+		var keys []any
+		switch {
+		case p.virtual:
+		case p.apart, len(inputs) == 1:
 			keys = append(keys, w.Clocks()[inputs[0].Key()])
+		default:
+			// With several inputs and no primary, the outputs have their own clock.
+			keys = append(keys, Not(Equal(w.Clocks()[inputs[0].Key()])))
 		}
 		for i, output := range outputs[p.streamed:] {
 			keys = append(keys, output.Key())
 			Expect(fr.Get(output.Key()).Series).
 				To(ConsistOf(MatchSeriesData(p.want[i])))
 		}
-		Expect(fr.KeysSlice()).To(ConsistOf(keys))
+		Expect(fr.KeysSlice()).To(ConsistOf(keys...))
 		Consistently(out.out, 10*time.Millisecond).ShouldNot(Receive())
 	},
 		Entry("for a virtual input", pattern{
@@ -633,13 +638,14 @@ var _ = Describe("Output", func() {
 			want := ints(111, 222, 333, 444).Data
 			Expect(receive(out, total, 4)).To(Equal(want))
 			Expect(w.Writer.Close()).To(Succeed())
-			iter := MustOpen(config.Iterator.Open(ctx, iterator.Config{
+			iter := MustSucceed(config.Iterator.Open(ctx, iterator.Config{
 				Keys:   channel.Keys{total.Key()},
 				Bounds: telem.TimeRangeMax,
 			}))
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(telem.Minute)).To(BeTrue())
 			Expect(DataOf(iter.Value().Get(total.Key()))).To(Equal(want))
+			Expect(iter.Close()).To(Succeed())
 		})
 
 		It("Should not count an input as stopped while a frame of it waits for a "+

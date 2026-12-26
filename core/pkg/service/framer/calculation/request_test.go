@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // gatedService is a service whose compiles fail while failure holds an error.
