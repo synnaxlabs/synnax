@@ -342,6 +342,11 @@ var _ = Describe("BareGuard", Ordered, func() {
 					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
 						"\n}"
 				}),
+			Entry("where a variable takes the bare name of both", "Stand A", true,
+				func(name string) string {
+					return "func f() f64 {\n\t" + name + " := 2.0\n\treturn " + name +
+						"\n}"
+				}),
 		)
 
 		It(
