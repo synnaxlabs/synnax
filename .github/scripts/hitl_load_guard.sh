@@ -136,6 +136,22 @@ other_logins() {
         '
 }
 
+# Tells whether the process $1 is the server of a remote editor, or whether such a
+# server started it or one of its parents, as with a language server.
+in_editor() {
+    local pid=$1 stat fields
+    while [ "$pid" -gt 1 ]; do
+        case "$(readlink "$proc/$pid/exe" || true)" in
+            */.vscode-server/* | */.cursor-server/*) return 0 ;;
+        esac
+        stat=$(cat "$proc/$pid/stat" 2> /dev/null) || return 1
+        # The parent is the 2nd field after the name.
+        read -ra fields <<< "${stat##*) }"
+        pid=${fields[1]}
+    done
+    return 1
+}
+
 # Tells whether the process $1, with the name $2, is part of a session that a person or
 # an agent works in, or of a factory-bench job, which ends by itself and frees its slot.
 keeps_running() {
@@ -148,11 +164,10 @@ keeps_running() {
     # A script has its own name but the program of its shell.
     case "$exe" in
         */bash | */sh | */dash | */zsh | */fish | */sshd) return 0 ;;
-        */.vscode-server/* | */.cursor-server/*) return 0 ;;
     esac
     cwd=$(readlink "$proc/$1/cwd" || true)
     case "$cwd" in "$dir"/*) return 0 ;; esac
-    return 1
+    in_editor "$1"
 }
 
 # Stops the builds of other logins, and adds each process to the list $2.

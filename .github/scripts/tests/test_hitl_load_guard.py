@@ -113,6 +113,7 @@ class Harness:
         stat: str = "S",
         exe: str = "/usr/bin/go",
         cwd: str = "/home/me",
+        parent: int = 1,
     ) -> int:
         """Starts a process that the SSH login from client, if any, owns."""
         process = subprocess.Popen(["sleep", "60"])
@@ -124,8 +125,8 @@ class Harness:
         (entry / "ps").write_text(f"{process.pid} {age} {stat} {name}\n")
         (entry / "exe").symlink_to(exe)
         (entry / "cwd").symlink_to(cwd)
-        # The start is field 22.
-        fields = " ".join(["S", *["0"] * 18, "100", "0"])
+        # The parent is field 4, and the start is field 22.
+        fields = " ".join(["S", str(parent), *["0"] * 17, "100", "0"])
         (entry / "stat").write_text(f"{process.pid} (a (b) c) {fields}\n")
         return process.pid
 
@@ -230,6 +231,16 @@ class TestFreeze:
         harness.run("freeze", "42-1")
         harness.wait_for(build, stopped=True)
         assert not is_stopped(session)
+
+    def test_leaves_what_an_editor_starts_alone(self, harness: Harness) -> None:
+        editor = harness.start("10.0.0.2", exe="/home/me/.cursor-server/bin/node")
+        shell = harness.start("10.0.0.2", exe="/usr/bin/bash", parent=editor)
+        language_server = harness.start("10.0.0.2", name="clangd", parent=shell)
+        build = harness.start("10.0.0.2")
+        harness.run("pause", "42-1")
+        harness.run("freeze", "42-1")
+        harness.wait_for(build, stopped=True)
+        assert not is_stopped(language_server)
 
     def test_leaves_a_factory_bench_job_alone(self, harness: Harness) -> None:
         job = harness.start("10.0.0.2", cwd=f"{harness.dir}/wt/1-2/cesium")
