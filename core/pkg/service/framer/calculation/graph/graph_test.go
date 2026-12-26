@@ -463,6 +463,29 @@ var _ = Describe("Graph", func() {
 		)
 
 		It(
+			"Should hold the reads of an expression that analyzes but does not compile",
+			func(ctx SpecContext) {
+				_, inner, outer := createNested(ctx, "uncompiled")
+				compileErr := errors.New("bad program")
+				g = MustSucceed(graph.New(graph.Config{
+					Channel:     channelSvc,
+					Calculation: creator.Calculation,
+					DB:          db,
+					Compile: func(
+						context.Context,
+						*gorp.DB,
+						...compiler.Config,
+					) (compiler.Module, error) {
+						return compiler.Module{}, compileErr
+					},
+				}))
+				Expect(add(ctx, g, outer)).To(MatchError(compileErr))
+				Expect(g.Examined().Slice()).
+					To(ConsistOf(outer.Key(), inner.Key()))
+			},
+		)
+
+		It(
 			"Should hold the channels of an Add that finds a cycle",
 			func(ctx SpecContext) {
 				base := channel.Channel{
@@ -574,7 +597,7 @@ var _ = Describe("Graph", func() {
 				Expression: "return base8",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -600,16 +623,16 @@ var _ = Describe("Graph", func() {
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
 
 		It("Should return false for non-existent channel", func() {
-			Expect(MustSucceed(g.Remove(channel.Key(99999)))).To(BeFalse())
+			Expect(g.Remove(channel.Key(99999))).To(BeFalse())
 		})
 	})
 
@@ -628,10 +651,10 @@ var _ = Describe("Graph", func() {
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
 			Expect(add(ctx, g, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -659,7 +682,7 @@ var _ = Describe("Graph", func() {
 				Expect(add(ctx, g, calcs[1])).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(2))
-				Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped).To(BeEmpty())
 			},
@@ -694,10 +717,10 @@ var _ = Describe("Graph", func() {
 				Expect(add(ctx, g, calcs[2])).To(Succeed())
 				grouped := g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(3))
-				Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped[0]).To(HaveLen(2))
-				Expect(MustSucceed(g.Remove(calcs[2].Key()))).To(BeTrue())
+				Expect(g.Remove(calcs[2].Key())).To(BeTrue())
 				grouped = g.CalculateGrouped()
 				Expect(grouped).To(BeEmpty())
 			},
@@ -723,10 +746,10 @@ var _ = Describe("Graph", func() {
 			}))
 			Expect(add(ctx, g, calcs[0])).To(Succeed())
 			Expect(add(ctx, g, calcs[1])).To(Succeed())
-			Expect(MustSucceed(g.Remove(calcs[1].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[1].Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped[0]).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -784,7 +807,7 @@ var _ = Describe("Graph", func() {
 			Expect(keys).To(HaveLen(1))
 			Expect(keys.Contains(calc.Key())).To(BeTrue())
 
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			keys = g.CalculatedKeys()
 			Expect(keys).To(BeEmpty())
 		})
@@ -835,7 +858,7 @@ var _ = Describe("Graph", func() {
 				Expression: "return contains_removed_base",
 			}))
 			Expect(add(ctx, g, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			Expect(g.Contains(calc.Key())).To(BeFalse())
 		})
 	})
@@ -1011,7 +1034,7 @@ var _ = Describe("Graph", func() {
 			baseKeys := g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(2))
 
-			Expect(MustSucceed(g.Remove(calcs[0].Key()))).To(BeTrue())
+			Expect(g.Remove(calcs[0].Key())).To(BeTrue())
 			baseKeys = g.ConcreteBaseKeys()
 			Expect(baseKeys).To(HaveLen(1))
 			Expect(baseKeys.Contains(bases[1].Key())).To(BeTrue())
@@ -1211,10 +1234,10 @@ var _ = Describe("Graph", func() {
 
 			setExpression(ctx, &calc, "return upbase8 * 3")
 			Expect(update(ctx, g, calc)).To(Succeed())
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped := g.CalculateGrouped()
 			Expect(grouped).To(HaveLen(1))
-			Expect(MustSucceed(g.Remove(calc.Key()))).To(BeTrue())
+			Expect(g.Remove(calc.Key())).To(BeTrue())
 			grouped = g.CalculateGrouped()
 			Expect(grouped).To(BeEmpty())
 		})
@@ -1803,6 +1826,62 @@ var _ = Describe("Graph", func() {
 				}
 			},
 		)
+	})
+
+	Describe("A read that a calculation writes later", func() {
+		// calculate makes expression the calculation that writes ch.
+		calculate := func(ctx SpecContext, ch channel.Channel, expression string) {
+			GinkgoHelper()
+			c := calculation.Calculation{Output: ch.Key(), Expression: expression}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return creator.Calculation.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+		}
+
+		It("Should not stop the update of another member of the group", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "later_a", DataType: telem.Int64T, Virtual: true},
+				{Name: "later_x", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
+				{Name: "later_both", Expression: "return later_a + later_x"},
+				{Name: "later_one", Expression: "return later_a"},
+			}))
+			Expect(add(ctx, g, calcs[0])).To(Succeed())
+			Expect(add(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+			calculate(ctx, inputs[1], "return later_a * 2")
+			setExpression(ctx, &calcs[1], "return later_a * 3")
+			Expect(update(ctx, g, calcs[1])).To(Succeed())
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+		})
+
+		It("Should refuse a calculation that closes a cycle through it", func(
+			ctx SpecContext,
+		) {
+			inputs := []channel.Channel{
+				{Name: "close_x", DataType: telem.Int64T, Virtual: true},
+				{Name: "close_z", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+			})).To(Succeed())
+			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name: "close_reader", Expression: "return close_x",
+			}))
+			Expect(add(ctx, g, reader)).To(Succeed())
+			// A save refuses a cycle, but renames can still close one.
+			calculate(ctx, inputs[0], "return close_z")
+			rename(ctx, inputs[1].Key(), "close_z_old")
+			rename(ctx, reader.Key(), "close_z")
+			Expect(add(ctx, g, inputs[0])).To(MatchError(graph.ErrCycle))
+			Expect(g.CalculateGrouped()).To(HaveLen(1))
+		})
 	})
 
 	Describe("Error Messages", func() {

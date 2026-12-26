@@ -108,18 +108,23 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 	It("Should fail a module member that no channel holds the same way at save and at "+
 		"compile", func(ctx SpecContext) {
 		calc := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float64T,
-			Virtual:  true,
+			Name:        UniqueChannelName(),
+			DataType:    telem.Float64T,
+			Virtual:     true,
+			Leaseholder: 1,
+			LocalKey:    1,
 		}
 		const expression = "return math.nan * 2.0"
 		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db), db).
 			AnalyzeExpression(ctx, calc, expression, false)
 		Expect(saveErr).To(MatchError(ContainSubstring("math.nan does not exist")))
-		Expect(compiler.PreProcess(ctx, db, compiler.Config{
+		Expect(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channels,
 			Channel:        calc,
-			Calculation:    calculation.Calculation{Expression: expression},
+			Calculation: calculation.Calculation{
+				Output:     calc.Key(),
+				Expression: expression,
+			},
 		})).Error().To(MatchError(saveErr.Error()))
 	})
 })
