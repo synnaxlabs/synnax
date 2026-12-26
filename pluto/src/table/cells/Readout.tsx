@@ -326,6 +326,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           variant="numeric"
           overflow="fade"
           color={color.cssString(nameColor)}
+          className={CSS.BE("table", "state-name")}
         >
           {Options.optionName(entry)}
         </Text.Text>

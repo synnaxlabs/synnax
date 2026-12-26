@@ -11,6 +11,7 @@ export { Borders } from "@/table/borders";
 export * from "@/table/cells";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
+export { useFit } from "@/table/fit";
 export { type CellFormat, type RowFormat, setFill, setGridlines } from "@/table/format";
 export * from "@/table/Icons";
 export * from "@/table/queries";
