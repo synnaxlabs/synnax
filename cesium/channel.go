@@ -76,18 +76,22 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	for key := range db.engine.keys.deleting {
 		keys = append(keys, StoredKey{Key: key, Deleted: true})
 	}
-	torn := slices.Collect(maps.Keys(db.engine.keys.torn))
+	listed := func(key ChannelKey) bool {
+		return db.engine.keys.deleting.Contains(key) ||
+			db.engine.keys.torn.Contains(key) || db.engine.known(key)
+	}
 	// After its Drop, a key leaves deleting while a read can still hold its directory.
 	// The key is torn once a removal left that directory.
-	for key, left := range db.engine.droppingKeys() {
-		if db.engine.keys.deleting.Contains(key) ||
-			db.engine.keys.torn.Contains(key) || db.engine.known(key) {
-			continue
-		}
-		if left {
-			torn = append(torn, key)
-		} else {
+	waiting, left := db.engine.droppingKeys()
+	for key := range waiting {
+		if !listed(key) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
+		}
+	}
+	torn := slices.Collect(maps.Keys(db.engine.keys.torn))
+	for key := range left {
+		if !listed(key) {
+			torn = append(torn, key)
 		}
 	}
 	for key := range db.engine.keys.skipped {

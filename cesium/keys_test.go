@@ -94,8 +94,7 @@ var _ = Describe("Keys", func() {
 				<-freed
 				return errRemoveRefused
 			})
-			// The call holds the directory of data, so its removal comes after the
-			// call.
+			// The call holds the directory of data, so its removal comes after it.
 			Expect(read.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
 				deleteKeys(db, data)
 				return nil

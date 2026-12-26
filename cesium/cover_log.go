@@ -471,16 +471,20 @@ func (e *engine) removeDir(key ChannelKey) error {
 	return err
 }
 
-// droppingKeys returns the keys for which dropping reports true, each with whether its
-// last removal ended and left the directory.
-func (e *engine) droppingKeys() map[ChannelKey]bool {
+// droppingKeys returns the keys for which dropping reports true: in left those whose
+// last removal ended and left the directory, and in waiting the others.
+func (e *engine) droppingKeys() (waiting, left set.Set[ChannelKey]) {
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	keys := make(map[ChannelKey]bool, len(e.cover.dropped))
+	waiting, left = set.New[ChannelKey](), set.New[ChannelKey]()
 	for key, d := range e.cover.dropped {
-		keys[key] = d.taken && e.cover.unlinking[key] == 0
+		if d.taken && e.cover.unlinking[key] == 0 {
+			left.Add(key)
+		} else {
+			waiting.Add(key)
+		}
 	}
-	return keys
+	return waiting, left
 }
 
 // dropping reports whether a Drop took key out of the state and the removal of its
