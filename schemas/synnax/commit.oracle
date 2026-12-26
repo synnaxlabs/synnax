@@ -1,0 +1,68 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/project"
+import "schemas/synnax/user"
+import "schemas/x/telem"
+
+@go output "core/pkg/service/commit"
+
+Key = uuid {
+    @doc value "is the key of the commit of a unit."
+}
+
+Commit struct {
+    key     Key             {
+        @doc value """
+            is the key of the project that is the unit, or a fixed key for the Core-wide
+            part.
+        """
+        @key
+    }
+    project project.Key?    {
+        @doc value        """
+            is the project that is the unit. Absent for the Core-wide part.
+        """
+        @ref kind         place
+        @ref on_delete    cascade
+        @validate non_nil
+    }
+    hash    string          {
+        @doc value        "is the hash of the commit."
+        @search
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
+    }
+    path    string          {
+        @doc value """
+            is the folder of the unit in the repository at that commit. Empty for the
+            root.
+        """
+    }
+    user    user.Key?       {
+        @doc value        """
+            is who applied or pushed the commit. Absent after that user is deleted.
+        """
+        @ref kind         use
+        @ref on_delete    detach
+        @validate non_nil
+    }
+    time    telem.TimeStamp {
+        @doc value "is when the commit was applied or pushed."
+    }
+
+    @doc value     """
+        is the commit that a unit last applied, or last pushed to the branch that it
+        follows. A unit is one project, or the Core-wide part.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+    @resource type "commit"
+    @retrieve
+}

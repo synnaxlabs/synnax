@@ -319,6 +319,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   ),
   channel: changes(channel.ACTION_CHANNEL_NAME, channel.DELETE_CHANNEL_NAME),
   color: changes(color.ACTION_CHANNEL_NAME, color.DELETE_CHANNEL_NAME),
+  commit: null,
   device: null,
   enumeration: changes(
     enumeration.ACTION_CHANNEL_NAME,

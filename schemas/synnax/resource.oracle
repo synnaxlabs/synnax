@@ -139,6 +139,9 @@ Type enum {
     video            = "video" {
         @doc value "identifies a video view."
     }
+    commit           = "commit" {
+        @doc value "identifies the commit that a unit last applied."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers
