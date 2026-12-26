@@ -70,8 +70,8 @@ type deviceRecord[K gorp.Key] interface {
 
 // deviceRetrieve is a retrieve query of the devices D.
 type deviceRetrieve[D, Q any] interface {
-	Entries(*[]D) Q
-	Exec(context.Context, gorp.Snapshot) error
+	Entries(devices *[]D) Q
+	Exec(ctx context.Context, snap gorp.Snapshot) error
 }
 
 // deviceCalls implements typedDevice for the devices D with the key K, the writer W,
@@ -80,7 +80,7 @@ type deviceCalls[
 	K gorp.Key,
 	D deviceRecord[K],
 	W interface {
-		Create(context.Context, *D) error
+		Create(ctx context.Context, device *D) error
 	},
 	Q deviceRetrieve[D, Q],
 ] struct {
