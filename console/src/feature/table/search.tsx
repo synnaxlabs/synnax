@@ -9,10 +9,11 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Table, Value } from "@synnaxlabs/pluto";
+import { Table } from "@synnaxlabs/pluto";
 import { primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { readsOf } from "@/feature/table/channels";
 import { ContextMenu as TableContextMenu } from "@/feature/table/ContextMenu";
 import { Search } from "@/platform/search";
 
@@ -21,15 +22,6 @@ const ICON = <Icon.Table />;
 /** The channel that the cell sends commands to. */
 const controlsOf = (config: Table.Cell.Config): channel.Key[] =>
   "commandChannel" in config ? [config.commandChannel] : [];
-
-/** The channels that the cell shows. A hidden sparkline draws none. */
-const readsOf = (config: Table.Cell.Config): channel.Key[] => {
-  if ("stateChannel" in config) return [config.stateChannel];
-  if (config.variant !== "readout") return [];
-  const { channel, sparkline } = config;
-  if (!sparkline.visible) return [channel];
-  return [channel, ...sparkline.channels.slice(0, Value.MAX_SPARKLINE_CHANNELS)];
-};
 
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
   const { rows, columns, project } = Table.use({ key: resourceKey });

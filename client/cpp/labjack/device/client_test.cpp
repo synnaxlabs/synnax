@@ -197,4 +197,16 @@ TEST(Client, PagesByName) {
     ASSERT_EQ(rest.size(), 1);
     ASSERT_EQ(rest[0].name, "c");
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(Client, RefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.labjack.devices.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
 }

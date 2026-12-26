@@ -182,7 +182,8 @@ export const useContextMenu = (): UseContextMenuReturn => {
       if (!prev.visible) return prev;
       const { adjustedDialog } = position.position({
         container: box.construct(0, 0, window.innerWidth, window.innerHeight),
-        dialog: box.construct(el),
+        // Layout size, not the painted box: the entrance animation scales the menu.
+        dialog: box.construct(0, 0, el.offsetWidth, el.offsetHeight),
         target: box.construct(prev.cursor, 0, 0),
         prefer: PREFERENCES,
       });

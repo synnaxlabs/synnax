@@ -208,11 +208,10 @@ func BenchmarkPlanMove(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				p, err := m.svc.PlanMove(
+				p, err := m.svc.Plan(
 					ctx,
 					m.db,
-					keys,
-					&to.Key,
+					m.svc.Move(keys, &to.Key),
 					nil,
 					impact.PlanOptions{},
 				)

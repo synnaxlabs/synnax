@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, type resource, type Synnax as Client } from "@synnaxlabs/client";
+import { connection, type Synnax as Client } from "@synnaxlabs/client";
 import { semver } from "@synnaxlabs/x";
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -17,6 +17,7 @@ import type { FC, PropsWithChildren, ReactElement } from "react";
 import { type Mock, type MockInstance, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
+import type { Trust } from "@/platform/trust";
 import { Version } from "@/platform/version";
 import type { Core } from "@/session/core/slice";
 import {
@@ -29,9 +30,6 @@ import {
   renderWithStatus,
   type TestStore,
 } from "@/testutil";
-
-/** The object whose update action lets a user take the Console past its Core. */
-export const RESOURCE_ID: resource.ID = { type: "builtin", key: "version" };
 
 /** The manifest URL of the Core that {@link createWrapper} selects. */
 export const ENDPOINT = `http://${CONNECTION_PARAMS.host}:${CONNECTION_PARAMS.port}/console/update/latest.json`;
@@ -56,7 +54,9 @@ export type IPC = Mock<(cmd: string, args?: unknown) => Promise<unknown>>;
 
 /**
  * Fakes the Rust side of the updater: the app version, the check of the Core's
- * manifest, the check of the docs site, the download, the install, and the restart.
+ * manifest, the check of the docs site, the download, the install, and the restart. It
+ * also reports a trusted certificate for each Core, which a surface that shows the
+ * state of a connection reads.
  * @returns the spy that receives every IPC call.
  */
 export const mockUpdater = ({
@@ -92,6 +92,8 @@ export const mockUpdater = ({
         await download((event) => onEvent.onmessage(event));
         return ++rid;
       }
+      case "core_certificate":
+        return { state: "trusted" } satisfies Trust.Certificate;
       default:
         return null;
     }

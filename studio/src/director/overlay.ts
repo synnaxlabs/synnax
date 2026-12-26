@@ -147,25 +147,25 @@ export const overlay = (
     };
     const visible = ticks.map((t) => t != null && t >= from && t < to);
     const opacity = fades(visible, SCOPE_FADE_S * FPS);
-    ticks.forEach((tick, i) => {
-      if (tick == null || !visible[i]) return;
+    for (const [i, tick] of ticks.entries()) {
+      if (tick == null || !visible[i]) continue;
       frames[i].scope = {
         tick,
         opacity: opacity[i],
         ...(zero != null && { clock: (tick - zero) / FPS }),
       };
-    });
+    }
   }
 
-  layers.callouts.forEach((callout, c) => {
+  for (const [c, callout] of layers.callouts.entries()) {
     const owner = `callout ${c}`;
     const at = find(owner, callout.at).tick;
     const { rect } = find(owner, callout.target);
     if (rect == null)
       throw new Error(`${owner} targets mark "${callout.target}", which has no rect`);
     const end = at + Math.round((callout.seconds ?? CALLOUT_S) * FPS);
-    ticks.forEach((tick, i) => {
-      if (tick == null || tick < at || tick >= end) return;
+    for (const [i, tick] of ticks.entries()) {
+      if (tick == null || tick < at || tick >= end) continue;
       frames[i].callouts.push({
         text: callout.text,
         focused: callout.focused,
@@ -173,8 +173,8 @@ export const overlay = (
         age: (tick - at) / FPS,
         opacity: smoothstep((end - tick) / (CALLOUT_OUT_S * FPS)),
       });
-    });
-  });
+    }
+  }
 
   return { scope, frames };
 };

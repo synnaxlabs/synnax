@@ -729,19 +729,15 @@ func (w Writer) refuseTakenNames(
 	newIndices []int,
 ) error {
 	for _, i := range newIndices {
-		s := siblingOf(channels[i].Group, channels[i].Name)
-		holder, found, err := w.svc.indexes.sibling.Taken(ctx, w.tx, s)
+		clash, found, err := w.svc.indexes.sibling.Taken(
+			ctx, w.tx, siblingOf(channels[i].Group, channels[i].Name),
+		)
 		if err != nil {
 			return err
 		}
-		if !found {
-			continue
+		if found {
+			return nameTaken(clash, siblings(channels))
 		}
-		return nameTaken(gorp.UniqueError{
-			Space:  group.SiblingSpace(resource.TypeChannel),
-			Holder: holder,
-			Value:  s,
-		}, siblings(channels))
 	}
 	return nil
 }
@@ -1030,6 +1026,7 @@ func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) e
 				Space:  group.SiblingSpace(resource.TypeChannel),
 				Holder: targetOf(k),
 				Value:  s,
+				Held:   s,
 			}
 		}
 	}
