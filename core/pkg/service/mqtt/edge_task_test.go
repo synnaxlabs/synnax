@@ -1418,8 +1418,9 @@ var _ = Describe("Edge task", func() {
 			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
-					cfg["device"] = createBroker(ctx, createRack(ctx), broker.port).Key
-					return cfg, "device: broker Test Broker is on another rack"
+					other := createBroker(ctx, createRack(ctx), broker.port)
+					cfg["device"] = other.Key
+					return cfg, "device: broker " + other.Name + " is on another rack"
 				},
 			),
 			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {

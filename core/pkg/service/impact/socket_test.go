@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,7 +29,7 @@ const socketRead = "entry#message"
 func newSocket(layer *service.Layer, ch channel.Key) socket.Socket {
 	return socket.Socket{
 		Rack:  layer.Rack.EmbeddedKey,
-		Name:  "Telemetry downlink",
+		Name:  "Telemetry downlink " + uuid.New().String(),
 		Local: net.BindAddress{Port: new(uint16(5020))},
 		Reads: map[string]socket.ReadChannels{
 			socketRead: {Channels: map[string]channel.Key{"/rpm": ch}},
