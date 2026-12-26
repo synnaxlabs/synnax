@@ -368,6 +368,29 @@ describe("Table editing", () => {
       );
     });
 
+    it("should cover the values that the canvas draws", async () => {
+      const { items } = await createChannels("_a");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b2"));
+      await expect.poll(previews).toHaveLength(1);
+      // The frame is a layer of its own, below the canvas.
+      const preview = get(".pluto-table-preview");
+      expect(preview.closest(".pluto-table-frame")).toBeNull();
+      const { container } = await renderThemed(
+        <div className="pluto-canvas-container">
+          <canvas className="pluto-canvas pluto-canvas--upper2d" />
+        </div>,
+      );
+      const canvas = container.querySelector("canvas");
+      assertDefined(canvas);
+      expect(computed(canvas, "position")).toBe("absolute");
+      expect(Number(computed(preview, "z-index"))).toBeGreaterThan(
+        Number(computed(canvas, "z-index")),
+      );
+      expect(box.construct(previews()[0])).toEqual(box.construct(cellOf("b2")));
+    });
+
     it("should fill the cells that it drew and select them", async () => {
       const { channels, items } = await createChannels("_a", "_b");
       const { onSelectionChange, retrieve } = await setup({

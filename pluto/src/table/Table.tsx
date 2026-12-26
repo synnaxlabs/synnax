@@ -647,11 +647,9 @@ export const Table = ({
               targets={drop.targets}
               rowSizes={rowSizes}
               colSizes={colSizes}
+              corners={corners}
               inset={indicatorSize}
             />
-          )}
-          {drop.hover != null && (
-            <Drop.Preview {...drop.hover} selected={selected} inset={indicatorSize} />
           )}
           {rowMove.move != null && rowShifts != null && (
             <Move.Overlay
@@ -686,6 +684,13 @@ export const Table = ({
             </>
           )}
         </div>
+        {drop.hover != null && (
+          <Drop.Preview
+            {...drop.hover}
+            selected={selected}
+            origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
+          />
+        )}
       </div>
     </div>
   );

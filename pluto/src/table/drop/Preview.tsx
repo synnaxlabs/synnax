@@ -11,7 +11,7 @@ import "@/table/drop/Preview.css";
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { math } from "@synnaxlabs/x";
+import { math, type xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -24,8 +24,8 @@ import { useCurrent } from "@/table/queries";
 export interface PreviewProps extends Pick<PlanOptions, "target" | "selected"> {
   /** The channels in the drag. */
   channels: channel.Key[];
-  /** How far the cells start from the corner of the table. */
-  inset: number;
+  /** Where the cells start in the space that holds the table. */
+  origin: xy.XY;
 }
 
 /** Draws each cell as a drop of the channels here makes it, new rows included. */
@@ -33,7 +33,7 @@ export const Preview = ({
   channels: keys,
   target,
   selected,
-  inset,
+  origin,
 }: PreviewProps): ReactElement | null => {
   const { data } = Channel.useResultMultiple({ where: { key: { in: keys } } });
   const current = useCurrent();
@@ -46,7 +46,7 @@ export const Preview = ({
   const columns = next.columns.map(({ size }, x) => current.columns[x]?.size ?? size);
   const rows = next.rows.map(({ size }) => size);
   return (
-    <div className={CSS.B("table-preview")} style={{ left: inset, top: inset }}>
+    <div className={CSS.B("table-preview")} style={{ left: origin.x, top: origin.y }}>
       {cells.map(({ x, y, label }) => (
         <div
           key={`${x}-${y}`}
