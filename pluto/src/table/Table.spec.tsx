@@ -1507,11 +1507,16 @@ describe("Table", () => {
         const c = await renderSizes([]);
         const handle = c.getByLabelText(`Resize ${name}`);
         await press(handle, 20);
-        content.mockClear();
-        fireEvent.pointerMove(window, at(330));
-        await act(scheduler.nextFrame);
-        const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
-        expect(new Set(rendered)).toEqual(new Set(of));
+        // Spec files share one Core, so a named color from another file can render all
+        // cells once. A later move shows what the drag alone renders.
+        let position = 320;
+        await waitFor(async () => {
+          content.mockClear();
+          fireEvent.pointerMove(window, at(++position));
+          await act(scheduler.nextFrame);
+          const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+          expect(new Set(rendered)).toEqual(new Set(of));
+        });
       },
     );
 
