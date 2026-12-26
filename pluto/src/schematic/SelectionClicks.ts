@@ -10,16 +10,15 @@
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { xy } from "@synnaxlabs/x";
 import { useOptionsStore, useReactFlowStoreApi } from "@xyflow/react";
-import { type Ref, useEffect, useImperativeHandle } from "react";
+import { useEffect } from "react";
 
-import { type Hits, useHits } from "@/schematic/useHits";
+import { useHits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
 /** CLICK_SLOP is how far, in screen pixels, a press may move and still be a click. */
 const CLICK_SLOP = 3;
 
 export interface SelectionClicksProps {
-  ref?: Ref<Hits>;
   editable: boolean;
   selected?: readonly string[];
   /**
@@ -46,11 +45,9 @@ const clientOf = (e: MouseEvent): xy.XY => ({ x: e.clientX, y: e.clientY });
 /**
  * SelectionClicks gives the schematic the clicks that React Flow keeps: a click in the
  * box around a selection, which covers the items in it, and a click on an item of a
- * selection. Its ref finds the items that a press does not reach. Render it inside the
- * diagram.
+ * selection. Render it inside the diagram.
  */
 export const SelectionClicks = ({
-  ref,
   editable,
   selected,
   onClick,
@@ -60,8 +57,6 @@ export const SelectionClicks = ({
   const domNode = useOptionsStore((s) => s.domNode);
   const selectedRef = useSyncedRef(selected);
   const onClickRef = useSyncedRef(onClick);
-
-  useImperativeHandle(ref, () => hits, [hits]);
 
   useEffect(() => {
     if (!editable || domNode == null) return;

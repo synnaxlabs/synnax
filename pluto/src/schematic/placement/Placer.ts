@@ -11,7 +11,7 @@ import { type actions, schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
-import { type Ref, useEffect, useImperativeHandle, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
@@ -24,13 +24,7 @@ import { Diagram } from "@/vis/diagram";
 /** GAP is the space between a node and one placed beside it. */
 const GAP = Diagram.snap.MAJOR_GRID;
 
-export interface PlacerHandle {
-  /** @returns the shift that puts a copy of the nodes to their right, on the grid. */
-  besideOf: (keys: string[]) => xy.XY;
-}
-
 export interface PlacerProps {
-  ref?: Ref<PlacerHandle>;
   /** Called with the key of each node the placer lands, on the next frame. */
   onLand: (key: string) => void;
 }
@@ -58,7 +52,7 @@ interface Landed {
  * under the first node of the row. Else it lands at the center of the view. It snaps as
  * a drag does. The add and the move are one undo step. Render it inside the diagram.
  */
-export const Placer = ({ ref, onLand }: PlacerProps): null => {
+export const Placer = ({ onLand }: PlacerProps): null => {
   const key = Scope.use();
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
@@ -68,18 +62,6 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
   const landedRef = useRef<Landed | null>(null);
-
-  const besideOf = (keys: string[]): xy.XY => {
-    const { nodeLookup } = nodesStore.getState();
-    const boxes = keys.flatMap((k) => {
-      const node = nodeLookup.get(k);
-      return node == null ? [] : [Diagram.internalNodeBox(node)];
-    });
-    const width = boxes.length === 0 ? 0 : box.width(box.bound(boxes));
-    const { GRID } = Diagram.snap;
-    return { x: Math.ceil((width + GAP) / GRID) * GRID, y: 0 };
-  };
-  useImperativeHandle(ref, () => ({ besideOf }));
 
   useEffect(() => {
     if (registry == null) return;

@@ -12,6 +12,10 @@ import { Store } from "@synnaxlabs/lyra/store";
 /** Parents gives each grouped node the key of the group box that holds it. */
 export const Parents = Store.createEntries<string>("GroupBox.Parents");
 
+/** Locked holds the keys of the locked nodes. A click on the padlock of a group box
+ * calls its onItem with the key of the box. */
+export const Locked = Store.createMembership("GroupBox.Locked");
+
 /** useMembers returns the keys of the nodes that the group box holds. */
 export const useMembers = (key: string): string[] =>
   [...Parents.useEntries()].flatMap(([k, parent]) => (parent === key ? [k] : []));

@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type box, id, type location, xy } from "@synnaxlabs/x";
+import { id, type location, xy } from "@synnaxlabs/x";
 import type * as rf from "@xyflow/react";
-import type React from "react";
 import * as z from "zod";
 
 export const viewportZ = z.object({
@@ -36,7 +35,6 @@ export const nodeZ = z.object({
   key: z.string(),
   position: xy.xyZ,
   zIndex: z.number().optional(),
-  type: z.string().optional(),
   draggable: z.boolean().optional(),
   selectable: z.boolean().optional(),
 });
@@ -47,24 +45,12 @@ export const MIN_ZOOM = 0.25;
 /** The most zoom a person can reach. A fit stops at 100%. */
 export const MAX_ZOOM = 4;
 
-export const FIT_VIEW_OPTIONS: FitViewOptions = {
-  maxZoom: 1,
-  minZoom: MIN_ZOOM,
-  padding: "2.4%",
-};
-
 const EMPTY_DATA = {};
-
-const MARKER_END: rf.EdgeMarker = {
-  type: "arrowclosed",
-  strokeWidth: 2,
-  color: "var(--pluto-gray-l9)",
-};
 
 export const translateNodesForward = (
   nodes: Node[],
   selected: Set<string>,
-  dragHandleSelector?: string,
+  dragHandle: string,
 ): rf.Node[] =>
   nodes.map((node) => ({
     id: node.key,
@@ -75,7 +61,7 @@ export const translateNodesForward = (
     draggable: node.draggable,
     selectable: node.selectable,
     data: EMPTY_DATA,
-    dragHandle: dragHandleSelector,
+    dragHandle,
   }));
 
 export const translateEdgesForward = (
@@ -90,7 +76,6 @@ export const translateEdgesForward = (
     targetHandle: edge.target.param,
     selected: selected.has(edge.key),
     selectable: edge.selectable,
-    markerEnd: MARKER_END,
   }));
 
 /** sameNode returns true when two React Flow nodes draw the same. It reads each field
@@ -118,8 +103,7 @@ export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
   a.sourceHandle === b.sourceHandle &&
   a.targetHandle === b.targetHandle &&
   a.selected === b.selected &&
-  a.selectable === b.selectable &&
-  a.markerEnd === b.markerEnd;
+  a.selectable === b.selectable;
 
 export const translateViewportForward = (viewport: Viewport): rf.Viewport => ({
   ...viewport.position,
@@ -137,29 +121,9 @@ export interface Move {
   position: xy.XY;
 }
 
-export type FitViewOptions = rf.FitViewOptions;
-
 export interface EdgeEndpoint {
   position: xy.XY;
   orientation: location.Outer;
-}
-
-export interface EdgeProps {
-  edgeKey: string;
-  source: EdgeEndpoint;
-  target: EdgeEndpoint;
-  sourceNode: string;
-  targetNode: string;
-  selected: boolean;
-}
-
-export interface ConnectionLineProps {
-  source: EdgeEndpoint;
-  target: EdgeEndpoint;
-  sourceBox: box.Box;
-  targetBox: box.Box;
-  status: "valid" | "invalid" | null;
-  style: React.CSSProperties;
 }
 
 export const createEndpoint = (

@@ -140,6 +140,8 @@ const renderSchematic = async (
               onViewportModeChange={() => {}}
               selected={selected}
               onSelectionChange={onSelectionChange}
+              snap={{ disabled: true, mode: "partner" }}
+              onSnapChange={() => {}}
               menu={menu ? <PartsMenu /> : undefined}
             >
               {children}

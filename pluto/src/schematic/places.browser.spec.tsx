@@ -285,6 +285,8 @@ describe("Schematic places", () => {
                 onViewportModeChange={() => {}}
                 selected={[]}
                 onSelectionChange={() => {}}
+                snap={{ disabled: true, mode: "partner" }}
+                onSnapChange={() => {}}
               />
             </Schematic.Suspended>
           </Errors.SuspenseBoundary>

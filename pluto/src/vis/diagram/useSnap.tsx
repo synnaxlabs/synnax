@@ -46,11 +46,10 @@ interface Grab {
 }
 
 export interface UseSnapProps {
-  /** How drags snap. Undefined leaves every change as it is. */
-  state?: snap.State;
+  state: snap.State;
   nodes: diagram.Node[];
   edges: diagram.Edge[];
-  isJunction?: (key: string) => boolean;
+  isJunction: (key: string) => boolean;
 }
 
 export interface UseSnapReturn {
@@ -122,7 +121,7 @@ export const useSnap = ({
       const first = endpoint(to);
       if (
         first == null ||
-        !isJunction?.(to.node) ||
+        !isJunction(to.node) ||
         first.orientation !== location.swap(side)
       )
         return first;
@@ -236,7 +235,6 @@ export const useSnap = ({
 
   const apply = (changeset: Iterable<RFNodeChange>): RFNodeChange[] => {
     const changes = [...changeset];
-    if (state == null) return changes;
     const moves = changes.filter(isMove);
     if (moves.length === 0) return changes;
     const dragging = moves.some((c) => c.dragging === true);

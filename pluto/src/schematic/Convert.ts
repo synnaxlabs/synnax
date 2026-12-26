@@ -19,16 +19,16 @@ import { Synnax } from "@/synnax";
 import { Diagram as Base } from "@/vis/diagram";
 
 /**
- * useConvert puts a tee at each connection point of the schematic that more than one
+ * Convert puts a tee at each connection point of the schematic that more than one
  * line shares. It converts once, after every symbol has measured its handles and every
- * line that can draw has drawn, in one dispatch that undo does not take back. Call it
+ * line that can draw has drawn, in one dispatch that undo does not take back. Render it
  * only for a person who can edit the schematic.
  */
-export const useConvert = (): void => {
+export const Convert = (): null => {
   const key = Scope.use();
   const client = Synnax.use();
   const read = useRead();
-  const lines = Edge.Lines.useStore("Schematic.useConvert");
+  const lines = Edge.Lines.useStore("Schematic.Convert");
   const { nodesStore } = useReactFlowStoreApi();
   const handleError = Status.useErrorHandler();
   useEffect(() => {
@@ -78,4 +78,5 @@ export const useConvert = (): void => {
     });
     return unsubscribe;
   }, [client, key, read, lines, nodesStore, handleError]);
+  return null;
 };

@@ -12,13 +12,12 @@ import "@xyflow/react/dist/base.css";
 
 import { schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
-import { ReactFlowProvider } from "@xyflow/react";
+import { type NodeProps, ReactFlowProvider, SmoothStepEdge } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -429,13 +428,17 @@ describe("Container face", () => {
   const WallContext = createContext<schematic.Wall | null>(null);
   WallContext.displayName = "WallContext";
 
-  const NodeView = ({ nodeKey, position }: Diagram.NodeProps): ReactElement => {
+  const NodeView = ({
+    id,
+    positionAbsoluteX: x,
+    positionAbsoluteY: y,
+  }: NodeProps): ReactElement => {
     const wall = use(WallContext);
     if (wall == null) throw new Error("no wall");
     return (
       <Node.GroupBox.spec.Node
-        nodeKey={nodeKey}
-        position={position}
+        nodeKey={id}
+        position={{ x, y }}
         selected={false}
         name=""
         onNameChange={NOOP}
@@ -445,7 +448,8 @@ describe("Container face", () => {
     );
   };
 
-  const Faced = Diagram.create({ node: Component.renderProp(NodeView) });
+  const NODE_TYPES = { custom: NodeView };
+  const EDGE_TYPES = { default: SmoothStepEdge };
 
   /** renderFaced draws a container of wall in a diagram, at AT. */
   const renderFaced = async (
@@ -474,22 +478,31 @@ describe("Container face", () => {
               <Node.GroupBox.Parents.Context value={PARENTS}>
                 <WallContext value={w}>
                   <div style={{ width: 600, height: 400 }}>
-                    <Faced
-                      nodes={[{ key: "c", position: AT }]}
-                      edges={[]}
-                      onMove={NOOP}
-                      onConnect={NOOP}
-                      onDelete={NOOP}
-                      selected={[]}
-                      onSelectionChange={NOOP}
-                      editable={false}
-                      onEditableChange={NOOP}
-                      viewport={{ position: xy.ZERO, zoom: 1 }}
-                      onViewportChange={NOOP_VIEWPORT}
-                      viewportMode="zoom"
-                      onViewportModeChange={NOOP}
-                      visible
-                    />
+                    <Diagram.Provider>
+                      <Diagram.Diagram
+                        nodeTypes={NODE_TYPES}
+                        edgeTypes={EDGE_TYPES}
+                        nodes={[{ key: "c", position: AT }]}
+                        edges={[]}
+                        onMove={NOOP}
+                        onConnect={NOOP}
+                        onDelete={NOOP}
+                        selected={[]}
+                        onSelectionChange={NOOP}
+                        editable={false}
+                        onEditableChange={NOOP}
+                        viewport={{ position: xy.ZERO, zoom: 1 }}
+                        onViewportChange={NOOP_VIEWPORT}
+                        viewportMode="zoom"
+                        onViewportModeChange={NOOP}
+                        dragHandle=".pluto-drag-handle"
+                        pointedNode={() => null}
+                        isJunction={() => false}
+                        snap={{ disabled: true, mode: "partner" }}
+                        onSnapChange={NOOP}
+                        visible
+                      />
+                    </Diagram.Provider>
                   </div>
                 </WallContext>
               </Node.GroupBox.Parents.Context>

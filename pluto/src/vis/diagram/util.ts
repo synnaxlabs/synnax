@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, dimensions, location, scale, xy } from "@synnaxlabs/x";
+import { box, dimensions, location, xy } from "@synnaxlabs/x";
 import type {
   InternalNode,
   NodeChange as RFNodeChange,
@@ -242,18 +242,6 @@ export const measureNode = (key: string, position: xy.XY, zoom: number): NodeLay
   });
   const dims = dimensions.scale(box.dims(drawn), 1 / zoom);
   return new NodeLayout(key, box.construct(position, dims), handles);
-};
-
-export const calculateCursorPosition = (
-  region: box.Box,
-  cursor: xy.Crude,
-  viewport: diagram.Viewport,
-): xy.XY => {
-  const zoomXY = xy.construct(viewport.zoom);
-  const s = scale.XY.translate(xy.scale(box.topLeft(region), -1))
-    .translate(xy.scale(viewport.position, -1))
-    .magnify(xy.reciprocal(zoomXY));
-  return s.pos(xy.construct(cursor));
 };
 
 export interface PartitionedNodeChanges {

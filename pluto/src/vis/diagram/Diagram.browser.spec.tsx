@@ -10,7 +10,6 @@
 import "@/vis/diagram/Diagram.css";
 import "@xyflow/react/dist/base.css";
 
-import { Component } from "@synnaxlabs/lyra/component";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -23,7 +22,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
+import {
+  type NodeProps,
+  SmoothStepEdge,
+  useReactFlow,
+  useReactFlowStoreApi,
+} from "@xyflow/react";
 import {
   type CSSProperties,
   type ReactElement,
@@ -43,14 +47,15 @@ import { Legend } from "@/vis/legend";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
-const NodeView = ({ nodeKey }: Diagram.NodeProps): ReactElement => (
+const NodeView = ({ id }: NodeProps): ReactElement => (
   <div>
-    {nodeKey}
-    <span className="nodrag" data-testid={`handle-${nodeKey}`} />
+    {id}
+    <span className="nodrag" data-testid={`handle-${id}`} />
   </div>
 );
 
-const Base = Diagram.create({ node: Component.renderProp(NodeView) });
+const NODE_TYPES = { custom: NodeView };
+const EDGE_TYPES = { default: SmoothStepEdge };
 
 const NODES: Diagram.Node[] = [
   { key: "a", position: { x: 0, y: 0 } },
@@ -92,7 +97,7 @@ const Harness = ({
   onCut,
   onDelete = noop,
   viewportMode = "zoom",
-  snap: initialSnap,
+  snap: initialSnap = { disabled: true, mode: "partner" },
   onSnapChange,
   onMove = noop,
   diagramRef,
@@ -112,31 +117,38 @@ const Harness = ({
       <Shortcut.Provider bindings={BINDINGS} os="macOS">
         <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
           <div style={SIZE}>
-            <Base
-              ref={diagramRef}
-              nodes={NODES}
-              edges={[]}
-              onMove={onMove}
-              onConnect={noop}
-              selected={selected}
-              onSelectionChange={handleSelectionChange}
-              editable={editable}
-              onEditableChange={noop}
-              onPaste={onPaste}
-              onCopy={onCopy}
-              onCut={onCut}
-              onDelete={onDelete}
-              viewport={VIEWPORT}
-              onViewportChange={onViewportChange}
-              viewportMode={viewportMode}
-              onViewportModeChange={noop}
-              gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
-              snap={snap}
-              onSnapChange={handleSnapChange}
-              visible
-            >
-              {children}
-            </Base>
+            <Diagram.Provider>
+              <Diagram.Diagram
+                nodeTypes={NODE_TYPES}
+                edgeTypes={EDGE_TYPES}
+                ref={diagramRef}
+                nodes={NODES}
+                edges={[]}
+                onMove={onMove}
+                onConnect={noop}
+                selected={selected}
+                onSelectionChange={handleSelectionChange}
+                editable={editable}
+                onEditableChange={noop}
+                onPaste={onPaste}
+                onCopy={onCopy}
+                onCut={onCut}
+                onDelete={onDelete}
+                viewport={VIEWPORT}
+                onViewportChange={onViewportChange}
+                viewportMode={viewportMode}
+                onViewportModeChange={noop}
+                gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
+                dragHandle=".pluto-drag-handle"
+                pointedNode={() => null}
+                isJunction={() => false}
+                snap={snap}
+                onSnapChange={handleSnapChange}
+                visible
+              >
+                {children}
+              </Diagram.Diagram>
+            </Diagram.Provider>
           </div>
         </Tooltip.Config>
       </Shortcut.Provider>
@@ -278,21 +290,6 @@ describe("Diagram", () => {
       await waitFor(() => expect(screen.queryByText("Handles")).toBeNull());
       fireEvent.click(screen.getByRole("button", { name: "Snap" }));
       expect(onSnapChange).toHaveBeenLastCalledWith({ disabled: true, mode: "box" });
-      expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
-    });
-
-    it("should render no snap controls for a diagram that does not snap", async () => {
-      await renderDiagram(
-        <>
-          <Diagram.Controls.SnapMode />
-          <Diagram.Controls.ToggleSnap />
-          <Diagram.Controls.FitView />
-        </>,
-      );
-      expect(
-        screen.getByRole("button", { name: "Fit view to contents" }),
-      ).toBeDefined();
-      expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
     });
 

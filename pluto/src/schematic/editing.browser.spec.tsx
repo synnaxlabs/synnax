@@ -202,6 +202,8 @@ const step = async (
     await frame();
   });
 
+const STEPS = 8;
+
 /** glide moves the pointer in even steps, so each frame sees the motion. */
 const glide = async (
   from: xy.XY,
@@ -209,11 +211,10 @@ const glide = async (
   buttons: number,
   keys: Keys = {},
 ): Promise<void> => {
-  const steps = 8;
-  for (let i = 1; i <= steps; i++)
+  for (let i = 1; i <= STEPS; i++)
     await step(
       "pointermove",
-      xy.translate(from, xy.scale(xy.sub(to, from), i / steps)),
+      xy.translate(from, xy.scale(xy.sub(to, from), i / STEPS)),
       buttons,
       keys,
     );
@@ -519,7 +520,7 @@ const renderSchematic = async (
   edges: NewEdge[] = [],
   selected: string[] = [],
   {
-    snap,
+    snap = { disabled: true, mode: "partner" },
     editable = true,
     viewer = client,
     theme,
@@ -796,9 +797,9 @@ const renderSchematic = async (
 
 /**
  * countDraws counts how often each symbol and each line draws again.
- * @returns a function that gives the keys that drew again since its last call.
+ * @returns a function that gives the draws of each key since its last call.
  */
-const countDraws = (): (() => string[]) => {
+const countDraws = (): (() => Record<string, number>) => {
   const { Counted, counts, reset } = createRenderCounter();
   const symbol = Schematic.Node.resolveSpec("symbol");
   const line = Schematic.Edge.resolveSpec("pipe");
@@ -816,7 +817,7 @@ const countDraws = (): (() => string[]) => {
   ));
   onTestFinished(() => void vi.restoreAllMocks());
   return () => {
-    const drawn = [...counts.keys()].sort();
+    const drawn = Object.fromEntries(counts);
     reset();
     return drawn;
   };
@@ -888,7 +889,7 @@ describe("Schematic editing", () => {
       return { ...view, drawn };
     };
 
-    it("should draw only the line of a symbol while a drag moves it", async () => {
+    it("should draw only the line of a symbol, once a frame, while a drag moves it", async () => {
       const { drawn } = await renderCounted();
       const from = body("a");
       const started = xy.translate(from, { x: 0, y: -20 });
@@ -897,7 +898,7 @@ describe("Schematic editing", () => {
       await glide(from, started, 1);
       drawn();
       await glide(started, to, 1);
-      expect(drawn()).toEqual(["ab"]);
+      expect(drawn()).toEqual({ ab: STEPS });
       expect(body("a").y).toBeLessThan(started.y);
       await step("pointerup", to, 0);
     });
@@ -908,13 +909,13 @@ describe("Schematic editing", () => {
         await userEvent.hover(query(`.react-flow__node[data-id="${key}"]`));
         await waitFor(() => expect(hovered()).toBe(key));
       }
-      expect(drawn()).toEqual([]);
+      expect(drawn()).toEqual({});
     });
 
     it("should draw only the symbol that a click selects", async () => {
       const { drawn } = await renderCounted();
       await tap(body("a"));
-      expect(drawn()).toEqual(["a"]);
+      expect(Object.keys(drawn())).toEqual(["a"]);
     });
 
     it("should draw only what a new group holds", async () => {
@@ -923,7 +924,7 @@ describe("Schematic editing", () => {
       drawn();
       await press("g", { ctrlKey: true });
       await waitFor(() => expect(selectedKeys()).toHaveLength(4));
-      expect(drawn()).toEqual(["a", "ab", "b"]);
+      expect(Object.keys(drawn()).sort()).toEqual(["a", "ab", "b"]);
     });
   });
 

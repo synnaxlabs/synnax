@@ -21,11 +21,8 @@ export * from "@/vis/diagram/snap";
 export { LIVE_ZOOM_CLASS } from "@/vis/diagram/useWriteZoom";
 export * from "@/vis/diagram/util";
 
-export type ConnectionLineProps = diagram.ConnectionLineProps;
 export type Edge = diagram.Edge;
 export type EdgeEndpoint = diagram.EdgeEndpoint;
-export type EdgeProps = diagram.EdgeProps;
-export type FitViewOptions = diagram.FitViewOptions;
 export type Handle = diagram.Handle;
 export type Move = diagram.Move;
 export type Node = diagram.Node;
