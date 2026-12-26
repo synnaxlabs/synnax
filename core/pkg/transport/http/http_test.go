@@ -165,12 +165,32 @@ var _ = Describe("HTTP", func() {
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
+				"unary installation log retrieve",
+				http.MethodPost,
+				"/api/v1/installation/log/retrieve",
+			),
+			Entry(
+				"unary installation support file",
+				http.MethodPost,
+				"/api/v1/installation/support-file",
+			),
+			Entry(
+				"unary installation restart",
+				http.MethodPost,
+				"/api/v1/installation/restart",
+			),
+			Entry(
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
+			Entry(
+				"unary frame time ranges",
+				http.MethodPost,
+				"/api/v1/frame/times-with-data",
+			),
 			Entry("stream frame writer", http.MethodGet, "/api/v1/frame/write"),
 			Entry("unary task dispatch", http.MethodPost, "/api/v1/task/dispatch"),
 			Entry("unary rack dispatch", http.MethodPost, "/api/v1/rack/dispatch"),
@@ -734,9 +754,24 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 			Entry(
+				"password set",
+				"/api/v1/auth/password/set",
+				func() any {
+					return apipassword.SetRequest{
+						Password:        "another",
+						CurrentPassword: creds.Password,
+					}
+				},
+			),
+			Entry(
 				"license retrieve",
 				"/api/v1/license/retrieve",
 				func() any { return apilicense.RetrieveRequest{} },
+			),
+			Entry(
+				"installation retrieve",
+				"/api/v1/installation/retrieve",
+				func() any { return struct{}{} },
 			),
 			Entry(
 				"license activate",
@@ -748,6 +783,20 @@ var _ = Describe("HTTP", func() {
 				},
 			),
 		)
+
+		It("Should not set a password without a session", func() {
+			_, body := post(
+				"/api/v1/auth/password/set",
+				"",
+				apipassword.SetRequest{
+					Password:        "another",
+					CurrentPassword: creds.Password,
+				},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
+		})
 
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(

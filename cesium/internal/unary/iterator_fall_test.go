@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -263,5 +264,34 @@ var _ = Describe("Chunked reads of a clock whose stamps fall", func() {
 			}
 		},
 		entries,
+	)
+})
+
+var _ = Describe("Chunked reads of a clock that fails", func() {
+	DescribeTable("Should stop each read with the fault of the clock",
+		func(ctx SpecContext, forward bool) {
+			r := fallRead{bounds: telem.TimeRangeMax, span: unary.AutoSpan, limit: 4}
+			stamps := seconds(telem.SecondTS, 16)
+			failed := 0
+			for fault := 1; ; fault++ {
+				clock := newClock(1)
+				clock.write(stamps, telem.NewSeries(stamps))
+				data := newData(2, telem.Int64T, clock)
+				data.write(stamps, counted(1, len(stamps)))
+				clock.src.FailRead = fault
+				it := MustSucceed(data.OpenIterator(r.config(2)))
+				values, err := r.read(ctx, it, forward)
+				Expect(values).To(beOnce())
+				if clock.src.Reads < fault {
+					Expect(err).ToNot(HaveOccurred())
+					break
+				}
+				Expect(err).To(MatchError(fstestutil.ErrFault))
+				failed++
+			}
+			Expect(failed).To(BeNumerically(">", 0))
+		},
+		Entry("forward", true),
+		Entry("backward", false),
 	)
 })

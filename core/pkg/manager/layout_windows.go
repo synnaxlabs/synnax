@@ -22,6 +22,10 @@ const (
 	versionPath = "version"
 )
 
+// parts are the files and folders at the top of the archive, in the order in which they
+// move. The version comes last, because an open tool reads it.
+var parts = [...]string{programPath, versionPath}
+
 // System returns the tool of this computer. serviceDir is the folder of the binary of
 // the Core service.
 func System(serviceDir string) Tool {

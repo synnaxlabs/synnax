@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,9 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	releasetest "github.com/synnaxlabs/synnax/pkg/release/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetest "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	versiontest "github.com/synnaxlabs/synnax/pkg/version/testutil"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -69,6 +72,12 @@ var _ = Describe("Update", func() {
 			Error: new(err.Error()),
 		}
 	}
+	// refused returns the update of a version that the Core refuses from now on.
+	refused := func(why string) *installation.Update {
+		update := failed(installation.UpdateStepRestore, errors.New(why))
+		update.Refused = true
+		return update
+	}
 	// expectOld checks that Core 0.60.0 is back and that nothing of the update is left.
 	expectOld := func() {
 		GinkgoHelper()
@@ -99,7 +108,7 @@ var _ = Describe("Update", func() {
 
 	Describe("A new Core that fails", func() {
 		// expectBack checks that the updater put the old Core back.
-		expectBack := func(err error) {
+		expectBack := func(want *installation.Update) {
 			GinkgoHelper()
 			expectOld()
 			// The last step can remove the state folder.
@@ -111,8 +120,7 @@ var _ = Describe("Update", func() {
 				"start 0.60.0",
 				"finish 0.60.0 0.60.0",
 			}))
-			Expect(h.update()).
-				To(Equal(failed(installation.UpdateStepRestore, err)))
+			Expect(h.update()).To(Equal(want))
 		}
 
 		It("Should put the old Core back after an undo of the data",
@@ -121,13 +129,25 @@ var _ = Describe("Update", func() {
 					h.put("UPDATE_FAILED", "0.61.0")
 					return errDriver
 				}}
-				err := from(ctx, false)
-				Expect(err).To(MatchError(
+				Expect(from(ctx, false)).To(MatchError(
 					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Fix the " +
 						"cause and run `synnax update retry` before you update " +
 						"again. Cause: " + errDriver.Error(),
 				))
-				expectBack(err)
+				expectBack(refused(
+					"Core 0.60.0 runs again. Cause: " + errDriver.Error(),
+				))
+			})
+
+		It("Should show the cause without the command that allows the version again",
+			func(ctx SpecContext) {
+				h.onStart = []func() error{func() error {
+					h.put("UPDATE_FAILED", "0.61.0")
+					return errors.New("the disk is full" + storage.AdviceMark +
+						"Core 0.60.0. Fix the cause and run `synnax update retry`.")
+				}}
+				Expect(from(ctx, false)).To(MatchError(ContainSubstring("retry")))
+				expectBack(refused("Core 0.60.0 runs again. Cause: the disk is full"))
 			})
 
 		DescribeTable("Should put the old Core back before the commit",
@@ -143,7 +163,7 @@ var _ = Describe("Update", func() {
 					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Cause: " +
 						errDriver.Error(),
 				))
-				expectBack(err)
+				expectBack(failed(installation.UpdateStepRestore, err))
 			},
 			Entry("before it opens the data", ""),
 			Entry("during the update of the data", "UPDATING"),
@@ -158,7 +178,7 @@ var _ = Describe("Update", func() {
 				}}
 				err := from(ctx, false)
 				Expect(err).To(MatchError(errDriver))
-				expectBack(err)
+				expectBack(failed(installation.UpdateStepRestore, err))
 			})
 
 		It("Should name where the undo of the data moved telemetry",
@@ -234,7 +254,7 @@ var _ = Describe("Update", func() {
 					ContainSubstring("the disk is full"),
 					ContainSubstring(errDriver.Error()),
 				)))
-				expectBack(err)
+				expectBack(failed(installation.UpdateStepRestore, err))
 			})
 	})
 
@@ -505,6 +525,99 @@ var _ = Describe("Update", func() {
 				Expect(h.cfg.Installation.Waiting()).ToNot(BeAnExistingFile())
 			})
 
+		Describe("HandOver", func() {
+			// result gets the result of the update that the service does.
+			var result chan error
+			BeforeEach(func() { result = make(chan error, 1) })
+			// service returns what the service does when the updater asks it.
+			service := func(ctx context.Context) func() error {
+				cfg := h.cfg
+				cfg.Out = io.Discard
+				return func() error {
+					go func() { result <- updater.New(cfg).Resume(ctx, true) }()
+					return nil
+				}
+			}
+			handOver := func(ctx context.Context, ask func() error) error {
+				return updater.New(h.cfg).HandOver(ctx, ask)
+			}
+
+			It("Should return once the service installed the update",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, service(ctx))).To(Succeed())
+					Eventually(result).WithTimeout(time.Minute).
+						Should(Receive(BeNil()))
+					Expect(h.installed()).To(Equal("0.61.0"))
+					Expect(h.out.String()).To(HaveSuffix(
+						"Nothing records, so the update to Core 0.61.0 starts.\n" +
+							"Updated to Core 0.61.0.\n",
+					))
+				})
+
+			// The macOS package asks for its own Core first, and hands over what waits.
+			It("Should install what waits after a package of the installed Core",
+				func(ctx SpecContext) {
+					versiontest.WriteBinary(h.next, "0.60.0")
+					Expect(from(ctx, true)).To(Succeed())
+					Expect(handOver(ctx, service(ctx))).To(Succeed())
+					Eventually(result).WithTimeout(time.Minute).
+						Should(Receive(BeNil()))
+					Expect(h.installed()).To(Equal("0.61.0"))
+				})
+
+			It("Should return why the update failed", func(ctx SpecContext) {
+				h.onStart = []func() error{func() error { return errPort }}
+				Expect(handOver(ctx, service(ctx))).To(MatchError(
+					"Update to Core 0.61.0 failed. Core 0.60.0 runs again. Cause: " +
+						errPort.Error(),
+				))
+				Eventually(result).WithTimeout(time.Minute).
+					Should(Receive(MatchError(errPort)))
+				expectOld()
+			})
+
+			It("Should not ask while something records", func(ctx SpecContext) {
+				h.record()
+				Expect(handOver(ctx, func() error {
+					Fail("the updater asked for the update")
+					return nil
+				})).To(Succeed())
+				Expect(h.update()).To(HaveValue(Equal(waiting)))
+			})
+
+			It("Should return when something records before the update starts",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, func() error {
+						h.record()
+						return nil
+					})).To(Succeed())
+					Expect(h.update()).To(HaveValue(Equal(waiting)))
+				})
+
+			It("Should return before an update that takes too long",
+				func(ctx SpecContext) {
+					short, cancel := context.WithCancel(ctx)
+					Expect(handOver(short, func() error {
+						cancel()
+						return nil
+					})).To(Succeed())
+					Expect(h.out.String()).To(HaveSuffix(
+						"The update goes on. The Synnax Core window shows its steps.\n",
+					))
+				})
+
+			It("Should return why the service cannot install the update",
+				func(ctx SpecContext) {
+					Expect(handOver(ctx, func() error { return errDisk })).
+						To(MatchError(errDisk))
+				})
+
+			It("Should return when a person cancels the update", func(ctx SpecContext) {
+				Expect(handOver(ctx, updater.New(h.cfg).Cancel)).
+					To(MatchError(updater.ErrNotWaiting))
+			})
+		})
+
 		It("Should give way to a new update", func(ctx SpecContext) {
 			Expect(from(ctx, false)).To(Succeed())
 			Expect(h.update()).To(HaveValue(Equal(done)))
@@ -608,6 +721,193 @@ var _ = Describe("Update", func() {
 			Expect(resume(ctx, true)).To(MatchError(updater.ErrNotWaiting))
 			Expect(updater.New(h.cfg).Cancel()).To(MatchError(updater.ErrNotWaiting))
 		})
+	})
+
+	Describe("An update that the Core starts", func() {
+		BeforeEach(func() {
+			h.publish("0.61.0")
+			h.cfg.Detached = true
+		})
+		release := func(ctx context.Context, to string, whenIdle bool) error {
+			return updater.New(h.cfg).Release(ctx, to, whenIdle)
+		}
+
+		It("Should update the Core", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+			Expect(h.installed()).To(Equal("0.61.0"))
+		})
+
+		It("Should wait until nothing records", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(waiting)))
+		})
+
+		DescribeTable(
+			"Should show a failure before its first step",
+			func(ctx SpecContext, to string, prepare func(), message string) {
+				prepare()
+				err := release(ctx, to, false)
+				Expect(err).To(MatchError(ContainSubstring(message)))
+				Expect(h.calls).To(BeEmpty())
+				Expect(h.update()).To(HaveValue(And(
+					HaveField("To", HaveValue(Equal(to))),
+					HaveField("Phase", installation.UpdatePhaseFailed),
+					HaveField("Step", installation.UpdateStepDownload),
+					HaveField("Error", HaveValue(Equal(err.Error()))),
+				)))
+			},
+			Entry("an older version", "0.59.0", func() {},
+				"Core 0.59.0 is older than the installed Core 0.60.0."),
+			Entry(
+				"the installed version, which does not serve yet",
+				"0.60.0",
+				func() {},
+				"Core 0.60.0 is already installed. Restart the Core to use it.",
+			),
+			Entry("data that is gone", "0.61.0", func() {
+				Expect(os.RemoveAll(h.data)).To(Succeed())
+			}, "failed to open the data of the Core service"),
+			Entry("a binary that does not run", "0.61.0", func() {
+				Expect(os.WriteFile(
+					h.cfg.Installation.Binary, []byte("not a binary"), 0o600,
+				)).To(Succeed())
+			}, "synnax.exe"),
+		)
+
+		It("Should not write over an update that waits", func(ctx SpecContext) {
+			h.cfg.Detached = false
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			h.cfg.Detached = true
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			before := MustSucceed(os.ReadFile(filepath.Clean(path)))
+			h.publish("0.62.0")
+			for _, to := range []string{"0.59.0", "0.60.0", "0.61.0", "0.62.0"} {
+				for _, whenIdle := range []bool{false, true} {
+					Expect(release(ctx, to, whenIdle)).To(MatchError(
+						"another update waits until nothing records",
+					))
+				}
+			}
+			Expect(os.ReadFile(filepath.Clean(path))).To(Equal(before))
+			Expect(installed(h.cfg.Installation.Waiting())).To(Equal("0.61.0"))
+			Expect(h.calls).To(BeEmpty())
+		})
+
+		It("Should not write over a file that does not read", func(ctx SpecContext) {
+			Expect(release(ctx, "0.61.0", true)).To(Succeed())
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			Expect(os.WriteFile(path, []byte("{"), 0o600)).To(Succeed())
+			Expect(release(ctx, "0.61.0", false)).To(MatchError(ContainSubstring(
+				"update.json",
+			)))
+			Expect(os.ReadFile(filepath.Clean(path))).To(Equal([]byte("{")))
+			Expect(h.calls).To(BeEmpty())
+			h.cfg.Detached = false
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+		})
+
+		It("Should not write over an update that goes on", func(ctx SpecContext) {
+			path := filepath.Join(h.cfg.StateDir, "update.json")
+			h.cfg.Stop = func() error {
+				before := MustSucceed(os.ReadFile(filepath.Clean(path)))
+				for _, to := range []string{"0.59.0", "0.61.0", "0.62.0"} {
+					Expect(release(ctx, to, false)).To(MatchError(
+						HavePrefix("another update or undo is in progress: "),
+					))
+				}
+				Expect(os.ReadFile(filepath.Clean(path))).To(Equal(before))
+				return h.stop()
+			}
+			Expect(release(ctx, "0.61.0", false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+		})
+	})
+
+	Describe("A version that the Core refuses", func() {
+		const why = "Core 0.60.0 runs again. Cause: the Driver does not load"
+		again := func(why string) *installation.Update {
+			update := refused(why)
+			update.Step = installation.UpdateStepDownload
+			return update
+		}
+		refusal := MatchError("The update to Core 0.61.0 failed before. Fix the " +
+			"cause, run `synnax update retry`, then update again.")
+		show := func(update installation.Update) {
+			GinkgoHelper()
+			Expect(installation.WriteUpdate(h.cfg.StateDir, update)).To(Succeed())
+		}
+		BeforeEach(func() {
+			h.put("UPDATE_FAILED", "0.61.0")
+			h.publish("0.61.0")
+		})
+
+		It("Should show it again with the first cause", func(ctx SpecContext) {
+			show(*refused(why))
+			Expect(updater.New(h.cfg).Release(ctx, "0.61.0", false)).To(refusal)
+			Expect(h.update()).To(Equal(again(why)))
+			Expect(from(ctx, false)).To(refusal)
+			Expect(h.update()).To(Equal(again(why)))
+			Expect(h.calls).To(BeEmpty())
+		})
+
+		It("Should show it with no cause after another update", func(ctx SpecContext) {
+			show(done)
+			Expect(updater.New(h.cfg).Release(ctx, "0.61.0", false)).To(refusal)
+			Expect(h.update()).
+				To(Equal(again("The update to Core 0.61.0 failed before.")))
+		})
+
+		It("Should not hide an update that waits", func(ctx SpecContext) {
+			other := waiting
+			other.To = new("0.62.0")
+			show(other)
+			Expect(updater.New(h.cfg).Release(ctx, "0.61.0", false)).To(refusal)
+			Expect(h.update()).To(HaveValue(Equal(other)))
+		})
+
+		It("Should not refuse a version after a failed download", func(
+			ctx SpecContext,
+		) {
+			Expect(updater.New(h.cfg).Release(ctx, "0.63.0", false)).
+				To(MatchError(HavePrefix("Core 0.63.0 has no signed release file")))
+			Expect(h.update()).To(HaveValue(And(
+				HaveField("Phase", installation.UpdatePhaseFailed),
+				HaveField("Refused", false),
+			)))
+		})
+
+		It("Should update to it after a retry", func(ctx SpecContext) {
+			show(*refused(why))
+			Expect(updater.New(h.cfg).Retry(h.open)).To(Succeed())
+			Expect(h.update()).To(BeNil())
+			Expect(h.out.String()).To(HaveSuffix(
+				"Core 0.61.0 updates the data again at its next start.\n",
+			))
+			Expect(from(ctx, false)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(done)))
+		})
+
+		It("Should keep an update that waits on a retry", func() {
+			show(waiting)
+			Expect(updater.New(h.cfg).Retry(h.open)).To(Succeed())
+			Expect(h.update()).To(HaveValue(Equal(waiting)))
+			Expect(updater.New(h.cfg).Retry(h.open)).
+				To(MatchError("there is no failed update to retry"))
+		})
+	})
+
+	It("Should show no refusal of a request from a person", func(ctx SpecContext) {
+		Expect(updater.New(h.cfg).Release(ctx, "0.59.0", false)).
+			To(MatchError(HavePrefix("Core 0.59.0 is older than the installed Core")))
+		Expect(updater.New(h.cfg).Release(ctx, "0.60.0", false)).To(Succeed())
+		Expect(h.update()).To(BeNil())
+	})
+
+	It("Should not hand over an update when none waits", func(ctx SpecContext) {
+		Expect(updater.New(h.cfg).HandOver(ctx, func() error { return errDisk })).
+			To(MatchError(updater.ErrNotWaiting))
 	})
 
 	It("Should not cancel an update that is done", func(ctx SpecContext) {

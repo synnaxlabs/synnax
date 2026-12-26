@@ -99,6 +99,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/setup"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -397,6 +398,8 @@ type Layer struct {
 	TaskStopper *task.Stopper
 	// Activity finds what a stop of the Core interrupts.
 	Activity *activity.Service
+	// Setup finds whether the first setup is left.
+	Setup *setup.Service
 	// ArcTask owns the stored configuration records of the arc task type.
 	ArcTask *arctask.Service
 	// RackTask owns the stored configuration records of the rack_status task type.
@@ -803,8 +806,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.History, err = history.NewPublisher(ctx, history.Config{
-		Framer:  cfg.Distribution.Framer,
-		Signals: l.Signals,
+		Instrumentation: cfg.Child("history"),
+		DB:              cfg.Distribution.DB,
+		Framer:          cfg.Distribution.Framer,
+		Calculation:     l.Calculation,
+		Signals:         l.Signals,
 	}); !ok(err, l.History) {
 		return nil, err
 	}
@@ -1167,6 +1173,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Authenticators:  authenticators,
 		IdleTimeout:     cfg.SessionIdleTimeout,
 	}); !ok(err, l.Auth) {
+		return nil, err
+	}
+	setupCfg := setup.ServiceConfig{
+		Instrumentation: cfg.Child("setup"),
+		Password:        l.Password,
+	}
+	// A person sets the password through a login with the old one, and a password in
+	// the start settings replaces theirs at the next start.
+	if authenticators.Password != nil && cfg.RootCredentials.Password == "" &&
+		cfg.RootPasswordFile != "" {
+		setupCfg.Username = cfg.RootCredentials.Username
+		setupCfg.PasswordFile = cfg.RootPasswordFile
+	}
+	if l.Setup, err = setup.NewService(setupCfg); !ok(err, nil) {
 		return nil, err
 	}
 	if rootPasswordChanged {
@@ -1940,6 +1960,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:     arcDeleter(l.Arc),
+			resource.TypeProject: projectDeleter(l.Project),
 		},
 	}); err != nil {
 		return nil, err
@@ -2387,6 +2409,78 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 				return err
 			}
 			return stopper.Stop(ctx, keys)
+		},
+	}
+}
+
+// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
+// that a task runs until the caller picks to delete the task.
+func arcDeleter(svc *arc.Service) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := arc.KeysFromResourceIDs(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := arc.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+	}
+}
+
+// projectDeleter returns the impact.Deleter of projects. The delete of a project takes
+// every record that the project holds.
+func projectDeleter(svc *project.Service) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]project.Key, error) {
+		keys := make([]project.Key, len(ids))
+		for i, id := range ids {
+			var err error
+			if keys[i], err = project.KeyFromResourceID(id); err != nil {
+				return nil, err
+			}
+		}
+		return keys, nil
+	}
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := keysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
 		},
 	}
 }

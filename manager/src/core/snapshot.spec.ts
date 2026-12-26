@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { installation } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { pretendSnapshot } from "@/native/testutil";
+import { pretendSnapshot, pretendUpdate } from "@/native/testutil";
 
 describe("snapshot", () => {
   it("should wait while the system works on a change, and not once it failed", () => {
@@ -24,6 +25,27 @@ describe("snapshot", () => {
     expect(Core.isWaiting(failed)).toBe(false);
   });
 
+  it("should read the update of an older updater, which writes no refusal", () => {
+    const update = { ...pretendUpdate(), refused: undefined };
+    const snapshot = Core.snapshotZ.parse({ ...pretendSnapshot(), update });
+    expect(snapshot.update).toEqual({ ...update, refused: false });
+  });
+
+  it.each<[Core.Condition, installation.Setup | undefined, boolean]>([
+    ["running", { username: "synnax" }, true],
+    ["running", undefined, false],
+    // A Core that does not serve cannot take a password.
+    ["stopped", { username: "synnax" }, false],
+    ["updating", { username: "synnax" }, false],
+  ])(
+    "should tell if a Core that is %s with %o needs a setup",
+    (condition, setup, left) => {
+      expect(Core.isSetupLeft(pretendSnapshot(condition, { state: { setup } }))).toBe(
+        left,
+      );
+    },
+  );
+
   it("should need an administrator for each change except a start without a hold", () => {
     const start = { type: "start" } as const;
     expect(Core.needsAdministrator(start, pretendSnapshot("stopped"))).toBe(false);
@@ -34,11 +56,15 @@ describe("snapshot", () => {
       { type: "stop" },
       { type: "restart" },
       { type: "set_port", port: 9091 },
+      { type: "set_console_updates", on: true },
       { type: "update", version: "0.64.0", whenIdle: true },
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
       { type: "cancel_update" },
+      { type: "retry_update" },
       { type: "go_back" },
+      { type: "setup" },
+      { type: "uninstall" },
     ];
     for (const change of changes)
       expect(Core.needsAdministrator(change, pretendSnapshot())).toBe(true);

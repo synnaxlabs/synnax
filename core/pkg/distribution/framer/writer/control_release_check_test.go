@@ -181,7 +181,6 @@ var _ = Describe("Control updates and release", func() {
 			MustSucceed(w.Commit(ctx))
 			Expect(w.EndDomain(ctx, w.clock(keys[0]))).To(Succeed())
 			Expect(taken()).To(BeEmpty())
-			// A delete refuses a range that a writer holds.
 			Expect(w.Close()).To(Succeed())
 			expectOne(transfer{From: at(a, 100, keys[0])})
 			Expect(db.DeleteTimeRange(

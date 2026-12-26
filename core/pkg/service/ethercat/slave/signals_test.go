@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -32,11 +33,11 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		masters = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		masters = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.Node.DB,
 			Status: env.Status,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,

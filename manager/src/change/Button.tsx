@@ -16,6 +16,8 @@ import { Native } from "@/native";
 
 export interface ButtonProps extends Omit<Base.ButtonProps, "onClick"> {
   change: Core.Change;
+  /** The first password, for a setup. */
+  password?: string;
   /** Called with the click, after the request. */
   onAsk?: () => void;
 }
@@ -23,6 +25,7 @@ export interface ButtonProps extends Omit<Base.ButtonProps, "onClick"> {
 /** Asks the system for the change. It waits while the system works on another one. */
 export const Button = ({
   change,
+  password,
   onAsk,
   status,
   disabled = false,
@@ -38,7 +41,8 @@ export const Button = ({
       status={mine ? "loading" : status}
       disabled={waiting || disabled}
       onClick={() => {
-        bridge.change(change);
+        if (password == null) bridge.change(change);
+        else bridge.change(change, password);
         onAsk?.();
       }}
       {...rest}

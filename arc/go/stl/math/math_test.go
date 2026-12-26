@@ -1821,6 +1821,27 @@ var _ = Describe("Derivative", func() {
 		expectDerivOutput(s.state, 0.0, 100.0, 100.0)
 	})
 
+	DescribeTable("Should give nanoseconds per second for a time input",
+		func(ctx SpecContext, dt types.Type) {
+			s := openDeriv(ctx, dt)
+			const start telem.TimeStamp = 1_700_000_000_000_000_001
+			stamps := telem.NewSeriesV(start, start+1000, start+3000)
+			*s.inputNode.Output(0) = stamps
+			*s.inputNode.OutputTime(0) = stamps
+			s.inputNode.MarkFresh(0)
+			Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
+			expectDerivOutput(s.state, 0, 1e9, 1e9)
+
+			*s.inputNode.Output(0) = telem.NewSeriesV(start + 2000)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesV(start + 4000)
+			s.inputNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+			expectDerivOutput(s.state, -1e9)
+		},
+		Entry("timestamp", types.TimeStamp()),
+		Entry("time span", types.TimeSpan()),
+	)
+
 	It("Should compute negative derivatives", func(ctx SpecContext) {
 		s := openDeriv(ctx, types.F64())
 		*s.inputNode.Output(0) = telem.NewSeriesV(100.0, 80.0, 50.0)
@@ -1938,24 +1959,13 @@ var _ = Describe("Construction validation", func() {
 		Entry("min", "min"),
 		Entry("max", "max"),
 	)
-	DescribeTable("Should not take the derivative of a series it cannot hold",
-		func(ctx SpecContext, input types.Param) {
-			Expect(createWith(ctx, "derivative", input)).Error().
-				To(MatchError(query.ErrNotFound))
-		},
-		Entry(
-			"string",
-			types.Param{Name: ir.DefaultInputParam, Type: types.String(), Value: "a"},
-		),
-		Entry(
-			"timestamp",
-			types.Param{
-				Name:  ir.DefaultInputParam,
-				Type:  types.TimeStamp(),
-				Value: telem.TimeStamp(0),
-			},
-		),
-	)
+	It("Should not take the derivative of a string", func(ctx SpecContext) {
+		Expect(createWith(ctx, "derivative", types.Param{
+			Name:  ir.DefaultInputParam,
+			Type:  types.String(),
+			Value: "a",
+		})).Error().To(MatchError(query.ErrNotFound))
+	})
 	It(
 		"Should error at construction when the window count value is invalid",
 		func(ctx SpecContext) {

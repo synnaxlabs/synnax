@@ -451,7 +451,7 @@ class TestReader:
         assert lines[1] == "1000000000,0"
         assert len(lines) == 11
 
-    def test_read_time_ranges(self, written: sy.Channel, client: sy.Synnax) -> None:
+    def test_times_with_data(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should read the samples of several time ranges in time order"""
         data_ch = written
         s = client.read(

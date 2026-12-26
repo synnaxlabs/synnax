@@ -247,11 +247,10 @@ func (o *tdmsOutput) own(name string) {
 	o.timePath = tdmsPath(name, timeColumn)
 }
 
-// tdmsNames returns the name each of channels takes in the file: its own
-// name, or its name and key when another channel or the time channel shares the name,
-// or when the name is the name of a column of another channel's samples of another
-// type. It returns a validation error when two channels or columns can still take the
-// same name.
+// tdmsNames returns the name each of channels takes in the file: its own name, or its
+// name and key when another channel or the time channel shares the name, or when the
+// name is the name of a column of another channel's samples of another type. It returns
+// a validation error when two channels or columns can still take the same name.
 func tdmsNames(channels []channel.Channel) (map[channel.Key]string, error) {
 	counts := map[string]int{timeColumn: 1}
 	for _, ch := range channels {
@@ -588,9 +587,6 @@ func (f *tdmsFile) next() (*tdmsChannel, int) {
 // commonStamps returns the number of stamps that a and b share from their first on.
 func commonStamps(a, b []telem.TimeStamp) int {
 	n := min(len(a), len(b))
-	if slices.Equal(a[:n], b[:n]) {
-		return n
-	}
 	for i := range n {
 		if a[i] != b[i] {
 			return i

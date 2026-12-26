@@ -10,6 +10,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sync/atomic"
@@ -129,7 +130,6 @@ type disk struct {
 	readings []diskReading
 	// lowDays is the DiskLowError.Days of the last report, or -1 for none.
 	lowDays int
-	failed  bool
 }
 
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
@@ -148,7 +148,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		ins:     cfg.Instrumentation,
 		fs:      fs,
 		dir:     dir,
-		clock:   cfg.Clock,
+		clock:   cmp.Or(cfg.Clock, xtime.Real),
 		reserve: min(maxDiskReserve, usage.TotalBytes/diskReserveShare),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
@@ -156,9 +156,6 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 	}
 	if cfg.DiskReserve != nil {
 		d.reserve = uint64(*cfg.DiskReserve)
-	}
-	if d.clock == nil {
-		d.clock = xtime.Real
 	}
 	if d.onError == nil {
 		d.onError = func(err error) { d.ins.L.Error("storage fault", zap.Error(err)) }
@@ -173,6 +170,7 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 // run reads the free space on an interval until ctx ends.
 func (d *disk) run(ctx context.Context) error {
 	due := make(chan struct{}, 1)
+	failed := false
 	for {
 		timer := d.clock.RunAt(
 			d.clock.Now().Add(diskReadInterval),
@@ -188,16 +186,16 @@ func (d *disk) run(ctx context.Context) error {
 		if err != nil {
 			// The last state stays: one failed read does not tell that room came or
 			// went.
-			if !d.failed {
+			if !failed {
 				d.ins.L.Error(
 					"failed to read the free space of the disk",
 					zap.Error(err),
 				)
 			}
-			d.failed = true
+			failed = true
 			continue
 		}
-		d.failed = false
+		failed = false
 		d.update(usage.AvailBytes)
 	}
 }

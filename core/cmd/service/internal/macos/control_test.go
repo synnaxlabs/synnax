@@ -67,7 +67,7 @@ var _ = Describe("Control job", func() {
 			Security:    newSecurity().path(),
 			StopTimeout: 5 * time.Second,
 		}
-		Expect(host.Install(binary)).To(Succeed())
+		Expect(host.Install(io.Discard, binary)).To(Succeed())
 	})
 	job := func() string {
 		return filepath.Join(root, "Library", "LaunchDaemons", controlLabel+".plist")
@@ -136,10 +136,10 @@ var _ = Describe("Control job", func() {
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
 
-		It("Should remove the job with the service", func() {
+		It("Should remove the job with the service", func(ctx SpecContext) {
 			launchctl.calls()
 			Expect(os.WriteFile(socket, nil, 0o600)).To(Succeed())
-			Expect(host.Uninstall()).To(Succeed())
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(launchctl.calls()).To(ContainElement("bootout " + controlTarget))
 			Expect(job()).ToNot(BeAnExistingFile())
 			Expect(socket).ToNot(BeAnExistingFile())
@@ -176,9 +176,13 @@ var _ = Describe("Control job", func() {
 				Expect(filepath.Join(launchctl.dir, "calls")).
 					ToNot(BeAnExistingFile())
 			},
-			Entry("another verb", "uninstall\n"),
+			Entry("another verb", "install\n"),
+			Entry("a password on the line", "setup secret\n"),
+			Entry("an uninstall with a path", "uninstall /tmp/evil\n"),
 			Entry("an argument", "start /tmp/evil\n"),
 			Entry("an argument of an administrator", "stop /tmp/evil\n"),
+			Entry("a path for the log", "log /tmp/evil\n"),
+			Entry("a path for the support file", "support-file /tmp/evil\n"),
 			Entry("a setting with no value", "set port\n"),
 			Entry("a setting with two values", "set port 9091 9092\n"),
 			Entry("an update with no version", "update\n"),
@@ -186,6 +190,19 @@ var _ = Describe("Control job", func() {
 			Entry("an update with a flag", "update --file=/tmp/evil\n"),
 			Entry("an update with a second argument", "update 0.64.0 --file\n"),
 			Entry("a file with a path", "update-file /tmp/evil\n"),
+			Entry("an update of the Core with no version", "core-update\n"),
+			Entry("an update of the Core with a file", "core-update --file=/tmp/x\n"),
+			Entry("an update of the Core with a flag",
+				"core-update 0.64.0 --file=/tmp/x\n"),
+			Entry("an update of the Core to a path", "core-update /tmp/evil\n"),
+			Entry("an update of the Core to a tag", "core-update v0.64.0\n"),
+			Entry("an update of the Core that waits, with a file",
+				"core-update-when-idle --file=/tmp/x\n"),
+			Entry("an update of the Core that waits, with no version",
+				"core-update-when-idle\n"),
+			Entry("a resume of the Core with a version", "core-update-resume 0.64.0\n"),
+			Entry("a cancel of the Core", "core-update-cancel\n"),
+			Entry("a file of the Core", "core-update-file\n"),
 			Entry("an undo to a backup", "undo 1793000000-0.60.1\n"),
 			Entry("a space", " start\n"),
 			Entry("other letters", "START\n"),
@@ -263,14 +280,14 @@ var _ = Describe("Control job", func() {
 				To(MatchError(ContainSubstring("failed to ask macOS to start the Core")))
 		})
 
-		It("Should tell when there is no service", func() {
-			Expect(host.Uninstall()).To(Succeed())
+		It("Should tell when there is no service", func(ctx SpecContext) {
+			Expect(host.Uninstall(ctx, GinkgoWriter, newTool(root, host))).To(Succeed())
 			Expect(host.RequestStart()).
 				To(MatchError(ContainSubstring("is not installed")))
 		})
 	})
 
-	Describe("RequestResume", func() {
+	Describe("The requests of the Core", func() {
 		// answerOnce answers one connection to the socket.
 		answerOnce := func() {
 			GinkgoHelper()
@@ -289,22 +306,60 @@ var _ = Describe("Control job", func() {
 			})
 		}
 
-		It("Should ask for the update as the Core", func() {
-			core := newCore(host.Binary())
-			answerOnce()
-			if os.Geteuid() != 0 {
-				Expect(host.RequestResume()).
-					To(MatchError("only the Core can ask for this"))
-				return
+		// resume gives RequestResume, which returns no process, the form of the others.
+		resume := func() (uint32, error) {
+			if err := host.RequestResume(); err != nil {
+				return 0, err
 			}
-			Expect(host.RequestResume()).To(Succeed())
-			Expect(core.args()).To(Equal("update resume --when-idle"))
-		})
+			return 1, nil
+		}
+		update := func(to string, whenIdle bool) func() (uint32, error) {
+			return func() (uint32, error) { return host.RequestUpdate(to, whenIdle) }
+		}
+		resumeNow := func() (uint32, error) { return host.RequestResumeNow() }
 
-		It("Should fail when nothing listens", func() {
-			Expect(host.RequestResume()).To(MatchError(
-				ContainSubstring("failed to ask macOS to start the update"),
-			))
-		})
+		DescribeTable("Should start the update only for root",
+			func(request func() (uint32, error), args string) {
+				core := newCore(host.Binary())
+				answerOnce()
+				if os.Geteuid() != 0 {
+					Expect(request()).Error().
+						To(MatchError("only the Core can ask for this"))
+					return
+				}
+				Expect(request()).To(BeNumerically(">", 0))
+				Expect(core.args()).To(Equal(args))
+			},
+			Entry("the update that waits, when nothing records", resume,
+				"update resume --when-idle"),
+			Entry("the update that waits, now", resumeNow, "update resume"),
+			Entry("an update", update("0.64.0", false), "update 0.64.0 --detached"),
+			Entry("an update that waits", update("0.64.0-rc.1", true),
+				"update 0.64.0-rc.1 --detached --when-idle"),
+		)
+
+		DescribeTable("Should start nothing for root with a version that is not one",
+			func(to string, whenIdle bool) {
+				Expect(os.Remove(host.Binary())).To(Succeed())
+				answerOnce()
+				Expect(host.RequestUpdate(to, whenIdle)).Error().
+					To(MatchError("the request is not known"))
+			},
+			Entry("a flag", "--file=/tmp/x", false),
+			Entry("a flag, later", "--file=/tmp/x", true),
+			Entry("a version and a flag", "0.64.0 --file=/tmp/x", false),
+			Entry("a path", "/tmp/x", false),
+		)
+
+		DescribeTable("Should fail when nothing listens",
+			func(request func() (uint32, error)) {
+				Expect(request()).Error().To(MatchError(
+					ContainSubstring("failed to ask macOS to start the update"),
+				))
+			},
+			Entry("the update that waits, when nothing records", resume),
+			Entry("the update that waits, now", resumeNow),
+			Entry("an update", update("0.64.0", false)),
+		)
 	})
 })

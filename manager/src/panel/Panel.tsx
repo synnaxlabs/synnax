@@ -9,6 +9,7 @@
 
 import "@/panel/Panel.css";
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
@@ -35,13 +36,13 @@ const Update = (): ReactElement | null => {
       <Status.Summary
         level="small"
         variant="error"
-        message={Core.describeUpdateFailure(update)}
+        message={installation.describeUpdateFailure(update)}
         center={false}
         overflow="fade"
       />
     );
   if (condition !== "updating" || update == null) return null;
-  const { value, label } = Core.measureUpdate(update);
+  const { value, label } = installation.measureUpdate(update);
   return (
     <Flex.Box y gap="medium" className={CSS.BE("panel", "progress")}>
       <Progress.Progress value={value} aria-label={label} />
@@ -54,7 +55,7 @@ const Update = (): ReactElement | null => {
 
 const Header = (): ReactElement => {
   const core = Native.useCore();
-  const { variant, title, reason } = Core.describe(core);
+  const { variant, title, reason, detail } = Core.describe(core);
   const { host, condition, state } = core;
   const address = state?.addresses.at(0);
   return (
@@ -98,6 +99,11 @@ const Header = (): ReactElement => {
           {reason}
         </Text.Text>
       )}
+      {Core.isDiskFull(core) && (
+        <Status.Description level="small" color={9} overflow="wrap">
+          {detail}
+        </Status.Description>
+      )}
       <Update />
       <Change.Failure hideError center={false} overflow="fade" />
     </Flex.Box>
@@ -107,7 +113,8 @@ const Header = (): ReactElement => {
 /** What a person most likely wants now. Empty when the Core needs nothing. */
 const Actions = (): ReactElement | null => {
   const { closePanel, openConsole, openWindow } = Native.useBridge();
-  const { condition } = Native.useCore();
+  const core = Native.useCore();
+  const { condition } = core;
   const buttonProps = {
     role: "menuitem",
     size: "small",
@@ -116,6 +123,21 @@ const Actions = (): ReactElement | null => {
   } as const;
   switch (condition) {
     case "running":
+      if (!Core.isSetupLeft(core)) return null;
+      return (
+        <Flex.Box x className={CSS.BE("panel", "actions")}>
+          <Button.Button
+            {...buttonProps}
+            variant="filled"
+            onClick={() => {
+              closePanel();
+              openWindow();
+            }}
+          >
+            Finish setup
+          </Button.Button>
+        </Flex.Box>
+      );
     case "starting":
     case "stopping":
     case "updating":
@@ -226,6 +248,7 @@ export const Panel = (): ReactElement => {
                 <Menu.Divider />
                 <Activity.List
                   activities={state.activities}
+                  diskFull={Core.isDiskFull(core)}
                   className={CSS.BE("panel", "activities")}
                 />
               </>

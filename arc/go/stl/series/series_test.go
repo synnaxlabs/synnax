@@ -890,6 +890,36 @@ var _ = Describe("Series", func() {
 	describeF32()
 	describeF64()
 
+	Describe("set_element of a view", func() {
+		It("Should leave the memory that the view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV[int64](1, 2)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_i64",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.I64(9),
+			)
+			Expect(MustBeOK(ss.Get(h)).Unmarshal[int64]()).To(Equal([]int64{9, 2}))
+			Expect(shared.Unmarshal[int64]()).To(Equal([]int64{1, 2}))
+		})
+
+		It("Should leave the memory that a bool view shares", func(ctx SpecContext) {
+			shared := telem.NewSeriesV(false, false)
+			h := ss.StoreView(shared)
+			callU32(
+				ctx,
+				"set_element_bool",
+				testutil.U32(h),
+				testutil.U32(0),
+				testutil.U32(1),
+			)
+			Expect(MustBeOK(ss.Get(h)).ValueAt[bool](0)).To(BeTrue())
+			Expect(shared.ValueAt[bool](0)).To(BeFalse())
+		})
+	})
+
 	Describe("negate", func() {
 		It("Should negate signed i32 types", func(ctx SpecContext) {
 			for _, suffix := range []string{"i8", "i16", "i32"} {

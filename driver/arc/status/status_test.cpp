@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/pipe.h"
@@ -25,7 +26,6 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/stl/testutil/testutil.h"
@@ -104,12 +104,7 @@ using testutil::unique_name;
 
 /// @brief opens the runtime state of ir.
 std::shared_ptr<::arc::runtime::state::State> open_state(const ::arc::ir::IR &ir) {
-    return ASSERT_NIL_P(
-        ::arc::runtime::state::State::open(
-            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-            ::arc::runtime::errors::noop_handler
-        )
-    );
+    return ASSERT_NIL_P(::arc::runtime::state::State::open(ir));
 }
 
 /// @brief creates the one node of ir with factory, on its node state in s.
@@ -487,6 +482,26 @@ TEST_F(StatusTest, DropsASetTooLargeForTheOutbox) {
     EXPECT_FALSE(replay);
     EXPECT_TRUE(created->is_output_truthy(0));
     EXPECT_EQ(this->outbox->size(), 0);
+}
+
+/// @brief it should report and drop a set whose key is not valid UTF-8, without a
+/// retry, so a sequence step moves on.
+TEST_F(StatusTest, DropsASetWithAnInvalidUTF8Key) {
+    const auto reports = std::make_shared<Reports>();
+    const auto f = set_spec().config({"pump \xFF", "msg", "info"});
+    Module module(this->outbox, this->keys, recordingReporter(reports));
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    bool replay = false;
+    auto ctx = make_context();
+    ctx.mark_self_changed = [&] { replay = true; };
+    ASSERT_NIL(created->next(ctx));
+    EXPECT_FALSE(replay);
+    EXPECT_TRUE(created->is_output_truthy(0));
+    EXPECT_EQ(this->outbox->size(), 0);
+    ASSERT_EVENTUALLY_EQ(reports->snapshot().size(), 1);
+    const auto got = reports->snapshot();
+    EXPECT_EQ(got[0].message, SET_FAILURE_MSG);
+    EXPECT_THAT(got[0].description, ::testing::HasSubstr("is not valid UTF-8"));
 }
 
 /// @brief it should run again after the retry interval while the outbox refuses its

@@ -161,7 +161,7 @@ func (e *benchIterEnv) openWriter(
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
 	}
-	return w, append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+	return w, append(channel.Keys{w.Clocks()[keys[0]]}, keys...)
 }
 
 func (e *benchIterEnv) writeData(

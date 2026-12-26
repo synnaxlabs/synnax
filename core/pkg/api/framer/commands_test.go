@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,14 +61,11 @@ var _ = Describe("Task commands", func() {
 		objects ...resource.ID,
 	) resource.ID {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
-			Name: "api-framer-" + uuid.New().String(),
-		}))
-		MustSucceed(rbactestutil.Grant(
-			ctx, db, rbacSvc, userSvc, u.Key,
+		u := createUserWith(
+			ctx,
 			access.AllActions,
 			resource.ID{Type: resource.TypeFramer},
-		))
+		)
 		if len(objects) > 0 {
 			MustSucceed(rbactestutil.Grant(
 				ctx, db, rbacSvc, userSvc, u.Key,
@@ -191,6 +187,54 @@ var _ = Describe("Task commands", func() {
 			resource.TypeOPCUAServer,
 			resource.TypeModbusServer,
 		),
+		Entry(
+			"HTTP",
+			"http_scan",
+			resource.TypeHTTPServer,
+			resource.TypeModbusServer,
+		),
+	)
+
+	DescribeTable("HTTP and EtherCAT commands",
+		func(
+			ctx SpecContext,
+			taskType, cmdType string,
+			target resource.Type,
+			args msgpack.EncodedJSON,
+		) {
+			t := createTask(ctx, taskType)
+			cmd := command(t, cmdType, args)
+			By("Refusing a subject that may only retrieve records")
+			reader := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, reader, cmd)).To(MatchError(access.ErrDenied))
+			By("Allowing a subject that may update the task")
+			editor := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, editor, cmd)).To(Succeed())
+			By("Allowing a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, cmd)).To(Succeed())
+		},
+		Entry("HTTP test_connection", "http_scan", "test_connection",
+			resource.TypeHTTPServer, nil),
+		Entry("HTTP sample of a stored server", "http_scan", "sample",
+			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"server": uuid.New().String()}),
+		Entry("HTTP command with a grant", "http_scan", "other",
+			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"grant": uuid.New().String()}),
+		Entry("EtherCAT test_interface", "ethercat_scan", "test_interface",
+			resource.TypeEtherCATMaster,
+			msgpack.EncodedJSON{"interface": "eth0"}),
+	)
+
+	DescribeTable("Samples that only read a stored record",
+		func(ctx SpecContext, taskType string) {
+			t := createTask(ctx, taskType)
+			subject := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, subject, command(t, "sample", nil))).To(Succeed())
+		},
+		Entry("Kafka", "kafka_scan"),
+		Entry("MQTT", "mqtt_scan"),
 	)
 
 	It("Should allow a connection test on a scan task that the check does not cover",

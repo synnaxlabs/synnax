@@ -29,9 +29,30 @@ class Synnax;
 }
 
 namespace driver::pipeline {
+/// @brief when the commands of one frame reached the Driver.
+struct ArrivalTimes {
+    /// @brief the time of each channel that by_channel does not name.
+    std::chrono::steady_clock::time_point at;
+    /// @brief the time of each channel, when the commands of the frame can differ.
+    std::vector<std::pair<synnax::channel::Key, std::chrono::steady_clock::time_point>>
+        by_channel;
+
+    /// @returns when the command of channel arrived.
+    [[nodiscard]] std::chrono::steady_clock::time_point
+    of(const synnax::channel::Key channel) const {
+        for (const auto &[key, time]: this->by_channel)
+            if (key == channel) return time;
+        return this->at;
+    }
+};
+
 /// @brief an object that writes data to a controller or other resource.
 class Sink {
 public:
+    /// @brief called on the pipeline thread before each write() with the arrival times
+    /// of its frame. A sink that holds commands after write() ages them from these.
+    virtual void arrived(const ArrivalTimes &times) {}
+
     /// @brief writes the given frame to the sink, returning an error if one occurs. On
     /// an error that matches driver::errors::TEMPORARY_HARDWARE_ERROR, the pipeline
     /// backs off, until the breaker runs out of retries. With a max command age, it

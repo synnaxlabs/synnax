@@ -404,7 +404,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if !r.clean || r.frameStart()+log.FrameHeaderSize > r.size {
 		checks = e.scanTails()
 		if len(checks.damaged) > 0 {
-			records = e.repairTails(e.state.Replayed(), &checks)
+			records = e.repairTails(e.state.ReplaySnapshot(), &checks)
 		}
 		records = append(records, &log.Restart{})
 	}
@@ -1159,7 +1159,8 @@ func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
 // scanSegments calls f with each live record of keys, which rise, in one load. A switch
 // can move a record from the head to a part between loads. For a part that it cannot
 // read, it sends the error to the error handler and calls unread with the loaded
-// Channels of keys, while the parts that they name stay.
+// Channels of keys, while the parts that they name stay. It can call f with some
+// records of that part first.
 func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),

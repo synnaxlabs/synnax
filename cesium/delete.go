@@ -190,11 +190,16 @@ func (db *DB) Clocks(
 // handlers, so a handler may call the DB. DeleteTimeRange waits until Run or Close
 // starts, deletes from every channel or from none, and returns ErrDBClosed after Close
 // or the stop of Run. While the recovery entry of Open is pending, it deletes nothing
-// and returns the cause. A commit that reaches tr fails with a HeldError that also
-// wraps validate.ErrValidation, and DeleteTimeRange fails with a HeldError when the
-// claim of an open writer, or the range of a DeleteTimeRange in flight on one of its
-// channels, reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight
-// on one of its channels.
+// and returns the cause. A commit that reaches tr waits until the delete ends.
+// DeleteTimeRange fails with a HeldError when the claim of a bounded writer, or the
+// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
+// it waits until no other DeleteTimeRange is in flight on one of its channels.
+//
+// A writer that is not bounded goes on during the delete. In each channel that it
+// records, the delete keeps the newest durable sample and each sample that is not
+// durable yet, and in an index each timestamp that a sample left needs. When tr also
+// holds data of such a channel that is newer than its recording, the delete deletes
+// nothing and returns an error that wraps validate.ErrValidation.
 //
 // In a channel of a type with keyframes, the delete can end before tr does: at the
 // keyframe that the first sample after tr needs. The delete of the clock of that

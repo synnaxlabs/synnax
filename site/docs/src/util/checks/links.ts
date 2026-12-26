@@ -61,7 +61,7 @@ const checkRef = async (
   try {
     url = new URL(href, `${INTERNAL}${base}`);
   } catch {
-    return { reason: `unparseable href "${href}"`, external: false };
+    return { reason: `unparsable href "${href}"`, external: false };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (url.host === SELF_HOST)

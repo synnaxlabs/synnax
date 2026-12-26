@@ -7,6 +7,7 @@ alamos/ts/node_modules
 arc/ts/node_modules
 client/ts/node_modules
 client/ts/examples/node/node_modules
+configs/bench/node_modules
 configs/eslint/node_modules
 configs/stylelint/node_modules
 configs/ts/node_modules
@@ -14,10 +15,14 @@ configs/vite/node_modules
 console/node_modules
 drift/node_modules
 freighter/ts/node_modules
+infra/agent-cli/node_modules
 lyra/node_modules
+manager/node_modules
 oracle/lsp/extensions/vscode/node_modules
 pluto/node_modules
+site/common/node_modules
 site/docs/node_modules
+site/foundation/node_modules
 site/portal/node_modules
 site/www/node_modules
 studio/node_modules
