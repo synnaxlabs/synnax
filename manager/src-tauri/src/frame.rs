@@ -56,7 +56,7 @@ fn color(
         } else {
             colors.light
         };
-        // Windows takes 0x00BBGGRR.
+        // Windows takes the red in the lowest byte.
         set(window, part, (color.swap_bytes() >> 8).cast_signed())
     };
     draw(window, window.theme()?)?;
