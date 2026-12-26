@@ -48,6 +48,7 @@ var publicKeys = keys{
 	"check-reads":                     nil,
 	"config":                          nil,
 	"config-version":                  nil,
+	ConsoleUpdatesKey:                 nil,
 	"data":                            nil,
 	"debug":                           nil,
 	"disable-channel-name-validation": nil,

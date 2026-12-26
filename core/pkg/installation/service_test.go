@@ -81,7 +81,7 @@ var _ = Describe("Service", func() {
 				[]installation.Address{{Host: "localhost", Port: 9090}},
 			)
 			clock.Advance(time.Minute)
-			info := MustSucceed(s.Info())
+			info := MustSucceed(s.Info(true))
 			Expect(info.State.Version).To(Equal("0.63.0"))
 			Expect(info.State.Phase).To(Equal(installation.PhaseRunning))
 			Expect(info.State.Addresses).To(HaveLen(1))
@@ -89,21 +89,21 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should return no disk space for a Core with its data in memory", func() {
-			info := MustSucceed(open().Info())
+			info := MustSucceed(open().Info(true))
 			Expect(info.FreeSpace).To(BeNil())
 			Expect(info.LastBackup).To(BeNil())
 		})
 
 		It("Should return the free space of the disk with the data", func() {
 			reporter.Data = dir
-			info := MustSucceed(open().Info())
+			info := MustSucceed(open().Info(true))
 			Expect(info.FreeSpace).To(HaveValue(BeNumerically(">", 0)))
 			Expect(info.LastBackup).To(BeNil())
 		})
 
 		It("Should fail when it cannot read the disk", func() {
 			reporter.Data = filepath.Join(dir, "none")
-			Expect(open().Info()).Error().To(MatchError(os.ErrNotExist))
+			Expect(open().Info(true)).Error().To(MatchError(os.ErrNotExist))
 		})
 	})
 

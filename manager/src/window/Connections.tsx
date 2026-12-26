@@ -27,22 +27,54 @@ import { Group, Line } from "@/window/Group";
 interface SettingProps {
   label: string;
   value: boolean;
-  onAsk: () => void;
+  /** Whether the change starts with the click and no question comes first. */
+  immediate?: boolean;
+  onChange: (next: boolean) => void;
 }
 
-// The question that follows a click names the administrator.
-const Setting = ({ label, value, onAsk }: SettingProps): ReactElement => {
+const Setting = ({
+  label,
+  value,
+  immediate = false,
+  onChange,
+}: SettingProps): ReactElement => {
   const core = Native.useCore();
   return (
     <Line label={label}>
+      {immediate && <Change.Lock />}
       <Input.Switch
         size="tiny"
         aria-label={label}
         value={value}
-        onChange={onAsk}
+        onChange={onChange}
         disabled={Core.isWaiting(core)}
       />
     </Line>
+  );
+};
+
+type ConsoleUpdatesProps = Pick<installation.State, "consoleUpdates" | "addresses">;
+
+/** Whether the Console can update the Core. The change interrupts nothing. */
+const ConsoleUpdates = ({
+  consoleUpdates,
+  addresses,
+}: ConsoleUpdatesProps): ReactElement => {
+  const { change } = Native.useBridge();
+  return (
+    <>
+      <Setting
+        label="Allow updates from the Console"
+        value={consoleUpdates}
+        immediate
+        onChange={(on) => change({ type: "set_console_updates", on })}
+      />
+      {consoleUpdates && !addresses.some(({ secure }) => secure) && (
+        <Text.Text level="small" color={9} overflow="wrap">
+          The Console can update the Core only when connections are encrypted.
+        </Text.Text>
+      )}
+    </>
   );
 };
 
@@ -87,12 +119,16 @@ export interface ConnectionsProps {
   onAsk: (question: Core.Question) => void;
 }
 
-/** Who can connect to the Core, and what other computers need to trust it. */
+/**
+ * Who can connect to the Core, whether the Console can update it, and what other
+ * computers need to trust it.
+ */
 export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null => {
   const core = Native.useCore();
   const connections = Core.readConnections(core);
   const authority = Core.readAuthority(core);
-  if (connections == null && authority == null) return null;
+  if (core.condition !== "running" || core.state == null) return null;
+  const { consoleUpdates, addresses } = core.state;
   return (
     <Group>
       {connections != null && (
@@ -100,20 +136,12 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
           <Setting
             label="Encrypt connections"
             value={connections.encrypted}
-            onAsk={() =>
-              onAsk(connections.encrypted ? "encryption_off" : "encryption_on")
-            }
+            onChange={(on) => onAsk(on ? "encryption_on" : "encryption_off")}
           />
           <Setting
             label="Let other computers connect"
             value={connections.otherComputers}
-            onAsk={() =>
-              onAsk(
-                connections.otherComputers
-                  ? "other_computers_off"
-                  : "other_computers_on",
-              )
-            }
+            onChange={(on) => onAsk(on ? "other_computers_on" : "other_computers_off")}
           />
           {connections.otherComputers && core.firewallOpen === false && (
             <Flex.Box x align="center" gap="large">
@@ -131,6 +159,7 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
           )}
         </>
       )}
+      <ConsoleUpdates consoleUpdates={consoleUpdates} addresses={addresses} />
       {authority != null && <Certificate authority={authority} />}
     </Group>
   );

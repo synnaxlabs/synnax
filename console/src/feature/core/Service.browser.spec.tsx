@@ -135,7 +135,11 @@ describe("Core.Service", () => {
   });
 
   it("should wait for an answer before it reads again", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
     onTestFinished(() => {
       vi.useRealTimers();
     });
@@ -223,6 +227,8 @@ describe("Core.Service", () => {
     retrieve.mockImplementation(() => json(createInfo({ activities: [] })));
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
+    const { className } = dialog.getByRole("button", { name: /^Restart/ });
+    expect(className).toContain("lyra--status-error");
   });
 
   it("should name a recording that starts while the question is open", async () => {

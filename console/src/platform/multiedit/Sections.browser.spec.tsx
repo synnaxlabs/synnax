@@ -104,3 +104,15 @@ describe("StalenessSection", () => {
     expect(field().placeholder).toBe("Mixed");
   });
 });
+
+describe("Reach", () => {
+  it("should tell how many of the elements a section edits", () => {
+    const { container } = render(<MultiEdit.Reach count={2} total={5} />);
+    expect(container.textContent).toBe("2 of 5");
+  });
+
+  it("should show nothing for a section that edits every element", () => {
+    const { container } = render(<MultiEdit.Reach count={5} total={5} />);
+    expect(container.textContent).toBe("");
+  });
+});

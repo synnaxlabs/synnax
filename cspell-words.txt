@@ -237,6 +237,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -325,6 +326,7 @@ gleak
 globex
 glog
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -706,6 +708,7 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
 shirou
 shownormal
@@ -714,6 +717,8 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem

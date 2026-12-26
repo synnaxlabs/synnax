@@ -10,18 +10,15 @@
 package icd
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Handle returns an error wrapping validate.ErrValidation, as only the Core creates an
 // ICD.
 func (CreatePayload) Handle(ICD) (ICD, error) {
-	return ICD{}, errors.Wrap(
-		validate.ErrValidation, "only the Core dispatches an ICD create",
-	)
+	return ICD{}, actions.CoreOnlyError("an ICD create")
 }
 
 // Handle applies the set to the ICD's name, messages, framing, or project.
