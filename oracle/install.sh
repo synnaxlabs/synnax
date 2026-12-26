@@ -20,6 +20,7 @@ ORACLE_ROOT="$SCRIPT_DIR"
 EXTENSION_DIR="$ORACLE_ROOT/lsp/extensions/vscode"
 INSTALL_DIR="$HOME/.local/bin"
 LOCK_FILE="/tmp/oracle-install.lock"
+LOCK_TIMEOUT=300
 START_TIME=$(date +%s)
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -134,15 +135,26 @@ elapsed() {
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 acquire_lock() {
-    if [ -f "$LOCK_FILE" ]; then
-        local pid=$(cat "$LOCK_FILE" 2> /dev/null)
-        if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
-            fail "Another installation is running (PID: $pid)"
+    local start pid waiting=""
+    start=$(date +%s)
+    until (set -o noclobber && echo $$ > "$LOCK_FILE") 2> /dev/null; do
+        pid=$(cat "$LOCK_FILE" 2> /dev/null) || true
+        # An empty lock is one that its holder has made but not yet written.
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; then
+            rm -f "$LOCK_FILE"
+            continue
+        fi
+        if [ $(($(date +%s) - start)) -ge $LOCK_TIMEOUT ]; then
+            fail "Timed out after ${LOCK_TIMEOUT}s waiting for another installation"
+            info "If no installation is running, delete $LOCK_FILE"
             exit 1
         fi
-        rm -f "$LOCK_FILE"
-    fi
-    echo $$ > "$LOCK_FILE"
+        if [ -n "$pid" ] && [ "$pid" != "$waiting" ]; then
+            info "Waiting for install PID $pid"
+            waiting=$pid
+        fi
+        sleep 1
+    done
 }
 
 release_lock() {
