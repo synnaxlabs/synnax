@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -110,12 +112,10 @@ class Harness:
         login = f"SSH_CONNECTION={client} 40000 10.0.0.9 22\0" if client else ""
         (entry / "environ").write_text(f"TOKEN=hidden\0{login}HOME=/home/me\0")
         (entry / "ps").write_text(f"{process.pid} {age} S {name}\n")
-        self.set_start(process.pid, 100)
+        # The start is field 22.
+        fields = " ".join(["S", *["0"] * 18, "100", "0"])
+        (entry / "stat").write_text(f"{process.pid} (a (b) c) {fields}\n")
         return process.pid
-
-    def set_start(self, pid: int, start: int) -> None:
-        fields = " ".join(["S", *["0"] * 18, str(start), "0"])
-        (self.proc / str(pid) / "stat").write_text(f"{pid} (a (b) c) {fields}\n")
 
     def wait_for(self, pid: int, *, stopped: bool) -> None:
         """Waits until the process is stopped, or until it runs."""
@@ -226,14 +226,17 @@ class TestFreeze:
     def test_continues_no_later_process_with_the_same_id(
         self, harness: Harness
     ) -> None:
-        build = harness.start("10.0.0.2")
-        harness.run("pause", "42-1")
-        harness.run("freeze", "42-1")
-        harness.wait_for(build, stopped=True)
-        harness.set_start(build, 200)
+        listed, later = harness.start("10.0.0.2"), harness.start("10.0.0.2")
+        for pid in (listed, later):
+            os.kill(pid, signal.SIGSTOP)
+            harness.wait_for(pid, stopped=True)
+        # Both processes started at 100.
+        (harness.dir / "hitl.frozen.42-1").write_text(
+            f"{later} 99 go\n{listed} 100 go\n"
+        )
         harness.run("release", "42-1")
-        time.sleep(0.5)
-        assert is_stopped(build)
+        harness.wait_for(listed, stopped=False)
+        assert is_stopped(later)
 
     @pytest.mark.parametrize("case", ["no pause", "no login"])
     def test_stops_nothing_without_a_pause_or_a_login(
