@@ -1,0 +1,201 @@
+---
+title: "Allen-Bradley read task"
+description: "Read the tags of a ControlLogix or CompactLogix controller into channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+An Allen-Bradley read task reads the tags of one ControlLogix or CompactLogix controller
+into channels. For example, it can record the speed of a pump from the tag
+`Program:Main.Pump.Speed` at 10 Hz.
+
+Before you start, you need a
+[connected controller](/reference/hardware/allen-bradley/connect-controller).
+
+<Divider.Divider x />
+
+## Tag names
+
+Write a tag as Studio 5000 shows it. Uppercase and lowercase letters are the same:
+
+| Tag                     | Reads                                                |
+| ----------------------- | ---------------------------------------------------- |
+| `Tank_Level`            | A controller tag.                                    |
+| `Program:Main.Speed`    | The tag `Speed` of the program `Main`.               |
+| `Pump.Status.Running`   | A member of a structure.                             |
+| `Temps[3]`, `Grid[1,2]` | One element of an array.                             |
+| `Faults.4`              | Bit 4 of an integer, as 0 or 1.                      |
+| `Local:1:I.Data.0`      | Bit 0 of the input data of the I/O module in slot 1. |
+
+Each channel reads one number or one BOOL. To record a structure or an array, add a
+channel for each member or element. Synnax does not read a STRING.
+
+The controller sends the type of each tag, and the Driver converts the value to the data
+type of the channel. Pick a data type that holds every value of the tag:
+
+| Tag type              | Data type           |
+| --------------------- | ------------------- |
+| BOOL, or one bit      | `uint8`             |
+| SINT, INT, DINT, LINT | `int8` to `int64`   |
+| USINT to ULINT        | `uint8` to `uint64` |
+| REAL                  | `float32`           |
+| LREAL                 | `float64`           |
+
+The Driver puts many tags in each request, and reads the neighbors in an array together.
+An array is the fastest way to read hundreds of values. The Driver timestamps each read
+with the computer clock. See [timing](/reference/hardware/tasks#timing).
+
+<Divider.Divider x />
+
+## Create an Allen-Bradley read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the controller and select **Create read task**.
+2. Set **Sample rate** and **Stream rate**.
+3. In the channel list, enter the **Tag** of the channel and select its **Data type**.
+   To add more, click **Add channel**.
+4. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates the channels and names each one after its tag, such as
+`Program_Main_Pump_Speed`. When you read the same tag with the same data type in another
+task, both tasks use the same channel.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create them first. The task takes the data type of each
+channel.
+
+```python
+import synnax as sy
+from synnax import logix
+
+controller = client.logix.controllers.retrieve(name="Pump skid PLC")
+speed = client.channels.create(name="pump_speed", data_type=sy.DataType.FLOAT32)
+running = client.channels.create(name="pump_running", data_type=sy.DataType.UINT8)
+
+task = logix.ReadTask(
+    name="Pump skid",
+    device=controller.key,
+    sample_rate=10,
+    stream_rate=5,
+    channels=[
+        logix.ReadChannel(tag="Program:Main.Pump.Speed", channel=speed.key),
+        logix.ReadChannel(tag="Program:Main.Pump.Status.0", channel=running.key),
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create them first.
+
+```typescript
+import { logix } from "@synnaxlabs/client";
+
+const controller = await client.logix.controllers.retrieve({ name: "Pump skid PLC" });
+const speed = await client.channels.create({
+  name: "pump_speed",
+  dataType: "float32",
+});
+
+const task = await client.tasks.create({
+  name: "Pump skid",
+  rack: controller.rack,
+  type: "logix_read",
+  config: logix.readConfigZ.parse({
+    device: controller.key,
+    sampleRate: 10,
+    streamRate: 5,
+    channels: [
+      { tag: "Program:Main.Pump.Speed", dataType: "float32", channel: speed.key },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                                                                                                                                                              |
+| ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device`               |         | The key of the controller.                                                                                                                                                                         |
+| `sample_rate`          | 10 Hz   | How often the Driver reads the tags. Up to 50,000 Hz, but the controller sets the real limit.                                                                                                      |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).                                                                                                                                            |
+| `nan_fill_enabled`     | `false` | A tag with a bad value writes NaN to its `float32` or `float64` channel, and the other channels keep their sample. Without it, one bad tag skips the sample of every channel that the task stores. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                                                                                                                                          |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                                                                                                                                                       |
+
+<Divider.Divider x />
+
+## Channel options
+
+| Field       | Default     | Notes                                                                                           |
+| ----------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| `tag`       |             | The [name of the tag](#tag-names).                                                              |
+| `data_type` | `"float32"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
+| `channel`   |             | The key of the channel that records the value.                                                  |
+| `disabled`  | `false`     | Leaves the channel out of the task.                                                             |
+
+<Divider.Divider x />
+
+## Tare channels
+
+Tare sets the current value of a `float32` or `float64` channel to zero. The task must
+be running.
+
+1. In the channel list, click **Tare** on a float channel. To tare several channels,
+   select them, right-click, and select **Tare**.
+2. The values of those channels start from zero.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+### "Received bad values"
+
+The controller refused a tag, or its value does not fit in the channel. The description
+names each channel, its tag, and one of these reasons:
+
+- **"the controller has no tag or array element of this name"** -> check the spelling in
+  Studio 5000. A program tag needs `Program:` and the name of its program. The Driver
+  asks for the tag again every 5 seconds, so a tag that you download later starts to
+  read by itself.
+- **"check External Access"** -> in Studio 5000, set **External Access** of the tag to
+  **Read/Write** or **Read Only**.
+- **"it is a structure"** -> add the name of a member, such as `Motor.Speed`.
+- **"it is a STRING"** -> Synnax reads only numbers and BOOLs.
+- **"its value does not fit"** -> select a larger data type.
+
+The task keeps running and reads the tags again at the next sample. While a tag has a
+bad value, the task stores no sample for any of its channels. To keep the others,
+disable the channel, or turn on NaN fill in the task.
+
+### The connection dropped
+
+The task keeps running and shows the warning "Failed to read data". The Driver connects
+again by itself when the controller answers, usually within 5 seconds.
+
+### The task cannot keep the sample rate
+
+A controller answers slower when its program uses most of its time. Lower the **Sample
+rate**, or put the values that you read together in one array.
+
+For other problems, see
+[Connect to an Allen-Bradley controller](/reference/hardware/allen-bradley/connect-controller#troubleshooting)
+and [Troubleshoot hardware](/reference/hardware/troubleshooting).

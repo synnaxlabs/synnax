@@ -9,7 +9,6 @@
 
 Plan review: 2026-12-25, the shape holds with fixes in place (what a bad tag costs the
 other tags, binding keys, the reason for no ICD, health checks, browse limit, touches).
-One ruling is open: whether a bad tag may skip the sample of the other tags (§3.4).
 
 ## 0 Summary
 
@@ -85,8 +84,10 @@ Controller struct {
 - **One write for each tag**: The controller writer refuses a second write to a tag, as
   `modbus.Server` does for an address. Two reads of one tag are fine, because two tasks
   can sample it at different rates. Logix tag names are not case sensitive (1756-PM004),
-  so tags compare without case, and the record keeps the case that the user typed. A
-  deploy finds the channel of a tag the same way, in the Console and in Python.
+  so tags compare without case, and the record keeps the case that the user typed.
+- **Which channel a deploy takes**: One that the controller binds to the same tag, with
+  the data type of the task channel. With no such channel, the Console creates one, so a
+  new data type makes a new channel. Python takes the data type from the channel itself.
 - **No setting for timeouts or connections**: The Driver picks both (§3.2, §3.4). Either
   can become an optional field later with no migration.
 
@@ -120,20 +121,19 @@ ourselves was rejected: it is about 22,000 lines of C that others already test o
 controllers.
 
 - **License**: We take it under MPL 2.0. It asks us to tell customers where the source
-  is, our changes included. A **Third-party software** page in the docs lists each
-  library in `vendor/` with its license and source. open62541 has the same license and
-  no such notice today, so the page fixes that too.
+  is, our changes included. The Allen-Bradley docs name the library, its license, and
+  both sources.
 - **Patch**: The library keeps the type from a tag's first read and skips the type bytes
   of later replies (`src/libplctag/protocols/ab/eip_cip.c:892`). After a tag changed
   from `DINT` to `REAL`, its handle still reported `DINT` and read 2.5 as 1,075,838,976.
   `vendor/libplctag/patch.py` makes such a read fail. It follows `vendor/soem/patch.py`,
   which fails the build when the patched text changes.
-- **Settings we never use**: `read_cache_ms`, which can leave a read waiting forever
-  (libplctag issue 699), and `auto_sync`, which costs about three times the CPU of our
-  own loop.
-- **Known defect**: A packed request that the controller refuses is retried until it
-  times out (issue 697). It delays an error and changes no value. The fix is on the
-  library's development branch, and we take 2.7.4 when it ships.
+- **Settings we never use**: `auto_sync` costs about three times the CPU of our own
+  loop. `read_cache_ms` returns old values, and a user reports reads that never end with
+  it (libplctag issue 699, cause not confirmed).
+- **Known defect**: A user reports that a packed request that the controller refuses is
+  retried until it times out (issue 697). It delays an error and changes no value. The
+  maintainer says that 2.7.4 will fix it, and we take that release when it ships.
 
 ### 3.2 Reads
 
@@ -144,8 +144,11 @@ into as few packets as fit.
 
 - **Arrays**: Neighboring elements of one array become one block read, with gaps of up
   to 16 elements. `block::plan` of Modbus does this grouping today, so it moves to
-  `driver/common` with a wider start index, and both use it. A refused block splits into
-  single tags, so one index past the end does not lose the rest.
+  `driver/common` with a wider start index, and both use it. A refused block splits in
+  halves until the bad index stands alone, so one index past the end does not lose the
+  rest.
+- **Large blocks**: A block of more than 64 elements travels in its own packet. In a
+  shared one, it takes the room of the small tags beside it.
 - **Structures**: Each member is read by name. Reading a whole structure in one request
   was rejected. It needs the layout from the controller and a check for program changes
   on every cycle, Rockwell's structure handle does not change with every layout change,
@@ -187,8 +190,10 @@ more try.
 ### 3.4 Errors and outages
 
 A request times out after 1 s. The library reconnects by itself, with a delay that we
-cap at 5 s (`connection_retry_max_delay_ms`). In the test, a handle made while the
-controller was off read its first value 0.8 s after the controller started.
+cap at 5 s (`connection_retry_max_delay_ms`). A controller that stops answering holds
+its connection for 2 s, the fixed reply limit of the library, before the reconnect
+starts. In the test, a handle made while the controller was off read its first value 0.8
+s after the controller started.
 
 | Condition                    | Read task                                     | Write task                           |
 | ---------------------------- | --------------------------------------------- | ------------------------------------ |
@@ -197,7 +202,7 @@ controller was off read its first value 0.8 s after the controller started.
 | Tag missing or refused       | Bad value (below); warns by name              | Drops that command and warns by name |
 | Tag changed type             | One bad value, then reads the new type        | New handle, one more try             |
 | Program download in progress | Bad values, with one warning                  | Commands refused, with one warning   |
-| Tag appears later            | A refused handle is made again every 10 s     | Made again on the next command       |
+| Tag appears later            | A refused handle is made again every 5 s      | Made again on the next command       |
 
 A bad value follows the OPC UA rule. The stored channels of a task share one time group,
 so a bad value skips the sample of all of them. With **NaN fill** on, a float channel
@@ -206,15 +211,18 @@ skips the sample. A tag that a program download removed therefore stops the reco
 the whole task until the user disables its channel. A time group for each tag would
 avoid that, but it stores 8 bytes of time beside each 4-byte value.
 
-The scan task checks each controller that no task heard from since the last check, and
-sets its status, as the OPC UA scan task does. The tasks and the scan task share one
-record of the last reply of each controller, as `connection::Pool::last_reply` is for
-OPC UA. The scan task also answers `test_connection` for the connect form.
+A wrong port or slot in the path fails every tag with the code of a missing tag. The
+Driver reads the state of the connection to tell the two apart, and then names the path,
+not the tags.
+
+The scan task checks each controller and sets its status. A check reads the identity of
+the controller over the same kind of connection that the tasks use, so it also proves
+the path. The scan task answers `test_connection` for the connect form in the same way.
 
 ### 3.5 Core and clients
 
-`core/pkg/service/logix` owns the controllers, the task configs, and their migrations,
-as `core/pkg/service/opcua` does. Task files import and export the configs
+`core/pkg/service/logix` owns the controllers and the task configs, as
+`core/pkg/service/opcua` does. Task files import and export the configs
 (`@go imex body`). `logix_controller` joins each list that names `opcua_server`: the
 built-in roles, the permissions of a rack, the rack monitor, group members, signals,
 batch routes, status owners, and the status cache of the Driver. The clients get
@@ -237,11 +245,12 @@ task = sy.logix.ReadTask(
 ### 3.6 Console
 
 The device is **Allen-Bradley** on every screen, and `logix` is only the code's name.
-`console/src/feature/logix` follows `console/src/feature/opcua`. Its icon is new:
-`lyra/src/icon` has none for Allen-Bradley.
+`console/src/feature/logix` follows `console/src/feature/rtsp` for the device and
+`console/src/feature/modbus` for the tasks. Its icon is the Rockwell Automation mark.
 
-- **Connect form**: Name, location, address, and path, with **Test connection**. The
-  path starts at `1,0`, with the help text "Backplane and slot of the controller".
+- **Connect form**: Name, address, path, and location. **Connect** tests the connection
+  and saves only a controller that answers, as the Modbus form does. The path starts at
+  `1,0`, and its help text says which number is the slot.
 - **Phase 1**: In the read and write forms, the user adds a channel and types its tag.
 - **Phase 2**: The form gains the browser on its left, as OPC UA has. Controller tags,
   then programs, open to structure members and array elements. A search covers the tags
@@ -316,7 +325,7 @@ estimates, judged by the WebSocket integration.
 - **Phase 2**: About 1,500 lines of source and docs, of which about 400 move from OPC
   UA, and 1,200 of tests.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Depends on |
-| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Read and write Allen-Bradley Logix tags | `vendor/libplctag`, `.gitmodules`, `.copyrightignore`, `.prettierignore`, `schemas/synnax/logix.oracle`, `schemas/synnax/logix_controller.oracle`, `schemas/synnax/versions/logix`, `schemas/synnax/versions/logix_controller`, `schemas/synnax/rack.oracle`, `schemas/synnax/versions/rack`, `schemas/synnax/resource.oracle`, `schemas/synnax/versions/resource`, `schemas/synnax/status.oracle`, `core/pkg/service/logix`, `core/pkg/service/layer.go`, `core/pkg/service/access/rbac`, `core/pkg/service/group`, `core/pkg/service/rack`, `core/pkg/service/resource`, `core/pkg/service/signals`, `core/pkg/service/status`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/driver`, `core/cmd/start`, `client/cpp`, `client/py`, `client/ts/src`, `driver/logix`, `driver/common`, `driver/modbus`, `driver/rack`, `driver/task`, `driver/AGENTS.md`, `lyra/src/icon`, `console/src/feature/logix`, `console/src/feature/device`, `console/src/feature/task`, `console/src/feature/rack`, `console/src/app`, `site/docs/src/docs/reference`, `site/docs/src/components/hardware`, `site/docs/src/pages/reference`, `docs/tech/rfc/0081-typed-devices.md`, `.github` | -          |
-| 2     | Browse the tags of a Logix controller   | `driver/logix`, `console/src/platform/device`, `console/src/feature/opcua`, `console/src/feature/logix`, `site/docs/src/docs/reference/hardware/allen-bradley`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Depends on |
+| ----- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Read and write Allen-Bradley Logix tags | `vendor/libplctag`, `.gitmodules`, `.copyrightignore`, `.prettierignore`, `schemas/synnax/logix.oracle`, `schemas/synnax/logix_controller.oracle`, `schemas/synnax/versions/logix`, `schemas/synnax/versions/logix_controller`, `schemas/synnax/rack.oracle`, `schemas/synnax/versions/rack`, `schemas/synnax/resource.oracle`, `schemas/synnax/versions/resource`, `schemas/synnax/status.oracle`, `core/pkg/service/logix`, `core/pkg/service/layer.go`, `core/pkg/service/access/rbac`, `core/pkg/service/group`, `core/pkg/service/rack`, `core/pkg/service/resource`, `core/pkg/service/signals`, `core/pkg/service/status`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/driver`, `core/cmd/start`, `client/cpp`, `client/py`, `client/ts/src`, `driver/logix`, `driver/common`, `driver/modbus`, `driver/rack`, `driver/task`, `driver/AGENTS.md`, `x/cpp/telem`, `lyra/src/icon`, `console/src/platform/task`, `console/src/feature/logix`, `console/src/feature/modbus`, `console/src/feature/device`, `console/src/feature/task`, `console/src/feature/rack`, `console/src/app`, `site/docs/src/docs/reference`, `site/docs/src/components/hardware`, `site/docs/src/pages/reference`, `docs/tech/rfc/0081-typed-devices.md`, `.github` | -          |
+| 2     | Browse the tags of a Logix controller   | `driver/logix`, `console/src/platform/device`, `console/src/feature/opcua`, `console/src/feature/logix`, `site/docs/src/docs/reference/hardware/allen-bradley`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 1          |

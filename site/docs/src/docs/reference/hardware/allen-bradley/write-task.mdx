@@ -1,0 +1,152 @@
+---
+title: "Allen-Bradley write task"
+description:
+  "Write command channel values to the tags of a ControlLogix or CompactLogix
+  controller."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Note } from "@/components/note";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+An Allen-Bradley write task writes the values of command channels to the tags of one
+ControlLogix or CompactLogix controller. For example, a button on a schematic can start
+a pump through the tag `Program:Main.Pump.Start`. Allen-Bradley write tasks have no
+state channels. To see the value of a tag, read it with a
+[read task](/reference/hardware/allen-bradley/read-task).
+
+Before you start, you need a
+[connected controller](/reference/hardware/allen-bradley/connect-controller).
+
+<Note.Note variant="warning">
+  The program of the controller also writes tags. A write to a tag that the program sets
+  on each scan lasts only until the next scan. Make a tag for each command, and let the
+  program read it.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Create an Allen-Bradley write task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the controller and select **Create write task**.
+2. In the channel list, enter the **Tag** of the channel and select its **Data type**.
+   To add more, click **Add channel**. See
+   [tag names](/reference/hardware/allen-bradley/read-task#tag-names).
+3. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a command channel for each tag, such as
+`Program_Main_Pump_Start_cmd`. To use a different name, right-click the channel and
+select **Rename** before you start the task.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create them first. The task takes the data type of each
+channel.
+
+```python
+import synnax as sy
+from synnax import logix
+
+controller = client.logix.controllers.retrieve(name="Pump skid PLC")
+start_cmd = client.channels.create(name="pump_start_cmd", data_type=sy.DataType.UINT8)
+
+task = logix.WriteTask(
+    name="Pump control",
+    device=controller.key,
+    channels=[
+        logix.WriteChannel(tag="Program:Main.Pump.Start", cmd_channel=start_cmd.key)
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create them first.
+
+```typescript
+import { logix } from "@synnaxlabs/client";
+
+const controller = await client.logix.controllers.retrieve({ name: "Pump skid PLC" });
+const startCmd = await client.channels.create({
+  name: "pump_start_cmd",
+  dataType: "uint8",
+});
+
+const task = await client.tasks.create({
+  name: "Pump control",
+  rack: controller.rack,
+  type: "logix_write",
+  config: logix.writeConfigZ.parse({
+    device: controller.key,
+    channels: [
+      { tag: "Program:Main.Pump.Start", dataType: "uint8", cmdChannel: startCmd.key },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+The task has the option **Auto start**. See
+[task options](/reference/hardware/tasks#task-options).
+
+<Divider.Divider x />
+
+## How a command reaches a tag
+
+The controller sends the type of each tag, and the Driver converts the command to it:
+
+- **Integer tags** -> a fraction is cut off toward zero, so 2.9 writes 2. The Driver
+  refuses a value that is out of the range of the tag.
+- **BOOL tags and bits** -> the command must be 0 or 1. The Driver refuses other values.
+- **One bit of an integer** -> the controller changes only that bit.
+
+Two channels of one task cannot write the same tag. A command that the controller
+refuses does not stop the other commands.
+
+<Divider.Divider x />
+
+## Channel options
+
+| Field         | Default     | Notes                                                                                           |
+| ------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| `tag`         |             | The [name of the tag](/reference/hardware/allen-bradley/read-task#tag-names).                   |
+| `data_type`   | `"float32"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
+| `cmd_channel` |             | The key of the command channel.                                                                 |
+| `disabled`    | `false`     | Leaves the channel out of the task.                                                             |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+### "Failed to write commands"
+
+The description names each channel, its tag, and the reason:
+
+- **"the controller has no tag or array element of this name"** -> check the spelling in
+  Studio 5000.
+- **"check External Access"** -> in Studio 5000, set **External Access** of the tag to
+  **Read/Write**.
+- **"is out of range"** -> send a value that the type of the tag can hold. A BOOL or a
+  bit takes only 0 and 1.
+
+If the connection dropped, the Driver tries again for up to 5 seconds, then drops the
+command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
+
+For other problems, see
+[Connect to an Allen-Bradley controller](/reference/hardware/allen-bradley/connect-controller#troubleshooting)
+and [Troubleshoot hardware](/reference/hardware/troubleshooting).
