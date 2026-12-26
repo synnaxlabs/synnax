@@ -28,6 +28,7 @@ var _ = Describe("Errors", func() {
 			Expect(decoded).To(MatchError(ContainSubstring("channel 5")))
 		},
 		Entry("not found", query.ErrNotFound, "sy.query.not_found"),
+		Entry("multiple found", query.ErrMultipleFound, "sy.query.multiple_results"),
 		Entry(
 			"unique violation",
 			query.ErrUniqueViolation,
@@ -55,29 +56,29 @@ var _ = Describe("Errors", func() {
 			Expect(codec.Decode(pld)).To(Equal(base))
 		},
 		Entry("not found", query.ErrNotFound),
+		Entry("multiple found", query.ErrMultipleFound),
 		Entry("unique violation", query.ErrUniqueViolation),
 		Entry("invalid parameters", query.ErrInvalidParameters),
 		Entry("unsupported", query.ErrUnsupported),
 		Entry("query", query.ErrQuery),
 	)
 
-	It(
-		"Should keep the text of a not-found error that NotFound makes across round trips",
-		func() {
+	DescribeTable(
+		"Should keep the text of an error with text alone across round trips",
+		func(create func(string, ...any) error, sentinel error) {
 			codec := errors.NewCodec(query.ErrorProvider())
-			err := query.NotFound(
-				"pt_01 does not exist. Did you mean %s?",
-				"stand_a.pt_01",
-			)
-			Expect(err).To(MatchError(query.ErrNotFound))
-			Expect(
-				err,
-			).To(MatchError("pt_01 does not exist. Did you mean stand_a.pt_01?"))
+			err := create("pt_01 does not exist. Did you mean %s?", "stand_a.pt_01")
+			Expect(err).To(MatchError(sentinel))
+			Expect(err).To(MatchError(query.ErrQuery))
+			Expect(err).
+				To(MatchError("pt_01 does not exist. Did you mean stand_a.pt_01?"))
 			decoded := codec.Decode(
 				codec.Encode(codec.Decode(codec.Encode(err, false)), false),
 			)
-			Expect(decoded).To(MatchError(query.ErrNotFound))
+			Expect(decoded).To(MatchError(sentinel))
 			Expect(decoded).To(MatchError(err.Error()))
 		},
+		Entry("NotFound", query.NotFound, query.ErrNotFound),
+		Entry("MultipleFound", query.MultipleFound, query.ErrMultipleFound),
 	)
 })
