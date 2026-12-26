@@ -8,35 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { describe, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import {
-  expectRedeployTooltip,
-  preloadForms,
-  renderTaskFormTab,
-  reportTaskRunning,
-} from "@/platform/task/testutil";
-
-const client = createTestClient();
+import { describeDeviceRedeploy, preloadForms } from "@/platform/task/testutil";
 
 await preloadForms(NI.Task.FORMS);
 
-describe("Redeploy", () => {
-  it.each(Object.entries(NI.Task.FORMS))(
-    "should name the device in the tooltip of an %s task",
-    async (type, Form) => {
-      const draft = await client.tasks.create({
-        name: uniqueName("redeploy"),
-        type,
-        config: {},
-      });
-      await renderTaskFormTab(Form, { client, taskKey: draft.key });
-      await reportTaskRunning(client, draft, "stale");
-      await expectRedeployTooltip(
-        "This task or its device changed since deploy. Redeploy to apply.",
-      );
-    },
-  );
-});
+describeDeviceRedeploy(createTestClient(), NI.Task.FORMS);
