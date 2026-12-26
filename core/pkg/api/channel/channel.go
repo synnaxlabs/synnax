@@ -654,23 +654,25 @@ func valuesOf[T any](eq *T, in []T) []T {
 // looks up. It reports whether w holds nothing but those lines, at the top level or in
 // an or.
 func lookupsOf(w channel.Where) (lines []channel.Where, only bool) {
-	lines = linesOf(w)
+	top, only := linesOf(w)
 	if len(w.Or) == 0 {
-		return lines, onlyLooksUp(w)
+		return top, only
 	}
-	if !lo.EveryBy(w.Or, onlyLooksUp) {
-		return lines, false
-	}
+	lines = top
 	for _, b := range w.Or {
-		lines = append(lines, linesOf(b)...)
+		branch, ok := linesOf(b)
+		if !ok {
+			return top, false
+		}
+		lines = append(lines, branch...)
 	}
 	return lines, w.Key == nil && w.Name == nil && w.Path == nil && !matchesOther(w)
 }
 
 // linesOf returns a where for each of the key, name, and path lines of w that holds a
-// value to look up, in that order.
-func linesOf(w channel.Where) []channel.Where {
-	var lines []channel.Where
+// value to look up, in that order. It reports whether w has such a line and holds no
+// other match, an or included.
+func linesOf(w channel.Where) (lines []channel.Where, only bool) {
 	if k := w.Key; k != nil && (k.Eq != nil || len(k.In) > 0) {
 		lines = append(lines, channel.Where{Key: k})
 	}
@@ -680,16 +682,11 @@ func linesOf(w channel.Where) []channel.Where {
 	if p := w.Path; p != nil && (p.Eq != nil || len(p.In) > 0) {
 		lines = append(lines, channel.Where{Path: p})
 	}
-	return lines
-}
-
-// onlyLooksUp reports whether w looks up a key, name, or path and holds no other match.
-func onlyLooksUp(w channel.Where) bool {
 	if n := w.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
 		n.Regex != nil || n.CaseInsensitive) {
-		return false
+		return lines, false
 	}
-	return len(w.Or) == 0 && !matchesOther(w) && len(linesOf(w)) > 0
+	return lines, len(lines) > 0 && len(w.Or) == 0 && !matchesOther(w)
 }
 
 // matchesOther reports whether w holds a match other than a key, name, path, or or.
