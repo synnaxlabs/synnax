@@ -84,7 +84,8 @@ describe("Video toolbar", () => {
     await waitFor(async () =>
       expect((await reader.videos.retrieve(key)).range).toBeUndefined(),
     );
-    expect(await screen.findByText("Live")).toBeTruthy();
+    // The field already shows the icon of a range.
+    expect((await screen.findByText("Live")).querySelector("svg")).toBeNull();
   });
 
   it("should list Live under the ranges, and go back to it", async () => {

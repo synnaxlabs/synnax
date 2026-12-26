@@ -37,7 +37,7 @@ const LIVE = "";
 const LIVE_FOOTER = (
   <>
     <Menu.Divider />
-    <Select.Item<ranger.Key> itemKey={LIVE} textValue="Live">
+    <Select.Item<ranger.Key> itemKey={LIVE} label="Live" textValue="Live">
       <Icon.None />
       Live
     </Select.Item>
