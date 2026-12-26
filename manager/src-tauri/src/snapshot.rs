@@ -206,12 +206,6 @@ pub enum Phase {
     Failed,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-struct Cause {
-    #[serde(rename = "type")]
-    kind: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Address {
     pub host: String,
@@ -239,7 +233,7 @@ pub struct Report {
     #[serde(default)]
     pub addresses: Vec<Address>,
     #[serde(default)]
-    cause: Option<Cause>,
+    cause: Option<Value>,
 }
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
@@ -271,14 +265,8 @@ impl Report {
         match (self.phase, &self.cause) {
             (Phase::Stopping | Phase::Stopped, _) => Condition::Stopped,
             (Phase::Running, _) | (Phase::Starting, None) => Condition::Crashed,
-            (Phase::Starting, Some(_)) => Condition::Failed,
-            // The last step of a start is the one of the Driver, so this Core served.
-            (Phase::Failed, Some(cause))
-                if self.step == "driver" && cause.kind != "driver_unavailable" =>
-            {
-                Condition::Crashed
-            }
-            (Phase::Failed, _) => Condition::Failed,
+            (Phase::Failed, _) if self.step == "serve" => Condition::Crashed,
+            (Phase::Starting, Some(_)) | (Phase::Failed, _) => Condition::Failed,
         }
     }
 }
@@ -494,6 +482,17 @@ mod tests {
 
     use super::*;
 
+    /// Reads a file that the specs of the Core check too.
+    macro_rules! sample {
+        ($name:literal) => {
+            serde_json::from_str::<Value>(include_str!(concat!(
+                "../../../core/testdata/manager/",
+                $name
+            )))
+            .unwrap()
+        };
+    }
+
     fn report(phase: &str, step: &str, cause: Option<&str>) -> Report {
         Report::deserialize(json!({
             "phase": phase,
@@ -525,17 +524,13 @@ mod tests {
         for (phase, step, cause, want) in [
             ("starting", "data", None, Condition::Crashed),
             ("starting", "port", Some("port_in_use"), Condition::Failed),
-            ("running", "driver", None, Condition::Crashed),
-            ("stopping", "driver", None, Condition::Stopped),
-            ("stopped", "driver", None, Condition::Stopped),
+            ("running", "serve", None, Condition::Crashed),
+            ("stopping", "serve", None, Condition::Stopped),
+            ("stopped", "serve", None, Condition::Stopped),
             ("failed", "port", Some("port_in_use"), Condition::Failed),
-            (
-                "failed",
-                "driver",
-                Some("driver_unavailable"),
-                Condition::Failed,
-            ),
-            ("failed", "driver", Some("disk_full"), Condition::Crashed),
+            // A Driver that does not start in time.
+            ("failed", "driver", Some("other"), Condition::Failed),
+            ("failed", "serve", Some("disk_full"), Condition::Crashed),
         ] {
             let report = report(phase, step, cause);
             for (held, want) in [(false, want), (true, Condition::Held)] {
@@ -563,7 +558,7 @@ mod tests {
 
     #[test]
     fn drops_the_report_of_an_older_process() {
-        let old = report("running", "driver", None);
+        let old = report("running", "serve", None);
         assert_eq!(
             judge(Some(&old), false, Service::Starting, false),
             (Condition::Starting, false)
@@ -682,18 +677,35 @@ mod tests {
         );
     }
 
-    /// The specs of the Core check that it writes this file and the one of the update.
+    #[test]
+    fn shows_the_same_updates_as_the_core() {
+        let sample = sample!("updates_shown.json");
+        let cases = sample["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut value = update("running", "stop").value;
+            for key in ["to", "phase", "error"] {
+                value[key] = case[key].clone();
+            }
+            let update = Update::deserialize(&value).unwrap();
+            let live = case["live"].as_bool().unwrap();
+            let (_, shown) = UpdateFile { value, update }.judge(live, sample["core"].as_str());
+            let shown = shown.unwrap_or_default();
+            for key in ["phase", "error"] {
+                assert_eq!(shown[key], case["shown"][key], "{}", case["name"]);
+            }
+        }
+    }
+
     #[test]
     fn reads_what_the_core_writes() {
-        let state: Value =
-            serde_json::from_str(include_str!("../../../core/testdata/manager/state.json"))
-                .unwrap();
+        let state = sample!("state.json");
         let report = Report::deserialize(&state).unwrap();
         assert_eq!(report.phase, Phase::Running);
         assert_eq!(report.process, 412);
         #[cfg(target_os = "macos")]
         assert_eq!(report.started, 1_766_500_000_123_000_000);
-        assert_eq!(report.addresses[0].host, "test-cell-2");
+        assert_eq!(report.addresses[0].host, "localhost");
         assert_eq!(report.addresses[0].port, 9090);
         assert!(report.addresses[0].secure);
         assert!(report.addresses[0].plain_loopback);
@@ -708,14 +720,24 @@ mod tests {
             Some("/Library/Application Support/synnax-core/data")
         );
 
-        let update: Value =
-            serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
-                .unwrap();
-        let update = Update::deserialize(&update).unwrap();
+        let update = Update::deserialize(&sample!("update.json")).unwrap();
         assert_eq!(update.updater(), Some((512, 1_766_500_000_123_000_000)));
         assert_eq!(update.updated, 1_766_500_360_000_000_000);
         assert_eq!(update.to.as_deref(), Some("0.64.0"));
         assert!(update.is_on());
+    }
+
+    #[test]
+    fn reads_why_a_core_failed_and_what_its_setup_needs() {
+        let state = sample!("state_failed.json");
+        let report = Report::deserialize(&state).unwrap();
+        // A start that has a cause is one after a failure.
+        assert_eq!(report.start(), Condition::Failed);
+        assert_eq!(report.end(), Condition::Failed);
+        let mut snapshot = Snapshot::new(Condition::Running);
+        assert!(!snapshot.is_setup_left());
+        snapshot.state = Some(state);
+        assert!(snapshot.is_setup_left());
     }
 
     #[test]

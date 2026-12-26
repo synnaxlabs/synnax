@@ -596,7 +596,7 @@ mod tests {
                 "core.json",
                 &json!({
                     "phase": phase,
-                    "step": "driver",
+                    "step": "serve",
                     "process": process,
                     "started": "1700000000000000000",
                     "addresses": addresses,
@@ -664,17 +664,19 @@ mod tests {
 
     #[test]
     fn offers_no_refused_version_after_the_person_dismissed_its_failure() {
+        // The specs of the Core check this file too.
         let refused = || {
-            let mut file = update("failed", 5).unwrap();
-            file.value["refused"] = json!(true);
-            Some(file)
+            let sample = include_str!("../../../core/testdata/manager/update_refused.json");
+            let value: Value = serde_json::from_str(sample).unwrap();
+            let update = serde_json::from_value(value.clone()).unwrap();
+            UpdateFile { value, update }
         };
         let mut inner = inner();
         inner.snapshot.latest = "0.64.0".parse().ok();
         assert_eq!(inner.snapshot.offer(), inner.snapshot.latest);
-        for dismissed in [None, Some(5)] {
+        for dismissed in [None, Some(refused().update.updated)] {
             inner.dismissed = dismissed;
-            inner.show_update(refused(), false, Some("0.63.0"));
+            inner.show_update(Some(refused()), false, Some("0.63.0"));
             assert_eq!(inner.snapshot.update.is_none(), dismissed.is_some());
             assert_eq!(inner.snapshot.refused, inner.snapshot.latest);
             assert_eq!(inner.snapshot.offer(), None);
