@@ -71,11 +71,16 @@ func (c *core) reclaims(live, length int64) bool {
 	return float64(length-c.padded(live)) > float64(c.threshold)*float64(length)
 }
 
-// Reclaims reports whether a rewrite frees space of seg, a sealed segment whose record
-// no part holds, once live stream bytes of it are left.
-func (s *State) Reclaims(seg *Segment, live int64) bool {
-	return s.core.rewrites(seg, seg.Pointers.Len()) &&
-		s.core.reclaims(live, int64(seg.Length))
+// RewrittenLength returns the stream length of the file of seg once live stream bytes
+// of
+// it are left: the length of its copy when a rewrite then takes it, and its own length
+// otherwise. Seg is sealed, and no part holds its record.
+func (s *State) RewrittenLength(seg *Segment, live int64) int64 {
+	length := int64(seg.Length)
+	if s.core.rewrites(seg, seg.Pointers.Len()) && s.core.reclaims(live, length) {
+		return s.core.padded(live)
+	}
+	return length
 }
 
 // shrinks reports whether a Seal of s, an open segment, at its committed length frees

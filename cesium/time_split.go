@@ -95,10 +95,9 @@ func (s *timeSplit) add(pointers state.Pointers, size telem.Size) telem.Size {
 	)
 	for i, n := range parts {
 		sum += n
-		high, low := bits.Mul64(uint64(size), sum)
-		scaled, _ := bits.Div64(high, low, total)
-		counted += s.count(lo+i, telem.Size(scaled)-done)
-		done = telem.Size(scaled)
+		scaled := telem.Size(scale(uint64(size), sum, total))
+		counted += s.count(lo+i, scaled-done)
+		done = scaled
 	}
 	return counted
 }
@@ -135,13 +134,23 @@ func spanOf(pointers state.Pointers) telem.TimeRange {
 }
 
 // bytesBefore returns how many bytes of p come before t, a stamp after its first one
-// and not after its last, for samples at a constant rate.
+// and not after its last, for samples of one size at a constant rate.
 func bytesBefore(p state.Pointer, t telem.TimeStamp) uint64 {
-	// The unsigned difference holds a span that a TimeSpan cannot.
-	before, span := uint64(t)-uint64(p.First), uint64(p.Last)-uint64(p.First)+1
-	high, low := bits.Mul64(uint64(p.Length), before)
-	n, _ := bits.Div64(high, low, span)
-	return n
+	// The unsigned differences hold a span that a TimeSpan cannot.
+	before, span := uint64(t)-uint64(p.First), uint64(p.Last)-uint64(p.First)
+	high, low := bits.Mul64(uint64(p.Samples-1), before)
+	n, rest := bits.Div64(high, low, span)
+	if rest > 0 {
+		n++
+	}
+	return scale(uint64(p.Length), n, uint64(p.Samples))
+}
+
+// scale returns n * part / whole, rounded down, for a part of at most whole.
+func scale(n, part, whole uint64) uint64 {
+	high, low := bits.Mul64(n, part)
+	scaled, _ := bits.Div64(high, low, whole)
+	return scaled
 }
 
 // without returns the parts of trs that no range of used holds. It sorts used.
