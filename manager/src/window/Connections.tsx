@@ -9,6 +9,7 @@
 
 import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -115,7 +116,10 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
             }
           />
           {connections.otherComputers && core.firewallOpen === false && (
-            <Line label="Windows Firewall has no rule for the Core.">
+            <Flex.Box x align="center" gap="large">
+              <Text.Text level="small" status="warning" overflow="wrap" grow>
+                Windows Firewall may block other computers: it has no rule for the Core.
+              </Text.Text>
               <Change.Button
                 size="tiny"
                 className={CSS.BE("window", "action")}
@@ -123,7 +127,7 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
               >
                 Add rule
               </Change.Button>
-            </Line>
+            </Flex.Box>
           )}
         </>
       )}
