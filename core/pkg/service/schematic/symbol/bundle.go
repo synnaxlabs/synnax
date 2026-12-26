@@ -77,11 +77,10 @@ func (s *Service) ExportGroup(
 		claims = imex.NewClaims(manifestFilename)
 	)
 	for _, sym := range symbols {
-		file, err := filename.Sanitize(sym.Name, ext)
+		file, err := claims.File(sym.Name, ext)
 		if err != nil {
 			return nil, nil, err
 		}
-		file = claims.Claim(file, ext)
 		env, err := s.Export(ctx, snap, sym.ResourceID())
 		if err != nil {
 			return nil, nil, err

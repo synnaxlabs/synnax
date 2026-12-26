@@ -354,6 +354,13 @@ var (
 			Detail: protocol.NewOptional("Omit a field from JSON and msgpack"),
 		},
 		protocol.CompletionItem{
+			Label: "imex",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Export a type, or omit a field from its file",
+			),
+		},
+		protocol.CompletionItem{
 			Label:  "to_any",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Generate ToAny on a generic struct"),

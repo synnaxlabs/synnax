@@ -284,9 +284,10 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateFieldOmits errors on an illegal field-level omit. A field may omit any
-// generated language but Go, which has @go marshal omit and @go wire omit instead. A
-// key field may not leave any language or the wire, a field may not omit a language its
-// type does not generate in, and a field must stay in at least one language.
+// generated language but Go, which has an omit for its codec (@go marshal), its wire
+// form (@go wire), and its exported file (@go imex) instead. A key field may not leave
+// any language, the wire, or an exported file, a field may not omit a language its type
+// does not generate in, and a field must stay in at least one language.
 func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 	for _, t := range types {
 		form, ok := t.Form.(resolution.StructForm)
@@ -318,6 +319,17 @@ func validateFieldOmit(c *analysisCtx, t resolution.Type, f resolution.Field) {
 		c.report(diagnostics.Errorf(nil,
 			"%s is a key and cannot carry @go wire omit", name,
 		))
+	}
+	if expr, ok := f.Domains["go"].Expressions.Find("imex"); ok {
+		if len(expr.Values) != 1 || expr.Values[0].IdentValue != "omit" {
+			c.report(diagnostics.Errorf(nil,
+				"%s has a malformed @go imex; the only value on a field is omit", name,
+			))
+		} else if isKey {
+			c.report(diagnostics.Errorf(nil,
+				"%s is a key and cannot carry @go imex omit", name,
+			))
+		}
 	}
 	var generating, omitted int
 	for _, lang := range fieldOmitLangs {

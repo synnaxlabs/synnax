@@ -492,7 +492,7 @@ var _ = Describe("ExportGroup", func() {
 					Key:      g.Key,
 					Encoding: apiimex.EncodingJSON,
 				},
-			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("Inlet.json")))
+			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("inlet.json")))
 		},
 	)
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {

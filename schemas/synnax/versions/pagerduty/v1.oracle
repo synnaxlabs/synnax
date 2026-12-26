@@ -17,6 +17,7 @@ Alert struct {
     }
     status          status.Key = "" {
         @doc value "is the key of the Synnax status the alert watches."
+        @go imex   omit
     }
     errors_critical bool = false {
         @doc value "is true when the error variant maps to PagerDuty critical."

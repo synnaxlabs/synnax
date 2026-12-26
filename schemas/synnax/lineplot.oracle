@@ -255,6 +255,7 @@ LinePlot struct {
         @doc value """
             are the ranges the plot shows: ranges saved in the Core, or inline windows.
         """
+        @go imex   omit
     }
     axes     Axes = {} {
         @doc value "bundles per-axis configuration."

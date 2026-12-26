@@ -131,8 +131,8 @@ describe("Project", () => {
       const archive = await download(proj.key);
       expect(archive.startsWith("PK")).toBe(true);
       expect(archive).toContain("manifest.json");
-      expect(archive).toContain("Metrics Log.json");
-      expect(archive).toContain("Controls.json");
+      expect(archive).toContain("metrics log.json");
+      expect(archive).toContain("controls.json");
     });
 
     test("grouped members export into directories", async () => {
@@ -144,7 +144,7 @@ describe("Project", () => {
       const l = await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
       const archive = await download(proj.key);
-      expect(archive).toContain("Propulsion/Pressure.json");
+      expect(archive).toContain("Propulsion/pressure.json");
     });
 
     test("suffixes the second of two members taking one filename", async () => {
@@ -152,7 +152,7 @@ describe("Project", () => {
       await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.logs.create({ project: proj.key, name: "pressure" });
       const archive = await download(proj.key);
-      expect(archive).toContain("Pressure.json");
+      expect(archive).toContain("pressure.json");
       expect(archive).toContain("pressure (1).json");
     });
   });

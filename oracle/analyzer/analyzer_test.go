@@ -1166,6 +1166,18 @@ Node union on variant {
 			Expect(diag).To(HaveNoDiagnostics())
 		})
 
+		It("Should accept a field omitted from an exported file", func() {
+			source := `
+				@go output "out"
+				Entry struct {
+					key   uuid { @key }
+					value int32 { @go imex omit }
+				}
+			`
+			_, diag := Analyze(source, "test", loader)
+			Expect(diag).To(HaveNoDiagnostics())
+		})
+
 		DescribeTable(
 			"Should reject an illegal field-level omit",
 			func(source, msg string) {
@@ -1199,6 +1211,35 @@ Node union on variant {
 					}
 				}
 			`, "test.Entry.key is a key and cannot carry @go wire omit"),
+			Entry("a key field omitted from an exported file", `
+				@go output "out"
+				Entry struct {
+					key uuid {
+						@key
+						@go imex omit
+					}
+				}
+			`, "test.Entry.key is a key and cannot carry @go imex omit"),
+			Entry("an unknown @go imex value on a field", `
+				@go output "out"
+				Entry struct {
+					value int32 { @go imex body }
+				}
+			`, "test.Entry.value has a malformed @go imex; the only value on a field"),
+			Entry("a bare @go imex on a field", `
+				@go output "out"
+				Entry struct {
+					value int32 { @go imex }
+				}
+			`, "test.Entry.value has a malformed @go imex; the only value on a field"),
+			Entry("a malformed @go imex on a field of a union variant", `
+				@go output "out"
+				Entry union on type {
+					info {
+						value int32 { @go imex keep }
+					}
+				}
+			`, "value has a malformed @go imex; the only value on a field"),
 			Entry("an unknown @go wire value", `
 				@go output "out"
 				Entry struct {

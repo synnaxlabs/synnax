@@ -31,6 +31,7 @@ const Latest = v2.Version
 var TaskConfigLadder = imex.Ladder[TaskConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Omit:   []string{"alerts.*.status"},
 	Decode: decodeTaskConfig,
 }
 

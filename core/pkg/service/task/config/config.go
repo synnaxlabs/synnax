@@ -78,10 +78,17 @@ type Store interface {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) (msgpack.EncodedJSON, error)
-	// Export returns the record stored under key as the body of an exported file, or
-	// an error wrapping query.ErrNotFound when no record exists. The body keeps the
-	// Go types of the record, so the encoder options of an export apply to its fields.
-	Export(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (any, error)
+	// Export encodes the record stored under key into env as the body of an exported
+	// file, without the fields that stay in the Core. The body keeps the Go types of
+	// the record, so the encoder options of an export apply to its fields. It returns
+	// an error wrapping query.ErrNotFound when no record exists. An error leaves env
+	// untouched.
+	Export(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+		env *imex.Envelope,
+	) error
 	// Hash returns the hash of the record stored under key, as Record.Hash does, and of
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
@@ -641,12 +648,13 @@ func (s *Service[T, E]) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
-) (any, error) {
+	env *imex.Envelope,
+) error {
 	e, err := s.retrieve(ctx, snap, key)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return *e, nil
+	return env.Encode(*e, s.cfg.Ladder.Omit...)
 }
 
 // Hash implements Store.

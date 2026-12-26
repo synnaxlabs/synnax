@@ -208,6 +208,35 @@ var _ = Describe("Factory", func() {
 				},
 			)
 
+			It("Should return a validation error when no enabled alert has a status",
+				func(ctx context.Context) {
+					t := createUnchecked(ctx, pd.TaskConfig{
+						RoutingKey: &routingKey,
+						Alerts: []pd.Alert{
+							{},
+							{Status: "test-status", Disabled: true},
+						},
+					})
+					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
+						To(MatchError(ContainSubstring(
+							"alerts: at least one enabled alert must have a status",
+						)))
+				},
+			)
+
+			It("Should configure a task with an alert that has no status beside one "+
+				"that has",
+				func(ctx context.Context) {
+					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
+						RoutingKey: &routingKey,
+						Alerts:     []pd.Alert{{}, {Status: "test-status"}},
+					})
+					tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+					StartRun(tsk.Run)
+					Expect(tsk.Stop(ctx)).To(Succeed())
+				},
+			)
+
 			It("Should attribute a failed configure to the start command",
 				func(ctx context.Context) {
 					t := createUnchecked(ctx, pd.TaskConfig{

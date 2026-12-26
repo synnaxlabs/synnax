@@ -74,6 +74,26 @@ var _ = Describe("ImEx", func() {
 			Expect(decoded.Name).To(Equal("exported"))
 		})
 
+		It("Should leave out the ranges and where the plot sits", func(
+			ctx SpecContext,
+		) {
+			lp := defaults.Fill(lineplot.LinePlot{
+				Project: &proj.Key,
+				Name:    "ranged",
+				Ranges:  []ranger.Ref{recentRef},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &lp)
+			})).To(Succeed())
+			env := MustSucceed(svc.Export(ctx, db, lineplot.ResourceID(lp.Key)))
+			var body map[string]any
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
+			Expect(body).To(HaveKey("channels"))
+			for _, name := range []string{"ranges", "project", "group", "key"} {
+				Expect(body).ToNot(HaveKey(name))
+			}
+		})
+
 		It("Should return not found for a missing key", func(ctx SpecContext) {
 			id := resource.ID{
 				Type: resource.TypeLineplot,
@@ -263,7 +283,6 @@ var _ = Describe("ImEx", func() {
 					Project:  &proj.Key,
 					Name:     "round-trip",
 					Channels: lineplot.Channels{Y1: []channel.Key{ch4, ch5}},
-					Ranges:   []ranger.Ref{recentRef},
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
@@ -293,7 +312,7 @@ var _ = Describe("ImEx", func() {
 					Y3: []channel.Key{},
 					Y4: []channel.Key{},
 				}))
-				Expect(uncolored(res.Ranges)).To(Equal([]ranger.Ref{recentRef}))
+				Expect(res.Ranges).To(BeEmpty())
 			},
 		)
 

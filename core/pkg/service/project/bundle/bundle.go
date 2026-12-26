@@ -283,11 +283,10 @@ func (w *bundleWalk) directory(
 			}
 		case !sharedTypes.Contains(child.ID.Type) &&
 			w.svc.cfg.ImEx.ExporterRegistered(child.ID.Type):
-			file, err := filename.Sanitize(child.Name, w.ext)
+			file, err := claims.File(child.Name, w.ext)
 			if err != nil {
 				return err
 			}
-			file = claims.Claim(file, w.ext)
 			w.visited.Add(child.ID)
 			w.refs[child.ID] = prefix + file
 		}
@@ -302,11 +301,10 @@ func (w *bundleWalk) group(
 	prefix string,
 	claims *imex.Claims,
 ) error {
-	dirName, err := filename.Sanitize(child.Name, "")
+	dirName, err := claims.Directory(child.Name)
 	if err != nil {
 		return err
 	}
-	dirName = claims.Claim(dirName, "")
 	w.visited.Add(child.ID)
 	before := len(w.refs) + len(w.panels)
 	err = w.directory(ctx, child.ID, prefix+dirName+"/", imex.NewClaims())
@@ -339,11 +337,10 @@ func (w *bundleWalk) panel(
 	if p.Owner != nil {
 		return nil
 	}
-	file, err := filename.Sanitize(child.Name, w.ext)
+	file, err := claims.File(child.Name, w.ext)
 	if err != nil {
 		return err
 	}
-	file = claims.Claim(file, w.ext)
 	w.panels = append(w.panels, bundlePanel{
 		panel: p,
 		path:  prefix + file,
@@ -470,12 +467,12 @@ func (w *bundleWalk) panelRefs(
 	}
 	imex.SortResources(members)
 	for _, m := range members {
-		file, err := filename.Sanitize(m.Name, w.ext)
+		file, err := claims.File(m.Name, w.ext)
 		if err != nil {
 			return err
 		}
 		w.visited.Add(m.ID)
-		w.refs[m.ID] = prefix + claims.Claim(file, w.ext)
+		w.refs[m.ID] = prefix + file
 	}
 	return nil
 }

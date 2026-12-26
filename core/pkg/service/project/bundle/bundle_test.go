@@ -258,13 +258,13 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(files).To(HaveLen(3))
-		Expect(decode(files["Metrics Log.json"])).To(HaveKeyWithValue("type", "log"))
-		panelBody := decode(files["Controls.json"])
+		Expect(decode(files["metrics log.json"])).To(HaveKeyWithValue("type", "log"))
+		panelBody := decode(files["controls.json"])
 		Expect(panelBody).To(HaveKeyWithValue("type", "panel"))
 		root, ok := panelBody["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "Metrics Log.json"),
+			HaveKeyWithValue("resource", "metrics log.json"),
 		))
 		Expect(members).To(ConsistOf(l.ResourceID(), p.ResourceID()))
 	})
@@ -281,11 +281,11 @@ var _ = Describe("Export", func() {
 		files, members := MustSucceed2(
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
-		Expect(files).To(HaveKey("Propulsion/Tanks/Pressure.json"))
-		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(files).To(HaveKey("Propulsion/Tanks/pressure.json"))
+		root, ok := decode(files["controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "Propulsion/Tanks/Pressure.json"),
+			HaveKeyWithValue("resource", "Propulsion/Tanks/pressure.json"),
 		))
 		Expect(members).To(ContainElements(outer.ResourceID(), inner.ResourceID()))
 	})
@@ -340,9 +340,9 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(files).To(HaveLen(3))
-		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(HaveKeyWithValue("resource", "Kept.json")))
+		Expect(root["tabs"]).To(ConsistOf(HaveKeyWithValue("resource", "kept.json")))
 		Expect(members).ToNot(ContainElement(lp.ResourceID()))
 	})
 
@@ -375,7 +375,7 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(slices.Collect(maps.Keys(files))).
-			To(ConsistOf("manifest.json", "Kept.json"))
+			To(ConsistOf("manifest.json", "kept.json"))
 		Expect(members).To(ConsistOf(l.ResourceID()))
 	})
 
@@ -390,11 +390,11 @@ var _ = Describe("Export", func() {
 		files, members := MustSucceed2(
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
-		Expect(files).To(HaveKey("Sequence.json"))
-		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(files).To(HaveKey("sequence.json"))
+		root, ok := decode(files["controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "Sequence.json"),
+			HaveKeyWithValue("resource", "sequence.json"),
 		))
 		Expect(members).To(ConsistOf(t.ResourceID(), p.ResourceID()))
 	})
@@ -410,18 +410,18 @@ var _ = Describe("Export", func() {
 		files, members := MustSucceed2(
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
-		Expect(files).To(HaveKey("Startup.json"))
-		Expect(decode(files["Startup.json"])).To(SatisfyAll(
+		Expect(files).To(HaveKey("startup.json"))
+		Expect(decode(files["startup.json"])).To(SatisfyAll(
 			HaveKeyWithValue("type", "arc-automation"),
 			HaveKeyWithValue("source", map[string]any{
 				"mode": "text",
 				"text": map[string]any{"raw": "x := 1"},
 			}),
 		))
-		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "Startup.json"),
+			HaveKeyWithValue("resource", "startup.json"),
 		))
 		Expect(members).To(ConsistOf(a.ResourceID(), p.ResourceID()))
 	})
@@ -462,7 +462,7 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(files).To(HaveLen(3))
-		Expect(files).To(HaveKey("Sequence.json"))
+		Expect(files).To(HaveKey("sequence.json"))
 		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
 	})
 
@@ -479,12 +479,12 @@ var _ = Describe("Export", func() {
 			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
 		Expect(files).To(HaveLen(4))
-		Expect(files).To(HaveKey("Sequence.json"))
-		for _, name := range []string{"First.json", "Second.json"} {
+		Expect(files).To(HaveKey("sequence.json"))
+		for _, name := range []string{"first.json", "second.json"} {
 			root, ok := decode(files[name])["root"].(map[string]any)
 			Expect(ok).To(BeTrue())
 			Expect(root["tabs"]).To(ConsistOf(
-				HaveKeyWithValue("resource", "Sequence.json"),
+				HaveKeyWithValue("resource", "sequence.json"),
 			))
 		}
 		Expect(members).To(ContainElement(t.ResourceID()))
@@ -499,7 +499,7 @@ var _ = Describe("Export", func() {
 		createPanel(ctx, "Controls", proj.Key, leaf(resourceTab(dangling)))
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveLen(2))
-		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(BeEmpty())
 	})
@@ -511,7 +511,7 @@ var _ = Describe("Export", func() {
 		createLog(ctx, proj.Key, "Pressure")
 		createLog(ctx, proj.Key, "pressure")
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("Pressure.json"))
+		Expect(files).To(HaveKey("pressure.json"))
 		Expect(files).To(HaveKey("pressure (1).json"))
 	})
 
@@ -524,8 +524,8 @@ var _ = Describe("Export", func() {
 		moveToGroup(ctx, l1, g1)
 		moveToGroup(ctx, l2, g2)
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("Valves/A.json"))
-		Expect(files).To(HaveKey("valves (1)/B.json"))
+		Expect(files).To(HaveKey("Valves/a.json"))
+		Expect(files).To(HaveKey("valves (1)/b.json"))
 	})
 
 	It("Should allow equal names in different directories", func(ctx SpecContext) {
@@ -535,8 +535,8 @@ var _ = Describe("Export", func() {
 		innerLog := createLog(ctx, proj.Key, "Pressure")
 		moveToGroup(ctx, innerLog, g)
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("Pressure.json"))
-		Expect(files).To(HaveKey("Propulsion/Pressure.json"))
+		Expect(files).To(HaveKey("pressure.json"))
+		Expect(files).To(HaveKey("Propulsion/pressure.json"))
 		Expect(outerLog.Key).ToNot(Equal(innerLog.Key))
 	})
 
@@ -556,7 +556,7 @@ var _ = Describe("Export", func() {
 		proj := createProject(ctx, "Layout Member")
 		createLog(ctx, proj.Key, "LAYOUT")
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("LAYOUT.json"))
+		Expect(files).To(HaveKey("layout.json"))
 	})
 
 	It("Should allow a reserved name inside a group directory", func(ctx SpecContext) {
@@ -566,6 +566,21 @@ var _ = Describe("Export", func() {
 		moveToGroup(ctx, l, g)
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
 		Expect(files).To(HaveKey("Configs/manifest.json"))
+	})
+
+	It("Should write the same bytes on each export", func(ctx SpecContext) {
+		proj := createProject(ctx, "Fridge")
+		g := createGroup(ctx, "Cooling", proj.ResourceID())
+		grouped := createLog(ctx, proj.Key, "Pressure")
+		moveToGroup(ctx, grouped, g)
+		createLog(ctx, proj.Key, "Metrics")
+		createLog(ctx, proj.Key, "metrics")
+		createPanel(
+			ctx, "Controls", proj.Key, leaf(resourceTab(grouped.ResourceID())),
+		)
+		first, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		second, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		Expect(second).To(Equal(first))
 	})
 })
 
