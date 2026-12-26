@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, test } from "vitest";
+import { createServer } from "node:http";
 
+import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { describe, expect, onTestFinished, test } from "vitest";
+
+import { framer } from "@/framer";
 import { NotFoundError, UnauthorizedError } from "@/index";
 import {
   createTestClient,
@@ -17,6 +20,7 @@ import {
   randomSeries,
   secondsLinspace,
 } from "@/testutil";
+import { Transport } from "@/transport";
 
 const client = createTestClient();
 
@@ -158,6 +162,41 @@ describe("Deleter", () => {
     expect(await read()).toEqual(expect.arrayContaining([4, 5, 8, 9]));
     await client.delete(dataCh, bounds);
     expect(await read()).toEqual([8, 9]);
+  });
+
+  test("a delete that keeps ranges fails on a Core that cannot keep them", async () => {
+    let deletes = 0;
+    const olderCore = createServer((req, res) => {
+      const known = req.url?.endsWith("/frame/delete") ?? false;
+      if (known) deletes++;
+      req.resume();
+      res.writeHead(known ? 200 : 404, { "Content-Type": "application/json" });
+      res.end("{}");
+    });
+    onTestFinished(async () => {
+      olderCore.closeAllConnections();
+      await new Promise((resolve) => olderCore.close(resolve));
+    });
+    await new Promise<void>((resolve) => olderCore.listen(0, "127.0.0.1", resolve));
+    const address = olderCore.address();
+    if (address == null || typeof address === "string")
+      throw new Error("server is not listening on a port");
+    const { stream, unary, file } = new Transport({
+      url: new url.URL({ host: "127.0.0.1", port: address.port }),
+      insecure: true,
+    });
+    const newClient = new framer.Client({
+      stream,
+      unary,
+      file,
+      retrieveChannels: async () => [],
+      retrieveTopLevel: async () => [],
+    });
+    const keepRanges = newClient.delete(1, TimeRange.MAX, { keepRanges: true });
+    await expect(keepRanges).rejects.toThrow("HTTP 404");
+    expect(deletes).toEqual(0);
+    await newClient.delete(1, TimeRange.MAX);
+    expect(deletes).toEqual(1);
   });
 });
 

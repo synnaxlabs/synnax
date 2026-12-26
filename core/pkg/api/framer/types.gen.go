@@ -17,8 +17,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// DeleteRequest asks to delete the samples of channels in a time range, or to preview
-// that delete.
+// DeleteRequest asks to delete the samples of channels in a time range.
 type DeleteRequest struct {
 	// Keys are the keys of the channels to delete samples from.
 	Keys []channel.Key `json:"keys" msgpack:"keys"`
@@ -26,8 +25,12 @@ type DeleteRequest struct {
 	Names []string `json:"names" msgpack:"names"`
 	// Bounds is the time range to delete.
 	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
-	// KeepRanges is true to keep the samples inside every range, also one that the
-	// caller cannot retrieve.
+}
+
+// PreviewDeleteRequest asks what a delete would take.
+type PreviewDeleteRequest struct {
+	DeleteRequest
+	// KeepRanges is true to preview a delete that keeps the samples inside every range.
 	KeepRanges bool `json:"keep_ranges" msgpack:"keep_ranges"`
 }
 

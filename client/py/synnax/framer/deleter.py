@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Self
+
 from pydantic import BaseModel
 
 import synnax.channel.payload as channel
@@ -20,22 +22,22 @@ class _Request(BaseModel):
     keys: list[channel.Key]
     names: list[str]
     bounds: TimeRange
-    keep_ranges: bool
+
+    @classmethod
+    def create(cls, channels: channel.Params, tr: CrudeTimeRange) -> Self:
+        refs = channel.lookups(channels)
+        return cls(
+            keys=[r for r in refs if not isinstance(r, str)],
+            names=[r for r in refs if isinstance(r, str)],
+            bounds=TimeRange(tr),
+        )
+
+
+class _PreviewRequest(_Request):
+    keep_ranges: bool = False
 
 
 class _Response(BaseModel): ...
-
-
-def _create_request(
-    channels: channel.Params, tr: CrudeTimeRange, keep_ranges: bool
-) -> _Request:
-    refs = channel.lookups(channels)
-    return _Request(
-        keys=[r for r in refs if not isinstance(r, str)],
-        names=[r for r in refs if isinstance(r, str)],
-        bounds=TimeRange(tr),
-        keep_ranges=keep_ranges,
-    )
 
 
 class Deleter:
@@ -62,8 +64,12 @@ class Deleter:
     ) -> None:
         """Deletes the samples of channels in tr. With keep_ranges, the samples inside
         every range stay."""
+        # An older Core ignores a field that it does not know, and would delete the
+        # samples in the ranges. It answers an unknown route with an error.
         self._client.send(
-            "/frame/delete", _create_request(channels, tr, keep_ranges), _Response
+            "/frame/delete/outside-ranges" if keep_ranges else "/frame/delete",
+            _Request.create(channels, tr),
+            _Response,
         )
 
     @trace("debug")
@@ -75,8 +81,6 @@ class Deleter:
         keep_ranges: bool = False,
     ) -> DeletePreview:
         """Returns what a delete with the same arguments would take."""
-        return self._client.send(
-            "/frame/delete/preview",
-            _create_request(channels, tr, keep_ranges),
-            DeletePreview,
-        )
+        req = _PreviewRequest.create(channels, tr)
+        req.keep_ranges = keep_ranges
+        return self._client.send("/frame/delete/preview", req, DeletePreview)

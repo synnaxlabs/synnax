@@ -100,9 +100,10 @@ keyframe that this frame needs.
 ## Keep the data in ranges
 
 To delete old data but keep your tests, set <Client.Var py="keep_ranges" ts="keepRanges"
-/>. The Core then keeps the samples inside every [range](/reference/ranges), and deletes
-the samples between them. It also keeps the samples in ranges that your user cannot see.
-A range with no end yet keeps everything after its start.
+/>. The Core then keeps the samples inside every [range](/reference/ranges) that exists
+when the delete starts, and deletes the samples between them. It also keeps the samples
+in ranges that your user cannot see. A range with no end yet keeps everything after its
+start.
 
 <Client.Tabs unavailable={{ console: "The Console cannot keep the data in ranges." }}>
 

@@ -112,18 +112,20 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 				createRange(ctx, "kept", r.start, r.end)
 			}
 			req := apiframer.DeleteRequest{
-				Keys:       channel.Keys{ch.Key()},
-				Bounds:     between(2, 8),
-				KeepRanges: true,
+				Keys:   channel.Keys{ch.Key()},
+				Bounds: between(2, 8),
 			}
-			all := req
-			all.Bounds, all.KeepRanges = between(0, 10), false
+			all := apiframer.PreviewDeleteRequest{DeleteRequest: req}
+			all.Bounds = between(0, 10)
 			before := MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), all)).Size
-			preview := MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), req))
+			preview := MustSucceed(apiSvc.PreviewDelete(
+				rootCtx(ctx),
+				apiframer.PreviewDeleteRequest{DeleteRequest: req, KeepRanges: true},
+			))
 			Expect(preview.InRanges).To(BeZero())
 			Expect(preview.Ranges).To(BeEmpty())
 			Expect(preview.HiddenRanges).To(BeZero())
-			MustSucceed(apiSvc.Delete(rootCtx(ctx), req))
+			MustSucceed(apiSvc.DeleteOutsideRanges(rootCtx(ctx), req))
 			Expect(samples(ctx, ch)).To(Equal(left))
 			after := MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), all)).Size
 			Expect(preview.Size).To(BeNumerically("~", before-after, 60))
@@ -158,7 +160,10 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 				Names:  []string{ch.Name},
 				Bounds: between(0, 8),
 			}
-			preview := MustSucceed(apiSvc.PreviewDelete(rootCtx(ctx), req))
+			preview := MustSucceed(apiSvc.PreviewDelete(
+				rootCtx(ctx),
+				apiframer.PreviewDeleteRequest{DeleteRequest: req},
+			))
 			Expect(preview.HiddenRanges).To(BeZero())
 			Expect(preview.Ranges).To(HaveLen(2))
 			Expect(preview.Ranges[0].Key).To(Equal(outer.Key))
@@ -183,23 +188,34 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 				Keys:   channel.Keys{ch.Key()},
 				Bounds: between(0, 10),
 			}
-			preview := MustSucceed(apiSvc.PreviewDelete(subject, req))
+			preview := MustSucceed(apiSvc.PreviewDelete(
+				subject,
+				apiframer.PreviewDeleteRequest{DeleteRequest: req},
+			))
 			Expect(preview.Ranges).To(HaveLen(1))
 			Expect(preview.Ranges[0].Key).To(Equal(visible.Key))
 			Expect(preview.HiddenRanges).To(BeEquivalentTo(1))
 			Expect(preview.InRanges).To(BeNumerically(">", preview.Ranges[0].Size))
-			req.KeepRanges = true
-			MustSucceed(apiSvc.Delete(subject, req))
+			MustSucceed(apiSvc.DeleteOutsideRanges(subject, req))
 			Expect(samples(ctx, ch)).To(Equal([]int64{2, 3, 6, 7}))
 		})
 
-	It("Should not preview a delete that the caller cannot do", func(ctx SpecContext) {
+	It("Should refuse a delete, and its preview, that the caller cannot do", func(
+		ctx SpecContext,
+	) {
 		mine, other := written(ctx), written(ctx)
 		subject := subjectCtx(ctx, createSubject(ctx, mine))
-		Expect(apiSvc.PreviewDelete(subject, apiframer.DeleteRequest{
+		req := apiframer.DeleteRequest{
 			Keys:   channel.Keys{mine.Key(), other.Key()},
 			Bounds: between(0, 10),
-		})).Error().To(MatchError(access.ErrDenied))
+		}
+		Expect(apiSvc.PreviewDelete(
+			subject,
+			apiframer.PreviewDeleteRequest{DeleteRequest: req},
+		)).Error().To(MatchError(access.ErrDenied))
+		Expect(apiSvc.DeleteOutsideRanges(subject, req)).Error().
+			To(MatchError(access.ErrDenied))
+		Expect(samples(ctx, mine)).To(HaveLen(10))
 	})
 
 	It("Should let records change while it deletes the times between ranges", func(
@@ -223,10 +239,9 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 			})).To(Succeed())
 		})
 		defer disconnect()
-		MustSucceed(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-			Keys:       channel.Keys{ch.Key()},
-			Bounds:     between(0, 10),
-			KeepRanges: true,
+		MustSucceed(apiSvc.DeleteOutsideRanges(rootCtx(ctx), apiframer.DeleteRequest{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: between(0, 10),
 		}))
 		Expect(commits).To(Equal(2))
 		Expect(samples(ctx, ch)).To(Equal([]int64{4, 5}))
@@ -250,10 +265,9 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 			})).To(Succeed())
 		})
 		defer disconnect()
-		Expect(apiSvc.Delete(rootCtx(ctx), apiframer.DeleteRequest{
-			Keys:       channel.Keys{ch.Key()},
-			Bounds:     between(0, 10),
-			KeepRanges: true,
+		Expect(apiSvc.DeleteOutsideRanges(rootCtx(ctx), apiframer.DeleteRequest{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: between(0, 10),
 		})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		Expect(samples(ctx, other)).To(HaveLen(10))
 	})

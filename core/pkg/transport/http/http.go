@@ -308,7 +308,13 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/delete",
 		),
-		FrameDeletePreview: unary[framer.DeleteRequest, framer.DeletePreview](
+		// This is no field of a delete request: an older Core ignores a field that it
+		// does not know, and would delete the samples in the ranges.
+		FrameDeleteOutsideRanges: unary[framer.DeleteRequest, struct{}](
+			router,
+			"/api/v1/frame/delete/outside-ranges",
+		),
+		FrameDeletePreview: unary[framer.PreviewDeleteRequest, framer.DeletePreview](
 			router,
 			"/api/v1/frame/delete/preview",
 		),

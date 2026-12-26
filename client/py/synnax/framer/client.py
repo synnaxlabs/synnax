@@ -727,8 +727,8 @@ class Client:
         time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
-        :param keep_ranges: keeps the data inside every range, also a range that the
-            user cannot see.
+        :param keep_ranges: keeps the data inside every range that exists when the
+            delete starts, also a range that the user cannot see.
         """
         self._deleter.delete(channels, tr, keep_ranges=keep_ranges)
 

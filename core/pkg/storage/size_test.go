@@ -82,10 +82,11 @@ var _ = Describe("Size of the telemetry", func() {
 		dir := MustSucceed(faulty.Sub(filepath.Join("data", "cesium", "7")))
 		Expect(xfs.WriteFile(dir, name, make([]byte, size))).To(Succeed())
 	}
-	// expectNext waits until the next measure is due after wait.
-	expectNext := func(wait time.Duration) {
+	// expectNext waits until the next measure is due in a minute.
+	expectNext := func() {
 		GinkgoHelper()
-		Eventually(clock.Deadlines).Should(ContainElement(clock.Now().Add(wait)))
+		Eventually(clock.Deadlines).
+			Should(ContainElement(clock.Now().Add(time.Minute)))
 	}
 
 	It("Should measure the files at the start of Run, and then each minute", func(
@@ -96,14 +97,14 @@ var _ = Describe("Size of the telemetry", func() {
 		Expect(ok).To(BeFalse())
 		addFile("first", 1_000)
 		StartRun(l.Run)
-		expectNext(time.Minute)
+		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_000)))
 		addFile("second", 500)
 		clock.Advance(time.Minute - 1)
 		Consistently(func() telem.Size { return MustBeOK(l.TSSize()) }).
 			Should(Equal(telem.Size(1_000)))
 		clock.Advance(1)
-		expectNext(time.Minute)
+		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_500)))
 	})
 
@@ -127,19 +128,19 @@ var _ = Describe("Size of the telemetry", func() {
 		l := MustOpenContext(storage.OpenLayer(ctx, cfg))
 		addFile("first", 1_000)
 		StartRun(l.Run)
-		expectNext(time.Minute)
+		expectNext()
 		addFile("second", 500)
 		faulty.SetOptions(fstestutil.WithFailList())
 		for range 2 {
 			clock.Advance(time.Minute)
-			expectNext(time.Minute)
+			expectNext()
 			Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_000)))
 		}
 		const msg = "failed to measure the size of the telemetry"
 		Expect(logs.FilterMessage(msg).Len()).To(Equal(1))
 		faulty.SetOptions()
 		clock.Advance(time.Minute)
-		expectNext(time.Minute)
+		expectNext()
 		Expect(MustBeOK(l.TSSize())).To(Equal(telem.Size(1_500)))
 	})
 })

@@ -47,12 +47,9 @@ func (w *sizeWatch) run(ctx context.Context, ts *cesium.DB) error {
 	for {
 		start := clock.Now()
 		size, err := ts.DiskSize(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
 		if err == nil {
 			w.size.Store(&size)
-		} else if !failed {
+		} else if !failed && ctx.Err() == nil {
 			w.ins.L.Error("failed to measure the size of the telemetry", zap.Error(err))
 		}
 		failed = err != nil

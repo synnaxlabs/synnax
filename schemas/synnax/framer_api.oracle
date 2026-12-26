@@ -15,28 +15,29 @@ import "schemas/x/telem"
 @ts output "client/ts/src/framer"
 
 DeleteRequest struct {
-    keys        channel.Key[] = [] {
+    keys   channel.Key[] = [] {
         @doc value "are the keys of the channels to delete samples from."
     }
-    names       string[] = [] {
+    names  string[] = [] {
         @doc value """
             are the names or paths of more channels to delete samples from.
         """
     }
-    bounds      telem.TimeRange {
+    bounds telem.TimeRange {
         @doc value "is the time range to delete."
     }
+
+    @doc value "asks to delete the samples of channels in a time range."
+}
+
+PreviewDeleteRequest struct extends DeleteRequest {
     keep_ranges bool = false {
         @doc value """
-            is true to keep the samples inside every range, also one that the caller
-            cannot retrieve.
+            is true to preview a delete that keeps the samples inside every range.
         """
     }
 
-    @doc value """
-        asks to delete the samples of channels in a time range, or to preview that
-        delete.
-    """
+    @doc value "asks what a delete would take."
 }
 
 RangeLoss struct {

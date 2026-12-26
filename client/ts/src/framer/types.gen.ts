@@ -68,18 +68,10 @@ const deleteRequestZSchema = z.object({
     .default(() => []),
   /** bounds is the time range to delete. */
   bounds: telem.timeRangeZ,
-  /**
-   * keepRanges is true to keep the samples inside every range, also one that the caller
-   * cannot retrieve.
-   */
-  keepRanges: z.boolean().default(false),
 });
 type DeleteRequestZSchema = typeof deleteRequestZSchema;
 export interface DeleteRequestZ extends DeleteRequestZSchema {}
-/**
- * DeleteRequest asks to delete the samples of channels in a time range, or to preview
- * that delete.
- */
+/** DeleteRequest asks to delete the samples of channels in a time range. */
 export const deleteRequestZ: DeleteRequestZ = deleteRequestZSchema;
 export interface DeleteRequest extends z.infer<typeof deleteRequestZ> {}
 const rangeLossZSchema = z.object({
@@ -130,6 +122,14 @@ export interface UsageZ extends UsageZSchema {}
 /** Usage is the disk space of samples. */
 export const usageZ: UsageZ = usageZSchema;
 export interface Usage extends z.infer<typeof usageZ> {}
+
+const previewDeleteRequestZSchema = deleteRequestZ.extend({
+  keepRanges: z.boolean().default(false),
+});
+type PreviewDeleteRequestZSchema = typeof previewDeleteRequestZSchema;
+export interface PreviewDeleteRequestZ extends PreviewDeleteRequestZSchema {}
+export const previewDeleteRequestZ: PreviewDeleteRequestZ = previewDeleteRequestZSchema;
+export interface PreviewDeleteRequest extends z.infer<typeof previewDeleteRequestZ> {}
 const deletePreviewZSchema = z.object({
   /** size is the disk space of the samples that the delete takes. */
   size: telem.sizeZ,

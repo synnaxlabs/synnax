@@ -187,14 +187,15 @@ type Transport struct {
 	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
 	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
 	// FRAME
-	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameDeletePreview freighter.UnaryServer[framer.DeleteRequest, framer.DeletePreview]
-	FrameDiskUsage     freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
-	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
-	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
+	FrameWriter              freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator            freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer            freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete              freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeleteOutsideRanges freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameDeletePreview       freighter.UnaryServer[framer.PreviewDeleteRequest, framer.DeletePreview]
+	FrameDiskUsage           freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
+	FrameRead                freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData       freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -743,6 +744,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameIterator,
 		t.FrameStreamer,
 		t.FrameDelete,
+		t.FrameDeleteOutsideRanges,
 		t.FrameDeletePreview,
 		t.FrameDiskUsage,
 		t.FrameRead,
@@ -1155,6 +1157,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameIterator.BindHandler(l.Framer.Iterate)
 	t.FrameStreamer.BindHandler(l.Framer.Stream)
 	t.FrameDelete.BindHandler(l.Framer.Delete)
+	t.FrameDeleteOutsideRanges.BindHandler(l.Framer.DeleteOutsideRanges)
 	t.FrameDeletePreview.BindHandler(l.Framer.PreviewDelete)
 	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)

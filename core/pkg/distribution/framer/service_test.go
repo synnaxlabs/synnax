@@ -189,6 +189,88 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Stored samples", func() {
+		var (
+			used, empty = channel.NewKey(1, 1), channel.NewKey(1, 2)
+			clock       channel.Key
+			all         = []telem.TimeRange{telem.TimeRangeMax}
+		)
+		BeforeEach(func(ctx SpecContext) {
+			svc.SetChannelResolver(records{
+				used:  {RawKey: used, DataType: telem.Int64T},
+				empty: {RawKey: empty, DataType: telem.Int64T},
+			})
+			StartRun(svc.Run)
+			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{used},
+				Start:          telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			clock = w.Clocks[used]
+			MustSucceed(w.Write(frame.NewMulti(
+				channel.Keys{used, clock},
+				[]telem.Series{
+					telem.NewSeriesV[int64](1, 2, 3, 4),
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				},
+			)))
+			MustSucceed(w.Commit())
+			Expect(w.Close()).To(Succeed())
+		})
+
+		Describe("DiskUsage", func() {
+			It("Should return the usage of each channel, its clock, and each time",
+				func(ctx SpecContext) {
+					u := MustSucceed(svc.DiskUsage(
+						ctx,
+						channel.Keys{used, empty},
+						(1 * telem.SecondTS).Range(5*telem.SecondTS),
+						(10 * telem.SecondTS).Range(20*telem.SecondTS),
+					))
+					Expect(u.Channels).To(HaveLen(2))
+					Expect(u.Channels[used.Uint32()].Size).
+						To(BeNumerically(">=", 4*telem.Int64T.Density()))
+					Expect(u.Channels[used.Uint32()].Stored.Start).
+						To(Equal(telem.SecondTS))
+					Expect(u.Channels[empty.Uint32()]).To(BeZero())
+					Expect(u.Clocks.Size).To(BeNumerically(">", 0))
+					Expect(u.TimeRanges).To(Equal([]telem.Size{
+						u.Channels[used.Uint32()].Size + u.Clocks.Size, 0,
+					}))
+					Expect(u.Unread).To(BeEmpty())
+				})
+
+			It("Should return no usage for no channel", func(ctx SpecContext) {
+				u := MustSucceed(svc.DiskUsage(ctx, nil))
+				Expect(u.Channels).To(BeEmpty())
+				Expect(u.Clocks).To(BeZero())
+			})
+		})
+
+		Describe("PreviewDelete", func() {
+			It("Should return what a delete takes, and delete nothing",
+				func(ctx SpecContext) {
+					keys := channel.Keys{used}
+					before := MustSucceed(svc.DiskUsage(ctx, keys))
+					p := MustSucceed(svc.PreviewDelete(ctx, keys, all, all))
+					Expect(p.Size).To(Equal(
+						before.Channels[used.Uint32()].Size + before.Clocks.Size,
+					))
+					Expect(p.Inside).To(Equal([]telem.Size{p.Size}))
+					Expect(svc.DiskUsage(ctx, keys)).To(Equal(before))
+				})
+
+			It("Should take nothing from a channel with no samples",
+				func(ctx SpecContext) {
+					p := MustSucceed(svc.PreviewDelete(
+						ctx, channel.Keys{empty}, all, nil,
+					))
+					Expect(p.Size).To(BeZero())
+					Expect(p.Freed).To(BeZero())
+				})
+		})
+	})
+
 	Describe("Control", func() {
 		var (
 			a    = channel.NewKey(1, 1)

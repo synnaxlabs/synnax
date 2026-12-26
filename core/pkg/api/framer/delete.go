@@ -25,32 +25,50 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Delete deletes the samples of the channels of req in its bounds. It reads the
-// channels, the access of the caller, and the ranges to keep in one snapshot, and holds
-// no transaction while it deletes, because a delete that keeps many ranges is long.
+// Delete deletes the samples of the channels of req in its bounds.
 func (s *Service) Delete(ctx context.Context, req DeleteRequest) (struct{}, error) {
+	return struct{}{}, s.delete(ctx, req, false)
+}
+
+// DeleteOutsideRanges does a Delete of req that keeps the samples inside every range
+// that exists when it starts, also a range that the caller cannot retrieve.
+func (s *Service) DeleteOutsideRanges(
+	ctx context.Context,
+	req DeleteRequest,
+) (struct{}, error) {
+	return struct{}{}, s.delete(ctx, req, true)
+}
+
+// delete reads the channels, the access of the caller, and the ranges to keep in one
+// snapshot, and holds no transaction while it deletes, because a delete that keeps many
+// ranges is long.
+func (s *Service) delete(
+	ctx context.Context,
+	req DeleteRequest,
+	keepRanges bool,
+) error {
 	var (
 		keys channel.Keys
 		keep []telem.TimeRange
 	)
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if keys, err = s.deletable(ctx, snap, req); err != nil || !req.KeepRanges {
+		if keys, err = s.deletable(ctx, snap, req); err != nil || !keepRanges {
 			return err
 		}
 		ranges, err := s.rangesIn(ctx, snap, req.Bounds)
 		keep = timesOf(ranges)
 		return err
 	}); err != nil {
-		return struct{}{}, err
+		return err
 	}
-	return struct{}{}, s.internal.DeleteTimeRange(ctx, keys, req.Bounds, keep...)
+	return s.internal.DeleteTimeRange(ctx, keys, req.Bounds, keep...)
 }
 
-// PreviewDelete returns what a Delete of req would take. It deletes nothing, and never
-// makes a write wait.
+// PreviewDelete returns what a Delete of req would take, or a DeleteOutsideRanges when
+// req keeps ranges. It deletes nothing, and never makes a write wait.
 func (s *Service) PreviewDelete(
 	ctx context.Context,
-	req DeleteRequest,
+	req PreviewDeleteRequest,
 ) (DeletePreview, error) {
 	var (
 		keys    channel.Keys
@@ -58,7 +76,7 @@ func (s *Service) PreviewDelete(
 		visible func(resource.ID) bool
 	)
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if keys, err = s.deletable(ctx, snap, req); err != nil {
+		if keys, err = s.deletable(ctx, snap, req.DeleteRequest); err != nil {
 			return err
 		}
 		if ranges, err = s.rangesIn(ctx, snap, req.Bounds); err != nil {

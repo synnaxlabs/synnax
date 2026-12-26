@@ -17,6 +17,7 @@ import {
   deletePreviewZ,
   type DeleteRequest,
   deleteRequestZ,
+  previewDeleteRequestZ,
 } from "@/framer/types.gen";
 
 const resZ = z.object({});
@@ -35,8 +36,8 @@ export const splitLookups = (
 /** Options for a delete of samples, and for the preview of one. */
 export interface DeleteOptions {
   /**
-   * Keeps the samples inside every range, also a range that the user cannot see.
-   * Defaults to false.
+   * Keeps the samples inside every range that exists when the delete starts, also a
+   * range that the user cannot see. Defaults to false.
    */
   keepRanges?: boolean;
 }
@@ -44,11 +45,9 @@ export interface DeleteOptions {
 const createRequest = (
   channels: channel.Params,
   timeRange: CrudeTimeRange,
-  { keepRanges = false }: DeleteOptions,
 ): DeleteRequest => ({
   ...splitLookups(channels),
   bounds: new TimeRange(timeRange),
-  keepRanges,
 });
 
 /** Deletes a time range of telemetry from a Core. Reach it through `client.delete`. */
@@ -62,22 +61,27 @@ export class Deleter {
   async delete(
     channels: channel.Params,
     timeRange: CrudeTimeRange,
-    options: DeleteOptions = {},
+    { keepRanges = false }: DeleteOptions = {},
   ): Promise<void> {
-    const req = createRequest(channels, timeRange, options);
-    await this.client.send("/frame/delete", req, deleteRequestZ, resZ);
+    // An older Core ignores a field that it does not know, and would delete the samples
+    // in the ranges. It answers an unknown route with an error.
+    await this.client.send(
+      keepRanges ? "/frame/delete/outside-ranges" : "/frame/delete",
+      createRequest(channels, timeRange),
+      deleteRequestZ,
+      resZ,
+    );
   }
 
   async preview(
     channels: channel.Params,
     timeRange: CrudeTimeRange,
-    options: DeleteOptions = {},
+    { keepRanges = false }: DeleteOptions = {},
   ): Promise<DeletePreview> {
-    const req = createRequest(channels, timeRange, options);
     return await this.client.send(
       "/frame/delete/preview",
-      req,
-      deleteRequestZ,
+      { ...createRequest(channels, timeRange), keepRanges },
+      previewDeleteRequestZ,
       deletePreviewZ,
     );
   }
