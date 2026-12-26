@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { commands, userEvent } from "vitest/browser";
 
 import { Haul } from "@/haul";
 import { List } from "@/list";
@@ -142,6 +142,9 @@ describe("static", () => {
   const DATA = Array.from({ length: 50 }, (_, i) => `item-${i}`);
 
   it("should show the item that scrollToIndex jumps to", async () => {
+    // Under Reduce motion the jump lands at once.
+    await commands.emulateReducedMotion(true);
+    onTestFinished(() => commands.emulateReducedMotion(false));
     let scrollToIndex: ((index: number) => void) | undefined;
     const Capture = () => {
       ({ scrollToIndex } = List.useScroller());
@@ -165,16 +168,6 @@ describe("static", () => {
     );
     const scroll = document.querySelector(".lyra-list__scroll")!;
     scrollToIndex?.(30);
-    // The scroll is smooth, so it lands once the offset stops changing.
-    await expect.poll(() => scroll.scrollTop).toBeGreaterThan(0);
-    let last = -1;
-    await expect
-      .poll(() => {
-        const settled = scroll.scrollTop === last;
-        last = scroll.scrollTop;
-        return settled;
-      })
-      .toBe(true);
     const box = scroll.getBoundingClientRect();
     const item = document.getElementById("item-30")!.getBoundingClientRect();
     expect(item.bottom).toBeLessThanOrEqual(box.bottom);

@@ -357,8 +357,8 @@ export const encode = (state: Table, action: Action): Action => {
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.table : undefined;
 
-const cellOf = (action: Action): string | undefined => {
-  if (action.type === "set_cell") return action.setCell.cell.key;
+// editedCellOf returns the key of the cell whose field the action writes.
+const editedCellOf = (action: Action): string | undefined => {
   if (action.type !== "set" && action.type !== "remove") return undefined;
   const [root, , , cell] = patch.pathOf(action);
   return root === ROWS_FIELD ? cell : undefined;
@@ -366,16 +366,17 @@ const cellOf = (action: Action): string | undefined => {
 
 // kindOf classifies an action batch for the undoable store's per-kind coalesce window.
 // Continuous resize gestures (a stream of resize_row or resize_col actions) collapse
-// into a single undo step; successive edits to the same cell coalesce per-cell so
+// into a single undo step; successive edits to the fields of one cell coalesce, so
 // typing inside one cell collapses to one undo step but switching cells starts a fresh
-// entry; everything else is treated as a discrete user action.
+// entry; everything else, such as a paste that replaces a cell, is treated as a
+// discrete user action.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
   if (actions.every((a) => a.type === "resize_row" || a.type === "resize_col"))
     return "resize";
-  const cell = cellOf(actions[0]);
-  if (cell != null && actions.every((a) => cellOf(a) === cell))
-    return `set_cell:${cell}`;
+  const cell = editedCellOf(actions[0]);
+  if (cell != null && actions.every((a) => editedCellOf(a) === cell))
+    return `edit_cell:${cell}`;
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };

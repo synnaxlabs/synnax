@@ -122,7 +122,7 @@ export const useClipboard = (): Clipboard => {
           row.cells.forEach((cell) => {
             const source = sources.get(cell.key);
             if (source != null)
-              actions.push(...Table.setCellFill(row.key, cell, source.fillColor));
+              actions.push(...Table.setCellFillColor(row.key, cell, source.fillColor));
           }),
         );
         const borders = new Map([...sources].map(([k, c]) => [k, c.borders]));
