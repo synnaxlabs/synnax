@@ -245,14 +245,17 @@ var _ = Describe("Control", func() {
 			open("a", at(5), s1).sends("s1 none -> a@5"),
 			open("b", at(6), s1).sends("s1 a@5 -> b@6"),
 			onlyWrites(s1, "b"),
+			mustHold("c", 7, s1).sends("s1 b@6 -> c@7"),
 		),
 		Entry(
-			"two writers of a virtual channel have the same authority",
+			"writers of a virtual channel have the same authority",
 			open("a", at(5), v1).sends("v1 none -> a@5"),
 			open("b", at(5), v1),
 			open("c", at(4), v1),
 			mustHold("d", 5, v1),
 			onlyWrites(v1, "a", "b", "d"),
+			mustHold("e", 6, v1).sends("v1 a@5 -> e@6"),
+			onlyWrites(v1, "e"),
 		),
 		Entry(
 			"each channel opens at its own authority",
