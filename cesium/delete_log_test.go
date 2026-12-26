@@ -1192,6 +1192,8 @@ var _ = Describe("Delete on the pointer log", func() {
 				WithArguments(dir).
 				WithTimeout(10 * time.Second).
 				Should(BeFalse())
+			// The delete ends after it syncs the removal of the directory.
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
 			write(ctx, 30)
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
