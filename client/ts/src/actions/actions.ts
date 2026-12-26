@@ -273,7 +273,7 @@ const copyPlain = <T>(value: T): T => {
 export const createReduceAll =
   <S, A>(reduceOne: (draft: Draft<S>, action: A) => HandlerResult<A>) =>
   (state: S, actions: A[]): ReduceAllResult<S, A> => {
-    const inverse: A[] = [];
+    const inverses: A[][] = [];
     const targetsSet = new Set<string>();
     const touchesSet = new Set<string>();
     const next = produce(state, (draft) => {
@@ -282,14 +282,14 @@ export const createReduceAll =
         // action in the batch edits it in place. The copy keeps that edit off the
         // caller's action, which an earlier reduce can have frozen.
         const result = reduceOne(draft, copyPlain(action));
-        if (result.inverse.length > 0) inverse.unshift(...result.inverse);
+        inverses.push(result.inverse);
         for (const t of result.targets) targetsSet.add(t);
         for (const t of result.touches ?? []) touchesSet.add(t);
       }
     });
     return {
       next,
-      inverse,
+      inverse: inverses.reverse().flat(),
       targets: Array.from(targetsSet),
       touches: Array.from(touchesSet),
     };
