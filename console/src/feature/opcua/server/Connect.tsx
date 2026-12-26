@@ -278,7 +278,7 @@ const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
 
 /** Picks how the Driver logs in, with the fields of that login beside it. */
 const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
-  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
+  const name = Form.useFieldValue(path.name) || DEVICE_NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   return (
     <>
@@ -357,8 +357,6 @@ const TimeoutField = ({ path: fieldPath, label, lower }: TimeoutFieldProps) => {
     </Form.Field>
   );
 };
-
-const DEFAULT_NAME = "OPC UA server";
 
 const HEADER = ["Device", "Connect", "OPC UA server"];
 

@@ -21,6 +21,7 @@ import {
   PinnedThumbprint,
   ServerCertificate,
 } from "@/feature/opcua/device/Certificate";
+import { NETWORK } from "@/feature/opcua/device/network";
 import type { CertificateInfo } from "@/feature/opcua/device/scan";
 import {
   SecurityPolicyWarning,
@@ -123,7 +124,7 @@ export const Security = ({
   rejection,
 }: SecurityProps): ReactElement => {
   const security = Form.useFieldValue(SECURITY);
-  const name = Form.useFieldValue(path.name);
+  const name = Form.useFieldValue(path.name) || NETWORK.title;
   const rack = Form.useFieldValue(path.rack);
   const { set } = Form.useContext();
   if (security.mode === "none")

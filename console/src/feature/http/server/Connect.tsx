@@ -81,7 +81,7 @@ const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const name = Form.useFieldValue(formPath.name, { ctx: form });
+  const name = Form.useFieldValue(formPath.name, { ctx: form }) || NETWORK_TITLE;
   const rack = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: Device.INTEGRATION_KEY,
@@ -122,11 +122,7 @@ const Connect = ({
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Authentication">
-              <PlatformHTTP.AuthField
-                path={formPath.auth}
-                rack={rack}
-                name={name || NETWORK_TITLE}
-              />
+              <PlatformHTTP.AuthField path={formPath.auth} rack={rack} name={name} />
             </Form.Section>
             <HealthCheckSection />
             <Form.Section title="Requests">

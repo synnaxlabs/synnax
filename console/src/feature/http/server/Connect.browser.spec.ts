@@ -22,7 +22,7 @@ import {
   commitFieldInput,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, getSwitchInput } from "@/testutil";
 
 const client = createTestClient();
 
@@ -99,6 +99,16 @@ describe("HTTP.Server.useConnectModal", () => {
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.name).toBe(name);
     expect(stored.address).toEqual(server.address);
+  });
+
+  it("should suggest a certificate name for a server with no name", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    await screen.findByText("Server trust");
+    fireEvent.click(getSwitchInput("Client certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await screen.findByText("New certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "HTTP server client certificate");
   });
 
   it("should hide the TLS fields over plain text", async () => {

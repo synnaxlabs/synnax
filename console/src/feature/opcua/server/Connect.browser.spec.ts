@@ -293,6 +293,19 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(input).toHaveProperty("value", "OPC UA server password");
   });
 
+  it("should suggest a certificate name for a server with no name", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("Sign"));
+    fireEvent.click(await screen.findByText("Saved certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await screen.findByText("New certificate"));
+    const input = await screen.findByLabelText("Certificate name");
+    expect(input).toHaveProperty("value", "OPC UA server client certificate");
+  });
+
   it("should log in with a user name", async () => {
     const { scan, result } = await openOnRunningRack();
     fireEvent.click(screen.getByText("User name"));

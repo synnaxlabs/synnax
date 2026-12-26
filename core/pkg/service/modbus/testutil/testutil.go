@@ -23,8 +23,7 @@ import (
 )
 
 // NewServer returns a valid Modbus TCP server on rk with a new key and a unique name.
-// The
-// server is not stored.
+// The server is not stored.
 func NewServer(rk rack.Key) server.Server {
 	s := server.Server{
 		Key:  uuid.New(),
