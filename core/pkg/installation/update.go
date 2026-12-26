@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // Updater changes the version of the Core. An update stops the Core, so each update is
@@ -72,7 +71,7 @@ type UpdateOptions struct {
 // update.json shows it.
 //
 // Update refuses when the Core has an UpdateBlock, for a version that is not newer than
-// its own or that the Core undid, while another update goes on or waits, and under a
+// its own or that the Core refuses, while another update goes on or waits, and under a
 // hold. It returns ErrUnconfirmed when it cannot tell whether the update began.
 func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) error {
 	release, err := s.acquire(opts.Encrypted)
@@ -83,7 +82,7 @@ func (s *Service) Update(ctx context.Context, to string, opts UpdateOptions) err
 	if err = s.checkVersion(to); err != nil {
 		return err
 	}
-	if err = s.checkNotUndone(to); err != nil {
+	if err = s.checkNotRefused(to); err != nil {
 		return err
 	}
 	return s.startUpdater(ctx, s.checkFree, func() (uint32, error) {
@@ -181,12 +180,12 @@ func (s *Service) checkVersion(to string) error {
 	}
 }
 
-// checkNotUndone returns an error when the Core undid an update to version to. The
-// updater refuses that too, but it would write its refusal over the cause of the
-// failure in update.json.
-func (s *Service) checkNotUndone(to string) error {
-	undone, err := undoneVersion(s.cfg.Reporter.cfg.Data)
-	if err != nil || lo.FromPtr(undone) != to {
+// checkNotRefused returns an error when the Core refuses version to, because an update
+// to it failed. The updater refuses it too, but it would write its refusal over the
+// cause of the failure in update.json.
+func (s *Service) checkNotRefused(to string) error {
+	refused, err := refusedVersion(s.cfg.Reporter.cfg.Data)
+	if err != nil || lo.FromPtr(refused) != to {
 		return err
 	}
 	return invalid("an update to Core " + to + " failed before. Fix the cause. Then " +
@@ -194,9 +193,10 @@ func (s *Service) checkNotUndone(to string) error {
 		"tool or with `synnax update retry`")
 }
 
-// undoneVersion returns the version whose update of the data in dir failed, or nil when
+// refusedVersion returns the version whose update of the data in dir failed, or nil
+// when
 // there is none.
-func undoneVersion(dir string) (*string, error) {
+func refusedVersion(dir string) (*string, error) {
 	if dir == "" {
 		return nil, nil
 	}
@@ -272,9 +272,7 @@ func (s *Service) shownUpdate() *Update {
 	if err == nil && update != nil && update.Phase == UpdatePhaseRunning {
 		live, err = update.live()
 	}
-	if s.unread.Swap(err != nil) != (err != nil) && err != nil {
-		s.cfg.L.Warn("failed to read the last update of the Core", zap.Error(err))
-	}
+	s.warn(&s.unread.update, "failed to read the last update of the Core", err)
 	if err != nil || update == nil {
 		return nil
 	}

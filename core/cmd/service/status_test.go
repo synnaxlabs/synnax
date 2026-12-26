@@ -68,6 +68,7 @@ var _ = Describe("FormatStatus", func() {
 			{Host: "127.0.0.1", Port: 9090},
 			{Host: "core.local", Port: 9091, Secure: true},
 			{Host: "fe80::1", Port: 9092, Secure: true},
+			{Host: "localhost", NetworkHost: new("test-cell-2"), Port: 9093},
 		}
 		core.Activities = []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -87,6 +88,7 @@ var _ = Describe("FormatStatus", func() {
 			ContainSubstring("Address: 127.0.0.1:9090 (not encrypted)\n"),
 			ContainSubstring("Address: core.local:9091 (encrypted)\n"),
 			ContainSubstring("Address: [fe80::1]:9092 (encrypted)\n"),
+			ContainSubstring("Address: test-cell-2:9093 (not encrypted)\n"),
 			ContainSubstring(
 				"Recording:\n  Task    Fuel pressure\n  Client  Notebook\n",
 			),
