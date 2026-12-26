@@ -9,7 +9,7 @@
 
 import "@/feature/table/Table.css";
 
-import { type color, table } from "@synnaxlabs/client";
+import { type color as clientColor, table } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -286,7 +286,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const configRefs = Array.from(cellsByKey).flatMap(([key, cell]) =>
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
-  const handleColors = (refs: MultiEdit.ColorRef[], value: color.Ref): void => {
+  const handleColors = (refs: MultiEdit.ColorRef[], value: clientColor.Ref): void => {
     const actions = setColors(formats, cellKeys, refs, value);
     MultiEdit.selection({
       configs: cellsByKey,
