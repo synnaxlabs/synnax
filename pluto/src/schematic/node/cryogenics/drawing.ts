@@ -61,7 +61,7 @@ const GAS_CLASS = "pluto-cryogenic__gas";
 /** READING marks the segments of a display that light up to the value read. */
 const READING = "pluto-cryogenic__reading";
 
-const { round: n, dot, polyline, xy, part, front: F } = Sketch;
+const { round: n, dot, polyline, xy, front: F } = Sketch;
 
 /** rect is a rectangle from (x0, y0) to (x1, y1), with corners of radius r. */
 const rect = (x0: number, y0: number, x1: number, y1: number, r: number = 0): string =>
@@ -1085,91 +1085,28 @@ const FIXED = {
 export type FixedKindName = keyof typeof FIXED;
 
 /**
- * Behavior names what a part shows: a machine that runs, a part that takes power, a
- * state it reports, a value it reads, or nothing.
+ * ROLES holds what a body can show. A medium and the walls that hold it take the node's
+ * color. While on, a moving part, a heater, and a display are lit, and frost, a glow, a
+ * field, and gas show. A gauge's display lights up to the value it reads.
  */
-export type Behavior = "machine" | "power" | "report" | "reading" | "still";
-
-/** SHOWN_WHILE_ON are the parts that show only while their part is on. */
-const SHOWN_WHILE_ON: Array<[className: string, key: string, name: string]> = [
-  [FROST_CLASS, "frost", "Frost"],
-  [GLOW_CLASS, "glow", "Glow"],
-  [FIELD, "field", "Field"],
-  [GAS_CLASS, "gas", "Gas"],
+const ROLES: readonly Sketch.Role[] = [
+  [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+  [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+  [ROTOR, "rotor", "Rotor", Sketch.LIT_WHILE_ON],
+  [HEATER, "heater", "Heater", Sketch.LIT_WHILE_ON],
+  [LAMP, "display", "Display", { when: Custom.whenActive(1), fill: Custom.LIT }],
+  [FROST_CLASS, "frost", "Frost", Sketch.SHOWN_WHILE_ON],
+  [GLOW_CLASS, "glow", "Glow", Sketch.SHOWN_WHILE_ON],
+  [FIELD, "field", "Field", Sketch.SHOWN_WHILE_ON],
+  [GAS_CLASS, "gas", "Gas", Sketch.SHOWN_WHILE_ON],
+  [READING, "reading", "Reading", { motion: Sketch.LEVEL }],
 ];
 
-/** LIT_WHILE_ON are the parts whose strokes are lit while their part is on. */
-const LIT_WHILE_ON: Array<[className: string, key: string, name: string]> = [
-  [ROTOR, "rotor", "Rotor"],
-  [HEATER, "heater", "Heater"],
-];
-
-/**
- * looksOf returns the parts and looks of a part whose drawing is shapes. A medium and
- * the walls that hold it take the node's color. While on, a moving part, a heater, and
- * a display are lit, and frost, a glow, a field, and gas show. A gauge's display
- * lights up to the value it reads.
- */
-const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push(Custom.createSolidLook(Custom.NODE));
-  }
-  if (has(WALL_CLASS)) {
-    parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  }
-  for (const [className, key, name] of LIT_WHILE_ON)
-    if (has(className)) {
-      parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: Custom.whenActive(1), stroke: Custom.LIT });
-    }
-  if (has(LAMP)) {
-    parts.push(part("display", "Display", LAMP));
-    looks.push({
-      key: "display",
-      part: "display",
-      when: Custom.whenActive(1),
-      fill: Custom.LIT,
-    });
-  }
-  for (const [className, key, name] of SHOWN_WHILE_ON)
-    if (has(className)) {
-      parts.push(part(key, name, className));
-      looks.push({ key, part: key, when: Custom.whenActive(0), hidden: true });
-    }
-  if (has(READING)) {
-    parts.push(part("reading", "Reading", READING));
-    looks.push({
-      key: "reading",
-      part: "reading",
-      motion: { type: "level", state: Custom.VALUE, side: "left" },
-    });
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
-  machine: { family: "pump" },
-  power: { family: "switch" },
-  report: { family: "contact" },
-  reading: { states: Custom.VALUE_STATES, interactions: [] },
-  still: {},
-};
-
-const build = (
-  laid: Sketch.Layout,
-  shapes: string,
-  behavior: Behavior,
-): schematic.symbol.Spec =>
-  Sketch.createBuiltin(laid, { ...BEHAVIORS[behavior], ...looksOf(shapes) });
+const build = (laid: Sketch.Layout, behavior: Sketch.Behavior): schematic.symbol.Spec =>
+  Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS[behavior],
+    ...Sketch.looksOf(laid.svg, ROLES),
+  });
 
 /** ON_LINE places the handles of a body on a line: where its pipe enters and leaves,
  * and the lead on top. */
@@ -1186,23 +1123,21 @@ const ON_LINE: readonly Sketch.Port[] = [
  */
 export const drawOnLine = (
   kind: LineKindName,
-  behavior: Behavior,
+  behavior: Sketch.Behavior,
   tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
 ): schematic.symbol.Spec => {
   const px = Primitive.resolveScale(scale);
   const sketch = LINE[kind](tube / (2 * px));
-  return build(Sketch.layoutOnLine(sketch, ON_LINE), sketch.shapes, behavior);
+  return build(Sketch.layoutOnLine(sketch, ON_LINE), behavior);
 };
 
 /** drawFixed returns a body of kind, which keeps one size. */
 export const drawFixed = (
   kind: FixedKindName,
-  behavior: Behavior,
-): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]((_, fallback = Tube.DEFAULT_WIDTH) => fallback, 1);
-  return build(Sketch.layout(sketch), sketch.shapes, behavior);
-};
+  behavior: Sketch.Behavior,
+): schematic.symbol.Spec =>
+  build(Sketch.layout(FIXED[kind](Sketch.natural, 1)), behavior);
 
-export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized =>
-  Sketch.sized(FIXED[kind], (layout, shapes) => build(layout, shapes, behavior));
+export const sized = (kind: FixedKindName, behavior: Sketch.Behavior): Custom.Sized =>
+  Sketch.sized(FIXED[kind], (laid) => build(laid, behavior));

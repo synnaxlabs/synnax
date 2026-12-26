@@ -45,7 +45,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const { round: n, dot, polyline, xy, part, front: F, create: sketch } = Sketch;
+const { round: n, dot, polyline, xy, front: F, create: sketch } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -819,23 +819,16 @@ const imd = (): Sketch.Sketch => {
   );
 };
 
-/**
- * Behavior names what a device shows: a state of the switch enumeration that it
- * reports, the same state with the commands and click of a switch, the charge it
- * holds, or nothing.
- */
-type Behavior = "report" | "switch" | "charge" | "still";
-
 /** Kind draws a device and names the parts that show only while it is on or off. */
 interface Kind {
   draw: () => Sketch.Sketch;
-  behavior: Behavior;
+  behavior: Sketch.Behavior;
   on?: string;
   off?: string;
 }
 
 const KINDS = {
-  battery: { draw: battery, behavior: "charge" },
+  battery: { draw: battery, behavior: "reading" },
   bms: { draw: bms, behavior: "report" },
   cycler: { draw: cycler, behavior: "report" },
   supply: { draw: supply, behavior: "report" },
@@ -866,107 +859,34 @@ const KINDS = {
 /** KindName names a kind of power device. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
-/** VALUE is the key of the number state that holds a battery's state of charge. */
-const VALUE = "value";
-
-const CHARGE_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /**
- * looksOf returns the parts and looks of a device whose drawing is shapes, width wide.
- * A conductor takes the node's color, and the marks in a window take the color of the
- * state. While on, the window tints in that color and a fan is lit. What shows only
- * while on hides while off, and the other way round. A battery's charge fills from the
+ * rolesOf returns the roles of a device of kind, laid out in a box. A conductor takes
+ * the node's color, and the marks in a window take the color of the state. While on,
+ * the window tints in that color and a fan is lit. A battery's charge fills from the
  * left to its value, and the line along its front moves with it.
  */
-const looksOf = (
-  shapes: string,
-  width: number,
-  { on = "On", off = "Off" }: Pick<Kind, "on" | "off">,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(CONDUCTOR)) {
-    parts.push(part("conductor", "Conductor", CONDUCTOR));
-    looks.push({ key: "conductor", part: "conductor", stroke: Custom.NODE });
-  }
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Solid", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  if (has(MARK)) {
-    parts.push(part("mark", "Mark", MARK));
-    looks.push({ key: "mark", part: "mark", stroke: Custom.ENTRY });
-  }
-  if (has(SIGN)) {
-    parts.push(part("sign", "Sign", SIGN));
-    looks.push({ key: "sign", part: "sign", fill: Custom.ENTRY });
-  }
-  if (has(GLOW)) {
-    parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", when: when(1), fill: Custom.ENTRY });
-  }
-  if (has(FAN)) {
-    parts.push(part("fan", "Fan", FAN));
-    looks.push({ key: "fan", part: "fan", when: when(1), stroke: Custom.LIT });
-  }
-  if (has(ON)) {
-    parts.push(part("on", on, ON));
-    looks.push({ key: "on", part: "on", when: when(0), hidden: true });
-  }
-  if (has(OFF)) {
-    parts.push(part("off", off, OFF));
-    looks.push({ key: "off", part: "off", when: when(1), hidden: true });
-  }
-  if (has(CHARGED)) {
-    parts.push(part("charge", "Charge", CHARGED), part("front", "Front", FRONT));
-    looks.push(
-      {
-        key: "charge",
-        part: "charge",
-        motion: { type: "level", state: VALUE, side: "left" },
-      },
-      {
-        key: "front",
-        part: "front",
-        motion: {
-          type: "move",
-          state: VALUE,
-          from: { x: 0, y: 0 },
-          to: { x: n((BATTERY.w / width) * 1e4) / 1e4, y: 0 },
-        },
-      },
-    );
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
-  report: { family: "contact" },
-  switch: { family: "switch" },
-  charge: { states: CHARGE_STATES, interactions: [] },
-  still: {},
-};
+const rolesOf = (
+  { on = "On", off = "Off" }: Kind,
+  laid: Sketch.Layout,
+): Sketch.Role[] => [
+  [CONDUCTOR, "conductor", "Conductor", { stroke: Custom.NODE }],
+  [Custom.SOLID, "solid", "Solid", { fill: Custom.NODE }],
+  [MARK, "mark", "Mark", { stroke: Custom.ENTRY }],
+  [SIGN, "sign", "Sign", { fill: Custom.ENTRY }],
+  [GLOW, "glow", "Glow", { when: Custom.whenActive(1), fill: Custom.ENTRY }],
+  [FAN, "fan", "Fan", Sketch.LIT_WHILE_ON],
+  [ON, "on", on, Sketch.SHOWN_WHILE_ON],
+  [OFF, "off", off, Sketch.SHOWN_WHILE_OFF],
+  [CHARGED, "charge", "Charge", { motion: Sketch.LEVEL }],
+  [FRONT, "front", "Front", { motion: Sketch.move([0, 0], [BATTERY.w, 0], laid) }],
+];
 
 /** draw returns the spec of a power device of kind, which keeps one size. */
 export const draw = (kind: KindName): schematic.symbol.Spec => {
   const k: Kind = KINDS[kind];
   const laid = Sketch.layout(k.draw());
   return Sketch.createBuiltin(laid, {
-    ...BEHAVIORS[k.behavior],
-    ...looksOf(laid.svg, laid.width, k),
+    ...Sketch.BEHAVIORS[k.behavior],
+    ...Sketch.looksOf(laid.svg, rolesOf(k, laid)),
   });
 };

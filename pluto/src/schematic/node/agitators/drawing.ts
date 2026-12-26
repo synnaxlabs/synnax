@@ -858,25 +858,13 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
   };
 };
 
-const RUNNING = Custom.whenActive(1);
-
-/**
- * looksOf returns the parts and looks of an agitator whose drawing is shapes. Its
- * flange takes the node's color, and its impeller is lit while it runs.
- */
-const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts = [part("solid", "Flange", Custom.SOLID)];
-  const looks: schematic.symbol.Look[] = [Custom.createSolidLook(Custom.NODE)];
-  if (shapes.includes(IMPELLER)) {
-    parts.push(part("impeller", "Impeller", IMPELLER));
-    looks.push({ key: "impeller", part: "impeller", when: RUNNING, fill: Custom.LIT });
-  }
-  if (shapes.includes(ARMS)) {
-    parts.push(part("arms", "Arms", ARMS));
-    looks.push({ key: "arms", part: "arms", when: RUNNING, stroke: Custom.LIT });
-  }
-  return { parts, looks };
-};
+/** ROLES holds an agitator's flange, in the node's color, and its impeller, lit while
+ * it runs. */
+const ROLES: readonly Sketch.Role[] = [
+  [Custom.SOLID, "solid", "Flange", { fill: Custom.NODE }],
+  [IMPELLER, "impeller", "Impeller", { when: Custom.whenActive(1), fill: Custom.LIT }],
+  [ARMS, "arms", "Arms", Sketch.LIT_WHILE_ON],
+];
 
 /** MIXER gives a mixer the parts and looks of a pump: walls in the color of its state,
  * and a casing that fills and a rotor that is lit while it runs. */
@@ -890,7 +878,7 @@ const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
     Custom.STROKE_LOOK,
     Custom.createSolidLook(Custom.ENTRY),
     Custom.createFillLook(1, "casing"),
-    { key: "running", part: "rotor", when: RUNNING, stroke: Custom.LIT },
+    { key: "running", part: "rotor", ...Sketch.LIT_WHILE_ON },
   ],
 };
 
@@ -943,8 +931,9 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
     return cached(key, () => {
       const sketch = mount(hubs, half, lengths);
       const s = kind === "side" ? sideways(sketch) : sketch;
-      const looks = looksOf(s.shapes);
-      return Sketch.createBuiltin(round(s), { family: "pump", ...looks });
+      const laid = round(s);
+      const looks = Sketch.looksOf(laid.svg, ROLES);
+      return Sketch.createBuiltin(laid, { family: "pump", ...looks });
     });
   };
   return {

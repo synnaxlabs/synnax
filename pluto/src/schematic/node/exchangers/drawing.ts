@@ -49,7 +49,7 @@ const WALL_CLASS = "pluto-exchanger__wall";
 /** ROTOR marks the blades of a fan, which are lit while it runs. */
 const ROTOR = "pluto-exchanger__rotor";
 
-const { round: n, polyline, xy, part, front: F } = Sketch;
+const { round: n, polyline, xy, front: F } = Sketch;
 const Q = Math.PI / 2;
 
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
@@ -1149,47 +1149,17 @@ const KINDS = {
 /** KindName names a kind of heat exchanger. */
 type KindName = keyof typeof KINDS;
 
-/** Behavior names what an exchanger shows: a fan that runs, or nothing. */
-type Behavior = "machine" | "still";
-
-/**
- * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
- * media and the walls that hold them take the node's color, and a fan's blades are lit
- * while it runs.
- */
-const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  if (shapes.includes(ROTOR)) {
-    parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({
-      key: "rotor",
-      part: "rotor",
-      when: Custom.whenActive(1),
-      stroke: Custom.LIT,
-    });
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
-  machine: { family: "pump" },
-  still: {},
-};
+/** ROLES holds an exchanger's media and the walls that hold them, in the node's color,
+ * and the blades of its fan, lit while it runs. */
+const ROLES: readonly Sketch.Role[] = [
+  [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+  [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+  [ROTOR, "rotor", "Rotor", Sketch.LIT_WHILE_ON],
+];
 
 const specOf = (
   e: Exchanger,
-  behavior: Behavior,
+  behavior: Sketch.Behavior,
   centered: boolean,
 ): schematic.symbol.Spec => {
   const [X, Y] = [n(Math.max(-e.x0, e.x1)), n(Math.max(-e.y0, e.y1))];
@@ -1203,7 +1173,10 @@ const specOf = (
     ? { x0: -X, x1: X, y0: -Y, y1: Y }
     : { x0: n(e.x0), x1: n(e.x1), y0: n(e.y0), y1: n(e.y1) };
   const laid = Sketch.layout({ shapes: e.shapes, handles, padding: e.padding, ...box });
-  return Sketch.createBuiltin(laid, { ...BEHAVIORS[behavior], ...looksOf(e.shapes) });
+  return Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS[behavior],
+    ...Sketch.looksOf(laid.svg, ROLES),
+  });
 };
 
 type CoilConfig = Partial<

@@ -69,7 +69,7 @@ const TIERS = [
 
 const tierClass = (key: string): string => `pluto-control__${key}`;
 
-const { round: n, dot, part, front: F, create: sketch } = Sketch;
+const { round: n, dot, front: F, create: sketch } = Sketch;
 
 /** box is a rectangle with its top left at (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 0): string =>
@@ -742,17 +742,10 @@ const guard = (): Sketch.Sketch => {
   );
 };
 
-/**
- * Behavior names the state a device shows: a state of the switch enumeration that it
- * reports, a state of the light enumeration, or a state for each tier of a stack
- * light.
- */
-type Behavior = "report" | "light" | "tiers";
-
 /** Kind draws a device and names the parts that show only while it is on or off. */
 interface Kind {
   draw: () => Sketch.Sketch;
-  behavior: Behavior;
+  behavior: Sketch.Behavior | "tiers";
   /** on and off name the parts that show only while the device is on, or off. */
   on?: string;
   off?: string;
@@ -779,67 +772,36 @@ const KINDS = {
 /** KindName names a kind of control device. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
-
-const whenAt = (state: string, value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state,
-  values: [value],
-});
-
 /**
- * looksOf returns the parts and looks of a device whose drawing is shapes. What shows
- * only while on hides while its state is off, and the other way round. A light's glass
- * takes the color of its state, and each tier of a stack light lights by its own state.
+ * rolesOf returns the roles of a device that names its on and off parts. A light's
+ * glass takes the color of its state, and each tier of a stack light lights by its own
+ * state.
  */
-const looksOf = (
-  shapes: string,
-  { on = "On", off = "Off" }: Pick<Kind, "on" | "off">,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(GLASS)) {
-    parts.push(part("glass", "Glass", GLASS));
-    looks.push({ key: "glass", part: "glass", fill: Custom.ENTRY });
-  }
-  if (has(GLOW)) {
-    parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", fill: Custom.ENTRY });
-  }
-  if (has(ON)) {
-    parts.push(part("on", on, ON));
-    looks.push({ key: "on", part: "on", when: whenAt(ACTIVE, 0), hidden: true });
-  }
-  if (has(OFF)) {
-    parts.push(part("off", off, OFF));
-    looks.push({ key: "off", part: "off", when: whenAt(ACTIVE, 1), hidden: true });
-  }
-  for (const { key, name } of TIERS)
-    if (has(tierClass(key))) {
-      parts.push(part(key, name, tierClass(key)));
-      looks.push({ key, part: key, when: whenAt(key, 0), hidden: true });
-    }
-  return { parts, looks };
-};
+const rolesOf = ({ on = "On", off = "Off" }: Kind): Sketch.Role[] => [
+  [GLASS, "glass", "Glass", { fill: Custom.ENTRY }],
+  [GLOW, "glow", "Glow", { fill: Custom.ENTRY }],
+  [ON, "on", on, Sketch.SHOWN_WHILE_ON],
+  [OFF, "off", off, Sketch.SHOWN_WHILE_OFF],
+  ...TIERS.map(({ key, name }): Sketch.Role => [
+    tierClass(key),
+    key,
+    name,
+    { when: { type: "equals", state: key, values: [0] }, hidden: true },
+  ]),
+];
 
 const TIER_STATES: schematic.symbol.State[] = TIERS.map(({ key, name }) =>
   Custom.createFamilyState("light", key, name),
 );
 
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<Behavior, Pick<Sketch.BuiltinParams, "family" | "states">> = {
-  report: { family: "contact" },
-  light: { family: "light" },
-  tiers: { states: TIER_STATES },
-};
+const BEHAVIORS = { ...Sketch.BEHAVIORS, tiers: { states: TIER_STATES } };
 
 /** draw returns the spec of a control device of kind, which keeps one size. */
 export const draw = (kind: KindName): schematic.symbol.Spec => {
   const k: Kind = KINDS[kind];
-  const drawn = k.draw();
-  return Sketch.createBuiltin(Sketch.layout(drawn), {
+  const laid = Sketch.layout(k.draw());
+  return Sketch.createBuiltin(laid, {
     ...BEHAVIORS[k.behavior],
-    ...looksOf(drawn.shapes, k),
+    ...Sketch.looksOf(laid.svg, rolesOf(k)),
   });
 };

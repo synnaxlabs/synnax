@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import type { direction, location } from "@synnaxlabs/x";
+import type { dimensions, direction, location } from "@synnaxlabs/x";
 
 import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
@@ -616,11 +616,11 @@ export const create = (
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];
 
-/** Layout is a sketch laid out in its box: the markup of its drawing, the width of the
+/** Layout is a sketch laid out in its box: the markup of its drawing, the size of the
  * drawing, and its handles. */
-export interface Layout extends Pick<Custom.BuiltinParams, "padding"> {
+export interface Layout
+  extends dimensions.Dimensions, Pick<Custom.BuiltinParams, "padding"> {
   svg: string;
-  width: number;
   handles: schematic.symbol.Handle[];
 }
 
@@ -644,6 +644,7 @@ export const layout = ({
     padding,
     svg: svgOf(w, h, round(-x0), round(-y0), shapes),
     width: w,
+    height: h,
     handles: handles.map(([key, side, [x, y]]) => ({
       key,
       position: {
@@ -694,6 +695,7 @@ export const layoutOnLine = (
   return {
     svg: svgOf(round(2 * X), round(2 * Y), round(X), round(Y), shapes),
     width: 2 * X,
+    height: 2 * Y,
     padding: padding ?? paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
       key,
@@ -777,16 +779,17 @@ export const expand = (e: Sketch, factor: number): Sketch & { handles: Handle[] 
  * original drawing size. */
 export type Width = (key: string, fallback?: number) => number;
 
-const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
+/** natural draws every port at its original size. */
+export const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
 
 /** sized keeps the original frame while fitting each opening to its own pipe. */
 export const sized = (
   draw: (width: Width, px: number, tubes?: Custom.Tubes) => Sketch,
-  build: (layout: Layout, shapes: string) => schematic.symbol.Spec,
+  build: (layout: Layout) => schematic.symbol.Spec,
   frame?: Custom.Frame,
 ): Custom.Sized => {
   const initial = draw(natural, 1);
-  const base = build(layout(initial), initial.shapes);
+  const base = build(layout(initial));
   const handles = initial.handles ?? [];
   const cached = Custom.createSpecCache();
   return {
@@ -816,7 +819,7 @@ export const sized = (
           tubes,
         );
         const artwork = factor === px ? sketch : expand(sketch, factor / px);
-        return build(layout(artwork), artwork.shapes);
+        return build(layout(artwork));
       });
     },
   };

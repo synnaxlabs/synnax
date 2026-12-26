@@ -17,7 +17,6 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
 import type { Sketch } from "@/schematic/node/common/sketch";
 import {
-  type Behavior,
   differential,
   drawFixed,
   drawOnLine,
@@ -28,22 +27,21 @@ import {
 } from "@/schematic/node/sensors/drawing";
 import { Tube } from "@/schematic/tube";
 
-const INLINE: readonly Sketch.Port[] = [
-  ["1", "left"],
-  ["2", "right"],
-];
-
 /** ON_LINE maps the name of each sensor that stands on a pipe to the kind it draws,
  * its handles, and what it shows. Each draws for the width of its pipe. */
 const ON_LINE = {
-  pressure_transmitter: ["pressure", INLINE, "reading"],
-  temperature_transmitter: ["temperature", INLINE, "reading"],
-  humidity_transmitter: ["humidity", INLINE, "reading"],
-  process_switch: ["process", INLINE, "contact"],
+  pressure_transmitter: ["pressure", Part.INLINE, "reading"],
+  temperature_transmitter: ["temperature", Part.INLINE, "reading"],
+  humidity_transmitter: ["humidity", Part.INLINE, "reading"],
+  process_switch: ["process", Part.INLINE, "report"],
   level_transmitter: ["level", [["1", "bottom"]], "reading"],
 } as const satisfies Record<
   string,
-  readonly [kind: LineKindName, ports: readonly Sketch.Port[], behavior: Behavior]
+  readonly [
+    kind: LineKindName,
+    ports: readonly Sketch.Port[],
+    behavior: Sketch.Behavior,
+  ]
 >;
 
 /** FIXED maps the name of each other sensor to the kind it draws and what it shows. */
@@ -54,7 +52,7 @@ const FIXED = {
   instrument_bubble_computer: ["computerBubble", "reading"],
   instrument_bubble_sis: ["sisBubble", "reading"],
   gas_analyzer: ["analyzer", "reading"],
-  position_switch: ["proximity", "contact"],
+  position_switch: ["proximity", "report"],
   gas_detector: ["gas", "reading"],
   flame_detector: ["flame", "reading"],
   load_cell: ["load", "reading"],
@@ -65,7 +63,10 @@ const FIXED = {
   torque_sensor: ["torque", "reading"],
   current_sensor: ["current", "reading"],
   voltage_sensor: ["voltage", "reading"],
-} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+} as const satisfies Record<
+  string,
+  readonly [kind: FixedKindName, behavior: Sketch.Behavior]
+>;
 
 /** PARTS maps the name of each sensor that stands on a pipe to the function that draws
  * it for a pipe of a given outer width. */
@@ -79,7 +80,7 @@ export const PARTS: Record<
       drawOnLine(kind, ports, behavior, tube, scale),
 );
 
-export const SIZED = { differential_pressure_transmitter: differential(INLINE) };
+export const SIZED = { differential_pressure_transmitter: differential(Part.INLINE) };
 
 /** BUILTINS maps the name of each built-in sensor to its spec, a sensor on a line
  * drawn for a pipe of the default width. */

@@ -58,7 +58,7 @@ const DEMATED = "pluto-stand__demated";
 /** ROD marks the piston, rod, and rod eye of an actuator, which move together. */
 const ROD = "pluto-stand__rod";
 
-const { round: n, dot, polyline, xy, part, front: F } = Sketch;
+const { round: n, dot, polyline, xy, front: F } = Sketch;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 
 /** box is a rectangle with its top left at (x, y), with corners of radius r. */
@@ -1488,119 +1488,40 @@ const FIXED = {
 export type FixedKindName = keyof typeof FIXED;
 
 /**
- * Behavior names what a body shows: a fire, a machine that runs, a part that reports
- * its state, a position it follows, or nothing.
+ * rolesOf returns the roles of a body laid out in a box. The medium takes the node's
+ * color, and in a casing that is its pipe, the color of the machine's state. A fire
+ * shows only while on. A machine's moving parts and heater are lit, and a casing that
+ * is its pipe fills, while it runs. A quick disconnect shows the halves of its state,
+ * and an actuator's rod moves with its position.
  */
-export type Behavior = "fire" | "machine" | "report" | "position" | "still";
+const rolesOf = (laid: Sketch.Layout): Sketch.Role[] => [
+  [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+  [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+  [CASING, "casing", "Casing", { stroke: Custom.ENTRY }],
+  [REST, "rest", "Medium at rest", { fill: Custom.ENTRY }],
+  [FILL, "fill", "Fill", { when: Custom.whenActive(1), fill: Custom.ENTRY }],
+  [ROTOR, "rotor", "Rotor", Sketch.LIT_WHILE_ON],
+  [HEATER, "heater", "Heater", Sketch.LIT_WHILE_ON],
+  [FIRE, "fire", "Fire", Sketch.SHOWN_WHILE_ON],
+  [MATED, "mated", "Mated", Sketch.SHOWN_WHILE_ON],
+  [DEMATED, "demated", "Demated", Sketch.SHOWN_WHILE_OFF],
+  [ROD, "rod", "Rod", { motion: Sketch.move([-TRAVEL, 0], [TRAVEL, 0], laid) }],
+];
 
-/**
- * looksOf returns the parts and looks of a body whose drawing is shapes, width wide.
- * The medium takes the node's color, and in a casing that is its pipe, the color of
- * the machine's state. A fire shows only while on. A machine's moving parts and heater
- * are lit, and a casing that is its pipe fills, while it runs. A quick disconnect shows
- * the halves of its state, and an actuator's rod moves with its position.
- */
-const looksOf = (
-  shapes: string,
-  width: number,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push(Custom.createSolidLook(Custom.NODE));
-  }
-  if (has(WALL_CLASS)) {
-    parts.push(part("wall", "Walls", WALL_CLASS));
-    looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  }
-  if (has(CASING)) {
-    parts.push(
-      part("casing", "Casing", CASING),
-      part("rest", "Medium at rest", REST),
-      part("fill", "Fill", FILL),
-    );
-    looks.push(
-      { key: "casing", part: "casing", stroke: Custom.ENTRY },
-      { key: "rest", part: "rest", fill: Custom.ENTRY },
-      { key: "fill", part: "fill", when: Custom.whenActive(1), fill: Custom.ENTRY },
-    );
-  }
-  if (has(ROTOR)) {
-    parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({
-      key: "rotor",
-      part: "rotor",
-      when: Custom.whenActive(1),
-      stroke: Custom.LIT,
-    });
-  }
-  if (has(HEATER)) {
-    parts.push(part("heater", "Heater", HEATER));
-    looks.push({
-      key: "heater",
-      part: "heater",
-      when: Custom.whenActive(1),
-      stroke: Custom.LIT,
-    });
-  }
-  if (has(FIRE)) {
-    parts.push(part("fire", "Fire", FIRE));
-    looks.push({ key: "fire", part: "fire", when: Custom.whenActive(0), hidden: true });
-  }
-  if (has(MATED)) {
-    parts.push(part("mated", "Mated", MATED), part("demated", "Demated", DEMATED));
-    looks.push(
-      { key: "mated", part: "mated", when: Custom.whenActive(0), hidden: true },
-      { key: "demated", part: "demated", when: Custom.whenActive(1), hidden: true },
-    );
-  }
-  if (has(ROD)) {
-    parts.push(part("rod", "Rod", ROD));
-    const travel = n((TRAVEL / width) * 1e4) / 1e4;
-    looks.push({
-      key: "rod",
-      part: "rod",
-      motion: {
-        type: "move",
-        state: Custom.VALUE,
-        from: { x: -travel, y: 0 },
-        to: { x: travel, y: 0 },
-      },
-    });
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
+const BEHAVIORS = {
+  ...Sketch.BEHAVIORS,
   // A fire takes its commands but no click, as the thruster always has.
   fire: { family: "switch", interactions: [] },
-  machine: { family: "pump" },
-  report: { family: "contact" },
-  position: { states: Custom.VALUE_STATES, interactions: [] },
-  still: {},
-};
+} satisfies Record<string, Sketch.BuiltinParams>;
 
-const build = (
-  laid: Sketch.Layout,
-  shapes: string,
-  behavior: Behavior,
-): schematic.symbol.Spec =>
+/** Behavior names what a body shows: a fire, or what any symbol can. */
+export type Behavior = keyof typeof BEHAVIORS;
+
+const build = (laid: Sketch.Layout, behavior: Behavior): schematic.symbol.Spec =>
   Sketch.createBuiltin(laid, {
     ...BEHAVIORS[behavior],
-    ...looksOf(shapes, laid.width),
+    ...Sketch.looksOf(laid.svg, rolesOf(laid)),
   });
-
-/** INLINE places the handles of a body on a line where its pipe enters and leaves. */
-const INLINE: readonly Sketch.Port[] = [
-  ["1", "left"],
-  ["2", "right"],
-];
 
 /**
  * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
@@ -1616,17 +1537,15 @@ export const drawOnLine = (
 ): schematic.symbol.Spec => {
   const px = Primitive.resolveScale(scale);
   const sketch = LINE[kind](tube / (2 * px), px, tubes);
-  return build(Sketch.layoutOnLine(sketch, INLINE), sketch.shapes, behavior);
+  return build(Sketch.layoutOnLine(sketch, Part.INLINE), behavior);
 };
 
 /** drawFixed returns a body of kind, which keeps one size. */
 export const drawFixed = (
   kind: FixedKindName,
   behavior: Behavior,
-): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]((_, fallback = Tube.DEFAULT_WIDTH) => fallback, 1);
-  return build(Sketch.layout(sketch), sketch.shapes, behavior);
-};
+): schematic.symbol.Spec =>
+  build(Sketch.layout(FIXED[kind](Sketch.natural, 1)), behavior);
 
 // Hold the inlet at its saved position. Only the straight section above it changes.
 const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
@@ -1679,7 +1598,7 @@ const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
           { flare, height: STACK.tee + value, inletRadius },
           () => width,
         );
-        return build(Sketch.layout(sketch), sketch.shapes, behavior);
+        return build(Sketch.layout(sketch), behavior);
       });
     },
   };
@@ -1690,7 +1609,7 @@ export const sized = (kind: FixedKindName, behavior: Behavior): Custom.Sized => 
     return sizedStack(kind === "flare", behavior);
   return Sketch.sized(
     FIXED[kind],
-    (layout, shapes) => build(layout, shapes, behavior),
+    (laid) => build(laid, behavior),
     // Keep the saved origin at the left end and center the drawing on its axis.
     kind === "thrust"
       ? { dimensions: { width: 64.8, height: 33.6 }, anchor: { x: 0, y: 0.5 } }

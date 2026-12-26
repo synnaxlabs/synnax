@@ -11,8 +11,8 @@ import type { schematic } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
+import type { Sketch } from "@/schematic/node/common/sketch";
 import {
-  type Behavior,
   drawFixed,
   drawOnLine,
   type FixedKindName,
@@ -23,18 +23,24 @@ import {
 /** ON_LINE maps the name of each vacuum or cryogenic part that sits on a pipe to the
  * kind it draws and what it shows. Each draws for the width of its pipe. */
 const ON_LINE = {
-  bake_out_heater: ["bakeOut", "power"],
-} as const satisfies Record<string, readonly [kind: LineKindName, behavior: Behavior]>;
+  bake_out_heater: ["bakeOut", "switch"],
+} as const satisfies Record<
+  string,
+  readonly [kind: LineKindName, behavior: Sketch.Behavior]
+>;
 
 /** FIXED maps the name of each other vacuum or cryogenic part to the kind it draws and
  * what it shows. */
 const FIXED = {
   cold_head: ["coldHead", "machine"],
-  temperature_stage: ["stage", "power"],
-  heat_switch: ["heatSwitch", "power"],
+  temperature_stage: ["stage", "switch"],
+  heat_switch: ["heatSwitch", "switch"],
   superconducting_magnet: ["magnet", "report"],
   dewar: ["dewar", "still"],
-} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+} as const satisfies Record<
+  string,
+  readonly [kind: FixedKindName, behavior: Sketch.Behavior]
+>;
 
 const FITTED = {
   radiation_shield: ["shield", "still"],
@@ -44,10 +50,13 @@ const FITTED = {
   cryopump: ["cryopump", "machine"],
   ion_pump: ["ionPump", "machine"],
   cold_trap: ["coldTrap", "still"],
-  residual_gas_analyzer: ["rga", "power"],
-  dilution_unit: ["dilution", "power"],
+  residual_gas_analyzer: ["rga", "switch"],
+  dilution_unit: ["dilution", "switch"],
   phase_separator: ["separator", "still"],
-} as const satisfies Record<string, readonly [kind: FixedKindName, behavior: Behavior]>;
+} as const satisfies Record<
+  string,
+  readonly [kind: FixedKindName, behavior: Sketch.Behavior]
+>;
 
 export const SIZED = record.map(FITTED, ([kind, behavior]) => sized(kind, behavior));
 

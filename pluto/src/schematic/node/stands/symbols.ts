@@ -35,7 +35,7 @@ const FIXED = {
   hybrid_rocket_motor: ["hybridMotor", "fire"],
   composite_bottle: ["composite", "still"],
   steel_bottle: ["steel", "still"],
-  linear_actuator: ["actuator", "position"],
+  linear_actuator: ["actuator", "reading"],
   environmental_chamber: ["climate", "machine"],
   temperature_bath: ["bath", "machine"],
   electric_machine: ["electric", "machine"],

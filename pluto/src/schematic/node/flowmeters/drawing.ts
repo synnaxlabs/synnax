@@ -41,7 +41,7 @@ const READING = "pluto-meter__reading";
  * cone of a variable area meter. */
 const MOVER = "pluto-meter__mover";
 
-const { round: n, dot, polyline, part, front: F } = Sketch;
+const { round: n, dot, polyline, front: F } = Sketch;
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -613,56 +613,24 @@ const KINDS = {
 /** KindName names a kind of flowmeter. */
 export type KindName = keyof typeof KINDS;
 
-/** VALUE is the key of the number state that holds the flow a meter reads. */
-const VALUE = "value";
-
-const STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
 /**
- * looksOf returns the parts and looks of a meter whose drawing is shapes, in a box of
- * dims. The medium and the walls take the node's color, the head's display fills from
- * the left with the flow, and a part that the flow moves goes as far as travel at the
+ * rolesOf returns the roles of a meter drawn at k times its size and laid out in a box.
+ * The medium and the walls take the node's color, the head's display fills from the
+ * left with the flow, and a part that the flow moves goes as far as its travel at the
  * top of the flow's range.
  */
-const looksOf = (
-  shapes: string,
-  dims: dimensions.Dimensions,
-  mover?: Mover,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  if (shapes.includes(READING)) {
-    parts.push(part("reading", "Reading", READING));
-    looks.push({
-      key: "reading",
-      part: "reading",
-      stroke: Custom.NODE,
-      motion: { type: "level", state: VALUE, side: "left" },
-    });
-  }
+const rolesOf = ({ mover }: Meter, k: number, laid: Sketch.Layout): Sketch.Role[] => {
+  const roles: Sketch.Role[] = [
+    [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+    [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+    [READING, "reading", "Reading", { stroke: Custom.NODE, motion: Sketch.LEVEL }],
+  ];
   if (mover != null) {
     const [x, y] = mover.travel;
-    parts.push(part("mover", mover.name, MOVER));
-    looks.push({
-      key: "mover",
-      part: "mover",
-      motion: {
-        type: "move",
-        state: VALUE,
-        from: { x: 0, y: 0 },
-        to: { x: n((x / dims.width) * 1e4) / 1e4, y: n((y / dims.height) * 1e4) / 1e4 },
-      },
-    });
+    const motion = Sketch.move([0, 0], [k * x, k * y], laid);
+    roles.push([MOVER, "mover", mover.name, { motion }]);
   }
-  return { parts, looks };
+  return roles;
 };
 
 /**
@@ -688,20 +656,11 @@ const layout = (meter: Meter, k: number): schematic.symbol.Spec => {
       side,
       [k * x, k * y],
     ]),
-  });
-  const dims = { width: 2 * X, height: 2 * Y };
-  const mover: Mover | undefined =
-    meter.mover == null
-      ? undefined
-      : {
-          ...meter.mover,
-          travel: [k * meter.mover.travel[0], k * meter.mover.travel[1]],
-        };
-  return Sketch.createBuiltin(laid, {
     padding: Sketch.paddingOf(meter, k),
-    states: STATES,
-    interactions: [],
-    ...looksOf(meter.shapes, dims, mover),
+  });
+  return Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS.reading,
+    ...Sketch.looksOf(laid.svg, rolesOf(meter, k, laid)),
   });
 };
 

@@ -60,7 +60,7 @@ const CLOSED = "pluto-sensor__closed";
  * that fills while the switch is made. */
 const LIGHT = "pluto-sensor__light";
 
-const { round: n, part, front: F, dot: ring } = Sketch;
+const { round: n, front: F, dot: ring } = Sketch;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 
 /** path draws d with attrs, each of which has a leading space. */
@@ -750,89 +750,33 @@ const FIXED = {
 /** FixedKindName names a kind of sensor that keeps one size. */
 export type FixedKindName = keyof typeof FIXED;
 
-/** Behavior names what a sensor shows: the value it reads, or its contact. */
-export type Behavior = "reading" | "contact";
-
 /**
- * looksOf returns the parts and looks of a sensor whose drawing is shapes, width wide.
- * Each part takes the looks of its role: a display fills with the value, an impulse
- * tube and a wire take the node's color, a core moves with the value, and a contact
- * shows its state.
+ * rolesOf returns the roles of a sensor laid out in a box: a display fills with the
+ * value, an impulse tube and a wire take the node's color, a core moves with the value,
+ * and a contact shows its state.
  */
-const looksOf = (
-  shapes: string,
-  width: number,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Solid", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  if (has(TUBE_CLASS)) {
-    parts.push(part("tube", "Impulse tubes", TUBE_CLASS));
-    looks.push({ key: "tube", part: "tube", stroke: Custom.NODE });
-  }
-  if (has(WIRE_CLASS)) {
-    parts.push(part("wire", "Wire", WIRE_CLASS));
-    looks.push({ key: "wire", part: "wire", stroke: Custom.NODE });
-  }
-  if (has(READING)) {
-    parts.push(part("reading", "Reading", READING));
-    looks.push({
-      key: "reading",
-      part: "reading",
-      stroke: Custom.NODE,
-      motion: { type: "level", state: Custom.VALUE, side: "left" },
-    });
-  }
-  if (has(CORE)) {
-    parts.push(part("core", "Core", CORE));
-    const travel = TRAVEL / width;
-    looks.push({
-      key: "core",
-      part: "core",
-      motion: {
-        type: "move",
-        state: Custom.VALUE,
-        from: { x: -n(travel * 1e4) / 1e4, y: 0 },
-        to: { x: n(travel * 1e4) / 1e4, y: 0 },
-      },
-    });
-  }
-  if (has(CONTACT)) {
-    parts.push(
-      part("contact", "Contact", CONTACT),
-      part("open", "Open blade", OPEN),
-      part("closed", "Closed blade", CLOSED),
-    );
-    looks.push(
-      { key: "contact", part: "contact", stroke: Custom.ENTRY },
-      { key: "open", part: "open", when: Custom.whenActive(1), hidden: true },
-      { key: "closed", part: "closed", when: Custom.whenActive(0), hidden: true },
-    );
-  }
-  if (has(LIGHT)) {
-    parts.push(part("light", "Light", LIGHT));
-    looks.push(
-      { key: "light-edge", part: "light", stroke: Custom.ENTRY },
-      { key: "light", part: "light", when: Custom.whenActive(1), fill: Custom.ENTRY },
-    );
-  }
-  return { parts, looks };
-};
+const rolesOf = (laid: Sketch.Layout): Sketch.Role[] => [
+  [Custom.SOLID, "solid", "Solid", { fill: Custom.NODE }],
+  [TUBE_CLASS, "tube", "Impulse tubes", { stroke: Custom.NODE }],
+  [WIRE_CLASS, "wire", "Wire", { stroke: Custom.NODE }],
+  [READING, "reading", "Reading", { stroke: Custom.NODE, motion: Sketch.LEVEL }],
+  [CORE, "core", "Core", { motion: Sketch.move([-TRAVEL, 0], [TRAVEL, 0], laid) }],
+  [CONTACT, "contact", "Contact", { stroke: Custom.ENTRY }],
+  [OPEN, "open", "Open blade", Sketch.SHOWN_WHILE_OFF],
+  [CLOSED, "closed", "Closed blade", Sketch.SHOWN_WHILE_ON],
+  [
+    LIGHT,
+    "light",
+    "Light",
+    { key: "light-edge", stroke: Custom.ENTRY },
+    { when: Custom.whenActive(1), fill: Custom.ENTRY },
+  ],
+];
 
-const build = (
-  laid: Sketch.Layout,
-  shapes: string,
-  behavior: Behavior,
-): schematic.symbol.Spec =>
+const build = (laid: Sketch.Layout, behavior: Sketch.Behavior): schematic.symbol.Spec =>
   Sketch.createBuiltin(laid, {
-    ...(behavior === "contact"
-      ? { family: "contact" }
-      : { states: Custom.VALUE_STATES, interactions: [] }),
-    ...looksOf(shapes, laid.width),
+    ...Sketch.BEHAVIORS[behavior],
+    ...Sketch.looksOf(laid.svg, rolesOf(laid)),
   });
 
 /** Each impulse tube ends at its own handle. A pipe meets the bend at full width,
@@ -939,7 +883,7 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
       y0: base - 5 - Sketch.HEAD - 0.5,
       y1: tube == null ? outer / (2 * px) : a,
     };
-    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), shapes, "reading");
+    return build(Sketch.layoutOnLine(sketch, ports, MARGIN), "reading");
   };
   return { frame, draw, dimensions };
 };
@@ -952,7 +896,7 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
 export const drawOnLine = (
   kind: LineKindName,
   ports: readonly Sketch.Port[],
-  behavior: Behavior,
+  behavior: Sketch.Behavior,
   tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
   length?: number,
@@ -965,14 +909,11 @@ export const drawOnLine = (
     const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
     layout.handles[0].position = { x: 0.5, y: 0.5 + half / (2 * (MARGIN - sketch.y0)) };
   }
-  return build(layout, sketch.shapes, behavior);
+  return build(layout, behavior);
 };
 
 /** drawFixed returns a sensor of kind, which keeps one size. */
 export const drawFixed = (
   kind: FixedKindName,
-  behavior: Behavior,
-): schematic.symbol.Spec => {
-  const sketch = FIXED[kind]();
-  return build(Sketch.layout(sketch), sketch.shapes, behavior);
-};
+  behavior: Sketch.Behavior,
+): schematic.symbol.Spec => build(Sketch.layout(FIXED[kind]()), behavior);
