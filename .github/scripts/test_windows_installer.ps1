@@ -742,12 +742,40 @@ Test-Check "A fresh silent install does not read the old default config file" {
     $null = Wait-Core $newVersion
 }
 
+Test-Check "An install that cannot remove the tool exits with an error" {
+    Wait-Tool $newVersion
+    # As in the check of the command, this lets nobody move the file.
+    $lock = [IO.File]::Open($tool, "Open", "Read", "Read")
+    try { $code = Install-Core $New "/S /NOSERVICE" } finally { $lock.Close() }
+    Assert ($code -ne 0) "the installer kept the tool, but the exit code is 0"
+    foreach ($path in $tool, $synnax, "$program\uninstall.exe", $listed) {
+        Assert (Test-Path $path) "the installer that failed removed $path"
+    }
+}
+
 Test-Check "A silent install with /NOSERVICE leaves no service" {
     $code = Install-Core $New "/S /NOSERVICE"
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     Assert ($null -eq (Get-Core)) "the installer left the $name service"
     Assert (Test-Path $synnax) "the installer left no Core"
     Assert-NoTool
+}
+
+Test-Check "An install waits until it can replace the Core" {
+    $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
+    try {
+        $install = Start-Process $Old -ArgumentList "/S /NOSERVICE" -PassThru
+        # Without this, Windows PowerShell loses the exit code.
+        $null = $install.Handle
+        # An installer that does not wait ends by now.
+        Start-Sleep -Seconds 10
+        Assert (-not $install.HasExited) "the installer did not wait for the file"
+    } finally { $lock.Close() }
+    Assert ($install.WaitForExit(90000)) "the installer did not end in 90 s"
+    Assert ($install.ExitCode -eq 0) "the installer exited with $($install.ExitCode)"
+    $printed = & "$program\synnax.bat" version
+    Assert ("$printed" -match [regex]::Escape($oldVersion)) `
+        "the synnax command printed '$printed', not the version $oldVersion"
 }
 
 Test-Check "An install that cannot replace the Core exits with an error" {
