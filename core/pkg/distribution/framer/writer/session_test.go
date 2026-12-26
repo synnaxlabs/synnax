@@ -96,7 +96,8 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 }
 
 // samples returns the channels of ts that store samples and the second of each sample,
-// such as "A 10 11 | 20". A bar parts two series. It asserts that each sample is at its
+// such as "A 10 11 | 20". A bar parts two domains. It asserts that each sample is at
+// its
 // own time, since its value is its second.
 func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
@@ -113,8 +114,12 @@ func samples(ctx context.Context, ts *cesium.DB) []string {
 			}),
 		), text)
 		fr := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, uint32(key)))
-		for j, series := range fr.Get(uint32(key)).Series {
-			text += lo.Ternary(j > 0, " |", "")
+		all := fr.Get(uint32(key)).Series
+		for j, series := range all {
+			domain := series.Alignment.DomainIndex()
+			if j > 0 && domain != all[j-1].Alignment.DomainIndex() {
+				text += " |"
+			}
 			for _, v := range series.Unmarshal[int64]() {
 				text += " " + strconv.FormatInt(v, 10)
 			}
@@ -385,7 +390,7 @@ var _ = Describe("Session", func() {
 			writeStep("w", 13, keyA, keyB),
 			commitStep("w", after(13), true).holds("A 10 12 13", "B 10 11 13"),
 		),
-		// The handoff to b committed the held sample of a, so a answers its end.
+		// The first write of b stores the held sample of a, so a answers its end.
 		Entry(
 			"another writer commits later samples before the writer takes control back",
 			openStep(groupsConfig("a", 5, groupA)),
@@ -393,7 +398,7 @@ var _ = Describe("Session", func() {
 			writeStep("a", 10, keyA),
 			setStep("a", 3),
 			refusedStep("a", 11, groupA, keyA),
-			writeStep("b", 12, keyA),
+			writeStep("b", 12, keyA).holds("A 10"),
 			commitStep("b", after(12), true).holds("A 10 12"),
 			setStep("a", 5),
 			commitStep("a", after(10), false),
@@ -408,7 +413,7 @@ var _ = Describe("Session", func() {
 			writeStep("a", 10, groupAA...),
 			setStep("a", 3),
 			refusedStep("a", 11, groupA, groupAA...),
-			writeStep("b", 12, keyA),
+			writeStep("b", 12, keyA).holds("A 10", "A2 10 11"),
 			commitStep("b", after(12), true).holds("A 10 12", "A2 10 11"),
 			setStep("a", 5),
 			commitStep("a", after(11), false),
@@ -445,7 +450,7 @@ var _ = Describe("Session", func() {
 				writeStep("a", 10, keyA),
 				setStep("a", 3),
 				refusedStep("a", 11, groupA, keyA),
-				writeStep("b", 12, keyA),
+				writeStep("b", 12, keyA).holds("A 10"),
 				commitStep("b", after(12), true).holds("A 10 12"),
 				writeStep("b", 14, keyA),
 			)
@@ -655,18 +660,20 @@ var _ = Describe("Session", func() {
 			s.play(
 				ctx, s.visible,
 				openStep(groupsConfig("b", 5, groupB)),
+				writeStep("b", 10, keyB),
 				writeStep("b", 12, keyB),
-				commitStep("b", after(12), true).holds("B 12"),
+				commitStep("b", after(12), true).holds("B 10 12"),
 				closeStep("b"),
 			)
-			Expect(s.db.svc.Open(ctx, groupsConfig("w", 5, groupA, groupB))).Error().
-				To(MatchError(validate.ErrValidation))
+			cfg := from(11, groupsConfig("w", 5, groupA, groupB))
+			Expect(s.db.svc.Open(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring("overlaps with existing data")))
 			// A second writer that stores the same time range would fail to open.
 			s.play(
 				ctx, s.visible,
-				openStep(persistOnly(groupsConfig("fill", 5, groupA))).holds("B 12"),
+				openStep(persistOnly(groupsConfig("fill", 5, groupA))).holds("B 10 12"),
 				writeStep("fill", 11, keyA),
-				commitStep("fill", after(11), true).holds("A 11", "B 12"),
+				commitStep("fill", after(11), true).holds("A 11", "B 10 12"),
 			)
 		})
 
