@@ -29,6 +29,7 @@ cc_library(
     deps = [
         "//client/cpp/errors",
         "//client/cpp/node",
+        "//client/cpp/project",
         "//client/cpp/resource",
         "//core/pkg/api/channel:channel_grpc",
         "//core/pkg/service/channel:channel_grpc",
@@ -51,8 +52,11 @@ cc_test(
         ":channel",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
