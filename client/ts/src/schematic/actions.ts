@@ -55,17 +55,20 @@ const applyPath = (state: Draft<Schematic>, action: patch.Action): HandlerResult
   const path = patch.pathOf(action);
   if (!ELEMENT_FIELDS.includes(path[0]))
     return actions.applyPath(state, action, schematicZ);
-  const own = OWN_FIELDS[path[0] as ElementField];
+  const list = path[0] as ElementField;
+  if (path.length > 2 && record.indexOfKey(state[list], path[1]) === -1)
+    return actions.NO_OP_RESULT;
+  const own = OWN_FIELDS[list];
   // The path holds the form the Core stores, and OWN_FIELDS the form of the cache.
   const [, , field] = caseconv.snakeToCamelPath(path.slice(0, 3), {
     schema: schematicZ,
   }).path;
   if (field !== CONFIG_FIELD && !own.includes(field))
     throw new Error(
-      `[Schematic] - a path into ${path[0]} must go into the config of one entry or ` +
+      `[Schematic] - a path into ${list} must go into the config of one entry or ` +
         `name one of ${own.join(", ")}`,
     );
-  return actions.applyEntryPath(state, action, [path[0]], schematicZ);
+  return actions.applyEntryPath(state, action, [list], schematicZ);
 };
 
 const isConfigEdit = (action: Action): boolean => {

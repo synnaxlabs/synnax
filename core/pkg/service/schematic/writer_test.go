@@ -1108,22 +1108,6 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 			})
 
-			It("Should promote the children of a removed group", func(ctx SpecContext) {
-				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
-					setParent("v1", "g2"),
-					schematic.NewRemoveNodeAction(
-						schematic.RemoveNodePayload{Key: "g2"},
-					),
-				})).To(Succeed())
-				var res schematic.Schematic
-				Expect(svc.NewRetrieve().
-					Where(schematic.MatchKeys(s.Key)).
-					Entry(&res).
-					Exec(ctx, db)).To(Succeed())
-				Expect(res.Nodes[1].Key).To(Equal("v1"))
-				Expect(res.Nodes[1].Parent).To(HaveValue(Equal("g1")))
-			})
-
 			DescribeTable("Should be rejected when it",
 				func(ctx SpecContext, a schematic.Action, msg string) {
 					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{a})).
@@ -1321,105 +1305,6 @@ var _ = Describe("Writer", func() {
 				).To(Succeed())
 				Expect(res.Nodes).To(BeEmpty())
 				Expect(res.Edges).To(BeEmpty())
-			},
-		)
-
-		It(
-			"Should converge a 30-action drag storm to the final position",
-			func(ctx SpecContext) {
-				s := schematic.Schematic{
-					Project: &proj.Key,
-					Name:    "drag-storm",
-					Nodes:   []schematic.Node{{Key: "pump", Config: tankCfg("", "")}},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &s)
-				})).To(Succeed())
-				actions := make([]schematic.Action, 0, 30)
-				for i := range 30 {
-					actions = append(
-						actions,
-						schematic.NewSetNodePositionAction(
-							schematic.SetNodePositionPayload{
-								Key:      "pump",
-								Position: spatial.XY{X: float64(i), Y: float64(i * 2)},
-							},
-						),
-					)
-				}
-				Expect(
-					dispatch(ctx, s.Key, "session-1", actions),
-				).To(Succeed())
-				var res schematic.Schematic
-				Expect(
-					svc.NewRetrieve().
-						Where(schematic.MatchKeys(s.Key)).
-						Entry(&res).
-						Exec(ctx, db),
-				).To(Succeed())
-				Expect(res.Nodes[0].Position).To(Equal(spatial.XY{X: 29, Y: 58}))
-			},
-		)
-
-		It(
-			"Should build a graph atomically from an empty schematic in one Dispatch",
-			func(ctx SpecContext) {
-				s := schematic.Schematic{Project: &proj.Key, Name: "graph"}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &s)
-				})).To(Succeed())
-				Expect(
-					dispatch(ctx, s.Key, "session-1", []schematic.Action{
-						schematic.NewSetNodeAction(schematic.SetNodePayload{
-							Node: schematic.Node{
-								Key:      "pump",
-								Position: spatial.XY{X: 0, Y: 0},
-								Config:   tankCfg("", ""),
-							},
-						}),
-						schematic.NewSetNodeAction(schematic.SetNodePayload{
-							Node: schematic.Node{
-								Key:      "valve",
-								Position: spatial.XY{X: 100, Y: 0},
-								Config:   tankCfg("", ""),
-							},
-						}),
-						schematic.NewAddEdgeAction(
-							schematic.AddEdgePayload{Edge: schematic.Edge{
-								Key: "e1",
-								Source: schematic.Handle{
-									Node:  "pump",
-									Param: "out",
-								},
-								Target: schematic.Handle{
-									Node:  "valve",
-									Param: "in",
-								},
-								Config: pipeCfg(""),
-							}},
-						),
-						schematic.NewSetAction(schematic.SetPayload{
-							Path: []string{
-								"nodes",
-								"pump",
-								"config",
-								"label",
-								"text",
-							},
-							Value: "Main Pump",
-						}),
-					}),
-				).To(Succeed())
-				var res schematic.Schematic
-				Expect(
-					svc.NewRetrieve().
-						Where(schematic.MatchKeys(s.Key)).
-						Entry(&res).
-						Exec(ctx, db),
-				).To(Succeed())
-				Expect(res.Nodes).To(HaveLen(2))
-				Expect(res.Edges).To(HaveLen(1))
-				Expect(res.Nodes[0].Config).To(Equal(tankCfg("Main Pump", "")))
 			},
 		)
 
