@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { color, table } from "@synnaxlabs/client";
-import { color as xcolor, deep, type direction, math } from "@synnaxlabs/x";
+import { color as xcolor, deep, type direction } from "@synnaxlabs/x";
 
 import { type Edge, edges, isDrawn, lineOf } from "@/table/borders/borders";
 import type { RowFormat } from "@/table/format";
-import type { Sizes } from "@/table/sizing";
+import { type Sizes, totalOf } from "@/table/sizing";
 
 /** What the overlay draws on one edge. */
 export interface Stroke extends table.Line {
@@ -225,8 +225,7 @@ export interface Arc {
 
 /** @returns the round corners that have a line to join. */
 export const arcs = (strokes: Strokes, sizes: Sizes, corners: Corners): Arc[] => {
-  const width = math.sum(sizes.x);
-  const height = math.sum(sizes.y);
+  const { width, height } = totalOf(sizes);
   const arc = (top: boolean, left: boolean, radius: number): Arc[] => {
     const stroke = strokes.x.at(top ? 0 : -1)?.at(left ? 0 : -1);
     if (stroke == null || radius === 0) return [];

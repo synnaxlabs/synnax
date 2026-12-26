@@ -136,7 +136,11 @@ export const Table = ({
     ref: tableElRef,
     onChange: onSelectionChange,
   });
-  const edits = useEdits({ selected, onSelect: selection.select });
+  // Apart, so what only adds rows and columns does not render on a selection.
+  const { add, remove, erase, selectVariant, toggleBold } = useEdits({
+    selected,
+    onSelect: selection.select,
+  });
   const resize = useResize({ rows, columns, selected });
   const moves = Move.useBoth({
     rows,
@@ -170,7 +174,7 @@ export const Table = ({
     onPaste: (overwritten) => {
       if (overwritten.length > 0) selection.select(overwritten);
     },
-    onCut: editable ? edits.erase : undefined,
+    onCut: editable ? erase : undefined,
     container: tableElRef,
   });
 
@@ -235,13 +239,13 @@ export const Table = ({
       editable,
       cells: overTable ? cells : [],
       selectAll: selection.selectAll,
-      selectVariant: edits.selectVariant,
+      selectVariant,
       cut,
       copy,
       paste,
-      erase: () => edits.erase(cells),
-      insert: edits.add,
-      remove: edits.remove,
+      erase: () => erase(cells),
+      insert: add,
+      remove,
     };
     return (
       <LyraMenu.Menu gap="small">
@@ -290,14 +294,11 @@ export const Table = ({
           wipe cells. */}
           {selected.length > 0 && (
             <Shortcut.Area active keysActive={tableHasFocus}>
-              <Shortcut.Handler
-                command={ERASE_COMMAND}
-                onRun={() => edits.erase(selected)}
-              />
-              <Shortcut.Handler command={BOLD_COMMAND} onRun={edits.toggleBold} />
+              <Shortcut.Handler command={ERASE_COMMAND} onRun={() => erase(selected)} />
+              <Shortcut.Handler command={BOLD_COMMAND} onRun={toggleBold} />
               <Shortcut.Handler
                 command={SELECT_VARIANT_COMMAND}
-                onRun={edits.selectVariant}
+                onRun={selectVariant}
               />
               {commands}
             </Shortcut.Area>
@@ -436,12 +437,12 @@ export const Table = ({
               <AddCountControl
                 className={CSS.BE("table-frame", "add-col")}
                 resourceName="column"
-                onAdd={(count) => edits.add("x", { count })}
+                onAdd={(count) => add("x", { count })}
               />
               <AddCountControl
                 className={CSS.BE("table-frame", "add-row")}
                 resourceName="row"
-                onAdd={(count) => edits.add("y", { count })}
+                onAdd={(count) => add("y", { count })}
               />
             </>
           )}

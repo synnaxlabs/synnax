@@ -9,13 +9,12 @@
 
 import "@/table/drop/Overlay.css";
 
-import { math } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import type { Borders } from "@/table/borders";
 import { blockOf, findCellPosition, type RowLayout } from "@/table/layout";
-import { rectOf, type Sizes } from "@/table/sizing";
+import { rectOf, type Sizes, totalOf } from "@/table/sizing";
 
 export interface OverlayProps {
   rows: RowLayout[];
@@ -49,8 +48,7 @@ export const Overlay = ({
   const style = {
     left: inset,
     top: inset,
-    width: math.sum(sizes.x),
-    height: math.sum(sizes.y),
+    ...totalOf(sizes),
     borderRadius: `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`,
   };
   return (
