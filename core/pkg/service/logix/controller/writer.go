@@ -28,36 +28,31 @@ import (
 )
 
 // validateController checks c against its schema. It also checks that each binding is
-// keyed by its channel, and that a list binds each tag once. The controller ignores the
-// case of a tag name, so two tags that differ only in case are one tag.
+// keyed by its channel, and that one channel at most commands each tag. The controller
+// ignores the case of a tag name, so two tags that differ only in case are one tag.
 func validateController(c Controller) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
 	v := validate.New()
-	tags := set.New[string]()
 	for i, r := range c.Reads {
-		checkBinding(v, tags, "reads."+strconv.Itoa(i), r.Key, r.Tag, r.Channel)
+		checkKey(v, "reads."+strconv.Itoa(i), r.Key, r.Channel)
 	}
-	tags = set.New[string]()
+	tags := set.New[string]()
 	for i, w := range c.Writes {
-		checkBinding(v, tags, "writes."+strconv.Itoa(i), w.Key, w.Tag, w.Channel)
+		path := "writes." + strconv.Itoa(i)
+		checkKey(v, path, w.Key, w.Channel)
+		tag := strings.ToLower(w.Tag)
+		v.Ternaryf(path+".tag", tags.Contains(tag), "duplicates the write to %s", w.Tag)
+		tags.Add(tag)
 	}
 	return v.Error()
 }
 
-// checkBinding refuses a binding whose key is not its channel key, so that patch
-// actions address each binding by its channel, and one whose tag is already in tags.
-func checkBinding(
-	v *validate.Validator,
-	tags set.Set[string],
-	path, key, tag string,
-	ch channel.Key,
-) {
+// checkKey refuses a binding whose key is not its channel key, so that patch actions
+// address each binding by its channel.
+func checkKey(v *validate.Validator, path, key string, ch channel.Key) {
 	v.Ternary(path+".key", key != ch.String(), "must be the channel key")
-	name := strings.ToLower(tag)
-	v.Ternaryf(path+".tag", tags.Contains(name), "duplicates the binding of %s", tag)
-	tags.Add(name)
 }
 
 // Writer creates, updates, and deletes Logix controllers in the transaction given to

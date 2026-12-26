@@ -179,27 +179,25 @@ var _ = Describe("Service", func() {
 			}),
 		)
 
-		DescribeTable("Should refuse a list that binds a tag twice",
-			func(ctx SpecContext, bind func(*controller.Controller), path string) {
-				s := newController(rackSvc.EmbeddedKey)
-				bind(&s)
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						path+": duplicates the binding of SPEED",
-					)),
-				))
-			},
-			Entry("reads", func(s *controller.Controller) {
-				s.Reads = []controller.Read{read("Speed", ch[2]), read("SPEED", ch[3])}
-			}, "reads.1.tag"),
-			Entry("writes", func(s *controller.Controller) {
-				s.Writes = []controller.Write{
-					write("Speed", ch[2]),
-					write("SPEED", ch[3]),
-				}
-			}, "writes.1.tag"),
-		)
+		It("Should accept two reads of one tag", func(ctx SpecContext) {
+			s := newController(rackSvc.EmbeddedKey)
+			s.Reads = []controller.Read{read("Speed", ch[2]), read("Speed", ch[3])}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads))
+		})
+
+		It("Should refuse two writes to one tag, whatever its case", func(
+			ctx SpecContext,
+		) {
+			s := newController(rackSvc.EmbeddedKey)
+			s.Writes = []controller.Write{write("Speed", ch[2]), write("SPEED", ch[3])}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"writes.1.tag: duplicates the write to SPEED",
+				)),
+			))
+		})
 
 		DescribeTable("Should refuse a binding whose key is not its channel key",
 			func(ctx SpecContext, bind func(*controller.Controller), path string) {
@@ -364,7 +362,7 @@ var _ = Describe("Service", func() {
 			Expect(w.Apply(ctx, s.Key, insert("writes", write("start", ch[2])))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("duplicates the binding of start")),
+					MatchError(ContainSubstring("duplicates the write to start")),
 				))
 			Expect(retrieve(ctx, s.Key).Writes).To(Equal([]controller.Write{first}))
 		})
