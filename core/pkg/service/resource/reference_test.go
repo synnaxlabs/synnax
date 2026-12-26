@@ -98,4 +98,40 @@ var _ = Describe("Reference", func() {
 				To(Equal([]resource.ID{{Type: "dependent", Key: "user"}}))
 		})
 	})
+
+	Describe("TableProvider.Placed", func() {
+		cfg := func() resource.TableProviderConfig[string, *dependent] {
+			return resource.TableProviderConfig[string, *dependent]{
+				Table: dependents,
+				ID: func(key string) resource.ID {
+					return resource.ID{Type: "dependent", Key: key}
+				},
+				Name: func(d *dependent) string { return d.Key },
+			}
+		}
+		child := resource.Placed{
+			Resource: resource.Resource{
+				ID: resource.ID{Type: "dependent", Key: "child"}, Name: "child",
+			},
+			Places: []resource.ID{{Type: "target", Key: "t"}},
+		}
+
+		It("Should return each record with its places and not what it uses", func(
+			ctx SpecContext,
+		) {
+			Expect(resource.NewTableProvider(cfg()).Placed(ctx, db)).To(ConsistOf(
+				child,
+				resource.Placed{Resource: resource.Resource{
+					ID: resource.ID{Type: "dependent", Key: "user"}, Name: "user",
+				}},
+			))
+		})
+
+		It("Should leave out a hidden record", func(ctx SpecContext) {
+			c := cfg()
+			c.Hidden = func(d *dependent) bool { return d.Key == "user" }
+			Expect(resource.NewTableProvider(c).Placed(ctx, db)).
+				To(Equal([]resource.Placed{child}))
+		})
+	})
 })

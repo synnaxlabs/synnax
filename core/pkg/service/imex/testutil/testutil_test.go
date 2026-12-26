@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	svcresource "github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -71,12 +72,13 @@ var _ = Describe("LoadBundle", func() {
 	})
 })
 
-// importer imports envelopes of version 1 under a project parent and mints a new key.
-type importer struct{}
+// records holds the name of each record under its ID. It imports envelopes of version 1
+// under a project parent.
+type records map[svcresource.ID]string
 
-var _ imex.Importer = importer{}
+var _ imex.ImportExporter = records{}
 
-func (importer) Decode(_ context.Context, env imex.Envelope) (imex.Write, error) {
+func (r records) Decode(_ context.Context, env imex.Envelope) (imex.Write, error) {
 	if env.Version > 1 {
 		return nil, imex.NewErrUnsupportedVersion(env.Type, env.Version, 1)
 	}
@@ -88,17 +90,39 @@ func (importer) Decode(_ context.Context, env imex.Envelope) (imex.Write, error)
 		if _, err := project.KeyFromResourceID(opts.Parent); err != nil {
 			return svcresource.ID{}, validate.PathedError(err, "parent")
 		}
-		return svcresource.ID{Type: "test", Key: uuid.New().String()}, nil
+		id := svcresource.ID{Type: "test", Key: uuid.New().String()}
+		if opts.Record != nil {
+			id = *opts.Record
+			if _, ok := r[id]; !ok {
+				return svcresource.ID{}, query.ErrNotFound
+			}
+		}
+		r[id] = env.Name
+		return id, nil
 	}, nil
 }
 
-func (importer) Match(map[string]any) bool { return false }
+func (r records) Export(
+	_ context.Context,
+	_ gorp.Snapshot,
+	id svcresource.ID,
+) (imex.Envelope, error) {
+	return imex.Envelope{Version: 1, Type: "test", Name: r[id]}, nil
+}
 
-func (importer) RequiresLinks() bool { return false }
+func (records) Type() svcresource.Type { return "test" }
+
+func (records) Match(map[string]any) bool { return false }
+
+func (records) RequiresLinks() bool { return false }
+
+func (records) Format(string) imex.Format {
+	return imex.Format{Type: "test", Version: 1, Updates: true}
+}
 
 var _ = Describe("ItImports", func() {
 	svc := imex.NewService()
-	Expect(svc.RegisterImporter("test", importer{})).To(Succeed())
+	Expect(svc.RegisterImportExporter(records{})).To(Succeed())
 	ItImports(func() Imports {
 		return Imports{
 			DB:      db,

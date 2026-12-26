@@ -145,7 +145,15 @@ func (s *Service) planImport(
 		return impact.Plan{}, err
 	}
 	opts := impact.PlanOptions{Picks: picks}
-	return session.PlanImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, f, opts)
+	return session.PlanImport(
+		ctx,
+		s.cfg.ImEx,
+		s.cfg.Channel,
+		s.cfg.Resource,
+		snap,
+		f,
+		opts,
+	)
 }
 
 // ImportPlanHandler returns the route that plans the import of the file of its body
@@ -223,7 +231,15 @@ func (s *Service) ImportApplyHandler(
 				return Response{}, err
 			}
 			opts := impact.ApplyOptions{Token: req.params.Token, Picks: picks}
-			p, err := session.ApplyImport(ctx, s.cfg.ImEx, s.cfg.Channel, tx, f, opts)
+			p, err := session.ApplyImport(
+				ctx,
+				s.cfg.ImEx,
+				s.cfg.Channel,
+				s.cfg.Resource,
+				tx,
+				f,
+				opts,
+			)
 			if err != nil {
 				return Response{}, err
 			}

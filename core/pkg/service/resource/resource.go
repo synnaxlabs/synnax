@@ -90,7 +90,7 @@ func targetIDs(targets []gorp.Target, err error) ([]ID, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(targets, func(t gorp.Target, _ int) ID {
-		return ID{Type: Type(t.Table), Key: t.Key}
-	}), nil
+	return lo.Map(targets, func(t gorp.Target, _ int) ID { return targetID(t) }), nil
 }
+
+func targetID(t gorp.Target) ID { return ID{Type: Type(t.Table), Key: t.Key} }

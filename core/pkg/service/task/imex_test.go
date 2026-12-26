@@ -318,6 +318,76 @@ var _ = Describe("ImEx", Ordered, func() {
 			},
 		)
 
+		It("Should replace the config of the task that the options name", func(
+			ctx SpecContext,
+		) {
+			t := &task.Task{
+				Rack: new(testRack.Key),
+				Name: "Replace Task",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{
+					"routing_key": routingKey1, "auto_start": true,
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, t)
+			})).To(Succeed())
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{
+				"type": "pagerduty_alert",
+				"name": "Replace Task",
+				"routing_key": "`+routingKey1+`",
+				"auto_start": false
+			}`), &env)).To(Succeed())
+			env.Version = svc.Format(pagerduty.AlertTaskType).Version
+			id := t.ResourceID()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(imexSvc.Import(ctx, tx, env, imex.ImportOptions{Record: &id})).
+					To(Equal(id))
+				return nil
+			})).To(Succeed())
+			var res task.Task
+			Expect(svc.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Rack).To(Equal(t.Rack))
+			Expect(res.Name).To(Equal(t.Name))
+			Expect(res.Config).To(SatisfyAll(
+				HaveKeyWithValue("key", t.Key.String()),
+				HaveKeyWithValue("auto_start", false),
+			))
+		})
+
+		It("Should return not found for a task to replace that does not exist", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{}
+			Expect(json.Unmarshal([]byte(`{
+				"type": "pagerduty_alert",
+				"name": "Gone",
+				"routing_key": "`+routingKey1+`"
+			}`), &env)).To(Succeed())
+			env.Version = svc.Format(pagerduty.AlertTaskType).Version
+			tx := DeferClose(db.OpenTx())
+			Expect(imexSvc.Import(ctx, tx, env, imex.ImportOptions{
+				Record: new(task.ResourceID(uuid.New())),
+			})).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should report the form of the files that an export writes", func() {
+			store := MustBeOK(configs.Store(pagerduty.AlertTaskType))
+			Expect(svc.Format(pagerduty.AlertTaskType)).To(Equal(imex.Format{
+				Type:    resource.TypeTask,
+				Version: store.Version(),
+				Links:   store.Links(),
+				Updates: true,
+			}))
+		})
+
+		It("Should report no version for a task type with no config store", func() {
+			Expect(svc.Format("unknown")).
+				To(Equal(imex.Format{Type: resource.TypeTask, Updates: true}))
+		})
+
 		It(
 			"Should upgrade a legacy Console export through the boot transforms",
 			func(ctx SpecContext) {

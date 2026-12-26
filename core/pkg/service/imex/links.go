@@ -1,0 +1,310 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package imex
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+)
+
+// Link is a field of a file that names another record.
+type Link struct {
+	// Path is the path of the field, in the form that Envelope.Encode takes.
+	Path string
+	// Type is the type of the record that the field names.
+	Type resource.Type
+}
+
+// Format is the form of the file that an export writes for a record of one type.
+type Format struct {
+	// Type is the resource type of the record.
+	Type resource.Type
+	// Version is the version that the export stamps on the file.
+	Version Version
+	// Links are the fields of the file that name other records.
+	Links []Link
+	// Updates reports whether an import can update a record of the type
+	// (ImportOptions.Record).
+	Updates bool
+}
+
+// MapLinks returns e with the text of each field of links replaced by the text that
+// change returns for it. change takes the link, the path of the field in the body, and
+// the text that it holds. When keep is false, the field, or the item of its list, is
+// left out. A field that holds no text stays as it is. e must have been unmarshaled, or
+// returned by Freeze.
+func (e *Envelope) MapLinks(
+	links []Link,
+	change func(l Link, at []string, text string) (to string, keep bool, err error),
+) (Envelope, error) {
+	c := *e
+	if e.encoded != nil {
+		var err error
+		c.encoded, err = mapLinks(e.encoded, links, nil, change)
+		return c, err
+	}
+	err := c.setRaw(mapLinks(e.raw, links, nil, change))
+	return c, err
+}
+
+// setRaw replaces the body of an unmarshaled envelope.
+func (e *Envelope) setRaw(raw jsontext.Value, err error) error {
+	if err != nil {
+		return err
+	}
+	e.raw, e.body = raw, nil
+	return json.Unmarshal(raw, &e.body, decodeOptions)
+}
+
+func mapLinks(
+	v jsontext.Value,
+	links []Link,
+	at []string,
+	change func(l Link, at []string, text string) (string, bool, error),
+) (jsontext.Value, error) {
+	if len(links) == 0 {
+		return v, nil
+	}
+	children, err := childrenOf(v)
+	if err != nil || children == nil {
+		return v, err
+	}
+	kept := children[:0]
+	for i, c := range children {
+		step := c.name
+		if v.Kind() == '[' {
+			step = strconv.Itoa(i)
+		}
+		here := append(slices.Clip(at), step)
+		var rest []Link
+		for _, l := range links {
+			if l.Path == anyStep || l.Path == c.name {
+				if c.value.Kind() != '"' {
+					continue
+				}
+				var text string
+				if err = json.Unmarshal(c.value, &text, decodeOptions); err != nil {
+					return nil, err
+				}
+				to, keep, err := change(l, here, text)
+				if err != nil {
+					return nil, err
+				}
+				if c.value = nil; keep {
+					if c.value, err = json.Marshal(to); err != nil {
+						return nil, err
+					}
+				}
+				break
+			}
+			first, after, _ := strings.Cut(l.Path, ".")
+			if first == anyStep || first == c.name {
+				rest = append(rest, Link{Path: after, Type: l.Type})
+			}
+		}
+		if c.value == nil {
+			continue
+		}
+		if c.value, err = mapLinks(c.value, rest, here, change); err != nil {
+			return nil, err
+		}
+		kept = append(kept, c)
+	}
+	return joined(v.Kind(), kept)
+}
+
+// Keep returns e with what the file of stored leaves out, as stored holds it: each
+// field that Encode omitted, whatever e holds there, and each field of links whose text
+// unnamed returns true for, when e holds nothing there. Two items of a list are one
+// part when they hold the same key, so a part that only one of the two holds takes
+// nothing. e must have been unmarshaled, and Encode must have built stored. opts are
+// the options that write the channel links of stored.
+func (e *Envelope) Keep(
+	stored Envelope,
+	links []Link,
+	unnamed func(l Link, text string) (bool, error),
+	opts ...json.Options,
+) (Envelope, error) {
+	whole, omit := stored.whole()
+	from, err := json.Marshal(whole, opts...)
+	if err != nil {
+		return Envelope{}, errors.Wrap(err, "encode stored body")
+	}
+	if from, err = mapLinks(from, links, nil, func(
+		l Link,
+		_ []string,
+		text string,
+	) (string, bool, error) {
+		keep, err := unnamed(l, text)
+		return text, keep, err
+	}); err != nil {
+		return Envelope{}, err
+	}
+	kept := make([]string, len(links))
+	for i, l := range links {
+		kept[i] = l.Path
+	}
+	c := *e
+	err = c.setRaw(keep(e.raw, from, omit, kept))
+	return c, err
+}
+
+// whole returns e with every field that Encode omitted, and the path of each of them.
+func (e *Envelope) whole() (Envelope, []string) {
+	c := *e
+	c.encoded = nil
+	c.members = slices.Concat(e.members, e.omitted)
+	var omit []string
+	for i, m := range e.members {
+		for _, path := range m.omit {
+			omit = append(omit, m.name+"."+path)
+		}
+		c.members[i].omit = nil
+	}
+	for _, m := range e.omitted {
+		omit = append(omit, m.name)
+	}
+	return c, omit
+}
+
+// keep returns v with the value at each path of omit taken from stored, and the value
+// at each path of links taken from stored when v holds none.
+func keep(v, stored jsontext.Value, omit, links []string) (jsontext.Value, error) {
+	if len(omit)+len(links) == 0 || v.Kind() != stored.Kind() {
+		return v, nil
+	}
+	children, err := childrenOf(v)
+	if err != nil {
+		return nil, err
+	}
+	from, err := childrenOf(stored)
+	if err != nil || from == nil {
+		return v, err
+	}
+	if v.Kind() == '{' {
+		children = slices.DeleteFunc(children, func(c child) bool {
+			_, taken := below(omit, c.name)
+			return taken
+		})
+	}
+	for _, s := range from {
+		omit, taken := below(omit, s.name)
+		links, linked := below(links, s.name)
+		i := slices.IndexFunc(children, s.same)
+		if i < 0 {
+			if taken || linked {
+				children = append(children, s)
+			}
+			continue
+		}
+		if children[i].value, err = keep(
+			children[i].value, s.value, omit, links,
+		); err != nil {
+			return nil, err
+		}
+	}
+	return joined(v.Kind(), children)
+}
+
+// child is a field of a JSON object or an item of a JSON list.
+type child struct {
+	// name is the name of the field, or anyStep for an item.
+	name string
+	// key is the text of the key field of an item that is an object.
+	key   string
+	value jsontext.Value
+}
+
+// same returns whether c and other are the same field, the same part of a list, or
+// equal items of a list of texts.
+func (c child) same(other child) bool {
+	if c.name != anyStep {
+		return c.name == other.name
+	}
+	if c.key != "" {
+		return c.key == other.key
+	}
+	return c.value.Kind() == '"' && bytes.Equal(c.value, other.value)
+}
+
+// childrenOf returns the fields or the items of v in order, or nil when v is not an
+// object or a list.
+func childrenOf(v jsontext.Value) ([]child, error) {
+	kind := v.Kind()
+	if kind != '{' && kind != '[' {
+		return nil, nil
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(v), decodeOptions)
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, err
+	}
+	children := make([]child, 0)
+	for next := dec.PeekKind(); next != '}' && next != ']'; next = dec.PeekKind() {
+		c := child{name: anyStep}
+		if kind == '{' {
+			name, err := dec.ReadToken()
+			if err != nil {
+				return nil, err
+			}
+			c.name = name.String()
+		}
+		value, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		c.value = value.Clone()
+		if kind == '[' && next == '{' {
+			var part struct {
+				Key jsontext.Value `json:"key"`
+			}
+			if err := json.Unmarshal(c.value, &part, decodeOptions); err != nil {
+				return nil, err
+			}
+			c.key = string(part.Key)
+		}
+		children = append(children, c)
+	}
+	return children, nil
+}
+
+// joined returns the object or the list that holds children.
+func joined(kind jsontext.Kind, children []child) (jsontext.Value, error) {
+	var b bytes.Buffer
+	enc := jsontext.NewEncoder(&b)
+	end := jsontext.EndObject
+	begin := jsontext.BeginObject
+	if kind == '[' {
+		begin, end = jsontext.BeginArray, jsontext.EndArray
+	}
+	if err := enc.WriteToken(begin); err != nil {
+		return nil, err
+	}
+	for _, c := range children {
+		if kind == '{' {
+			if err := enc.WriteToken(jsontext.String(c.name)); err != nil {
+				return nil, err
+			}
+		}
+		if err := enc.WriteValue(c.value); err != nil {
+			return nil, err
+		}
+	}
+	if err := enc.WriteToken(end); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}

@@ -196,6 +196,21 @@ func (s *Service) list(
 	return resources, nil
 }
 
+// Placed returns every record of type t that Search can return, with its places. It
+// reads through snap. A type with no Provider is a validation error.
+func (s *Service) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t Type,
+) ([]Placed, error) {
+	v := validate.New()
+	s.validateType(v, "type", t)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	return s.cfg.Providers[t].Placed(ctx, snap)
+}
+
 // Provides reports whether the Service can search and retrieve records of type t.
 func (s *Service) Provides(t Type) bool {
 	_, ok := s.cfg.Providers[t]

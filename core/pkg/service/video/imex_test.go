@@ -101,6 +101,48 @@ var _ = Describe("ImEx", func() {
 		Entry("for a file with no channel", ""),
 	)
 
+	It("Should replace the video view that the options name", func(ctx SpecContext) {
+		v := createVideo(ctx, video.Video{Name: "Before", Channel: &ch})
+		id := v.ResourceID()
+		tx := DeferClose(db.OpenTx())
+		Expect(imexSvc.Import(
+			ctx,
+			tx,
+			envelope(`{"version": 0, "type": "video", "name": "After"}`),
+			imex.ImportOptions{Parent: proj.ResourceID(), Record: &id},
+		)).To(Equal(id))
+		var res video.Video
+		Expect(svc.NewRetrieve().Where(video.MatchKeys(v.Key)).Entry(&res).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(res).To(Equal(
+			video.Video{Key: v.Key, Name: "After", Project: &proj.Key},
+		))
+	})
+
+	It("Should return not found for a video view to replace that does not exist", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		Expect(imexSvc.Import(
+			ctx,
+			tx,
+			envelope(`{"version": 0, "type": "video", "name": "After"}`),
+			imex.ImportOptions{
+				Parent: proj.ResourceID(),
+				Record: new(video.ResourceID(uuid.New())),
+			},
+		)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should report the form of the files that an export writes", func() {
+		Expect(svc.Format("video")).To(Equal(imex.Format{
+			Type:    resource.TypeVideo,
+			Version: versions.Latest,
+			Links:   versions.Links,
+			Updates: true,
+		}))
+	})
+
 	It("Should refuse an unknown version", func(ctx SpecContext) {
 		Expect(importVideo(ctx, envelope(
 			`{"version": 99, "type": "video", "name": "Future"}`,

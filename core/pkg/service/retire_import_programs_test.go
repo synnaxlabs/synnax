@@ -659,6 +659,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				ctx,
 				l.ImEx,
 				l.Channel,
+				l.Resource,
 				n.DB,
 				session.File{
 					Text: file,
@@ -744,7 +745,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				}
 				sample(ai1.Key(), 10)
 				plan := MustSucceed(session.PlanImport(
-					ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
+					ctx, l.ImEx, l.Channel, l.Resource, n.DB, f, impact.PlanOptions{},
 				))
 				Expect(plan.Entries).To(ContainElement(SatisfyAll(
 					HaveField("Record", channel.ResourceID(daqTime.Key())),
@@ -756,6 +757,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 						ctx,
 						l.ImEx,
 						l.Channel,
+						l.Resource,
 						tx,
 						f,
 						impact.ApplyOptions{Token: plan.Token},

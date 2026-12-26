@@ -42,6 +42,16 @@ type Provider interface {
 		limit int,
 		except func(ID) bool,
 	) ([]Resource, error)
+	// Placed returns every record that List can return, with its places.
+	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
+}
+
+// Placed is a record with its places.
+type Placed struct {
+	Resource
+	// Places are the records that say where the record sits, such as its group and its
+	// project.
+	Places []ID
 }
 
 // TableProviderConfig is the configuration for a TableProvider.
@@ -166,9 +176,8 @@ func (p *TableProvider[K, E]) List(
 	q := p.cfg.Table.NewRetrieve().Limit(limit)
 	if except != nil || p.cfg.Hidden != nil || p.cfg.HiddenKey != nil {
 		q = q.Where(gorp.Match(func(_ gorp.Context, e E) (bool, error) {
-			key := e.GorpKey()
-			hidden := p.hiddenKey(key) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
-			return !hidden && (except == nil || !except(p.cfg.ID(key))), nil
+			return !p.hidden(e) &&
+				(except == nil || !except(p.cfg.ID(e.GorpKey()))), nil
 		}))
 	}
 	var entries []E
@@ -176,6 +185,36 @@ func (p *TableProvider[K, E]) List(
 		return nil, err
 	}
 	return p.resources(entries), nil
+}
+
+// Placed implements Provider. It returns the records in the order of their keys.
+func (p *TableProvider[K, E]) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]Placed, error) {
+	var entries []E
+	if err := p.cfg.Table.NewRetrieve().Entries(&entries).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	placed := make([]Placed, 0, len(entries))
+	for _, e := range entries {
+		if p.hidden(e) {
+			continue
+		}
+		r := Placed{Resource: Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}}
+		for _, l := range p.cfg.Table.LinksIn(e) {
+			if l.Kind == gorp.Place {
+				r.Places = append(r.Places, targetID(l.Target))
+			}
+		}
+		placed = append(placed, r)
+	}
+	return placed, nil
+}
+
+// hidden returns whether List leaves e out.
+func (p *TableProvider[K, E]) hidden(e E) bool {
+	return p.hiddenKey(e.GorpKey()) || (p.cfg.Hidden != nil && p.cfg.Hidden(e))
 }
 
 func (p *TableProvider[K, E]) hiddenKey(key K) bool {

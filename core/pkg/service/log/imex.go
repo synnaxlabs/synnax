@@ -35,6 +35,16 @@ func (*Service) Match(body map[string]any) bool {
 // RequiresLinks reports false: the import removes each entry whose channel is 0.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeLog,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Log that its Write creates under opts.Parent, which must be
 // a project. A group must be in the parent project. The key on the wire is discarded so
 // every import mints a new resource. The log drops each channel that the Core
@@ -67,7 +77,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = opts.Group, &proj
-		if err := s.NewWriter(tx).Create(ctx, &l); err != nil {
+		w := s.NewWriter(tx)
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &l)
+		} else {
+			err = w.Create(ctx, &l)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return l.ResourceID(), nil

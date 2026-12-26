@@ -25,13 +25,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-const (
-	// resourceDomain is the domain whose type expression names a resource type.
-	resourceDomain = "resource"
-	// resourceIDType is the qualified name of the type that identifies any resource.
-	resourceIDType = "resource.ID"
-)
-
 // refInfo holds extracted data about a @ref-annotated field.
 type refInfo struct {
 	// FieldName is the Oracle field name, used as the reference's name.
@@ -165,47 +158,6 @@ var onDeleteNames = map[string]string{
 
 var kindNames = map[string]string{"place": "Place", "use": "Use"}
 
-// resourceTypes maps the qualified name of each resource key type to the resource
-// type it identifies, and holds every resource type name.
-type resourceTypes struct {
-	byKey map[string]string
-	// conflicts maps a key type that identifies more than one resource type to the
-	// second resource type it identifies.
-	conflicts map[string]string
-	names     set.Set[string]
-	// records maps each resource type name to the type of its entries.
-	records map[string]resolution.Type
-}
-
-func newResourceTypes(table *resolution.Table) resourceTypes {
-	rt := resourceTypes{
-		byKey:     make(map[string]string),
-		conflicts: make(map[string]string),
-		names:     make(set.Set[string]),
-		records:   make(map[string]resolution.Type),
-	}
-	for _, typ := range slices.Concat(table.StructTypes(), table.UnionTypes()) {
-		name := plugindomain.GetStringFromType(typ, resourceDomain, "type")
-		if name == "" {
-			continue
-		}
-		rt.names.Add(name)
-		rt.records[name] = typ
-		fields, _ := resolution.RecordFields(typ, table)
-		for _, f := range fields {
-			if plugindomain.HasDomainFromField(f, "key") {
-				if held, ok := rt.byKey[f.Type.Name]; !ok {
-					rt.byKey[f.Type.Name] = name
-				} else if held != name {
-					rt.conflicts[f.Type.Name] = name
-				}
-				break
-			}
-		}
-	}
-	return rt
-}
-
 // refExpressions are the expressions a @ref domain may hold.
 var refExpressions = set.New(
 	"on_delete",
@@ -230,7 +182,7 @@ func extractRef(
 	field resolution.Field,
 	ownTable string,
 	inElem bool,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -262,15 +214,12 @@ func extractRef(
 		!inElem {
 		return fail("needs to be optional, an array, or zero by default to detach")
 	}
-	types := refTypes(field)
 	info.ElemGoType = r.ResolveTypeRef(elem, ctx)
-	tables, problem := refTables(info.IsID, elem, types, rt)
-	if problem != "" {
-		return fail(problem)
+	if info.Tables, err = targets.Of(field, elem); err != nil {
+		return fail(err.Error())
 	}
-	info.Tables = tables
 	if onDelete == "Inline" {
-		record, problem := inlineRecord(info, rt)
+		record, problem := inlineRecord(info, targets)
 		if problem != "" {
 			return fail(problem)
 		}
@@ -308,7 +257,7 @@ func newRefInfo(
 		Acyclic:     plugindomain.HasExprFromField(field, "ref", "acyclic"),
 		IsOptional:  field.Optional && !isSlice,
 		IsSlice:     isSlice,
-		IsID:        elem.Name == resourceIDType,
+		IsID:        elem.Name == refdomain.IDType,
 	}
 }
 
@@ -335,11 +284,13 @@ func refMode(field resolution.Field) (onDelete, kind, problem string) {
 
 // inlineRecord returns the record type that an inline reference copies, or what keeps
 // info from inlining it.
-func inlineRecord(info refInfo, rt resourceTypes) (resolution.Type, string) {
+func inlineRecord(
+	info refInfo, targets refdomain.Targets,
+) (resolution.Type, string) {
 	if info.IsID {
 		return resolution.Type{}, "needs the key type of one resource to inline"
 	}
-	record := rt.records[info.Tables[0]]
+	record := targets.Record(info.Tables[0])
 	if len(resolution.TypeParams(record.Form)) > 0 {
 		return resolution.Type{}, "cannot inline the generic type " + record.Name
 	}
@@ -365,62 +316,6 @@ func refExpressionProblem(field resolution.Field) string {
 		}
 	}
 	return ""
-}
-
-// refTables returns the resource types that a reference to elem may name, or what is
-// wrong with the reference. isID is true when elem is a resource ID, which names its
-// types in the types expression.
-func refTables(
-	isID bool, elem resolution.TypeRef, types []string, rt resourceTypes,
-) ([]string, string) {
-	if isID {
-		if len(types) == 0 {
-			return nil, "needs types to name the resource types it may reference"
-		}
-		for _, t := range types {
-			if !rt.names.Contains(t) {
-				return nil, "names unknown resource type " + t
-			}
-		}
-		return types, ""
-	}
-	if len(types) > 0 {
-		return nil, "can name types only when it holds resource IDs"
-	}
-	target, ok := rt.byKey[elem.Name]
-	if !ok {
-		return nil, "needs the key type of a resource, not " + elem.Name
-	}
-	if other, ok := rt.conflicts[elem.Name]; ok {
-		return nil, fmt.Sprintf(
-			"has key type %s, which identifies both %s and %s",
-			elem.Name,
-			target,
-			other,
-		)
-	}
-	return []string{target}, ""
-}
-
-// refTypes returns the resource types named by the types expression of field's @ref.
-func refTypes(field resolution.Field) []string {
-	domain, ok := field.Domains["ref"]
-	if !ok {
-		return nil
-	}
-	expr, ok := domain.Expressions.Find("types")
-	if !ok {
-		return nil
-	}
-	types := make([]string, 0, len(expr.Values))
-	for _, v := range expr.Values {
-		if v.IdentValue != "" {
-			types = append(types, v.IdentValue)
-		} else if v.StringValue != "" {
-			types = append(types, v.StringValue)
-		}
-	}
-	return types
 }
 
 // isZeroDefault reports whether v is the zero of a string or integer field.

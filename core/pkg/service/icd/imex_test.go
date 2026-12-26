@@ -86,6 +86,41 @@ var _ = Describe("ImEx", func() {
 		},
 	)
 
+	It("Should replace the ICD that the options name", func(ctx SpecContext) {
+		env := LoadEnvelope("testdata/released/v0.62.0/can.json")
+		id := MustSucceed(MustSucceed(svc.Decode(ctx, env))(
+			ctx, tx, imex.ImportOptions{},
+		))
+		key := MustSucceed(uuid.Parse(id.Key))
+		env.Name = "Replaced"
+		Expect(MustSucceed(svc.Decode(ctx, env))(
+			ctx, tx, imex.ImportOptions{Record: &id},
+		)).To(Equal(id))
+		res := retrieveICD(ctx, svc, tx, key)
+		Expect(res.Name).To(Equal("Replaced"))
+		Expect(canIdentifiers(res.Messages)).To(Equal(releasedCANIdentifiers))
+	})
+
+	It("Should return not found for an ICD to replace that does not exist", func(
+		ctx SpecContext,
+	) {
+		write := MustSucceed(svc.Decode(
+			ctx, LoadEnvelope("testdata/released/v0.62.0/can.json"),
+		))
+		Expect(write(
+			ctx, tx, imex.ImportOptions{Record: new(icd.ResourceID(uuid.New()))},
+		)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should report the form of the files that an export writes", func() {
+		Expect(svc.Format("icd")).To(Equal(imex.Format{
+			Type:    resource.TypeICD,
+			Version: versions.Latest,
+			Links:   versions.Links,
+			Updates: true,
+		}))
+	})
+
 	It(
 		"Should give the CAN messages of a file that 0.62.0 exported the frame transport",
 		func(ctx SpecContext) {

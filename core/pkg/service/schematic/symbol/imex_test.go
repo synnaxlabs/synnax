@@ -267,6 +267,40 @@ var _ = Describe("ImEx", func() {
 				Expect(id.Key).ToNot(Equal("11111111-2222-3333-4444-555555555555"))
 			},
 		)
+
+		It("Should replace the symbol that the options name", func(ctx SpecContext) {
+			env := LoadEnvelope("versions/testdata/import_v2.json")
+			opts := imex.ImportOptions{Group: createImportGroup(ctx, tx)}
+			id := MustSucceed(imexSvc.Import(ctx, tx, env, opts))
+			env.Name, opts.Record = "Replaced", &id
+			Expect(imexSvc.Import(ctx, tx, env, opts)).To(Equal(id))
+			var res symbol.Symbol
+			Expect(svc.NewRetrieve().
+				Where(symbol.MatchKeys(uuid.MustParse(id.Key))).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Name).To(Equal("Replaced"))
+			Expect(res.Group).To(Equal(opts.Group))
+		})
+
+		It("Should return not found for a symbol to replace that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(imexSvc.Import(
+				ctx, tx,
+				LoadEnvelope("versions/testdata/import_v2.json"),
+				imex.ImportOptions{Record: new(symbol.ResourceID(uuid.New()))},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should report the form of the files that an export writes", func() {
+			Expect(svc.Format("schematic_symbol")).To(Equal(imex.Format{
+				Type:    resource.TypeSchematicSymbol,
+				Version: versions.Latest,
+				Links:   versions.Links,
+				Updates: true,
+			}))
+		})
 	})
 
 	Describe("Enumerations", func() {

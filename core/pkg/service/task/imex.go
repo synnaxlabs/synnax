@@ -93,6 +93,16 @@ func (*Service) Match(map[string]any) bool { return false }
 // configures.
 func (*Service) RequiresLinks() bool { return true }
 
+// Format implements imex.Importer. It returns only the resource type for a task type
+// that has no config store, which Decode refuses.
+func (s *Service) Format(typ string) imex.Format {
+	f := imex.Format{Type: resource.TypeTask, Updates: true}
+	if store, ok := s.cfg.Configs.Store(typ); ok {
+		f.Version, f.Links = store.Version(), store.Links()
+	}
+	return f
+}
+
 // Decode decodes env as a task file — the flat body is the task's config with the type,
 // name, and version headers stamped on top — that its Write creates as a draft on the
 // rack of the devices that its config uses, or on no rack when it uses none. The
@@ -140,6 +150,18 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		config, err := decoded.Import(ctx, tx, env.Name, opts)
 		if err != nil {
 			return resource.ID{}, err
+		}
+		if opts.Record != nil {
+			key, err := resource.ParseUUIDKey(*opts.Record)
+			if err != nil {
+				return resource.ID{}, err
+			}
+			if _, err = s.NewWriter(tx).Apply(ctx, key, NewSetAction(SetPayload{
+				Path: []string{"config"}, Value: config,
+			})); err != nil {
+				return resource.ID{}, fileError(err)
+			}
+			return *opts.Record, nil
 		}
 		t := Task{Name: env.Name, Type: env.Type, Config: config}
 		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {

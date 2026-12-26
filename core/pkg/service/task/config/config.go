@@ -113,6 +113,8 @@ type Store interface {
 	// Omit returns the path of each field of the store's config type that stays in the
 	// Core, which an exported file leaves out. imex.Envelope.Encode takes the paths.
 	Omit() []string
+	// Links returns the fields of an exported record that name other records.
+	Links() []imex.Link
 	// OnRewrite sets the hook that runs in the transaction of each delete or retarget
 	// that rewrites a record, with the key of the record. An error from the hook fails
 	// the delete or retarget. Set it before the store serves either.
@@ -890,6 +892,9 @@ func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
 
 // Omit implements Store.
 func (s *Service[T, E]) Omit() []string { return s.cfg.Ladder.Omit }
+
+// Links implements Store.
+func (s *Service[T, E]) Links() []imex.Link { return s.cfg.Ladder.Links }
 
 // OnRewrite implements Store.
 func (s *Service[T, E]) OnRewrite(

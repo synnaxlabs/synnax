@@ -37,6 +37,16 @@ func (*Service) Match(body map[string]any) bool {
 // RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeSchematicSymbol,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Symbol that its Write creates in opts.Group. opts.Parent is
 // ignored: a symbol has no parent. The key on the wire is discarded so every import
 // mints a new resource. A state keeps an enumeration that the Core has and clears one
@@ -55,7 +65,14 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		sym.Group = opts.Group
-		if err := s.NewWriter(tx).Create(ctx, &sym); err != nil {
+		w := s.NewWriter(tx)
+		var err error
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &sym)
+		} else {
+			err = w.Create(ctx, &sym)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return sym.ResourceID(), nil

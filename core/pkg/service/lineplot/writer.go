@@ -52,6 +52,28 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if lp.Key == uuid.Nil() {
 		lp.Key = uuid.New()
 	}
+	return w.write(ctx, lp, w.table.NewCreate().Exclusive().Entry(lp).Exec)
+}
+
+// replace gives lp the key of the stored line plot id and writes lp in its place, by
+// the rules of Create. It returns an error wrapping query.ErrNotFound when there is
+// none.
+func (w Writer) replace(ctx context.Context, id resource.ID, lp *LinePlot) (err error) {
+	if lp.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return w.write(ctx, lp, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *LinePlot](lp.Key)).
+		Change(func(gorp.Context, *LinePlot) *LinePlot { return lp }).
+		Exec)
+}
+
+// write fills in and checks lp, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	lp *LinePlot,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if lp.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, lp.Group, resource.TypeLineplot)
 		if err != nil {
@@ -79,7 +101,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if err := project.CheckMember(lp.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(lp).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(

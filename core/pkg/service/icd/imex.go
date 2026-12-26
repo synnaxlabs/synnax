@@ -41,6 +41,16 @@ func (*Service) Match(map[string]any) bool { return false }
 // RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeICD,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // file is the body of an ICD file: the ICD and each enumeration that its fields link.
 type file struct {
 	ICD
@@ -137,7 +147,14 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				return resource.ID{}, err
 			}
 		}
-		if err := s.NewWriter(tx).Create(ctx, &ic); err != nil {
+		w := s.NewWriter(tx)
+		var err error
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &ic)
+		} else {
+			err = w.Create(ctx, &ic)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(ic.Key), nil

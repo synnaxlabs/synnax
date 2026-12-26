@@ -12,6 +12,7 @@ package session
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -32,6 +33,13 @@ type File struct {
 	// Options are the options of the import. Options.Retrievable also decides which
 	// channels and groups a path of the file can name.
 	Options imex.ImportOptions
+	// Tree reports whether the file is a file of a tree, which holds no key of its
+	// record and names each other record by its path. Its import updates the record of
+	// its type that has its name, in Options.Group and in the project Options.Parent,
+	// and makes a new record there when none has it. Two such records are a validation
+	// error. An update keeps the fields that an export leaves out. The file must be at
+	// the version that an export writes.
+	Tree bool
 }
 
 // PlanImport plans the import of f as snap holds it, with the picks of opts. The plan
@@ -42,11 +50,13 @@ type File struct {
 // of no live channel takes drop, or detach for such a type, or retarget with the path
 // of another channel when a link that reads it moves there (imex.Service.PlanMove). It
 // offers nothing, and a pick for it has no effect. A path of f that matches no channel
-// fails, as the import route fails. PlanImport writes nothing.
+// fails, as the import route fails. The records of the plan hold the record that a file
+// of a tree updates. PlanImport writes nothing.
 func PlanImport(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
+	resources *resource.Service,
 	snap gorp.Snapshot,
 	f File,
 	opts impact.PlanOptions,
@@ -55,7 +65,7 @@ func PlanImport(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, err := planFile(ctx, registry, channels, snap, f, &chosen)
+	p, err := planFile(ctx, registry, channels, resources, snap, f, &chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -63,7 +73,7 @@ func PlanImport(
 }
 
 // ApplyImport imports f in tx with the picks of opts, as PlanImport plans it, and
-// returns a plan whose records hold the record that it made. It fails with an
+// returns a plan whose records hold the record that it wrote. It fails with an
 // impact.PlanChangedError before any write when opts.Token names another plan; an empty
 // token skips the check. With no picks and no token, the plan holds no entries, and
 // the import writes what the import route writes. Each link of an entry that takes
@@ -72,6 +82,7 @@ func ApplyImport(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
+	resources *resource.Service,
 	tx gorp.Tx,
 	f File,
 	opts impact.ApplyOptions,
@@ -84,7 +95,7 @@ func ApplyImport(
 		}
 		chosen = &picks
 	}
-	p, err := planFile(ctx, registry, channels, tx, f, chosen)
+	p, err := planFile(ctx, registry, channels, resources, tx, f, chosen)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -98,11 +109,11 @@ func ApplyImport(
 			return impact.Plan{}, err
 		}
 	}
-	id, err := write(ctx, tx, f.Options)
+	id, err := write(ctx, tx, p.options)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.plan.Records = append(p.plan.Records, id)
+	p.plan.Records = []resource.ID{id}
 	p.plan.Token = opts.Token
 	return p.plan, nil
 }
@@ -112,6 +123,8 @@ type filePlan struct {
 	plan impact.Plan
 	imp  *Import
 	env  imex.Envelope
+	// options are the options of the write.
+	options imex.ImportOptions
 	// write writes the file as it was decoded, with each live channel kept.
 	write imex.Write
 	// dropped are the live channels whose entries take drop.
@@ -125,6 +138,7 @@ func planFile(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
+	resources *resource.Service,
 	snap gorp.Snapshot,
 	f File,
 	chosen *impact.Picks,
@@ -132,6 +146,14 @@ func planFile(
 	env, err := decodeText(f)
 	if err != nil {
 		return filePlan{}, err
+	}
+	options := f.Options
+	if f.Tree {
+		if env, options.Record, err = readTree(
+			ctx, registry, channels, resources, snap, f.Options, env,
+		); err != nil {
+			return filePlan{}, err
+		}
 	}
 	required, err := registry.RequiresLinks(env)
 	if err != nil {
@@ -145,7 +167,10 @@ func planFile(
 	if err = imp.Err(); err != nil {
 		return filePlan{}, err
 	}
-	p := filePlan{imp: imp, env: env, write: write}
+	p := filePlan{imp: imp, env: env, options: options, write: write}
+	if options.Record != nil {
+		p.plan.Records = []resource.ID{*options.Record}
+	}
 	if chosen == nil {
 		return p, nil
 	}
@@ -199,12 +224,13 @@ func decodeText(f File) (imex.Envelope, error) {
 func tokenOf(f File, plan impact.Plan) string {
 	return impact.Token(
 		importChange,
-		nil,
+		plan.Records,
 		plan,
 		f.Text,
 		f.Options.Filename,
 		f.Options.Parent.String(),
 		groupText(f),
+		strconv.FormatBool(f.Tree),
 	)
 }
 

@@ -1409,6 +1409,28 @@ var _ = Describe("Reference", func() {
 		})
 	})
 
+	Describe("LinksIn", func() {
+		BeforeEach(func(ctx SpecContext) { open(ctx) })
+
+		It("Should return the links of an entry that is not stored", func() {
+			Expect(devices.LinksIn(&refDevice{
+				Key:    "a",
+				Rack:   1,
+				Labels: []string{"l1", "l2"},
+			})).To(ConsistOf(
+				gorp.Link{
+					Target: gorp.Target{Table: "rack", Key: "1"}, Kind: gorp.Place,
+				},
+				gorp.Link{
+					Target: gorp.Target{Table: "label", Key: "l1"}, Kind: gorp.Use,
+				},
+				gorp.Link{
+					Target: gorp.Target{Table: "label", Key: "l2"}, Kind: gorp.Use,
+				},
+			))
+		})
+	})
+
 	Describe("Delete", func() {
 		BeforeEach(func(ctx SpecContext) { open(ctx) })
 

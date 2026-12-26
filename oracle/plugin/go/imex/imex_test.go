@@ -512,6 +512,205 @@ Log struct {
 			)
 		})
 
+		Describe("Links", func() {
+			const targets = `
+ColorKey = uuid
+LabelKey = uuid
+
+Color struct {
+	key ColorKey @key
+	@resource type "color"
+}
+
+Label struct {
+	key LabelKey @key
+	@resource type "label"
+}
+`
+			// generate returns the response for a Log whose live file and version file
+			// both hold decls, beside a Color and a Label.
+			generate := func(decls string) (*plugin.Response, error) {
+				return p.Generate(chainRequest(
+					GinkgoT().TempDir(),
+					"@go output \"core/pkg/service/log\"\n\n"+targets+decls,
+					map[int]string{0: targets + decls},
+				))
+			}
+
+			It("Should list each reference that the file keeps", func() {
+				resp := MustSucceed(generate(`
+Style union on type {
+	named {
+		key ColorKey {
+			@ref kind      use
+			@ref on_delete inline
+		}
+	}
+	fixed {
+		value string
+	}
+}
+
+Entry struct {
+	key    string
+	color  Style
+	labels LabelKey[] {
+		@ref kind      use
+		@ref on_delete detach
+	}
+}
+
+Log struct {
+	key     uuid @key
+	name    string
+	color   ColorKey? {
+		@ref kind      use
+		@ref on_delete detach
+	}
+	entries Entry[]
+	named   map<string, Entry>
+	byName  map<string, LabelKey> {
+		@ref kind      use
+		@ref on_delete detach
+	}
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain(
+						"// Links are the fields of an exported Log that name other records.",
+						"var Links = []imex.Link{",
+						`{Path: "color", Type: "color"},`,
+						`{Path: "entries.*.color.key", Type: "color"},`,
+						`{Path: "entries.*.labels.*", Type: "label"},`,
+						`{Path: "named.*.color.key", Type: "color"},`,
+						`{Path: "named.*.labels.*", Type: "label"},`,
+						`{Path: "by_name.*", Type: "label"},`,
+					).
+					ToBeValidGoSource()
+			})
+
+			It("Should leave out a place and a field that stays in the Core", func() {
+				resp := MustSucceed(generate(`
+Log struct {
+	key   uuid @key
+	name  string
+	group LabelKey? {
+		@ref kind      place
+		@ref on_delete detach
+	}
+	color ColorKey? {
+		@go imex omit
+		@ref kind      use
+		@ref on_delete detach
+	}
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
+					ToContain(`env.Encode(v, "group", "color")`)
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain("var Links = []imex.Link{}").
+					ToNotContain("imex.Link{Path")
+			})
+
+			It("Should put the links of a body type on its ladder", func() {
+				resp := MustSucceed(generate(`
+Config struct {
+	owner LabelKey {
+		@ref kind      place
+		@ref on_delete restrict
+	}
+	color ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+	@go imex body
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain(
+						"Links: []imex.Link{",
+						`{Path: "owner", Type: "label"},`,
+						`{Path: "color", Type: "color"},`,
+					).
+					ToBeValidGoSource()
+			})
+
+			It("Should list the links of a type whose Export is hand-written", func() {
+				resp := MustSucceed(generate(`
+Log struct {
+	key   uuid @key
+	name  string
+	color ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+	@go imex hand
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain(`{Path: "color", Type: "color"},`)
+			})
+
+			DescribeTable("Should refuse a link that no path can state",
+				func(decls, msg string) {
+					Expect(generate(decls)).Error().
+						To(MatchError(ContainSubstring(msg)))
+				},
+				Entry("inside a type that holds itself", `
+Node struct {
+	children Node[]
+	color    ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+}
+
+Log struct {
+	key  uuid @key
+	name string
+	root Node
+	@go imex
+}
+`, "log.Log: the @ref at root.color is inside log.Node, which holds itself"),
+				Entry("to another type in each variant of a union", `
+Style union on type {
+	color {
+		key ColorKey {
+			@ref kind      use
+			@ref on_delete restrict
+		}
+	}
+	label {
+		key LabelKey {
+			@ref kind      use
+			@ref on_delete restrict
+		}
+	}
+}
+
+Log struct {
+	key   uuid @key
+	name  string
+	style Style
+	@go imex
+}
+`, "log.Log: the variants link the field style.key to different types"),
+				Entry("to the key of no resource", `
+Log struct {
+	key   uuid @key
+	name  string
+	owner uuid {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+	@go imex
+}
+`, "log.Log: @ref field owner needs the key type of a resource, not uuid"),
+			)
+		})
+
 		It(
 			"Should error when the variants of an exported union share no base",
 			func() {
