@@ -142,7 +142,7 @@ export class Reader {
   async fill(tr: TimeRange, ch: channel.Key): Promise<void> {
     if (this.closed) throw new UnexpectedError("telemetry reader is closed");
     const blocks = grid
-      .tiles(tr, cacheBlock.RAW_LEVEL)
+      .tiles(tr, this.props.store.rawLevel)
       .map((i) => this.props.store.raw(ch, i));
     const waits: Array<Promise<void>> = [];
     for (const b of blocks) {
@@ -292,7 +292,7 @@ export class Reader {
     // it ran, and null when every channel's did.
     const rewritten = new Set<channel.Key | null>();
     const span = new TimeRange(
-      grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: first }).start,
+      grid.tileRange({ level: store.rawLevel, tile: first }).start,
       tr.end,
     );
     const stopWatching = store.onInvalidate((ch, changed) => {
@@ -316,7 +316,7 @@ export class Reader {
         s.clock === key ? s : timeOf(store, frame, key, s),
       );
       const clocks = new Set(series.map((s) => s.clock));
-      const parts = cacheBlock.split(series, times);
+      const parts = cacheBlock.split(series, times, store.rawLevel);
       const targets = [...reqs];
       // A catch-up fills the blocks of the newer samples it read.
       parts.forEach((_, i) => {

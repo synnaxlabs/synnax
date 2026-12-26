@@ -26,6 +26,7 @@ import { store } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { Handle } from "@/framer/cache/subscription";
 import { tile } from "@/framer/cache/tile";
+import { video } from "@/framer/cache/video";
 import type { Frame } from "@/framer/frame";
 import { HardenedStreamer } from "@/framer/hardened";
 import type { StreamOpener } from "@/framer/streamer";
@@ -108,7 +109,8 @@ export interface FeedOptions extends Omit<
 /**
  * Cached access to channel telemetry through subscriptions. Subscriptions share one
  * frame stream and batched historical reads, cached in raw and reduced blocks under one
- * byte budget. Each video channel of a subscription has a stream of its own.
+ * byte budget. Each live video channel of a subscription has a stream of its own, and
+ * recorded video has a cache of its own.
  */
 export class Feed {
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -120,6 +122,7 @@ export class Feed {
   private readonly streamer: cacheStreamer.Multiplexed;
   private readonly tiles: tile.Reader;
   private readonly ranges: points.Reader;
+  private readonly recordings: video.Recordings;
   private readonly store: store.Store;
   private readonly openStreamer: cacheStreamer.HardenedOpener;
   private readonly joins: join.Joins;
@@ -172,6 +175,16 @@ export class Feed {
       now,
     });
     this.ranges = new points.Reader({ readRemote, batchDebounce, fetchTimeout });
+    this.recordings = new video.Recordings({
+      readRemote,
+      retrieveChannels,
+      fetchTimeout,
+      now,
+      node,
+      instrumentation: instrumentation?.child("recordings"),
+    });
+    // A history change, or a stream that can miss one, also outdates the recordings.
+    this.store.onInvalidate((ch, tr) => this.recordings.store.invalidate(ch, tr));
     this.openStreamer = async (config, { onReopen, onDrop, onMissed, signal }) => {
       const streamer = new HardenedStreamer(
         openStreamer,
@@ -272,6 +285,7 @@ export class Feed {
         reader: this.reader,
         tiles: this.tiles,
         ranges: this.ranges,
+        recordings: this.recordings,
         streamer: this.streamer,
         openStreamer: this.openStreamer,
         joiner: this.joiner,
@@ -335,6 +349,7 @@ export class Feed {
     await this.reader.close();
     this.tiles.close();
     this.ranges.close();
+    await this.recordings.close();
     this.joins.close();
     this.store.close();
   }

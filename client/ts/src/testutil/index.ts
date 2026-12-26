@@ -11,6 +11,7 @@ export * from "@/testutil/access";
 export * from "@/testutil/address";
 export * from "@/testutil/auth";
 export * from "@/testutil/avatar";
+export * from "@/testutil/camera";
 export * from "@/testutil/can";
 export * from "@/testutil/certificates";
 export * from "@/testutil/channels";
