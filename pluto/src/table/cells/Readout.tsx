@@ -94,6 +94,8 @@ interface FrameProps extends Pick<
   | "box"
   | "borderRadius"
   | "selected"
+  | "droppable"
+  | "dragOver"
   | "onSelect"
   | "fill"
   | "bottomInset"
@@ -112,6 +114,8 @@ const Frame = ({
   box: b,
   borderRadius,
   selected,
+  droppable,
+  dragOver,
   onSelect,
   fill,
   bottomInset = 0,
@@ -136,6 +140,8 @@ const Frame = ({
       borderRadius={borderRadius}
       fill={fill}
       selected={selected}
+      droppable={droppable}
+      dragOver={dragOver}
       onSelect={onSelect}
       style={cellStyle}
       className={CSS.BEM("table", "cell", "readout")}

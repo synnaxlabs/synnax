@@ -16,6 +16,8 @@ const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
 
 const LINE = table.lineZ.parse({ width: 2 });
 
+const TEXT = table.textCellConfigZ.parse({ variant: "text" });
+
 // A table of two by two cells, with a fill on the first one.
 const TABLE = table.tableZ.parse({
   key: "00000000-0000-4000-8000-000000000001",
@@ -53,6 +55,42 @@ describe("insert", () => {
     const { rows, columns } = add(addCols, { index: 0, like: 0 });
     expect(columns.map(({ size }) => size)).toEqual([60, 60, 90]);
     expect(rows.map(({ cells }) => isFilled(cells[0]))).toEqual([true, false]);
+  });
+
+  it("should give the cells of new rows the configs asked for, and keep the format", () => {
+    const { rows } = add(addRows, {
+      like: 0,
+      count: 2,
+      configOf: (i, x) => ({ ...TEXT, value: `${i}${x}` }),
+    });
+    const added = rows.slice(2);
+    expect(added.map(({ cells }) => cells.map(({ config }) => config))).toEqual([
+      [
+        { ...TEXT, value: "00" },
+        { ...TEXT, value: "01" },
+      ],
+      [
+        { ...TEXT, value: "10" },
+        { ...TEXT, value: "11" },
+      ],
+    ]);
+    expect(added.map(({ cells }) => cells.map(isFilled))).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+  });
+
+  it("should give the cells of a new column the configs asked for, and keep the format", () => {
+    const { rows } = add(addCols, {
+      like: 0,
+      configOf: (_, y) => ({ ...TEXT, value: `${y}` }),
+    });
+    const added = rows.map(({ cells }) => cells[2]);
+    expect(added.map(({ config }) => config)).toEqual([
+      { ...TEXT, value: "0" },
+      { ...TEXT, value: "1" },
+    ]);
+    expect(added.map(isFilled)).toEqual([true, false]);
   });
 
   it.each<[string, Add, Add]>([

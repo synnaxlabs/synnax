@@ -122,7 +122,15 @@ interface FrameProps
     PropsWithChildren,
     Pick<
       CellProps,
-      "cellKey" | "box" | "borderRadius" | "fill" | "selected" | "editable" | "onSelect"
+      | "cellKey"
+      | "box"
+      | "borderRadius"
+      | "fill"
+      | "selected"
+      | "droppable"
+      | "dragOver"
+      | "editable"
+      | "onSelect"
     > {
   variant: Variant;
   deleted: boolean;
@@ -140,6 +148,8 @@ const Frame = ({
   borderRadius,
   fill,
   selected,
+  droppable,
+  dragOver,
   editable,
   onSelect,
   deleted,
@@ -153,6 +163,8 @@ const Frame = ({
     borderRadius={borderRadius}
     fill={fill}
     selected={selected}
+    droppable={droppable}
+    dragOver={dragOver}
     onSelect={onSelect}
     className={CSS.BEM("table", "cell", "control")}
   >

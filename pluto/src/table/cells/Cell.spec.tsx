@@ -22,7 +22,16 @@ import { value } from "@/vis/value/aether";
 
 const BOX = box.construct({ x: 5, y: 6 }, { width: 120, height: 36 });
 
-const renderCell = async (variant: Cell.Variant, selected: boolean = false) => {
+interface RenderProps {
+  selected?: boolean;
+  droppable?: boolean;
+  dragOver?: boolean;
+}
+
+const renderCell = async (
+  variant: Cell.Variant,
+  { selected = false, droppable, dragOver }: RenderProps = {},
+) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client: null,
     additionalRegistry: {
@@ -46,6 +55,8 @@ const renderCell = async (variant: Cell.Variant, selected: boolean = false) => {
               cellKey="a"
               box={BOX}
               selected={selected}
+              droppable={droppable}
+              dragOver={dragOver}
               editable
               onSelect={onSelect}
               onChange={vi.fn()}
@@ -80,9 +91,26 @@ describe.each(VARIANTS)("a %s cell", (variant) => {
   it.each([true, false])(
     "should tell the context menu if it is selected: %s",
     async (selected) => {
-      const { cell } = await renderCell(variant, selected);
+      const { cell } = await renderCell(variant, { selected });
       expect(cell.classList.contains(Menu.CONTEXT_TARGET)).toBe(true);
       expect(cell.classList.contains(Menu.CONTEXT_SELECTED)).toBe(selected);
     },
   );
+
+  it("should mark a drag that it can take", async () => {
+    const { cell } = await renderCell(variant, { droppable: true });
+    expect(cell.hasAttribute("data-droppable")).toBe(true);
+    expect(cell.hasAttribute("data-drag-over")).toBe(false);
+  });
+
+  it("should mark a drag over it", async () => {
+    const { cell } = await renderCell(variant, { droppable: true, dragOver: true });
+    expect(cell.hasAttribute("data-drag-over")).toBe(true);
+  });
+
+  it("should have no drag mark without a drag", async () => {
+    const { cell } = await renderCell(variant);
+    expect(cell.hasAttribute("data-droppable")).toBe(false);
+    expect(cell.hasAttribute("data-drag-over")).toBe(false);
+  });
 });

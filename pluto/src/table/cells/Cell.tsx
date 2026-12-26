@@ -23,6 +23,10 @@ export interface CellProps extends PropsWithChildren {
   /** The color behind the content. */
   fill?: color.Color;
   selected: boolean;
+  /** Whether the cell can take the current drag. */
+  droppable?: boolean;
+  /** Whether a drag that the cell can take is over it. */
+  dragOver?: boolean;
   onSelect: (key: string, ev: React.MouseEvent) => void;
   style?: CSSProperties;
   className?: string;
@@ -43,6 +47,8 @@ export const Cell = ({
   borderRadius,
   fill,
   selected,
+  droppable = false,
+  dragOver = false,
   onSelect,
   style,
   className,
@@ -64,6 +70,8 @@ export const Cell = ({
   return (
     <td
       id={cellKey}
+      data-droppable={droppable || undefined}
+      data-drag-over={dragOver || undefined}
       onClick={handleSelect}
       onContextMenu={handleSelect}
       style={cellStyle}

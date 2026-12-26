@@ -112,6 +112,42 @@ describe("Cell.changeConfig", () => {
   });
 });
 
+describe("Cell.dropChannel", () => {
+  it("should change only the channel of a readout", () => {
+    expect(Cell.dropChannel(CONFIGS.readout, 8)).toEqual({
+      ...CONFIGS.readout,
+      channel: 8,
+    });
+  });
+
+  it("should change a text cell to a readout of the channel", () => {
+    expect(Cell.dropChannel(CONFIGS.text, 8)).toEqual({
+      ...Cell.changeConfig(CONFIGS.text, "readout"),
+      channel: 8,
+    });
+  });
+
+  it.each(["switch", "setpoint", "select"] as const)(
+    "should change only the state channel of a %s",
+    (variant) => {
+      expect(Cell.dropChannel(CONFIGS[variant], 8)).toEqual({
+        ...CONFIGS[variant],
+        stateChannel: 8,
+      });
+    },
+  );
+
+  it("should not take a channel on a button", () => {
+    expect(Cell.dropChannel(CONFIGS.button, 8)).toBeNull();
+  });
+
+  it.each(VARIANTS)("should agree with isDroppable for a %s", (variant) => {
+    expect(Cell.dropChannel(CONFIGS[variant], 8) != null).toBe(
+      Cell.isDroppable(variant),
+    );
+  });
+});
+
 describe("Cell.clearContent", () => {
   it("should empty the text of a text cell and keep its style", () => {
     expect(Cell.clearContent(CONFIGS.text)).toEqual({ ...CONFIGS.text, value: "" });

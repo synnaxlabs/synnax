@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, table } from "@synnaxlabs/client";
+import { type channel, NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
@@ -173,4 +173,20 @@ export const changeConfig = <V extends Variant>(
     from,
     REGISTRY[variant].schema as z.ZodType<ConfigOf<V>>,
   );
+};
+
+/** @returns whether a cell of the variant can take a dropped channel. */
+export const isDroppable = (variant: Variant): boolean => variant !== "button";
+
+/**
+ * @returns the config of a cell after a channel drops on it, or null when the cell
+ * cannot take one. The channel becomes the one that a readout shows, or the one that
+ * reports the state of a control, and a text cell becomes a readout. It never becomes
+ * one that the cell sends commands to.
+ */
+export const dropChannel = (config: Config, key: channel.Key): Config | null => {
+  if (!isDroppable(config.variant)) return null;
+  if ("stateChannel" in config) return { ...config, stateChannel: key };
+  if (config.variant === "readout") return { ...config, channel: key };
+  return { ...changeConfig(config, "readout"), channel: key };
 };
