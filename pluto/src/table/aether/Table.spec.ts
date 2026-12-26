@@ -274,14 +274,14 @@ describe("aether Table", () => {
       expect(recorder.loopCalls).toHaveLength(1);
     });
 
-    it("asks the loop to clear its region on the 2D canvases only", () => {
+    it("asks the loop to clear its region on the canvas that cells draw on", () => {
       const { recorder, h } = mount(["A1"], { clearOverScan: 5 });
       recorder.clear();
       h.setState((p) => ({ ...p, scroll: { x: 0, y: 10 } }));
       expect(recorder.loopCalls[0].args[0]).toMatchObject({
         region: REGION,
         overscan: { x: 5, y: 5 },
-        canvases: ["upper2d", "lower2d"],
+        canvases: ["upper2d"],
       });
     });
 

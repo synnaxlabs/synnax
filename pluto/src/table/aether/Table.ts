@@ -36,8 +36,8 @@ interface LayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
-interface CellLayoutContext extends LayoutContext {
-  /** @returns where a cell is in the table, or null for a cell that does not show. */
+interface CellLayoutContext extends render.LayoutContext {
+  /** @returns where a cell is on the canvas, or null for a cell that does not show. */
   areaOf: (cell: Cell) => box.Box | null;
 }
 
@@ -55,6 +55,10 @@ const isPart = render.isElement<
 interface CellLayout extends render.BoxedLayout {
   parts: { part: Part; layout: render.BoxedLayout }[];
 }
+
+const CANVASES: render.CanvasVariant[] = ["upper2d"];
+
+const PASSES = [render.UPPER_2D];
 
 export const cellStateZ = z.object({
   /** The keys of the row and the column that the cell is in. */
@@ -77,6 +81,7 @@ export class Cell
   static readonly TYPE = "TableCell";
   static readonly stateZ = cellStateZ;
   override schema = Cell.stateZ;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     this.internal.renderCtx = render.Context.use(ctx);
@@ -89,11 +94,6 @@ export class Cell
     return this.children.filter(isPart);
   }
 
-  get passes(): readonly render.Pass[] {
-    const { parts } = this;
-    return PASSES.filter((pass) => parts.some(({ passes }) => passes.includes(pass)));
-  }
-
   /** The text style of the first part that sets one. */
   get textStyle(): draw2d.TextStyle | undefined {
     return this.parts.find((part) => part.textStyle != null)?.textStyle?.();
@@ -102,9 +102,10 @@ export class Cell
   layout(ctx: CellLayoutContext): CellLayout | null {
     const area = ctx.areaOf(this);
     if (area == null) return null;
-    const viewportScale = ctx.viewportScale.translate(box.topLeft(area));
+    const { region, canvases, pointer } = ctx;
+    const viewportScale = scale.XY.translate(box.topLeft(area));
     const parts = this.parts.flatMap((part) => {
-      const layout = part.layout({ ...ctx, viewportScale });
+      const layout = part.layout({ region, canvases, pointer, viewportScale });
       return layout == null ? [] : [{ part, layout }];
     });
     if (parts.length === 0) return null;
@@ -112,10 +113,8 @@ export class Cell
   }
 
   draw(layout: CellLayout | null, ctx: render.DrawContext<unknown>): void {
-    const { upper2d, lower2d } = this.internal.renderCtx;
-    const canvas = ctx.pass.canvas === "upper2d" ? upper2d : lower2d;
+    const canvas = this.internal.renderCtx.upper2d;
     layout?.parts.forEach(({ part, layout }) => {
-      if (!part.passes.includes(ctx.pass)) return;
       canvas.save();
       part.draw(layout, ctx);
       canvas.restore();
@@ -153,10 +152,6 @@ interface InternalState {
   view: render.DamageView<CellLayoutContext, CellLayout | null>;
 }
 
-const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
-
-const PASSES = [render.LOWER_2D, render.UPPER_2D];
-
 export class Table extends aether.Composite<typeof tableStateZ, InternalState, Cell> {
   static readonly TYPE = "Table";
   static readonly stateZ = tableStateZ;
@@ -184,31 +179,24 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
     this.internal.view.delete();
   }
 
-  /** Where the first cell is, from the top left of the region. */
-  private get origin(): xy.XY {
-    return xy.sub(this.state.offset, this.state.scroll);
-  }
-
   private get layoutContext(): CellLayoutContext {
-    const { origin } = this;
-    const { region } = this.state;
-    const visible = box.construct(xy.scale(origin, -1), box.dims(region));
+    const { columns, rows, hidden } = this.internal;
+    const { region, offset, scroll } = this.state;
+    const origin = xy.translate(box.topLeft(region), xy.sub(offset, scroll));
     return {
       region,
       canvases: CANVASES,
       pointer: null,
-      viewportScale: scale.XY.translate(xy.translate(box.topLeft(region), origin)),
       areaOf: (cell) => {
-        const { columns, rows, hidden } = this.internal;
         const column = columns.get(cell.state.column);
         const row = rows.get(cell.state.row);
         if (column == null || row == null || hidden.has(cell.key)) return null;
         const area = box.construct(
-          { x: column.start, y: row.start },
+          { x: origin.x + column.start, y: origin.y + row.start },
           { width: column.size, height: row.size },
         );
         // A cell off screen measures no text.
-        return box.areaIsZero(box.intersection(area, visible)) ? null : area;
+        return box.areaIsZero(box.intersection(area, region)) ? null : area;
       },
     };
   }
