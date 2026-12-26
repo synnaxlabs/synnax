@@ -22,7 +22,7 @@ export const useConnected = (): boolean => {
   return variant === "success" || variant === "warning";
 };
 
-/** @returns whether the surface shows. One outside every tab, such as a confirm, does. */
+/** @returns whether the surface shows. A confirm is in no tab, and always does. */
 const useShows = (): boolean => {
   const inTab = Panel.useOptionalTabKey() != null;
   const visible = Session.Panel.useSelectIsTabVisible();

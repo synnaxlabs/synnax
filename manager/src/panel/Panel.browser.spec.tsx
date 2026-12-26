@@ -53,8 +53,6 @@ describe("Panel", () => {
       .getBoundingClientRect();
     expect(lock.right).toBeCloseTo(right, 0);
     expect(lock.width).toBeCloseTo(lock.height, 0);
-    const waiting = getByText("Waiting").element().getBoundingClientRect();
-    expect(waiting.right).toBeLessThanOrEqual(lock.left);
   });
 
   it("should show all of what to do about a full disk", async () => {

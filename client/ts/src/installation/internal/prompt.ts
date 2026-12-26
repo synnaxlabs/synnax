@@ -14,8 +14,8 @@ export const staysStopped = (activity: Activity): boolean =>
   activity.type === "task" && !activity.autoStart;
 
 /**
- * @returns the activities, and first the tasks that a person must start again, so a long
- * list hides none of them.
+ * @returns the activities, and first the tasks that a person must start again, so that
+ * a long list hides none of them.
  */
 export const sortActivities = (activities: Activity[]): Activity[] =>
   activities.toSorted((a, b) => Number(staysStopped(b)) - Number(staysStopped(a)));

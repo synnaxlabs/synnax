@@ -267,15 +267,9 @@ export const Panel = (): ReactElement => {
               >
                 <Icon.Time />
                 Cancel update to {update?.to}
-                <Text.Text
-                  el="span"
-                  level="small"
-                  color={9}
-                  className={CSS.BE("panel", "end")}
-                >
-                  Waiting
-                </Text.Text>
-                <Change.Lock />
+                <span className={CSS.BE("panel", "end")}>
+                  <Change.Lock />
+                </span>
               </Menu.Item>
             ) : (
               Core.canAsk("update", core) && (

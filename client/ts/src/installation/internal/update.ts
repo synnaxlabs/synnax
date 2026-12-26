@@ -15,8 +15,8 @@ import {
 import type { Activity, Update, UpdateStep } from "@/installation/types.gen";
 
 /**
- * @returns what an update interrupts when it starts now, as sentences before a space, or
- * nothing when nothing records.
+ * @returns what an update interrupts when it starts now, as sentences before a space,
+ * or nothing when nothing records.
  */
 export const describeInterruption = (activities: Activity[]): string =>
   activities.length === 0
