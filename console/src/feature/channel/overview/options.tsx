@@ -74,7 +74,9 @@ const Resolved = ({ id, children }: ResolvedProps): ReactElement | null => {
   const base = { name: r.name, icon: Item.icon(r), type: Item.typeName };
   if (!Item.selectable) return children(base);
   return (
-    <Item.OnSelect>{(open) => children({ ...base, open: () => open(r) })}</Item.OnSelect>
+    <Item.OnSelect>
+      {(open) => children({ ...base, open: () => open(r) })}
+    </Item.OnSelect>
   );
 };
 
