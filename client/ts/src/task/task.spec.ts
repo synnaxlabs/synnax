@@ -243,9 +243,10 @@ describe("Task", async () => {
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
-      await client.tasks.rename(m.key, `task-renamed ${id.create()}`);
+      const renamed = `task-renamed ${id.create()}`;
+      await client.tasks.rename(m.key, renamed);
       const retrieved = await createTestClient().tasks.retrieve(m.key);
-      expect(retrieved.name).toBe("task-renamed");
+      expect(retrieved.name).toBe(renamed);
       expect(retrieved.type).toBe("pagerduty_alert");
       expect(retrieved.config).toEqual(m.config);
     });
