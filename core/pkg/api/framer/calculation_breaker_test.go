@@ -27,12 +27,17 @@ import (
 )
 
 var _ = Describe("Calculation breaker", func() {
-
 	It(
 		"Should deny a read of a calculation whose record, edited through the "+
 			"calculation API, reads a channel the subject cannot read",
 		func(ctx SpecContext) {
-			visible, hidden := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
+			visible, hidden := createVirtual(
+				ctx,
+				telem.Float32T,
+			), createVirtual(
+				ctx,
+				telem.Float32T,
+			)
 			output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				Expression: fmt.Sprintf("return %s * 2", visible.Name),

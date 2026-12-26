@@ -10,7 +10,6 @@
 package framer_test
 
 import (
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -97,7 +96,10 @@ var _ = Describe("Delete by keys and names", func() {
 	It("Should delete by name the data that the subject can delete but not retrieve",
 		func(ctx SpecContext) {
 			ch, hasData := written(ctx)
-			u := createUserWith(ctx, []access.Action{access.ActionDelete}, svcframer.ResourceIDs(channel.Keys{ch.Key()})...)
+			u := createUserWith(
+				ctx,
+				[]access.Action{access.ActionDelete},
+				svcframer.ResourceIDs(channel.Keys{ch.Key()})...)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
 				db,

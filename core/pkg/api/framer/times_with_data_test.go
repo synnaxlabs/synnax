@@ -32,7 +32,10 @@ var _ = Describe("TimesWithData", func() {
 	const s = telem.SecondTS
 	create := func(ctx SpecContext, virtual bool) channel.Channel {
 		GinkgoHelper()
-		ch := createChannel(ctx, channel.Channel{DataType: telem.Float32T, Virtual: virtual})
+		ch := createChannel(
+			ctx,
+			channel.Channel{DataType: telem.Float32T, Virtual: virtual},
+		)
 		return ch
 	}
 	// record stores a sample of ch at start and one second after it.

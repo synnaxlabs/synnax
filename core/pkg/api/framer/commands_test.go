@@ -61,7 +61,11 @@ var _ = Describe("Task commands", func() {
 		objects ...resource.ID,
 	) resource.ID {
 		GinkgoHelper()
-		u := createUserWith(ctx, access.AllActions, resource.ID{Type: resource.TypeFramer})
+		u := createUserWith(
+			ctx,
+			access.AllActions,
+			resource.ID{Type: resource.TypeFramer},
+		)
 		if len(objects) > 0 {
 			MustSucceed(rbactestutil.Grant(
 				ctx, db, rbacSvc, userSvc, u.Key,

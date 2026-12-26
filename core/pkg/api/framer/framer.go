@@ -554,7 +554,10 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.cfg.Errors.Encode(s.cfg.Namer.Name(ctx, subject, res.Error), false)
+			res.Error = s.cfg.Errors.Encode(
+				s.cfg.Namer.Name(ctx, subject, res.Error),
+				false,
+			)
 			return res, true, nil
 		},
 	}
@@ -1119,7 +1122,10 @@ func (s *Service) ownerName(
 			return "", err
 		}
 		var u user.User
-		err = s.cfg.User.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
+		err = s.cfg.User.NewRetrieve().
+			Where(user.MatchKeys(key)).
+			Entry(&u).
+			Exec(ctx, snap)
 		return u.Name, err
 	}
 	if owner.Type == resource.TypeRack {
@@ -1128,7 +1134,10 @@ func (s *Service) ownerName(
 			return "", err
 		}
 		var r rack.Rack
-		err = s.cfg.Rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
+		err = s.cfg.Rack.NewRetrieve().
+			Where(rack.MatchKeys(key)).
+			Entry(&r).
+			Exec(ctx, snap)
 		return r.Name, err
 	}
 	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))

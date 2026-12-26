@@ -23,11 +23,16 @@ import (
 )
 
 var _ = Describe("Untimed read keys", func() {
-
 	It("Should fail a read that marks untimed a key it does not request", func(
 		ctx SpecContext,
 	) {
-		data, other := createStored(ctx, telem.Float32T), createStored(ctx, telem.Float32T)
+		data, other := createStored(
+			ctx,
+			telem.Float32T,
+		), createStored(
+			ctx,
+			telem.Float32T,
+		)
 		Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
 			Keys:        channel.Keys{data.Key()},
 			UntimedKeys: channel.Keys{other.Key()},
@@ -43,7 +48,13 @@ var _ = Describe("Untimed read keys", func() {
 	It("Should give back the keys that the request marks untimed", func(
 		ctx SpecContext,
 	) {
-		data, other := createStored(ctx, telem.Float32T), createStored(ctx, telem.Float32T)
+		data, other := createStored(
+			ctx,
+			telem.Float32T,
+		), createStored(
+			ctx,
+			telem.Float32T,
+		)
 		res := MustSucceed(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
 			Keys:        channel.Keys{data.Key(), other.Key()},
 			UntimedKeys: channel.Keys{other.Key()},

@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"time"

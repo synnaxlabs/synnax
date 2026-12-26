@@ -12,20 +12,26 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -35,7 +41,11 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -192,7 +202,13 @@ var _ = Describe("Framer", func() {
 			"Should deny a calculation that only its record holds and whose input the "+
 				"subject cannot read",
 			func(ctx SpecContext) {
-				input, output := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
+				input, output := createVirtual(
+					ctx,
+					telem.Float32T,
+				), createVirtual(
+					ctx,
+					telem.Float32T,
+				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					c := calculation.Calculation{
 						Output:     output.Key(),
@@ -661,7 +677,9 @@ var _ = Describe("Framer", func() {
 			) {
 				u := createUserGranted(
 					ctx,
-					svcframer.ResourceIDs(channel.Keys{createVirtual(ctx, telem.Float32T).Key()})...,
+					svcframer.ResourceIDs(
+						channel.Keys{createVirtual(ctx, telem.Float32T).Key()},
+					)...,
 				)
 				Expect(apiSvc.Read(
 					subjectCtx(ctx, u.ResourceID()),
@@ -900,7 +918,10 @@ var _ = Describe("Framer", func() {
 		DescribeTable(
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
-				c := createChannel(ctx, channel.Channel{DataType: telem.Float32T, Virtual: virtual})
+				c := createChannel(
+					ctx,
+					channel.Channel{DataType: telem.Float32T, Virtual: virtual},
+				)
 				name := c.Name + " writer"
 				entry := HaveField("Variant", And(
 					BeAssignableToTypeOf(installation.WriterActivity{}),
@@ -1435,7 +1456,10 @@ var _ = Describe("Framer", func() {
 				"that may create only its channel",
 			func(ctx SpecContext) {
 				data := createStored(ctx, telem.Float32T)
-				u := createUserWith(ctx, []access.Action{access.ActionCreate}, svcframer.ResourceIDs(channel.Keys{data.Key()})...)
+				u := createUserWith(
+					ctx,
+					[]access.Action{access.ActionCreate},
+					svcframer.ResourceIDs(channel.Keys{data.Key()})...)
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() {
@@ -1722,7 +1746,13 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should end the stream on a later request for an unreadable channel",
 				func(ctx SpecContext) {
-					readable, secret := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
+					readable, secret := createVirtual(
+						ctx,
+						telem.Float32T,
+					), createVirtual(
+						ctx,
+						telem.Float32T,
+					)
 					streamer, done := stream(
 						readerCtx(ctx, readable),
 						channel.Keys{readable.Key()},
@@ -1741,7 +1771,13 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should apply a later request that adds a channel the subject can read",
 				func(ctx SpecContext) {
-					first, second := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
+					first, second := createVirtual(
+						ctx,
+						telem.Float32T,
+					), createVirtual(
+						ctx,
+						telem.Float32T,
+					)
 					streamer, _ := stream(
 						readerCtx(ctx, first, second),
 						channel.Keys{first.Key()},
