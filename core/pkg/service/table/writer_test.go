@@ -105,6 +105,31 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable(
+			"Should reject a table with a line that is not 1 to 8 px wide",
+			func(ctx SpecContext, width uint8, msg string) {
+				tx := DeferClose(db.OpenTx())
+				t := defaults.Fill(table.Table{
+					Project: &proj.Key,
+					Name:    "test",
+					Rows: []table.Row{{
+						Key: "r0", Size: 30, Cells: []table.Cell{cell("c0", textCfg(""))},
+					}},
+					Columns: []table.Column{{Key: "x0", Size: 30}},
+				})
+				t.Rows[0].Cells[0].Borders.Top = &table.Line{
+					Style: table.LineStyleSolid,
+					Width: width,
+				}
+				Expect(svc.NewWriter(tx).Create(ctx, &t)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+			},
+			Entry("too thin", uint8(0), "borders.top.width"),
+			Entry("too thick", uint8(9), "borders.top.width"),
+		)
+
+		DescribeTable(
 			"Should reject a table whose rows, columns, or cells share a key",
 			func(ctx SpecContext, rows []table.Row, cols []table.Column, msg string) {
 				tx := DeferClose(db.OpenTx())
