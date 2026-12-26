@@ -61,7 +61,6 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   notation: "telemetry",
   rollingAverage: "telemetry",
   stalenessTimeout: "telemetry",
-  stalenessColor: "telemetry",
   redline: "redline",
   mode: "control",
   onClickDelay: "control",
