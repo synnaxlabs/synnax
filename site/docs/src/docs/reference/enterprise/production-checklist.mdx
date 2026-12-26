@@ -174,9 +174,18 @@ recovery key in a safe place. See the manuals of
 If the data folder is on its own disk, the service must wait for that disk. Otherwise,
 when the disk does not unlock, the Core can start with a new, empty data folder on the
 system disk. The service that `synnax service install` makes waits for a disk that
-`/etc/fstab` mounts at `/var/lib/synnax`. That folder also holds the certificates. To
-move a Core to the new disk, stop it with `sudo systemctl stop synnax`, copy the whole
-folder to the disk, mount the disk, and start the Core again.
+`/etc/fstab` mounts at `/var/lib/synnax`.
+
+To move a Core to the new disk:
+
+1. Stop the Core with `sudo systemctl stop synnax`.
+2. Copy all of `/var/lib/synnax` to the new disk with `sudo cp -a`. The folder also
+   holds the certificates.
+3. Rename the old folder to `/var/lib/synnax.old`.
+4. Add the disk to `/etc/fstab` at `/var/lib/synnax`, mount it, and start the Core.
+5. Check that the Core has your data, then delete `/var/lib/synnax.old`. Until then, the
+   system disk holds an unencrypted copy. Deleted files can stay readable on a disk, so
+   encrypt the system disk too.
 
 For a disk at another folder, or a unit that you wrote yourself, run
 `sudo systemctl edit synnax` and add these lines, with the folder where you mount the
