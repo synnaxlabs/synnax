@@ -7,4 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as ContextMenu from "@/table/contextMenu/contextMenu";
+export * from "@/table/menu/ClipboardItems";
+export { Context, type ContextValue, useContext } from "@/table/menu/context";
+export * from "@/table/menu/ControlItems";
+export * from "@/table/menu/DeleteItems";
+export * from "@/table/menu/HistoryItems";
+export * from "@/table/menu/InsertItems";
+export * from "@/table/menu/SelectItems";

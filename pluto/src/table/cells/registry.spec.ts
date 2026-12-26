@@ -112,6 +112,62 @@ describe("Cell.changeConfig", () => {
   });
 });
 
+describe("Cell.changeConfig alignment", () => {
+  it.each([
+    ["left", "start"],
+    ["center", "center"],
+    ["right", "end"],
+  ] as const)("should align text as a readout on the %s", (x, align) => {
+    const readout = parse({ variant: "readout", location: { x, y: "center" } });
+    expect(Cell.changeConfig(readout, "text").align).toBe(align);
+  });
+
+  it.each([
+    ["start", "left"],
+    ["end", "right"],
+  ] as const)("should put a readout on the side of text at the %s", (align, x) => {
+    const text = parse({ variant: "text", align });
+    expect(Cell.changeConfig(text, "readout").location).toEqual({ x, y: "center" });
+  });
+});
+
+describe("Cell.lossesOf", () => {
+  it.each(VARIANTS)("should lose nothing from a new %s", (from) => {
+    const config = Cell.defaultConfig(from);
+    expect(VARIANTS.flatMap((to) => Cell.lossesOf(config, to))).toEqual([]);
+  });
+
+  it.each(VARIANTS)("should lose nothing when a %s stays one", (variant) => {
+    expect(Cell.lossesOf(CONFIGS[variant], variant)).toEqual([]);
+  });
+
+  it.each([
+    ["text", "readout", ["text"]],
+    ["readout", "text", ["channel", "enumeration", "units"]],
+    ["readout", "select", ["units"]],
+    ["button", "switch", ["label"]],
+    ["setpoint", "readout", ["command channel"]],
+    ["setpoint", "button", ["state channel", "units"]],
+    ["select", "setpoint", ["enumeration"]],
+  ] as const)("should name what a %s loses as a %s", (from, to, losses) => {
+    expect(Cell.lossesOf(CONFIGS[from], to)).toEqual(losses);
+  });
+});
+
+describe("Cell.haulVariant", () => {
+  it("should read the variant that a drag carries", () => {
+    const items = [Cell.createHaulItem("setpoint")];
+    expect(Cell.haulVariant(items)).toBe("setpoint");
+    expect(Cell.canDropVariant({ source: { key: "s", type: "s" }, items })).toBe(true);
+  });
+
+  it("should read nothing from another drag", () => {
+    const items = [{ key: "text", type: "channel" }];
+    expect(Cell.haulVariant(items)).toBeUndefined();
+    expect(Cell.canDropVariant({ source: { key: "s", type: "s" }, items })).toBe(false);
+  });
+});
+
 describe("Cell.clearContent", () => {
   it("should empty the text of a text cell and keep its style", () => {
     expect(Cell.clearContent(CONFIGS.text)).toEqual({ ...CONFIGS.text, value: "" });
