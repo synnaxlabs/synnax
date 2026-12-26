@@ -620,7 +620,7 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = e.partClocks(ch, telem.TimeRangeZero)
+			parted, err = e.partClocks(ch)
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = e.partClocks(ch, telem.TimeRangeMax)
 			}
