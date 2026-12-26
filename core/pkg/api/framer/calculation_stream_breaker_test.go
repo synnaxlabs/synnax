@@ -231,7 +231,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			if past {
 				want++
 			}
-			next := make(chan []string, 1)
+			next := make(chan [][]byte, 1)
 			go func() {
 				defer GinkgoRecover()
 				next <- receiveSamples(client, ch.Key())
