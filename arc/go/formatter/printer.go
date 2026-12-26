@@ -776,8 +776,10 @@ func (p *printer) breaksParenList(
 	case parenContextAuthority:
 		return true
 	case parenContextDefault, parenContextImport:
+		return false
+	default:
+		return false
 	}
-	return false
 }
 
 func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
@@ -794,7 +796,7 @@ func (p *printer) handleCloseParen(idx int, tokens []antlr.Token) {
 	}
 	if p.multilineParens.Contains(depth) {
 		p.multilineParens.Remove(depth)
-		if ctx == parenContextImport || !p.closesEmptyList(idx, tokens) {
+		if !p.closesEmptyList(idx, tokens) {
 			p.dedentLine()
 		}
 	}
