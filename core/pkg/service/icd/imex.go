@@ -110,13 +110,14 @@ func (s *Service) Export(
 
 // Decode decodes env into an ICD that its Write persists. The key and the project on
 // the wire are discarded: a new ICD gets a new key, in the project of a file of a tree
-// (project.SharedOwner) and Core-wide for any other file, and opts.Record keeps its own
+// (project.SharedOwner) and global for any other file, and opts.Record keeps its own
 // key and project. Message and field keys are kept, so references to them survive. Each
-// field links a stored Core-wide enumeration: the one with the key that the file gives
-// it, when opts.Retrievable allows it and it holds each entry that a word names with
-// the same key and value, and otherwise a new copy of the enumeration that the file
-// carries. A file of a tree carries none, and each field links the stored enumeration
-// with its key. Each number and boolean field of a v0 file with enum values gets a new
+// field links the stored enumeration with the key that the file gives it when that one
+// holds each entry that a word names with the same key and value, and either
+// opts.Record links it already, or it is global and opts.Retrievable allows it.
+// Otherwise the field links a new global copy of the enumeration that the file carries.
+// A file of a tree carries none, and each field links the stored enumeration with its
+// key. Each number and boolean field of a v0 file with enum values gets a new
 // enumeration, as at upgrade, shared with equal values of the same file. Decode, or the
 // Write for a file with no list of enumerations, returns a path-scoped validation error
 // when a field links an enumeration that the file does not carry. Decode returns one
@@ -176,9 +177,11 @@ func (s *Service) writeFile(
 			return resource.ID{}, err
 		}
 	}
-	if err := s.linkEnumerations(
-		ctx, tx, &ic, f.enumerations, opts.Retrievable,
-	); err != nil {
+	mayLink, err := s.newLinkCheck(ctx, tx, opts)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	if err := s.linkEnumerations(ctx, tx, &ic, f.enumerations, mayLink); err != nil {
 		return resource.ID{}, err
 	}
 	if f.isOld {
@@ -274,19 +277,50 @@ func checkCarried(ic ICD, enumerations []enumeration.Enumeration) error {
 	return nil
 }
 
+// newLinkCheck returns the check of whether an import with opts may link a stored
+// enumeration in place of the one that its file carries: one that the ICD opts.Record
+// links already, or a global one that opts.Retrievable allows. A nil opts.Retrievable
+// allows none. It returns query.ErrNotFound when opts.Record does not exist.
+func (s *Service) newLinkCheck(
+	ctx context.Context,
+	tx gorp.Tx,
+	opts imex.ImportOptions,
+) (func(enumeration.Enumeration) bool, error) {
+	linked := make(set.Set[enumeration.Key])
+	if opts.Record != nil {
+		key, err := resource.ParseUUIDKey(*opts.Record)
+		if err != nil {
+			return nil, err
+		}
+		var current ICD
+		if err := s.NewRetrieve().
+			Where(MatchKeys(key)).
+			Entry(&current).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		linked.Add(linkedEnumerations(current)...)
+	}
+	return func(en enumeration.Enumeration) bool {
+		return linked.Contains(en.Key) ||
+			(en.Project == nil && opts.Retrievable != nil &&
+				opts.Retrievable(enumeration.ResourceID(en.Key)))
+	}, nil
+}
+
 // linkEnumerations moves each field of ic from the carried enumeration that it links to
 // a stored one, and does nothing when enumerations is nil. The stored one is the
-// enumeration with the same key when reusable, and otherwise a copy
-// of the carried one without the named colors that tx lacks. A copy keeps the carried
-// key when no record holds it, so a later import of the file reuses the copy. Fields
-// that link one enumeration share one copy. Errors from a copy are rooted at its
-// carried index.
+// enumeration with the same key when mayLink accepts it and it holds each entry that a
+// word of ic names with the key and value of the file, else a copy of the carried one
+// without the named colors that tx lacks. A copy keeps the carried key when no record
+// holds it, so a later import of the file reuses the copy. Fields that link one
+// enumeration share one copy. Errors from a copy are rooted at its carried index.
 func (s *Service) linkEnumerations(
 	ctx context.Context,
 	tx gorp.Tx,
 	ic *ICD,
 	enumerations []enumeration.Enumeration,
-	retrievable func(resource.ID) bool,
+	mayLink func(enumeration.Enumeration) bool,
 ) error {
 	if enumerations == nil {
 		return nil
@@ -308,7 +342,7 @@ func (s *Service) linkEnumerations(
 		if !held && !errors.Is(err, query.ErrNotFound) {
 			return err
 		}
-		if held && reusable(en, stored, usedEntries(fields, k), retrievable) {
+		if held && mayLink(stored) && sameEntries(en, stored, usedEntries(fields, k)) {
 			to[k] = k
 			continue
 		}
@@ -332,19 +366,9 @@ func (s *Service) linkEnumerations(
 	return nil
 }
 
-// reusable reports whether retrievable allows stored, the enumeration with the key of
-// en, stored is Core-wide, and it holds each entry in used with the key and value that
-// en gives it. A nil retrievable allows none.
-func reusable(
-	en enumeration.Enumeration,
-	stored enumeration.Enumeration,
-	used set.Set[string],
-	retrievable func(resource.ID) bool,
-) bool {
-	if stored.Project != nil || retrievable == nil ||
-		!retrievable(enumeration.ResourceID(en.Key)) {
-		return false
-	}
+// sameEntries reports whether stored holds each entry in used with the key and value
+// that en gives it.
+func sameEntries(en, stored enumeration.Enumeration, used set.Set[string]) bool {
 	inFile, inStore := entryValues(en), entryValues(stored)
 	for k := range used {
 		want, ok := inFile[k]
