@@ -58,20 +58,12 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			tx = testutil.DeferClose(n.DB.OpenTx())
 			name = "Overview " + uuid.New().String()
 		})
-		refused := func(name string) gomega.OmegaMatcher {
-			return gomega.SatisfyAll(
-				gomega.MatchError(validate.ErrValidation),
-				gomega.MatchError(gomega.ContainSubstring(
-					"name: %s named %s already exists", n.Kind, name,
-				)),
-			)
-		}
 
 		ginkgo.It("Should refuse a create with a taken name", func(
 			ctx ginkgo.SpecContext,
 		) {
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
-			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(refused(name))
+			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(n.refuse(name))
 		})
 
 		ginkgo.It("Should number a taken name for a writer that can rename", func(
@@ -93,25 +85,41 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			other := n.New(name + " B")
 			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
 			gomega.Expect(n.Create(ctx, tx, other, false)).To(gomega.Succeed())
-			gomega.Expect(n.Rename(ctx, tx, other, name)).To(refused(name))
+			gomega.Expect(n.Rename(ctx, tx, other, name)).To(n.refuse(name))
 			gomega.Expect(n.Rename(ctx, tx, other, name+" C")).To(gomega.Succeed())
 		})
 
 		ginkgo.It("Should number the stored duplicates of an older release", func(
 			ctx ginkgo.SpecContext,
 		) {
-			// A write past the table runs no check, as v0.62 ran none.
-			gomega.Expect(gorp.WrapWriter[K, E](tx).
-				Set(ctx, n.New(name), n.New(name), n.New(name+" B")),
-			).To(gomega.Succeed())
-			renames := testutil.MustSucceed(n.NumberDuplicateNames(ctx, tx))
-			moved := make(map[string]string)
-			for _, r := range renames {
-				moved[r.From] = r.To
-			}
-			gomega.Expect(moved).To(gomega.HaveKeyWithValue(name, name+" (1)"))
-			gomega.Expect(moved).ToNot(gomega.HaveKey(name + " B"))
-			gomega.Expect(n.NumberDuplicateNames(ctx, tx)).To(gomega.BeEmpty())
+			n.expectNumbered(ctx, tx, name)
 		})
 	})
+}
+
+// refuse matches the error of a write that gives a record the taken name.
+func (n Names[K, E]) refuse(name string) gomega.OmegaMatcher {
+	return gomega.SatisfyAll(
+		gomega.MatchError(validate.ErrValidation),
+		gomega.MatchError(gomega.ContainSubstring(
+			"name: %s named %s already exists", n.Kind, name,
+		)),
+	)
+}
+
+// expectNumbered stores two records with name and one with another name, and expects
+// NumberDuplicateNames to rename only one of the two, once.
+func (n Names[K, E]) expectNumbered(ctx context.Context, tx gorp.Tx, name string) {
+	ginkgo.GinkgoHelper()
+	// A write past the table runs no check, as v0.62 ran none.
+	gomega.Expect(gorp.WrapWriter[K, E](tx).
+		Set(ctx, n.New(name), n.New(name), n.New(name+" B")),
+	).To(gomega.Succeed())
+	moved := make(map[string]string)
+	for _, r := range testutil.MustSucceed(n.NumberDuplicateNames(ctx, tx)) {
+		moved[r.From] = r.To
+	}
+	gomega.Expect(moved).To(gomega.HaveKeyWithValue(name, name+" (1)"))
+	gomega.Expect(moved).ToNot(gomega.HaveKey(name + " B"))
+	gomega.Expect(n.NumberDuplicateNames(ctx, tx)).To(gomega.BeEmpty())
 }
