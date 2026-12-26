@@ -21,18 +21,6 @@ type Point = Sketch.Point;
 const { WALL } = Tube;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
 const BODY = { x: 18, y: 9.5 };
-/** BORE is how strongly the medium tints a meter's bore: as strongly as it tints the
- * bore of a pipe at rest, so the meter's bore runs on from its pipe's. */
-const BORE = Flow.TINT.rest;
-/**
- * LAP is how far a meter's walls and bore run on past each port, in pixels on the
- * screen at any width and scale. A pipe ends half a pixel out of the port, and its ends
- * look starts a pixel further on, so the meter draws over the end of its pipe with no
- * seam and covers none of the look.
- */
-const LAP = 1;
-/** KEPT is how many drawings each meter keeps. */
-const KEPT = 32;
 
 /** WALL_CLASS marks the walls that hold the medium, and the other strokes in the node's
  * color. */
@@ -43,7 +31,7 @@ const READING = "pluto-meter__reading";
  * cone of a variable area meter. */
 const MOVER = "pluto-meter__mover";
 
-const { round: n, dot, polyline, part, front: F } = Sketch;
+const { round: n, dot, polyline, front: F } = Sketch;
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
@@ -347,7 +335,7 @@ const thermal: Kind["draw"] = (pipe) => {
       walls(element, 1, "butt") +
       walls(tube, 4) +
       Sketch.stroke(tube, Sketch.GROUND, 1.6) +
-      walls(tube, 1.6, "round", ` stroke-opacity="${BORE}"`) +
+      walls(tube, 1.6, "round", ` stroke-opacity="${Flow.TINT.rest}"`) +
       Sketch.stroke(coils, Sketch.REST, 1.2) +
       Sketch.head(0, y - 2.5, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
@@ -615,56 +603,24 @@ const KINDS = {
 /** KindName names a kind of flowmeter. */
 export type KindName = keyof typeof KINDS;
 
-/** VALUE is the key of the number state that holds the flow a meter reads. */
-const VALUE = "value";
-
-const STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
 /**
- * looksOf returns the parts and looks of a meter whose drawing is shapes, in a box of
- * dims. The medium and the walls take the node's color, the head's display fills from
- * the left with the flow, and a part that the flow moves goes as far as travel at the
+ * rolesOf returns the roles of a meter drawn at k times its size and laid out in a box.
+ * The medium and the walls take the node's color, the head's display fills from the
+ * left with the flow, and a part that the flow moves goes as far as its travel at the
  * top of the flow's range.
  */
-const looksOf = (
-  shapes: string,
-  dims: dimensions.Dimensions,
-  mover?: Mover,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  if (shapes.includes(Custom.SOLID)) {
-    parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  parts.push(part("wall", "Walls", WALL_CLASS));
-  looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
-  if (shapes.includes(READING)) {
-    parts.push(part("reading", "Reading", READING));
-    looks.push({
-      key: "reading",
-      part: "reading",
-      stroke: Custom.NODE,
-      motion: { type: "level", state: VALUE, side: "left" },
-    });
-  }
+const rolesOf = ({ mover }: Meter, k: number, laid: Sketch.Layout): Sketch.Role[] => {
+  const roles: Sketch.Role[] = [
+    [Custom.SOLID, "solid", "Medium", { fill: Custom.NODE }],
+    [WALL_CLASS, "wall", "Walls", { stroke: Custom.NODE }],
+    [READING, "reading", "Reading", { stroke: Custom.NODE, motion: Sketch.LEVEL }],
+  ];
   if (mover != null) {
     const [x, y] = mover.travel;
-    parts.push(part("mover", mover.name, MOVER));
-    looks.push({
-      key: "mover",
-      part: "mover",
-      motion: {
-        type: "move",
-        state: VALUE,
-        from: { x: 0, y: 0 },
-        to: { x: n((x / dims.width) * 1e4) / 1e4, y: n((y / dims.height) * 1e4) / 1e4 },
-      },
-    });
+    const motion = Sketch.move([0, 0], [k * x, k * y], laid);
+    roles.push([MOVER, "mover", mover.name, { motion }]);
   }
-  return { parts, looks };
+  return roles;
 };
 
 /**
@@ -690,20 +646,11 @@ const layout = (meter: Meter, k: number): schematic.symbol.Spec => {
       side,
       [k * x, k * y],
     ]),
-  });
-  const dims = { width: 2 * X, height: 2 * Y };
-  const mover: Mover | undefined =
-    meter.mover == null
-      ? undefined
-      : {
-          ...meter.mover,
-          travel: [k * meter.mover.travel[0], k * meter.mover.travel[1]],
-        };
-  return Sketch.createBuiltin(laid, {
     padding: Sketch.paddingOf(meter, k),
-    states: STATES,
-    interactions: [],
-    ...looksOf(meter.shapes, dims, mover),
+  });
+  return Sketch.createBuiltin(laid, {
+    ...Sketch.BEHAVIORS.reading,
+    ...Sketch.looksOf(laid.svg, rolesOf(meter, k, laid)),
   });
 };
 
@@ -718,47 +665,37 @@ export const sized = (
   dimensions: dimensions.Dimensions,
 ): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  const drawn = new Map<string, schematic.symbol.Spec>();
-  return {
-    frame: { dimensions },
-    draw: (tubes, scale = 1) => {
-      const upright = name === "rotameter";
-      const inlet = tubes?.get("1") ?? (upright ? tubes?.get("4") : undefined);
-      const outlet = tubes?.get("2") ?? (upright ? tubes?.get("3") : undefined);
-      const widths: Pipe["widths"] = [
-        inlet ?? outlet ?? Tube.DEFAULT_WIDTH,
-        outlet ?? inlet ?? Tube.DEFAULT_WIDTH,
-      ];
-      const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
-      const px = k * Primitive.resolveScale(scale);
-      const key = `${widths[0]} ${widths[1]} ${px}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        const half = (w: number): number => n((w - WALL) / (2 * px));
-        const meter = kind.draw({
-          widths,
-          half: [half(widths[0]), half(widths[1])],
-          room: kind.room,
-          px,
-          lap: n(LAP / px),
-        });
-        const reach = Math.max(...widths) / (2 * px);
-        if (upright) {
-          meter.x0 = Math.min(meter.x0, -reach);
-          meter.x1 = Math.max(meter.x1, reach);
-        } else {
-          meter.y0 = Math.min(meter.y0, -reach);
-          meter.y1 = Math.max(meter.y1, reach);
-        }
-        spec = layout(meter, k);
-        // A resize draws at each scale it passes, so the oldest drawings give way.
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale = 1) => {
+    const upright = name === "rotameter";
+    const inlet = tubes?.get("1") ?? (upright ? tubes?.get("4") : undefined);
+    const outlet = tubes?.get("2") ?? (upright ? tubes?.get("3") : undefined);
+    const widths: Pipe["widths"] = [
+      inlet ?? outlet ?? Tube.DEFAULT_WIDTH,
+      outlet ?? inlet ?? Tube.DEFAULT_WIDTH,
+    ];
+    const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
+    const px = k * Primitive.resolveScale(scale);
+    const key = `${widths[0]} ${widths[1]} ${px}`;
+    return cached(key, () => {
+      const half = (w: number): number => n((w - WALL) / (2 * px));
+      const meter = kind.draw({
+        widths,
+        half: [half(widths[0]), half(widths[1])],
+        room: kind.room,
+        px,
+        lap: n(Sketch.LAP / px),
+      });
+      const reach = Math.max(...widths) / (2 * px);
+      if (upright) {
+        meter.x0 = Math.min(meter.x0, -reach);
+        meter.x1 = Math.max(meter.x1, reach);
+      } else {
+        meter.y0 = Math.min(meter.y0, -reach);
+        meter.y1 = Math.max(meter.y1, reach);
       }
-      return spec;
-    },
+      return layout(meter, k);
+    });
   };
+  return { spec: draw(), frame: { dimensions }, draw };
 };

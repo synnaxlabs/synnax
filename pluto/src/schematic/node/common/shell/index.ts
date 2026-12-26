@@ -7,9 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// depthOf returns how many groups hold the key.
-export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): number => {
-  let depth = 0;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
-  return depth;
-};
+export * as Shell from "@/schematic/node/common/shell/Shell";

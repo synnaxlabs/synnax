@@ -22,9 +22,9 @@ const cornerRadii = (config: schematic.BoxNodeConfig): string[] => {
       <Box.spec.Preview {...config} />
     </ReactFlowProvider>,
   );
-  const outline = container.querySelector(`.${CSS.BE("tank", "tint")}`);
+  const outline = container.querySelector(`.${CSS.BE("box", "tint")}`);
   assert(outline != null);
-  const arcs = (outline.getAttribute("d") ?? "").matchAll(/A([\d.]+),([\d.]+)/g);
+  const arcs = (outline.getAttribute("d") ?? "").matchAll(/A([\d.]+) ([\d.]+)/g);
   return [...arcs].map(([, x, y]) => `${x},${y}`);
 };
 

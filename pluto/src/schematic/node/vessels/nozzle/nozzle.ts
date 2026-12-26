@@ -10,11 +10,11 @@
 import { type location, xy } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
-/** FILLET is the radius of the curve that joins each pipe wall to a vessel wall. */
-const FILLET = 5;
 const { WALL } = Tube;
+const { NECK, round, STUB, VESSEL_FILLET } = Sketch;
 
 /** SAMPLES is how many points a cover takes along a curved vessel wall. */
 const SAMPLES = 13;
@@ -61,15 +61,9 @@ export const frame = (
   reach,
 });
 
-/** CLEAR is the length of neck between the end of the fillets and a nozzle's face. */
-const CLEAR = 2.5;
-
 /** LAP is how far a neck runs on under the flange on its face, in screen pixels, so no
  * seam shows where they meet. */
 const LAP = 1;
-
-/** STUB is how far a blind nozzle stands out of the wall, to the seam of its flange. */
-const STUB = 12;
 
 /** BLIND is the tube of a blind nozzle that no pipe holds, as a part draws for when no
  * pipe holds it. */
@@ -119,8 +113,6 @@ export interface Opening {
    * pixels. Absent for an opening that a pipe holds. */
   stub?: { reach: number; width: number };
 }
-
-const round = (v: number): number => Math.round(v * 100) / 100;
 
 const pt = (p: xy.XY): string => `${round(p.x)},${round(p.y)}`;
 
@@ -187,7 +179,7 @@ export const opening = (
     xy.translate(at, xy.scale(across, s), xy.scale(out, v));
   const half = tube.width / 2 / scale;
   const pipeWall = WALL / scale;
-  const fillet = FILLET / scale;
+  const fillet = VESSEL_FILLET / scale;
   // The middle and the inner edge of each pipe wall.
   const [sp, s0] = [half - pipeWall / 2, half - pipeWall];
   // The wall opens across the bore. In a jacket, the bore is the inner tube's, so the
@@ -211,7 +203,7 @@ export const opening = (
   const neck = Math.max(...sides.map(({ start }) => start));
   // The face stands clear of the fillets, as on a real nozzle. A blind flange sits on
   // the end of its stub, with its seam at the stub's length.
-  const start = neck * scale + CLEAR;
+  const start = neck * scale + NECK;
   const flanged = nozzle?.flanged === true;
   const capped = nozzle?.blind === true && !flanged;
   const face =
