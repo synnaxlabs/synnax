@@ -186,13 +186,13 @@ export const setChanged = ({ key, base, next }: SetChangedArgs): Action[] => {
  * Converts a path action from the camelCase form of the cached schematic into the
  * snake_case form that the Core stores. Other actions keep their form.
  */
-export const encode = (state: () => Schematic, action: Action): Action => {
+export const encode = (state: Schematic, action: Action): Action => {
   switch (action.type) {
     case "set":
     case "remove":
     case "insert":
     case "move":
-      return patch.camelToSnake(action, { schema: schematicZ, data: state() });
+      return patch.camelToSnake(action, { schema: schematicZ, data: state });
     default:
       return action;
   }

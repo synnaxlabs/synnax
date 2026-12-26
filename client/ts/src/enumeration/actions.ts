@@ -44,10 +44,10 @@ export const reduceAll = createReduceAll(handlers);
  * Converts an action from the camelCase form of the cached enumeration into the
  * snake_case form that the Core stores.
  */
-export const encode = (state: () => Enumeration, action: Action): Action =>
+export const encode = (state: Enumeration, action: Action): Action =>
   action.type === "create"
     ? action
-    : patch.camelToSnake(action, { schema: documentZ, data: state() });
+    : patch.camelToSnake(action, { schema: documentZ, data: state });
 
 /** @returns the enumeration that a create action carries, or undefined for others. */
 export const createOf = (action: Action): Enumeration | undefined =>

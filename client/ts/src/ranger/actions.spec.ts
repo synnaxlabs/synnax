@@ -181,7 +181,7 @@ describe("ranger.encode", () => {
       path: ["timeRange"],
       value: { start: 1, end: TimeStamp.MAX.nanoseconds },
     });
-    expect(end(ranger.encode(createRange, action))).toEqual({
+    expect(end(ranger.encode(createRange(), action))).toEqual({
       start: "1",
       end: TimeStamp.MAX.valueOf().toString(),
     });
@@ -192,14 +192,14 @@ describe("ranger.encode", () => {
       path: ["timeRange", "end"],
       value: TimeStamp.MAX.nanoseconds,
     });
-    expect(end(ranger.encode(createRange, action))).toBe(
+    expect(end(ranger.encode(createRange(), action))).toBe(
       TimeStamp.MAX.valueOf().toString(),
     );
   });
 
   it("should keep other fields as they are", () => {
     const action = ranger.set({ path: ["name"], value: "Cold flow" });
-    expect(end(ranger.encode(createRange, action))).toBe("Cold flow");
+    expect(end(ranger.encode(createRange(), action))).toBe("Cold flow");
   });
 });
 

@@ -37,10 +37,10 @@ export const reduceAll = createReduceAll(handlers);
  * Converts an action from the camelCase form of the cached ICD into the snake_case form
  * that the Core stores.
  */
-export const encode = (state: () => ICD, action: Action): Action =>
+export const encode = (state: ICD, action: Action): Action =>
   action.type === "create"
     ? action
-    : patch.camelToSnake(action, { schema: icdZ, data: state() });
+    : patch.camelToSnake(action, { schema: icdZ, data: state });
 
 /** @returns the ICD that a create action carries, or undefined for other actions. */
 export const createOf = (action: Action): ICD | undefined =>

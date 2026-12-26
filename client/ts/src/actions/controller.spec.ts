@@ -107,7 +107,7 @@ const setupStore = (
     stackCap: number;
     now: () => TimeStamp;
     fetch: (keys: string[]) => Promise<Fetched[] | query.Answer<Fetched>>;
-    encode: (doc: () => Doc, action: Action) => Action;
+    encode: (doc: Doc, action: Action) => Action;
     reduce: actions.Reducer<Doc, Action>;
     send: actions.SendDispatch<string, Action>;
     listed: (a: Action) => boolean;
@@ -2187,19 +2187,17 @@ describe("actions.Controller", () => {
   });
 
   describe("encode", () => {
-    /** Lowers the key of a set, and records the values of each doc it reads. */
-    const createEncode = () => {
-      const seen: Doc["values"][] = [];
-      const encode = vi.fn((doc: () => Doc, a: Action): Action => {
-        if (a.type !== "set") return a;
-        seen.push(doc().values);
-        return { ...a, key: a.key.toLowerCase() };
-      });
-      return { encode, seen };
-    };
+    /** Lowers the key of a set, and records the values of each doc it runs against. */
+    const createEncode = () =>
+      vi.fn((_: Doc, a: Action): Action =>
+        a.type === "set" ? { ...a, key: a.key.toLowerCase() } : a,
+      );
+
+    const valuesSeen = (encode: ReturnType<typeof createEncode>) =>
+      encode.mock.calls.map(([doc]) => doc.values);
 
     it("encodes each dispatched action against the doc the actions before it produce", async () => {
-      const { encode, seen } = createEncode();
+      const encode = createEncode();
       const { docs, controller, send } = setupStore({ encode });
       prime(docs, "k", { a: 0 });
       await controller.dispatch("k", [set("A", 1), set("B", 2)]);
@@ -2208,12 +2206,12 @@ describe("actions.Controller", () => {
         [set("a", 1), set("b", 2)],
         expect.any(String),
       );
-      expect(seen).toEqual([{ a: 0 }, { a: 1 }]);
+      expect(valuesSeen(encode)).toEqual([{ a: 0 }, { a: 1 }]);
       expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
     });
 
     it("encodes the actions that the preprocess option returns", async () => {
-      const { docs, controller, send } = setupStore({ encode: createEncode().encode });
+      const { docs, controller, send } = setupStore({ encode: createEncode() });
       prime(docs, "k", { a: 3 });
       await controller.dispatch("k", [set("A", 4)], {
         preprocess: (_, acts) => [...acts, set("B", 5)],
@@ -2226,7 +2224,7 @@ describe("actions.Controller", () => {
     });
 
     it("encodes each add against the doc the adds before it produce", async () => {
-      const { encode, seen } = createEncode();
+      const encode = createEncode();
       const { docs, controller, send } = setupStore({ encode });
       prime(docs, "k", { a: 0 });
       const tx = controller.transaction("k");
@@ -2238,25 +2236,25 @@ describe("actions.Controller", () => {
         [set("a", 1), set("b", 2), set("a", 3)],
         expect.any(String),
       );
-      expect(seen).toEqual([{ a: 0 }, { a: 1 }, { a: 1, b: 2 }]);
+      expect(valuesSeen(encode)).toEqual([{ a: 0 }, { a: 1 }, { a: 1, b: 2 }]);
     });
 
-    it("reduces the actions before a read together, and none that no action reads", async () => {
-      const { encode, seen } = createEncode();
+    it("reduces the actions before a path action together, and none after the last one", async () => {
+      const encode = createEncode();
       const reduce = vi.fn(reducer);
       const { docs, controller, send } = setupStore({ encode, reduce });
       prime(docs, "k", { a: 0 });
       const tag = (key: string): Action => ({ type: "tag", key, tag: "t" });
-      const sent = [tag("x"), tag("y"), set("a", 1), tag("z"), tag("w")];
-      await controller.dispatch("k", [
+      const around = (path: Action): Action[] => [
         tag("x"),
         tag("y"),
-        set("A", 1),
+        path,
         tag("z"),
         tag("w"),
-      ]);
+      ];
+      const sent = around(set("a", 1));
+      await controller.dispatch("k", around(set("A", 1)));
       expect(send).toHaveBeenCalledWith("k", sent, expect.any(String));
-      expect(seen).toEqual([{ a: 0 }]);
       expect(reduce.mock.calls.map(([, acts]) => acts)).toEqual([
         sent.slice(0, 2),
         sent,
@@ -2264,7 +2262,7 @@ describe("actions.Controller", () => {
     });
 
     it("sends undo and redo actions as they are stored", async () => {
-      const { encode } = createEncode();
+      const encode = createEncode();
       const { docs, controller, send } = setupStore({ encode });
       prime(docs, "k", { a: 0 });
       await controller.dispatch("k", [set("A", 1)]);

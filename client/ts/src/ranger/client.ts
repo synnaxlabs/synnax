@@ -329,7 +329,7 @@ export class Client extends query.Retriever<
           targets,
         };
       },
-      encode: (range, action) => encode(() => range().payload, action),
+      encode: (range, action) => encode(range.payload, action),
       createOf: (action) => {
         const created = createOf(action);
         return created == null ? undefined : this.sugarOne(created);

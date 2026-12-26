@@ -328,13 +328,13 @@ export const setChanged = ({ row, key, base, next }: SetChangedArgs): Action[] =
  * Converts a path action from the camelCase form of the cached table into the
  * snake_case form that the Core stores. Other actions keep their form.
  */
-export const encode = (state: () => Table, action: Action): Action => {
+export const encode = (state: Table, action: Action): Action => {
   switch (action.type) {
     case "set":
     case "remove":
     case "insert":
     case "move":
-      return patch.camelToSnake(action, { schema: tableZ, data: state() });
+      return patch.camelToSnake(action, { schema: tableZ, data: state });
     default:
       return action;
   }

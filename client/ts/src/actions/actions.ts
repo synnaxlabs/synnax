@@ -207,13 +207,16 @@ export const replace = <S extends record.Keyed<record.Key>>(
 
 const PATH_TYPES: ReadonlySet<string> = new Set(["set", "remove", "insert", "move"]);
 
+/** @returns whether the action sets, removes, inserts, or moves a value at a path. */
+export const isPathAction = (action: unknown): action is patch.Action =>
+  narrow.isObject(action) && PATH_TYPES.has(String(action.type));
+
 /**
  * @returns whether the action is a path action that changes one of the top-level
  * fields, named by wire name.
  */
 export const changesField = (action: { type: string }, fields: readonly string[]) =>
-  PATH_TYPES.has(action.type) &&
-  fields.includes(patch.pathOf(action as patch.Action)[0]);
+  isPathAction(action) && fields.includes(patch.pathOf(action)[0]);
 
 /**
  * Lists a set of each field that differs between base and next. Each set holds the

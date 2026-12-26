@@ -79,7 +79,7 @@ const set = (path: string[], value: unknown): schematic.Action =>
   schematic.set({ path, value });
 
 const encoded = (state: schematic.Schematic, actions: schematic.Action[]) =>
-  actions.map((a) => schematic.encode(() => state, a));
+  actions.map((a) => schematic.encode(state, a));
 
 const byKey = (ns: schematic.Schematic["nodes"]) =>
   Object.fromEntries(ns.map((n) => [n.key, n]));

@@ -139,7 +139,7 @@ describe("enumeration.encode", () => {
   it("should write a fixed color as a hex string", () => {
     const state = createValve();
     const encoded = enumeration.encode(
-      () => state,
+      state,
       enumeration.set({
         path: ["entries", "closed", "color"],
         value: { type: "fixed", value: xcolor.construct("#ff0000") },

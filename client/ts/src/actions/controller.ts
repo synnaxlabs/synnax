@@ -23,7 +23,7 @@ import {
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DispatchPayload } from "@/actions/actions";
+import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
   AuthError,
@@ -340,11 +340,10 @@ export interface ControllerParams<
   send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores. `state` returns the cached doc that the actions before it produce.
-   * It can reduce those actions, so call it only for an action that needs the doc. Undo
-   * and redo send actions that are already in that form.
+   * the Core stores, against the cached doc. For a path action, the doc holds what the
+   * actions before it do. Undo and redo send actions that are already in that form.
    */
-  encode?: (state: () => State, action: Action) => Action;
+  encode?: (state: State, action: Action) => Action;
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
   /**
@@ -1239,19 +1238,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.encodeOn(this.cached(key), actions);
   }
 
-  /** Encodes each action against the doc that the actions before it produce. */
+  /** Encodes each action against the doc. Only a path action needs the doc to hold the
+   * actions before it, so they reduce together there, not one at a time. */
   private encodeOn(state: State, actions: Action[]): Action[] {
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
     let waiting: Action[] = [];
-    const read = (): State => {
-      if (waiting.length > 0) doc = reduce(doc, waiting).next;
-      waiting = [];
-      return doc;
-    };
     return actions.map((action) => {
-      const encoded = encode(read, action);
+      if (waiting.length > 0 && isPathAction(action)) {
+        doc = reduce(doc, waiting).next;
+        waiting = [];
+      }
+      const encoded = encode(doc, action);
       waiting.push(encoded);
       return encoded;
     });

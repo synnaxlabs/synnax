@@ -225,15 +225,15 @@ export const reduceAll = createReduceAll(handlers);
  * Converts a path action from the camelCase form of the cached Arc into the snake_case
  * form that the Core stores. Other actions keep their form.
  */
-export const encode = (state: () => Arc, action: Action): Action => {
+export const encode = (state: Arc, action: Action): Action => {
   switch (action.type) {
     case "set":
     case "remove":
     case "insert":
     case "move":
       return isInputsPath(action)
-        ? patch.camelToSnake(action, { schema: graphSourceZ, data: state().source })
-        : patch.camelToSnake(action, { schema: arcZ, data: state() });
+        ? patch.camelToSnake(action, { schema: graphSourceZ, data: state.source })
+        : patch.camelToSnake(action, { schema: arcZ, data: state });
     default:
       return action;
   }

@@ -103,7 +103,7 @@ describe("icd.reduceAll", () => {
 describe("icd.encode", () => {
   it("should convert a camelCase path to snake_case", () => {
     const action = icd.set({ path: [...FIELD_PATH, "bitLength"], value: 16 });
-    expect(icd.encode(createICD, action)).toEqual(
+    expect(icd.encode(createICD(), action)).toEqual(
       icd.set({ path: [...FIELD_PATH, "bit_length"], value: 16 }),
     );
   });
