@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -769,7 +770,7 @@ func (w *logWriter) resume(
 	seg state.Segment,
 ) (failed string, err error) {
 	key := lk.ch.Key
-	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(key, seg.ID))
+	h, err := w.e.budget.OpenHeld(w.e.fs, names.Segment(key, seg.ID))
 	if err != nil {
 		return "file cannot be opened", err
 	}
@@ -1363,7 +1364,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			}
 			lk.newDir = false
 		}
-		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
+		h, err := w.e.budget.CreateHeld(w.e.fs, names.Segment(lk.ch.Key, id))
 		if err != nil {
 			return err
 		}
