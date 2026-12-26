@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,14 +91,10 @@ func (h *syncHold) wait() {
 	<-h.release
 }
 
-// syncsIn matches the sync of each file below a directory of one of keys.
-func syncsIn(keys ...cesium.ChannelKey) Match {
+// syncsIn matches the sync of each file below the directory of key.
+func syncsIn(key cesium.ChannelKey) Match {
+	dir := channelKeyToPath(key) + "/"
 	return func(c *Call) bool {
-		return c.Op == OpSync && slices.ContainsFunc(
-			keys,
-			func(k cesium.ChannelKey) bool {
-				return strings.HasPrefix(c.Path, channelKeyToPath(k)+"/")
-			},
-		)
+		return c.Op == OpSync && strings.HasPrefix(c.Path, dir)
 	}
 }

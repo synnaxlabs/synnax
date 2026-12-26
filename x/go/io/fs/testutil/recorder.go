@@ -16,25 +16,40 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-// Op categorizes a recorded filesystem event.
+// Op is the kind of a call of a file system or of a file.
 type Op string
 
 const (
-	// OpOpen is recorded for every successful Open call on a Recorder or any FS
-	// derived from it via Sub.
+	// OpOpen is a call of FS.Open.
 	OpOpen Op = "open"
-	// OpReadAt is recorded for every ReadAt call on a File returned by a
-	// Recorder-wrapped FS.
-	OpReadAt Op = "read_at"
-	// OpRead is recorded for every Read call on a File returned by a
-	// Recorder-wrapped FS.
+	// OpRead is a call of File.Read.
 	OpRead Op = "read"
-	// OpWriteAt is recorded for every WriteAt call on a File returned by a
-	// Recorder-wrapped FS.
-	OpWriteAt Op = "write_at"
-	// OpWrite is recorded for every Write call on a File returned by a
-	// Recorder-wrapped FS.
+	// OpReadAt is a call of File.ReadAt.
+	OpReadAt Op = "read_at"
+	// OpWrite is a call of File.Write.
 	OpWrite Op = "write"
+	// OpWriteAt is a call of File.WriteAt.
+	OpWriteAt Op = "write_at"
+	// OpSub is a call of FS.Sub, which makes the directory when it does not exist.
+	OpSub Op = "sub"
+	// OpList is a call of FS.List.
+	OpList Op = "list"
+	// OpExists is a call of FS.Exists.
+	OpExists Op = "exists"
+	// OpStat is a call of FS.Stat or File.Stat.
+	OpStat Op = "stat"
+	// OpRemove is a call of FS.Remove.
+	OpRemove Op = "remove"
+	// OpRename is a call of FS.Rename.
+	OpRename Op = "rename"
+	// OpSyncDir is a call of FS.SyncDir.
+	OpSyncDir Op = "sync_dir"
+	// OpSync is a call of File.Sync.
+	OpSync Op = "sync"
+	// OpTruncate is a call of File.Truncate.
+	OpTruncate Op = "truncate"
+	// OpClose is a call of File.Close.
+	OpClose Op = "close"
 )
 
 // Event is a single recorded filesystem event. Length is the requested byte
@@ -54,7 +69,7 @@ type Event struct {
 	Length int
 }
 
-// Recorder wraps an FS and records every Open performed against it as well as
+// Recorder wraps an FS and records every successful Open against it as well as
 // every Read, ReadAt, Write, and WriteAt performed against files it returns.
 // FS instances derived via Sub share the parent's event log, so events from
 // every branch of the wrapped tree appear in a single ordered timeline.

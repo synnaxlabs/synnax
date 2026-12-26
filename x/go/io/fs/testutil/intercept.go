@@ -23,33 +23,12 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-const (
-	// OpSub is a call of FS.Sub, which makes the directory when it does not exist.
-	OpSub Op = "sub"
-	// OpList is a call of FS.List.
-	OpList Op = "list"
-	// OpExists is a call of FS.Exists.
-	OpExists Op = "exists"
-	// OpStat is a call of FS.Stat or File.Stat.
-	OpStat Op = "stat"
-	// OpRemove is a call of FS.Remove.
-	OpRemove Op = "remove"
-	// OpRename is a call of FS.Rename.
-	OpRename Op = "rename"
-	// OpSyncDir is a call of FS.SyncDir.
-	OpSyncDir Op = "sync_dir"
-	// OpSync is a call of File.Sync.
-	OpSync Op = "sync"
-	// OpTruncate is a call of File.Truncate.
-	OpTruncate Op = "truncate"
-	// OpClose is a call of File.Close.
-	OpClose Op = "close"
-)
-
 // Call is one call of an intercepted file system or of a file that it opened.
 type Call struct {
+	// Op is the kind of the call.
 	Op Op
-	// Path is the path of the call from the root of the intercepted file system, through
+	// Path is the path of the call from the root of the intercepted file system,
+	// through
 	// each Sub. The root itself is ".".
 	Path string
 	// To is the new path of a rename, from the same root.
@@ -95,6 +74,9 @@ type Do func(c *Call, next func() error) error
 // pass through the rules that a spec adds and stops while its subject works. With no
 // rule it does what the file system below it does. A Sub of it has the same rules and
 // gives them paths from the root.
+//
+// Use it to fail, hold, or follow chosen calls. Use fault.FS for what a disk keeps at a
+// crash, and crash.Run to check an engine at each crash point.
 type Interceptor struct {
 	interceptFS
 	rules *rules
@@ -120,7 +102,9 @@ type Rule struct {
 // not pass in silence.
 func (i *Interceptor) Add(match Match, do Do) *Rule {
 	ginkgo.GinkgoHelper()
-	r := i.Try(match, do)
+	r := &Rule{rules: i.rules, match: match, do: do}
+	i.rules.change(func(all []*Rule) []*Rule { return append(all, r) })
+	ginkgo.DeferCleanup(r.Stop)
 	at := types.NewCodeLocation(0)
 	ginkgo.DeferCleanup(func() {
 		gomega.Expect(r.Hits()).To(
@@ -129,14 +113,6 @@ func (i *Interceptor) Add(match Match, do Do) *Rule {
 			at,
 		)
 	})
-	return r
-}
-
-// Try is Add for a rule that a spec may never meet, as in a spec with random steps.
-func (i *Interceptor) Try(match Match, do Do) *Rule {
-	r := &Rule{rules: i.rules, match: match, do: do}
-	i.rules.change(func(all []*Rule) []*Rule { return append(all, r) })
-	ginkgo.DeferCleanup(r.Stop)
 	return r
 }
 
@@ -156,14 +132,14 @@ func (i *Interceptor) After(match Match, f func()) *Rule {
 	})
 }
 
-// Stop ends r. A call that r holds stays held.
+// Stop ends r. It does not wait for a call that already met r, which goes on.
 func (r *Rule) Stop() {
 	r.rules.change(func(all []*Rule) []*Rule {
 		return slices.DeleteFunc(all, func(o *Rule) bool { return o == r })
 	})
 }
 
-// Hits returns how many calls met r.
+// Hits returns how many calls reached r. A call that a newer rule fails does not.
 func (r *Rule) Hits() int { return int(r.hits.Load()) }
 
 // Gate is a rule that holds calls.
@@ -223,9 +199,11 @@ func (r *rules) do(c *Call, next func() error) error {
 		if !rule.match(c) {
 			continue
 		}
-		rule.hits.Add(1)
 		inner := next
-		next = func() error { return rule.do(c, inner) }
+		next = func() error {
+			rule.hits.Add(1)
+			return rule.do(c, inner)
+		}
 	}
 	return next()
 }

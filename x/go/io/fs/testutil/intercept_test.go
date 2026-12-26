@@ -197,8 +197,8 @@ var _ = Describe("Intercept", func() {
 			Consistently(done).WithTimeout(20 * time.Millisecond).ShouldNot(Receive())
 			hold.Release()
 			wg.Wait()
-			Expect(<-done).To(Succeed())
-			Expect(<-done).To(Succeed())
+			Eventually(done).Should(Receive(BeNil()))
+			Eventually(done).Should(Receive(BeNil()))
 			Expect(held.Sync()).To(Succeed())
 			Expect(hold.Hits()).To(Equal(2))
 		})
@@ -222,15 +222,31 @@ var _ = Describe("Intercept", func() {
 			})
 		})
 
-		It(
-			"Should stop a rule of Try at the end of a spec that never meets it",
+		It("Should stop each rule and release each held call at the end of the spec",
 			func() {
-				fs.Try(
-					On(OpRename),
-					func(*Call, func() error) error { return errFault },
-				)
+				held := make(chan error, 1)
+				DeferCleanup(func() {
+					Eventually(held).Should(Receive(BeNil()))
+					Expect(fs.Exists("f")).To(BeFalse())
+				})
+				fs.Fail(On(OpExists), errFault)
+				Expect(fs.Exists("f")).Error().To(MatchError(errFault))
+				hold := fs.Hold(On(OpSyncDir))
+				go func() { held <- fs.SyncDir(".") }()
+				Eventually(hold.Held).Should(BeClosed())
 			},
 		)
+
+		It("Should count only the calls that reach the rule", func() {
+			reached := errors.New("reached")
+			older := fs.Fail(On(OpList), reached)
+			newer := fs.Fail(On(OpList), errFault)
+			Expect(fs.List(".")).Error().To(MatchError(errFault))
+			Expect(older.Hits()).To(BeZero())
+			newer.Stop()
+			Expect(fs.List(".")).Error().To(MatchError(reached))
+			Expect(older.Hits()).To(Equal(1))
+		})
 	})
 
 	DescribeTable("Changes",

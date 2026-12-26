@@ -1163,8 +1163,12 @@ var _ = Describe("Takeover check", func() {
 			rule := fs.After(fstestutil.Changes, take)
 			Expect(session(ctx, e.db, records[1])).To(Succeed())
 			rule.Stop()
-			Expect(crashErr).ToNot(HaveOccurred())
-			for i, image := range images {
+			// The engine still writes, and a call that met the rule can take an image.
+			mu.Lock()
+			taken, err := slices.Clone(images), crashErr
+			mu.Unlock()
+			Expect(err).ToNot(HaveOccurred())
+			for i, image := range taken {
 				re := MustSucceed(
 					newTakeoverEngine(ctx, image, crash.Durable, options(clk)...),
 				)

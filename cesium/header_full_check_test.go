@@ -721,6 +721,8 @@ func (c headerCase) reopen(
 	im.take()
 	im.mu.Lock()
 	list := im.list
+	// The rules keep im to the end of the spec.
+	im.list = nil
 	im.armed = func() bool { return false }
 	im.mu.Unlock()
 	if err == nil {

@@ -47,8 +47,8 @@ type partFailStep struct {
 }
 
 // do returns the rule that fails the calls of s on the files in the root of a DB,
-// before the call reaches the disk. One switch writes at a time, so the last write
-// tells whether the next sync is that of the header.
+// before the call reaches the disk. One switch writes the files with a suffix at a
+// time, so the last write tells whether the next sync is that of the header.
 func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 	var (
 		mu      sync.Mutex
@@ -56,6 +56,9 @@ func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 		created string
 	)
 	return func(c *fstestutil.Call, next func() error) error {
+		if c.Op != fstestutil.OpSyncDir && !strings.HasSuffix(c.Path, s.suffix) {
+			return next()
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		var call string
@@ -64,7 +67,7 @@ func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 			call = "read"
 			if c.Flag&os.O_CREATE != 0 {
 				call = "open"
-				if s.call == "directory sync" && strings.HasSuffix(c.Path, s.suffix) {
+				if s.call == "directory sync" {
 					created = c.Path
 				}
 			}
@@ -95,7 +98,7 @@ func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 			}
 			return errors.Join(errPartFail, err)
 		}
-		if call == s.call && strings.HasSuffix(c.Path, s.suffix) {
+		if call == s.call {
 			return errPartFail
 		}
 		return next()
