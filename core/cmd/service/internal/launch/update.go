@@ -39,6 +39,16 @@ func UpdateArgs(to string, whenIdle bool) ([]string, error) {
 	return args, nil
 }
 
+// ResumeArgs returns the arguments of the `synnax` command that installs the update
+// that waits. With whenIdle, the command does nothing while something records.
+func ResumeArgs(whenIdle bool) []string {
+	args := []string{"update", "resume"}
+	if whenIdle {
+		args = append(args, "--when-idle")
+	}
+	return args
+}
+
 // CancelUpdate removes the update that waits, with the command of binary that a person
 // has for it. It returns the error that the command prints. The end of ctx does not end
 // the command, because the client of the Core can leave at any time. CancelUpdate ends

@@ -11,11 +11,13 @@ package service
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
@@ -24,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/set"
@@ -155,4 +158,66 @@ func listenAddress(v *viper.Viper) string {
 		address, ok := l["address"].(string)
 		return address, ok
 	}), ", ")
+}
+
+// ConfigInfo is what the config file of the service sets.
+type ConfigInfo struct {
+	// ConfigPath is the path of the config file of the service.
+	ConfigPath string
+	// DataDir is the data directory in the config file.
+	DataDir string
+	// LogFile is the log file in the config file.
+	LogFile string
+	// CertsDir is the certificate directory in the config file.
+	CertsDir string
+	// Listen is the listen address in the config file.
+	Listen string
+	// Insecure is true when the config file turns off TLS.
+	Insecure bool
+	// ConfigError is the error from reading the config file, if any.
+	ConfigError error
+}
+
+func readConfigInfo() ConfigInfo {
+	info := ConfigInfo{ConfigPath: ConfigPath()}
+	v := viper.New()
+	v.SetConfigFile(info.ConfigPath)
+	if info.ConfigError = cmdstart.ReadConfigFile(v); info.ConfigError == nil {
+		info.DataDir = v.GetString(cmdstart.FlagData)
+		info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
+		info.CertsDir = v.GetString(cert.FlagCertsDir)
+		info.Listen = listenAddress(v)
+		info.Insecure = v.GetBool(cmdstart.FlagInsecure)
+	}
+	return info
+}
+
+func formatConfig(c *cobra.Command, info ConfigInfo) {
+	c.Println()
+	c.Println("Configuration:")
+	c.Printf("  Config file:  %s\n", info.ConfigPath)
+	switch {
+	case errors.Is(info.ConfigError, fs.ErrPermission):
+		c.Println("  (Only an administrator can read it)")
+	case errors.Is(info.ConfigError, fs.ErrNotExist):
+		c.Println("  (No config file found)")
+	case info.ConfigError != nil:
+		c.Printf("  (Error reading config: %v)\n", info.ConfigError)
+	case info.DataDir == "" && info.LogFile == "":
+		c.Println("  (No settings found)")
+	default:
+		if info.DataDir != "" {
+			c.Printf("  Data dir:     %s\n", info.DataDir)
+		}
+		if info.LogFile != "" {
+			c.Printf("  Log file:     %s\n", info.LogFile)
+		}
+		if info.CertsDir != "" {
+			c.Printf("  Certs dir:    %s\n", info.CertsDir)
+		}
+		if info.Listen != "" {
+			c.Printf("  Listen:       %s\n", info.Listen)
+		}
+		c.Printf("  Insecure:     %t\n", info.Insecure)
+	}
 }

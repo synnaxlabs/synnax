@@ -48,10 +48,10 @@ type Updater struct {
 const (
 	defaultUpdateTimeout = 45 * time.Second
 	updateInterval       = 100 * time.Millisecond
-	// maxVersion is the length of the longest version that the control job of macOS
-	// takes.
-	maxVersion = 40
 )
+
+// MaxVersion is the length of the longest version that a client can ask for.
+const MaxVersion = 40
 
 // ErrUnconfirmed is returned when an updater started, but update.json did not show its
 // update before the request ended. The updater can still begin.
@@ -169,7 +169,7 @@ func (b UpdateBlock) err() error {
 func (s *Service) checkVersion(to string) error {
 	own := s.cfg.Reporter.cfg.Version
 	switch {
-	case !version.Valid(to) || len(to) > maxVersion:
+	case !version.Valid(to) || len(to) > MaxVersion:
 		return invalid("the version is not one of a release, such as 0.64.0")
 	case version.Compare(to, own) < 0:
 		return invalid("Core " + to + " is older than this Core, which is " + own)

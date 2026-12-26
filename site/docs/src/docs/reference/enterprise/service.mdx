@@ -442,8 +442,9 @@ computer. For these, edit `config.yaml`. See the
 
 The Synnax Core tool looks for a new version of the Core once a day. When there is one,
 its icon shows an arrow. To look now, open the menu beside the version and select
-**Check for updates**. A computer with no internet access does not show an error, and
-can [update from a file](#update-from-a-file). Each change here needs an administrator.
+**Check for updates**. With no internet access, only **Check for updates** shows an
+error, and you can [update from a file](#update-from-a-file). Each change here needs an
+administrator.
 
 1. Open Synnax Core and click **Update to** with the new version.
 2. When a task or a client records, choose when to update:
@@ -541,14 +542,14 @@ but no telemetry and no password.
 
 For a Core that runs as a service on Linux, Windows, or macOS, the Console has a
 **Core** page in **Settings**. It shows the state of the Core, its address, its version,
-the last backup, the free disk space, and the recent log. When the disk is full, it says
-that data is not being saved, and which folder is on that disk. Only a user with the
-Owner role sees the page.
+the last backup, the free disk space, and the last 256 KB of the log. When the disk is
+full, it says that data is not being saved, and which folder is on that disk. Only a
+user with the Owner role sees the page.
 
 On Linux, journald keeps the log, and the user of the service cannot read it. So the
-page shows only what the Core logged since its last start, up to 1 MB. For an older log,
-such as after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the
-page reads that file instead.
+page shows only what the Core logged since its last start. For an older log, such as
+after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the page
+reads that file instead.
 
 To restart the Core from there, click **Restart**. The Console lists what the restart
 interrupts, and which tasks do not start again by themselves. The Core refuses the
@@ -572,7 +573,8 @@ that updates made, the free disk space, and the config file. Save it in one of t
 ways:
 
 - **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
-  Linux, this file holds only the same log as the page. After a crash, use the terminal.
+  Linux with no `--log-file-path`, the log in this file begins at the last start of the
+  Core, and is at most 1 MB. After a crash, use the terminal.
 - **Synnax Core tool** -> click **Save support file**. This also works when the Core
   cannot start.
 - **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`
