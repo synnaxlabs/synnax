@@ -37,8 +37,9 @@ type keys struct {
 	// failed holds the failed removal of each deleted key until a later delete of the
 	// key asks for its removal again.
 	failed map[ChannelKey]error
-	// again holds each key of deleting that a Delete asked for after a removal of its
-	// directory failed. removalEnded then asks Run to try the directory again.
+	// again holds each key of deleting that a Delete asked for after its Drop, before
+	// its directory went. When a removal left the directory, removalEnded then asks Run
+	// to try it again.
 	again set.Set[ChannelKey]
 	// held holds each deleted key that the last removal pass left for other keys to go
 	// first, such as a clock that the segments of deleted channels still use.
@@ -122,11 +123,10 @@ func (k *keys) hold(pending set.Set[ChannelKey]) {
 }
 
 // askAgain records each key of asked whose delete Run has not finished and whose
-// directory a failed removal left. The caller holds the lock of the keys.
+// directory has not gone after its Drop. The caller holds the lock of the keys.
 func (e *engine) askAgain(asked []ChannelKey) {
-	_, left := e.droppingKeys()
 	for _, key := range asked {
-		if e.keys.deleting.Contains(key) && left.Contains(key) {
+		if e.keys.deleting.Contains(key) && e.dropping(key) {
 			e.keys.again.Add(key)
 		}
 	}
@@ -134,9 +134,9 @@ func (e *engine) askAgain(asked []ChannelKey) {
 
 // removalEnded ends the removal of key. err is its failure, or the end of Run when
 // stopped is true. dropped is true once the Drop of key is durable. The key is then
-// torn when err left its files. The executor can fail to remove the directory, and a
-// Delete can ask for the key again, before Run gets here. removalEnded then returns
-// true and does not end the removal, and Run must call dropDir again.
+// torn when err left its files. Before Run gets here, the executor can fail to remove
+// the directory, and a Delete can ask for the key again. removalEnded then returns true
+// and does not end the removal, and Run must call dropDir again.
 func (e *engine) removalEnded(
 	key ChannelKey,
 	dropped, stopped bool,

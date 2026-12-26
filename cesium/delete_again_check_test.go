@@ -31,8 +31,7 @@ import (
 var errDirRefused = errors.New("the removal of the directory was refused")
 
 // holdStepsFS calls list before each List and remove before each Remove, with the path
-// from
-// the root, and returns the error of remove.
+// from the root, and returns the error of remove.
 type holdStepsFS struct {
 	xfs.FS
 	dir    string
