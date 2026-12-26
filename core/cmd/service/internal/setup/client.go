@@ -230,6 +230,30 @@ func (c client) call(
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
 	answer, err := c.http.Do(r)
+	if err != nil {
+		return explainReach(err)
+	}
+	defer func() { err = errors.Combine(err, answer.Body.Close()) }()
+	if body, err = io.ReadAll(io.LimitReader(answer.Body, maxResponse)); err != nil {
+		return errors.Wrap(err, "failed to read the answer of the Core")
+	}
+	if answer.StatusCode == http.StatusOK {
+		return errors.Wrap(
+			json.Unmarshal(body, res),
+			"failed to read the answer of the Core",
+		)
+	}
+	var refusal errors.Payload
+	if json.Unmarshal(body, &refusal) != nil || refusal.Type == "" {
+		return errors.Newf("the Core answered with status %s", answer.Status)
+	}
+	return c.errors.Decode(refusal)
+}
+
+// explainReach adds to err, the error of a request that got no answer, what the user
+// can
+// do about it.
+func explainReach(err error) error {
 	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok &&
 		invalid.Reason == x509.Expired {
 		return errors.Wrap(
@@ -250,22 +274,5 @@ func (c client) call(
 				"in "+start.RootPasswordFilename+" and change it there",
 		)
 	}
-	if err != nil {
-		return errors.Wrap(err, "failed to reach the Core")
-	}
-	defer func() { err = errors.Combine(err, answer.Body.Close()) }()
-	if body, err = io.ReadAll(io.LimitReader(answer.Body, maxResponse)); err != nil {
-		return errors.Wrap(err, "failed to read the answer of the Core")
-	}
-	if answer.StatusCode == http.StatusOK {
-		return errors.Wrap(
-			json.Unmarshal(body, res),
-			"failed to read the answer of the Core",
-		)
-	}
-	var refusal errors.Payload
-	if json.Unmarshal(body, &refusal) != nil || refusal.Type == "" {
-		return errors.Newf("the Core answered with status %s", answer.Status)
-	}
-	return c.errors.Decode(refusal)
+	return errors.Wrap(err, "failed to reach the Core")
 }

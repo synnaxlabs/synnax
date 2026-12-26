@@ -45,6 +45,29 @@ type bindings struct {
 	messages map[string][]icd.ReadMessage
 }
 
+// addRead adds to b the reads and the plain messages of cfg. pointers holds the JSON
+// pointer of each field.
+func (b *bindings) addRead(cfg ReadConfig, pointers map[fieldOf]string) {
+	b.reads = append(b.reads, configReads(cfg, pointers)...)
+	for _, e := range cfg.Entries {
+		if p, ok := e.Variant.(PlainReadEntry); ok {
+			b.messages[p.Topic] = append(b.messages[p.Topic], p.Messages...)
+		}
+	}
+}
+
+// addWrite adds to b the writes of cfg and the channels of its disabled plain targets.
+func (b *bindings) addWrite(cfg WriteConfig) {
+	b.writes = append(b.writes, configWrites(cfg)...)
+	for _, t := range cfg.Targets {
+		if p, ok := t.Variant.(PlainWriteTarget); ok && p.Disabled {
+			for _, cb := range write.ChannelBindings(p.Message) {
+				b.off = append(b.off, cb.Channel)
+			}
+		}
+	}
+}
+
 func retrieveAll[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,
@@ -79,13 +102,7 @@ func (s *Service) taskBindings(
 	}
 	for _, cfg := range reads {
 		if cfg.Device != nil {
-			b := of(*cfg.Device)
-			b.reads = append(b.reads, configReads(*cfg, pointers)...)
-			for _, e := range cfg.Entries {
-				if p, ok := e.Variant.(PlainReadEntry); ok {
-					b.messages[p.Topic] = append(b.messages[p.Topic], p.Messages...)
-				}
-			}
+			of(*cfg.Device).addRead(*cfg, pointers)
 		}
 	}
 	writes, err := retrieveAll[*WriteConfig](ctx, tx)
@@ -94,15 +111,7 @@ func (s *Service) taskBindings(
 	}
 	for _, cfg := range writes {
 		if cfg.Device != nil {
-			b := of(*cfg.Device)
-			b.writes = append(b.writes, configWrites(*cfg)...)
-			for _, t := range cfg.Targets {
-				if p, ok := t.Variant.(PlainWriteTarget); ok && p.Disabled {
-					for _, cb := range write.ChannelBindings(p.Message) {
-						b.off = append(b.off, cb.Channel)
-					}
-				}
-			}
+			of(*cfg.Device).addWrite(*cfg)
 		}
 	}
 	edges, err := retrieveAll[*EdgeConfig](ctx, tx)

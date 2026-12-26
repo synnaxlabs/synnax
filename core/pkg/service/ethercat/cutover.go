@@ -185,24 +185,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			cmp.Compare(a.Key, b.Key),
 		)
 	})
-	mst := master.Master{
-		Key: xuuid.NewV5(
-			masterKeyNamespace,
-			strconv.FormatUint(uint64(n.rack), 10)+"/"+n.name,
-		),
-		Rack:      n.rack,
-		Name:      n.name,
-		Interface: n.name,
-	}
-	if n.name == noNetwork {
-		mst.Name = "No network"
-	}
-	for _, r := range rows {
-		if n.name != noNetwork && r.props.NetworkName != "" {
-			mst.Name, mst.NetworkName = r.props.NetworkName, r.props.NetworkName
-			break
-		}
-	}
+	mst := newMaster(n, rows)
 	g, err := m.group(ctx, rows)
 	if err != nil {
 		return err
@@ -243,6 +226,30 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			Value: keys,
 		})),
 	)
+}
+
+// newMaster returns the master of n, whose slaves are rows, with no group. It takes the
+// first network name that rows hold.
+func newMaster(n network, rows []legacyRow) master.Master {
+	mst := master.Master{
+		Key: xuuid.NewV5(
+			masterKeyNamespace,
+			strconv.FormatUint(uint64(n.rack), 10)+"/"+n.name,
+		),
+		Rack:      n.rack,
+		Name:      n.name,
+		Interface: n.name,
+	}
+	if n.name == noNetwork {
+		mst.Name = "No network"
+	}
+	for _, r := range rows {
+		if n.name != noNetwork && r.props.NetworkName != "" {
+			mst.Name, mst.NetworkName = r.props.NetworkName, r.props.NetworkName
+			break
+		}
+	}
+	return mst
 }
 
 // reportNoNetwork reports that r has no network interface, and how its tasks get one.
