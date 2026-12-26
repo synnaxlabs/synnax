@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,14 +25,13 @@ import (
 )
 
 // view stands in for a record whose name is unique in its folder, or in its unit when
-// it
-// has no folder. A draft shares its name.
+// it has no folder. A draft shares its name.
 type view struct {
-	Key     string      `json:"key"     msgpack:"key"`
-	Name    string      `json:"name"    msgpack:"name"`
-	Group   group.Key   `json:"group"   msgpack:"group"`
-	Project project.Key `json:"project" msgpack:"project"`
-	Draft   bool        `json:"draft"   msgpack:"draft"`
+	Key     string    `json:"key"     msgpack:"key"`
+	Name    string    `json:"name"    msgpack:"name"`
+	Group   group.Key `json:"group"   msgpack:"group"`
+	Project uuid.UUID `json:"project" msgpack:"project"`
+	Draft   bool      `json:"draft"   msgpack:"draft"`
 }
 
 func (v view) GorpKey() string { return v.Key }

@@ -90,7 +90,7 @@ var _ = Describe("Projects", Ordered, func() {
 
 	It("Should move a task into a project and back", func(ctx SpecContext) {
 		stand3 := createProject(ctx, "stand_3")
-		t := newDraft("read_pressures", nil)
+		t := newDraft("read_flows", nil)
 		Expect(create(ctx, &t)).To(Succeed())
 		apply := func(a task.Action) {
 			GinkgoHelper()
