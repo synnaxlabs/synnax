@@ -488,6 +488,7 @@ var _ = Describe("ImEx", func() {
 		) {
 			pump, line := createLine(ctx)
 			env := export(ctx, line)
+			env.Name = plant.Name
 			before := count(ctx)
 			ic := importFile(
 				ctx, env, imex.ImportOptions{Record: new(icd.ResourceID(plant.Key))},

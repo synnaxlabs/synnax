@@ -375,13 +375,16 @@ var _ = Describe("Tree", func() {
 				Name:    "Pump controller",
 				Project: &proj.Key,
 				Messages: []icd.Message{{
-					Name: "state",
+					Name:    "state",
+					Replies: []icd.MessageKey{},
 					Payload: icd.Payload{Variant: icd.JSONPayload{
 						Fields: []icd.JSONField{{Variant: icd.FloatJSONField{
 							JSONBaseField: icd.JSONBaseField{
 								Name: "state", Scale: 1, Pointer: "/state",
 							},
-							States: &icd.States{Enumeration: pair[1].Key},
+							States: &icd.States{
+								Enumeration: pair[1].Key, Words: []icd.Word{},
+							},
 						}}},
 					}},
 				}},
