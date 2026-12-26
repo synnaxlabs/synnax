@@ -1,0 +1,215 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"fmt"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Links between projects", Ordered, func() {
+	var (
+		layer          *service.Layer
+		db             *gorp.DB
+		stand3, stand4 project.Project
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+	})
+	BeforeEach(func(ctx SpecContext) {
+		stand3 = project.Project{Name: "stand_3 " + uuid.New().String()}
+		stand4 = project.Project{Name: "stand_4 " + uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Project.NewWriter(tx)
+			if err := w.Create(ctx, &stand3); err != nil {
+				return err
+			}
+			return w.Create(ctx, &stand4)
+		})).To(Succeed())
+	})
+
+	createColor := func(ctx SpecContext, p *project.Key, g *group.Key) color.Named {
+		GinkgoHelper()
+		n := color.Named{Name: uuid.New().String(), Project: p, Group: g}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Color.NewWriter(tx).Create(ctx, &n)
+		})).To(Succeed())
+		return n
+	}
+	// saveEnumeration creates an enumeration in p whose entry has the color with key.
+	saveEnumeration := func(ctx SpecContext, p *project.Key, key color.Key) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Enumeration.NewWriter(tx).
+				CreateMany(ctx, []enumeration.Enumeration{{
+					Name:    uuid.New().String(),
+					Project: p,
+					Entries: []enumeration.Entry{{
+						Key:   "open",
+						Name:  "Open",
+						Value: 1,
+						Color: &color.Ref{Variant: color.NamedRef{Key: key}},
+					}},
+				}})
+		})
+	}
+	// crossedLink matches the error of a link to target, a record of owner.
+	crossedLink := func(target resource.ID, owner project.Project) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"cannot reference %s %s of project %s",
+				target.Type,
+				target.Key,
+				owner.Key,
+			))),
+		)
+	}
+
+	It("Should refuse a schematic that uses an enumeration of another project", func(
+		ctx SpecContext,
+	) {
+		enums := []enumeration.Enumeration{
+			{Name: "Breaker " + uuid.New().String(), Project: &stand4.Key},
+			{Name: "Vent " + uuid.New().String(), Project: &stand3.Key},
+			{Name: "Shared " + uuid.New().String()},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Enumeration.NewWriter(tx).CreateMany(ctx, enums)
+		})).To(Succeed())
+		save := func(key enumeration.Key) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
+					Name:    uuid.New().String(),
+					Project: &stand3.Key,
+					Nodes: []schematic.Node{{
+						Key: "select",
+						Config: defaults.Fill(schematic.NodeConfig{
+							Variant: schematic.SelectNodeConfig{Enumeration: &key},
+						}),
+					}},
+				})
+			})
+		}
+		Expect(save(enums[0].Key)).
+			To(crossedLink(enumeration.ResourceID(enums[0].Key), stand4))
+		Expect(save(enums[1].Key)).To(Succeed())
+		Expect(save(enums[2].Key)).To(Succeed())
+	})
+
+	It("Should refuse a Core-wide record that uses a record of a project", func(
+		ctx SpecContext,
+	) {
+		n := createColor(ctx, &stand3.Key, nil)
+		Expect(saveEnumeration(ctx, nil, n.Key)).
+			To(crossedLink(color.ResourceID(n.Key), stand3))
+		Expect(saveEnumeration(ctx, &stand3.Key, n.Key)).To(Succeed())
+	})
+
+	It("Should refuse a task whose config uses an ICD of another project", func(
+		ctx SpecContext,
+	) {
+		save := func(ic icd.ICD) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Task.NewWriter(tx).Create(ctx, &task.Task{
+					Type:    kafka.WriteTaskType,
+					Name:    uuid.New().String(),
+					Project: &stand3.Key,
+					Config: msgpack.EncodedJSON{"targets": []any{
+						map[string]any{
+							"key":   "plant",
+							"topic": "plant",
+							"icd":   ic.Key.String(),
+							"message": map[string]any{
+								"message": ic.Messages[0].Key.String(),
+							},
+						},
+					}},
+				})
+			})
+		}
+		create := func(p project.Project) icd.ICD {
+			GinkgoHelper()
+			ic := icd.ICD{
+				Name:    uuid.New().String(),
+				Project: &p.Key,
+				Messages: []icd.Message{{
+					Key:     uuid.New(),
+					Name:    "Setpoints",
+					Payload: icd.Payload{Variant: icd.JSONPayload{}},
+				}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.ICD.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic
+		}
+		foreign := create(stand4)
+		Expect(save(foreign)).To(crossedLink(icd.ResourceID(foreign.Key), stand4))
+		Expect(save(create(stand3))).To(Succeed())
+	})
+
+	It("Should let a range use the color of any project", func(ctx SpecContext) {
+		for _, p := range []project.Project{stand3, stand4} {
+			n := createColor(ctx, &p.Key, nil)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Ranger.NewWriter(tx).Create(ctx, &ranger.Range{
+					Name:      uuid.New().String(),
+					TimeRange: telem.TimeRange{Start: 1, End: 2},
+					Color:     &color.Ref{Variant: color.NamedRef{Key: n.Key}},
+				})
+			})).To(Succeed())
+		}
+	})
+
+	It("Should refuse a folder move that leaves a link into another project", func(
+		ctx SpecContext,
+	) {
+		palette := group.Group{Name: uuid.New().String(), Scope: resource.TypeColor}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Group.NewWriter(tx).Create(ctx, &palette)
+		})).To(Succeed())
+		n := createColor(ctx, nil, &palette.Key)
+		Expect(saveEnumeration(ctx, &stand3.Key, n.Key)).To(Succeed())
+		move := func(p project.Project) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).
+					SetParent(ctx, new(project.ResourceID(p.Key)), palette.Key)
+			})
+		}
+		Expect(move(stand4)).To(crossedLink(color.ResourceID(n.Key), stand4))
+		Expect(move(stand3)).To(Succeed())
+	})
+})
