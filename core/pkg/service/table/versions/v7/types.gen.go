@@ -321,8 +321,8 @@ type ReadoutCellConfig struct {
 	vis.ReadoutConfig
 	// Level is the typography level of the displayed content.
 	Level text.Level `json:"level" msgpack:"level"`
-	// Location is where the cell places its content. Absent places it in the center, or
-	// at the left center beside a visible sparkline.
+	// Location is where the cell places a number beside a visible sparkline. Absent
+	// places it at the left center. A cell with no sparkline centers its content.
 	Location *spatial.LocationXY `json:"location,omitzero" msgpack:"location,omitempty"`
 	// StalenessColor is the color applied when the value is stale, a named color or a
 	// fixed color. When absent the value renders with the theme warning color.

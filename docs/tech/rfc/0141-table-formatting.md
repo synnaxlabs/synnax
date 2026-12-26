@@ -65,9 +65,9 @@ Table struct { ..., gridlines Gridlines = GridlinesAlways }
   one home. It leaves the text config and `vis.ReadoutConfig`, and becomes the first
   field of the schematic's own `readout`, so a stored schematic keeps its bytes. The
   `fill_color` of a control stays in its config, because it colors the control.
-- **A readout has one place for its content**: `location spatial.LocationXY?` replaces
-  `sparkline.value_location`, for a number, a text, or a name. Absent keeps today's
-  places: the center, or the left center beside a visible sparkline.
+- **The place of a number moves to the readout**: `location spatial.LocationXY?`
+  replaces `sparkline.value_location`, because it places the number and not the
+  sparkline. It acts beside a visible sparkline, and absent means the left center.
 - **Links**: Each color is a `color.Ref`. The generated reference check covers the fill
   and all four edges, so a deleted named color becomes its fixed value.
 - **Edits**: `fill_color`, `borders`, and `gridlines` take path actions (`@patch`), with
@@ -103,7 +103,8 @@ fill counts as no fill.
 
 A new row takes the types, the fills, and the left and right lines of the row beside it,
 so the line under a header does not repeat. A new column takes the top and bottom lines.
-At the end of the table, the outer line moves to the new row or column. The client sends
+At the end of the table, the outer line moves to the new row or column. A table with one
+row or one column keeps that line, because it sits under a header. The client sends
 these cells in `AddRow` and `AddCol`, as a paste does today. `SetCell` and `EraseCells`
 replace only `config`, so they keep the format. The Go and TypeScript `expandTemplate`
 copy only the key and the config, and must copy the whole cell.
