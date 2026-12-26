@@ -137,8 +137,11 @@ describe("Borders", () => {
       expect(Borders.construct(rows, ON).x[1][0]).toEqual({ ...SOLID, grid: false });
     });
 
-    it("should draw nothing for a table with no cells", () => {
-      expect(Borders.construct([], ON)).toEqual({ x: [], y: [] });
+    it.each([
+      ["rows", []],
+      ["columns", [{ key: "r1", cells: [] }]],
+    ])("should draw nothing for a table with no %s", (_, rows) => {
+      expect(Borders.construct(rows, ON)).toEqual({ x: [], y: [] });
     });
   });
 
