@@ -15,7 +15,6 @@ import { useNodeId } from "@xyflow/react";
 import {
   type CSSProperties,
   type ReactElement,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -79,41 +78,19 @@ export interface DrawingProps {
   preview?: boolean;
 }
 
-/** FAR reaches past any support, so a mask from it holds the whole stand. */
-const FAR = 1e5;
-const EVERYWHERE = `M${-FAR},${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
-
 interface StandProps {
   supports: Support[];
-  /** outline is the vessel's outer edge, which hides what stands behind it. */
-  outline: string;
-  /** pipes are the bands where pipes leave the vessel, which pass in front. */
-  pipes: string;
+  /** front is the outline of what passes in front: the vessel, and the bands where
+   * pipes leave it. */
+  front: string;
 }
 
 /** Stand draws what a vessel stands or hangs on, behind the vessel and its pipes. */
-const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null => {
-  const id = `${useId().replaceAll(":", "")}-stand`;
+const Stand = ({ supports, front }: StandProps): ReactElement | null => {
   if (supports.length === 0) return null;
   return (
-    <>
-      <defs>
-        {/* A mask's shapes take the stroke of the symbol around it, and a light stroke
-            in a mask shows the supports along the outline and each pipe's band. */}
-        <mask
-          id={id}
-          maskUnits="userSpaceOnUse"
-          x={-FAR}
-          y={-FAR}
-          width={2 * FAR}
-          height={2 * FAR}
-          stroke="none"
-        >
-          <path d={EVERYWHERE} fill="white" />
-          <path d={outline + pipes} fill="black" />
-        </mask>
-      </defs>
-      <g className={CSS.BE("tank", "stand")} mask={`url(#${id})`}>
+    <Nozzle.Cut paths={[front]}>
+      <g className={CSS.BE("tank", "stand")}>
         {supports.map((support, i) => (
           <g key={i} className={CSS.BE("tank", "support")}>
             {support.map(({ look, d, lit }, j) => (
@@ -131,7 +108,7 @@ const Stand = ({ supports, outline, pipes }: StandProps): ReactElement | null =>
           </g>
         ))}
       </g>
-    </>
+    </Nozzle.Cut>
   );
 };
 
@@ -301,7 +278,7 @@ export const Drawing = ({
   });
   const drawing = (
     <>
-      <Stand supports={supported} outline={interior} pipes={cuts(pipes)} />
+      <Stand supports={supported} front={interior + cuts(pipes)} />
       <Nozzle.Openings
         openings={openings}
         live={live}
