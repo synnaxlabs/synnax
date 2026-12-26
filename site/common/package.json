@@ -13,6 +13,7 @@
     "./PrivacyPolicy.astro": "./src/PrivacyPolicy.astro",
     "./TermsOfService.astro": "./src/TermsOfService.astro",
     "./analytics": "./src/analytics.ts",
+    "./article/*.css": "./src/article/*.css",
     "./base.css": "./src/base.css",
     "./card/Card.astro": "./src/card/Card.astro",
     "./card/Grid.astro": "./src/card/Grid.astro",

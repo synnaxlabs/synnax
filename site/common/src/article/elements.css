@@ -1,0 +1,249 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* How the elements that Markdown writes look. */
+
+/* List styles */
+li {
+    margin: round(1.3333rem, 1px) 0;
+    font-size: var(--pluto-p-size);
+    color: var(--docs-body-color);
+}
+
+/* Markers sit back so the item text leads. */
+li::marker {
+    color: var(--docs-marker-color);
+}
+
+ol > li::marker {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Code styles (inline code outside of code blocks) */
+code:not(.astro-code code) {
+    padding: 0.25rem 0.75rem;
+    background: var(--pluto-gray-l2);
+    border: var(--pluto-border);
+    border-color: var(--pluto-gray-l3);
+    border-radius: 0.5rem;
+    overflow: visible;
+    overflow-wrap: anywhere;
+
+    /* A span that wraps keeps its frame on each line. */
+    box-decoration-break: clone;
+}
+
+code[data-short] {
+    white-space: nowrap;
+}
+
+/* Code in a block takes the size of its block. */
+code:not(:is(h1, h2, h3, h4, h5, h6, .problem__title, .astro-code) code) {
+    font-size: var(--pluto-small-size);
+    line-height: var(--pluto-small-line-height);
+}
+
+/* In a heading, a problem title, or the page outline, code is set in mono only, because
+   a chip at heading size or in a narrow column outweighs the words around it. Mono
+   takes the weight of the words, but not their tight tracking. */
+:is(h1, h2, h3, h4, h5, h6, .problem__title, .on-this-page-item)
+    code:not(.astro-code code) {
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 0.875em;
+    font-weight: inherit;
+    letter-spacing: 0;
+}
+
+code {
+    font-size: inherit;
+    line-height: inherit;
+    font-family: "Geist Mono", monospace;
+    font-feature-settings:
+        "liga" 0,
+        "calt" 0;
+    color: var(--pluto-text-color);
+    border-radius: var(--pluto-border-radius);
+}
+
+a:not(.lyra-btn) code {
+    color: inherit;
+}
+
+/* Summary/details */
+summary {
+    width: max-content;
+
+    &::marker {
+        color: var(--pluto-text-color);
+        font-family: var(--pluto-font-family);
+        font-size: var(--pluto-p-size);
+    }
+
+    &:hover {
+        cursor: pointer;
+    }
+}
+
+/* Table styles */
+table {
+    table-layout: auto;
+    width: 100%;
+    border-spacing: 0;
+    background: transparent;
+    border-collapse: collapse;
+    border-style: hidden;
+}
+
+table > :not(caption) > * {
+    border-width: 1px 0;
+    border-color: var(--pluto-gray-l3);
+    border-style: solid;
+}
+
+table > :not(caption) > * > * {
+    position: relative;
+    border-width: 0 1px;
+    padding: 1.75rem 2rem;
+}
+
+/* The table has no frame, so its text lines up with the prose edges. */
+table > :not(caption) > * > :first-child {
+    padding-left: 0;
+}
+
+table > :not(caption) > * > :last-child {
+    padding-right: 0;
+}
+
+table td:first-child {
+    color: var(--pluto-gray-l10);
+}
+
+/* The first column can give its item a second name in a <small> under it, such as the
+   field that code uses. */
+table td:first-child small {
+    display: block;
+    font-size: var(--pluto-small-size);
+    color: var(--pluto-gray-l8);
+}
+
+/* A mark answers yes or no in a cell: a check, or a quieter dash. */
+table .docs-mark {
+    width: 1.15em;
+    height: 1.15em;
+    vertical-align: -0.2em;
+}
+
+table .docs-mark--yes {
+    color: var(--pluto-primary-z);
+}
+
+table .docs-mark--no {
+    color: light-dark(var(--pluto-gray-l9), var(--pluto-gray-l8));
+}
+
+/* Tabular figures widen a hyphen next to a digit, so only numbers get them. */
+table :is(th, td).num {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The mono face sets code apart, so code takes the color of its cell and never
+   outshines the words around it. */
+table code:not(.astro-code code) {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+}
+
+table td {
+    font-size: var(--pluto-small-size);
+    line-height: var(--pluto-small-line-height);
+    vertical-align: baseline;
+    color: var(--docs-body-color);
+}
+
+table tr {
+    border-bottom: var(--pluto-border);
+    border-color: var(--pluto-gray-l3);
+}
+
+table thead th {
+    padding-top: 0;
+    white-space: nowrap;
+    font-size: var(--pluto-small-size);
+    line-height: var(--pluto-small-line-height);
+    font-weight: 500;
+    color: var(--pluto-gray-l8);
+}
+
+table thead tr {
+    border: none;
+    border-width: 2px;
+}
+
+table th {
+    border-bottom: 1px solid var(--pluto-gray-l4);
+    text-align: start;
+}
+
+@media (width <= 800px) {
+    table > :not(caption) > * > * {
+        padding: 1rem;
+    }
+
+    table td,
+    table td code {
+        font-size: calc(var(--pluto-small-size) * 0.9);
+    }
+}
+
+/* Strong text */
+strong {
+    font-weight: 550;
+    color: var(--pluto-gray-l10);
+}
+
+/* Blockquote */
+blockquote {
+    border-left: 2px solid var(--pluto-primary-z-30);
+    padding-left: 2rem;
+    margin-left: 3rem;
+}
+
+/* Scrollbar styling utility */
+.styled-scrollbar {
+    /* Firefox */
+    scrollbar-width: thin;
+    scrollbar-color: var(--pluto-gray-l4) transparent;
+
+    /* Chrome/Safari/Edge */
+    &::-webkit-scrollbar {
+        width: 0.75rem;
+        height: 0.75rem;
+    }
+
+    &::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+        background-color: var(--pluto-gray-l4);
+        border-radius: 0.5rem;
+    }
+
+    &::-webkit-scrollbar-thumb:hover {
+        background-color: var(--pluto-gray-l5);
+    }
+}
