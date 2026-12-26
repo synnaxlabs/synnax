@@ -1144,12 +1144,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       entryKey: entry.key,
       actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
       commit: (applied?: Applied<Action>) => {
-        // The doc can have changed since the edit, so the next undo reverses the redo.
-        const inverse = side === "undo" ? entry.inverse : applied?.inverse;
+        let moved = entry;
+        if (side === "redo" && applied != null) {
+          // The doc can have changed since the edit, so an undo reverses the redo. Only a
+          // change after the redo makes it stale.
+          const { inverse, targets } = applied;
+          moved = { ...entry, inverse, targets, tick: ++this.tick };
+        }
         return this.updateUndo(key, (s) => ({
           ...s,
           [side]: s[side].slice(0, idx),
-          [other]: [...s[other], { ...entry, inverse: inverse ?? entry.inverse }],
+          [other]: [...s[other], moved],
         }));
       },
     };

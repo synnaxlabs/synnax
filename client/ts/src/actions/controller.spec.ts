@@ -758,28 +758,43 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.values.a).toBe(0);
     });
 
-    it("undoes all that a redo did when another writer added a value before it", async () => {
-      // Sets every value of the doc, but targets only the one that it names.
-      const setAll: actions.Reducer<Doc, Action> = (state, acts) => ({
-        ...reducer(
+    describe("a redo after another writer added a value", () => {
+      // Sets every value of the doc, so a redo can change more than the edit did.
+      const keysOf = (state: Doc, key: string): string[] =>
+        key === "all" ? Object.keys(state.values) : [key];
+      const setAll: actions.Reducer<Doc, Action> = (state, acts) =>
+        reducer(
           state,
           acts.flatMap((a) =>
-            a.type === "set" && a.key === "all"
-              ? Object.keys(state.values).map((key) => set(key, a.value))
+            a.type === "set"
+              ? keysOf(state, a.key).map((key) => set(key, a.value))
               : [a],
           ),
-        ),
-        targets: acts.flatMap((a) => (a.type === "set" ? [a.key] : [])),
+        );
+      const redoAfterAdd = async () => {
+        const store = setupStore({ reduce: setAll });
+        const { docs, controller } = store;
+        prime(docs, "k", { a: 1 });
+        await controller.dispatch("k", [set("all", 0)]);
+        expect(await controller.undo("k")).toBe(true);
+        await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
+        expect(await controller.redo("k")).toBe(true);
+        expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
+        return store;
+      };
+
+      it("undoes all that the redo did", async () => {
+        const { docs, controller } = await redoAfterAdd();
+        expect(await controller.undo("k")).toBe(true);
+        expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
       });
-      const { docs, controller } = setupStore({ reduce: setAll });
-      prime(docs, "k", { a: 1 });
-      await controller.dispatch("k", [set("all", 0)]);
-      expect(await controller.undo("k")).toBe(true);
-      await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
-      expect(await controller.redo("k")).toBe(true);
-      expect(docs.get("k")?.values).toEqual({ a: 0, b: 0 });
-      expect(await controller.undo("k")).toBe(true);
-      expect(docs.get("k")?.values).toEqual({ a: 1, b: 2 });
+
+      it("keeps an edit that another writer made to that value after the redo", async () => {
+        const { docs, controller } = await redoAfterAdd();
+        await controller.dispatch("k", [set("b", 5)], { unrecorded: true });
+        expect(await controller.undo("k")).toBe(false);
+        expect(docs.get("k")?.values).toEqual({ a: 0, b: 5 });
+      });
     });
   });
 
