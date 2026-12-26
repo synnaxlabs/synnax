@@ -38,8 +38,10 @@ type File struct {
 	// its type that has its name, in Options.Group and in the project Options.Parent,
 	// and makes a new record there when none has it. Two such records are a validation
 	// error. An update keeps the fields that an export leaves out. The file must be at
-	// the version that an export writes. The caller refuses a plan with a record that
-	// the subject cannot read.
+	// the version that an export writes. Options.Parent must be zero for a type that no
+	// project holds, such as a task: with a project, no record matches. The caller
+	// refuses a plan with a record that the subject cannot read. A nil
+	// Options.Retrievable lets a path name every record.
 	Tree bool
 }
 

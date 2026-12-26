@@ -262,6 +262,38 @@ var _ = Describe("Tree files", func() {
 			))
 		})
 
+		It("Should make a copy when the file is not one of a tree", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			exp := session.NewExport(ctx, l.ImEx, l.Channel, db, nil)
+			b := MustSucceed(json.Marshal(MustSucceed(
+				exp.Export(stored.ResourceID()),
+			)))
+			f := fileIn(&feed.Key, string(b))
+			f.Tree = false
+			Expect(f.Text).To(ContainSubstring(stored.Key.String()))
+			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
+			made := MustSucceed(apply(ctx, f, "")).Records
+			Expect(made).To(HaveLen(1))
+			Expect(made).ToNot(ContainElement(stored.ResourceID()))
+			Expect(logs(ctx)).To(SatisfyAll(HaveLen(2), ContainElement(stored)))
+		})
+
+		It("Should refuse the plan of the same text outside a tree", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(nil, treeText(ctx, stored.ResourceID(), func(b map[string]any) {
+				b["channels"] = []any{}
+			}))
+			p := MustSucceed(plan(ctx, f))
+			Expect(p.Records).To(BeEmpty())
+			f.Tree = false
+			Expect(apply(ctx, f, p.Token)).Error().
+				To(BeAssignableToTypeOf(impact.PlanChangedError{}))
+		})
+
 		It("Should name the matched record when the subject cannot retrieve it", func(
 			ctx SpecContext,
 		) {
@@ -372,6 +404,26 @@ var _ = Describe("Tree files", func() {
 				MatchError(ContainSubstring("channels.0.color.key")),
 				MatchError(ContainSubstring(`no color is at "Alarms.Gone"`)),
 			))
+		})
+
+		It("Should find a record in a folder of a folder", func(ctx SpecContext) {
+			stored := createLog(ctx, &feed.Key)
+			inner := createGroup(ctx, group.Group{
+				Name:   "Critical",
+				Scope:  resource.TypeColor,
+				Parent: new(palette.ResourceID()),
+			})
+			nested := createColor(ctx, &inner.Key)
+			f := fileIn(&feed.Key, strings.ReplaceAll(
+				treeText(ctx, stored.ResourceID(), nil),
+				"Alarms.Trip", "Alarms.Critical.Trip",
+			))
+			MustSucceed(apply(ctx, f, ""))
+			all := logs(ctx)
+			Expect(all).To(HaveLen(1))
+			Expect(all[0].Channels[0].Color).To(HaveValue(Equal(
+				color.Ref{Variant: color.NamedRef{Key: nested.Key}},
+			)))
 		})
 
 		It("Should refuse a path that two records are at", func(ctx SpecContext) {
