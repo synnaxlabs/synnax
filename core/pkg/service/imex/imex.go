@@ -578,8 +578,8 @@ type ImportOptions struct {
 	// record.
 	Record *resource.ID
 	// Retrievable reports whether the importer can retrieve a stored record. An import
-	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
-	// members reuse no stored record.
+	// reuses only such records, and those that Record links already. Nil means none: a
+	// bundle import leaves it nil, so its members reuse no stored record.
 	Retrievable func(resource.ID) bool
 	// Allows reports whether the importer can do action to the record with id. An
 	// import makes a record that the file does not hold only when Allows accepts it.

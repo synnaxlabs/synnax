@@ -430,9 +430,9 @@ var _ = Describe("ImEx", func() {
 			Expect(count(ctx)).To(Equal(before + 1))
 		})
 
-		It("Should import the ICD and enumeration of a project as Core-wide", func(
-			ctx SpecContext,
-		) {
+		// intoProject moves plant and breaker into a new project and returns its key.
+		intoProject := func(ctx SpecContext) project.Key {
+			GinkgoHelper()
 			projects := MustOpen(
 				project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
 			)
@@ -450,6 +450,50 @@ var _ = Describe("ImEx", func() {
 			})
 			Expect(retrieveICD(ctx, exportSvc, exportDB, plant.Key).Project).
 				To(Equal(&proj.Key))
+			return proj.Key
+		}
+
+		DescribeTable(
+			"Should keep the enumeration that the replaced ICD links",
+			func(ctx SpecContext, inProject bool, allowed func(resource.ID) bool) {
+				if inProject {
+					intoProject(ctx)
+				}
+				env := export(ctx, plant)
+				before := count(ctx)
+				opts := imex.ImportOptions{
+					Record: new(icd.ResourceID(plant.Key)), Retrievable: allowed,
+				}
+				for range 2 {
+					ic := importFile(ctx, env, opts)
+					Expect(ic.Key).To(Equal(plant.Key))
+					Expect(statesOf(ic, 0)).To(Equal(statesOf(plant, 0)))
+				}
+				Expect(count(ctx)).To(Equal(before))
+			},
+			Entry("in the project of the ICD", true, retrievable),
+			Entry("in the project of the ICD, with no right to read it", true, nil),
+			Entry("with no project, with no right to read it", false, nil),
+		)
+
+		It("Should copy an enumeration that the replaced ICD does not link", func(
+			ctx SpecContext,
+		) {
+			pump, line := createLine(ctx)
+			env := export(ctx, line)
+			before := count(ctx)
+			ic := importFile(
+				ctx, env, imex.ImportOptions{Record: new(icd.ResourceID(plant.Key))},
+			)
+			Expect(statesOf(ic, 0).Enumeration).ToNot(Equal(pump.Key))
+			Expect(statesOf(ic, 1).Enumeration).To(Equal(breaker.Key))
+			Expect(count(ctx)).To(Equal(before + 1))
+		})
+
+		It("Should import the ICD and enumeration of a project as global", func(
+			ctx SpecContext,
+		) {
+			projectKey := intoProject(ctx)
 			env := export(ctx, plant)
 			c := MustSucceed(env.Decode[struct {
 				carried
@@ -463,7 +507,7 @@ var _ = Describe("ImEx", func() {
 			Expect(copied).ToNot(Equal(breaker.Key))
 			Expect(retrieveEnumeration(ctx, copied).Project).To(BeNil())
 			Expect(retrieveEnumeration(ctx, breaker.Key).Project).
-				To(Equal(&proj.Key))
+				To(Equal(&projectKey))
 		})
 
 		It("Should give each field the copy or stored record of its enumeration", func(
