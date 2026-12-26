@@ -142,9 +142,10 @@ class Client:
         """Opens a new writer on the given channels.
 
         :param start: Sets where the time range that the writer claims begins. The claim
-        keeps late data and deletes of other callers out. With no start, the writer
-        claims no time until its first write, in every mode. A writer fails to open when
-        stored data on any of its channels holds start.
+        keeps late data of other callers out, and that of a writer that only persists
+        also keeps their deletes out. With no start, the writer claims no time until its
+        first write, in every mode. A writer fails to open when stored data on any of
+        its channels holds start.
         :param channels: The channels to write to. This can be a single channel name, a
         list of channel names, a single channel key, or a list of channel keys.
         :param authorities: The control authority to set for each channel on the writer.
