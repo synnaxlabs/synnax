@@ -24,7 +24,7 @@ import type { status } from "@/status/aether";
 const MAX_ANNOTATIONS = 100;
 
 // The fetch window is the viewport padded by its span on each side, so a pan or a live
-// strip's slide requeries at most once per viewport span.
+// strip's slide queries again at most once per viewport span.
 const WINDOW_SPANS = 3n;
 
 // One over the cap, so a saturated answer is distinguishable from a full one.
@@ -36,7 +36,7 @@ const pad = (viewport: TimeRange): TimeRange =>
     viewport.end.add(viewport.span),
   ).boundBy(TimeRange.MAX);
 
-// Zooming in 2x also requeries, so a saturated answer does not blank the strip at
+// Zooming in 2x also queries again, so a saturated answer does not blank the strip at
 // every deeper zoom.
 const covers = (window: TimeRange, viewport: TimeRange): boolean =>
   window.contains(viewport) &&
