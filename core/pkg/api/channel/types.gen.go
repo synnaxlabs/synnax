@@ -65,7 +65,7 @@ type Channel struct {
 	// Calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
 	Calculation *uuid.UUID `json:"calculation,omitzero" msgpack:"calculation,omitempty"`
-	// Project is the project that holds the channel. Absent when Core-wide.
+	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

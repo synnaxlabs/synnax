@@ -50,7 +50,7 @@ type Channel struct {
 	Description string `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
 	// group is the group the channel sits in, if any.
 	Group *string `protobuf:"bytes,6,opt,name=group,proto3,oneof" json:"group,omitempty"`
-	// project is the project that holds the channel. Absent when Core-wide.
+	// project is the project that holds the channel. Absent when global.
 	Project       *string `protobuf:"bytes,7,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

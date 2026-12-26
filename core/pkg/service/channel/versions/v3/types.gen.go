@@ -70,7 +70,7 @@ type Channel struct {
 	Description string `json:"description" msgpack:"description"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the channel. Absent when Core-wide.
+	// Project is the project that holds the channel. Absent when global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

@@ -118,7 +118,7 @@ type Channel struct {
 	// calculation is the key of the calculation that writes the channel. It is set only
 	// when the caller can retrieve the calculation.
 	Calculation *string `protobuf:"bytes,15,opt,name=calculation,proto3,oneof" json:"calculation,omitempty"`
-	// project is the project that holds the channel. Absent when Core-wide.
+	// project is the project that holds the channel. Absent when global.
 	Project       *string `protobuf:"bytes,16,opt,name=project,proto3,oneof" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

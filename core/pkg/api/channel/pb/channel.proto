@@ -61,7 +61,7 @@ message Channel {
   // calculation is the key of the calculation that writes the channel. It is set only
   // when the caller can retrieve the calculation.
   optional string calculation = 15;
-  // project is the project that holds the channel. Absent when Core-wide.
+  // project is the project that holds the channel. Absent when global.
   optional string project = 16;
 }
 

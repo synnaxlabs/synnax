@@ -204,7 +204,7 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
-        project: Is the project that holds the channel. Absent when Core-wide.
+        project: Is the project that holds the channel. Absent when global.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)

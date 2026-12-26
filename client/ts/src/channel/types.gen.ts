@@ -208,7 +208,7 @@ const payloadZSchema = z.object({
    * when the caller can retrieve the calculation.
    */
   calculation: z.uuid().optional(),
-  /** project is the project that holds the channel. Absent when Core-wide. */
+  /** project is the project that holds the channel. Absent when global. */
   project: project.keyZ.optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
