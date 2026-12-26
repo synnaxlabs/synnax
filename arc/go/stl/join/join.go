@@ -209,43 +209,8 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	for i := range n.firsts {
 		n.firsts[i] = before
 	}
-	inputs, err := n.resolveInputs(cfg, values)
-	if err != nil {
-		return nil, err
-	}
-	if primary == join.Automatic {
-		if h.cfg.Clock == 0 {
-			return nil, errors.Wrap(
-				validate.ErrValidation,
-				"a join with no primary needs a clock for its outputs",
-			)
-		}
-		n.clock = h.cfg.Clock
-	}
-	j, err := join.New(join.Config{
-		Inputs:  inputs,
-		Primary: primary,
-		From:    h.cfg.From,
-		To:      h.cfg.To,
-		Now:     func() telem.TimeStamp { return n.now },
-		Live:    h.cfg.Live,
-		Whole:   h.cfg.Give != nil && primary == join.Automatic,
-	})
-	if err != nil {
-		return nil, err
-	}
-	n.join = j
-	return n, nil
-}
-
-// resolveInputs sets the state index, data type, and arrival of each input of n from
-// cfg and values, the values of its params, and returns the inputs of the join.
-func (n *joinNode) resolveInputs(
-	cfg node.Config,
-	values map[string]any,
-) ([]join.Input, error) {
-	inputs := make([]join.Input, len(n.inputs))
-	for i := range inputs {
+	inputs := make([]join.Input, count)
+	for i := range count {
 		idx, err := cfg.State.ResolveInput(inputParam(i))
 		if err != nil {
 			return nil, err
@@ -264,11 +229,42 @@ func (n *joinNode) resolveInputs(
 		}
 		inputs[i] = join.Input{DataType: dataType, ArrivalTimed: arrival}
 		n.inputs[i], n.types[i], n.arrival[i] = idx, dataType, arrival
-		if n.cfg.Load != nil && i != n.primary && !arrival {
+		if h.cfg.Load != nil && i != primary && !arrival {
 			n.loads = append(n.loads, i)
 		}
 	}
-	return inputs, nil
+	if err := n.openJoin(inputs); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// openJoin opens the join of inputs. It returns a validation error when the outputs
+// have no clock or the join refuses inputs.
+func (n *joinNode) openJoin(inputs []join.Input) error {
+	if n.primary == join.Automatic {
+		if n.cfg.Clock == 0 {
+			return errors.Wrap(
+				validate.ErrValidation,
+				"a join with no primary needs a clock for its outputs",
+			)
+		}
+		n.clock = n.cfg.Clock
+	}
+	j, err := join.New(join.Config{
+		Inputs:  inputs,
+		Primary: n.primary,
+		From:    n.cfg.From,
+		To:      n.cfg.To,
+		Now:     func() telem.TimeStamp { return n.now },
+		Live:    n.cfg.Live,
+		Whole:   n.cfg.Give != nil && n.primary == join.Automatic,
+	})
+	if err != nil {
+		return err
+	}
+	n.join = j
+	return nil
 }
 
 type joinNode struct {
