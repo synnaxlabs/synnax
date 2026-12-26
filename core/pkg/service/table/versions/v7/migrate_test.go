@@ -171,7 +171,7 @@ var _ = Describe("MigrateCell", func() {
 			expected *servicecolor.Ref,
 		) {
 			got := MustSucceed(v7.MigrateCell(ctx, v6.Cell{
-				Key: "a", Config: v6.CellConfig{Variant: config},
+				Key: "a", Config: defaults.Fill(v6.CellConfig{Variant: config}),
 			}))
 			Expect(got.Key).To(Equal("a"))
 			Expect(got.FillColor).To(Equal(expected))

@@ -279,7 +279,10 @@ describe("table edits after an insert in one batch", () => {
     const line = { style: "solid", width: 2 };
     const { next } = table.reduceAll(create(), [
       ...["a", "b"].map((key) =>
-        table.set({ path: ["rows", "r0", "cells", key, "borders", "top"], value: line }),
+        table.set({
+          path: ["rows", "r0", "cells", key, "borders", "top"],
+          value: line,
+        }),
       ),
       table.setCell({ cell: { key: "a", config: text("New") } }),
       table.eraseCells({ cells: ["b"], template: text("") }),
