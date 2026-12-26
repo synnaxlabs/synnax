@@ -38,7 +38,8 @@ export const naturalLanguageJoin = (
 };
 
 /**
- * Creates a list of short identifiers from a given name.
+ * Creates a list of short identifiers from a given name. Leaves out each character of
+ * the name that an identifier cannot hold.
  *
  * @param name - The name to create identifiers from.
  * @returns An array of unique short identifiers. Each starts with a letter and holds
@@ -50,13 +51,14 @@ export const naturalLanguageJoin = (
  * createShortIdentifiers("Alice 123");
  * // ["a1", "a_1", "a123", "a_123", "ali123", "ali_123"]
  * createShortIdentifiers("Bob"); // ["bob"]
+ * createShortIdentifiers("Bob (1)"); // ["b1", "b_1", "bob1", "bob_1"]
  * ```
  */
 export const createShortIdentifiers = (name: string): string[] => {
   const words = name
     .split(" ")
-    .filter((word) => word !== "")
-    .map((word) => word.toLowerCase().replace(/-/g, "_"));
+    .map((word) => word.toLowerCase().replace(/-/g, "_").replace(/\W/g, ""))
+    .filter((word) => word !== "");
   const identifiers = new Set<string>();
   const add = (parts: string[]) => {
     identifiers.add(parts.join(""));
