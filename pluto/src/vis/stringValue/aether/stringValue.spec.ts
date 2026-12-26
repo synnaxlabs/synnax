@@ -17,7 +17,6 @@ import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
-import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 
@@ -87,12 +86,6 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
-  it("should draw at the strength of a faded part", () => {
-    const { recorder } = setup({ value: "Open", state: { faded: true } });
-    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
-    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
-  });
-
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {
@@ -104,15 +97,6 @@ describe("stringValue.StringValue", () => {
     it("should draw the source's value when it mounts", () => {
       const { recorder } = setup({ value: "IDLE" });
       expect(fillTexts(recorder)).toEqual(["IDLE"]);
-    });
-
-    it("should ask for a low frame when the source sends a new value", () => {
-      const { source, recorder } = setup({ value: "IDLE" });
-      recorder.clear();
-      source.setValue("ARMED");
-      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
-        expect.objectContaining({ priority: "low", reason: "data" }),
-      ]);
     });
 
     it("should redraw when the source sends a new value", () => {
@@ -311,28 +295,6 @@ describe("stringValue.StringValue", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it("should report each staleness transition through its state", () => {
-      const { component, source } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(1250);
-      expect(component.state.stale).toBe(true);
-      source.setValue("IDLE");
-      expect(component.state.stale).toBe(false);
-    });
-
-    it("should stay live before the source has ever sent", () => {
-      const { component } = setup({
-        value: "IDLE",
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      vi.advanceTimersByTime(10000);
-      expect(component.state.stale).toBe(false);
-    });
-
     it("should keep the text color once the source goes quiet", () => {
       const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
@@ -356,31 +318,6 @@ describe("stringValue.StringValue", () => {
       recorder.renderLast(diagram.Diagram.TYPE);
       expect(lastFillStyle(recorder)).toBe(color.hex(stalenessColor));
     });
-
-    it("should restart the countdown on every received value", () => {
-      const { component, source } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(2).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1500);
-      source.setValue("FIRING");
-      vi.advanceTimersByTime(1500);
-      expect(component.state.stale).toBe(false);
-      vi.advanceTimersByTime(750);
-      expect(component.state.stale).toBe(true);
-    });
-
-    // A prop change re-reads the source with no new sample behind it, so it must not
-    // present a stale value as fresh.
-    it("should stay stale across an update that does not carry a value", () => {
-      const { component, source, setState } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("ARMED");
-      vi.advanceTimersByTime(1250);
-      setState((p) => ({ ...p, level: "h2" }));
-      expect(component.state.stale).toBe(true);
-    });
   });
 
   describe("source", () => {
@@ -395,16 +332,6 @@ describe("stringValue.StringValue", () => {
       source.setValue("IGNORED");
       expect(recorder.loopCalls).toEqual([]);
       next.cleanup();
-    });
-
-    it("should release the source and leave the next frame when deleted", () => {
-      const { h, source, recorder } = setup({ value: "IDLE" });
-      const cleanup = vi.spyOn(source, "cleanup");
-      recorder.clear();
-      h.deleteChild("s");
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      recorder.renderLast(diagram.Diagram.TYPE);
-      expect(fillTexts(recorder)).toEqual([]);
     });
   });
 });

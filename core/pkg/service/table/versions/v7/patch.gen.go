@@ -349,16 +349,6 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 		}
 		rcc.Location = &next
 		return nil
-	case "staleness_color":
-		if c = c.Next(); c.Done() || rcc.StalenessColor == nil {
-			return patch.OptionalValue(&rcc.StalenessColor, c)
-		}
-		next := *rcc.StalenessColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		rcc.StalenessColor = &next
-		return nil
 	case "sparkline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&rcc.Sparkline, c, func(def *ReadoutCellConfig) {

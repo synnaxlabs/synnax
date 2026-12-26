@@ -1268,13 +1268,14 @@ describe("Symbol node", () => {
   describe("deleted channel", () => {
     const client = createTestClient();
 
-    // The control icon is hidden, as it needs a schematic's controller.
+    // The control icon is hidden, as it needs the control store of a schematic.
     const renderValve = async (state: channel.Key, command: channel.Key) => {
       const Wrapper = await createAsyncSynnaxWrapper({
         client,
         additionalRegistry: REGISTRY,
         renderContext: canvasTest.record(),
         telemFactories: [],
+        controlled: true,
       });
       return renderNode(
         {

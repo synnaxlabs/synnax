@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -149,176 +150,105 @@ State::State(
     series(std::move(series)),
     vars(std::move(vars)) {}
 
+size_t State::source_of(const ir::Handle &handle) const {
+    const auto it = this->value_index.find(handle);
+    return it == this->value_index.end() ? Node::NO_SOURCE : it->second;
+}
+
+bool State::has_edge(const std::string &source, const std::string &target) const {
+    return std::ranges::any_of(this->prog.edges, [&](const ir::Edge &e) {
+        return e.source.node == source && e.target.node == target;
+    });
+}
+
+Node::Rearm State::rearm_rule(const std::string &key, const std::string &source) const {
+    const auto *src = ir::find_node(this->prog, source);
+    if (src == nullptr || (src->type != "variable" && src->type != "stateful_variable"))
+        return Node::Rearm::Always;
+    if (this->has_edge(key, src->key)) return Node::Rearm::OnReset;
+    if (!src->inputs.empty() && src->inputs[0].value.is_null())
+        return Node::Rearm::OnArrival;
+    return Node::Rearm::OnFresh;
+}
+
+Node::Input State::bind_input(const std::string &key, const types::Param &param) {
+    Node::Input in;
+    in.time = x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, 0);
+    if (param.type.kind == types::Kind::VarRef) {
+        // A var input names its variable's node in type.name. It binds that node's
+        // output slot directly: no edge, never gates or wakes.
+        in.reference = true;
+        in.source = this->source_of({param.type.name, ir::default_output_param});
+        in.rearm = this->rearm_rule(key, param.type.name);
+        return in;
+    }
+    // A channel input is a reference resolved by key in the host functions, not a
+    // value stream. It carries no data series and never gates execution.
+    in.reference = param.type.kind == types::Kind::Chan;
+    if (const auto edge = this->prog.edge_to(ir::Handle(key, param.name))) {
+        in.source = this->source_of(edge->source);
+        in.rearm = this->rearm_rule(key, edge->source.node);
+        if (!in.reference && in.source != Node::NO_SOURCE)
+            in.data = x::mem::make_local_shared<x::telem::Series>(
+                this->values[in.source].data->data_type(),
+                0
+            );
+        return in;
+    }
+    if (in.reference) return in;
+    in.literal = true;
+    in.taken.data = parse_default_value(
+        types::to_sample_value(param.value, param.type),
+        param.type
+    );
+    in.taken.time = x::mem::make_local_shared<x::telem::Series>(x::telem::Timestamp(0));
+    in.data = in.taken.data;
+    in.time = in.taken.time;
+    in.source = this->values.size();
+    this->values.push_back(in.taken);
+    return in;
+}
+
 std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     const auto &ir_node = this->prog.node(key);
-    const size_t num_inputs = ir_node.inputs.size();
-    std::vector<ir::Edge> inputs(num_inputs);
-    std::vector<Series> aligned_data(num_inputs);
-    std::vector<Series> aligned_time(num_inputs);
-    std::vector<Node::InputEntry> accumulated(num_inputs);
-    std::vector<size_t> input_source_idx(num_inputs, Node::NO_SOURCE);
-    std::vector<bool> is_reference(num_inputs);
-    std::vector<bool> literal(num_inputs);
-
-    for (size_t i = 0; i < num_inputs; i++)
-        aligned_time[i] = x::mem::make_local_shared<x::telem::Series>(
-            x::telem::TIMESTAMP_T,
-            0
-        );
-
-    bool has_edge_fed = false;
-    for (size_t i = 0; i < num_inputs; i++) {
-        const auto &param = ir_node.inputs[i];
-        // A channel input is a reference resolved by key in the host functions, not
-        // a value stream. It carries no data series and never gates execution.
-        if (param.type.kind == types::Kind::Chan) {
-            is_reference[i] = true;
-            if (auto edge = this->prog.edge_to(ir::Handle(key, param.name))) {
-                inputs[i] = *edge;
-                if (auto it = this->value_index.find(edge->source);
-                    it != this->value_index.end())
-                    input_source_idx[i] = it->second;
-            }
-            continue;
-        }
-        // A var input names its variable's node in type.name. It binds that
-        // node's output slot directly: no edge, never gates or wakes.
-        if (param.type.kind == types::Kind::VarRef) {
-            is_reference[i] = true;
-            ir::Handle src(param.type.name, ir::default_output_param);
-            inputs[i] = ir::Edge(src, ir::Handle(key, param.name));
-            if (auto it = this->value_index.find(src); it != this->value_index.end())
-                input_source_idx[i] = it->second;
-            continue;
-        }
-        ir::Handle target_handle(key, param.name);
-        if (auto edge = this->prog.edge_to(target_handle)) {
-            has_edge_fed = true;
-            inputs[i] = *edge;
-            const auto &source_handle = edge->source;
-            auto idx_iter = this->value_index.find(source_handle);
-            if (idx_iter != this->value_index.end()) {
-                size_t idx = idx_iter->second;
-                aligned_data[i] = x::mem::make_local_shared<x::telem::Series>(
-                    this->values[idx].data->data_type(),
-                    0
-                );
-                input_source_idx[i] = idx;
-                accumulated[i].source = idx;
-                accumulated[i].last_rev = 0;
-                // Starting armed lets an OnReset input, which preserves this flag,
-                // fire on its first arrival.
-                accumulated[i].consumed = false;
-            }
-        } else {
-            ir::Handle synthetic_handle("__default_" + key + "_" + param.name, "out");
-            inputs[i] = ir::Edge(synthetic_handle, target_handle);
-
-            auto data_series = parse_default_value(
-                types::to_sample_value(param.value, param.type),
-                param.type
-            );
-            auto time_series = x::mem::make_local_shared<x::telem::Series>(
-                x::telem::Timestamp(0)
-            );
-
-            aligned_data[i] = data_series;
-            aligned_time[i] = time_series;
-            literal[i] = true;
-
-            accumulated[i].data = data_series;
-            accumulated[i].time = time_series;
-            accumulated[i].last_rev = 0;
-            accumulated[i].consumed = false;
-
-            if (!this->value_index.contains(synthetic_handle)) {
-                this->value_index[synthetic_handle] = this->values.size();
-                this->values.emplace_back(Value{data_series, time_series});
-            }
-            input_source_idx[i] = this->value_index[synthetic_handle];
-            accumulated[i].source = input_source_idx[i];
-        }
+    std::vector<Node::Input> inputs;
+    inputs.reserve(ir_node.inputs.size());
+    bool edge_fed = false;
+    // A node that feeds a register it reads by var ref is an entry one-shot: its
+    // trigger entries latch on Reset, matching the edge-fed read latch.
+    bool one_shot = false;
+    for (const auto &param: ir_node.inputs) {
+        const auto &in = inputs.emplace_back(this->bind_input(key, param));
+        edge_fed = edge_fed || (!in.reference && !in.literal);
+        one_shot = one_shot || (param.type.kind == types::Kind::VarRef &&
+                                this->has_edge(key, param.type.name));
     }
 
     // A node with no edge-fed data input never re-arms on its own; its trigger
     // edges register as gating-only entries so each fire re-runs it exactly once.
     // SY-4495: registering unconditionally would make multi-trigger nodes await
     // fresh values on every trigger before running.
-    if (!has_edge_fed) {
+    if (!edge_fed)
         for (const auto &e: this->prog.edges) {
             if (e.target.node != key) continue;
             if (!ir_node.resolve_input(e.target.param).second) continue;
-            inputs.push_back(e);
-            aligned_data.emplace_back();
-            aligned_time.push_back(
-                x::mem::make_local_shared<x::telem::Series>(x::telem::TIMESTAMP_T, 0)
+            Node::Input in;
+            in.source = this->source_of(e.source);
+            in.rearm = one_shot ? Node::Rearm::OnReset
+                                : this->rearm_rule(key, e.source.node);
+            in.time = x::mem::make_local_shared<x::telem::Series>(
+                x::telem::TIMESTAMP_T,
+                0
             );
-            Node::InputEntry entry;
-            if (const auto it = this->value_index.find(e.source);
-                it != this->value_index.end())
-                entry.source = it->second;
-            entry.last_rev = 0;
-            entry.consumed = false;
-            input_source_idx.push_back(entry.source);
-            accumulated.push_back(std::move(entry));
-            is_reference.push_back(false);
-            literal.push_back(false);
+            inputs.push_back(std::move(in));
         }
-    }
-
-    // Register reads re-arm on fresh values; deref reads on post-entry values;
-    // self-write feeders on Reset only.
-    std::vector<Node::Rearm> rearm(inputs.size(), Node::Rearm::Always);
-    for (size_t i = 0; i < inputs.size(); i++) {
-        const auto *src_node = ir::find_node(this->prog, inputs[i].source.node);
-        if (src_node == nullptr ||
-            (src_node->type != "variable" && src_node->type != "stateful_variable"))
-            continue;
-        rearm[i] = Node::Rearm::OnFresh;
-        if (!src_node->inputs.empty() && src_node->inputs[0].value.is_null())
-            rearm[i] = Node::Rearm::OnArrival;
-        for (const auto &e: this->prog.edges)
-            if (e.target.node == src_node->key && e.source.node == key) {
-                rearm[i] = Node::Rearm::OnReset;
-                break;
-            }
-    }
-
-    // A node that feeds a register it reads by var ref is an entry one-shot:
-    // its trigger entries latch on Reset, matching the edge-fed read latch.
-    bool self_write = false;
-    for (const auto &param: ir_node.inputs) {
-        if (param.type.kind != types::Kind::VarRef) continue;
-        for (const auto &e: this->prog.edges)
-            if (e.source.node == key && e.target.node == param.type.name) {
-                self_write = true;
-                break;
-            }
-    }
-    if (self_write)
-        for (size_t i = num_inputs; i < inputs.size(); i++)
-            rearm[i] = Node::Rearm::OnReset;
 
     std::vector<size_t> output_idx;
-    for (const auto &output_param: ir_node.outputs) {
-        const ir::Handle handle(key, output_param.name);
-        output_idx.push_back(this->value_index[handle]);
-    }
-
+    output_idx.reserve(ir_node.outputs.size());
+    for (const auto &param: ir_node.outputs)
+        output_idx.push_back(this->source_of({key, param.name}));
     return {
-        Node(
-            *this,
-            std::move(inputs),
-            std::move(input_source_idx),
-            std::move(output_idx),
-            std::move(accumulated),
-            std::move(aligned_data),
-            std::move(aligned_time),
-            std::move(is_reference),
-            std::move(literal),
-            std::move(rearm),
-            ir_node.inputs
-        ),
+        Node(*this, std::move(inputs), std::move(output_idx), ir_node.inputs),
         x::errors::NIL
     };
 }
@@ -349,15 +279,11 @@ std::vector<AuthorityChange> State::flush_authority_changes() {
 
 void Node::init_input(size_t param_index, const Series &data, const Series &time) {
     if (param_index >= this->inputs.size()) return;
-    if (this->accumulated[param_index].source == NO_SOURCE) return;
-    auto &src = this->state.values[this->accumulated[param_index].source];
-    src.data = data;
-    src.time = time;
-    src.rev = ++this->state.rev;
-    this->accumulated[param_index].data = data;
-    this->accumulated[param_index].time = time;
-    this->accumulated[param_index].last_rev = 0;
-    this->accumulated[param_index].consumed = false;
+    auto &in = this->inputs[param_index];
+    if (in.reference || in.source == NO_SOURCE) return;
+    this->state.values[in.source] = {data, time, ++this->state.rev};
+    in.taken = {data, time};
+    in.consumed = false;
 }
 
 void Node::mark_fresh(const size_t param_index) const {
@@ -365,9 +291,8 @@ void Node::mark_fresh(const size_t param_index) const {
 }
 
 bool Node::has_time(const size_t param_index) const {
-    if (this->is_reference[param_index] || this->literal[param_index]) return false;
-    const auto &t = this->aligned_time[param_index];
-    return t != nullptr && !t->empty();
+    const auto &in = this->inputs[param_index];
+    return !in.reference && !in.literal && in.time != nullptr && !in.time->empty();
 }
 
 int Node::time_source_idx() const {
@@ -375,7 +300,7 @@ int Node::time_source_idx() const {
     int64_t best_len = 0;
     for (size_t i = 0; i < this->inputs.size(); i++) {
         if (!this->has_time(i)) continue;
-        const auto &d = this->aligned_data[i];
+        const auto &d = this->inputs[i].data;
         const auto len = d == nullptr ? int64_t{0} : static_cast<int64_t>(d->size());
         if (len > best_len) {
             best = static_cast<int>(i);
@@ -394,60 +319,45 @@ void Node::stamp_cycle(const x::telem::Timestamp now, const size_t output_idx) c
 bool Node::refresh_inputs() {
     bool has_data_input = false;
     bool has_unconsumed = false;
-    for (size_t i = 0; i < this->inputs.size(); i++) {
-        if (this->is_reference[i]) continue;
+    for (auto &in: this->inputs) {
+        if (in.reference) continue;
         has_data_input = true;
-        bool refreshed = false;
-        if (this->accumulated[i].source != NO_SOURCE) {
-            const Value &src = this->state.values[this->accumulated[i].source];
-            refreshed = src.rev > this->accumulated[i].last_rev;
-            if (refreshed) {
-                bool consumed = false;
-                if (this->rearm[i] == Rearm::OnReset)
-                    consumed = this->accumulated[i].consumed;
-                this->accumulated[i].data = src.data;
-                this->accumulated[i].time = src.time;
-                this->accumulated[i].last_rev = src.rev;
-                this->accumulated[i].consumed = consumed;
-            }
+        const auto *src = in.source == NO_SOURCE ? nullptr
+                                                 : &this->state.values[in.source];
+        const bool refreshed = src != nullptr && src->rev > in.taken.rev;
+        in.stale = !refreshed && in.consumed;
+        if (refreshed) {
+            in.taken = *src;
+            in.consumed = in.consumed && in.rearm == Rearm::OnReset;
         }
-        this->stale[i] = !refreshed && this->accumulated[i].consumed;
-        if (this->accumulated[i].data == nullptr || this->accumulated[i].data->empty())
-            return false;
-        if (!this->accumulated[i].consumed) has_unconsumed = true;
+        if (in.taken.data == nullptr || in.taken.data->empty()) return false;
+        if (!in.consumed) has_unconsumed = true;
     }
     if (!has_data_input) return true;
     if (!has_unconsumed) return false;
-    for (size_t i = 0; i < this->inputs.size(); i++) {
-        if (this->is_reference[i]) continue;
-        auto data = this->accumulated[i].data;
-        auto time = this->accumulated[i].time;
-        if (this->stale[i]) {
-            if (data->size() > 1)
-                data = x::mem::make_local_shared<x::telem::Series>(data->last());
-            if (time != nullptr && time->size() > 1)
-                time = x::mem::make_local_shared<x::telem::Series>(time->last());
+    for (auto &in: this->inputs) {
+        if (in.reference) continue;
+        in.data = in.taken.data;
+        in.time = in.taken.time;
+        if (in.stale) {
+            if (in.data->size() > 1)
+                in.data = x::mem::make_local_shared<x::telem::Series>(in.data->last());
+            if (in.time != nullptr && in.time->size() > 1)
+                in.time = x::mem::make_local_shared<x::telem::Series>(in.time->last());
         }
-        this->aligned_data[i] = data;
-        this->aligned_time[i] = time;
-        this->accumulated[i].consumed = true;
+        in.consumed = true;
     }
     return true;
 }
 
 bool Node::ref_sourced(const size_t param_index) const {
-    return param_index < this->input_source_idx.size() &&
-           this->is_reference[param_index] &&
-           this->input_source_idx[param_index] != NO_SOURCE;
+    return param_index < this->inputs.size() && this->inputs[param_index].reference &&
+           this->inputs[param_index].source != NO_SOURCE;
 }
 
 Series Node::ref_input(const size_t param_index) const {
-    if (param_index < this->input_source_idx.size() &&
-        this->is_reference[param_index]) {
-        if (const auto idx = this->input_source_idx[param_index]; idx != NO_SOURCE)
-            return this->state.values[idx].data;
-    }
-    return {};
+    if (!this->ref_sourced(param_index)) return {};
+    return this->state.values[this->inputs[param_index].source].data;
 }
 
 std::string Node::string_input(const std::string &name) const {
@@ -466,70 +376,48 @@ void Node::absorb_inputs() {
 }
 
 void Node::absorb_input(const size_t i) {
-    if (this->is_reference[i]) return;
-    const auto src_idx = this->input_source_idx[i];
-    if (src_idx == NO_SOURCE) return;
-    const Value &src = this->state.values[src_idx];
-    this->accumulated[i].source = src_idx;
-    this->accumulated[i].data = src.data;
-    this->accumulated[i].time = src.time;
-    this->accumulated[i].last_rev = src.rev;
-    this->accumulated[i].consumed = true;
+    auto &in = this->inputs[i];
+    if (!in.reference && in.source != NO_SOURCE) this->consume(in);
+}
+
+bool Node::pending(const Input &in) const {
+    if (in.reference || in.source == NO_SOURCE) return false;
+    const Value &src = this->state.values[in.source];
+    if (src.data == nullptr || src.data->empty()) return false;
+    return src.rev > in.taken.rev || !in.consumed;
+}
+
+void Node::consume(Input &in) const {
+    in.taken = this->state.values[in.source];
+    in.consumed = true;
 }
 
 std::pair<Series, bool> Node::consume_input(const size_t i) {
-    if (i >= this->inputs.size() || this->is_reference[i]) return {Series(), false};
-    const auto src_idx = this->input_source_idx[i];
-    if (src_idx == NO_SOURCE) return {Series(), false};
-    const Value &src = this->state.values[src_idx];
-    if (src.data == nullptr || src.data->empty()) return {Series(), false};
-    if (src.rev <= this->accumulated[i].last_rev && this->accumulated[i].consumed)
-        return {Series(), false};
-    this->accumulated[i].source = src_idx;
-    this->accumulated[i].data = src.data;
-    this->accumulated[i].time = src.time;
-    this->accumulated[i].last_rev = src.rev;
-    this->accumulated[i].consumed = true;
-    this->aligned_data[i] = src.data;
-    this->aligned_time[i] = src.time;
-    return {src.data, true};
+    if (!this->input_fresh(i)) return {Series(), false};
+    auto &in = this->inputs[i];
+    this->consume(in);
+    in.data = in.taken.data;
+    in.time = in.taken.time;
+    return {in.data, true};
 }
 
 bool Node::input_fresh(const size_t i) const {
-    if (i >= this->inputs.size() || this->is_reference[i]) return false;
-    const auto src_idx = this->input_source_idx[i];
-    if (src_idx == NO_SOURCE) return false;
-    const Value &src = this->state.values[src_idx];
-    if (src.data == nullptr || src.data->empty()) return false;
-    return src.rev > this->accumulated[i].last_rev || !this->accumulated[i].consumed;
+    return i < this->inputs.size() && this->pending(this->inputs[i]);
 }
 
 std::pair<Series, bool> Node::last_changed() {
-    size_t best = 0;
+    Input *best = nullptr;
     uint64_t best_rev = 0;
-    bool found = false;
-    for (size_t i = 0; i < this->inputs.size(); i++) {
-        if (this->is_reference[i]) continue;
-        const auto src_idx = this->input_source_idx[i];
-        if (src_idx == NO_SOURCE) continue;
-        const Value &src = this->state.values[src_idx];
-        if (src.data == nullptr || src.data->empty()) continue;
-        if (src.rev <= this->accumulated[i].last_rev && this->accumulated[i].consumed)
-            continue;
-        if (!found || src.rev > best_rev) {
-            best = i;
-            best_rev = src.rev;
-            found = true;
-        }
+    for (auto &in: this->inputs) {
+        if (!this->pending(in)) continue;
+        const auto rev = this->state.values[in.source].rev;
+        if (best != nullptr && rev <= best_rev) continue;
+        best = &in;
+        best_rev = rev;
     }
-    if (!found) return {Series(), false};
-    const Value &src = this->state.values[this->input_source_idx[best]];
-    this->accumulated[best].source = this->input_source_idx[best];
-    this->accumulated[best].data = src.data;
-    this->accumulated[best].time = src.time;
-    this->accumulated[best].last_rev = best_rev;
-    this->accumulated[best].consumed = true;
-    return {src.data, true};
+    if (best == nullptr) return {Series(), false};
+    this->consume(*best);
+    return {best->taken.data, true};
 }
 
 std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name) const {
@@ -542,7 +430,7 @@ std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name)
 }
 
 const Series &Node::input_time(const size_t param_index) const {
-    return this->aligned_time[param_index];
+    return this->inputs[param_index].time;
 }
 
 Series &Node::output(const size_t param_index) const {
