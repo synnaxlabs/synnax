@@ -170,16 +170,6 @@ describe("TestSink", () => {
   });
 
   describe("spec creators", () => {
-    it("booleanSinkSpec should create correct spec", () => {
-      const s = createSink<boolean>();
-      const spec = telemTest.booleanSinkSpec(s);
-
-      expect(spec.type).toBe(telemTest.TEST_SINK_TYPE);
-      expect(spec.variant).toBe("sink");
-      expect(spec.valueType).toBe("boolean");
-      expect(spec.props.testId).toBe(s.id);
-    });
-
     it("numberSinkSpec should create correct spec", () => {
       const s = createSink<number>();
       const spec = telemTest.numberSinkSpec(s);
@@ -201,8 +191,8 @@ describe("TestSink", () => {
     });
 
     it("spec should allow factory to retrieve sink", () => {
-      const s = createSink<boolean>();
-      const spec = telemTest.booleanSinkSpec(s);
+      const s = createSink<number>();
+      const spec = telemTest.numberSinkSpec(s);
       const factory = new telemTest.TestFactory();
 
       const result = factory.create(spec);

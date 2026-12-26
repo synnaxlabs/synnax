@@ -131,16 +131,6 @@ describe("TestSource", () => {
   });
 
   describe("spec creators", () => {
-    it("booleanSourceSpec should create correct spec", () => {
-      const s = createSource(true);
-      const spec = telemTest.booleanSourceSpec(s);
-
-      expect(spec.type).toBe(telemTest.TEST_SOURCE_TYPE);
-      expect(spec.variant).toBe("source");
-      expect(spec.valueType).toBe("boolean");
-      expect(spec.props.testId).toBe(s.id);
-    });
-
     it("numberSourceSpec should create correct spec", () => {
       const s = createSource(42);
       const spec = telemTest.numberSourceSpec(s);
@@ -162,8 +152,8 @@ describe("TestSource", () => {
     });
 
     it("spec should allow factory to retrieve source", () => {
-      const s = createSource(true);
-      const spec = telemTest.booleanSourceSpec(s);
+      const s = createSource(42);
+      const spec = telemTest.numberSourceSpec(s);
       const factory = new telemTest.TestFactory();
 
       const result = factory.create(spec);

@@ -57,7 +57,7 @@ const valueState = staleness.stateZ.extend({
   // its color.
   stalenessColor: color.colorZ.optional(),
   box: box.box,
-  telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
+  telem: telem.numberSourceSpecZ,
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
   // fill is the color that the host draws behind the text. Absent, the text draws on
@@ -89,15 +89,13 @@ const valueState = staleness.stateZ.extend({
   // the decimal point held still. It takes the place of minWidth and the x of location.
   group: z
     .object({
-      // width is the width of the host for the number and its units. Absent holds the
-      // ends of range, or four digits with no range.
+      // width is the width of the host for the number and its units. A number too wide
+      // for it drops decimals before the host widens. Absent holds the ends of range,
+      // or four digits with no range.
       width: z.number().optional(),
       // range is where the number stays, when it is known.
       range: bounds.boundsZ<number>().optional(),
       units: z.string().default(""),
-      // sample is the number that telem formats. With it, a number too wide for width
-      // drops decimals before the host widens.
-      sample: telem.numberSourceSpecZ.optional(),
     })
     .optional(),
   // sparkline draws the recent samples of the value beside it or behind it. It takes no
@@ -234,14 +232,13 @@ interface InternalState {
   fade: fade.Fade;
   theme: theme.Theme;
   renderCtx: render.Context;
-  telem: telem.StringSource;
+  telem: telem.NumberSource;
   stopListening?: () => void;
   requestRender: render.Requestor;
   // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
-  sample: telem.NumberSource;
   unitsWidth: number;
   // A text as wide as a group with no width holds.
   widest: string;
@@ -285,11 +282,6 @@ export class Value
       variant: "numeric",
     });
     const { group } = this.state;
-    i.sample = telem.useSource(
-      ctx,
-      group?.sample ?? telem.noopNumericSourceSpec,
-      i.sample,
-    );
     i.unitsWidth = this.measureUnits(group?.units ?? "");
     i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
@@ -310,7 +302,6 @@ export class Value
     i.stopListening?.();
     i.staleness?.cleanup();
     i.telem.cleanup?.();
-    i.sample.cleanup?.();
     i.sparkline?.cleanup();
     i.requestRender("layout");
   }
@@ -403,24 +394,21 @@ export class Value
     }, Math.ceil(expiresIn.milliseconds));
   }
 
-  private layoutGroup(
-    { width, sample }: GroupState,
-    full: string,
-    empty: boolean,
-  ): Group {
-    const { unitsWidth, sample: source } = this.internal;
+  private layoutGroup({ width }: GroupState, value: number, full: string): Group {
+    const { unitsWidth } = this.internal;
     const { precision, notation: n } = this.state;
     const edge = this.groupEdge;
     const total = width ?? this.defaultGroupWidth;
     const now = TimeStamp.now();
     let text = full;
+    const empty = Number.isNaN(value);
     let slot = empty
       ? { lead: 0, width: this.textWidth(text) }
       : this.slot(unsigned(text), now);
-    if (width != null && sample != null && !empty) {
+    if (width != null && !empty) {
       const room = total - 2 * edge - unitsWidth;
       for (let p = precision - 1; p >= 0 && slot.width > room; p--) {
-        text = notation.stringifyNumber(source.value().data, p, n);
+        text = notation.stringifyNumber(value, p, n);
         slot = this.slot(unsigned(text), now);
       }
     }
@@ -441,10 +429,12 @@ export class Value
     const { location, box: b, group: groupState, footer } = this.state;
     if (box.areaIsZero(b)) return null;
     const topLeft = box.topLeft(b);
-    let text = telem.value().data;
-    const empty = text.length === 0;
-    if (empty) text = this.state.placeholder;
-    const group = groupState == null ? null : this.layoutGroup(groupState, text, empty);
+    const value = telem.value().data;
+    const empty = Number.isNaN(value);
+    let text = empty
+      ? this.state.placeholder
+      : notation.stringifyNumber(value, this.state.precision, this.state.notation);
+    const group = groupState == null ? null : this.layoutGroup(groupState, value, text);
     if (group != null) ({ text } = group);
     const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);

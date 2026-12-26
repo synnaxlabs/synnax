@@ -422,7 +422,7 @@ export class Controller
   }
 
   /** Writes values to a channel, and takes the channel back first if it is free. */
-  async command(key: channel.Key, values: number[]): Promise<void> {
+  async command(key: channel.Key, values: CommandValue[]): Promise<void> {
     const command = this.claim(key).then(async () => await this.set(key, values));
     this.commands.add(command);
     try {
@@ -662,6 +662,8 @@ const existingKeys = async (
   return Array.from(found);
 };
 
+type CommandValue = number | string;
+
 export const setChannelValuePropsZ = z.object({
   channel: z.number(),
 });
@@ -670,7 +672,7 @@ export type SetChannelValueProps = z.infer<typeof setChannelValuePropsZ>;
 
 export class SetChannelValue
   extends telem.AbstractSink<typeof setChannelValuePropsZ>
-  implements telem.NumberSink, AetherControllerTelem
+  implements telem.Sink<CommandValue>, AetherControllerTelem
 {
   static readonly TYPE = "controlled-numeric-telem-sink";
 
@@ -692,7 +694,7 @@ export class SetChannelValue
     this.controller.deleteTelem(this);
   }
 
-  set(...values: number[]): void {
+  set(...values: CommandValue[]): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) throw new DisconnectedError("No Core connected");
@@ -703,9 +705,20 @@ export class SetChannelValue
   }
 }
 
+/** @returns the spec of a sink that commands a channel with numbers. */
 export const setChannelValue = (props: SetChannelValueProps): telem.NumberSinkSpec => ({
   type: SetChannelValue.TYPE,
   props,
   variant: "sink",
   valueType: "number",
+});
+
+/** @returns the spec of a sink that commands a channel with text. */
+export const setChannelStringValue = (
+  props: SetChannelValueProps,
+): telem.StringSinkSpec => ({
+  type: SetChannelValue.TYPE,
+  props,
+  variant: "sink",
+  valueType: "string",
 });

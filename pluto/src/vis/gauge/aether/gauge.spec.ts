@@ -24,7 +24,7 @@ const BOX = box.construct({ x: 0, y: 0 }, { width: 200, height: 200 });
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
 
 interface SetupOptions {
-  value?: string;
+  value?: number;
   state?: Record<string, unknown>;
   seriesColors?: color.Color[];
 }
@@ -33,8 +33,8 @@ interface SetupOptions {
 // context, and draws the first frame. No render loop runs in tests: `draw` runs one
 // Diagram frame, the way the loop would. Call `recorder.clear()` before `draw()` to
 // isolate that frame's calls.
-const setup = ({ value = "50", state = {}, seriesColors = [] }: SetupOptions = {}) => {
-  const source = telemTest.source<string>(value);
+const setup = ({ value = 50, state = {}, seriesColors = [] }: SetupOptions = {}) => {
+  const source = telemTest.source<number>(value);
   const recorder = canvasTest.record();
   const h = renderAether(diagram.Diagram, {
     state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
@@ -47,7 +47,7 @@ const setup = ({ value = "50", state = {}, seriesColors = [] }: SetupOptions = {
         type: gauge.Gauge.TYPE,
         state: gauge.Gauge.z.parse({
           box: BOX,
-          telem: telemTest.stringSourceSpec(source),
+          telem: telemTest.numberSourceSpec(source),
           ...state,
         }),
       },
@@ -91,33 +91,45 @@ describe("gauge/aether/Gauge", () => {
 
   describe("text", () => {
     it("should draw the value with tabular digits", () => {
-      const { recorder } = setup({ value: "50" });
-      expect(canvasTest.fontOf(recorder, "50")).toContain("Inter Tabular");
+      const { recorder } = setup({ value: 50 });
+      expect(canvasTest.fontOf(recorder, "50.00")).toContain("Inter Tabular");
+    });
+
+    it("should draw the value at its precision and notation", () => {
+      const { recorder } = setup({
+        value: 50,
+        state: { precision: 1, notation: "scientific" },
+      });
+      const texts = recorder.upper2d.calls
+        .filter(({ op }) => op === "fillText")
+        .map(({ args }) => args[0]);
+      expect(texts).toContain("5.0\u1d071");
     });
   });
 
   describe("value arc", () => {
     it("should measure the arc from a stored lower above the upper", () => {
       const reversed = setup({
-        value: "25",
+        value: 25,
         state: { bounds: { lower: 100, upper: 0 } },
       });
       const ordered = setup({
-        value: "75",
+        value: 75,
         state: { bounds: { lower: 0, upper: 100 } },
       });
       expect(valueEnd(reversed.recorder)).toBeCloseTo(valueEnd(ordered.recorder));
     });
 
-    it("should measure the arc from a value in scientific notation", () => {
-      const scientific = setup({ value: "7.50ᴇ1" });
-      const standard = setup({ value: "75.00" });
-      expect(valueEnd(scientific.recorder)).toBeCloseTo(valueEnd(standard.recorder));
+    it("should leave the arc empty with no data", () => {
+      const state = { bounds: { lower: -50, upper: 50 } };
+      const none = setup({ value: NaN, state });
+      const lower = setup({ value: -50, state });
+      expect(valueEnd(none.recorder)).toBe(valueEnd(lower.recorder));
     });
 
     it("should fill the arc for an infinite value", () => {
-      const infinite = setup({ value: "∞" });
-      const upper = setup({ value: "100" });
+      const infinite = setup({ value: Infinity });
+      const upper = setup({ value: 100 });
       expect(valueEnd(infinite.recorder)).toBeCloseTo(valueEnd(upper.recorder));
     });
   });
@@ -158,7 +170,7 @@ describe("gauge/aether/Gauge", () => {
     it("should ask for a low frame when the source sends a new value", () => {
       const { source, recorder } = setup();
       recorder.clear();
-      source.setValue("60");
+      source.setValue(60);
       expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
         expect.objectContaining({ priority: "low", reason: "data" }),
       ]);
@@ -168,11 +180,11 @@ describe("gauge/aether/Gauge", () => {
       const { component, source } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
-      source.setValue("60");
+      source.setValue(60);
       expect(component.state.stale).toBe(false);
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
-      source.setValue("61");
+      source.setValue(61);
       expect(component.state.stale).toBe(false);
     });
 
@@ -188,7 +200,7 @@ describe("gauge/aether/Gauge", () => {
       const { component, source, recorder, draw } = setup({
         state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
-      source.setValue("60");
+      source.setValue(60);
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
       recorder.clear();

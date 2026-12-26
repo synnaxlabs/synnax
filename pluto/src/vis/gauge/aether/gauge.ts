@@ -33,7 +33,7 @@ import { staleness } from "@/vis/staleness/aether";
 const gaugeState = staleness.stateZ.extend({
   ...fade.stateZ.shape,
   box: box.box,
-  telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
+  telem: telem.numberSourceSpecZ,
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
   precision: z.number().default(2),
@@ -82,7 +82,7 @@ interface InternalState {
   fade: fade.Fade;
   theme: theme.Theme;
   render: render.Context;
-  telem: telem.StringSource;
+  telem: telem.NumberSource;
   stopListening?: () => void;
   staleness: staleness.Registration;
   requestRender: render.Requestor;
@@ -180,11 +180,12 @@ export class Gauge
     this.internal.fade.step();
     const { internal: i } = this;
     const value = i.telem.value().data;
+    const { precision, notation: n } = this.state;
     const { lower, upper } = this.state.bounds;
-    const clampedValue = bounds.clamp(
-      bounds.construct(this.state.bounds),
-      notation.parseNumber(value),
-    );
+    // With no data the arc is empty.
+    const clampedValue = Number.isNaN(value)
+      ? lower
+      : bounds.clamp(bounds.construct(this.state.bounds), value);
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
     const { gray } = i.theme.colors;
@@ -203,7 +204,12 @@ export class Gauge
       useAtlas: true,
     });
     const labels = [
-      label(value, i.valueTextPos, i.valueFont, gray.l10),
+      label(
+        Number.isNaN(value) ? "" : notation.stringifyNumber(value, precision, n),
+        i.valueTextPos,
+        i.valueFont,
+        gray.l10,
+      ),
       label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
       label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7),
       label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7),

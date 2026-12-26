@@ -32,6 +32,7 @@ import { Cell as Base } from "@/table/cells/Cell";
 import type { CellProps } from "@/table/cells/Cells";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
 import { Button as BaseButton } from "@/vis/button";
 import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
@@ -189,7 +190,7 @@ export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement =
   const { deleted, disabled, guard } = useCommand("button", props);
   const handlers = BaseButton.use({
     aetherKey: cellKey,
-    sink: Command.booleanSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     mode,
     guard,
   });
@@ -229,7 +230,7 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   const { deleted, disabled, guard } = useCommand("switch", props);
   const { set, value: commanded } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   const { key, stale } = StateIndicator.use({
@@ -320,7 +321,7 @@ const NumberState = ({
   Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
-    telem: Value.stringSource({ channel: stateChannel }),
+    telem: telem.streamChannelValue({ channel: stateChannel }),
     fill,
     stalenessColor: Staleness.resolveColor(undefined, t),
     stalenessTimeout,
@@ -341,7 +342,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
   const { deleted, disabled, guard } = useCommand("setpoint", props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (
@@ -410,7 +411,7 @@ export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement =
   const { deleted, disabled, guard } = useCommand("select", props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
-    sink: Command.numberSink(commandChannel),
+    sink: control.setChannelValue({ channel: commandChannel }),
     source: telem.streamChannelValue({ channel: commandChannel }),
   });
   return (

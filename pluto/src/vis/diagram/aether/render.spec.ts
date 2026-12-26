@@ -36,10 +36,10 @@ const mount = () => {
   const path = [...m.path, "diagram"];
   m.stack.driver.update(path, diagram.Diagram.TYPE, STATE);
   const sources = Array.from({ length: VALUES }, (_, i) => {
-    const source = telemTest.source<string>("0");
+    const source = telemTest.source<number>(0);
     m.stack.driver.update([...path, `value-${i}`], value.Value.TYPE, {
       box: box.construct((i % 10) * 100, Math.floor(i / 10) * 100, 80, 20),
-      telem: telemTest.stringSourceSpec(source),
+      telem: telemTest.numberSourceSpec(source),
       stalenessTimeout: STALENESS_TIMEOUT.nanoseconds,
       stalenessColor: STALE,
     });
@@ -112,9 +112,9 @@ describe("diagram render counts", () => {
 
   // Each element asks for a frame with its own key, so the frame clears only near it.
   it.each([
-    [value.Value.TYPE, stringSource],
+    [value.Value.TYPE, numberSource],
     [stringValue.StringValue.TYPE, stringSource],
-    [gauge.Gauge.TYPE, stringSource],
+    [gauge.Gauge.TYPE, numberSource],
     [scale.Scale.TYPE, numberSource],
   ])("should clear only near a %s that changes", (type, source) => {
     const m = mountCanvas({
@@ -171,7 +171,7 @@ describe("diagram render counts", () => {
       toFake: ["requestAnimationFrame", "setInterval", "clearInterval", "performance"],
     });
     const m = mount();
-    m.sources[0].setValue("1");
+    m.sources[0].setValue(1);
     m.frame();
     m.stats();
     m.recorder.clear();

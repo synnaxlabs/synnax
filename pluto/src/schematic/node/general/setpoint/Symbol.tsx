@@ -22,7 +22,7 @@ import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Value as BaseValue } from "@/vis/value";
 
@@ -75,7 +75,7 @@ const useReadback = ({
       width: textInset + cellWidth,
     }),
     clip: true,
-    telem: BaseValue.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
     stalenessTimeout,
   });
@@ -103,7 +103,7 @@ export const Symbol = (
     },
   } = props;
   const resolve = Color.useResolve();
-  const sink = Command.numberSink(commandChannel);
+  const sink = control.setChannelValue({ channel: commandChannel });
   const source = telem.streamChannelValue({ channel: commandChannel });
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
   const deleted = Channel.useAnyDeleted([stateChannel, commandChannel]);

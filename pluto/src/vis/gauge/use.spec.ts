@@ -11,6 +11,7 @@ import { box } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { telem } from "@/telem/aether";
 import { renderHook } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
@@ -18,10 +19,12 @@ import { stalenessTest } from "@/vis/staleness/aether/testutil";
 
 const STALE = stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z);
 
+const TELEM = telem.streamChannelValue({ channel: 0 });
+
 describe("Gauge.use", () => {
   it("should return the staleness the worker reports", async () => {
     const { result } = renderHook(
-      () => Gauge.use({ aetherKey: "gauge", box: box.ZERO }),
+      () => Gauge.use({ aetherKey: "gauge", box: box.ZERO, telem: TELEM }),
       {
         registry: STALE,
       },

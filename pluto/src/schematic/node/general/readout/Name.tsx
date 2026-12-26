@@ -20,6 +20,7 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
@@ -53,7 +54,7 @@ const Unnamed = ({
     fill,
     box,
     location: location.CENTER,
-    telem: Value.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
     placeholder: Primitive.PLACEHOLDER,
   });

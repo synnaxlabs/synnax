@@ -10,7 +10,6 @@
 import { type destructor, id, observe } from "@synnaxlabs/x";
 
 import type {
-  BooleanSinkSpec,
   NumberSinkSpec,
   Sink,
   StringSinkSpec,
@@ -53,13 +52,6 @@ export class TestSink<V> implements Sink<V>, Telem {
 }
 
 export const sink = <V>(): TestSink<V> => new TestSink<V>();
-
-export const booleanSinkSpec = (sink: TestSink<boolean>): BooleanSinkSpec => ({
-  type: TestSink.TYPE,
-  props: { testId: sink.id },
-  variant: "sink",
-  valueType: "boolean",
-});
 
 export const numberSinkSpec = (sink: TestSink<number>): NumberSinkSpec => ({
   type: TestSink.TYPE,

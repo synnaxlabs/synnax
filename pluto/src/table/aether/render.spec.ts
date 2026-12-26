@@ -34,7 +34,7 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
   const path = [...m.path, "table"];
   m.stack.driver.update(path, table.Table.TYPE, { region: REGION });
   const sources = Array.from({ length: CELLS }, (_, i) => {
-    const source = telemTest.source<string>("0");
+    const source = telemTest.source<number>(0);
     m.stack.driver.update([...path, `cell-${i}`], value.Value.TYPE, {
       box: box.construct(
         (i % COLUMNS) * CELL_WIDTH,
@@ -42,7 +42,7 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
         CELL_WIDTH,
         CELL_HEIGHT,
       ),
-      telem: telemTest.stringSourceSpec(source),
+      telem: telemTest.numberSourceSpec(source),
       clip: true,
       color: colorOf(i),
     });

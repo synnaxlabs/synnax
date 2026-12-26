@@ -236,6 +236,19 @@ describe("remote", () => {
       expect(end).toBeUndefined();
     });
 
+    it("should report no arrival before the first sample of a channel", async () => {
+      const core = createCore({ now: START });
+      const source = createNumber(connect(core), core.data[0].key);
+      const handler = vi.fn();
+      source.onChange(handler);
+      await expect.poll(() => source.value().status.variant, POLL).toBe("success");
+      expect(source.value().data).toBeNaN();
+      expect(handler).not.toHaveBeenCalled();
+      core.advance(RATE.period);
+      await expect.poll(() => handler.mock.calls.length, POLL).toBe(1);
+      expect(source.value().data).not.toBeNaN();
+    });
+
     it("should count each streamed sample as appended", async () => {
       const core = createCore();
       const { key } = core.data[0];
@@ -561,6 +574,72 @@ describe("remote", () => {
         message: "Failed to stream channel",
         description: `You do not have permission to do that. access to channel ${key} denied`,
       });
+    });
+  });
+
+  describe("rolling average", () => {
+    // Serves a bytes channel whose samples spell the numbers that text gives, which
+    // sets each sample exactly. push adds one sample and waits for it.
+    const setup = async (rollingAverage: number, text = (i: number) => `${i}`) => {
+      const core = createCore({ text });
+      const { key } = core.data[0];
+      core.retype(key, DataType.BYTES);
+      const client = connect(core);
+      const subscribe = vi.spyOn(client.feed, "subscribe");
+      const props = { channel: key, rollingAverage };
+      const source = new telem.RemoteFactory(client, BREAKER).create(
+        telem.streamChannelValue(props),
+      ) as telem.NumberSource;
+      closers.push(() => source.cleanup?.());
+      const handler = vi.fn();
+      source.onChange(handler);
+      source.value();
+      const heard = async (n: number): Promise<void> =>
+        await expect.poll(() => handler.mock.calls.length, POLL).toBe(n);
+      await heard(1);
+      const push = async (): Promise<number> => {
+        const next = handler.mock.calls.length + 1;
+        core.advance(RATE.period);
+        await heard(next);
+        return source.value().data;
+      };
+      return { core, key, props, source, subscribe, heard, push };
+    };
+
+    it("should average the last samples, and those it holds before it has enough", async () => {
+      const { source, push } = await setup(3);
+      expect(source.value().data).toBe(NEWEST);
+      expect(await push()).toBe(NEWEST + 0.5);
+      expect(await push()).toBe(NEWEST + 1);
+      expect(await push()).toBe(NEWEST + 2);
+    });
+
+    it("should read NaN until a NaN sample leaves the average", async () => {
+      const { push } = await setup(2, (i) => (i === NEWEST + 1 ? "NaN" : `${i}`));
+      expect(await push()).toBeNaN();
+      expect(await push()).toBeNaN();
+      expect(await push()).toBe(NEWEST + 2.5);
+    });
+
+    it("should add no sample for a rewrite of the newest one", async () => {
+      const { core, key, source, push, heard } = await setup(2);
+      await push();
+      await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
+      core.rewrite(key, new TimeRange(START, core.now()), 10);
+      await heard(3);
+      expect(source.value().data).toBe(NEWEST + 0.5);
+    });
+
+    it("should take a new average in place, and refuse another channel", async () => {
+      const { key, props, source, subscribe, push } = await setup(3);
+      await push();
+      await push();
+      expect(source.update?.({ ...props, rollingAverage: 2 })).toBe(true);
+      expect(source.value().data).toBe(NEWEST + 1.5);
+      expect(source.update?.({ channel: key })).toBe(true);
+      expect(source.value().data).toBe(NEWEST + 2);
+      expect(subscribe).toHaveBeenCalledTimes(1);
+      expect(source.update?.({ ...props, channel: key + 1 })).toBe(false);
     });
   });
 

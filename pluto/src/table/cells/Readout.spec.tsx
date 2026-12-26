@@ -23,7 +23,6 @@ import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
 const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
@@ -333,7 +332,7 @@ describe("Cell.Readout", () => {
       expect(footer).toBeGreaterThan(0);
       expect(strip?.scale).toEqual(REDLINE);
       expect(strip?.source).toEqual(
-        Value.numberSource({ channel: 7, rollingAverage: 4 }),
+        telem.streamChannelValue({ channel: 7, rollingAverage: 4 }),
       );
       expect(cell?.style.backgroundColor).toBe("");
     });

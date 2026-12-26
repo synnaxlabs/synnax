@@ -20,6 +20,7 @@ import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { Value } from "@/vis/value";
 
 // The level that a new readout stores.
@@ -82,7 +83,7 @@ const Number = ({
     // A number with no names has units beside it. Another takes the place of a name.
     group: names == null ? { units, range } : undefined,
     location: location.CENTER,
-    telem: Value.stringSource({ channel, precision, notation }),
+    telem: telem.streamChannelValue({ channel }),
     precision,
     notation,
     minWidth: 0,
