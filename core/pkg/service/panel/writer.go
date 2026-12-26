@@ -130,34 +130,22 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // checkTabs returns a gorp.OwnerError when a tab of next that prev does not hold shows
-// a record of another project. When next has another project than prev, or prev is nil,
-// it
-// checks every tab. A tab holds any resource, so no reference of the table covers it.
+// a record of another project. prev is nil for a new panel. A tab holds any resource,
+// so no reference of the table covers it. A move of the panel into another project
+// keeps its tabs, because most of them show records of the project that it leaves.
 func (w Writer) checkTabs(ctx context.Context, prev, next *Panel) error {
 	var held []resource.ID
-	if prev != nil && prev.Project != nil && *prev.Project == *next.Project {
+	if prev != nil {
 		held = ResourceRefs(prev.Root)
 	}
-	owner := gorp.NewTarget(string(resource.TypeProject), *next.Project)
+	var added []gorp.Target
 	for _, id := range ResourceRefs(next.Root) {
-		if slices.Contains(held, id) {
-			continue
+		if !slices.Contains(held, id) {
+			added = append(added, gorp.Target{Table: string(id.Type), Key: id.Key})
 		}
-		target := gorp.Target{Table: string(id.Type), Key: id.Key}
-		targetOwner, err := gorp.OwnerOf(ctx, w.tx, target)
-		if err != nil {
-			return err
-		}
-		if targetOwner == (gorp.Target{}) || targetOwner == owner {
-			continue
-		}
-		return validate.PathedError(gorp.OwnerError{Links: []gorp.CrossedLink{{
-			Holder:      gorp.NewTarget(tableName, next.Key),
-			HolderOwner: owner,
-			Target:      target,
-			TargetOwner: targetOwner,
-			Reference:   "tabs",
-		}}}, "root")
 	}
-	return nil
+	return validate.PathedError(
+		w.table.CheckOwners(ctx, w.tx, next, "tabs", added...),
+		"root",
+	)
 }

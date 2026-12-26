@@ -308,7 +308,9 @@ would break the rule is refused, and the plan lists the links in the way. The ch
 covers only the links that a write adds, so a link that an older release stored keeps
 working, such as a panel's link to a view of another project. No path can name its
 target, so an export leaves the link out and lists it, and an apply keeps the record's
-link, as for a marked field (§4.0).
+link, as for a marked field (§4.0). The tabs of a panel and the pages of a schematic are
+checked only when a write adds one. A panel moves alone, and most of its tabs show views
+of the project that it leaves, so a move keeps them.
 
 ### 4.3 Devices and wiring
 

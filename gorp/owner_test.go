@@ -11,13 +11,16 @@ package gorp_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -60,13 +63,23 @@ func ownedBy[E gorp.Entry[string]](
 	name, table string,
 	owner func(E) string,
 ) *gorp.KeyReference[string, E, string] {
+	return placedIn(name, table, true, owner)
+}
+
+// placedIn returns the Place reference named name, to the entry of table that target
+// returns the key of.
+func placedIn[E gorp.Entry[string]](
+	name, table string,
+	owner bool,
+	target func(E) string,
+) *gorp.KeyReference[string, E, string] {
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, E, string]{
 		Name:     name,
 		Table:    table,
 		OnDelete: gorp.Cascade,
 		Kind:     gorp.Place,
-		Owner:    true,
-		Targets:  func(e E) []string { return present(owner(e)) },
+		Owner:    owner,
+		Targets:  func(e E) []string { return present(target(e)) },
 	})
 }
 
@@ -103,9 +116,16 @@ var _ = Describe("Owner", func() {
 		views    *gorp.Table[string, *ownView]
 		ranges   *gorp.Table[string, *ownRange]
 	)
-	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+	// openDB wraps store as db and starts its Run.
+	openDB := func(store kv.DB) {
+		GinkgoHelper()
+		db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
+	}
+	// openTables opens each table on db and stores two projects, with channels and
+	// tasks in and out of them.
+	openTables := func(ctx context.Context) {
+		GinkgoHelper()
 		projects = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *ownProject]{
 			DB:   db,
 			Name: "project",
@@ -183,6 +203,10 @@ var _ = Describe("Owner", func() {
 		Expect(tasks.NewCreate().Entries(&[]*ownTask{
 			{Key: "read_3", Project: "stand_3"}, {Key: "read"},
 		}).Exec(ctx, db)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		openDB(memkv.New())
+		openTables(ctx)
 	})
 	createView := func(ctx context.Context, tx gorp.Tx, v ownView) error {
 		return views.NewCreate().Entry(&v).Exec(ctx, tx)
@@ -326,6 +350,30 @@ var _ = Describe("Owner", func() {
 			})).To(Succeed())
 		})
 
+		It("Should stay through a write while the index loads", func(ctx SpecContext) {
+			gated := &gatedKV{
+				DB:      memkv.New(),
+				match:   []byte("ownView"),
+				held:    make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			release := sync.OnceFunc(func() { close(gated.release) })
+			openDB(gated)
+			crossing := ownView{
+				Key: "v", Project: "stand_3", Channels: []string{"pt_4"},
+			}
+			Expect(gorp.WrapWriter[string, *ownView](db).Set(ctx, &crossing)).
+				To(Succeed())
+			openTables(ctx)
+			DeferCleanup(release)
+			Eventually(gated.held).Should(BeClosed())
+			written := make(chan error, 1)
+			go func() { written <- createView(ctx, db, crossing) }()
+			Consistently(written).ShouldNot(Receive())
+			release()
+			Eventually(written).Should(Receive(BeNil()))
+		})
+
 		It("Should be refused when a write adds it again", func(ctx SpecContext) {
 			Expect(createView(ctx, db, ownView{Key: "v", Project: "stand_3"})).
 				To(Succeed())
@@ -365,10 +413,10 @@ var _ = Describe("Owner", func() {
 				Key: "v", Project: "stand_3", Channels: []string{"pt_3"},
 			})).To(Succeed())
 			Expect(moveChannel(ctx, db, "pt_3", "stand_4")).To(crosses(viewLink))
-			var c ownChannel
+			c := &ownChannel{}
 			Expect(channels.NewRetrieve().
 				Where(gorp.MatchKeys[string, *ownChannel]("pt_3")).
-				Entry(new(&c)).
+				Entry(&c).
 				Exec(ctx, db)).To(Succeed())
 			Expect(c.Project).To(Equal("stand_3"))
 		})
@@ -472,24 +520,94 @@ var _ = Describe("Owner", func() {
 		})
 	})
 
-	Describe("OwnerOf", func() {
-		It("Should return the last owner of the chain", func(ctx SpecContext) {
-			Expect(createConfig(ctx, db, ownConfig{Key: "read_3"})).To(Succeed())
-			Expect(createConfig(ctx, db, ownConfig{Key: "read"})).To(Succeed())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for record, owner := range map[gorp.Target]gorp.Target{
-					target("channel", "pt_3"):    stand3,
-					target("channel", "ambient"): {},
-					target("channel", "gone"):    {},
-					target("config", "read_3"):   stand3,
-					target("config", "read"):     {},
-					target("project", "stand_3"): {},
-					target("nothing", "a"):       {},
-				} {
-					Expect(gorp.OwnerOf(ctx, tx, record)).To(Equal(owner), record.Key)
-				}
-				return nil
+	Describe("The commit of a refused move", func() {
+		It("Should run no work of BeforeCommit", func(ctx SpecContext) {
+			Expect(createView(ctx, db, ownView{
+				Key: "v", Project: "stand_3", Channels: []string{"pt_3"},
 			})).To(Succeed())
+			var ran bool
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				gorp.BeforeCommit(tx, func(context.Context) error {
+					ran = true
+					return nil
+				})
+				return moveChannel(ctx, tx, "pt_3", "stand_4")
+			})).To(MatchError(validate.ErrValidation))
+			Expect(ran).To(BeFalse())
+		})
+
+		It("Should check a move by the work of BeforeCommit", func(ctx SpecContext) {
+			Expect(createView(ctx, db, ownView{
+				Key: "v", Project: "stand_3", Channels: []string{"pt_3"},
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				gorp.BeforeCommit(tx, func(ctx context.Context) error {
+					return moveChannel(ctx, tx, "pt_3", "stand_4")
+				})
+				return nil
+			})).To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("CheckOwners", func() {
+		check := func(
+			ctx context.Context,
+			v ownView,
+			targets ...gorp.Target,
+		) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return views.CheckOwners(ctx, tx, &v, "tabs", targets...)
+			})
+		}
+
+		DescribeTable("Should accept",
+			func(ctx SpecContext, v ownView, targets ...gorp.Target) {
+				Expect(createConfig(ctx, db, ownConfig{Key: "read_3"})).To(Succeed())
+				Expect(check(ctx, v, targets...)).To(Succeed())
+			},
+			Entry("no target", ownView{Key: "v", Project: "stand_3"}),
+			Entry("targets of the owner of the entry",
+				ownView{Key: "v", Project: "stand_3"},
+				gorp.Target{Table: "channel", Key: "pt_3"},
+				gorp.Target{Table: "config", Key: "read_3"}),
+			Entry("a target with no owner, one that is gone, and an owner",
+				ownView{Key: "v", Project: "stand_3"},
+				gorp.Target{Table: "channel", Key: "ambient"},
+				gorp.Target{Table: "channel", Key: "gone"},
+				gorp.Target{Table: "project", Key: "stand_4"}),
+			Entry("a target of a table that is not open",
+				ownView{Key: "v"}, gorp.Target{Table: "nothing", Key: "a"}),
+		)
+
+		It("Should list each link to another owner", func(ctx SpecContext) {
+			link := gorp.CrossedLink{
+				Holder:      target("view", "v"),
+				HolderOwner: stand4,
+				Target:      target("channel", "pt_3"),
+				TargetOwner: stand3,
+				Reference:   "tabs",
+			}
+			second := link
+			second.Target = target("task", "read_3")
+			Expect(check(
+				ctx,
+				ownView{Key: "v", Project: "stand_4"},
+				link.Target,
+				target("channel", "pt_4"),
+				second.Target,
+			)).To(crosses(link, second))
+			link.HolderOwner = gorp.Target{}
+			Expect(check(ctx, ownView{Key: "v"}, link.Target)).To(crosses(link))
+		})
+
+		It("Should list at most ten links", func(ctx SpecContext) {
+			owner, ok := errors.AsType[gorp.OwnerError](check(
+				ctx,
+				ownView{Key: "v"},
+				slices.Repeat([]gorp.Target{target("channel", "pt_3")}, 12)...,
+			))
+			Expect(ok).To(BeTrue())
+			Expect(owner.Links).To(HaveLen(10))
 		})
 
 		It("Should see the writes of the transaction", func(ctx SpecContext) {
@@ -497,11 +615,34 @@ var _ = Describe("Owner", func() {
 				if err := moveChannel(ctx, tx, "ambient", "stand_4"); err != nil {
 					return err
 				}
-				Expect(gorp.OwnerOf(ctx, tx, target("channel", "ambient"))).
-					To(Equal(stand4))
-				return nil
+				return views.CheckOwners(
+					ctx,
+					tx,
+					&ownView{Key: "v", Project: "stand_3"},
+					"tabs",
+					target("channel", "ambient"),
+				)
+			})).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should accept any target from a table with LinksAnyOwner", func(
+			ctx SpecContext,
+		) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return ranges.CheckOwners(
+					ctx, tx, &ownRange{Key: "r"}, "tabs", target("channel", "pt_3"),
+				)
 			})).To(Succeed())
 		})
+	})
+
+	It("Should mark the owner in the list of references", func() {
+		Expect(db.References("project")).To(ContainElement(gorp.ReferenceInfo{
+			ID:       gorp.ReferenceID{Table: "channel", Name: "project"},
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Owner:    true,
+		}))
 	})
 
 	Describe("The config", func() {

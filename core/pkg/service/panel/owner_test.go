@@ -110,19 +110,26 @@ var _ = Describe("Tabs of another project", func() {
 		)).To(Succeed())
 	})
 
-	It("Should check every tab of a panel that moves into another project", func(
+	It("Should keep the tabs of a panel that moves into another project", func(
 		ctx SpecContext,
 	) {
-		plot := createPlot(ctx, proj.Key)
-		p := createPanel(ctx, plotTab(plot))
-		Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(other.Key))).
-			To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"cannot reference lineplot "+plot.Key.String()+" of project "+
-						proj.Key.String(),
-				)),
-			))
+		p := createPanel(ctx, plotTab(createPlot(ctx, proj.Key)))
+		w := svc.NewWriter(tx)
+		Expect(w.Apply(ctx, p.Key, setProject(other.Key))).To(Succeed())
+		Expect(w.Apply(ctx, p.Key, insert(plotTab(createPlot(ctx, other.Key))))).
+			To(Succeed())
+	})
+
+	It("Should check a new tab against the project that the same batch sets", func(
+		ctx SpecContext,
+	) {
+		p := createPanel(ctx)
+		Expect(svc.NewWriter(tx).Apply(
+			ctx,
+			p.Key,
+			setProject(other.Key),
+			insert(plotTab(createPlot(ctx, other.Key))),
+		)).To(Succeed())
 	})
 
 	It("Should accept a tab that shows a record with no project", func(
@@ -140,6 +147,10 @@ var _ = Describe("Tabs of another project", func() {
 			panel.Tab{Variant: panel.ResourceTab{
 				Key:      uuid.New(),
 				Resource: lineplot.ResourceID(uuid.New()),
+			}},
+			panel.Tab{Variant: panel.ResourceTab{
+				Key:      uuid.New(),
+				Resource: resource.ID{Type: resource.TypeLineplot, Key: "no-uuid"},
 			}},
 		)
 	})

@@ -966,6 +966,9 @@ func (c *fieldCollector) collect(
 			return err
 		}
 	}
+	if err := checkOneOwner(c.typ, c.refs); err != nil {
+		return err
+	}
 	nested, err := retrieveNestedRefs(
 		c.typ, c.ownTable, keyType, entry, c.rt, c.table, c.r, c.ctx,
 	)

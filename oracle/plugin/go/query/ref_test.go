@@ -893,6 +893,21 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			"@ref field parent cannot name an owner of its own type"),
+		Entry("to a second owner", `rack rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}
+			spare rack.Key? {
+				@ref {
+					on_delete cascade
+					kind      place
+					owner
+				}
+			}`,
+			"@ref fields rack and spare both name the owner, and a record has one"),
 		Entry("with an index", `rack rack.Key {
 				@ref on_delete restrict
 				@ref kind use

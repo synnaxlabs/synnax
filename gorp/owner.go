@@ -12,11 +12,10 @@ package gorp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -76,18 +75,27 @@ func (e OwnerError) Error() string {
 // Unwrap returns validate.ErrValidation.
 func (OwnerError) Unwrap() error { return validate.ErrValidation }
 
-// OwnerOf returns the owner of the entry that target names, as seen by tx: the last
-// entry of the chain that starts at target and follows the Owner reference of each
-// table. It returns the zero Target when an entry of the chain has no owner, and when
-// no open table holds target.
-func OwnerOf(ctx context.Context, tx Tx, target Target) (Target, error) {
-	r := txDB(tx).registry
-	if !r.holds(target.Table) {
-		return Target{}, nil
+// crossed returns the link from holder, an entry of holderOwner, to target, an entry of
+// targetOwner, and whether KeyReferenceConfig.Owner refuses it.
+func crossed(
+	holder, holderOwner, target, targetOwner Target,
+	reference string,
+) (CrossedLink, bool) {
+	if targetOwner == (Target{}) || targetOwner == holderOwner {
+		return CrossedLink{}, false
 	}
-	return r.ownerOf(ctx, tx, target)
+	return CrossedLink{
+		Holder:      holder,
+		HolderOwner: holderOwner,
+		Target:      target,
+		TargetOwner: targetOwner,
+		Reference:   reference,
+	}, true
 }
 
+// ownerOf returns the owner of the entry that target names, as seen by tx: the last
+// entry of the chain that starts at target and follows the Owner reference of each
+// table. It returns the zero Target when an entry of the chain has no owner.
 func (r *registry) ownerOf(
 	ctx context.Context,
 	tx Tx,
@@ -121,21 +129,49 @@ func (t *Table[K, E]) heldOwner(ctx context.Context, tx Tx, k string) (Target, e
 	if err != nil {
 		return Target{}, err
 	}
-	links, known := t.owner.indexedLinks(nil, tx, pk)
-	if !known {
-		_, e, err := t.entry(ctx, tx, k)
-		if errors.Is(err, query.ErrNotFound) {
-			return Target{}, nil
+	held, err := t.owner.heldBy(ctx, tx, pk)
+	if err != nil || len(held) == 0 {
+		return Target{}, err
+	}
+	return held[0], nil
+}
+
+// uses implements registeredTable.
+func (t *Table[K, E]) uses(ctx context.Context, tx Tx, k string) ([]use, error) {
+	if t.anyOwner {
+		return nil, nil
+	}
+	pk, err := key.Parse[K](k)
+	if err != nil {
+		return nil, err
+	}
+	var uses []use
+	for _, ref := range t.references {
+		if ref.linkKind() != Use {
+			continue
 		}
+		held, err := ref.heldBy(ctx, tx, pk)
 		if err != nil {
-			return Target{}, err
+			return nil, err
 		}
-		links = t.owner.links(nil, e)
+		for _, target := range held {
+			uses = append(uses, use{target: target, reference: ref.Name()})
+		}
 	}
-	if len(links) == 0 {
-		return Target{}, nil
+	return uses, nil
+}
+
+// keysOf implements registeredTable.
+func (t *Table[K, E]) keysOf(targets []Target) (any, error) {
+	keys := make([]K, len(targets))
+	for i, target := range targets {
+		k, err := key.Parse[K](target.Key)
+		if err != nil {
+			return nil, err
+		}
+		keys[i] = k
 	}
-	return links[0].Target, nil
+	return keys, nil
 }
 
 // ownerOf returns the owner of e as a write of e to tx leaves it.
@@ -157,77 +193,46 @@ func (t *Table[K, E]) ownerOf(ctx context.Context, tx Tx, e E) (Target, error) {
 	return t.db.registry.ownerOf(ctx, tx, held[0])
 }
 
-// moves reports whether a write of e to tx changes the entry that owns e directly. It
-// is true while the index of the Owner reference has not loaded.
-func (t *Table[K, E]) moves(tx Tx, e E) bool {
-	if t.owner == nil {
-		return false
-	}
-	stored, known := t.owner.indexedLinks(nil, tx, e.GorpKey())
-	if !known {
-		return true
-	}
-	next := t.owner.targets(e)
-	if len(stored) == 0 || len(next) == 0 {
-		return len(stored) != len(next)
-	}
-	return stored[0].Target != next[0]
-}
-
-// crossedLinks implements registeredTable.
-func (t *Table[K, E]) crossedLinks(
+// CheckOwners returns an OwnerError when KeyReferenceConfig.Owner refuses a link from e
+// to one of targets. It reads the owner of e from e, and the owner of each target from
+// tx. Call it before a write of e, with the targets that the write adds, for links that
+// no Reference of the table holds. reference names those links in the error. A target
+// that is no key of an open table has no owner.
+func (t *Table[K, E]) CheckOwners(
 	ctx context.Context,
 	tx Tx,
-	k string,
-	owner Target,
-) ([]CrossedLink, error) {
-	if t.anyOwner {
-		return nil, nil
+	e E,
+	reference string,
+	targets ...Target,
+) error {
+	if len(targets) == 0 || t.anyOwner {
+		return nil
 	}
-	pk, err := key.Parse[K](k)
+	owner, err := t.ownerOf(ctx, tx, e)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var (
-		e       E
-		read    bool
-		crossed []CrossedLink
-	)
-	for _, ref := range t.references {
-		if ref.linkKind() == Place {
+	var links []CrossedLink
+	for _, target := range targets {
+		table, ok := t.db.registry.openTable(target.Table)
+		if !ok || !table.canonical(target.Key) {
 			continue
 		}
-		links, known := ref.indexedLinks(nil, tx, pk)
-		if !known {
-			if !read {
-				if _, e, err = t.entry(ctx, tx, k); errors.Is(err, query.ErrNotFound) {
-					return nil, nil
-				}
-				if err != nil {
-					return nil, err
-				}
-				read = true
-			}
-			links = ref.links(nil, e)
+		targetOwner, err := t.db.registry.ownerOf(ctx, tx, target)
+		if err != nil {
+			return err
 		}
-		for _, link := range links {
-			targetOwner, err := t.db.registry.ownerOf(ctx, tx, link.Target)
-			if err != nil {
-				return nil, err
-			}
-			if targetOwner == (Target{}) || targetOwner == owner {
-				continue
-			}
-			crossed = append(crossed, CrossedLink{
-				Holder:      Target{Table: t.name, Key: k},
-				HolderOwner: owner,
-				Target:      link.Target,
-				TargetOwner: targetOwner,
-				Reference:   ref.Name(),
-			})
+		link, refused := crossed(
+			NewTarget(t.name, e.GorpKey()), owner, target, targetOwner, reference,
+		)
+		if refused {
+			links = append(links, link)
 		}
 	}
-	return crossed, nil
+	if len(links) == 0 {
+		return nil
+	}
+	return OwnerError{Links: links[:min(len(links), maxCrossedLinks)]}
 }
 
 // checkOwners returns an OwnerError when one of added, the targets that a write of e
@@ -239,7 +244,7 @@ func (r *reference[K, E, T]) checkOwners(
 	e E,
 	added []T,
 ) error {
-	if len(added) == 0 || r.kind == Place || t.anyOwner {
+	if len(added) == 0 {
 		return nil
 	}
 	owner, err := t.ownerOf(ctx, tx, e)
@@ -252,18 +257,24 @@ func (r *reference[K, E, T]) checkOwners(
 		if err != nil {
 			return err
 		}
-		if targetOwner == (Target{}) || targetOwner == owner {
-			continue
+		link, refused := crossed(
+			NewTarget(t.name, e.GorpKey()), owner, target, targetOwner, r.name,
+		)
+		if refused {
+			return r.atTarget(e, v, OwnerError{Links: []CrossedLink{link}})
 		}
-		return r.atTarget(e, v, OwnerError{Links: []CrossedLink{{
-			Holder:      NewTarget(t.name, e.GorpKey()),
-			HolderOwner: owner,
-			Target:      target,
-			TargetOwner: targetOwner,
-			Reference:   r.name,
-		}}})
 	}
 	return nil
+}
+
+// changesOwner reports whether a write that gives the entry with key k the targets held
+// changes the target that the entry holds in scope, which is stored. It is false for an
+// entry that does not exist.
+func (r *reference[K, E, T]) changesOwner(scope *txState, k K, stored, held []T) bool {
+	if slices.Equal(stored, held) {
+		return false
+	}
+	return len(stored) > 0 || r.store.Current(scope, k, nil)
 }
 
 // checkMoves returns an OwnerError when a link that a record of moved holds, or that
@@ -273,12 +284,20 @@ func (r *registry) checkMoves(ctx context.Context, tx Tx, moved []Target) error 
 	c := moveCheck{
 		registry: r,
 		tx:       tx,
+		waiting:  make(map[string][]Target),
 		passed:   make(set.Set[Target], len(moved)),
+		owners:   make(map[Target]Target, len(moved)),
 		found:    make(set.Set[CrossedLink]),
 	}
-	c.enqueue(moved...)
-	for i := 0; i < len(c.queue) && len(c.crossed) < maxCrossedLinks; i++ {
-		if err := c.check(ctx, c.queue[i]); err != nil {
+	for _, record := range moved {
+		c.enqueue(record)
+	}
+	for len(c.tables) > 0 && len(c.crossed) < maxCrossedLinks {
+		table := c.tables[0]
+		records := c.waiting[table]
+		c.tables = c.tables[1:]
+		delete(c.waiting, table)
+		if err := c.check(ctx, table, records); err != nil {
 			return err
 		}
 	}
@@ -292,109 +311,125 @@ func (r *registry) checkMoves(ctx context.Context, tx Tx, moved []Target) error 
 type moveCheck struct {
 	registry *registry
 	tx       Tx
-	// queue holds each record to check once. passed holds the same records.
-	queue  []Target
+	// waiting holds the records to check by table, and tables the names of those tables
+	// in the order to check them.
+	waiting map[string][]Target
+	tables  []string
+	// passed holds each record that waiting held.
 	passed set.Set[Target]
+	// owners holds the owner of each record that the check read.
+	owners map[Target]Target
 	// crossed holds each crossed link once, in the order that the check finds them.
 	// found holds the same links.
 	crossed []CrossedLink
 	found   set.Set[CrossedLink]
 }
 
-func (c *moveCheck) enqueue(records ...Target) {
-	for _, record := range records {
-		if !c.passed.Contains(record) {
-			c.passed.Add(record)
-			c.queue = append(c.queue, record)
-		}
+func (c *moveCheck) enqueue(record Target) {
+	if c.passed.Contains(record) {
+		return
 	}
+	c.passed.Add(record)
+	if _, ok := c.waiting[record.Table]; !ok {
+		c.tables = append(c.tables, record.Table)
+	}
+	c.waiting[record.Table] = append(c.waiting[record.Table], record)
 }
 
-func (c *moveCheck) add(links ...CrossedLink) {
-	for _, l := range links {
-		if !c.found.Contains(l) {
-			c.found.Add(l)
-			c.crossed = append(c.crossed, l)
-		}
+func (c *moveCheck) ownerOf(ctx context.Context, record Target) (Target, error) {
+	if owner, ok := c.owners[record]; ok {
+		return owner, nil
 	}
-}
-
-// check adds each crossed link that record holds and each that points at it, and
-// enqueues the records that it owns.
-func (c *moveCheck) check(ctx context.Context, record Target) error {
 	owner, err := c.registry.ownerOf(ctx, c.tx, record)
 	if err != nil {
-		return err
+		return Target{}, err
 	}
-	table, err := c.registry.table(record.Table)
+	c.owners[record] = owner
+	return owner, nil
+}
+
+// compare adds the link from holder to target through reference when it crosses.
+func (c *moveCheck) compare(
+	ctx context.Context,
+	holder, target Target,
+	reference string,
+) error {
+	holderOwner, err := c.ownerOf(ctx, holder)
 	if err != nil {
 		return err
 	}
-	links, err := table.crossedLinks(ctx, c.tx, record.Key, owner)
+	targetOwner, err := c.ownerOf(ctx, target)
 	if err != nil {
 		return err
 	}
-	c.add(links...)
-	for _, ref := range c.registry.referencesTo(record.Table) {
-		switch {
-		case ref.ownerReference():
-			err = c.enqueueOwned(ctx, ref, record)
-		case ref.linkKind() == Use && owner != (Target{}):
-			err = c.checkHolders(ctx, ref, record, owner)
-		}
+	link, refused := crossed(holder, holderOwner, target, targetOwner, reference)
+	if refused && !c.found.Contains(link) {
+		c.found.Add(link)
+		c.crossed = append(c.crossed, link)
+	}
+	return nil
+}
+
+// check adds each crossed link that one of records holds and each that points at one,
+// and enqueues the records that they own. records are of the table named name.
+func (c *moveCheck) check(ctx context.Context, name string, records []Target) error {
+	table, err := c.registry.table(name)
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		uses, err := table.uses(ctx, c.tx, record.Key)
 		if err != nil {
+			return err
+		}
+		for _, u := range uses {
+			if err = c.compare(ctx, record, u.target, u.reference); err != nil {
+				return err
+			}
+		}
+	}
+	keys, err := table.keysOf(records)
+	if err != nil {
+		return err
+	}
+	for _, ref := range c.registry.referencesTo(name) {
+		if !ref.ownerReference() && ref.linkKind() != Use {
+			continue
+		}
+		if err = c.checkHolders(ctx, ref, records, keys); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// enqueueOwned enqueues each record that record owns through ref.
-func (c *moveCheck) enqueueOwned(
-	ctx context.Context,
-	ref registeredReference,
-	record Target,
-) error {
-	keys, err := ref.dependentsOf(ctx, c.tx, record)
-	if err != nil {
-		return err
-	}
-	for _, k := range keys {
-		c.enqueue(Target{Table: ref.referenceID().Table, Key: k})
-	}
-	return nil
-}
-
-// checkHolders adds the link of each record that holds record through ref and does not
-// belong to owner, the owner of record.
+// checkHolders enqueues each record that holds one of records through ref when ref is
+// an Owner reference, and otherwise adds the link of each when it crosses. keys are the
+// keys of records.
 func (c *moveCheck) checkHolders(
 	ctx context.Context,
 	ref registeredReference,
-	record, owner Target,
+	records []Target,
+	keys any,
 ) error {
 	id := ref.referenceID()
 	table, err := c.registry.table(id.Table)
-	if err != nil || table.linksAnyOwner() {
+	if err != nil || (table.linksAnyOwner() && !ref.ownerReference()) {
 		return err
 	}
-	keys, err := ref.dependentsOf(ctx, c.tx, record)
+	holders, err := ref.dependents(ctx, c.tx, records, keys)
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		holder := Target{Table: id.Table, Key: k}
-		holderOwner, err := c.registry.ownerOf(ctx, c.tx, holder)
-		if err != nil {
-			return err
-		}
-		if holderOwner != owner {
-			c.add(CrossedLink{
-				Holder:      holder,
-				HolderOwner: holderOwner,
-				Target:      record,
-				TargetOwner: owner,
-				Reference:   id.Name,
-			})
+	for i, held := range holders {
+		slices.Sort(held)
+		for _, k := range held {
+			holder := Target{Table: id.Table, Key: k}
+			if ref.ownerReference() {
+				c.enqueue(holder)
+			} else if err = c.compare(ctx, holder, records[i], id.Name); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

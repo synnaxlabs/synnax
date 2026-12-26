@@ -134,6 +134,9 @@ type Reference[K Key, E Entry[K]] interface {
 	// k, with the changes of tx applied. It reports false when the index has not
 	// loaded.
 	indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
+	// heldBy returns the targets that the index holds for the entry with key k, with
+	// the changes of tx applied. It waits for the index to load.
+	heldBy(ctx context.Context, tx Tx, k K) ([]Target, error)
 	registeredReference
 }
 
@@ -515,6 +518,21 @@ func (r *reference[K, E, T]) indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
 	return out, true
 }
 
+func (r *reference[K, E, T]) heldBy(ctx context.Context, tx Tx, k K) ([]Target, error) {
+	if err := r.store.Wait(ctx); err != nil {
+		return nil, err
+	}
+	held, _ := r.store.Held(scopeOf(tx), k)
+	if len(held) == 0 {
+		return nil, nil
+	}
+	out := make([]Target, len(held))
+	for i, t := range held {
+		out[i] = r.format(t)
+	}
+	return out, nil
+}
+
 func (r *reference[K, E, T]) detachTarget(e E, target Target) bool {
 	if r.detach == nil {
 		return false
@@ -874,6 +892,14 @@ func (r *reference[K, E, T]) check(
 	relations bool,
 ) (bool, error) {
 	k, held := e.GorpKey(), r.targetsOf(e)
+	checksOwner := r.kind == Use && !t.anyOwner
+	if r.isOwner || checksOwner {
+		// Until the index loads, a stored target looks like one that this write adds.
+		// After a failed load it still does, so the write checks each target.
+		if err := r.store.Wait(ctx); err != nil && ctx.Err() != nil {
+			return false, err
+		}
+	}
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
 	var added []T
@@ -884,10 +910,16 @@ func (r *reference[K, E, T]) check(
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
-		added = append(added, v)
+		if checksOwner {
+			added = append(added, v)
+		}
 	}
 	if err := r.checkOwners(ctx, tx, t, e, added); err != nil {
 		return false, err
+	}
+	if r.isOwner && r.changesOwner(scopeOf(tx), k, stored, held) {
+		state := tx.txIdentity()
+		state.moved = append(state.moved, NewTarget(t.name, k))
 	}
 	if r.checkTarget != nil {
 		for _, v := range held {

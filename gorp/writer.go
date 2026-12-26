@@ -222,9 +222,6 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 			return err
 		}
 	}
-	if w.table != nil && changes.present(s) && w.table.moves(w.tx, entry) {
-		state.moved = append(state.moved, s.record)
-	}
 	data, err := w.tx.Encode(entry)
 	if err != nil {
 		return err

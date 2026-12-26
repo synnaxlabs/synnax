@@ -307,6 +307,27 @@ func ownerProblem(info refInfo, ownTable string) string {
 	return ""
 }
 
+// checkOneOwner errors when more than one of refs, the references of typ, names the
+// owner of the record.
+func checkOneOwner(typ resolution.Type, refs []refInfo) error {
+	first := ""
+	for _, ref := range refs {
+		if !ref.Owner {
+			continue
+		}
+		if first != "" {
+			return errors.Newf(
+				"%s: @ref fields %s and %s both name the owner, and a record has one",
+				typ.QualifiedName,
+				first,
+				ref.FieldName,
+			)
+		}
+		first = ref.FieldName
+	}
+	return nil
+}
+
 // refError returns the error of the @ref field of typ with problem.
 func refError(typ resolution.Type, field resolution.Field, problem string) error {
 	return errors.Newf("%s: @ref field %s %s", typ.QualifiedName, field.Name, problem)

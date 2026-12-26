@@ -32,10 +32,44 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// The records of a table with no owner count as Core-wide, so their links to records of
+// a project are refused. A new table that forgets its owner fails here.
+var _ = Describe("Tables with links to records of a project", func() {
+	It("Should each have an owner, except labels and ranges", func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		MustOpenContext(svclayer.Open(ctx, node))
+		var (
+			owned   = make(set.Set[string])
+			holders = make(set.Set[string])
+			tables  = node.DB.ReferencedTables()
+		)
+		for _, table := range tables {
+			for _, ref := range node.DB.References(table) {
+				if ref.Owner {
+					owned.Add(ref.ID.Table)
+				}
+			}
+		}
+		for _, table := range tables {
+			if !owned.Contains(table) {
+				continue
+			}
+			for _, ref := range node.DB.References(table) {
+				if ref.Kind == gorp.Use {
+					holders.Add(ref.ID.Table)
+				}
+			}
+		}
+		Expect(holders.Difference(owned).Slice()).To(ConsistOf("label", "range"))
+	})
+})
 
 var _ = Describe("Links between projects", Ordered, func() {
 	var (
@@ -179,6 +213,57 @@ var _ = Describe("Links between projects", Ordered, func() {
 		foreign := create(stand4)
 		Expect(save(foreign)).To(crossedLink(icd.ResourceID(foreign.Key), stand4))
 		Expect(save(create(stand3))).To(Succeed())
+	})
+
+	It("Should check a task config against the project that the same batch sets", func(
+		ctx SpecContext,
+	) {
+		ic := icd.ICD{
+			Name:    uuid.New().String(),
+			Project: &stand4.Key,
+			Messages: []icd.Message{{
+				Key:     uuid.New(),
+				Name:    "Setpoints",
+				Payload: icd.Payload{Variant: icd.JSONPayload{}},
+			}},
+		}
+		tsk := task.Task{
+			Type:    kafka.WriteTaskType,
+			Name:    uuid.New().String(),
+			Project: &stand3.Key,
+			Config:  msgpack.EncodedJSON{"targets": []any{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
+				return err
+			}
+			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		use := task.NewSetAction(task.SetPayload{
+			Path: []string{"config", "targets"},
+			Value: []any{map[string]any{
+				"key":     "plant",
+				"topic":   "plant",
+				"icd":     ic.Key.String(),
+				"message": map[string]any{"message": ic.Messages[0].Key.String()},
+			}},
+		})
+		move := task.NewSetAction(task.SetPayload{
+			Path:  []string{"project"},
+			Value: stand4.Key,
+		})
+		apply := func(acts ...task.Action) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Task.NewWriter(tx).Apply(ctx, tsk.Key, acts...)
+				return err
+			})
+		}
+		Expect(apply(use)).To(crossedLink(icd.ResourceID(ic.Key), stand4))
+		Expect(apply(use, move)).To(Succeed())
+		Expect(apply(task.NewSetAction(task.SetPayload{
+			Path:  []string{"project"},
+			Value: stand3.Key,
+		}))).To(crossedLink(icd.ResourceID(ic.Key), stand4))
 	})
 
 	It("Should let a range use the color of any project", func(ctx SpecContext) {
