@@ -235,7 +235,7 @@ def inject_error[T](values: list[T], array_size: int = DEFAULT_ARRAY_SIZE) -> li
         return values[:size]
 
     extra = random.randint(1, 3)
-    return values + [values[-1] for _ in range(extra)]
+    return values + [values[-1]] * extra
 
 
 async def update_arrays(arrays: list[Node], values: list[float]) -> None:

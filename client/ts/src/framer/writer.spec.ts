@@ -400,6 +400,51 @@ describe("Writer", () => {
       expect(f.length).toEqual(5);
     });
 
+    describe("channel objects", () => {
+      it("should write one channel object", async () => {
+        const data = await newStoredChannel(client);
+        {
+          await using writer = await client.openWriter({
+            channels: [data],
+            arrivalTimed: true,
+          });
+          await writer.write(data, [1, 2]);
+          await writer.commit();
+        }
+        const series = await client.read(TimeRange.MAX, data.key);
+        expect(Array.from(series)).toEqual([1, 2]);
+      });
+
+      it("should write a list of the time and channel objects", async () => {
+        const data = await newStoredChannel(client);
+        const other = await newStoredChannel(client);
+        const channels = [data, other];
+        {
+          await using writer = await client.openWriter({
+            start: TimeStamp.seconds(1),
+            channels,
+          });
+          await writer.write(
+            ["time", ...channels],
+            [secondsLinspace(1, 2), [3, 4], [5, 6]],
+          );
+          await writer.commit();
+        }
+        const fr = await client.read(TimeRange.MAX, channels);
+        expect(Array.from(fr.get(data.key))).toEqual([3, 4]);
+        expect(Array.from(fr.get(other.key))).toEqual([5, 6]);
+      });
+
+      it("should set the authority of one channel object", async () => {
+        const data = await newStoredChannel(client);
+        await using writer = await client.openWriter({
+          start: TimeStamp.seconds(1),
+          channels: data,
+        });
+        await expect(writer.setAuthority(data, 100)).resolves.toBeUndefined();
+      });
+    });
+
     test("arrivalTimed refuses a write that holds a time", async () => {
       const data = await newStoredChannel(client);
       const writer = await client.openWriter({

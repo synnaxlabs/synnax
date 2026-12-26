@@ -9,6 +9,7 @@
 
 import { can } from "@synnaxlabs/client";
 
+import { Settings } from "@/app/settings";
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { EtherCAT } from "@/feature/ethercat";
@@ -33,6 +34,7 @@ const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Slave.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,
+  ...Settings.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
 ];
 

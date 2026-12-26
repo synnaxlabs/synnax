@@ -220,39 +220,16 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 	if err = channel.ClearIndexFacts(ctx, p.tx, outputs); err != nil {
 		return err
 	}
-	var (
-		all = slices.Concat(
-			effects.Restricts,
-			effects.Weak,
-			effects.Detaches,
-			effects.Cascades,
-		)
-		streams, uses []gorp.DeleteEffect
-		// others starts with each channel that the index still times.
-		others = p.timed(*r)
-		timing = len(others) > 0
-	)
-	for _, e := range all {
-		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
-		switch {
-		// p.timed gives the channels that the index times.
-		case e.Holder.Table == string(resource.TypeChannel):
-		case id == p.Stream:
-			streams = append(streams, e)
-		default:
-			others = append(others, e)
-			if p.Views.Contains(id) || notUses.Contains(id) {
-				continue
-			}
-			uses = append(uses, e)
-		}
-	}
+	streams, others, uses := p.sortEffects(effects)
+	// others starts with each channel that the index still times.
+	timed := p.timed(*r)
+	others = slices.Concat(timed, others)
 	used := len(uses) > 0 || len(p.Uses[key]) > 0
 	refused := slices.ContainsFunc(effects.Restricts, func(e gorp.DeleteEffect) bool {
 		return slices.Contains(uses, e)
 	})
 	switch {
-	case timing || used && len(r.calcs) > 1 && refused:
+	case len(timed) > 0 || used && len(r.calcs) > 1 && refused:
 		r.fate = fateIndex
 		holders, err := p.holders(ctx, r.index, slices.Concat(streams, others))
 		if err != nil {
@@ -272,6 +249,33 @@ func (p *clockPass) settle(ctx context.Context, r *retiredIndex) error {
 		r.effects = effects
 	}
 	return p.unlist(ctx, *r, streams)
+}
+
+// sortEffects sorts the effects of the delete of an index: streams are those of a Core
+// stream, and others are the rest, less those of a channel, which p.timed gives. uses
+// holds the effects in others that use the samples of the index.
+func (p *clockPass) sortEffects(
+	effects gorp.DeleteEffects,
+) (streams, others, uses []gorp.DeleteEffect) {
+	for _, e := range slices.Concat(
+		effects.Restricts,
+		effects.Weak,
+		effects.Detaches,
+		effects.Cascades,
+	) {
+		id := gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
+		switch {
+		case e.Holder.Table == string(resource.TypeChannel):
+		case id == p.Stream:
+			streams = append(streams, e)
+		default:
+			others = append(others, e)
+			if !p.Views.Contains(id) && !notUses.Contains(id) {
+				uses = append(uses, e)
+			}
+		}
+	}
+	return streams, others, uses
 }
 
 // timed returns an effect for each channel that the index of r times and that no

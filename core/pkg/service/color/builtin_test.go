@@ -69,8 +69,9 @@ var _ = Describe("Built-in named colors", func() {
 	}
 	byName := func(named []color.Named, name string) color.Named {
 		GinkgoHelper()
-		n, ok := lo.Find(named, func(n color.Named) bool { return n.Name == name })
-		Expect(ok).To(BeTrue())
+		n := MustBeOK(
+			lo.Find(named, func(n color.Named) bool { return n.Name == name }),
+		)
 		return n
 	}
 	hex := func(c xcolor.Color) string {

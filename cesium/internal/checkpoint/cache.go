@@ -577,8 +577,9 @@ func (c *Cache) Newest(ch *state.Channel) (state.Ref, bool, error) {
 
 // Scan calls yield with the key and each live record of the part hp, in rising order of
 // key and of identity. kills returns the kills of a key, and false for a key of which
-// hp holds no live record. Scan reads the whole part once, and keeps nothing of it in
-// the cache. It returns the errors of Reaching, before any call of yield.
+// hp holds no live record. Scan reads the part in pieces, and keeps nothing of it in
+// the cache. It returns the errors of Reaching, and can do so after some calls of
+// yield.
 func (c *Cache) Scan(
 	hp state.Part,
 	kills func(key uint32) ([]state.Kill, bool),
@@ -588,20 +589,23 @@ func (c *Cache) Scan(
 	if !ok {
 		return errUnnamed(hp.ID)
 	}
-	channels, err := p.readChannels(c.fs, c.db)
-	if err != nil {
-		return partError(p.part, err)
-	}
-	i := 0
-	for _, ch := range channels {
-		ks, ok := kills(ch.key)
-		marked := latestKills(ks)
-		for _, seg := range ch.segs {
-			if ok && live(hp.Dead, i, p.Generation, ch.key, seg.ID, marked) {
-				yield(ch.key, seg)
-			}
-			i++
+	var (
+		marked map[killTarget]state.Kill
+		key    uint32
+		first  = true
+		holds  bool
+	)
+	if err := c.scan(p, func(i int, k uint32, seg state.Segment) {
+		if first || k != key {
+			var ks []state.Kill
+			ks, holds = kills(k)
+			marked, key, first = latestKills(ks), k, false
 		}
+		if holds && live(hp.Dead, i, p.Generation, k, seg.ID, marked) {
+			yield(k, seg)
+		}
+	}); err != nil {
+		return partError(p.part, err)
 	}
 	return nil
 }
@@ -1051,9 +1055,13 @@ func (c *Cache) layout(p *namedPart, cachedOnly bool) (*partLayout, bool, error)
 	return l, true, nil
 }
 
-// open opens the part id, whose file is name, for reads.
-func (c *Cache) open(name string, id uint64) (xfs.File, error) {
-	f, err := c.fs.Open(name, os.O_RDONLY)
+// open opens the part id, whose file is name, for reads. It tries a failed open again.
+func (c *Cache) open(name string, id uint64) (f xfs.File, err error) {
+	open := func() (err error) {
+		f, err = c.fs.Open(name, os.O_RDONLY)
+		return err
+	}
+	err = again(open(), open)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, missingPart(id)
 	}
@@ -1221,6 +1229,13 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 
 func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
 	cs, ss := l.secs[sectionChans], l.secs[sectionSegs]
+	if cs.count == 0 && ss.count > 0 {
+		return partFormat.corrupt(
+			"part %d has %d segment records, but no channel record",
+			l.h.Generation,
+			ss.count,
+		)
+	}
 	size := uint64(partFormat.sizes[sectionChans])
 	b, err := c.read(f, l, cs.off, cs.off+cs.count*size)
 	if err != nil {
@@ -1252,10 +1267,7 @@ func (c *Cache) loadRecords(
 	if !ok {
 		return nil, 0, nil
 	}
-	ss, ps := l.secs[sectionSegs], l.secs[sectionPtrs]
-	segSize, ptrSize := uint64(partFormat.sizes[sectionSegs]),
-		uint64(partFormat.sizes[sectionPtrs])
-	lo, end := uint64(l.firsts[i]), ss.count
+	lo, end := uint64(l.firsts[i]), l.secs[sectionSegs].count
 	if i+1 < len(l.keys) {
 		end = uint64(l.firsts[i+1])
 	}
@@ -1268,71 +1280,14 @@ func (c *Cache) loadRecords(
 			segs = nil
 		}
 	}()
-	// The record after the last one of key gives the end of its pointer records.
-	next := min(end+1, ss.count)
-	sb, err := c.read(f, l, ss.off+lo*segSize, ss.off+next*segSize)
+	segs, starts, err := c.loadSegments(f, l, lo, end)
 	if err != nil {
 		return nil, 0, err
 	}
-	segs, starts, err := decodeRecords(sb, key, end-lo, ps.count)
-	if err != nil {
+	if err = c.loadPointers(f, l, segs, starts); err != nil {
 		return nil, 0, err
-	}
-	if !slices.IsSorted(starts) {
-		return nil, 0, partFormat.corrupt(
-			"pointer records of key %d in part %d are out of order",
-			key,
-			l.h.Generation,
-		)
-	}
-	plo, phi := starts[0], starts[end-lo]
-	pb, err := c.read(f, l, ps.off+plo*ptrSize, ps.off+phi*ptrSize)
-	if err != nil {
-		return nil, 0, err
-	}
-	ptrs := make([]state.Pointer, phi-plo)
-	for j := range ptrs {
-		ptrs[j] = decodePointer(pb[uint64(j)*ptrSize:])
-	}
-	for j := range segs {
-		a, b := starts[j]-plo, starts[j+1]-plo
-		segs[j].Pointers = state.NewPointers(ptrs[a:b]...)
 	}
 	return segs, int(lo), nil
-}
-
-// decodeRecords decodes the segment records in b, of which the first owned belong to
-// key. It returns those segments, and the index of the first pointer of each record in
-// b followed by pointers, the count of pointer records in the part.
-func decodeRecords(
-	b []byte,
-	key uint32,
-	owned, pointers uint64,
-) ([]state.Segment, []uint64, error) {
-	size := uint64(partFormat.sizes[sectionSegs])
-	n := uint64(len(b)) / size
-	segs := make([]state.Segment, owned)
-	starts := make([]uint64, n+1)
-	starts[n] = pointers
-	for j := range n {
-		seg, start, err := partFormat.decodeSegment(b[j*size:])
-		if err != nil {
-			return nil, nil, err
-		}
-		if j < owned {
-			if j > 0 && seg.ID <= segs[j-1].ID {
-				return nil, nil, partFormat.corrupt(
-					"segment %d of key %d is not above segment %d",
-					seg.ID,
-					key,
-					segs[j-1].ID,
-				)
-			}
-			segs[j] = seg
-		}
-		starts[j] = start
-	}
-	return segs, starts, nil
 }
 
 // read returns bytes lo to hi of the body of the part of l. It reads the whole chunks

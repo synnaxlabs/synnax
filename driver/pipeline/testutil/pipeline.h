@@ -13,14 +13,19 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/framer/framer.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/telem/telem.h"
 
@@ -514,6 +519,89 @@ inline double measured_group_rate(
     return static_cast<double>(stamps.size() - 1) / span.seconds();
 }
 
+/// @brief commands that a spec queues while the pipeline runs.
+struct Backlog {
+    std::mutex mu;
+    std::deque<Arrival> queue;
+    bool closed = false;
+
+    /// @brief queues one frame with a value for each channel, as if it arrived age ago.
+    void push(
+        const std::vector<std::pair<synnax::channel::Key, double>> &values,
+        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
+    ) {
+        auto fr = x::telem::Frame(values.size());
+        for (const auto &[key, value]: values)
+            fr.emplace(key, x::telem::Series(value));
+        std::lock_guard lock(this->mu);
+        this->queue.push_back(
+            {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
+        );
+    }
+
+    std::optional<Arrival> pop() {
+        std::lock_guard lock(this->mu);
+        if (this->queue.empty()) return std::nullopt;
+        auto next = std::move(this->queue.front());
+        this->queue.pop_front();
+        return next;
+    }
+
+    bool is_closed() {
+        std::lock_guard lock(this->mu);
+        return this->closed;
+    }
+
+    void close() {
+        std::lock_guard lock(this->mu);
+        this->closed = true;
+    }
+};
+
+/// @brief a streamer that holds its frames with their arrival times, as the bypass
+/// streamer does.
+class BacklogStreamer final : public pipeline::Streamer {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamer(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::optional<Arrival> poll() override { return this->backlog->pop(); }
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        while (!this->backlog->is_closed()) {
+            if (auto next = this->backlog->pop())
+                return {std::move(next->frame), x::errors::NIL};
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return {x::telem::Frame(), freighter::STREAM_CLOSED};
+    }
+
+    x::errors::Error close() override { return x::errors::NIL; }
+
+    void close_send() override { this->backlog->close(); }
+
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
+};
+
+class BacklogStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamerFactory(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<BacklogStreamer>(this->backlog), x::errors::NIL};
+    }
+};
+
 // Mock implementation of pipeline::Sink for testing.
 class Sink : public pipeline::Sink {
 public:
@@ -539,6 +627,9 @@ public:
     // Stores the channels of each skip that the pipeline reported.
     x::sync::List<std::vector<synnax::channel::Key>> skips;
 
+    // Stores the arrival times that the pipeline gave before each write.
+    x::sync::List<ArrivalTimes> arrivals;
+
     // Counts how many times the pipeline reported a wait for the Core.
     std::atomic<int> core_waits{0};
 
@@ -562,6 +653,10 @@ public:
         const std::shared_ptr<std::vector<x::errors::Error>> &write_errors
     ):
         writes(writes), write_errors(write_errors) {}
+
+    void arrived(const ArrivalTimes &times) override {
+        this->arrivals.push_back(times);
+    }
 
     void missed() override { ++this->misses; }
 

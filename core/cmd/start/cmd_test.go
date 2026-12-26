@@ -12,6 +12,7 @@ package start_test
 import (
 	"encoding/base64"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
+	"github.com/onsi/gomega/gexec"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -27,12 +30,10 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -693,28 +694,6 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	})
 })
 
-var _ = Describe("DriverTrustAnchors", func() {
-	It("Should return nil in insecure mode", func() {
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(true, cert.LoaderConfig{}),
-		)).To(BeNil())
-	})
-
-	It("Should return the CA and node certificates", func() {
-		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(false, cert.LoaderConfig{FS: fs}),
-		)).ToNot(BeEmpty())
-	})
-
-	It("Should fail when no certificates exist", func() {
-		Expect(start.DriverTrustAnchors(false, cert.LoaderConfig{FS: xfs.NewMem()})).
-			Error().
-			To(MatchError(validate.ErrValidation))
-	})
-})
-
 var _ = Describe("AddDataFlag", func() {
 	It("Should add the data flag with its shorthand and default", func() {
 		cmd := &cobra.Command{}
@@ -724,4 +703,17 @@ var _ = Describe("AddDataFlag", func() {
 		Expect(flag.Shorthand).To(Equal("d"))
 		Expect(flag.DefValue).To(Equal("synnax-data"))
 	})
+})
+
+var _ = Describe("Start", func() {
+	It(
+		"Should shut down cleanly on the stop keyword followed by a closed stdin",
+		func() {
+			session, stdin, _ := startCore("--stop-on-stdin-close")
+			MustSucceed(io.WriteString(stdin, "stop\n"))
+			Expect(stdin.Close()).To(Succeed())
+			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
+			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
+		},
+	)
 })

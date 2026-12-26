@@ -369,6 +369,7 @@ TEST(ConvertTest, OutOfRange) {
              {std::ldexp(1.0, 64), UINT64_T},
              {-std::ldexp(1.0, 64), INT64_T},
              {1e39, FLOAT32_T},
+             {0x1.ffffffp127, FLOAT32_T},
          }) {
         auto [converted, err] = convert(series_of<double>({v}), dt);
         EXPECT_TRUE(err.matches(OUT_OF_RANGE)) << err;
@@ -376,6 +377,15 @@ TEST(ConvertTest, OutOfRange) {
             err.data().ends_with(" of a float64 series is out of range of " + dt.name())
         ) << err;
     }
+}
+
+/// @brief it should round a float64 past the largest float32 to it.
+TEST(ConvertTest, RoundsToFloat32Max) {
+    constexpr auto max = std::numeric_limits<float>::max();
+    const auto converted = ASSERT_NIL_P(
+        convert(series_of<double>({3.4028235e38, -3.4028235e38}), FLOAT32_T)
+    );
+    EXPECT_EQ(converted.values<float>(), (std::vector{max, -max}));
 }
 
 /// @brief it should keep a NaN and an infinity from float64 to float32.

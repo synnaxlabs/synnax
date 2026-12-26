@@ -37,9 +37,9 @@ import (
 // control moves no key.
 //
 // Lock order: the entries in rising order of first, then a Cesium writer, then a claim,
-// then a gate region. The SyncClock of a group takes no entry lock, so a Cesium call
-// can sync under mu. A write waits for the writes that lost control to it, and for the
-// open of a member, only while it holds none of these locks.
+// then a controller. The SyncClock of a group takes no entry lock, so a Cesium call can
+// sync under mu. A write waits for the writes that lost control to it, and for the open
+// of a member, only while it holds none of these locks.
 type groupEntry struct {
 	mu sync.RWMutex
 	// first is the first channel of the group, the key of the entry.

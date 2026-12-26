@@ -284,21 +284,106 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Should(HaveKeyWithValue(old, int64(80)))
 	})
 
-	It("Should rewrite a segment that a delete cut while open, once a later write "+
-		"seals it", func(ctx SpecContext) {
+	It("Should rewrite a segment that a delete cut while open", func(ctx SpecContext) {
 		write(ctx, data, telem.NewSeries(count(blocks)), 0)
-		names := slices.Collect(maps.Keys(files(data)))
-		Expect(names).To(HaveLen(1))
-		old := names[0]
+		done := replaced(data, slices.Collect(maps.Keys(files(data)))[0])
 		deleteRange(ctx, data, 2, cut)
+		Eventually(done).Should(BeTrue())
+		Expect(files(data)).To(ConsistOf(int64(65_540)))
 		write(ctx, data, last, 1<<22)
-		encoded(blocks)
-		Eventually(func() bool {
-			now := files(data)
-			_, held := now[old]
-			return !held && len(now) == 2
-		}).Should(BeTrue())
 		Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
+	})
+
+	Context("Of a live writer", func() {
+		var (
+			w   *cesium.Writer
+			old string
+		)
+		// add writes the samples of data from first up to end, with their stamps.
+		add := func(ctx context.Context, first, end int) {
+			GinkgoHelper()
+			stamps := make([]telem.TimeStamp, end-first)
+			for i := range stamps {
+				stamps[i] = stamp(first + i)
+			}
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeries(stamps),
+					telem.NewSeries(count(end)[first:]),
+				},
+			), nil))
+		}
+		JustBeforeEach(func(ctx SpecContext) {
+			w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{idx, data},
+				Types:    chTypes,
+				Clock:    idx,
+				Start:    stamp(0),
+			}))
+			add(ctx, 0, blocks)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			Eventually(w.SyncDue()).ShouldNot(Receive())
+			old = slices.Collect(maps.Keys(files(data)))[0]
+		})
+		// all returns the integers up to end, less the ones from 2 up to cut.
+		all := func(end int) []int64 { return slices.Delete(count(end), 2, cut) }
+
+		It("Should ask for a sync that gives the space back, and go on in a new file",
+			func(ctx SpecContext) {
+				done := replaced(data, old)
+				deleteRange(ctx, data, 2, cut)
+				Eventually(w.SyncDue()).Should(Receive())
+				Expect(w.Sync(ctx)).To(Succeed())
+				Eventually(done).Should(BeTrue())
+				Expect(files(data)).To(ConsistOf(int64(65_540)))
+				add(ctx, blocks, blocks+5)
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(files(data)).To(HaveLen(2))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(values(ctx)).To(Equal(all(blocks + 5)))
+				Expect(errs.sent()).To(BeEmpty())
+			})
+
+		It("Should end the file at the next commit when it holds uncommitted samples",
+			func(ctx SpecContext) {
+				add(ctx, blocks, blocks+5)
+				deleteRange(ctx, data, 2, cut)
+				Eventually(w.SyncDue()).Should(Receive())
+				Expect(w.Sync(ctx)).To(Succeed())
+				Consistently(func() map[string]int64 { return files(data) }).
+					Should(SatisfyAll(HaveKey(old), HaveLen(1)))
+				MustSucceed2(w.Commit(ctx, nil))
+				Eventually(w.SyncDue()).Should(Receive())
+				Expect(w.Sync(ctx)).To(Succeed())
+				Eventually(func() map[string]int64 { return files(data) }).
+					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(1)))
+				Expect(values(ctx)).To(Equal(all(blocks + 5)))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
+		It("Should end the file when the writer closes with no sync", func(
+			ctx SpecContext,
+		) {
+			done := replaced(data, old)
+			deleteRange(ctx, data, 2, cut)
+			add(ctx, blocks, blocks+5)
+			Expect(w.Close(ctx)).To(Succeed())
+			Eventually(done).Should(BeTrue())
+			Expect(values(ctx)).To(Equal(all(blocks)))
+		})
+
+		It("Should keep the file when a rewrite would free too little", func(
+			ctx SpecContext,
+		) {
+			deleteRange(ctx, data, 2, 100)
+			Expect(w.SyncDue()).ToNot(Receive())
+			Expect(w.Sync(ctx)).To(Succeed())
+			add(ctx, blocks, blocks+5)
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(files(data)).To(SatisfyAll(HaveKey(old), HaveLen(1)))
+		})
 	})
 
 	Context("Threshold at open", func() {
@@ -317,6 +402,30 @@ var _ = Describe("Compaction on the pointer log", func() {
 					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(2)))
 				Expect(values(ctx)).To(Equal(kept([2]int{2, cut})))
 			})
+
+		It(
+			"Should end an open file that passes it at the first sync of the next writer",
+			func(ctx SpecContext) {
+				write(ctx, data, telem.NewSeries(count(blocks)), 0)
+				old := slices.Collect(maps.Keys(files(data)))[0]
+				deleteRange(ctx, data, 2, cut)
+				closeDB(ctx)
+				gc = cesium.GCConfig{}
+				open(ctx)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, data},
+					Types:    chTypes,
+					Clock:    idx,
+					Start:    stamp(blocks),
+				}))
+				Expect(files(data)).To(SatisfyAll(HaveKey(old), HaveLen(1)))
+				Expect(w.Sync(ctx)).To(Succeed())
+				Eventually(func() map[string]int64 { return files(data) }).
+					Should(SatisfyAll(Not(HaveKey(old)), HaveLen(1)))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(values(ctx)).To(Equal(slices.Delete(count(blocks), 2, cut)))
+			},
+		)
 	})
 
 	Context("Segments that a part holds", func() {

@@ -378,7 +378,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				return ch
 			}
 			dead, kept := create(UniqueChannelName()), create(UniqueChannelName())
-			t := table.Table{
+			t := defaults.Fill(table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "column", Size: 72}},
@@ -394,7 +394,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 						),
 					},
 				}}},
-			}
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Table.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())

@@ -234,12 +234,21 @@ struct StatusHandler {
         this->maybe_set_status(lock);
     }
 
+    /// @brief marks the task as running and sends nothing. Call it before the task runs
+    /// when send_start comes later, so that a warning between the two shows a running
+    /// task.
+    void set_running() {
+        std::lock_guard lock(this->mu);
+        this->status.details.running = true;
+    }
+
     /// @brief sends a start message to the task state, using the provided command key
     /// as part of the state. If an error has been accumulated, then the error will be
     /// sent as part of the state. If the error is nil, then the task will be marked as
-    /// running. Skips the window because the Console waits for command acknowledgments
-    /// keyed by cmd. A start that failed with x::errors::CANCELLED sends nothing and
-    /// clears the error, since its operation answers it as stopped.
+    /// running, and a warning sent since the last reset keeps its text. Skips the
+    /// window because the Console waits for command acknowledgments keyed by cmd. A
+    /// start that failed with x::errors::CANCELLED sends nothing and clears the error,
+    /// since its operation answers it as stopped.
     void send_start(const std::string &cmd_key) {
         std::unique_lock lock(this->mu);
         // A start ended by its cancel is answered as stopped, and its error must not
@@ -251,7 +260,8 @@ struct StatusHandler {
         this->status.details.cmd = cmd_key;
         if (!this->accumulated_err) {
             this->status.details.running = true;
-            this->set_text("Started task");
+            if (this->status.variant != synnax::status::VARIANT_WARNING)
+                this->set_text("Started task");
         } else {
             this->status.variant = synnax::status::VARIANT_ERROR;
             this->status.details.running = false;

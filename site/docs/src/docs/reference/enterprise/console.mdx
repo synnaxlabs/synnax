@@ -40,10 +40,12 @@ If your Core runs on this computer on port 9090, skip to [log in](#log-in).
 3. Enter the **Host** and the **Port** of the Core. The default port is 9090.
 4. Set **Security** to the TLS of the Core: **None** for a Core that runs with
    `--insecure`, **TLS** for a Core with TLS, or **TLS (CNSA 2.0)** in the desktop
-   Console for a Core that runs with `--key-exchange=cnsa2`. For a Core with a
-   self-signed certificate, first
-   [install its certificate](/reference/enterprise/certificates) on this computer.
+   Console for a Core that runs with `--key-exchange=cnsa2`.
 5. Click **Connect**.
+
+For a Core with a self-signed certificate, the desktop Console asks you to
+[compare its code](#compare-the-certificate-code). For the Console in a browser, and for
+**TLS (CNSA 2.0)**, [install the certificate](/reference/enterprise/certificates) first.
 
 The Core shows in the list. **Connected** means the Core answered. **Unreachable** means
 it did not answer, **Unauthenticated** means it did not accept the login,
@@ -55,6 +57,28 @@ connection**, or **Remove**. To change the order of the list, drag a Core to a n
 place.
 
 <Video id="console/clusters/connect" label="Add a Core to the Console" />
+
+<Divider.Divider x />
+
+## Compare the certificate code
+
+When the desktop Console reaches a Core with a self-signed certificate for the first
+time, it shows a **Certificate code** in place of the login. The code proves that you
+reached your Core, and not another computer that answers in its place:
+
+1. Get the code on the computer of the Core. It is in the
+   [Synnax Core](/reference/enterprise/service#control-the-core-with-no-terminal)
+   window, or run [`synnax cert code`](/reference/enterprise/cli-reference#cert-code) in
+   a terminal. For a service on Linux, run
+   `sudo synnax cert code --certs-dir /var/lib/synnax/certs`.
+2. When both codes are the same, click **The codes match**. The login shows.
+
+When the codes differ, do not click it, and find out what answers at the address.
+
+The Console trusts this certificate for this Core only. When the Core later sends
+another one, the Console does not connect, shows **Not trusted**, and does not ask again
+by itself. If someone gave the Core a new certificate, right-click the Core, select
+**Edit**, click **Forget** beside the code, and save. Then compare the new code.
 
 <Divider.Divider x />
 

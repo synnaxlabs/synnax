@@ -198,8 +198,7 @@ um_link_trig == 1 => um_link_m.s()
 			})).To(Succeed())
 		})
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
-		_, found := result.Program.Functions.Find("um_link_m.f")
-		Expect(found).To(BeTrue())
+		MustBeOK(result.Program.Functions.Find("um_link_m.f"))
 		var scopes []string
 		for _, stratum := range result.Program.Root.Strata {
 			for _, member := range stratum {

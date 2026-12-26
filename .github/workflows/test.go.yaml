@@ -333,13 +333,14 @@ jobs:
           problem-matchers: true
 
       # The config reports only lines changed since the merge base, which the
-      # complexity linters need until their old findings are split (SY-6110). Every
-      # other linter reports the whole module, so a run still catches a finding on a
-      # line no change touched. Lint compiles the export data of each package, and four
-      # compiles of the Core at once fill the 16 GB of the runner, which then stops.
-      # Lint reads only the export data, so the compiler sends the object code, which is
-      # 98% of each output, to /dev/null. The cache then holds 0.5 GB, not 24 GB, which
-      # a runner with a slow disk unpacks in under a minute, not 25 min.
+      # complexity linters need until the old findings of a module are split (SY-6110).
+      # Every other linter, and each linter in a module with no such findings, reports
+      # the whole module, so a run still catches a finding on a line no change touched.
+      # Lint compiles the export data of each package, and four compiles of the Core at
+      # once fill the 16 GB of the runner, which then stops. Lint reads only the export
+      # data, so the compiler sends the object code, which is 98% of each output, to
+      # /dev/null. The cache then holds 0.5 GB, not 24 GB, which a runner with a slow
+      # disk unpacks in under a minute, not 25 min.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
@@ -348,6 +349,7 @@ jobs:
           GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
+          MODULE: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         # Each shard lints every nth package in path order. Linters that build SSA, such
@@ -371,8 +373,13 @@ jobs:
           packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
-          lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
-          lint --enable-only "$COMPLEXITY" "${packages[@]}"
+          case "$MODULE" in
+            arc/go | cesium | core | oracle)
+              lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+              lint --enable-only "$COMPLEXITY" "${packages[@]}"
+              ;;
+            *) lint --new-from-merge-base= "${packages[@]}" ;;
+          esac
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
