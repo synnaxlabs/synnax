@@ -31,7 +31,7 @@ import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { Readout } from "@/schematic/node/symbol/Readout";
+import { Readout, type ReadoutProps } from "@/schematic/node/symbol/Readout";
 import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
@@ -202,14 +202,19 @@ const readoutOf = (
   };
 };
 
-const NO_NAMES = { name: null, names: undefined };
+type Names = Pick<ReadoutProps, "name" | "names">;
 
-// namesOf returns the name that a readout shows for what its state found, and the names
-// that it could show. The name is blank with no data and while the enumeration loads.
-const namesOf = (
-  found: Custom.Found | undefined,
-): { name: string | null; names: string[] } => {
-  const { entry, enumeration } = found ?? {};
+const NO_NAMES: Names = { name: null };
+
+// useNames returns the name that a readout shows for what its state found, and the names
+// that size it. The name is blank with no data and while the enumeration loads. It is a
+// hook so that the compiler caches the result, as useBound does.
+const useNames = (
+  readout: ReadoutOf | undefined,
+  entries: ReadonlyMap<string, Custom.Found>,
+): Names => {
+  if (readout?.state.type !== "enumeration") return NO_NAMES;
+  const { entry, enumeration } = entries.get(readout.state.key) ?? {};
   return {
     name: entry == null ? (entry === null ? null : "") : Options.optionName(entry),
     names: enumeration?.entries.map(Options.optionName) ?? [],
@@ -407,7 +412,7 @@ export const Node = ({
     offNominal: found.some(({ entry }) => entry?.abnormal === true),
     lost: taken || deleted || staleIndicated || unknown,
   });
-  const shown = readout == null ? undefined : entries.get(readout.state.key);
+  const names = useNames(readout, entries);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = NodeForm.minimumScale(config);
@@ -442,7 +447,8 @@ export const Node = ({
           nodeKey={nodeKey}
           orientation={orientation}
           channel={readout.channel}
-          {...(readout.state.type === "enumeration" ? namesOf(shown) : NO_NAMES)}
+          name={names.name}
+          names={names.names}
           units={readout.units}
           range={readout.state.type === "number" ? readout.state.bounds : undefined}
           precision={readout.precision}

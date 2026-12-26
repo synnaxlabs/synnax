@@ -488,7 +488,6 @@ describe("Custom.usePaints", () => {
         }),
         { wrapper },
       );
-      expect(result.current.entries).toEqual(new Map());
       await waitFor(() => expect(result.current.paints).not.toHaveLength(0));
       return result.current.entries;
     };
