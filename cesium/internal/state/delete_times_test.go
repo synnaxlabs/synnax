@@ -33,11 +33,16 @@ var _ = Describe("A delete of several time ranges", func() {
 		a.s, a.seq = s, sample().Sequence
 		run(s)
 	})
-	// open opens a bounded writer of key 7 on clock 5 from start on. It waits for a
-	// delete that holds that time until ctx ends.
-	open := func(ctx context.Context, start telem.TimeStamp) (*state.Writer, error) {
+	// open opens a bounded writer of key on clock 5 from start on. It waits for a
+	// delete
+	// that holds that time.
+	open := func(
+		ctx context.Context,
+		key uint32,
+		start telem.TimeStamp,
+	) (*state.Writer, error) {
 		return s.OpenWriter(ctx, state.WriterConfig{
-			Keys:    []state.WriterKey{{Key: 7, DataType: 4}},
+			Keys:    []state.WriterKey{{Key: key, DataType: 4}},
 			Clock:   5,
 			Start:   start,
 			Bounded: true,
@@ -51,37 +56,44 @@ var _ = Describe("A delete of several time ranges", func() {
 		return s.BeginDelete(keys, nil, s.Drops(), times, 5)
 	}
 
-	It("Should claim each of them and not the time between them", func(
-		ctx SpecContext,
-	) {
-		ended, end := context.WithCancel(ctx)
-		end()
-		d := MustSucceed(begin([]uint32{7}, 0, 30, 60, 100))
-		MustOpen(open(ctx, 40))
-		Expect(open(ended, 20)).Error().To(MatchError(context.Canceled))
-		Expect(open(ended, 70)).Error().To(MatchError(context.Canceled))
-		Expect(d.Release()).To(Succeed())
-		MustOpen(open(ctx, 70))
-	})
+	DescribeTable("Should claim each of them and not the time between them",
+		func(ctx SpecContext, start telem.TimeStamp) {
+			d := MustSucceed(begin([]uint32{6}, 0, 15, 35, 60, 80, 100))
+			between := MustSucceed(open(ctx, 6, 70))
+			Expect(between.Close()).To(Succeed())
+			opened := make(chan *state.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- MustSucceed(open(ctx, 6, start))
+			}()
+			Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			var w *state.Writer
+			Eventually(opened).Should(Receive(&w))
+			Expect(w.Close()).To(Succeed())
+		},
+		Entry("in the second one", telem.TimeStamp(50)),
+		Entry("in the last one", telem.TimeStamp(90)),
+	)
 
 	It("Should claim none of them when a writer holds one", func(ctx SpecContext) {
-		MustOpen(open(ctx, 70))
+		MustOpen(open(ctx, 7, 70))
 		Expect(begin([]uint32{7}, 0, 30, 60, 100)).Error().To(SatisfyAll(
 			MatchError(claim.ErrHeld),
 			MatchError(ContainSubstring("delete of key 7 from 60 to 100")),
 		))
-		MustOpen(open(ctx, 20))
+		MustOpen(open(ctx, 7, 20))
 	})
 
 	It(
 		"Should refuse a delete that reaches one of them, and make one between them wait",
 		func() {
-			d := MustSucceed(begin([]uint32{7}, 0, 30, 60, 100))
-			Expect(begin([]uint32{7}, 20, 40)).Error().To(MatchError(claim.ErrHeld))
+			d := MustSucceed(begin([]uint32{6}, 0, 15, 25, 100))
+			Expect(begin([]uint32{6}, 10, 20)).Error().To(MatchError(claim.ErrHeld))
 			begun := make(chan *state.Delete, 1)
 			go func() {
 				defer GinkgoRecover()
-				begun <- MustSucceed(begin([]uint32{7}, 40, 50))
+				begun <- MustSucceed(begin([]uint32{6}, 15, 25))
 			}()
 			Consistently(begun, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
