@@ -494,7 +494,7 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
 `@index sibling` on a record's `name` makes the name unique at the record's place. The
 values name the fields that hold the place: `@index sibling group project` is the group,
 or the project with no group, `@index sibling project` is the project, and a mark with
-no value is the whole Core. A name in the Core-wide part is also taken in each project.
+no value is the whole Core. The name of a global record is also taken in each project.
 `@index exempt <field>` beside it leaves out each record whose `field` is set, such as
 the drafts of panels, and `@index exempt <field> "<value>"` each record whose string
 `field` has the value. One mark can name several fields. Go gets an index and a `named`

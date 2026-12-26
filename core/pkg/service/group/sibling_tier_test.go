@@ -27,7 +27,7 @@ import (
 var _ = Describe("Siblings of two tiers", func() {
 	const (
 		inProject = "name: a group named pressure already exists in a project"
-		coreWide  = "name: a group named pressure already exists in the Core-wide part"
+		inGlobal  = "name: a group named pressure already exists in Global"
 	)
 	var (
 		stand3, stand4 = uuid.New(), uuid.New()
@@ -80,7 +80,7 @@ var _ = Describe("Siblings of two tiers", func() {
 		})
 	}
 
-	It("Should refuse a Core-wide folder of a name at the top of a project", func(
+	It("Should refuse a global folder of a name at the top of a project", func(
 		ctx SpecContext,
 	) {
 		holder := store(ctx, stand3, "pressure")
@@ -109,7 +109,7 @@ var _ = Describe("Siblings of two tiers", func() {
 	})
 
 	It(
-		"Should check a rename in a project against its own names and the Core-wide ones",
+		"Should check a rename in a project against its own names and the global ones",
 		func(ctx SpecContext) {
 			g := store(ctx, stand3, "valves")
 			store(ctx, stand4, "pressure")
@@ -118,7 +118,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			Expect(rename(ctx, g, "valves")).To(Succeed())
 			Expect(create(ctx, "heaters", nil)).To(Succeed())
 			refused := MatchError(
-				"name: a group named heaters already exists in the Core-wide part",
+				"name: a group named heaters already exists in Global",
 			)
 			Expect(svc.CheckRename(ctx, db, g, "heaters", nil)).To(refused)
 			Expect(rename(ctx, g, "heaters")).To(refused)
@@ -166,7 +166,7 @@ var _ = Describe("Siblings of two tiers", func() {
 				To(MatchError(inProject))
 			Expect(check(
 				ctx, folderIn(stand4, "valves"), top, folderIn(stand3, "pressure"),
-			)).To(MatchError(coreWide))
+			)).To(MatchError(inGlobal))
 			Expect(check(
 				ctx,
 				folderIn(stand4, "pressure"),
