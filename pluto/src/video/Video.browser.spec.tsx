@@ -188,6 +188,38 @@ describe("Video", () => {
       streams().forEach((s) => expect(s.range).toEqual(timeRange));
     });
 
+    it("should stay where it opened when the range is edited", async () => {
+      const { key: channel } = await createStoredChannel();
+      const range = await createRange();
+      const { key } = await createVideo(channel, range.key);
+      await renderVideo(key);
+      await waitFor(() => expect(recorder.last()?.range).toEqual(timeRange));
+      const edited = new TimeRange(TimeStamp.seconds(150), TimeStamp.seconds(180));
+      await act(async () => await client.ranges.setTimeRange(range.key, edited));
+      await expectAlways(() => {
+        expect(recorder.last()?.range).toEqual(timeRange);
+        expect(recorder.last()?.recording).toEqual(
+          playVideo({ channel, start: timeRange.start }),
+        );
+      });
+      // Another range, then the edited one again, opens it at its new time.
+      const other = await client.ranges.create({
+        name: `Fire ${id.create()}`,
+        timeRange: new TimeRange(TimeStamp.seconds(300), TimeStamp.seconds(400)),
+      });
+      for (const next of [other, range]) {
+        const { timeRange: expected } = await client.ranges.retrieve(next.key);
+        await act(
+          async () =>
+            await client.videos.dispatch(key, [
+              video.set({ path: ["range"], value: next.key }),
+            ]),
+        );
+        await waitFor(() => expect(recorder.last()?.range).toEqual(expected));
+      }
+      expect(recorder.last()?.range).toEqual(edited);
+    });
+
     it("should say that the Core deleted the range, until it is restored", async () => {
       const { key: channel } = await createStoredChannel();
       const range = await createRange();

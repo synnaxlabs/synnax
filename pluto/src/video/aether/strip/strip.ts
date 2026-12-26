@@ -118,9 +118,10 @@ export class Strip {
   /** Spans the time range, up to now. A long one shows from its start. */
   show({ start, end }: TimeRange, now: TimeStamp): void {
     const span = Number(start.span(TimeStamp.min(end, now)).valueOf());
-    const from = start.sub(Math.round(Math.max(0, span) * MARGIN));
-    this.setSpan(span * (1 + 2 * MARGIN));
-    this.moveTo(from.add(this.span), now);
+    const room = 1 + 2 * MARGIN;
+    this.setSpan(span * room);
+    const margin = Math.round((Number(this.span.valueOf()) / room) * MARGIN);
+    this.moveTo(start.sub(margin).add(this.span), now);
     this.ranged = true;
   }
 

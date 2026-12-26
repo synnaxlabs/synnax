@@ -122,9 +122,14 @@ describe("video/aether/strip", () => {
       expect(age(0, NOW.add(MINUTE))).toBeCloseTo(2090);
     });
 
-    it("should show the start of a time range that is too long", () => {
-      s.show(new TimeRange(ago(100 * 3600), ago(50 * 3600)), NOW);
-      expect(age(0)).toBeCloseTo(101.5 * 3600);
+    it.each([
+      ["days", 100],
+      ["weeks", 1000],
+    ])("should show the start of a time range of %s", (_, hours) => {
+      s.show(new TimeRange(ago(hours * 3600), ago(3600)), NOW);
+      const room = age(0) / 3600 - hours;
+      expect(room).toBeGreaterThan(0);
+      expect(room).toBeLessThan(0.5);
       expect(age(0) - age(WIDTH)).toBeCloseTo(12 * 3600);
     });
 
