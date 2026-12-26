@@ -81,7 +81,8 @@ What changes with the unit is on the device, and what the rig chooses is in the 
 - **`Camera`** (`schemas/synnax/rtsp_camera.oracle`): `rack`, `name`, `address`,
   `transport` (`tls.Transport`), `auth` (a union of `none` and a user name with an
   optional `secret.Key`), `status`, `group`, and `reads`, which binds each stream path
-  to its channel. The auth, the links, and their delete rules are those of a broker.
+  to its channel. The auth is that of a broker, and so are the links and their delete
+  rules, except that the Core refuses to delete a channel that a stream writes to.
 - **`ReadConfig`** (`schemas/synnax/rtsp.oracle`): `device` and the `path` of one
   stream, with its query. It extends `task.PersistConfig`, as the other read tasks do
   (§4.0).

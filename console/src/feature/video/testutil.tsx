@@ -10,12 +10,11 @@
 import { type Synnax as Client, video } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Panel as PlutoPanel, Video } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { aether, video as aetherVideo } from "@synnaxlabs/pluto/ether";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
-import * as z from "zod";
 
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
@@ -23,44 +22,27 @@ import { createConsoleWrapper, renderEnsured } from "@/testutil";
 
 export const client = createTestClient();
 
-const playbackZ = z.object({
-  recorded: z.boolean().default(false),
-  live: z.boolean().default(true),
-  playing: z.boolean().default(true),
-  speed: z.number().default(1),
-  time: z.string().default(""),
-  gap: z.boolean().default(false),
-  age: z.string().default(""),
-});
-const stateZ = z.looseObject({ playback: playbackZ.default(playbackZ.parse({})) });
-
-const actionZ = z.function({ input: z.tuple([]), output: z.void() });
-const numberActionZ = z.function({ input: z.tuple([z.number()]), output: z.void() });
-const methodsZ = {
-  pause: actionZ,
-  play: actionZ,
-  live: actionZ,
-  step: numberActionZ,
-  setSpeed: numberActionZ,
-};
-
 // The real worker needs a canvas and a camera. This one moves its state alone, and the
 // view shows its empty content.
 class WorkerStub
-  extends aether.Leaf<typeof stateZ, object, typeof methodsZ>
-  implements aether.HandlersFromSchema<typeof methodsZ>
+  extends aether.Leaf<
+    typeof aetherVideo.videoStateZ,
+    object,
+    typeof aetherVideo.videoMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof aetherVideo.videoMethodsZ>
 {
-  static readonly TYPE = "video";
-  static readonly METHODS = methodsZ;
-  override schema = stateZ;
-  override methods = methodsZ;
+  static readonly TYPE = aetherVideo.Video.TYPE;
+  static readonly METHODS = aetherVideo.videoMethodsZ;
+  override schema = aetherVideo.videoStateZ;
+  override methods = aetherVideo.videoMethodsZ;
 
   pause(): void {
     this.set({ live: false, playing: false });
   }
 
   play(): void {
-    if (this.state.playback.recorded) this.set({ playing: true });
+    if (this.state.playback.hasRecording) this.set({ playing: true });
     else this.live();
   }
 
@@ -76,7 +58,15 @@ class WorkerStub
     this.set({ speed });
   }
 
-  protected set(playback: Partial<z.infer<typeof playbackZ>>): void {
+  dragStrip(): void {}
+
+  releaseStrip(): void {}
+
+  hoverStrip(): void {}
+
+  wheelStrip(): void {}
+
+  protected set(playback: Partial<aetherVideo.PlaybackState>): void {
     this.setState((s) => ({ ...s, playback: { ...s.playback, ...playback } }));
   }
 }
@@ -84,7 +74,7 @@ class WorkerStub
 // Says that a picture shows, as the real worker does once it draws one.
 class LiveWorkerStub extends WorkerStub {
   override afterUpdate(): void {
-    if (this.state.empty !== false) this.setState((s) => ({ ...s, empty: false }));
+    if (this.state.empty) this.setState((s) => ({ ...s, empty: false }));
   }
 }
 
@@ -92,7 +82,7 @@ class LiveWorkerStub extends WorkerStub {
 class RecordedWorkerStub extends LiveWorkerStub {
   override afterUpdate(): void {
     super.afterUpdate();
-    if (!this.state.playback.recorded) this.set({ recorded: true });
+    if (!this.state.playback.hasRecording) this.set({ hasRecording: true });
   }
 }
 
@@ -121,7 +111,6 @@ export const createCameraChannel = async () =>
   await client.channels.create({
     name: uniqueName("camera"),
     dataType: DataType.VIDEO,
-    virtual: true,
   });
 
 export interface RenderVideoOptions {

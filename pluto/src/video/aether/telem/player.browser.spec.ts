@@ -101,7 +101,7 @@ describe("PlayVideo", () => {
 
   // Moves to the frame, paused.
   const goTo = async (frames: number): Promise<void> => {
-    player.hold(at(frames));
+    player.pauseAt(at(frames));
     player.seek(at(frames));
     await expect.poll(() => player.seeking).toBe(false);
   };
@@ -246,7 +246,7 @@ describe("PlayVideo", () => {
       await record();
       const seen: (number | null)[] = [];
       player.onChange(() => seen.push(shown()));
-      player.hold(at(7));
+      player.pauseAt(at(7));
       player.seek(at(7), true);
       await expect.poll(shown).toBe(7);
       expect(seen).toContain(4);
@@ -255,7 +255,7 @@ describe("PlayVideo", () => {
 
     it("should end a drag at its newest time", async () => {
       await record();
-      player.hold(at(0));
+      player.pauseAt(at(0));
       for (const t of [1, 6, 2, 7]) player.seek(at(t), true);
       player.seek(at(3));
       await expect.poll(shown).toBe(3);
@@ -291,7 +291,7 @@ describe("PlayVideo", () => {
 
     it("should land on nothing before the first picture, from a paused live view", async () => {
       await record();
-      player.hold(at(7));
+      player.pauseAt(at(7));
       const seeking = watchSeeking();
       player.seek(START.sub(TimeSpan.SECOND));
       await expect.poll(() => seeking).toEqual([true, false]);
@@ -327,7 +327,7 @@ describe("PlayVideo", () => {
         player.seek(at(2));
         player.pause();
       });
-      player.hold(at(7));
+      player.pauseAt(at(7));
       player.seek(at(7));
       await expect.poll(shown).toBe(2);
       expect(seen).toEqual([2]);
@@ -457,11 +457,11 @@ describe("PlayVideo", () => {
       await record();
       // A pause holds the first microsecond after the live picture.
       const paused = at(5).add(TimeSpan.MICROSECOND);
-      player.hold(paused);
+      player.pauseAt(paused);
       expect(player.value().status.variant).toBe("loading");
       player.step(-1);
       await expect.poll(shown).toBe(4);
-      player.hold(paused);
+      player.pauseAt(paused);
       player.step(1);
       await expect.poll(shown).toBe(6);
     });
@@ -615,7 +615,7 @@ describe("PlayVideo", () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
       await load();
-      player.hold(start);
+      player.pauseAt(start);
       player.play();
       await expect.poll(() => player.position).toBeNull();
       expect(player.value().data).toBeNull();
@@ -625,7 +625,7 @@ describe("PlayVideo", () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
       await load();
-      player.hold(start);
+      player.pauseAt(start);
       const seen = watch();
       player.play();
       await expect.poll(() => seen.length).toBeGreaterThan(1);
@@ -650,7 +650,7 @@ describe("PlayVideo", () => {
       }
       vi.stubGlobal("VideoDecoder", SlowDecoder);
       onTestFinished(() => void vi.unstubAllGlobals());
-      player.hold(start);
+      player.pauseAt(start);
       const seen = watch();
       player.play();
       await expect.poll(() => player.position).toBeNull();
@@ -662,7 +662,7 @@ describe("PlayVideo", () => {
       camera.record(start, film());
       await load();
       const subscribe = vi.spyOn(client.feed, "subscribe");
-      player.hold(start);
+      player.pauseAt(start);
       player.play();
       await expect.poll(() => player.position).toBeNull();
       const count = subscribe.mock.calls.length;
@@ -679,7 +679,7 @@ describe("PlayVideo", () => {
 
     it("should return to live when nothing is recorded", async () => {
       player.value();
-      player.hold(at(0));
+      player.pauseAt(at(0));
       player.play();
       expect(player.position).toBeNull();
     });
