@@ -25,6 +25,10 @@ export const Setup = (): ReactElement => {
   const [shown, setShown] = useState(false);
   const refused = !auth.password.plaintextZ.safeParse({ password }).success;
   const toggle = shown ? "Hide password" : "Show password";
+  // The state above names the user, unless a full disk takes its place.
+  const label = Core.isDiskFull(core)
+    ? `New password for the user ${core.state?.setup?.username}`
+    : "New password";
   return (
     // Enter in the field clicks the button.
     <form
@@ -34,7 +38,7 @@ export const Setup = (): ReactElement => {
       }}
     >
       <Input.Item
-        label="New password"
+        label={label}
         helpText="Use 15 to 256 characters"
         className={CSS.BE("window", "password")}
       >

@@ -37,7 +37,9 @@ impl Frame {
     /// Returns the frame of the snapshot at the given step of a motion.
     fn of(snapshot: &Snapshot, step: u8) -> Self {
         match snapshot.condition {
-            Condition::Running if snapshot.is_setup_left() => Self::Problem,
+            Condition::Running if snapshot.full_disk().is_some() || snapshot.is_setup_left() => {
+                Self::Problem
+            }
             Condition::Running if snapshot.latest.is_some() => Self::Update,
             Condition::Running => Self::Plain,
             Condition::Starting | Condition::Stopping | Condition::Updating => Self::Busy(step % 3),
@@ -107,7 +109,19 @@ fn title(condition: Condition) -> &'static str {
     }
 }
 
+/// Windows shows no more UTF-16 units of a tooltip.
+const MAX_TOOLTIP: usize = 127;
+
 fn tooltip(snapshot: &Snapshot) -> String {
+    if let Some(data) = snapshot.full_disk() {
+        const WORDS: &str = "Synnax Core: Data is not being saved. Free space on the disk";
+        let named = format!("{WORDS} that holds {data}");
+        return if named.encode_utf16().count() <= MAX_TOOLTIP {
+            named
+        } else {
+            format!("{WORDS} of its data")
+        };
+    }
     let title = title(snapshot.condition);
     if snapshot.is_setup_left() {
         return format!("Synnax Core: {title}, and one step of the setup is left");
@@ -198,6 +212,8 @@ pub fn highlight(app: &AppHandle, on: bool) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
     #[test]
@@ -258,6 +274,29 @@ mod tests {
             snapshot.latest = "0.64.0".parse().ok();
             assert_eq!(Frame::of(&snapshot, 0), frame);
             assert_eq!(tooltip(&snapshot), words);
+        }
+    }
+
+    #[test]
+    fn says_what_to_do_when_the_disk_is_full() {
+        let long = format!(r"D:\{}\data", "x".repeat(80));
+        for (data, end) in [
+            (
+                r"C:\ProgramData\Synnax\data",
+                r"that holds C:\ProgramData\Synnax\data",
+            ),
+            (long.as_str(), "of its data"),
+        ] {
+            let mut snapshot = Snapshot::new(Condition::Running);
+            snapshot.latest = "0.64.0".parse().ok();
+            for setup in [Value::Null, json!({ "username": "synnax" })] {
+                snapshot.state = Some(json!({ "data": data, "disk_full": true, "setup": setup }));
+                assert_eq!(Frame::of(&snapshot, 0), Frame::Problem);
+                let words = tooltip(&snapshot);
+                assert!(words.starts_with("Synnax Core: Data is not being saved. Free space"));
+                assert!(words.ends_with(end), "{words}");
+                assert!(words.encode_utf16().count() <= MAX_TOOLTIP);
+            }
         }
     }
 }

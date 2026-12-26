@@ -58,6 +58,11 @@ const retryInterval = time.Second
 type Config struct {
 	// Instrumentation logs each error.
 	alamos.Instrumentation
+	// OnDiskFull gets true each time that the storage layer reports a full disk, and
+	// false once the disk has room again. It must not block.
+	//
+	// [OPTIONAL] - Defaults to nil, which tells nobody.
+	OnDiskFull func(full bool)
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
@@ -67,7 +72,7 @@ type Config struct {
 // A Reporter logs each error and raises the statuses once Bind gives it the status
 // service. It is safe for concurrent use.
 type Reporter struct {
-	ins  alamos.Instrumentation
+	cfg  Config
 	wake chan struct{}
 	mu   struct {
 		sync.Mutex
@@ -82,7 +87,7 @@ type Reporter struct {
 
 // New returns a Reporter of cfg.
 func New(cfg Config) *Reporter {
-	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
+	r := &Reporter{cfg: cfg, wake: make(chan struct{}, 1)}
 	r.mu.pending = make(map[string]status.Status[any])
 	r.mu.cleared = make(set.Set[string])
 	return r
@@ -95,10 +100,13 @@ func New(cfg Config) *Reporter {
 // the error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
 	statuses := buildEach(channelMembers(err))
+	if statuses[0].Key == diskFullKey {
+		r.tellDiskFull(true)
+	}
 	if statuses[0].Variant == status.VariantWarning {
-		r.ins.L.Warn("raised a storage warning", zap.Error(err))
+		r.cfg.L.Warn("raised a storage warning", zap.Error(err))
 	} else {
-		r.ins.L.Error("survived a storage fault", zap.Error(err))
+		r.cfg.L.Error("survived a storage fault", zap.Error(err))
 	}
 	r.mu.Lock()
 	for _, st := range statuses {
@@ -151,11 +159,14 @@ func buildEach(members []error) []status.Status[any] {
 func (r *Reporter) Clear(marker error) {
 	key := build(marker).Key
 	if key == otherKey {
-		r.ins.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
+		r.cfg.L.DPanic("cleared a storage fault of no known kind", zap.Error(marker))
 		return
 	}
+	if key == diskFullKey {
+		r.tellDiskFull(false)
+	}
 	// The clear at the first checkpoint of a start can come with no fault before it.
-	r.ins.L.Info(
+	r.cfg.L.Info(
 		"clearing the status of a storage fault, if one is raised",
 		zap.String("status", key),
 	)
@@ -164,6 +175,12 @@ func (r *Reporter) Clear(marker error) {
 	r.mu.cleared.Add(key)
 	r.mu.Unlock()
 	r.signal()
+}
+
+func (r *Reporter) tellDiskFull(full bool) {
+	if r.cfg.OnDiskFull != nil {
+		r.cfg.OnDiskFull(full)
+	}
 }
 
 // Bind gives r the status service that it raises statuses through in db. Call it once,
@@ -242,7 +259,7 @@ func (r *Reporter) Run(ctx context.Context) error {
 			}
 			return nil
 		}); err != nil {
-			r.ins.L.Error(
+			r.cfg.L.Error(
 				"failed to raise the statuses of storage faults",
 				zap.Error(err),
 			)
