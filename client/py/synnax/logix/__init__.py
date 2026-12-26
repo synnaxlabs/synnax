@@ -12,6 +12,7 @@ from synnax.logix.client import Client
 from synnax.logix.types import ReadTask, WriteTask
 from synnax.logix.types_gen import (
     BaseChannel,
+    DataType,
     ReadChannel,
     ReadConfig,
     ScanConfig,
@@ -22,6 +23,7 @@ from synnax.logix.types_gen import (
 __all__ = [
     "BaseChannel",
     "Client",
+    "DataType",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",

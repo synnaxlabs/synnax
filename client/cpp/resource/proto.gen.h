@@ -75,6 +75,7 @@ type_to_pb(const std::string &cpp) {
         {TYPE_RTSP_CAMERA, ::service::resource::pb::TYPE_RTSP_CAMERA},
         {TYPE_VIDEO, ::service::resource::pb::TYPE_VIDEO},
         {TYPE_LOGIX_CONTROLLER, ::service::resource::pb::TYPE_LOGIX_CONTROLLER},
+        {TYPE_COMMIT, ::service::resource::pb::TYPE_COMMIT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -183,6 +184,8 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_VIDEO, x::errors::NIL};
         case ::service::resource::pb::TYPE_LOGIX_CONTROLLER:
             return {TYPE_LOGIX_CONTROLLER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_COMMIT:
+            return {TYPE_COMMIT, x::errors::NIL};
         default:
             return {
                 {},
