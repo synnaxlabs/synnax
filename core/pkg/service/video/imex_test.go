@@ -101,6 +101,15 @@ var _ = Describe("ImEx", func() {
 		Entry("for a file with no channel", ""),
 	)
 
+	It("Should refuse an unknown version", func(ctx SpecContext) {
+		Expect(importVideo(ctx, envelope(
+			`{"version": 99, "type": "video", "name": "Future"}`,
+		))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("version")),
+		))
+	})
+
 	It("Should replace the video view that the options name", func(ctx SpecContext) {
 		v := createVideo(ctx, video.Video{Name: "Before", Channel: &ch})
 		id := v.ResourceID()
@@ -141,15 +150,6 @@ var _ = Describe("ImEx", func() {
 			Links:   versions.Links,
 			Updates: true,
 		}))
-	})
-
-	It("Should refuse an unknown version", func(ctx SpecContext) {
-		Expect(importVideo(ctx, envelope(
-			`{"version": 99, "type": "video", "name": "Future"}`,
-		))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("version")),
-		))
 	})
 
 	It("Should claim no body without a type", func() {
