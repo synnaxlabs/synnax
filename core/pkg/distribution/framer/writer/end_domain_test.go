@@ -49,12 +49,12 @@ var _ = Describe("End domain", func() {
 			commitStep("w", after(12), true).holds("A 10 | 12", "B 10 12"),
 		),
 		Entry(
-			"it took the channel before its first write",
-			openStep(autoCommits(groupsConfig("a", 5, groupA), telem.Hour)),
-			writeStep("a", 10, keyA).holds("A 10"),
+			"it took the channel, and samples not committed, before its first write",
+			openStep(groupsConfig("a", 5, groupA)),
+			writeStep("a", 10, keyA),
 			openStep(groupsConfig("b", 6, groupA)),
 			endStep("b", true, keyA),
-			writeStep("b", 14, keyA),
+			writeStep("b", 14, keyA).holds("A 10"),
 			commitStep("b", after(14), true).holds("A 10 | 14"),
 		),
 		Entry(
