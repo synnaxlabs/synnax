@@ -213,7 +213,7 @@ var _ = Describe("Calculator", Ordered, func() {
 
 	Describe("History", func() {
 		It(
-			"Should refuse a read that does not tell how far it is",
+			"Should refuse a history read with no numbering, no end, or other time keys",
 			func(ctx SpecContext) {
 				base := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
@@ -224,10 +224,13 @@ var _ = Describe("Calculator", Ordered, func() {
 					Expression: "return " + base[0].Name,
 				})
 				Expect(calculator.Open(ctx, calculator.Config{
-					Module:  c.Module(),
-					History: &calculator.History{},
+					Module:   c.Module(),
+					TimeKeys: new(calculator.TimeKeys),
+					History:  &calculator.History{},
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("time_keys")),
+					MatchError(ContainSubstring("history.numbering")),
 					MatchError(ContainSubstring("history.until")),
 				))
 			},
@@ -1529,7 +1532,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			if history {
 				cfg = calculator.Config{
 					History: &calculator.History{
-						Until: func() telem.TimeStamp { return telem.TimeStampMax },
+						Numbering: new(calculator.Numbering),
+						Until:     func() telem.TimeStamp { return telem.TimeStampMax },
 					},
 				}
 			}

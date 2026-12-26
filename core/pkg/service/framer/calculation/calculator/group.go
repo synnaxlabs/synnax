@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/stl/channels"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -45,19 +45,20 @@ type Report = func(
 // Member is a calculator of a Group, with what the group reported of it.
 type Member struct {
 	*Calculator
-	// Failed is true from a failed step or an "Input has no value" status until a clean
-	// step with output saves a new status. Set it when an earlier calculator left an
-	// error or a warning.
+	// Failed makes each clean step with output report a success, until one is saved.
+	// The group sets it when a step fails or an input has no value. Set it at the start
+	// when
+	// the stored status is an error or a warning.
 	Failed bool
 	// missing holds the inputs of the last "Input has no value" status that was saved,
-	// until a clean step with output.
+	// until a step fails or clears Failed.
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
 	// status is the last status that was reported, without the skipped samples.
 	status Status
 	// skips holds each channel with samples that the calculator did not use, once.
-	skips []channels.Skip
+	skips []stlchannels.Skip
 	// savedSkips counts the skips that the last saved status names.
 	savedSkips int
 }

@@ -159,26 +159,26 @@ func (n *Numbering) give(
 	for _, d := range domains {
 		n.mu.sources[join.Source{Clock: own, Domain: d.Index}] = d.Sources
 	}
-	of, ok := n.mu.numbers[own]
+	nums, ok := n.mu.numbers[own]
 	if !ok {
 		if n.mu.numbers == nil {
 			n.mu.numbers = make(map[uint32]*numbers)
 		}
-		of = &numbers{}
-		n.mu.numbers[own] = of
+		nums = &numbers{}
+		n.mu.numbers[own] = nums
 	}
-	return of.give(outputs)
+	return nums.give(outputs)
 }
 
 // given is the Given of the joins of a history read.
 func (n *Numbering) given(s telem.Series) telem.Alignments {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	of, ok := n.mu.numbers[s.Clock]
+	nums, ok := n.mu.numbers[s.Clock]
 	if !ok {
 		return nil
 	}
-	alignments, _ := of.given(s)
+	alignments, _ := nums.given(s)
 	return alignments
 }
 
@@ -194,7 +194,7 @@ func (n *Numbering) Start(
 ) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	of, ok := n.mu.numbers[clock]
+	nums, ok := n.mu.numbers[clock]
 	if !ok {
 		return false
 	}
@@ -210,7 +210,7 @@ func (n *Numbering) Start(
 			})
 		)
 		if first < count {
-			of.start(t.Alignment.AddSamples(uint32(first)))
+			nums.start(t.Alignment.AddSamples(uint32(first)))
 			return true
 		}
 	}
@@ -234,8 +234,8 @@ func (n *Numbering) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) 
 		if fr.ShouldExcludeRaw(i) || len(s.Data) == 0 {
 			continue
 		}
-		if of, ok := n.mu.numbers[s.Clock]; ok {
-			alignments[i], visits[i] = of.given(s)
+		if nums, ok := n.mu.numbers[s.Clock]; ok {
+			alignments[i], visits[i] = nums.given(s)
 		}
 	}
 	return alignments, visits

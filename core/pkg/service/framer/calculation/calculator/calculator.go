@@ -191,8 +191,8 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. Output puts the clock back. A Numbering of History has its own, and takes
-	// their place.
+	// closes. Output puts the clock back. Not with History, whose Numbering has its
+	// own.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys
@@ -221,18 +221,19 @@ type Config struct {
 	History *History
 }
 
-// History is what a calculator of a history read needs beside the rest of its Config.
+// History sets which stamps of a history read get an output, and numbers the outputs.
 type History struct {
 	// Numbering takes the alignments of the outputs. The calculators of one read share
 	// it.
 	//
-	// [OPTIONAL] - Defaults to nil, for the alignments that the join gives.
+	// [REQUIRED]
 	Numbering *Numbering
 	// From is the first stamp that gets an output.
 	//
 	// [OPTIONAL] - Defaults to 0.
 	From telem.TimeStamp
-	// To is the stamp from which on no sample gets an output.
+	// To is the stamp from which on no sample gets an output. Only a calculation with
+	// no primary uses it.
 	//
 	// [OPTIONAL] - Defaults to telem.TimeStampMax.
 	To telem.TimeStamp
@@ -261,6 +262,8 @@ func (c Config) Validate() error {
 	v := validate.New()
 	v.NonZeroable("module", c.Module)
 	if c.History != nil {
+		v.Ternary("time_keys", c.TimeKeys != nil, "must be nil with history")
+		v.NotNil("history.numbering", c.History.Numbering)
 		v.NotNil("history.until", c.History.Until)
 	}
 	return v.Error()
@@ -279,8 +282,8 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if h := cfg.History; h != nil && h.Numbering != nil {
-		cfg.TimeKeys = &h.Numbering.keys
+	if cfg.History != nil {
+		cfg.TimeKeys = &cfg.History.Numbering.keys
 	}
 	var (
 		cs      calcState
@@ -388,15 +391,13 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 	}
 	if h := cfg.History; h != nil {
 		jc.From, jc.To, jc.Until = h.From, h.To, h.Until
-		if h.Numbering != nil {
-			jc.Give = func(
-				outputs telem.Alignments,
-				domains []join.Domain,
-			) telem.Alignment {
-				return h.Numbering.give(jc.Clock, outputs, domains)
-			}
-			jc.Given = h.Numbering.given
+		jc.Give = func(
+			outputs telem.Alignments,
+			domains []join.Domain,
+		) telem.Alignment {
+			return h.Numbering.give(jc.Clock, outputs, domains)
 		}
+		jc.Given = h.Numbering.given
 	}
 	if cfg.Load != nil {
 		jc.Load = loadOnce(cfg)
