@@ -31,7 +31,7 @@ class TestGaps:
         assert gaps.over_two == 0
         assert int(gaps.diffs.max()) == _PERIOD
         assert str(gaps) == (
-            "The longest gap was 2ms, from 10:00:00.000 UTC, 0ns after the first "
+            "The longest gap was 2ms, from 10:00:00.000 UTC, 0s after the first "
             "sample. 0 gaps missed samples, and 0 of them were over 2 periods. The "
             "gaps (UTC, missed samples): none."
         )

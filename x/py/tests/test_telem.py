@@ -624,7 +624,7 @@ class TestTimeSpan:
                 "1d 10m 100ms",
             ),
             (10 * sy.TimeSpan.HOUR + 10 * sy.TimeSpan.NANOSECOND, "10h 10ns"),
-            (sy.TimeSpan.ZERO, "0ns"),
+            (sy.TimeSpan.ZERO, "0s"),
         ],
     )
     def test_str(self, span: sy.TimeSpan, expected: str) -> None:

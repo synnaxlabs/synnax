@@ -877,7 +877,7 @@ TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "The timestamps of time have not increased for 0s or more, so the Driver drops their samples. "
         "Check that the device updates its clock (/api/data)"
     );
 }
@@ -1354,7 +1354,7 @@ TEST(HTTPReadTask, HTTPSRepeatedReads) {
 }
 
 /// @brief it should POST to an HTTPS endpoint and read the response.
-TEST(HTTPReadTask, HTTPSPOSTWithBody) {
+TEST(HTTPReadTask, HTTPSPostWithBody) {
     testutil::Server server(secure({{
         .method = Method::POST,
         .path = "/api/query",
