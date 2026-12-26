@@ -65,8 +65,8 @@ export const executeScanCommand = async (
   return res.details?.data;
 };
 
-// The Driver of a rack handles one command at a time, so a test can wait 9 seconds for a
-// browse.
+// The Driver of a rack handles one command at a time, so a test can wait 9 seconds
+// for a browse.
 const TEST_CONNECTION_COMMAND = {
   type: "test_connection",
   timeout: TimeSpan.seconds(12),
