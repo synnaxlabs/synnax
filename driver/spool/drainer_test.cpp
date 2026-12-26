@@ -25,6 +25,7 @@
 
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -1543,6 +1544,50 @@ TEST_F(DrainerTest, CountsAFrameWithAGroupInsideOtherStoredData) {
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+}
+
+namespace {
+/// @brief refuses each read of stored samples until allowed is set.
+struct ReadGate final : freighter::Middleware {
+    std::atomic<bool> allowed = false;
+    std::atomic<int> refused = 0;
+
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(const freighter::Context context, freighter::Next &next) override {
+        if (this->allowed || !context.target.path.contains("frame/iterate"))
+            return next(context);
+        ++this->refused;
+        return {context, x::errors::Error("test.refused", "the read is refused")};
+    }
+};
+}
+
+/// @brief it should send a refused frame again when it cannot read what the Core
+/// stores around it, and lose no sample that the Core lacks.
+TEST_F(DrainerTest, RetriesARefusedFrameWhoseStoredTimesItCannotRead) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto a = create_stored_channel(*this->client);
+    const auto b = create_stored_channel(*this->client);
+    this->store_timed({a.key}, {start}, 9);
+    this->write_spooled(
+        this->timed_header({{a.key, b.key}}),
+        {timed_frame({{a.key, b.key}}, start, 1)}
+    );
+    const auto gate = std::make_shared<ReadGate>();
+    auto cfg = this->config();
+    cfg.client = std::make_shared<synnax::Synnax>(
+        test_client_config(),
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
+    );
+    const auto drainer = std::make_unique<Drainer>(std::move(cfg));
+    ASSERT_EVENTUALLY_GE(gate->refused.load(), 3);
+    ASSERT_EQ(drainer->lost(), Losses{});
+    ASSERT_FALSE(this->spool->segments().empty());
+    gate->allowed = true;
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
+    ASSERT_EQ(this->stored(b, bounds), (std::vector<float>{1}));
 }
 
 /// @brief it should count a refused frame as lost when it has a start and no times, as

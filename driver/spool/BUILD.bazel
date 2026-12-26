@@ -101,6 +101,7 @@ cc_test(
     deps = [
         ":drainer",
         "//client/cpp/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
