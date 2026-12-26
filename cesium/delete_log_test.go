@@ -1677,7 +1677,7 @@ var _ = Describe("Delete on the pointer log of a key whose directory is gone", f
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(mem.Remove(strconv.Itoa(int(key)))).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		// Run would mark the key torn on its next pass after a failed removal.
+		// A failed removal would mark the key torn, which lists it again.
 		Eventually(db.Keys).Should(BeEmpty())
 		Consistently(db.Keys).Should(BeEmpty())
 		Expect(failed).ToNot(Receive())
