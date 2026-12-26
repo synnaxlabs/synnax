@@ -1116,10 +1116,10 @@ The writer reads the end of its channel and goes on after it.
   before tried, and wrap around, so a clock that deletes keep changing holds up no
   other. Each try waits for the limit of the check files (§5.1) and counts as a file. A
   rewrite that frees space does neither. The first try of a pass goes in any case, so
-  steady deletes cannot stop the encoding. A delete that comes during that try, or
-  during the wait before it, waits for the end of the try. After it, a delete waits at
-  most for the end of one wait for the limit, which is half a second at the default
-  rate.
+  steady deletes cannot stop the encoding. A delete that comes during a try, or during
+  the wait before the first one, waits for the end of that try. A delete that comes
+  during a later wait waits for the end of the wait, which is at most half a second at
+  the default rate.
 
 ### 5.7 Alignment
 
