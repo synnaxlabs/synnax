@@ -801,7 +801,8 @@ var _ = Describe("Listener", func() {
 				Entry("that ended, on this computer", 21*year, "localhost", true),
 				Entry("that ended, on every interface", 21*year, "localhost", false),
 			)
-			DescribeTable("Should refuse a listener that the Driver verifies",
+			DescribeTable(
+				"Should refuse a listener that the Driver verifies",
 				func(age time.Duration, host string, plain bool) {
 					Expect(resolve(age, listener.Config{
 						Address:       addr(host, 9090),
@@ -811,9 +812,24 @@ var _ = Describe("Listener", func() {
 						ContainSubstring("certificate has expired or is not yet valid"),
 					)))
 				},
-				Entry("from the future, with no plain loopback", -year, "localhost", false),
-				Entry("from the future, on a network address", -year, "192.0.2.10", true),
-				Entry("that ended, with no plain loopback", 21*year, "localhost", false),
+				Entry(
+					"from the future, with no plain loopback",
+					-year,
+					"localhost",
+					false,
+				),
+				Entry(
+					"from the future, on a network address",
+					-year,
+					"192.0.2.10",
+					true,
+				),
+				Entry(
+					"that ended, with no plain loopback",
+					21*year,
+					"localhost",
+					false,
+				),
 				Entry("that ended, on a network address", 21*year, "192.0.2.10", true),
 			)
 		})

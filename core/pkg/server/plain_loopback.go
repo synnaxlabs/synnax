@@ -26,8 +26,8 @@ import (
 // PlainLoopbackHost returns the loopback address at which a program on this computer
 // connects to l without TLS. ok is false when l has PlainLoopback unset, and when its
 // host is one network address or name. The Core also accepts connections at 127.0.0.1
-// for such a host, but on macOS and Windows another program can hold the port there, and
-// only TLS tells the two apart.
+// for such a host, but on macOS and Windows another program can hold the port there,
+// and only TLS tells the two apart.
 func (l Listener) PlainLoopbackHost() (host string, ok bool) {
 	if !l.PlainLoopback {
 		return "", false

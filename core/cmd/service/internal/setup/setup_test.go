@@ -528,8 +528,8 @@ var _ = Describe("Finish", func() {
 		DescribeTable("Should tell why it cannot trust the CA of the Core",
 			func(ctx SpecContext, age time.Duration) {
 				fc := cert.FactoryConfig{
-					LoaderConfig: cert.LoaderConfig{FS: xfs.NewMem()},
-					KeySize:      sectestutil.SmallKeySize,
+					FS:      xfs.NewMem(),
+					KeySize: sectestutil.SmallKeySize,
 				}
 				made := cert.FactoryConfig{
 					Now: func() time.Time { return time.Now().Add(-age) },
