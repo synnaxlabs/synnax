@@ -181,6 +181,49 @@ var _ = Describe("ImEx", Ordered, func() {
 		)
 
 		It(
+			"Should leave the status of each alert out of the file",
+			func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return statusSvc.NewWriter(tx).Set(ctx, &status.Status[any]{
+						Key:     "fridge",
+						Variant: status.VariantSuccess,
+						Time:    telem.Now(),
+					})
+				})).To(Succeed())
+				t := &task.Task{
+					Rack: new(testRack.Key),
+					Name: "Fridge alerts",
+					Type: pagerduty.AlertTaskType,
+					Config: msgpack.EncodedJSON{
+						"routing_key": routingKey1,
+						"alerts": []any{
+							map[string]any{
+								"key":       "a1",
+								"status":    "fridge",
+								"component": "pump",
+							},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, t)
+				})).To(Succeed())
+				env := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				raw := MustSucceed(json.Marshal(env))
+				var body map[string]any
+				Expect(json.Unmarshal(raw, &body)).To(Succeed())
+				Expect(body["alerts"]).To(HaveLen(1))
+				Expect(body["alerts"]).To(HaveEach(SatisfyAll(
+					HaveKeyWithValue("key", "a1"),
+					HaveKeyWithValue("component", "pump"),
+					Not(HaveKey("status")),
+				)))
+				again := MustSucceed(svc.Export(ctx, db, t.ResourceID()))
+				Expect(MustSucceed(json.Marshal(again))).To(Equal(raw))
+			},
+		)
+
+		It(
 			"Should export only the version, type, and name of a task with no config",
 			func(ctx SpecContext) {
 				t := &task.Task{

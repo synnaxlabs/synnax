@@ -192,4 +192,8 @@ Line struct extends v10.Line {
 
 Rule struct extends v10.Rule {}
 
-LinePlot struct extends v10.LinePlot {}
+LinePlot struct extends v10.LinePlot {
+    ranges {
+        @go imex omit
+    }
+}

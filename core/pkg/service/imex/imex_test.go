@@ -305,6 +305,76 @@ var _ = Describe("ImEx", func() {
 			)
 		})
 
+		Describe("Fixed bytes", func() {
+			type base struct {
+				Version int    `json:"version"`
+				Name    string `json:"name"`
+				Zulu    int    `json:"zulu"`
+			}
+			type inner struct {
+				Beta  int `json:"beta"`
+				Alpha int `json:"alpha"`
+			}
+			type resource struct {
+				base
+
+				Key    string           `json:"key"`
+				Mike   map[string]inner `json:"mike"`
+				Type   string           `json:"type"`
+				Absent *int             `json:"absent,omitzero"`
+				Alpha  []inner          `json:"alpha"`
+			}
+			// build returns a resource whose maps are built anew, since the order of
+			// a Go map differs between two reads.
+			build := func() resource {
+				mike := make(map[string]inner)
+				for _, name := range []string{"t", "c", "x", "a", "m", "q", "f"} {
+					mike[name] = inner{Beta: 2, Alpha: 1}
+				}
+				return resource{
+					base:  base{Version: 99, Name: "n", Zulu: 1},
+					Key:   "k",
+					Type:  "log",
+					Mike:  mike,
+					Alpha: []inner{{Beta: 4, Alpha: 3}},
+				}
+			}
+			const file = `{"version":3,"type":"log","name":"n","zulu":1,"mike":{` +
+				`"a":{"beta":2,"alpha":1},"c":{"beta":2,"alpha":1},` +
+				`"f":{"beta":2,"alpha":1},"m":{"beta":2,"alpha":1},` +
+				`"q":{"beta":2,"alpha":1},"t":{"beta":2,"alpha":1},` +
+				`"x":{"beta":2,"alpha":1}},"alpha":[{"beta":4,"alpha":3}]}`
+
+			It("Should write the headers, then the fields as declared", func() {
+				env := imex.Envelope{Version: 3}
+				Expect(env.Encode(build())).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(file))
+			})
+
+			It("Should write the same bytes for the same resource", func() {
+				for range 20 {
+					env := imex.Envelope{Version: 3}
+					Expect(env.Encode(build())).To(Succeed())
+					frozen := MustSucceed(env.Freeze())
+					Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(file))
+					Expect(string(MustSucceed(json.Marshal(frozen)))).To(Equal(file))
+				}
+			})
+
+			It("Should sort the fields of a map body by name", func() {
+				env := imex.Envelope{Version: 3, Type: "task", Name: "n"}
+				Expect(env.Encode(map[string]any{
+					"zulu":  1,
+					"alpha": map[string]any{"d": 4, "b": 2, "a": 1, "c": 3},
+					"mike":  2,
+				})).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(
+					`{"version":3,"type":"task","name":"n",` +
+						`"alpha":{"a":1,"b":2,"c":3,"d":4},"mike":2,"zulu":1}`,
+				))
+			})
+		})
+
 		Describe("Freeze", func() {
 			It("Should write the body with the options", func() {
 				env := imex.Envelope{Version: 1, Type: "log"}
@@ -312,6 +382,22 @@ var _ = Describe("ImEx", func() {
 				env = MustSucceed(env.Freeze(tagWriter))
 				Expect(json.Marshal(env)).To(MatchJSON(
 					`{"version":1,"type":"log","name":"n","tag":"tag-7"}`,
+				))
+			})
+
+			It("Should leave out the fields that Encode omits", func() {
+				type holder struct {
+					Name string   `json:"name"`
+					Tags []tagged `json:"tags"`
+				}
+				env := imex.Envelope{Version: 1, Type: "log"}
+				Expect(env.Encode(
+					holder{Name: "n", Tags: []tagged{{Name: "t", Tag: 7}}},
+					"tags.*.name",
+				)).To(Succeed())
+				env = MustSucceed(env.Freeze(tagWriter))
+				Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(
+					`{"version":1,"type":"log","name":"n","tags":[{"tag":"tag-7"}]}`,
 				))
 			})
 
@@ -500,6 +586,89 @@ var _ = Describe("ImEx", func() {
 				Expect(round).ToNot(HaveKey("labels"))
 				Expect(round["range"]).To(Equal("r"))
 				Expect(round["name"]).To(Equal("n"))
+			})
+
+			Describe("Omit paths", func() {
+				type leaf struct {
+					Keep string `json:"keep"`
+					Drop string `json:"drop"`
+				}
+				type payload struct {
+					Name   string            `json:"name"`
+					One    leaf              `json:"one"`
+					List   []leaf            `json:"list"`
+					Named  map[string]leaf   `json:"named"`
+					Nested map[string][]leaf `json:"nested"`
+					Mixed  []any             `json:"mixed"`
+					Drop   string            `json:"drop"`
+				}
+				l := leaf{Keep: "k", Drop: "d"}
+				DescribeTable("Should leave out what each path names",
+					func(expected string, omit ...string) {
+						env := imex.Envelope{Version: 1, Type: "log"}
+						Expect(env.Encode(payload{
+							Name:   "n",
+							One:    l,
+							List:   []leaf{l, l},
+							Named:  map[string]leaf{"b": l, "a": l},
+							Nested: map[string][]leaf{"a": {l}},
+							Mixed:  []any{1, l, []any{}, map[string]any{}, nil},
+							Drop:   "top",
+						}, omit...)).To(Succeed())
+						Expect(string(MustSucceed(json.Marshal(env)))).To(Equal(
+							`{"version":1,"type":"log","name":"n",` + expected + `}`,
+						))
+					},
+					Entry("a field of a struct, and no field of its name elsewhere",
+						`"one":{"keep":"k"},`+
+							`"list":[{"keep":"k","drop":"d"},{"keep":"k","drop":"d"}],`+
+							`"named":{"a":{"keep":"k","drop":"d"},`+
+							`"b":{"keep":"k","drop":"d"}},`+
+							`"nested":{"a":[{"keep":"k","drop":"d"}]},`+
+							`"mixed":[1,{"keep":"k","drop":"d"},[],{},null],"drop":"top"`,
+						"one.drop",
+					),
+					Entry("a field of each item, entry, and nested item",
+						`"one":{"keep":"k","drop":"d"},`+
+							`"list":[{"keep":"k"},{"keep":"k"}],`+
+							`"named":{"a":{"keep":"k"},"b":{"keep":"k"}},`+
+							`"nested":{"a":[{"keep":"k"}]},`+
+							`"mixed":[1,{"keep":"k"},[],{},null]`,
+						"list.*.drop", "named.*.drop", "nested.*.*.drop",
+						"mixed.*.drop", "drop",
+					),
+					Entry("two fields of one struct, and whole fields",
+						`"one":{},"mixed":[1,{"keep":"k","drop":"d"},[],{},null],`+
+							`"drop":"top"`,
+						"one.keep", "one.drop", "list", "named", "nested",
+					),
+					Entry("a path that matches no field",
+						`"one":{"keep":"k","drop":"d"},"mixed":[1,`+
+							`{"keep":"k","drop":"d"},[],{},null],"drop":"top"`,
+						"list", "named", "nested", "one.absent", "drop.below", "gone",
+					),
+				)
+
+				It("Should keep the escapes of the encoder", func() {
+					env := imex.Envelope{Version: 1, Type: "log", Name: "n"}
+					Expect(env.Encode(
+						map[string]any{"a": map[string]any{"b": "<", "c": 1}}, "a.c",
+					)).To(Succeed())
+					Expect(string(MustSucceed(
+						json.Marshal(env, jsontext.EscapeForHTML(false)),
+					))).To(ContainSubstring(`"a":{"b":"<"}`))
+				})
+			})
+
+			It("Should leave out an omitzero field that is absent", func() {
+				type payload struct {
+					Name  string `json:"name"`
+					Group *int   `json:"group,omitzero"`
+				}
+				env := imex.Envelope{Version: 1, Type: "log"}
+				Expect(env.Encode(payload{Name: "n"})).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).
+					To(Equal(`{"version":1,"type":"log","name":"n"}`))
 			})
 
 			It("Should drop the reference fields of a map body", func() {
@@ -714,8 +883,8 @@ var _ = Describe("ImEx", func() {
 			})
 
 			It("Should skip fields whose json tag has an empty name", func() {
-				// `json:",omitempty"` has no name component; structToMap only
-				// emits fields keyed by an explicit tag name.
+				// `json:",omitempty"` has no name component, and only an explicit tag
+				// name keys a field.
 				type payload struct {
 					Name      string `json:"name"`
 					EmptyName string `json:",omitempty"`

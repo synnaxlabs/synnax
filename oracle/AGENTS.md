@@ -425,7 +425,10 @@ when most types need it, declare it file-level and omit the exceptions.
   every language the type generates.
 - Go has no field-level omit. `@go marshal omit` keeps a field out of the codec;
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
-  can return a stored record without a secret. Both are version-owned.
+  can return a stored record without a secret. `@go imex omit` keeps a field in the
+  Core: an exported file leaves it out, at any depth of the exported type. Use it for a
+  field that the Driver or the Core writes, and for a link to a record that no file
+  holds, such as a range. All three are version-owned.
 
 ## Protobuf field numbers
 

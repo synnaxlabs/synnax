@@ -22,6 +22,7 @@ Alert struct {
     }
     status          status.Key = "" {
         @doc value     "is the key of the Synnax status the alert watches."
+        @go imex       omit
         @ref kind      use
         @ref on_delete detach
     }

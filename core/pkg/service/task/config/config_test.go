@@ -1242,6 +1242,30 @@ var _ = Describe("Service", func() {
 			Expect(svc.Version()).To(Equal(arcversions.Latest))
 		})
 	})
+
+	Describe("Omit", func() {
+		It("Should be empty for a type that marks no field", func() {
+			Expect(svc.Omit()).To(BeEmpty())
+		})
+
+		It("Should report the paths of the ladder", func(ctx SpecContext) {
+			ladder := arcversions.ConfigLadder
+			ladder.Omit = []string{"alerts.*.status"}
+			marked := MustOpen(config.OpenService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					DB:            db,
+					Type:          testType,
+					Ladder:        ladder,
+					SetEntryKey:   (*arctask.Config).SetKey,
+					PatchEntry:    (*arctask.Config).Patch,
+					HashEntry:     (*arctask.Config).HashContent,
+					ValidateEntry: (*arctask.Config).Validate,
+				},
+			))
+			Expect(marked.Omit()).To(Equal([]string{"alerts.*.status"}))
+		})
+	})
 })
 
 var _ = Describe("Registry", func() {

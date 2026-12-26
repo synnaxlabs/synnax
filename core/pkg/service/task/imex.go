@@ -72,7 +72,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body); err != nil {
+	if err := env.Encode(body, store.Omit()...); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
