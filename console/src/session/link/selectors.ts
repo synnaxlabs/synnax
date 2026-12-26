@@ -9,7 +9,12 @@
 
 import { useSelector } from "react-redux";
 
-import { type Invite, SLICE_NAME, type StoreState } from "@/session/link/slice";
+import {
+  type Invite,
+  type Pending,
+  SLICE_NAME,
+  type StoreState,
+} from "@/session/link/slice";
 
 const selectAwaitingProject = (state: StoreState): boolean =>
   state[SLICE_NAME].awaitingProject;
@@ -20,3 +25,8 @@ export const useSelectAwaitingProject = (): boolean =>
 const selectInvite = (state: StoreState): Invite | null => state[SLICE_NAME].invite;
 
 export const useSelectInvite = (): Invite | null => useSelector(selectInvite);
+
+export const selectPending = (state: StoreState): Pending | null =>
+  state[SLICE_NAME].pending;
+
+export const useSelectPending = (): Pending | null => useSelector(selectPending);

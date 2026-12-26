@@ -1,0 +1,48 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { panel } from "@synnaxlabs/client";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { Synnax } from "@synnaxlabs/pluto";
+
+import { useOpenTab } from "@/platform/panel/useOpenTab";
+import { Session } from "@/session";
+
+/**
+ * Opens the resource that waits on a change of project, once the window shows a panel
+ * of that project. Mount one per app, above the guards that unmount the workspace while
+ * a project loads.
+ */
+export const useOpenPending = (): void => {
+  const client = Synnax.use();
+  const dispatch = Session.useDispatch();
+  const openTab = useOpenTab();
+  const pending = Session.Link.useSelectPending();
+  const project = Session.Project.useSelectOptionalSelected();
+  const selected = Session.Panel.useSelectSelected();
+  const settled = Session.useSettled();
+  const ready = pending != null && settled && project === pending.project;
+  useAsyncEffect(
+    async (signal) => {
+      if (!ready || client == null) return;
+      const { key: user } = await client.users.current.retrieve();
+      const { records } = await client.panels
+        .watch({ where: panel.visibleTo(pending.project, user) })
+        .retrieve();
+      if (signal.aborted) return;
+      // The session has not left the old project's panel yet, or has not selected one of
+      // the new project. When it does, this effect starts again.
+      const shown = records.some(({ key }) => key === selected);
+      if (!shown && (selected != null || records.length > 0)) return;
+      dispatch(Session.Link.clearPending());
+      openTab({ variant: "resource", resource: pending.resource });
+    },
+    [client, pending, ready, selected],
+  );
+};

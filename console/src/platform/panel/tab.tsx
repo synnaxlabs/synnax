@@ -44,6 +44,12 @@ export interface RestoreParams {
   resource: resource.ID;
 }
 
+export interface RetrieveProjectParams {
+  client: Synnax;
+  /** The key of the resource that the tab shows. */
+  key: string;
+}
+
 export interface ResourceGuardProps {
   /** Rendered in place of children while the tab's resource is deleted. */
   FallbackComponent: FC<Flux.Tombstone>;
@@ -84,6 +90,11 @@ export interface Tab {
    * types that cannot be restored; their tombstones offer Close only.
    */
   restore?: (params: RestoreParams) => Promise<void>;
+  /**
+   * Retrieves the project that holds the tab's resource, or undefined when the
+   * resource is Core-wide. Absent for types that no project holds.
+   */
+  retrieveProject?: (params: RetrieveProjectParams) => Promise<project.Key | undefined>;
   /**
    * Renders the fallback in place of children while the tab's resource is deleted.
    * Absent for view tabs, which address no resource of their own.
@@ -144,6 +155,14 @@ export const useTab = (): Tab => {
   const renderer = useRendererContext()[type];
   if (renderer == null) throw new NotFoundError(`no renderer for tab type ${type}`);
   return renderer;
+};
+
+/** Returns a function giving {@link Tab.retrieveProject} registered for a type. */
+export const useGetRetrieveProject = (): ((
+  type: resource.Type,
+) => Tab["retrieveProject"]) => {
+  const tabs = useRendererContext();
+  return (type) => tabs[type]?.retrieveProject;
 };
 
 /** Returns a function giving the {@link Tab.iconKey} registered for a tab's type. */

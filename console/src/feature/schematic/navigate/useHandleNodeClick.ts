@@ -44,7 +44,7 @@ export const useHandleNodeClick = (schematicKey: string): NodeClickHandler => {
   const client = Synnax.use();
   const getSchematic = Session.Schematic.useGet();
   const handleError = Status.useErrorHandler();
-  const openTab = Panel.useOpenTab();
+  const open = Panel.useOpenResourceAsync();
 
   return (nodeId: string, dblClick: boolean) => {
     const ui = getSchematic({ key: schematicKey });
@@ -62,7 +62,7 @@ export const useHandleNodeClick = (schematicKey: string): NodeClickHandler => {
     handleError(
       async () => {
         await target.retrieve(client, page.key);
-        openTab({ variant: "resource", resource: page });
+        await open(page);
       },
       { message: `Failed to open ${target.noun}`, name: Schematic.nameOf(node) },
     );
