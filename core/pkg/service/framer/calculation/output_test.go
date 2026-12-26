@@ -289,7 +289,7 @@ var _ = Describe("Output", func() {
 			calculate(ctx, "return %s + %s + %s", inputs[2:]...),
 		}
 		total := calculate(ctx, "return %s + %s", sums...)
-		openRequest(ctx, live, append(sums, total)...)
+		openRequest(ctx, live, sums[0], sums[1], total)
 		w := openSource(ctx, inputs)
 		out := openStream(total)
 		for _, v := range []int64{1, 10} {

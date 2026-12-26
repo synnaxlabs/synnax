@@ -91,12 +91,17 @@ var _ = Describe("Request", func() {
 
 	It("Should calculate a write that comes right after it", func(ctx SpecContext) {
 		base := virtual(ctx, telem.Int64T)
-		output := calculate(ctx, "return %s * 2", base)
 		w := openSource(ctx, []channel.Channel{base})
-		out := openStream(output)
-		openRequest(ctx, live, output)
-		w.writeOnce(base, ints(1, 2))
-		out.expect(output, ints(2, 4))
+		// A group that opens too early loses only some of the writes.
+		for range 10 {
+			output := calculate(ctx, "return %s * 2", base)
+			out := openStream(output)
+			r := openRequest(ctx, live, output)
+			w.writeOnce(base, ints(1, 2))
+			out.expect(output, ints(2, 4))
+			r.Close()
+			out.stop()
+		}
 	})
 
 	It("Should keep a calculation that another request holds when a request with a "+
