@@ -123,7 +123,13 @@ fn open(background: bool) {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } => api.prevent_exit(),
-            RunEvent::Exit => app.state::<copy::Successor>().start(app),
+            RunEvent::Exit => {
+                // A copy that finds another one gives it its arguments and ends. This one
+                // can take a while to end, and must not look like one that goes on.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(app);
+                app.state::<copy::Successor>().start();
+            }
             // A second start from Finder or Spotlight reaches the tool that runs.
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
