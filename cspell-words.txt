@@ -31,6 +31,7 @@ apigroup
 apiicd
 apiimex
 apiimpact
+apiinstallation
 apikey
 apikv
 apilabel
@@ -241,6 +242,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -329,6 +331,7 @@ gomega
 gomod
 goprimitives
 goproxy
+gopsutil
 goroutineleak
 gorptestutil
 gortsplib
@@ -369,6 +372,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hresult
 htmls
 httprequest
 httptestutil
@@ -448,6 +452,7 @@ llms
 llvmpipe
 loadgen
 localappdata
+logtext
 lookback
 lsan
 lvclass
@@ -597,6 +602,7 @@ projectv
 projectversions
 protowire
 prrt
+prüfstand
 psapi
 pymodbus
 pypa
@@ -641,6 +647,7 @@ repoint
 repointed
 repoints
 reportf
+repost
 reqwest
 rescanned
 respan
@@ -688,6 +695,8 @@ serverpb
 servicecolor
 setpoints
 shiki
+shirou
+shownormal
 siftstack
 siifind
 siigetbyte
@@ -844,6 +853,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated

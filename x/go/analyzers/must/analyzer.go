@@ -588,7 +588,7 @@ func matchExpectNoDiagnostics(
 	pass *analysis.Pass,
 	call *ast.CallExpr,
 ) (noDiagnosticsCheck, bool) {
-	if len(call.Args) == 0 || !isCallTo(call.Args[0], "BeTrue", 0) {
+	if len(call.Args) == 0 || !isEmptyCallTo(call.Args[0], "BeTrue") {
 		return noDiagnosticsCheck{}, false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)

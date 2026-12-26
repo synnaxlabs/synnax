@@ -52,6 +52,13 @@ type UpdateStepZSchema = typeof updateStepZSchema;
 export interface UpdateStepZ extends UpdateStepZSchema {}
 export const updateStepZ: UpdateStepZ = updateStepZSchema;
 export type UpdateStep = z.infer<typeof updateStepZ>;
+
+export const LOG_LEVELS = ["debug", "info", "warn", "error", "fatal"] as const;
+const logLevelZSchema = z.enum(LOG_LEVELS);
+type LogLevelZSchema = typeof logLevelZSchema;
+export interface LogLevelZ extends LogLevelZSchema {}
+export const logLevelZ: LogLevelZ = logLevelZSchema;
+export type LogLevel = z.infer<typeof logLevelZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -161,6 +168,39 @@ export interface UpdateZ extends UpdateZSchema {}
 /** Update is the last update or undo of an installed Core, or the update that waits. */
 export const updateZ: UpdateZ = updateZSchema;
 export interface Update extends z.infer<typeof updateZ> {}
+const logEntryZSchema = z.object({
+  /** time is when the Core wrote the entry. */
+  time: telem.timeStampZ,
+  /** level is how serious the entry is. */
+  level: logLevelZ,
+  /** logger is the part of the Core that wrote the entry. */
+  logger: z.string(),
+  /** message is what happened. */
+  message: z.string(),
+  /** error is the text of the error, if there is one. */
+  error: z.string().optional(),
+  /** fields is the rest of the entry, if any, such as `path=/data count=3`. */
+  fields: z.string().optional(),
+});
+type LogEntryZSchema = typeof logEntryZSchema;
+export interface LogEntryZ extends LogEntryZSchema {}
+/** LogEntry is one entry of the log of a Core. */
+export const logEntryZ: LogEntryZ = logEntryZSchema;
+export interface LogEntry extends z.infer<typeof logEntryZ> {}
+const backupZSchema = z.object({
+  /** time is when the Core made the backup, to the second. */
+  time: telem.timeStampZ,
+  /**
+   * version is the version of the Core that last opened the data before the backup, or
+   * `before-0.61.0` when no Core recorded one.
+   */
+  version: z.string(),
+});
+type BackupZSchema = typeof backupZSchema;
+export interface BackupZ extends BackupZSchema {}
+/** Backup is a backup that a Core made of its data before an update. */
+export const backupZ: BackupZ = backupZSchema;
+export interface Backup extends z.infer<typeof backupZ> {}
 
 const portInUseCauseZSchema = baseCauseZ.extend({
   type: z.literal("port_in_use"),
@@ -364,6 +404,11 @@ const stateZSchema = z.object({
   /** activities are the things that a stop of the Core interrupts now. */
   activities: activityZ.array().default(() => []),
   /**
+   * diskFull is whether the disk of the data folder is full, so that the Core saves
+   * nothing.
+   */
+  diskFull: z.boolean().default(false),
+  /**
    * cause is why the last start failed or the Core stopped. A Core that starts again
    * keeps it until it serves.
    */
@@ -381,3 +426,19 @@ export interface StateZ extends StateZSchema {}
 /** State is what an installed Core tells the users of its own computer. */
 export const stateZ: StateZ = stateZSchema;
 export interface State extends z.infer<typeof stateZ> {}
+const infoZSchema = z.object({
+  /** state is what the Core reports about itself. */
+  state: stateZ,
+  /** lastBackup is the newest backup. It is absent when there is none. */
+  lastBackup: backupZ.optional(),
+  /**
+   * freeSpace is the free space on the disk that holds the data. It is absent for a
+   * Core that keeps its data in memory.
+   */
+  freeSpace: telem.sizeZ.optional(),
+});
+type InfoZSchema = typeof infoZSchema;
+export interface InfoZ extends InfoZSchema {}
+/** Info is what an administrator of a Core sees about its service. */
+export const infoZ: InfoZ = infoZSchema;
+export interface Info extends z.infer<typeof infoZ> {}

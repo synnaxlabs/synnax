@@ -16,14 +16,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -175,8 +174,10 @@ func Run() error {
 			}
 			return errors.Combine(err, toolErr)
 		},
-		GoBack: findGoBack,
-		Resume: resumeUpdate,
+		GoBack:   findGoBack,
+		Resume:   resumeUpdate,
+		Describe: describeStatus,
+		Restart:  restartFromCore,
 	}})
 }
 
@@ -201,14 +202,25 @@ func resumeUpdate(context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(binary, "update", "resume", "--when-idle")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
+	return scm.Detach(binary, "update", "resume", "--when-idle")
+}
+
+// restartFromCore restarts the service from the process of the Core, which ends before
+// the restart does. So a process of its own does it.
+func restartFromCore() error {
+	// The service can log on as another account.
+	if err := requireAdministrator(); err != nil {
+		return errors.Wrap(err, "the account of the Core service cannot restart it")
 	}
-	if err = cmd.Start(); err != nil {
+	// The new process refuses too, but the client then gets no error.
+	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return scm.Detach(exe, "service", "restart")
 }
 
 // tool returns the management tool beside the binary of the service.

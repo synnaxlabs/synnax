@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { formatTime } from "@/core/describe";
@@ -59,21 +59,6 @@ export const listInterrupted = (
 ): installation.Activity[] =>
   question === "port" || condition !== "running" ? [] : (state?.activities ?? []);
 
-/** @returns whether the activity needs a person to start it after the Core starts. */
-export const staysStopped = (activity: installation.Activity): boolean =>
-  activity.type === "task" && !activity.autoStart;
-
-const describeLeftStopped = (activities: installation.Activity[]): string => {
-  const count = activities.filter(staysStopped).length;
-  if (count === 0) return "";
-  if (count === 1)
-    return " After that, one task stays stopped until someone starts it.";
-  return ` After that, ${count} tasks stay stopped until someone starts them.`;
-};
-
-const countRecordings = (activities: installation.Activity[]): string =>
-  `${activities.length} recording${activities.length === 1 ? "" : "s"}`;
-
 const BACKUP = "The Core backs up its settings, users, and channels first.";
 const KEPT = "The backup does not include recorded data, which stays where it is.";
 
@@ -90,35 +75,19 @@ const describeGoBack = (goBack?: installation.GoBack): string => {
   return `${lost}${tool}`;
 };
 
-export interface Prompt {
-  message: string;
-  /** What the change does, in full sentences, with code in backticks. */
-  detail: string;
-}
-
-/** @returns the words of the question. */
-export const describeQuestion = (question: Question, snapshot: Snapshot): Prompt => {
+/** @returns the words of the question, with code in backticks. */
+export const describeQuestion = (
+  question: Question,
+  snapshot: Snapshot,
+): installation.Prompt => {
   const { state, latest, file, update } = snapshot;
   const activities = state?.activities ?? [];
   const version = state?.version ?? "the old version";
-  const recording = activities.length > 0;
   switch (question) {
     case "stop":
-      return {
-        message: recording
-          ? `Stop ${countRecordings(activities)} and the Core?`
-          : "Stop the Core?",
-        detail: `Nothing records while the Core is stopped, and only an administrator can start it again.${describeLeftStopped(activities)}`,
-      };
+      return installation.describeStop(activities);
     case "restart":
-      return {
-        message: recording
-          ? `Interrupt ${countRecordings(activities)} to restart the Core?`
-          : "Restart the Core?",
-        detail: recording
-          ? `Recording stops when the Core restarts.${describeLeftStopped(activities)}`
-          : "The Core is away for a moment.",
-      };
+      return installation.describeRestart(activities);
     case "port":
       return {
         message: "Use another port",
@@ -143,9 +112,10 @@ export const describeQuestion = (question: Question, snapshot: Snapshot): Prompt
       };
     case "uninstall":
       return {
-        message: recording
-          ? `Stop ${countRecordings(activities)} and uninstall the Core?`
-          : "Uninstall the Core?",
+        message:
+          activities.length > 0
+            ? `Stop ${installation.countRecordings(activities)} and uninstall the Core?`
+            : "Uninstall the Core?",
         detail:
           "The Core, its icon, and this window go away. Its data, settings, and logs stay on this Mac, and a new install uses them again.",
       };

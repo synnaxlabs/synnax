@@ -280,7 +280,9 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                     ++this->factory.uncommitted
                 );
             this->factory.written++;
-            if (!this->bounded && this->factory.lose_after_next_write.exchange(false)) {
+            auto &lose = this->bounded ? this->factory.lose_after_next_persist
+                                       : this->factory.lose_after_next_write;
+            if (lose.exchange(false)) {
                 this->factory.unreachable = true;
                 this->factory.loss = freighter::UNREACHABLE;
             }
@@ -442,6 +444,8 @@ public:
     /// @brief makes the next write of a live writer store its frame, then loses the
     /// Core before a commit confirms it.
     std::atomic<bool> lose_after_next_write = false;
+    /// @brief lose_after_next_write for a synnax::framer::PersistOnly writer.
+    std::atomic<bool> lose_after_next_persist = false;
 
     /// @returns a ReadTimes that reads stamp(v) of each value v that the Core holds.
     ReadTimes read_times() {
@@ -2700,6 +2704,58 @@ protected:
         };
     }
 
+    static constexpr size_t SPILL_FRAMES = 20;
+
+    /// @returns a forwarder of time_groups that sends SPILL_FRAMES frames that lack
+    /// channel 2 to server. Most of them wait in a spill that the spool refuses once
+    /// all are there. The spool takes later segments.
+    [[nodiscard]] std::unique_ptr<Forwarder> unstored_spill(
+        const std::shared_ptr<GatedFactory> &server,
+        std::vector<std::vector<synnax::channel::Key>> time_groups
+    ) const {
+        std::promise<void> filled;
+        auto calls = std::make_shared<std::atomic<int>>(0);
+        auto forwarder = std::make_unique<Forwarder>(
+            server,
+            synnax::framer::WriterConfig{
+                .channels = {1, 2, 3},
+                .time_groups = std::move(time_groups),
+            },
+            ForwarderConfig{
+                .budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+                .drain_timeout = SHORT_DRAIN,
+                .breaker = {.base_interval = x::telem::MILLISECOND},
+                .spool = this->spool,
+                .segment_header =
+                    [calls,
+                     header = trio_header(),
+                     full = filled.get_future().share()] {
+                        // The first call is the claim at the open.
+                        if ((*calls)++ != 1) return header();
+                        full.wait();
+                        return refusal();
+                    },
+                .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true)),
+            }
+        );
+        EXPECT_NIL(forwarder->write(trio_frame(0)));
+        server->await_started(1);
+        for (size_t i = 1; i < SPILL_FRAMES; i++)
+            EXPECT_NIL(forwarder->write(trio_frame(static_cast<float>(i))));
+        filled.set_value();
+        server->allow(100000);
+        return forwarder;
+    }
+
+    /// @returns the values from 0 to before n.
+    [[nodiscard]] static std::vector<float> first_values(const size_t n) {
+        std::vector<float> values;
+        values.reserve(n);
+        for (size_t i = 0; i < n; i++)
+            values.push_back(static_cast<float>(i));
+        return values;
+    }
+
     /// @brief opens the spool again with the rest of cfg. Once the test sets the
     /// returned count to 0, the spool counts its syncs from 0 and fails the sync at
     /// failing.
@@ -3611,6 +3667,40 @@ TEST_F(ForwarderSpoolTest, WaitsTheBaseIntervalAgainOnceTheDiskHadRoom) {
     server->allow(100000);
     for (size_t i = 0; i < 2; i++) {
         server->lose();
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+        ASSERT_AWAITED_SAME(this->budget->used(), 0);
+        server->disk_full_left = 1;
+        server->disk_full = true;
+        server->restore();
+        ASSERT_TRUE(forwarder.retry());
+        ASSERT_AWAITED_SAME(server->persisted_values().size(), i + 1);
+        ASSERT_EQ(server->disk_full_writes.load(), i + 1);
+    }
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should wait the base interval again on a full disk when the link broke
+/// after the Core stored an outage and before the commit confirmed it.
+TEST_F(ForwarderSpoolTest, WaitsTheBaseIntervalAgainAfterALostCommitOnAFullDisk) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = this->budget,
+         .breaker =
+             {.base_interval = x::telem::MILLISECOND,
+              .scale = 1e9f,
+              .max_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    server->allow(100000);
+    server->lose_after_next_persist = true;
+    for (size_t i = 0; i < 2; i++) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
         ASSERT_AWAITED_SAME(this->budget->used(), 0);
         server->disk_full_left = 1;
@@ -8041,6 +8131,47 @@ TEST_F(ForwarderSpoolTest, SendsAnUnstoredSpillWithDroppedChannelsThroughABacklo
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should send the spill frames that the spool refused, and that lack the
+/// same channels, through one writer with one commit.
+TEST_F(ForwarderSpoolTest, SendsTheUnstoredFramesOfASpillThroughOneWriter) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto forwarder = this->unstored_spill(server, {{1, 2, 3}});
+    ASSERT_AWAITED_SAME(server->written.load(), SPILL_FRAMES);
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(server->written_values(), first_values(SPILL_FRAMES));
+    // One writer for frame 0, which starts the queue, and one for the spill.
+    ASSERT_EQ(server->persisted_starts().size(), 2);
+    ASSERT_EQ(server->commits.load() - server->live_commits.load(), 2);
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should send each unstored spill frame of more than one time group through
+/// a writer of its own, since the Core can store one group of a refused commit.
+TEST_F(ForwarderSpoolTest, SendsUnstoredFramesOfSeveralTimeGroupsAlone) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto forwarder = this->unstored_spill(server, {{1, 2}, {3}});
+    ASSERT_AWAITED_SAME(server->written.load(), SPILL_FRAMES);
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(server->written_values(), first_values(SPILL_FRAMES));
+    ASSERT_GT(server->persisted_starts().size(), 10);
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should store the unstored spill frames before one that the Core refuses,
+/// and keep that frame and the ones after it, when it sent all of them together.
+TEST_F(ForwarderSpoolTest, StoresTheUnstoredFramesBeforeARefusedOne) {
+    const auto server = std::make_shared<GatedFactory>();
+    constexpr size_t held = 15;
+    server->held_values = {held, held};
+    const auto forwarder = this->unstored_spill(server, {{1, 2, 3}});
+    // The commit of the group, of the frame alone, and of the backlog writer.
+    ASSERT_AWAITED_AT_LEAST(server->held_commits.load(), 3);
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(server->written_values(), first_values(held));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+    ASSERT_FALSE(this->spool->segments().empty());
+}
+
 /// @brief it should count a spill frame that the spool refused as uncontrolled when
 /// the Core refuses it for control, and go on.
 TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameThatTheCoreRefusesForControl) {
@@ -8048,7 +8179,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameThatTheCoreRefusesForContro
     auto calls = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2, 3}},
+        {.channels = {1, 2, 3}, .time_groups = {{1, 2, 3}}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
          .segment_header = refused_after_claim(calls, trio_header()),
@@ -8097,7 +8228,7 @@ TEST_F(ForwarderSpoolTest, CountsAnUnstoredSpillFrameWhoseOpenTheCoreRefuses) {
     auto calls = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
-        {.channels = {1, 2, 3}},
+        {.channels = {1, 2, 3}, .time_groups = {{1, 2, 3}}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .spool = this->spool,
          .segment_header = refused_after_claim(calls, trio_header()),
