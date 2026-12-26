@@ -10,7 +10,6 @@
 import { caseconv } from "@synnaxlabs/x";
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { type EventCallback, listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
