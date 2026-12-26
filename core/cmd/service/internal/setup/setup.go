@@ -105,7 +105,7 @@ func ReadConfig(path, stateDir string) (Config, error) {
 	v.SetConfigFile(path)
 	// A person can delete the line from the file.
 	v.SetDefault(start.FlagUsername, start.DefaultUsername)
-	if err := v.ReadInConfig(); err != nil {
+	if err := start.ReadConfigFile(v); err != nil {
 		return Config{}, errors.Wrap(err, "failed to read service configuration")
 	}
 	return Config{

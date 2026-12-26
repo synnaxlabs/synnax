@@ -452,6 +452,46 @@ var _ = Describe("ImportCustomNodes", func() {
 		Expect(created[1].Data.Commands).To(HaveLen(2))
 	})
 
+	Describe("Places", func() {
+		label := v14.PlacedItem{Item: v14.ItemKindLabel, Side: right}
+		// moved returns the actuator of key and overrides with its label on the right
+		// and its control state on the left.
+		moved := func(
+			key symbol.Key,
+			overrides []symbolv4.State,
+		) v13.CustomActuatorNodeConfig {
+			cfg := actuator(key, overrides)
+			cfg.Label.Orientation, cfg.Control.Orientation = right, left
+			return cfg
+		}
+		both := []v14.PlacedItem{label, {Item: v14.ItemKindControl, Side: left}}
+
+		It("Should keep the sides that a person moved on a custom actuator",
+			func(ctx SpecContext) {
+				Expect(importNodes(ctx, moved(src.Key, nil))[0].Places.Items).
+					To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node that gets a copy",
+			func(ctx SpecContext) {
+				static := defaults.Fill(v13.CustomStaticNodeConfig{
+					SpecKey: src.Key.String(),
+				})
+				static.StateOverrides = newFill()
+				static.Label.Orientation = right
+				nodes := importNodes(ctx, static, moved(src.Key, newFill()))
+				Expect(created).ToNot(BeEmpty())
+				Expect(nodes[0].Places.Items).To(Equal([]v14.PlacedItem{label}))
+				Expect(nodes[1].Places.Items).To(Equal(both))
+			})
+
+		It("Should keep the sides that a person moved on a node whose symbol the Core "+
+			"lacks", func(ctx SpecContext) {
+			Expect(importNodes(ctx, moved(uuid.New(), stored))[0].Places.Items).
+				To(Equal(both))
+		})
+	})
+
 	It("Should leave a node whose symbol the Core lacks on that symbol",
 		func(ctx SpecContext) {
 			key := uuid.New()

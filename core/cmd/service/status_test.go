@@ -93,10 +93,34 @@ var _ = Describe("FormatStatus", func() {
 		))
 	})
 
+	It("Should say that a full disk saves nothing, and what to do", func() {
+		core := state(installation.PhaseRunning)
+		core.Data = "/var/lib/synnax"
+		core.DiskFull = true
+		core.Activities = []installation.Activity{{
+			Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: "Notebook"},
+			},
+		}}
+		Expect(format(service.StatusInfo{
+			Installed: true,
+			State:     "Running",
+			ProcessID: 42,
+			Core:      core,
+		})).To(And(
+			ContainSubstring(
+				"Disk:    Full. Data is not being saved. Free space on the "+
+					"disk that holds /var/lib/synnax.\n",
+			),
+			ContainSubstring("Not saved:\n  Client  Notebook\n"),
+			Not(ContainSubstring("Recording")),
+		))
+	})
+
 	It("Should print no control character of a client or a program", func() {
 		core := state(installation.PhaseRunning)
 		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
-			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2J nginx"},
 		}}
 		core.Activities = []installation.Activity{{
 			Variant: installation.WriterActivity{
@@ -108,7 +132,7 @@ var _ = Describe("FormatStatus", func() {
 			ProcessID: 42,
 			Core:      core,
 		})).To(And(
-			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("Cause:   in use by  [2J nginx\n"),
 			ContainSubstring("  Client  Note ]0;x book  \n"),
 		))
 	})

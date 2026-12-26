@@ -44,11 +44,11 @@ type overrides struct {
 	named map[string]int
 }
 
-// apply makes each custom node of old with state overrides a symbol node in s, with the
-// look that its overrides drew: an enumeration with their entry colors, or a copy of
-// its symbol when an enumeration cannot carry them. A custom actuator whose symbol does
-// not actuate gets a copy that does. A node whose overrides equal its symbol, or whose
-// symbol is gone, gets neither.
+// apply gives each custom node of old with state overrides, in s, the look that its
+// overrides drew: an enumeration with their entry colors, or a copy of its symbol when
+// an enumeration cannot carry them. A custom actuator whose symbol does not actuate
+// gets a copy that does. A node whose overrides equal its symbol, or whose symbol is
+// gone, gets neither. s must be old lifted to v14.
 func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) error {
 	for i, n := range old.Nodes {
 		states := stateOverrides(n.Config)
@@ -56,10 +56,7 @@ func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) 
 		if len(states) == 0 && !actuator {
 			continue
 		}
-		cfg, _, err := SymbolNode(ctx, n.Config)
-		if err != nil {
-			return err
-		}
+		cfg := as[SymbolNodeConfig](s.Nodes[i].Config.Variant)
 		ref, ok := cfg.Spec.Variant.(symbol.CustomRef)
 		if ok && o.retrievable(symbol.Symbol{Key: ref.Key}.ResourceID()) {
 			src, found, err := retrieveSymbol(ctx, o.tx, ref.Key)
