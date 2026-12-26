@@ -291,6 +291,36 @@ describe("Uses", () => {
     await closed;
   });
 
+  it("should refetch the uses whose first fetch was in flight at a refresh", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
+    const first = Promise.withResolvers<Rec[]>();
+    const retrieve = vi
+      .fn<(request: Request) => Promise<Rec[]>>()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue([{ key: "a", uses: ["new"] }]);
+    const uses = createUses(cache, { retrieve });
+    uses.trigger.attach(
+      { keys: ["a"], includeUses: true },
+      () => {},
+      () => ["a"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(200);
+    const fetched = uses.fetch({ keys: ["a"], includeUses: true });
+    uses.refresh(() => true);
+    first.resolve([{ key: "a", uses: ["old"] }]);
+    await fetched;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(uses.usesOf("a")).toEqual(["new"]);
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
+  });
+
   it("should keep the uses of the last change when an earlier refetch replies late", async () => {
     // The refetch throttle runs on fake time, so the spec sets each gap.
     vi.useFakeTimers();

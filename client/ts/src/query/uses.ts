@@ -264,10 +264,12 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   }
 
   /**
-   * Refetches the uses of each record that the client holds and that affected picks.
-   * Call it for a change to a holder that keeps its links.
+   * Refetches the uses of each record that the client holds and that affected picks,
+   * and of the records whose fetch is in flight. Call it for a change to a holder that
+   * keeps its links.
    */
   refresh(affected: (uses: NonNullable<R["uses"]>) => boolean): void {
+    this.changes.count++;
     const keys = this.store.keys().filter((key) => {
       const uses = this.usesOf(key);
       return uses != null && affected(uses);
