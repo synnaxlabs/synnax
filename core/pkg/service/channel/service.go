@@ -274,8 +274,7 @@ func (s *Service) loadKeys(ctx context.Context) (Keys, error) {
 }
 
 // settleStorage gives storage the recorded clocks, then checks it against keys, the
-// keys
-// of the stored channels.
+// keys of the stored channels.
 func (s *Service) settleStorage(ctx context.Context, keys Keys) error {
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.

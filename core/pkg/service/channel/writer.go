@@ -881,8 +881,7 @@ func (w Writer) delete(
 }
 
 // deleteRecords deletes the records of keys. It returns the keys that are not free,
-// whose
-// storage the delete must claim, and whether one of the channels records a clock.
+// whose storage the delete must claim, and whether one of the channels records a clock.
 func (w Writer) deleteRecords(
 	ctx context.Context,
 	keys Keys,
