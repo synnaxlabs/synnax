@@ -224,6 +224,18 @@ func (i *Iterator) checkChannels() {
 	}
 }
 
+// load loads the state of a call that startCall started, and checks the channels again.
+// The load lacks a channel that a Delete took after the first check, so the read would
+// end there with no error. A later load of the call keeps such a channel.
+func (i *Iterator) load() error {
+	if i.view == nil || len(i.internal) == 0 {
+		return nil
+	}
+	i.view.load()
+	i.checkChannels()
+	return i.gone
+}
+
 func (i *Iterator) chunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -417,6 +429,9 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 		})
 		i.taken = errors.Join(parts.err(), takenErr)
 	}
+	if i.err = i.load(); i.err != nil {
+		return false
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -456,6 +471,9 @@ func (i *Iterator) read(
 	i.frame = Frame{}
 	i.reset()
 	i.stamps.Reset()
+	if err := i.load(); err != nil {
+		return false, err
+	}
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}

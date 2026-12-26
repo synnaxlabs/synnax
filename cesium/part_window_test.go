@@ -1026,3 +1026,73 @@ var _ = Describe("A frozen key over parts", func() {
 		Expect(values).To(Equal(old))
 	})
 })
+
+var _ = Describe("A Delete during the first load of a call", func() {
+	// The first load of a read of data1 reads the part of its samples on clock2, and
+	// then loads the state again, since that part names a clock that the open did not
+	// know. The gate holds the read of the part until the Delete is complete.
+	DescribeTable("Should fail the call with ErrChannelNotFound",
+		func(ctx SpecContext, call func(context.Context, *cesium.Iterator) error) {
+			db := openPartedDB(ctx, true)
+			gate := &gateFS{FS: db.fs}
+			db.fs = gate
+			r := rand.New(rand.NewPCG(1, 7724))
+			writeSlot := func(i int, clock cesium.ChannelKey) {
+				GinkgoHelper()
+				Expect(write(
+					ctx,
+					db.DB,
+					slot(i),
+					slotFrame(r, i, 20, clock, data1),
+					slotChannels(clock, data1)...,
+				)).To(Succeed())
+				db.switchHead()
+			}
+			writeSlot(0, clock2)
+			db.reopen(ctx)
+			for i := 1; i < 5; i++ {
+				writeSlot(i, clock1)
+			}
+			db.reopen(ctx)
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			resume := gate.arm(db.parts()[0])
+			ended := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				ended <- call(context.WithoutCancel(ctx), iter)
+			}()
+			Eventually(gate.waiting).Should(BeClosed())
+			deleteKeys(db.DB, data1)
+			resume()
+			Eventually(ended).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+		},
+		Entry("in a step", func(ctx context.Context, i *cesium.Iterator) error {
+			Expect(i.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+			return i.Error()
+		}),
+		Entry("in a step back", func(ctx context.Context, i *cesium.Iterator) error {
+			i.SetBounds(telem.TimeRangeMax)
+			Expect(i.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
+			return i.Error()
+		}),
+		Entry("in a fixed span", func(ctx context.Context, i *cesium.Iterator) error {
+			Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeFalse())
+			return i.Error()
+		}),
+		Entry("in chunks", func(ctx context.Context, i *cesium.Iterator) error {
+			_, err := i.NextChunks(ctx, telem.TimeSpanMax, func(cesium.Frame) error {
+				return nil
+			})
+			return err
+		}),
+		Entry("in a seek", func(ctx context.Context, i *cesium.Iterator) error {
+			Expect(i.SeekFirst(ctx)).To(BeFalse())
+			return i.Error()
+		}),
+	)
+})
