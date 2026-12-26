@@ -38,6 +38,7 @@
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
+#include "core/pkg/transport/grpc/logix/controller/controller.grpc.pb.h"
 #include "core/pkg/transport/grpc/modbus/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
@@ -309,6 +310,22 @@ Transport::Transport(
         grpc::opcua_server::DeleteRequest,
         google::protobuf::Empty,
         grpc::opcua_server::OPCUAServerDeleteService>(pool, base_target, versions);
+    this->logix_controller_create = unary<
+        grpc::logix_controller::CreateRequest,
+        grpc::logix_controller::CreateResponse,
+        grpc::logix_controller::LogixControllerCreateService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->logix_controller_retrieve = unary<
+        ::api::logix_controller::pb::RetrieveRequest,
+        ::api::logix_controller::pb::RetrieveResponse,
+        grpc::logix_controller::LogixControllerRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
     this->modbus_server_create = unary<
         grpc::modbus_server::CreateRequest,
         grpc::modbus_server::CreateResponse,
@@ -494,6 +511,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
     opcua_server_delete->use(mw);
+    logix_controller_create->use(mw);
+    logix_controller_retrieve->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
     tcp_server_create->use(mw);

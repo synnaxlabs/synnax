@@ -45,10 +45,10 @@ func (c *core) load(s *Snapshot) error {
 	}
 	for _, ch := range s.Channels {
 		cs := c.channel(ch.Key)
-		cs.partedLast = ch.PartedLast
+		cs.next.PartedLast = ch.PartedLast
 		if ch.Oldest != 0 {
-			cs.oldest, cs.newest, cs.parts = ch.Oldest, ch.Newest, c.headParts()
-			cs.partedSize = ch.PartedSize
+			cs.next.Oldest, cs.next.Newest, cs.next.Parts = ch.Oldest, ch.Newest, c.headParts()
+			cs.next.PartedSize = ch.PartedSize
 		}
 		for p := range ch.All() {
 			seg := *p
@@ -243,15 +243,15 @@ func (c *core) snapshot() *Snapshot {
 			}
 			segs = append(segs, seg.durable())
 		}
-		if len(segs) > 0 || entry.oldest != 0 {
+		if len(segs) > 0 || entry.next.Oldest != 0 {
 			ch := NewChannel(k, segs...)
-			ch.PartedLast = entry.partedLast
+			ch.PartedLast = entry.next.PartedLast
 			s.Channels = append(s.Channels, ch)
 		}
 	}
 	s.Intents = slices.Sorted(maps.Keys(c.intents))
 	for _, k := range keys {
-		s.Kills = append(s.Kills, c.channels[k].kills...)
+		s.Kills = append(s.Kills, c.channels[k].next.Kills...)
 	}
 	s.Kills = append(s.Kills, c.dropKills...)
 	s.Candidates = slices.Sorted(maps.Keys(c.candidates))

@@ -237,13 +237,41 @@ var _ = Describe("CheckMove", Ordered, ContinueOnFailure, func() {
 			}}))
 		})
 
-		It("Should leave out a group whose parent is not a group", func() {
-			Expect(group.ArrivalsOf(group.Group{
-				Key:    uuid.New(),
-				Name:   unique(),
-				Scope:  resource.TypeProject,
-				Parent: &resource.ID{Type: resource.TypeProject, Key: "1"},
-			})).To(BeEmpty())
+		It("Should put a group whose parent is a project at the top of it", func() {
+			project := uuid.New()
+			g := group.Group{
+				Key:   uuid.New(),
+				Name:  unique(),
+				Scope: resource.TypeChannel,
+				Parent: &resource.ID{
+					Type: resource.TypeProject, Key: project.String(),
+				},
+			}
+			Expect(group.ArrivalsOf(g)).To(Equal([]group.Arrival{{
+				Record: gorp.NewTarget("group", g.Key),
+				Scope:  resource.TypeChannel,
+				Place:  group.Sibling{Project: project, Name: g.Name},
+			}}))
 		})
+
+		DescribeTable("Should leave out a group with no place among siblings",
+			func(parent resource.ID) {
+				Expect(group.ArrivalsOf(group.Group{
+					Key:    uuid.New(),
+					Name:   unique(),
+					Scope:  resource.TypeChannel,
+					Parent: &parent,
+				})).To(BeEmpty())
+			},
+			Entry("under a rack", resource.ID{Type: resource.TypeRack, Key: "1"}),
+			Entry(
+				"under a group with a malformed key",
+				resource.ID{Type: resource.TypeGroup, Key: "not-a-uuid"},
+			),
+			Entry(
+				"under a project with a malformed key",
+				resource.ID{Type: resource.TypeProject, Key: "not-a-uuid"},
+			),
+		)
 	})
 })

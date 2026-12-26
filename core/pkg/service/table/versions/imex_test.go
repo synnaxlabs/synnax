@@ -51,17 +51,17 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		return rows
 	}
 
-	cell := func(t versions.Table, key string) versions.CellConfig {
+	cell := func(t versions.Table, key string) versions.Cell {
 		GinkgoHelper()
 		for _, r := range t.Rows {
 			for _, c := range r.Cells {
 				if c.Key == key {
-					return c.Config
+					return c
 				}
 			}
 		}
 		Fail("no row holds cell " + key)
-		return versions.CellConfig{}
+		return versions.Cell{}
 	}
 
 	It("Should decode a server-exported envelope", func(ctx SpecContext) {
@@ -70,7 +70,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			{key: "row-0", size: 30, cells: []string{"c1"}},
 		}))
 		Expect(t.Columns).To(Equal([]versions.Column{{Key: "col-0", Size: 100}}))
-		Expect(text(cell(t, "c1")).Value).To(Equal("hi"))
+		Expect(text(cell(t, "c1").Config).Value).To(Equal("hi"))
 	})
 
 	It("Should decode a v0.62 export with fixed colors and a span timeout", func(
@@ -83,16 +83,17 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			}}
 		}
 		Expect(t.Name).To(Equal("Test Table V6"))
+		Expect(t.Gridlines).To(Equal(versions.GridlinesAlways))
 		Expect(layout(t)).To(Equal([]rowLayout{
 			{key: "r0", size: 32, cells: []string{"text", "value"}},
 		}))
-		txt := text(cell(t, "text"))
+		txt := text(cell(t, "text").Config)
 		Expect(txt.Value).To(Equal("Pressure"))
-		Expect(txt.FillColor).To(Equal(fixed(1)))
+		Expect(cell(t, "text").FillColor).To(Equal(fixed(1)))
 		Expect(txt.TextColor).To(BeNil())
-		value, ok := cell(t, "value").Variant.(versions.ReadoutCellConfig)
+		value, ok := cell(t, "value").Config.Variant.(versions.ReadoutCellConfig)
 		Expect(ok).To(BeTrue())
-		Expect(value.FillColor).To(BeNil())
+		Expect(cell(t, "value").FillColor).To(BeNil())
 		Expect(value.TextColor).To(Equal(fixed(4)))
 		Expect(value.StalenessColor).To(Equal(fixed(5)))
 		Expect(value.StalenessTimeout).To(Equal(5 * telem.Second))
@@ -108,7 +109,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			{key: "row-1", size: 40, cells: []string{"c2"}},
 		}))
 		Expect(t.Columns).To(Equal([]versions.Column{{Key: "col-0", Size: 100}}))
-		Expect(text(cell(t, "c2")).Value).To(Equal("there"))
+		Expect(text(cell(t, "c2").Config).Value).To(Equal("there"))
 	})
 
 	It(
@@ -119,7 +120,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				{key: "row-0", size: 25, cells: []string{"c1"}},
 			}))
 			Expect(t.Columns).To(Equal([]versions.Column{{Key: "col-0", Size: 90}}))
-			Expect(text(cell(t, "c1")).Weight).To(Equal(700.0))
+			Expect(text(cell(t, "c1").Config).Weight).To(Equal(700.0))
 		},
 	)
 
@@ -133,9 +134,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			{Key: "col-1", Size: 120},
 		}))
 		Expect(
-			cell(t, "c2").Variant,
+			cell(t, "c2").Config.Variant,
 		).To(BeAssignableToTypeOf(versions.ReadoutCellConfig{}))
-		Expect(text(cell(t, "c1")).Weight).To(Equal(700.0))
+		Expect(text(cell(t, "c1").Config).Weight).To(Equal(700.0))
 	})
 
 	// The fixtures below are tables a shipped Console exported.
@@ -166,7 +167,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		}))
 		Expect(t.Columns).To(HaveLen(3))
 		Expect(
-			text(cell(t, "C0sVTFh81T3")).Align,
+			text(cell(t, "C0sVTFh81T3").Config).Align,
 		).To(Equal(versions.FlexAlignmentCenter))
 	})
 

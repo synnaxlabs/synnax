@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -37,10 +38,11 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Environment, string]
-	rack   *gorp.KeyReference[Key, *Environment, rack.Key]
-	group  *gorp.KeyReference[Key, *Environment, group.Key]
-	search *gorp.SearchIndex[Key, *Environment]
+	name    *gorp.SortedIndex[Key, *Environment, string]
+	rack    *gorp.KeyReference[Key, *Environment, rack.Key]
+	group   *gorp.KeyReference[Key, *Environment, group.Key]
+	project *gorp.KeyReference[Key, *Environment, project.Key]
+	search  *gorp.SearchIndex[Key, *Environment]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -98,6 +100,31 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Environment, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Environment) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Environment](
 			"search",
 			func(e *Environment) []string {
@@ -122,6 +149,7 @@ func (i indexes) references() []gorp.Reference[Key, *Environment] {
 	return []gorp.Reference[Key, *Environment]{
 		i.rack,
 		i.group,
+		i.project,
 	}
 }
 
@@ -274,6 +302,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for environments
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for environments whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Environment] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

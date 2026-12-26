@@ -97,9 +97,10 @@ To install with no questions, run the installer with `/S` as an administrator:
 ```
 
 It installs the service, starts it now and when Windows starts, and keeps its data in
-`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. When the computer
-has a Core service, the installer updates that Core and keeps its settings. The exit
-code is not 0 when the install or the update fails, or when the Core does not start.
+`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. With
+`/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
+a Core service, the installer updates that Core and keeps its settings. The exit code is
+not 0 when the install or the update fails, or when the Core does not start.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service
@@ -443,8 +444,9 @@ computer. For these, edit `config.yaml`. See the
 
 The Synnax Core tool looks for a new version of the Core once a day. When there is one,
 its icon shows an arrow. To look now, open the menu beside the version and select
-**Check for updates**. A computer with no internet access does not show an error, and
-can [update from a file](#update-from-a-file). Each change here needs an administrator.
+**Check for updates**. With no internet access, only **Check for updates** shows an
+error, and you can [update from a file](#update-from-a-file). Each change here needs an
+administrator.
 
 1. Open Synnax Core and click **Update to** with the new version.
 2. When a task or a client records, choose when to update:
@@ -459,6 +461,35 @@ can [update from a file](#update-from-a-file). Each change here needs an adminis
 The tool shows each step. The Core backs up its metadata first, and when the update
 fails, the old Core comes back by itself and the tool says why. The update also updates
 the tool.
+
+When the new version failed on your data, the Core does not install it again until you
+allow it. Fix the cause first, then allow the version with the button below the error.
+After you dismiss the error, the button is beside the version.
+
+### Update from the Console
+
+An administrator can also update the Core from a Console on another computer. Allow it
+once, on the computer of the Core:
+
+1. Open Synnax Core and turn on **Encrypt connections**, if it is off.
+2. Turn on **Allow updates from the Console**. It is off on every new Core. The Core
+   does not restart.
+
+Then, in the Console, open **Settings**, then **Core**, and click **Update the Core**.
+It asks when to update and shows each step, as the tool does. The page connects again by
+itself after the Core restarts. Only a user with the Owner role can do this, and only
+with **Security** set to **TLS**. A connection to `localhost` without TLS does not
+count, so on the computer of the Core, use the tool.
+
+The Core installs only a version that is newer than its own and has the signature of
+Synnax. When the page cannot start the update, it says why. An update that waits still
+installs after you turn off **Allow updates from the Console**. To stop it, click
+**Cancel update** in Synnax Core. After a version fails and the old Core comes back, fix
+the cause and allow that version again in Synnax Core before you install it again.
+
+The computer of the Console needs internet access to find a new version, and the
+computer of the Core needs it to download that version. With no internet access,
+[update from a file](#update-from-a-file) on the computer of the Core.
 
 ### Update from a file
 
@@ -514,14 +545,14 @@ but no telemetry and no password.
 
 For a Core that runs as a service on Linux, Windows, or macOS, the Console has a
 **Core** page in **Settings**. It shows the state of the Core, its address, its version,
-the last backup, the free disk space, and the recent log. When the disk is full, it says
-that data is not being saved, and which folder is on that disk. Only a user with the
-Owner role sees the page.
+the last backup, the free disk space, and the last 256 KB of the log. When the disk is
+full, it says that data is not being saved, and which folder is on that disk. Only a
+user with the Owner role sees the page.
 
 On Linux, journald keeps the log, and the user of the service cannot read it. So the
-page shows only what the Core logged since its last start, up to 1 MB. For an older log,
-such as after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the
-page reads that file instead.
+page shows only what the Core logged since its last start. For an older log, such as
+after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the page
+reads that file instead.
 
 To restart the Core from there, click **Restart**. The Console lists what the restart
 interrupts, and which tasks do not start again by themselves. The Core refuses the
@@ -530,6 +561,8 @@ restart when the operating system would not start it again:
 - **Linux** -> the unit has a `Restart=` setting other than `always` or `on-failure`.
 - **Windows** -> someone disabled the service, or it logs on as an account that is not
   an administrator.
+
+On Windows and macOS, the page can also [update the Core](#update-from-the-console).
 
 A Core that starts from a terminal or in a container has no such page.
 
@@ -543,7 +576,8 @@ that updates made, the free disk space, and the config file. Save it in one of t
 ways:
 
 - **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
-  Linux, this file holds only the same log as the page. After a crash, use the terminal.
+  Linux with no `--log-file-path`, the log in this file begins at the last start of the
+  Core, and is at most 1 MB. After a crash, use the terminal.
 - **Synnax Core tool** -> click **Save support file**. This also works when the Core
   cannot start.
 - **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`

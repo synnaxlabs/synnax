@@ -135,6 +135,9 @@ fn line(change: Change, held: bool) -> String {
         Change::SetOtherComputers { on } => {
             format!("set other-computers {}", on_or_off(on))
         }
+        Change::SetConsoleUpdates { on } => {
+            format!("set console-updates {}", on_or_off(on))
+        }
         Change::Log => "log".to_owned(),
         Change::SupportFile => "support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -145,6 +148,7 @@ fn line(change: Change, held: bool) -> String {
         }
         Change::ResumeUpdate => "update-resume".to_owned(),
         Change::CancelUpdate => "update-cancel".to_owned(),
+        Change::RetryUpdate => "update-retry".to_owned(),
         Change::GoBack => "undo".to_owned(),
         Change::Setup => "setup".to_owned(),
         Change::Uninstall => "uninstall".to_owned(),
@@ -165,8 +169,10 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::SetPort { .. }
         | Change::SetEncryption { .. }
         | Change::SetOtherComputers { .. }
+        | Change::SetConsoleUpdates { .. }
         | Change::Log
         | Change::SupportFile
+        | Change::RetryUpdate
         | Change::Setup
         | Change::Uninstall => Some(ANSWER_TIMEOUT),
         Change::Update { .. }
@@ -247,6 +253,7 @@ mod tests {
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["macos"];
+        assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["socket"], SOCKET);
         assert_eq!(contract["right"], RIGHT);
         let mut lines: Vec<_> = changes()

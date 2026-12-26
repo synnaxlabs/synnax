@@ -51,23 +51,6 @@ describe("Core.listUpdateSteps", () => {
   });
 });
 
-describe("Core.measureUpdate", () => {
-  it.each<[Partial<installation.Update>, Core.Progress]>([
-    [
-      { step: "download" },
-      { value: 12.5, label: "Step 1 of 4: getting the new version" },
-    ],
-    [{ step: "stop" }, { value: 37.5, label: "Step 2 of 4: stopping the Core" }],
-    [{ step: "restore" }, { value: 90, label: "Step 5 of 5: putting 0.63.0 back" }],
-    [
-      { undo: true, to: "0.62.1", step: "install" },
-      { value: 50, label: "Step 2 of 3: installing 0.62.1" },
-    ],
-  ])("should tell how far the update %o is", (update, progress) => {
-    expect(Core.measureUpdate(pretendUpdate(update))).toEqual(progress);
-  });
-});
-
 describe("Core.canUpdate", () => {
   it.each<[Core.Condition, boolean]>([
     ["running", true],
@@ -91,17 +74,5 @@ describe("Core.canUpdate", () => {
     expect(Core.canUpdate(withUpdate(download))).toBe(false);
     expect(Core.canUpdate(withUpdate({ ...download, phase: "waiting" }))).toBe(true);
     expect(Core.canUpdate(withUpdate({ phase: "failed" }))).toBe(true);
-  });
-});
-
-describe("Core.describeUpdateFailure", () => {
-  it.each<[Partial<installation.Update>, string]>([
-    [{}, "Failed to update to 0.64.0"],
-    // The updater did not read the version of a file.
-    [{ to: undefined }, "Failed to update the Core"],
-    [{ undo: true, to: "0.62.1" }, "Failed to go back to 0.62.1"],
-    [{ undo: true, to: undefined }, "Failed to go back"],
-  ])("should name what the update %o did not do", (update, message) => {
-    expect(Core.describeUpdateFailure(pretendUpdate(update))).toBe(message);
   });
 });
