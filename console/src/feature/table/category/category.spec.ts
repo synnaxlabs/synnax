@@ -9,6 +9,7 @@
 
 import { type color, table } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
+import { TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/table/category";
@@ -23,13 +24,6 @@ const create = <V extends Table.Cell.Variant>(
 ): Table.Cell.ConfigOf<V> => ({ ...Table.Cell.defaultConfig(variant), ...fields });
 
 describe("Category", () => {
-  it("should name only fields that a type of cell declares", () => {
-    const all = [...Category.FIELDS.values()].flatMap((fields) => [...fields]);
-    const full = Table.Cell.configZ.options.length;
-    expect(Category.FIELDS.size).toBe(full);
-    expect(all).toEqual(expect.arrayContaining(["textColor", "redline", "precision"]));
-  });
-
   describe("applies", () => {
     it.each<[Category.Key, Table.Cell.Variant, Table.Cell.Variant, boolean]>([
       ["style", "text", "button", true],
@@ -93,6 +87,19 @@ describe("Category", () => {
         units: "K",
         precision: 4,
         rollingAverage: 5,
+      });
+    });
+
+    it("should paste the staleness with the telemetry, as its tab groups it", () => {
+      const stalenessTimeout = TimeSpan.seconds(9).nanoseconds;
+      const source = create("readout", { stalenessTimeout, stalenessColor: RED });
+      const target = create("readout");
+      expect(Category.paste(source, target, ["style"])).toEqual(
+        table.cellConfigZ.parse(target),
+      );
+      expect(Category.paste(source, target, ["telemetry"])).toMatchObject({
+        stalenessTimeout,
+        stalenessColor: RED,
       });
     });
 

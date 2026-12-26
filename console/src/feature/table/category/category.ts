@@ -9,7 +9,7 @@
 
 import { table } from "@synnaxlabs/client";
 import type { Table } from "@synnaxlabs/pluto";
-import type { record } from "@synnaxlabs/x";
+import { record } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -35,29 +35,47 @@ export const FIELDS = MultiEdit.fieldsByVariant(table.CELL_CONFIG_SCHEMAS);
 
 type Config = Table.Cell.Config;
 
-// Text, channels, units, and enumerations tell what a cell shows, not how it looks, so
-// they are in no category.
-const CATEGORY_FIELDS: Record<Key, readonly string[]> = {
-  style: [
-    "textColor",
-    "fillColor",
-    "stalenessColor",
-    "level",
-    "weight",
-    "align",
-    "location",
-    "sparkline",
-  ],
-  telemetry: ["precision", "notation", "rollingAverage", "stalenessTimeout"],
-  redline: ["redline"],
-  control: ["mode", "onClickDelay"],
+type Field = MultiEdit.Field<Config>;
+
+// These fields tell what a cell shows, not how it looks, so no paste sets them.
+type Content =
+  | "variant"
+  | "value"
+  | "label"
+  | "channel"
+  | "stateChannel"
+  | "commandChannel"
+  | "units"
+  | "enumeration";
+
+// The type makes a new field of a cell choose a category or join the content.
+const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
+  textColor: "style",
+  fillColor: "style",
+  level: "style",
+  weight: "style",
+  align: "style",
+  location: "style",
+  sparkline: "style",
+  precision: "telemetry",
+  notation: "telemetry",
+  rollingAverage: "telemetry",
+  stalenessTimeout: "telemetry",
+  stalenessColor: "telemetry",
+  redline: "redline",
+  mode: "control",
+  onClickDelay: "control",
 };
 
-const sharedFields = (source: Config, target: Config, category: Key): string[] =>
-  CATEGORY_FIELDS[category].filter(
-    (field) =>
-      FIELDS.get(source.variant)?.has(field) && FIELDS.get(target.variant)?.has(field),
-  );
+const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
+  record
+    .keys(CATEGORIES)
+    .filter(
+      (field) =>
+        CATEGORIES[field] === category &&
+        FIELDS.get(source.variant)?.has(field) &&
+        FIELDS.get(target.variant)?.has(field),
+    );
 
 /**
  * @returns whether a paste of the category from the source can change the target. Every
