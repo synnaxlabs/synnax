@@ -185,8 +185,10 @@ func (g *aliasFileGenerator) render(
 		return nil, nil, nil
 	}
 	var buf bytes.Buffer
-	err := aliasTemplate.Execute(&buf, ad)
-	return buf.Bytes(), ad.Conflicts(), err
+	if err := aliasTemplate.Execute(&buf, ad); err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), ad.Conflicts(), nil
 }
 
 // buildAliasDecls returns the alias declarations re-exporting d's type from
