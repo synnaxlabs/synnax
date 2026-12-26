@@ -309,7 +309,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale badge. Default 5 s.        |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 5 s.    |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
@@ -320,7 +320,8 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
-If that sample is older than the timeout, the cell shows the stale badge at once.
+If that sample is older than the timeout, the cell shows the stale indicator, a clock in
+its top left corner, at once.
 
 ### Control cells
 
@@ -333,7 +334,7 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
-| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 5 s.                    |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
@@ -379,7 +380,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A cell shows a clock in its corner
+### A cell shows the stale indicator
 
 <Problem.Body>
 <Problem.Cause>

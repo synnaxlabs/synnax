@@ -353,8 +353,8 @@
 - A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
   background, and the text keeps its color and place. It is smaller than the badge of a
   symbol and stays inside the cell, because the cell beside it is another value. A cell
-  with a deleted channel shows only that text. Rejected: a staleness color, because it
-  looks the same as a color that a person picks or a redline.
+  with a deleted channel says so and has no stale badge. Rejected: a staleness color,
+  because it looks the same as a color that a person picks or a redline.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
