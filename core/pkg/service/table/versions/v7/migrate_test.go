@@ -70,7 +70,6 @@ var _ = Describe("MigrateCellConfig", func() {
 				Redline:          noBands,
 				TextColor:        fixed,
 				Level:            text.LevelH2,
-				StalenessColor:   fixed,
 				Sparkline:        sparkline,
 			}},
 		),
@@ -243,7 +242,6 @@ var _ = Describe("Migration", func() {
 			Expect(ok).To(BeTrue())
 			Expect(cells[1].FillColor).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
-			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
 			Expect(value.RollingAverage).To(Equal(uint16(1)))
 			Expect(value.Precision).To(Equal(new(uint8(17))))
