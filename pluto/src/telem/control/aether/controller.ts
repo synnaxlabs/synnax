@@ -105,7 +105,8 @@ interface InternalState {
 }
 
 interface AetherControllerTelem extends telem.Telem {
-  needsControlOf: (client: Synnax) => Promise<channel.Key[]>;
+  /** The channel it writes. Zero is no channel. */
+  readonly channel: channel.Key;
 }
 
 /**
@@ -129,6 +130,7 @@ export class Controller
   override methods = controllerMethodsZ;
 
   private readonly registry = new Set<AetherControllerTelem>();
+  private needsScheduled = false;
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
   /**
@@ -227,20 +229,36 @@ export class Controller
     const { client } = this.internal;
     if (client == null) return [];
 
-    const keys = new Set<channel.Key>([]);
+    const asked = this.commanded();
+    const chans = await client.channels.retrieve(Array.from(asked));
+    const found = new Set(chans.map(({ key }) => key));
     const missing: Error[] = [];
-    for (const telem of this.registry)
+    for (const key of asked) {
+      if (found.has(key)) continue;
       try {
-        const telemKeys = await telem.needsControlOf(client);
-        telemKeys.forEach((k) => k !== 0 && keys.add(k));
+        await client.channels.retrieve(key);
+        found.add(key);
       } catch (e) {
         if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
         missing.push(errors.fromUnknown(e));
       }
-    const nextKeys = Array.from(keys);
+    }
+    // Telemetry can come and go during the lookup. A channel that this pass did not ask
+    // for keeps the answer of the pass that did.
+    const known = new Set(this.state.needsControlOf);
+    const nextKeys = Array.from(this.commanded()).filter((key) =>
+      (asked.has(key) ? found : known).has(key),
+    );
     if (!array.equalUnordered(this.state.needsControlOf, nextKeys))
       this.setState((p) => ({ ...p, needsControlOf: nextKeys }));
     return missing;
+  }
+
+  /** The channels that the registered telemetry writes, each once. */
+  private commanded(): Set<channel.Key> {
+    const keys = new Set(Array.from(this.registry, (t) => t.channel));
+    keys.delete(0);
+    return keys;
   }
 
   /** Takes every channel that no writer holds with more authority. */
@@ -427,17 +445,23 @@ export class Controller
     await this.setAuthority([key], this.state.authority);
   }
 
+  /** Many symbols mount at once, so their channels are looked up once. */
   private updateNeedsControlOf(): void {
-    void this.doUpdateNeedsControlOf().catch((err: unknown) => {
-      // A closing schematic removes its symbols before the controller, so their lookups
-      // fail after the operator has left it.
-      if (this.deleted) return;
-      this.internal.addStatus({
-        ...cstatus.fromException(err, {
-          message: "Failed to retrieve the channels to control",
-          name: this.state.name,
-        }),
-        key: this.lookupStatusKey,
+    if (this.needsScheduled) return;
+    this.needsScheduled = true;
+    queueMicrotask(() => {
+      this.needsScheduled = false;
+      void this.doUpdateNeedsControlOf().catch((err: unknown) => {
+        // A closing schematic removes its symbols before the controller, so their
+        // lookups fail after the operator has left it.
+        if (this.deleted) return;
+        this.internal.addStatus({
+          ...cstatus.fromException(err, {
+            message: "Failed to retrieve the channels to control",
+            name: this.state.name,
+          }),
+          key: this.lookupStatusKey,
+        });
       });
     });
   }
@@ -660,24 +684,21 @@ export class SetChannelValue
     this.runAsync = runAsync;
   }
 
-  invalidate(): void {}
+  get channel(): channel.Key {
+    return this.props.channel;
+  }
 
   override cleanup(): void {
     this.controller.deleteTelem(this);
-  }
-
-  async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    if (this.props.channel === 0) return [];
-    return [(await client.channels.retrieve(this.props.channel)).key];
   }
 
   set(...values: number[]): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) throw new DisconnectedError("No Core connected");
-      if (this.props.channel === 0)
+      if (this.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.command(this.props.channel, values);
+      await this.controller.command(this.channel, values);
     }, "Failed to command channel");
   }
 }

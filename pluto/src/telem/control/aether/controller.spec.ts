@@ -483,6 +483,43 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => controller.state.needsControlOf.length, POLL).toEqual(1);
   });
 
+  it("should look up the channels of sinks that mount together once", async () => {
+    const channels = await Promise.all(Array.from({ length: 3 }, createStored));
+    const keys = channels.map(({ key }) => key);
+    const { controller } = await setup(keys);
+    assert(controller.client != null);
+    const retrieve = vi.spyOn(controller.client.channels, "retrieve");
+    for (let i = 0; i < 30; i++)
+      controller.create(control.setChannelValue({ channel: keys[i % 3] }));
+    await expect.poll(() => controller.state.needsControlOf, POLL).toEqual(keys);
+    expect(retrieve.mock.calls).toEqual([[keys]]);
+  });
+
+  it("should keep a new channel when the lookup before it answers last", async () => {
+    const [a, b] = await Promise.all([createStored(), createStored()]);
+    const { controller } = await setup([a.key, b.key]);
+    assert(controller.client != null);
+    const { channels } = controller.client;
+    const answer = Promise.withResolvers<void>();
+    const answered = vi.fn();
+    const retrieve = channels.retrieve.bind(channels);
+    const held = async (keys: channel.Key[]): Promise<channel.Channel[]> => {
+      await answer.promise;
+      queueMicrotask(answered);
+      return await retrieve(keys);
+    };
+    const spy = vi.spyOn(channels, "retrieve").mockImplementationOnce(held as never);
+    controller.create(control.setChannelValue({ channel: a.key }));
+    await expect.poll(() => spy.mock.calls.length, POLL).toEqual(1);
+    controller.create(control.setChannelValue({ channel: b.key }));
+    const both = [a.key, b.key];
+    await expect.poll(() => controller.state.needsControlOf, POLL).toEqual(both);
+    answer.resolve();
+    await expect.poll(() => answered.mock.calls.length, POLL).toEqual(1);
+    await client.channels.retrieve(both);
+    expect(controller.state.needsControlOf).toEqual(both);
+  });
+
   it("should stop needing a channel once its sink is cleaned up", async () => {
     const ch = await createStored();
     const { controller } = await setup([ch.key]);
