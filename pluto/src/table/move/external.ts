@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/table/move/move";
-export { displaced, useBoth } from "@/table/move/useBoth";
+export * from "@/table/move/use";

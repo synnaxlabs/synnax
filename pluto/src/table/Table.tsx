@@ -154,12 +154,12 @@ export const Table = ({
     onChange: onSelectionChange,
   });
   // Apart, so what only adds rows and columns does not render on a selection.
-  const { add, remove, erase, selectVariant, toggleBold } = useEdits({
+  const { insert, remove, erase, selectVariant, toggleBold } = useEdits({
     selected,
     onSelect: selection.select,
   });
   const resize = useResize({ rows, columns, selected });
-  const moves = Move.useBoth({
+  const moves = Move.use({
     rows,
     columns,
     selected: whole,
@@ -213,11 +213,13 @@ export const Table = ({
     x: Move.arrange(sizes.x, movedColumns),
     y: Move.arrange(sizes.y, movedRows),
   };
-  const drawnFormats = Move.arrange(formats, movedRows).map((row) => ({
-    ...row,
-    cells: Move.arrange(row.cells, movedColumns),
-  }));
-  const drawnStrokes = strokesOf(drawnFormats);
+  const drawnFormats = isMoving
+    ? Move.arrange(formats, movedRows).map((row) => ({
+        ...row,
+        cells: Move.arrange(row.cells, movedColumns),
+      }))
+    : formats;
+  const drawnStrokes = isMoving ? strokesOf(drawnFormats) : strokes;
 
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.
@@ -262,7 +264,7 @@ export const Table = ({
       copy,
       paste,
       erase: () => erase(cells),
-      insert: add,
+      insert,
       remove,
     };
     return (
@@ -463,12 +465,12 @@ export const Table = ({
               <AddCountControl
                 className={CSS.BE("table-frame", "add-col")}
                 resourceName="column"
-                onAdd={(count) => add("x", { count })}
+                onAdd={(count) => insert("x", { count })}
               />
               <AddCountControl
                 className={CSS.BE("table-frame", "add-row")}
                 resourceName="row"
-                onAdd={(count) => add("y", { count })}
+                onAdd={(count) => insert("y", { count })}
               />
             </>
           )}

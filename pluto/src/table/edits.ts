@@ -36,7 +36,7 @@ export interface UseEditsProps {
 /** The edits of a table that its keys, its menu, and its buttons share. */
 export interface UseEditsReturn {
   /** Adds columns (x) or rows (y). */
-  add: (dir: direction.Direction, options: InsertOptions) => void;
+  insert: (dir: direction.Direction, options: InsertOptions) => void;
   /** Removes the columns (x) or rows (y) with the keys. */
   remove: (dir: direction.Direction, keys: string[]) => void;
   erase: (cells: string[]) => void;
@@ -58,7 +58,7 @@ export const useEdits = ({ selected, onSelect }: UseEditsProps): UseEditsReturn 
     return cells().filter(({ key }) => keys.has(key));
   };
   return {
-    add: (dir, options) => {
+    insert: (dir, options) => {
       const current = getCurrent();
       if (current != null) dispatch(insert(current, dir, options));
     },
