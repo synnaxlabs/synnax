@@ -39,7 +39,11 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
-import { createTabWrapper, openFilterProperty } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  openFilterProperty,
+  openSortMenu,
+} from "@/platform/view/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
@@ -1093,9 +1097,7 @@ describe("range/explorer/Explorer", () => {
   describe("sort", () => {
     it("should offer the three sorts of ranges", async () => {
       await renderExplorer();
-      fireEvent.click(await screen.findByRole("button", { name: /Newest first/ }));
-      await screen.findByRole("option", { name: "Name" });
-      expect(screen.getAllByRole("option").map((el) => el.textContent)).toEqual([
+      expect(await openSortMenu("Newest first")).toEqual([
         "Newest first",
         "Oldest first",
         "Name",

@@ -30,6 +30,7 @@ import {
   createTabWrapper,
   findToolbarIconButton,
   openFilterProperty,
+  openSortMenu,
 } from "@/platform/view/testutil";
 import {
   awaitTextEditing,
@@ -157,9 +158,7 @@ describe("status explorer sort", () => {
 
   it("should offer the four sorts, severity first", async () => {
     await renderView();
-    fireEvent.click(await screen.findByRole("button", { name: /Severity/ }));
-    await screen.findByRole("option", { name: "Name" });
-    expect(screen.getAllByRole("option").map((e) => e.textContent)).toEqual([
+    expect(await openSortMenu("Severity")).toEqual([
       "Severity",
       "Newest first",
       "Oldest first",
