@@ -15,7 +15,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -83,13 +82,6 @@ type engine struct {
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
 	partSize int
-	// cursors, readers, and views pool the *logCursor, *logReader, and *logView
-	// values that a Close gave back, for the reads of every key. A Close clears each
-	// value first, so a pooled value holds nothing of its key or its read, and no value
-	// that a cursor, a reader, or an iterator returned holds pooled memory.
-	cursors, readers, views sync.Pool
-	// reads holds the Reads of each key that the iterators of the key share.
-	reads keyReads
 	// switched is the generation of a log that recovery made live, or zero, and
 	// switchedHead is the state before the first entry of that log, until run gives it
 	// to the checkpointer to write as the head of the log.
@@ -129,9 +121,18 @@ type engine struct {
 	logStopped chan struct{}
 }
 
-// openEngine recovers the database of the root of o, or makes a new one in an empty
-// root or from the old layout in the root, and returns the recovered state.
-func openEngine(o *options) (*engine, *state.Snapshot, error) {
+// converter converts the old layout in the root of o into segments of database db, each
+// of at most pointers pointers. It returns their state, and the old files and channel
+// directories that it left unread.
+type converter func(o *options, db uint64, pointers int) (
+	*state.Snapshot,
+	[]UnreadFile,
+	error,
+)
+
+// openEngine recovers the database of the root of o, or makes a new one, with convert
+// when the root holds the old layout. It returns the recovered state.
+func openEngine(o *options, convert converter) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
@@ -150,7 +151,13 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	bounds := state.Bounds{Length: int64(o.fileSize)}.OrDefault()
 	created := snapshot == nil
 	if created {
-		snapshot, e.opened.Unread, err = e.create(o, r, old, bounds.Pointers)
+		if err = r.create(o); err != nil {
+			return nil, nil, err
+		}
+		snapshot = &state.Snapshot{}
+	}
+	if created && old {
+		snapshot, e.opened.Unread, err = convert(o, r.db, bounds.Pointers)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -251,26 +258,6 @@ func stateConfig(o *options) state.Config {
 	}
 }
 
-// create makes a new database in a root with no head that passes: it removes the head
-// and log files that a cut-short create left, and draws the identity. In a root of the
-// old layout, it converts the old layout into segments of at most pointers pointers.
-// It returns the state of head 1, which commit writes, and the old files and channel
-// directories that the conversion left unread.
-func (e *engine) create(
-	o *options,
-	r *recovery,
-	old bool,
-	pointers int,
-) (*state.Snapshot, []UnreadFile, error) {
-	if err := r.create(o); err != nil {
-		return nil, nil, err
-	}
-	if old {
-		return convertRoot(o, r.db, pointers)
-	}
-	return &state.Snapshot{}, nil, nil
-}
-
 // create removes the head and log files that a cut-short create left in the root of r,
 // and draws the identity of a new database.
 func (r *recovery) create(o *options) error {
@@ -297,7 +284,7 @@ func (r *recovery) create(o *options) error {
 }
 
 // commit has the caller store the identity that create drew, then writes snapshot, the
-// state that create returned, as head 1 over the file of log 1, whose header the log
+// state of the new database, as head 1 over the file of log 1, whose header the log
 // writes at its start.
 func (r *recovery) commit(o *options, snapshot *state.Snapshot) error {
 	if err := log.Prepare(o.fs, 1, o.logFileSize); err != nil {

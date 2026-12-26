@@ -217,7 +217,7 @@ func (i *Iterator) checkChannels() {
 	defer i.db.engine.keys.RUnlock()
 	i.deletes = deletes
 	for _, u := range i.internal {
-		if i.db.engine.heldReads(u.Channel.Key) != u.Reads() {
+		if i.db.reads.held(u.Channel.Key) != u.Reads() {
 			i.gone = channel.Wrap(u.Channel.Key, channel.ErrNotFound)
 			return
 		}

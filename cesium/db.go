@@ -124,6 +124,8 @@ type DB struct {
 	guard skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
+	// reads holds what the iterators share.
+	reads *reads
 	// compact rewrites the segments that pass the candidate test of the state.
 	compact *compactor
 	// check gives each unchecked version 0 segment its check file and its checks.

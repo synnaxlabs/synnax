@@ -143,7 +143,7 @@ func (db *DB) logDelete(
 		return nil
 	}
 	for _, key := range keys {
-		db.engine.dropReads(key)
+		db.reads.drop(key)
 	}
 	db.engine.keys.markAsked(keys, asked)
 	db.deletes.Add(1)
