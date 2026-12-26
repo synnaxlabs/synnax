@@ -15,9 +15,9 @@ cc_library(
     srcs = ["controller.cpp"],
     hdrs = [
         "actions.gen.h",
+        "controller.h",
         "json.gen.h",
         "proto.gen.h",
-        "controller.h",
         "types.gen.h",
     ],
     implementation_deps = ["//core/pkg/transport/grpc:logix_controller_grpc"],
