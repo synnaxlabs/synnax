@@ -475,6 +475,7 @@ describe("Table", () => {
           expect(inverse[0].setCell.cell).toEqual({
             key: "a",
             config: mkText("1"),
+            borders: {},
           });
       });
 
