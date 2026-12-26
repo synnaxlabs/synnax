@@ -207,7 +207,7 @@ set to an empty file.
 - **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
   Several Drivers can share the folder, so file names hold a hash of the module, and
   each file is written under a temporary name and renamed, as `extractBinary` does
-  (`core/pkg/driver/driver.go:1105`). The setup runs again when the checksum does not
+  (`core/pkg/driver/driver.go:1106`). The setup runs again when the checksum does not
   match. The cleanup of old binaries treats the files as one set.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
 - **Open question for an assessor**: The policy names the `openssl` program. It does not
