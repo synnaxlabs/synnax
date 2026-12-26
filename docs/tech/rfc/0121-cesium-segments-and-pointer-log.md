@@ -487,27 +487,30 @@ per write: 16 bytes for 125 stamps on a 25 kHz clock.
 **Version 0, an old file in place**: `<key>/<N>.domain` is a sealed segment with a new
 identity, no blocks, and a stream offset equal to its file offset. Its reads are
 unchecked until the check pass reaches it. The pass runs in the background, newest files
-first, under a rate limit, and ends after about 2 × old bytes / rate. It gets its
-segments from the orphan pass, which reads each record of the state and of the parts
-once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
-open. The pass reads each block twice, takes a CRC only from two reads that agree,
-writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
-checks on. In a clock file it also checks the stamps of each pointer. A stamp is bad
-when it lies outside the time range of its pointer, below the last kept stamp, or equal
-to it right after a bad stamp, so the pointers on the two sides of a cut never share a
-stamp. Any other stamp equal to the last kept one stays, since `core/v0.62.0` stored
-such repeats. Bad stamps that go on to the end of the file are a crash tail: the pass
-logs a Tombstone whose left cut is the first sample of that tail, by alignment, for the
-clock and for each key that it times at or past that position. Any other sample with a
-bad stamp is cut alone, for the clock and for each key that it times at that position,
-by a split of the pointer around it. A clock that ran back leaves a pointer whose stored
-last stamp is below an earlier one, at any segment version. So the part before a cut
-ends at its last kept stamp, and the state takes a last stamp that rises while it stays
-below the first stamp of each later pointer that the entry leaves. In a file of a
-variable type, it also walks the length prefixes of each pointer, since a damaged old
-index can give a pointer more samples than its bytes hold (§9). Samples past the last
-whole one are cut, by position, for that key only. A warning names the channel and the
-time range of each cut.
+first, under a rate limit. The syncs of a new file hold up those of the live writers, so
+each check file counts as 4 MiB under a second limit of the same rate. The encodes of
+the compactor share that limit (§5.6). So the pass ends after about 2 × old bytes /
+rate, or, when that is longer, after old files × 4 MiB / rate and the time that the
+encodes of the same period take from the limit. It gets its segments from the orphan
+pass, which reads each record of the state and of the parts once at open (§5.5 step 10).
+A segment in a part that cannot be read waits for a later open. The pass reads each
+block twice, takes a CRC only from two reads that agree, writes `<S>.chk`, syncs it and
+its directory, and logs a Check record, which turns the checks on. In a clock file it
+also checks the stamps of each pointer. A stamp is bad when it lies outside the time
+range of its pointer, below the last kept stamp, or equal to it right after a bad stamp,
+so the pointers on the two sides of a cut never share a stamp. Any other stamp equal to
+the last kept one stays, since `core/v0.62.0` stored such repeats. Bad stamps that go on
+to the end of the file are a crash tail: the pass logs a Tombstone whose left cut is the
+first sample of that tail, by alignment, for the clock and for each key that it times at
+or past that position. Any other sample with a bad stamp is cut alone, for the clock and
+for each key that it times at that position, by a split of the pointer around it. A
+clock that ran back leaves a pointer whose stored last stamp is below an earlier one, at
+any segment version. So the part before a cut ends at its last kept stamp, and the state
+takes a last stamp that rises while it stays below the first stamp of each later pointer
+that the entry leaves. In a file of a variable type, it also walks the length prefixes
+of each pointer, since a damaged old index can give a pointer more samples than its
+bytes hold (§9). Samples past the last whole one are cut, by position, for that key
+only. A warning names the channel and the time range of each cut.
 
 | Offset | Size | Type     | Check file of a version 0 segment of length `len`, from `f`, the block of its first pointer when the pass writes the file, with `n = ceil(len / 65,536) - f` |
 | ------ | ---- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1111,7 +1114,12 @@ The writer reads the end of its channel and goes on after it.
   disk does not wait while the compactor encodes old segments, such as each clock
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
-  other.
+  other. Each try waits for the limit of the check files (§5.1) and counts as a file. A
+  rewrite that frees space does neither. The first try of a pass goes in any case, so
+  steady deletes cannot stop the encoding. A delete that comes during a try, or during
+  the wait before the first one, waits for the end of that try. A delete that comes
+  during a later wait waits for the end of the wait, which is at most half a second at
+  the default rate.
 
 ### 5.7 Alignment
 

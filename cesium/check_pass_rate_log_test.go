@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"encoding/binary"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
@@ -88,65 +90,205 @@ func (f passReadFile) ReadAt(p []byte, off int64) (int, error) {
 var _ = Describe("Check pass reads on the pointer log", func() {
 	Describe("Rate", func() {
 		var (
-			keys  = []cesium.ChannelKey{passIdx, passI32, passStr}
-			disk  *fault.FS
-			flip  *flipFS
-			gate  *opGateFS
-			fake  *timetestutil.Clock
-			logs  *observer.ObservedLogs
-			total int64
-			base  int
+			keys = []cesium.ChannelKey{passIdx, passI32, passStr}
+			disk *fault.FS
+			flip *flipFS
+			gate *opGateFS
+			fake *timetestutil.Clock
+			logs *observer.ObservedLogs
+			db   *cesium.DB
+			stop func()
+			base int
 		)
-		// Each spec starts with the pass at its first read. At a rate of half the old
-		// bytes a second, one read of each block takes two seconds of the clock.
-		BeforeEach(func(ctx SpecContext) {
+		BeforeEach(func() {
+			DeferCleanup(func() {
+				disk, flip, gate, fake = nil, nil, nil, nil
+				logs, db, stop = nil, nil, nil
+			})
 			disk = MustSucceed(fault.New(fault.Config{}))
-			writePassRoot(disk)
+		})
+		// start opens disk at rate with the pass at its first read.
+		start := func(ctx context.Context, rate telem.Size) {
+			GinkgoHelper()
 			disk.Writeback()
-			total = oldDataBytes(disk, keys...)
 			var ins alamos.Instrumentation
 			ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 			fake = timetestutil.NewClock(time.Unix(0, 0))
 			flip = &flipFS{FS: disk}
 			gate = newOpGateFS(flip)
-			startPass(
+			db, stop = startPass(
 				ctx,
 				gate,
 				func() { gate.arm("read", ".domain") },
 				cesium.WithInstrumentation(ins),
 				cesium.WithClock(fake),
-				cesium.WithGCConfig(cesium.GCConfig{Rate: telem.Size(total / 2)}),
+				cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 			)
 			Eventually(gate.waiting).Should(Receive())
 			awaitSwitchArmed(fake)
 			// The other timers of the clock start with the DB, before the pass.
 			base = fake.Pending()
-		})
-		// expectTime advances the clock while a background read waits for it, until the
-		// round ends, and expects the round to take want of the clock.
-		expectTime := func(want time.Duration) {
+		}
+		// elapsed advances the clock while background work waits for it, until done
+		// returns true, and returns the time that this took on the clock.
+		elapsed := func(done func() bool) (took time.Duration) {
 			GinkgoHelper()
 			const step = 10 * time.Millisecond
-			var elapsed time.Duration
-			Eventually(func() int {
+			Eventually(func() bool {
+				if done() {
+					return true
+				}
 				if fake.Pending() > base {
 					fake.Advance(step)
-					elapsed += step
+					took += step
 				}
-				return counted(logs, roundDone)()
-			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).Should(Equal(1))
-			Expect(elapsed).To(BeNumerically(">=", want))
-			Expect(elapsed).To(BeNumerically("<", want+time.Second/2))
+				return false
+			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).Should(BeTrue())
+			return took
+		}
+		// expectTime expects the round to take want of the clock.
+		expectTime := func(want time.Duration) {
+			GinkgoHelper()
+			Expect(elapsed(func() bool { return counted(logs, roundDone)() == 1 })).
+				To(And(
+					BeNumerically(">=", want),
+					BeNumerically("<", want+time.Second/2),
+				))
 		}
 
 		It("Should read each block of an old file twice, at the rate of the "+
-			"background reads", func() {
+			"background reads", func(ctx SpecContext) {
+			const n = 3 * segment.BlockSize / 8
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+			}
+			data := telem.NewSeries(stamps).Data
+			Expect(oldlayout.Write(disk, oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Name:     "time",
+					DataType: telem.TimestampT,
+					Key:      passIdx,
+					Index:    passIdx,
+					IsIndex:  true,
+					Version:  3,
+				},
+				Counter: 1,
+				Pointers: []oldlayout.Pointer{{
+					Start: stamps[0],
+					End:   stamps[n-1] + 1,
+					File:  1,
+					Size:  uint32(len(data)),
+				}},
+				Files: map[uint16][]byte{1: data},
+			})).To(Succeed())
+			// At half the old bytes a second, one read of each block takes two seconds.
+			start(ctx, telem.Size(len(data)/2))
 			close(gate.release)
 			expectTime(4 * time.Second)
+			Expect(checkFiles(disk, passIdx)).
+				To(Equal(map[cesium.ChannelKey]int{passIdx: 1}))
+		})
+
+		It("Should make a check file for each 4 MiB of the rate", func(
+			ctx SpecContext,
+		) {
+			writePassRoot(disk)
+			start(ctx, 4<<20)
+			close(gate.release)
+			n := lo.Sum(lo.Values(segmentCounts(disk, keys...)))
+			Expect(n).To(BeNumerically(">", 2))
+			expectTime(time.Duration(n-1) * time.Second)
 			Expect(checkFiles(disk, keys...)).To(Equal(segmentCounts(disk, keys...)))
 		})
 
-		It("Should count the three reads of each block of which no two agree", func() {
+		It("Should read only the unchecked segments after a restart in the middle of "+
+			"the pass", func(ctx SpecContext) {
+			writePassRoot(disk)
+			start(ctx, 4<<20)
+			close(gate.release)
+			checked := func() int {
+				GinkgoHelper()
+				return lo.Sum(lo.Values(MustSucceed(checkFiles(disk, keys...))))
+			}
+			elapsed(func() bool { return checked() == 2 })
+			// The pass waits for the clock before the next check file.
+			Eventually(fake.Pending).Should(Equal(base + 1))
+			stop()
+			n := lo.Sum(lo.Values(segmentCounts(disk, keys...)))
+			disk.Writeback()
+			start(ctx, 4<<20)
+			close(gate.release)
+			expectTime(time.Duration(n-2-1) * time.Second)
+			Expect(checkFiles(disk, keys...)).To(Equal(segmentCounts(disk, keys...)))
+		})
+
+		It("Should give back the space of a delete with no wait for the check files",
+			func(ctx SpecContext) {
+				writePassRoot(disk)
+				start(ctx, 4<<20)
+				close(gate.release)
+				const (
+					index, data cesium.ChannelKey = 100, 101
+					// The samples fill 4 blocks, and their stamps less than 2, which
+					// no rewrite encodes.
+					n = 16_000
+				)
+				stamp := func(i int) telem.TimeStamp {
+					return telem.TimeStamp(i+1) * telem.SecondTS
+				}
+				// Each write far past the span bound seals the segment before it.
+				const segments, far = 3, 1 << 22
+				for i := range segments + 1 {
+					stamps := make([]telem.TimeStamp, n)
+					for j := range stamps {
+						stamps[j] = stamp(i*far + j)
+					}
+					Expect(commitOn(
+						ctx,
+						db,
+						index,
+						stamps[0],
+						map[cesium.ChannelKey]telem.DataType{
+							index: telem.TimestampT,
+							data:  telem.UUIDT,
+						},
+						telem.MultiFrame(
+							[]cesium.ChannelKey{index, data},
+							[]telem.Series{
+								telem.NewSeries(stamps),
+								telem.MakeSeries(telem.UUIDT, n),
+							},
+						),
+					)).To(Succeed())
+				}
+				before := segmentFiles(disk, data)
+				Expect(before).To(HaveLen(segments + 1))
+				for i := range segments {
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						nil,
+						stamp(i*far+2).Range(stamp(i*far+n/2+2)),
+					)).To(Succeed())
+				}
+				Expect(elapsed(func() bool {
+					now := segmentFiles(disk, data)
+					kept := lo.CountBy(lo.Keys(now), func(f string) bool {
+						_, ok := before[f]
+						return ok
+					})
+					return kept == 1 && len(now) == segments+1
+				})).To(BeNumerically("<", time.Second))
+				Expect(counted(logs, roundDone)()).To(BeZero())
+			})
+
+		It("Should count the three reads of each block of which no two agree", func(
+			ctx SpecContext,
+		) {
+			writePassRoot(disk)
+			// At half the old bytes a second, one read of each block takes two seconds.
+			start(ctx, telem.Size(oldDataBytes(disk, keys...)/2))
 			flip.arm(".domain", 1, 2, 3)
 			close(gate.release)
 			expectTime(6 * time.Second)

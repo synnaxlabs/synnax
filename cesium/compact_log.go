@@ -39,11 +39,12 @@ var errNoFit = errors.New("progressions do not fit")
 
 // compactor rewrites the candidates of the state into new segments that hold only their
 // live bytes, one segment at a time. Each job of a rewrite runs on the executor: it
-// reads, checks, and copies at most rewriteChunk live bytes of the old segment, and
-// counts them in limit, the budget of the background reads.
+// reads, checks, and copies at most rewriteChunk live bytes of the old segment.
 type compactor struct {
-	e     *engine
-	limit *limiter
+	e *engine
+	// reads paces the bytes that the jobs read, and files the rewrites that only
+	// encode. One that frees space makes its file at once.
+	reads, files *pacer
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
 	failed set.Set[uint64]
@@ -57,8 +58,6 @@ type compactor struct {
 	job      rewrite
 	step     func()
 	stepped  chan error
-	fire     func()
-	fired    chan struct{}
 }
 
 // rewrite is the copy of an old segment into a new one.
@@ -79,19 +78,18 @@ type rewrite struct {
 	read int64
 }
 
-func newCompactor(e *engine, limit *limiter) *compactor {
+func newCompactor(e *engine, reads, files *limiter) *compactor {
 	c := &compactor{
 		e:        e,
-		limit:    limit,
+		reads:    newPacer(e.clock, reads, nil),
+		files:    newPacer(e.clock, files, nil),
 		failed:   set.New[uint64](),
 		unopened: set.New[uint64](),
 		rd:       segment.NewReader(nil),
 		buf:      make([]byte, rewriteChunk),
 		stepped:  make(chan error, 1),
-		fired:    make(chan struct{}, 1),
 	}
 	c.step = func() { c.stepped <- c.copyChunk() }
-	c.fire = func() { c.fired <- struct{}{} }
 	return c
 }
 
@@ -163,15 +161,24 @@ func (c *compactor) pass(ctx context.Context) error {
 		)
 	})
 	encoding := false
+	yields := func() bool { return encoding && len(c.e.rewrites.wake) > 0 }
 	for _, cand := range candidates {
 		if c.failed.Contains(cand.Segment.ID) {
 			continue
 		}
 		if !cand.Reclaimable {
-			if encoding && len(c.e.rewrites.wake) > 0 {
+			// A new delete gets nothing from the wait, so look for one first.
+			if yields() {
+				return nil
+			}
+			if err = c.files.pace(ctx, 0); err != nil {
+				return err
+			}
+			if yields() {
 				return nil
 			}
 			encoding, c.tried = true, cand.Segment.ID
+			c.files.limit.reserve(newFileCost)
 		}
 		if err = c.rewrite(ctx, cand); err != nil {
 			return err
@@ -449,7 +456,7 @@ func (c *compactor) readLive(ctx context.Context, sink func([]byte) error) error
 		if err := <-c.stepped; err != nil {
 			return err
 		}
-		if err := c.pace(ctx, c.job.read-read); err != nil {
+		if err := c.reads.pace(ctx, c.job.read-read); err != nil {
 			return err
 		}
 	}
@@ -519,25 +526,6 @@ func wholeSamples(b []byte) int {
 		n = next
 	}
 	return n
-}
-
-// pace counts n bytes that a job read in the limiter, and waits until the reads fit its
-// rate. It returns the error of ctx once ctx is done, even when the reads fit at once.
-func (c *compactor) pace(ctx context.Context, n int64) error {
-	at := c.limit.reserve(n)
-	if !at.After(c.e.clock.Now()) {
-		return ctx.Err()
-	}
-	t := c.e.clock.RunAt(at, c.fire)
-	select {
-	case <-c.fired:
-		return nil
-	case <-ctx.Done():
-	}
-	if !t.Stop() {
-		<-c.fired
-	}
-	return ctx.Err()
 }
 
 // holds reports whether the state holds segment id of key. After a register, the file
