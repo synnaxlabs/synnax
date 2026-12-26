@@ -10,6 +10,7 @@
 package expression_test
 
 import (
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
@@ -42,7 +43,11 @@ var _ = Describe("AnalyzeArguments hook (call form)", func() {
 						{Name: ir.DefaultOutputParam, Type: types.I32()},
 					},
 				}),
-				AnalyzeArguments: func(_ *diagnostics.Diagnostics, args []symbol.Argument) {
+				AnalyzeArguments: func(
+					_ *diagnostics.Diagnostics,
+					_ antlr.ParserRuleContext,
+					args []symbol.Argument,
+				) {
 					called++
 					gotArgs = args
 				},

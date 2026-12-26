@@ -10,6 +10,7 @@
 package flow_test
 
 import (
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
@@ -43,7 +44,11 @@ var _ = Describe("AnalyzeArguments hook (flow form)", func() {
 				Kind: symbol.KindFunction,
 				Exec: symbol.ExecBoth,
 				Type: types.Function(types.FunctionProperties{Inputs: params}),
-				AnalyzeArguments: func(_ *diagnostics.Diagnostics, args []symbol.Argument) {
+				AnalyzeArguments: func(
+					_ *diagnostics.Diagnostics,
+					_ antlr.ParserRuleContext,
+					args []symbol.Argument,
+				) {
 					called++
 					gotArgs = args
 				},

@@ -139,6 +139,12 @@ func Variable(name string, constraint *Type) Type {
 // NumericConstraint returns a constraint accepting any numeric type.
 func NumericConstraint() Type { return Type{Kind: KindNumericConstant} }
 
+// NumericToF64Constraint returns a constraint accepting any numeric type whose values
+// convert to f64. It excludes i64 ns, because f64 cannot hold a timestamp exactly.
+func NumericToF64Constraint() Type {
+	return Type{Kind: KindNumericConstant, Elem: new(F64())}
+}
+
 // IntegerConstraint returns a constraint for integer literals, which can resolve to any
 // numeric type.
 func IntegerConstraint() Type { return Type{Kind: KindIntegerConstant} }

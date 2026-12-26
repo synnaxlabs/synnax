@@ -631,6 +631,11 @@ var _ = Describe("Type", func() {
 				return types.Variable("F", &c)
 			}(), "float"),
 			Entry("numeric constraint kind", types.NumericConstraint(), "numeric"),
+			Entry(
+				"numeric to f64 constraint",
+				types.NumericToF64Constraint(),
+				"numeric except i64 ns",
+			),
 			Entry("integer constraint kind", types.IntegerConstraint(), "integer"),
 			Entry("float constraint kind", types.FloatConstraint(), "float"),
 		)

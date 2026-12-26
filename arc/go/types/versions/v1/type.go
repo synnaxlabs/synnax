@@ -106,6 +106,9 @@ func (t Type) String() string {
 		}
 		return "unknown"
 	case KindNumericConstant:
+		if t.Elem != nil {
+			return "numeric except i64 ns"
+		}
 		return "numeric"
 	case KindIntegerConstant:
 		return "integer"

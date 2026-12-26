@@ -395,6 +395,11 @@ func (s *System) otherYieldsTo(tv, other types.Type) bool {
 			other.Constraint.Kind == types.KindExactIntegerFloatConstant) {
 		return true
 	}
+	// The looser numeric variable takes the stricter one, which keeps its constraint.
+	if other.Constraint.Kind == types.KindNumericConstant &&
+		excludesTime(tv) && !excludesTime(other) {
+		return true
+	}
 	return s.numericYields(other, tv)
 }
 
@@ -418,7 +423,16 @@ func checkConstraintBound(tv, other types.Type) error {
 	if name != "" && !checkType.IsNumeric() {
 		return constraintViolation(other, name)
 	}
+	if excludesTime(tv) && types.Equal(checkType, types.TimeStamp()) {
+		return constraintViolation(other, tv.Constraint.String())
+	}
 	return nil
+}
+
+// excludesTime reports whether the constraint of tv is numeric without i64 ns.
+func excludesTime(tv types.Type) bool {
+	return tv.Constraint != nil &&
+		tv.Constraint.Kind == types.KindNumericConstant && tv.Constraint.Elem != nil
 }
 
 func numericConstraintName(kind types.Kind) string {
