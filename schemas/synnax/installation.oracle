@@ -28,9 +28,11 @@ Step enum {
     services = "services"
     port     = "port"
     driver   = "driver"
+    serve    = "serve"
 
     @doc value """
-        is a step of the start of a Core, in the order that the Core takes them.
+        is a step of the start of a Core, in the order that the Core takes them. A Core
+        that reached serve served, and then its start is over.
     """
 }
 
@@ -111,21 +113,27 @@ Activity union on type extends BaseActivity {
 }
 
 Address struct {
-    host           string {
+    host           string  {
         @doc value "is the host that the Core listens on."
     }
-    port           uint16 {
+    network_host   string? {
+        @doc value """
+            is the name of this computer on its network. It is set when other computers
+            can connect and host does not name this computer.
+        """
+    }
+    port           uint16  {
         @doc value "is the port that the Core listens on."
     }
-    secure         bool   {
+    secure         bool    {
         @doc value "is whether the address serves TLS."
     }
-    loopback       bool   {
+    loopback       bool    {
         @doc value """
             is whether only programs on this computer can connect to the address.
         """
     }
-    plain_loopback bool   {
+    plain_loopback bool    {
         @doc value """
             is whether the address also serves a program on this computer without TLS.
             It does not tell who can connect, as loopback does.
@@ -436,7 +444,7 @@ Info struct {
             when it can.
         """
     }
-    undone_version string?       {
+    refused_version string?      {
         @doc value """
             is the version whose update failed after it opened the data, so the Core
             undid it. The Core refuses that version until someone runs `synnax update
