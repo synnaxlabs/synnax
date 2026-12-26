@@ -310,6 +310,7 @@ fromdate
 fset
 fspath
 fstestutil
+FTDI
 funlen
 furb
 fuzztime
@@ -933,6 +934,7 @@ unvalidated
 upserts
 uptrace
 usbmodem
+usbserial
 userns
 userv
 userversions
