@@ -90,8 +90,7 @@ func (w Writer) setStatus(ctx context.Context, c Controller) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A controller with a nil key gets a new one. It returns
-// a
-// validation error when c is invalid or when its rack does not exist. After the
+// a validation error when c is invalid or when its rack does not exist. After the
 // transaction commits, Create broadcasts a create action that carries the stored
 // controller.
 func (w Writer) Create(ctx context.Context, c *Controller) error {
@@ -135,8 +134,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 }
 
 // update applies change to the controller stored under key. A rename or rack move
-// updates
-// the status, or writes a pending one when it is missing.
+// updates the status, or writes a pending one when it is missing.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

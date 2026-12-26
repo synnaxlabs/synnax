@@ -65,10 +65,10 @@ var _ = Describe("Signals", Ordered, func() {
 				env,
 				"sy_logix_controller_action_set",
 				func(ch channel.Key) *controller.Controller {
-					s := newController(env.Rack.EmbeddedKey)
-					s.Key = uuid.New()
-					s.Reads = []controller.Read{read("Speed", ch)}
-					return &s
+					c := newController(env.Rack.EmbeddedKey)
+					c.Key = uuid.New()
+					c.Reads = []controller.Read{read("Speed", ch)}
+					return &c
 				},
 			)
 		},

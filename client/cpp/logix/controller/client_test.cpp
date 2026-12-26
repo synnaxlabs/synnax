@@ -34,14 +34,14 @@ TEST(Client, CreatesController) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "logix_controller_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto srv = new_controller(r.key);
-    ASSERT_NIL(client.logix.controllers.create(srv));
-    ASSERT_FALSE(srv.key.is_nil());
+    auto c = new_controller(r.key);
+    ASSERT_NIL(client.logix.controllers.create(c));
+    ASSERT_FALSE(c.key.is_nil());
     const auto controllers = ASSERT_NIL_P(
         client.logix.controllers.retrieve(Where{.rack = r.key})
     );
     ASSERT_EQ(controllers.size(), 1);
-    ASSERT_EQ(controllers[0].key, srv.key);
+    ASSERT_EQ(controllers[0].key, c.key);
     ASSERT_EQ(controllers[0].name, "PLC");
     ASSERT_EQ(controllers[0].address.host, "plc.local");
     ASSERT_EQ(controllers[0].path, "1,0");
@@ -57,11 +57,11 @@ TEST(Client, CreatesControllerWithWrites) {
         x::telem::FLOAT64_T,
         "logix_controller_valve"
     );
-    auto srv = new_controller(r.key);
+    auto c = new_controller(r.key);
     const auto key = std::to_string(ch.key);
-    srv.writes.push_back(Write{.key = key, .tag = "Valve", .channel = ch.key});
-    ASSERT_NIL(client.logix.controllers.create(srv));
-    const auto got = ASSERT_NIL_P(client.logix.controllers.retrieve(srv.key));
+    c.writes.push_back(Write{.key = key, .tag = "Valve", .channel = ch.key});
+    ASSERT_NIL(client.logix.controllers.create(c));
+    const auto got = ASSERT_NIL_P(client.logix.controllers.retrieve(c.key));
     ASSERT_EQ(got.writes.size(), 1);
     ASSERT_EQ(got.writes[0].key, key);
     ASSERT_EQ(got.writes[0].channel, ch.key);
@@ -73,9 +73,9 @@ TEST(Client, RejectsInvalidController) {
     const auto client = new_test_client();
     auto r = rack::Rack{.name = "logix_controller_rack"};
     ASSERT_NIL(client.racks.create(r));
-    auto srv = new_controller(r.key);
-    srv.name = "";
-    ASSERT_OCCURRED_AS(client.logix.controllers.create(srv), x::errors::VALIDATION);
+    auto c = new_controller(r.key);
+    c.name = "";
+    ASSERT_OCCURRED_AS(client.logix.controllers.create(c), x::errors::VALIDATION);
 }
 
 /// @brief it should reject a retrieve of one controller with a limit.

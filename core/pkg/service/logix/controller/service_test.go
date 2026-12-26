@@ -67,27 +67,27 @@ var _ = Describe("Service", func() {
 
 	create := func(ctx context.Context) controller.Controller {
 		GinkgoHelper()
-		s := newController(rackSvc.EmbeddedKey)
-		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		return s
+		c := newController(rackSvc.EmbeddedKey)
+		Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+		return c
 	}
 	retrieve := func(ctx context.Context, key controller.Key) controller.Controller {
 		GinkgoHelper()
-		var s controller.Controller
+		var c controller.Controller
 		Expect(svc.NewRetrieve().
 			Where(controller.MatchKeys(key)).
-			Entry(&s).
+			Entry(&c).
 			Exec(ctx, tx)).To(Succeed())
-		return s
+		return c
 	}
 	retrieveStatus := func(ctx context.Context, key controller.Key) controller.Status {
 		GinkgoHelper()
-		var s controller.Status
+		var c controller.Status
 		Expect(stat.NewRetrieve[controller.StatusDetails]().
 			Where(status.MatchOwners[controller.StatusDetails](controller.ResourceID(key))).
-			Entry(&s).
+			Entry(&c).
 			Exec(ctx, tx)).To(Succeed())
-		return s
+		return c
 	}
 
 	Describe("OpenService", func() {
@@ -127,71 +127,71 @@ var _ = Describe("Service", func() {
 		It("Should mint a key, store the controller, and write a pending status", func(
 			ctx SpecContext,
 		) {
-			s := create(ctx)
-			Expect(s.Key).ToNot(Equal(uuid.Nil()))
-			Expect(retrieve(ctx, s.Key)).To(Equal(s))
-			st := retrieveStatus(ctx, s.Key)
+			c := create(ctx)
+			Expect(c.Key).ToNot(Equal(uuid.Nil()))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
+			st := retrieveStatus(ctx, c.Key)
 			Expect(st.Variant).To(Equal(status.VariantInfo))
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
-			Expect(st.Name).To(Equal(s.Name))
-			Expect(st.Details.Controller).To(Equal(s.Key))
-			Expect(st.Details.Rack).To(Equal(s.Rack))
+			Expect(st.Name).To(Equal(c.Name))
+			Expect(st.Details.Controller).To(Equal(c.Key))
+			Expect(st.Details.Rack).To(Equal(c.Rack))
 		})
 
 		It("Should keep a caller-set key", func(ctx SpecContext) {
-			s := newController(rackSvc.EmbeddedKey)
-			s.Key = uuid.New()
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
+			c := newController(rackSvc.EmbeddedKey)
+			c.Key = uuid.New()
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, c.Key).Key).To(Equal(c.Key))
 		})
 
 		It("Should refuse a key that another controller holds", func(ctx SpecContext) {
-			s := create(ctx)
+			c := create(ctx)
 			again := newController(rackSvc.EmbeddedKey)
-			again.Key = s.Key
+			again.Key = c.Key
 			again.Name = "Other"
 			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("already exists")),
 			))
-			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
+			Expect(retrieve(ctx, c.Key).Name).To(Equal(c.Name))
 		})
 
 		DescribeTable("Should reject an invalid controller",
 			func(ctx SpecContext, change func(*controller.Controller)) {
-				s := newController(rackSvc.EmbeddedKey)
-				change(&s)
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).
+				c := newController(rackSvc.EmbeddedKey)
+				change(&c)
+				Expect(svc.NewWriter(tx).Create(ctx, &c)).
 					To(MatchError(validate.ErrValidation))
 			},
-			Entry("no name", func(s *controller.Controller) { s.Name = "" }),
-			Entry("a missing rack", func(s *controller.Controller) { s.Rack = 999 }),
-			Entry("no host", func(s *controller.Controller) { s.Address.Host = "" }),
-			Entry("a host with a path", func(s *controller.Controller) {
-				s.Address.Host = "plc/1"
+			Entry("no name", func(c *controller.Controller) { c.Name = "" }),
+			Entry("a missing rack", func(c *controller.Controller) { c.Rack = 999 }),
+			Entry("no host", func(c *controller.Controller) { c.Address.Host = "" }),
+			Entry("a host with a path", func(c *controller.Controller) {
+				c.Address.Host = "plc/1"
 			}),
-			Entry("no path", func(s *controller.Controller) { s.Path = "" }),
-			Entry("a path of one number", func(s *controller.Controller) {
-				s.Path = "1"
+			Entry("no path", func(c *controller.Controller) { c.Path = "" }),
+			Entry("a path of one number", func(c *controller.Controller) {
+				c.Path = "1"
 			}),
-			Entry("two reads of one channel", func(s *controller.Controller) {
-				s.Reads = []controller.Read{read("Speed", ch[2]), read("Level", ch[2])}
+			Entry("two reads of one channel", func(c *controller.Controller) {
+				c.Reads = []controller.Read{read("Speed", ch[2]), read("Level", ch[2])}
 			}),
 		)
 
 		It("Should accept two reads of one tag", func(ctx SpecContext) {
-			s := newController(rackSvc.EmbeddedKey)
-			s.Reads = []controller.Read{read("Speed", ch[2]), read("Speed", ch[3])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads))
+			c := newController(rackSvc.EmbeddedKey)
+			c.Reads = []controller.Read{read("Speed", ch[2]), read("Speed", ch[3])}
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, c.Key).Reads).To(Equal(c.Reads))
 		})
 
 		It("Should refuse two writes to one tag, whatever its case", func(
 			ctx SpecContext,
 		) {
-			s := newController(rackSvc.EmbeddedKey)
-			s.Writes = []controller.Write{write("Speed", ch[2]), write("SPEED", ch[3])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+			c := newController(rackSvc.EmbeddedKey)
+			c.Writes = []controller.Write{write("Speed", ch[2]), write("SPEED", ch[3])}
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"writes.1.tag: duplicates the write to SPEED",
@@ -201,47 +201,47 @@ var _ = Describe("Service", func() {
 
 		DescribeTable("Should refuse a binding whose key is not its channel key",
 			func(ctx SpecContext, bind func(*controller.Controller), path string) {
-				s := newController(rackSvc.EmbeddedKey)
-				bind(&s)
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				c := newController(rackSvc.EmbeddedKey)
+				bind(&c)
+				Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(path+": must be the channel key")),
 				))
 			},
-			Entry("reads", func(s *controller.Controller) {
-				s.Reads = []controller.Read{
+			Entry("reads", func(c *controller.Controller) {
+				c.Reads = []controller.Read{
 					{Key: "other", Tag: "Speed", Channel: ch[2]},
 				}
 			}, "reads.0.key"),
-			Entry("writes", func(s *controller.Controller) {
-				s.Writes = []controller.Write{
+			Entry("writes", func(c *controller.Controller) {
+				c.Writes = []controller.Write{
 					{Key: "other", Tag: "Speed", Channel: ch[2]},
 				}
 			}, "writes.0.key"),
 		)
 
 		It("Should accept a read and a write of one tag", func(ctx SpecContext) {
-			s := newController(rackSvc.EmbeddedKey)
-			s.Reads = []controller.Read{read("Speed", ch[2])}
-			s.Writes = []controller.Write{write("Speed", ch[3])}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			c := newController(rackSvc.EmbeddedKey)
+			c.Reads = []controller.Read{read("Speed", ch[2])}
+			c.Writes = []controller.Write{write("Speed", ch[3])}
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
 		It("Should drop the binding of a deleted channel", func(ctx SpecContext) {
-			s := newController(rackSvc.EmbeddedKey)
+			c := newController(rackSvc.EmbeddedKey)
 			kept := read("Level", ch[3])
-			s.Reads = []controller.Read{read("Speed", ch[2]), kept}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			c.Reads = []controller.Read{read("Speed", ch[2]), kept}
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).To(Succeed())
-			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads[1:]))
+			Expect(retrieve(ctx, c.Key).Reads).To(Equal(c.Reads[1:]))
 		})
 
 		DescribeTable("Should accept a host",
 			func(ctx SpecContext, host string) {
-				s := newController(rackSvc.EmbeddedKey)
-				s.Address.Host = host
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				c := newController(rackSvc.EmbeddedKey)
+				c.Address.Host = host
+				Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 			},
 			Entry("hostname", "plc-1.plant.local"),
 			Entry("IPv4", "10.0.0.5"),
@@ -256,31 +256,31 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the controller and its status", func(ctx SpecContext) {
-			s := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set([]string{"name"}, "Mixer"))).
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set([]string{"name"}, "Mixer"))).
 				To(Succeed())
-			Expect(retrieve(ctx, s.Key).Name).To(Equal("Mixer"))
-			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Mixer"))
+			Expect(retrieve(ctx, c.Key).Name).To(Equal("Mixer"))
+			Expect(retrieveStatus(ctx, c.Key).Name).To(Equal("Mixer"))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
-			s := create(ctx)
+			c := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			move := set([]string{"rack"}, other.Key)
-			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, move)).To(Succeed())
-			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, move)).To(Succeed())
+			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(other.Key))
 		})
 
 		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
-			s := create(ctx)
-			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, s.Key).Key)).
+			c := create(ctx)
+			Expect(stat.NewWriter(tx).Delete(ctx, retrieveStatus(ctx, c.Key).Key)).
 				To(Succeed())
-			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set([]string{"name"}, "Mixer"))).
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set([]string{"name"}, "Mixer"))).
 				To(Succeed())
-			st := retrieveStatus(ctx, s.Key)
+			st := retrieveStatus(ctx, c.Key)
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal("Mixer"))
 		})
@@ -288,18 +288,18 @@ var _ = Describe("Service", func() {
 		It("Should keep edits to different fields from separate dispatches", func(
 			ctx SpecContext,
 		) {
-			s := create(ctx)
+			c := create(ctx)
 			w := svc.NewWriter(tx)
-			Expect(w.Apply(ctx, s.Key, set([]string{"name"}, "Mixer"))).To(Succeed())
+			Expect(w.Apply(ctx, c.Key, set([]string{"name"}, "Mixer"))).To(Succeed())
 			Expect(w.Apply(
 				ctx,
-				s.Key,
+				c.Key,
 				set([]string{"reads"}, []controller.Read{read("Speed", ch[2])}),
 			)).To(Succeed())
-			got := retrieve(ctx, s.Key)
+			got := retrieve(ctx, c.Key)
 			Expect(got.Name).To(Equal("Mixer"))
 			Expect(got.Reads).To(Equal([]controller.Read{read("Speed", ch[2])}))
-			Expect(got.Address).To(Equal(s.Address))
+			Expect(got.Address).To(Equal(c.Address))
 		})
 
 		insert := func(list string, binding any) controller.Action {
@@ -313,58 +313,58 @@ var _ = Describe("Service", func() {
 		It("Should keep the bindings that separate dispatches insert", func(
 			ctx SpecContext,
 		) {
-			s := create(ctx)
+			c := create(ctx)
 			w := svc.NewWriter(tx)
 			firstRead, secondRead := read("Speed", ch[1]), read("Level", ch[2])
 			firstWrite, secondWrite := write("Start", ch[3]), write("Stop", ch[4])
 			Expect(w.Apply(
 				ctx,
-				s.Key,
+				c.Key,
 				insert("reads", firstRead),
 				insert("writes", firstWrite),
 			)).To(Succeed())
 			Expect(w.Apply(
 				ctx,
-				s.Key,
+				c.Key,
 				insert("reads", secondRead),
 				insert("writes", secondWrite),
 			)).To(Succeed())
-			got := retrieve(ctx, s.Key)
+			got := retrieve(ctx, c.Key)
 			Expect(got.Reads).To(Equal([]controller.Read{firstRead, secondRead}))
 			Expect(got.Writes).To(Equal([]controller.Write{firstWrite, secondWrite}))
 		})
 
 		It("Should refuse an insert of a read of a channel that another read holds",
 			func(ctx SpecContext) {
-				s := create(ctx)
+				c := create(ctx)
 				w := svc.NewWriter(tx)
 				first := read("Speed", ch[1])
-				Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
+				Expect(w.Apply(ctx, c.Key, insert("reads", first))).To(Succeed())
 				second := read("Level", ch[1])
 				second.Key = "second"
-				Expect(w.Apply(ctx, s.Key, insert("reads", second))).
+				Expect(w.Apply(ctx, c.Key, insert("reads", second))).
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("reads.1.channel")),
 						MatchError(ContainSubstring("must be unique")),
 					))
-				Expect(retrieve(ctx, s.Key).Reads).To(Equal([]controller.Read{first}))
+				Expect(retrieve(ctx, c.Key).Reads).To(Equal([]controller.Read{first}))
 			},
 		)
 
 		It("Should refuse an insert of a tag that another write holds", func(
 			ctx SpecContext,
 		) {
-			s := create(ctx)
+			c := create(ctx)
 			w := svc.NewWriter(tx)
 			first := write("Start", ch[1])
-			Expect(w.Apply(ctx, s.Key, insert("writes", first))).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, insert("writes", write("start", ch[2])))).
+			Expect(w.Apply(ctx, c.Key, insert("writes", first))).To(Succeed())
+			Expect(w.Apply(ctx, c.Key, insert("writes", write("start", ch[2])))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("duplicates the write to start")),
 				))
-			Expect(retrieve(ctx, s.Key).Writes).To(Equal([]controller.Write{first}))
+			Expect(retrieve(ctx, c.Key).Writes).To(Equal([]controller.Write{first}))
 		})
 
 		It("Should do nothing for an empty action list", func(ctx SpecContext) {
@@ -372,22 +372,22 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
-			s := create(ctx)
+			c := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
-				s.Key,
+				c.Key,
 				set([]string{"name"}, "Mixer"),
 				set([]string{"name"}, ""),
 			)).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 		})
 
 		It("Should refuse a create action", func(ctx SpecContext) {
-			s := create(ctx)
+			c := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
-				s.Key,
-				controller.NewCreateAction(controller.CreatePayload{Controller: s}),
+				c.Key,
+				controller.NewCreateAction(controller.CreatePayload{Controller: c}),
 			)).To(MatchError(validate.ErrValidation))
 		})
 
@@ -400,14 +400,14 @@ var _ = Describe("Service", func() {
 
 	Describe("Delete", func() {
 		It("Should remove the controller and its status", func(ctx SpecContext) {
-			s := create(ctx)
-			Expect(svc.NewWriter(tx).Delete(ctx, s.Key)).To(Succeed())
+			c := create(ctx)
+			Expect(svc.NewWriter(tx).Delete(ctx, c.Key)).To(Succeed())
 			Expect(svc.NewRetrieve().
-				Where(controller.MatchKeys(s.Key)).
+				Where(controller.MatchKeys(c.Key)).
 				Exists(ctx, tx)).To(BeFalse())
 			var st controller.Status
 			Expect(stat.NewRetrieve[controller.StatusDetails]().
-				Where(status.MatchOwners[controller.StatusDetails](controller.ResourceID(s.Key))).
+				Where(status.MatchOwners[controller.StatusDetails](controller.ResourceID(c.Key))).
 				Entry(&st).
 				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 		})
@@ -439,10 +439,10 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should change with an edit to the address or the path",
 			func(ctx SpecContext, path []string, value any) {
-				s := create(ctx)
-				before := hash(ctx, &s.Key)
-				apply(ctx, s.Key, path, value)
-				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
+				apply(ctx, c.Key, path, value)
+				Expect(hash(ctx, &c.Key)).ToNot(Equal(before))
 			},
 			Entry("host", []string{"address", "host"}, "10.0.0.6"),
 			Entry("port", []string{"address", "port"}, 44819),
@@ -450,55 +450,55 @@ var _ = Describe("Service", func() {
 		)
 
 		It("Should not change with a rename", func(ctx SpecContext) {
-			s := create(ctx)
-			before := hash(ctx, &s.Key)
-			apply(ctx, s.Key, []string{"name"}, "Renamed")
-			Expect(hash(ctx, &s.Key)).To(Equal(before))
+			c := create(ctx)
+			before := hash(ctx, &c.Key)
+			apply(ctx, c.Key, []string{"name"}, "Renamed")
+			Expect(hash(ctx, &c.Key)).To(Equal(before))
 		})
 
 		It(
 			"Should not change with the channels of the controller",
 			func(ctx SpecContext) {
-				s := create(ctx)
-				before := hash(ctx, &s.Key)
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
 				reads := []controller.Read{read("Speed", ch[2])}
-				apply(ctx, s.Key, []string{"reads"}, reads)
+				apply(ctx, c.Key, []string{"reads"}, reads)
 				apply(
 					ctx,
-					s.Key,
+					c.Key,
 					[]string{"writes"},
 					[]controller.Write{write("Start", ch[3])},
 				)
-				Expect(hash(ctx, &s.Key)).To(Equal(before))
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
 			},
 		)
 
 		It(
 			"Should not change when the controller moves to a group",
 			func(ctx SpecContext) {
-				s := create(ctx)
-				before := hash(ctx, &s.Key)
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
 				g := group.Group{
 					Key:    uuid.New(),
 					Name:   "Pumps",
-					Parent: new(s.Rack.ResourceID()),
+					Parent: new(c.Rack.ResourceID()),
 					Scope:  resource.TypeDevice,
 				}
 				Expect(gorp.NewCreate[group.Key, *group.Group]().
 					Entry(&g).
 					Exec(ctx, tx)).To(Succeed())
-				apply(ctx, s.Key, []string{"group"}, g.Key)
-				Expect(hash(ctx, &s.Key)).To(Equal(before))
+				apply(ctx, c.Key, []string{"group"}, g.Key)
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
 			},
 		)
 
 		It(
 			"Should hash no controller and a missing controller alike",
 			func(ctx SpecContext) {
-				s := create(ctx)
+				c := create(ctx)
 				missing := hash(ctx, new(uuid.New()))
 				Expect(missing).To(Equal(hash(ctx, nil)))
-				Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
+				Expect(missing).ToNot(Equal(hash(ctx, &c.Key)))
 			},
 		)
 	})
@@ -506,30 +506,30 @@ var _ = Describe("Service", func() {
 	It("Should refuse to delete a rack that holds a controller", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		s := newController(rackSvc.EmbeddedKey)
-		s.Rack = other.Key
-		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		c := newController(rackSvc.EmbeddedKey)
+		c.Rack = other.Key
+		Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 		Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).To(MatchError(
-			ContainSubstring("because logix_controller %s references it", s.Key),
+			ContainSubstring("because logix_controller %s references it", c.Key),
 		))
-		Expect(retrieve(ctx, s.Key).Rack).To(Equal(other.Key))
+		Expect(retrieve(ctx, c.Key).Rack).To(Equal(other.Key))
 	})
 
 	Describe("Resources", func() {
 		It("Should name a controller by its resource ID", func(ctx SpecContext) {
-			s := create(ctx)
-			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{s.ResourceID()})).
-				To(Equal([]resource.Resource{{ID: s.ResourceID(), Name: s.Name}}))
+			c := create(ctx)
+			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{c.ResourceID()})).
+				To(Equal([]resource.Resource{{ID: c.ResourceID(), Name: c.Name}}))
 		})
 
 		It("Should find a controller by its name", func(ctx SpecContext) {
-			s := create(ctx)
+			c := create(ctx)
 			res := MustSucceed(svc.Resources().Search(
 				ctx,
 				tx,
 				search.Query[resource.ID]{Term: "boiler", Limit: 10},
 			))
-			Expect(res.Keys).To(ContainElement(s.ResourceID()))
+			Expect(res.Keys).To(ContainElement(c.ResourceID()))
 		})
 
 		It("Should reject a resource ID with a malformed key", func(ctx SpecContext) {
@@ -549,18 +549,17 @@ var _ = Describe("Service", func() {
 			prefix = uuid.New().String()
 			var created []controller.Key
 			// A sorted walk reads committed entries, so the controllers commit. The
-			// spec's
-			// transaction holds the write lock, so it closes first.
+			// spec's transaction holds the write lock, so it closes first.
 			Expect(tx.Close()).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				for _, name := range []string{"Valve", "amber", "Breaker"} {
-					s := newController(rackSvc.EmbeddedKey)
-					s.Name = prefix + name
-					if err := svc.NewWriter(tx).Create(ctx, &s); err != nil {
+					c := newController(rackSvc.EmbeddedKey)
+					c.Name = prefix + name
+					if err := svc.NewWriter(tx).Create(ctx, &c); err != nil {
 						return err
 					}
-					created = append(created, s.Key)
-					breaker = s
+					created = append(created, c.Key)
+					breaker = c
 				}
 				return nil
 			})).To(Succeed())
@@ -577,8 +576,8 @@ var _ = Describe("Service", func() {
 				To(Succeed())
 			return lo.FilterMap(
 				res,
-				func(s controller.Controller, _ int) (string, bool) {
-					return strings.CutPrefix(s.Name, prefix)
+				func(c controller.Controller, _ int) (string, bool) {
+					return strings.CutPrefix(c.Name, prefix)
 				},
 			)
 		}

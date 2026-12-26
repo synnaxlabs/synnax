@@ -42,7 +42,7 @@ var _ = Describe("Create", func() {
 		"Should decode the controllers and encode the created controllers",
 		func(ctx SpecContext) {
 			key := uuid.New()
-			srv := newController()
+			c := newController()
 			var received controller.CreateRequest
 			transport.LogixControllerCreate.BindHandler(func(
 				_ context.Context,
@@ -58,10 +58,10 @@ var _ = Describe("Create", func() {
 			client := grpccontroller.NewLogixControllerCreateServiceClient(conn)
 			res := MustSucceed(client.Exec(ctx, &grpccontroller.CreateRequest{
 				Controllers: MustSucceed(
-					controllerpb.ControllersToPB([]svccontroller.Controller{srv}),
+					controllerpb.ControllersToPB([]svccontroller.Controller{c}),
 				),
 			}))
-			Expect(received.Controllers).To(Equal([]svccontroller.Controller{srv}))
+			Expect(received.Controllers).To(Equal([]svccontroller.Controller{c}))
 			Expect(res.Controllers).To(HaveLen(1))
 			Expect(res.Controllers[0].Key).To(Equal(key.String()))
 		},

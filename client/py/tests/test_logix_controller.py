@@ -41,12 +41,12 @@ class TestLogixControllerClient:
         controllers = client.logix.controllers.create(
             [new_controller(rack, "A"), new_controller(rack, "B")]
         )
-        assert [s.name for s in controllers] == ["A", "B"]
+        assert [c.name for c in controllers] == ["A", "B"]
 
     def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.logix.controllers.create(new_controller(rack))
         controllers = client.logix.controllers.retrieve(rack=rack.key)
-        assert [s.key for s in controllers] == [created.key]
+        assert [c.key for c in controllers] == [created.key]
 
     def test_retrieve_status(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.logix.controllers.create(new_controller(rack))

@@ -42,15 +42,15 @@ describe("Logix controller", async () => {
 
   describe("create", () => {
     it("should store the controller with the default path", async () => {
-      const s = await create();
-      expect(s.path).toBe("1,0");
-      const retrieved = await client.logix.controllers.retrieve({ key: s.key });
-      expect(retrieved).toEqual(s);
+      const c = await create();
+      expect(c.path).toBe("1,0");
+      const retrieved = await client.logix.controllers.retrieve({ key: c.key });
+      expect(retrieved).toEqual(c);
     });
 
     it("should return the controller without a status", async () => {
-      const s = await create();
-      expect(s.status).toBeUndefined();
+      const c = await create();
+      expect(c.status).toBeUndefined();
     });
 
     it("should create several controllers", async () => {
@@ -67,7 +67,7 @@ describe("Logix controller", async () => {
           path: "1,3",
         },
       ]);
-      expect(controllers.map((s) => s.name)).toEqual(["A", "B"]);
+      expect(controllers.map((c) => c.name)).toEqual(["A", "B"]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
@@ -99,12 +99,12 @@ describe("Logix controller", async () => {
     });
 
     it("should throw a ValidationError for a key that another controller holds", async () => {
-      const s = await create();
+      const c = await create();
       await expect(
-        client.logix.controllers.create({ ...s, name: "Other" }),
+        client.logix.controllers.create({ ...c, name: "Other" }),
       ).rejects.toSatisfy(ValidationError.matches);
-      const retrieved = await client.logix.controllers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe(s.name);
+      const retrieved = await client.logix.controllers.retrieve({ key: c.key });
+      expect(retrieved.name).toBe(c.name);
     });
   });
 
@@ -131,39 +131,39 @@ describe("Logix controller", async () => {
     });
 
     it("should restore the controller when a delete fails", async () => {
-      const s = await create();
+      const c = await create();
       await expect(
-        client.logix.controllers.delete(s.key, { onOptimistic: fail }),
+        client.logix.controllers.delete(c.key, { onOptimistic: fail }),
       ).rejects.toBe(WRITE_FAILED);
-      expect(expectLive(client.logix.controllers.watch(s.key).getCached()).name).toBe(
-        s.name,
+      expect(expectLive(client.logix.controllers.watch(c.key).getCached()).name).toBe(
+        c.name,
       );
     });
   });
 
   describe("retrieve", () => {
     it("should include the status of the controller", async () => {
-      const s = await create();
+      const c = await create();
       const retrieved = await client.logix.controllers.retrieve({
-        key: s.key,
+        key: c.key,
         includeStatus: true,
       });
-      expect(retrieved.status?.owner).toEqual(logix.controller.resourceID(s.key));
-      expect(retrieved.status?.details.controller).toBe(s.key);
+      expect(retrieved.status?.owner).toEqual(logix.controller.resourceID(c.key));
+      expect(retrieved.status?.details.controller).toBe(c.key);
     });
 
     it("should update the status of a cached controller", async () => {
-      const s = await create();
-      const params = { key: s.key, includeStatus: true };
+      const c = await create();
+      const params = { key: c.key, includeStatus: true };
       onTestFinished(client.logix.controllers.watch(params).onChange(() => {}));
       await client.logix.controllers.retrieve(params);
       await client.statuses.set({
-        owner: logix.controller.resourceID(s.key),
-        name: s.name,
+        owner: logix.controller.resourceID(c.key),
+        name: c.name,
         variant: "success",
         message: "Controller connected",
         time: TimeStamp.now(),
-        details: { rack: rack.key, controller: s.key, connected: true },
+        details: { rack: rack.key, controller: c.key, connected: true },
       });
       await expect
         .poll(() => {
@@ -174,17 +174,17 @@ describe("Logix controller", async () => {
     });
 
     it("should include the statuses of a filtered list", async () => {
-      const s = await create();
+      const c = await create();
       const controllers = await client.logix.controllers.retrieve({
         rack: rack.key,
         includeStatus: true,
       });
-      const listed = controllers.find(({ key }) => key === s.key);
-      expect(listed?.status?.owner).toEqual(logix.controller.resourceID(s.key));
+      const listed = controllers.find(({ key }) => key === c.key);
+      expect(listed?.status?.owner).toEqual(logix.controller.resourceID(c.key));
     });
 
     it("should update the status of a controller in a watched list", async () => {
-      const s = await create();
+      const c = await create();
       const list = client.logix.controllers.watch({
         rack: rack.key,
         includeStatus: true,
@@ -192,25 +192,25 @@ describe("Logix controller", async () => {
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
       await client.statuses.set({
-        owner: logix.controller.resourceID(s.key),
-        name: s.name,
+        owner: logix.controller.resourceID(c.key),
+        name: c.name,
         variant: "warning",
         message: "Listed controller degraded",
         time: TimeStamp.now(),
-        details: { rack: rack.key, controller: s.key, connected: false },
+        details: { rack: rack.key, controller: c.key, connected: false },
       });
       await expect
         .poll(
           () =>
-            list.getCached()?.records.find(({ key }) => key === s.key)?.status?.message,
+            list.getCached()?.records.find(({ key }) => key === c.key)?.status?.message,
         )
         .toBe("Listed controller degraded");
     });
 
     it("should filter controllers by rack", async () => {
-      const s = await create();
+      const c = await create();
       const controllers = await client.logix.controllers.retrieve({ rack: rack.key });
-      expect(controllers.map(({ key }) => key)).toContain(s.key);
+      expect(controllers.map(({ key }) => key)).toContain(c.key);
     });
 
     it("should throw a NotFoundError for a missing controller", async () => {
@@ -231,54 +231,54 @@ describe("Logix controller", async () => {
 
   describe("dispatch", () => {
     it("should keep edits to different fields from separate dispatches", async () => {
-      const s = await create();
-      await client.logix.controllers.dispatch(s.key, rename("Renamed"));
+      const c = await create();
+      await client.logix.controllers.dispatch(c.key, rename("Renamed"));
       await client.logix.controllers.dispatch(
-        s.key,
+        c.key,
         logix.controller.set({ path: ["path"], value: "1,3" }),
       );
-      const retrieved = await client.logix.controllers.retrieve({ key: s.key });
+      const retrieved = await client.logix.controllers.retrieve({ key: c.key });
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.path).toBe("1,3");
     });
 
     it("should apply the actions to the cached controller before the Core replies", async () => {
-      const s = await create();
-      await client.logix.controllers.retrieve({ key: s.key });
-      const sent = client.logix.controllers.dispatch(s.key, rename("Pending"));
-      expect(expectLive(client.logix.controllers.watch(s.key).getCached()).name).toBe(
+      const c = await create();
+      await client.logix.controllers.retrieve({ key: c.key });
+      const sent = client.logix.controllers.dispatch(c.key, rename("Pending"));
+      expect(expectLive(client.logix.controllers.watch(c.key).getCached()).name).toBe(
         "Pending",
       );
       await sent;
     });
 
     it("should roll the cached controller back when the Core refuses", async () => {
-      const s = await create();
-      await client.logix.controllers.retrieve({ key: s.key });
+      const c = await create();
+      await client.logix.controllers.retrieve({ key: c.key });
       await expect(
-        client.logix.controllers.dispatch(s.key, rename("")),
+        client.logix.controllers.dispatch(c.key, rename("")),
       ).rejects.toSatisfy(ValidationError.matches);
-      expect(expectLive(client.logix.controllers.watch(s.key).getCached()).name).toBe(
-        s.name,
+      expect(expectLive(client.logix.controllers.watch(c.key).getCached()).name).toBe(
+        c.name,
       );
     });
 
     it("should refuse an action the cached controller cannot hold", async () => {
-      const s = await create();
-      await client.logix.controllers.retrieve({ key: s.key });
+      const c = await create();
+      await client.logix.controllers.retrieve({ key: c.key });
       await expect(
         client.logix.controllers.dispatch(
-          s.key,
+          c.key,
           logix.controller.set({ path: ["key"], value: uuid.create() }),
         ),
       ).rejects.toThrow();
-      expect((await client.logix.controllers.retrieve({ key: s.key })).key).toBe(s.key);
+      expect((await client.logix.controllers.retrieve({ key: c.key })).key).toBe(c.key);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {
-      const s = await create();
+      const c = await create();
       await expect(
-        client.logix.controllers.dispatch(s.key, rename("")),
+        client.logix.controllers.dispatch(c.key, rename("")),
       ).rejects.toSatisfy(ValidationError.matches);
     });
 
@@ -291,9 +291,9 @@ describe("Logix controller", async () => {
 
   describe("delete", () => {
     it("should delete the controller", async () => {
-      const s = await create();
-      await client.logix.controllers.delete(s.key);
-      await expect(client.logix.controllers.retrieve({ key: s.key })).rejects.toThrow(
+      const c = await create();
+      await client.logix.controllers.delete(c.key);
+      await expect(client.logix.controllers.retrieve({ key: c.key })).rejects.toThrow(
         NotFoundError,
       );
     });
@@ -306,32 +306,32 @@ describe("Logix controller", async () => {
       const stop = other.logix.controllers.onSet((controller) =>
         seen.push(controller.key),
       );
-      const s = await create();
-      await expect.poll(() => seen).toContain(s.key);
+      const c = await create();
+      await expect.poll(() => seen).toContain(c.key);
       stop();
     });
 
     it("should receive a controller another client renames", async () => {
-      const s = await create();
-      await other.logix.controllers.retrieve({ key: s.key });
+      const c = await create();
+      await other.logix.controllers.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
       const stop = other.logix.controllers.onSet((controller) =>
         seen.push(controller.name),
       );
-      await client.logix.controllers.dispatch(s.key, rename("Streamed"));
+      await client.logix.controllers.dispatch(c.key, rename("Streamed"));
       await expect.poll(() => seen).toContain("Streamed");
       stop();
     });
 
     it("should drop a controller another client deletes", async () => {
-      const s = await create();
-      await other.logix.controllers.retrieve({ key: s.key });
+      const c = await create();
+      await other.logix.controllers.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       const deleted: string[] = [];
       const stop = other.logix.controllers.onDelete((key) => deleted.push(key));
-      await client.logix.controllers.delete(s.key);
-      await expect.poll(() => deleted).toContain(s.key);
+      await client.logix.controllers.delete(c.key);
+      await expect.poll(() => deleted).toContain(c.key);
       stop();
     });
   });
@@ -339,12 +339,12 @@ describe("Logix controller", async () => {
   describe("resource search", () => {
     it("should rename a controller in a subscribed search", async () => {
       const token = `logix${Math.random().toString(36).slice(2)}`;
-      const s = await create(token);
+      const c = await create(token);
       const params = { searchTerm: token, types: ["logix_controller" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
       const list = await subscribeSearch(client, params);
-      await client.logix.controllers.dispatch(s.key, rename(`${token} renamed`));
-      const key = resource.idToString(logix.controller.resourceID(s.key));
+      await client.logix.controllers.dispatch(c.key, rename(`${token} renamed`));
+      const key = resource.idToString(logix.controller.resourceID(c.key));
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);

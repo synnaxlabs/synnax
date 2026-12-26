@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package controller stores the Allen-Bradley Logix controllers that Logix tasks
-// connect
-// to over EtherNet/IP.
+// connect to over EtherNet/IP.
 package controller
 
 import (

@@ -43,7 +43,7 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newController := func(overrides ...func(*controller.Controller)) controller.Controller {
-		s := controller.Controller{
+		c := controller.Controller{
 			Key:     uuid.New(),
 			Rack:    svc.Rack.EmbeddedKey,
 			Name:    "PLC-" + uuid.New().String(),
@@ -51,9 +51,9 @@ var _ = Describe("Service", func() {
 			Path:    "1,0",
 		}
 		for _, override := range overrides {
-			override(&s)
+			override(&c)
 		}
-		return s
+		return c
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
@@ -67,25 +67,25 @@ var _ = Describe("Service", func() {
 	}
 	retrieveController := func(ctx SpecContext, key controller.Key) controller.Controller {
 		GinkgoHelper()
-		var s controller.Controller
+		var c controller.Controller
 		Expect(svc.Logix.Controllers.NewRetrieve().
 			Where(controller.MatchKeys(key)).
-			Entry(&s).
+			Entry(&c).
 			Exec(ctx, db)).To(Succeed())
-		return s
+		return c
 	}
 	createController := func(ctx SpecContext, overrides ...func(*controller.Controller)) controller.Controller {
 		GinkgoHelper()
-		s := newController(overrides...)
+		c := newController(overrides...)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Logix.Controllers.NewWriter(tx).Create(ctx, &s)
+			return svc.Logix.Controllers.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
-		return s
+		return c
 	}
 
 	Describe("NewService", func() {
@@ -131,16 +131,16 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should filter by rack and attach the status", func(ctx SpecContext) {
-			s := createController(ctx)
+			c := createController(ctx)
 			createController(ctx)
 			st := controller.Status{
-				Owner:   new(s.ResourceID()),
-				Name:    s.Name,
+				Owner:   new(c.ResourceID()),
+				Name:    c.Name,
 				Time:    telem.Now(),
 				Variant: status.VariantSuccess,
 				Message: "Controller connected",
 				Details: controller.StatusDetails{
-					Controller: s.Key,
+					Controller: c.Key,
 					Connected:  true,
 				},
 			}
@@ -152,14 +152,14 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apicontroller.RetrieveRequest{
 					Where: &controller.Where{
-						Name: &filter.String{Eq: &s.Name},
-						Rack: &filter.Set[rack.Key]{Eq: &s.Rack},
+						Name: &filter.String{Eq: &c.Name},
+						Rack: &filter.Set[rack.Key]{Eq: &c.Rack},
 					},
 					IncludeStatus: true,
 				},
 			))
 			Expect(res.Controllers).To(HaveLen(1))
-			Expect(res.Controllers[0].Key).To(Equal(s.Key))
+			Expect(res.Controllers[0].Key).To(Equal(c.Key))
 			Expect(res.Controllers[0].Status.Message).To(Equal("Controller connected"))
 			Expect(res.Controllers[0].Status.Details.Connected).To(BeTrue())
 		})
@@ -167,7 +167,7 @@ var _ = Describe("Service", func() {
 		It("Should find a controller by its name", func(ctx SpecContext) {
 			d := createController(
 				ctx,
-				func(s *controller.Controller) { s.Name = "Boiler PLC" },
+				func(c *controller.Controller) { c.Name = "Boiler PLC" },
 			)
 			grantRetrieve(ctx)
 			res := MustSucceed(retrieve(
@@ -177,8 +177,8 @@ var _ = Describe("Service", func() {
 			Expect(
 				lo.Map(
 					res.Controllers,
-					func(s controller.Controller, _ int) controller.Key {
-						return s.Key
+					func(c controller.Controller, _ int) controller.Key {
+						return c.Key
 					},
 				),
 			).To(ContainElement(d.Key))
@@ -214,7 +214,7 @@ var _ = Describe("Service", func() {
 				Create: func(ctx SpecContext, name string) controller.Key {
 					return createController(
 						ctx,
-						func(s *controller.Controller) { s.Name = name },
+						func(c *controller.Controller) { c.Name = name },
 					).Key
 				},
 				Grant: grantRetrieve,
@@ -269,18 +269,18 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				s := newController()
-				s.Key = uuid.Nil()
+				c := newController()
+				c.Key = uuid.Nil()
 				req := func() apicontroller.CreateRequest {
 					return apicontroller.CreateRequest{
-						Controllers: []controller.Controller{s},
+						Controllers: []controller.Controller{c},
 					}
 				}
 				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Controllers[0].Key).To(Equal(res.Controllers[0].Key))
 				key := res.Controllers[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
-				Expect(retrieveController(ctx, key).Name).To(Equal(s.Name))
+				Expect(retrieveController(ctx, key).Name).To(Equal(c.Name))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, key)
 				})).To(Succeed())
@@ -289,15 +289,15 @@ var _ = Describe("Service", func() {
 
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			s := newController()
-			s.Key = uuid.Nil()
+			c := newController()
+			c.Key = uuid.Nil()
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apicontroller.CreateRequest{Controllers: []controller.Controller{s}},
+				apicontroller.CreateRequest{Controllers: []controller.Controller{c}},
 			))
 			key := res.Controllers[0].Key
 			Expect(key).ToNot(Equal(uuid.Nil()))
-			Expect(retrieveController(ctx, key).Name).To(Equal(s.Name))
+			Expect(retrieveController(ctx, key).Name).To(Equal(c.Name))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, key)
 			})).To(Succeed())
@@ -329,15 +329,15 @@ var _ = Describe("Service", func() {
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			s := newController()
-			s.Status = &controller.Status{Message: "Controller connected"}
+			c := newController()
+			c.Status = &controller.Status{Message: "Controller connected"}
 			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
-				apicontroller.CreateRequest{Controllers: []controller.Controller{s}},
+				apicontroller.CreateRequest{Controllers: []controller.Controller{c}},
 			))
 			Expect(res.Controllers[0].Status).To(BeNil())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.Logix.Controllers.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
 
@@ -353,10 +353,10 @@ var _ = Describe("Service", func() {
 				controllerType,
 				statusType,
 			)
-			s := newController()
+			c := newController()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apicontroller.CreateRequest{Controllers: []controller.Controller{s}},
+				apicontroller.CreateRequest{Controllers: []controller.Controller{c}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
@@ -377,7 +377,7 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apicontroller.CreateRequest{Controllers: []controller.Controller{
 					newController(
-						func(s *controller.Controller) { s.Path = "" },
+						func(c *controller.Controller) { c.Path = "" },
 					),
 				}},
 			)).Error().To(MatchError(validate.ErrValidation))
@@ -386,12 +386,12 @@ var _ = Describe("Service", func() {
 
 	Describe("Dispatch", func() {
 		set := func(
-			s controller.Controller,
+			c controller.Controller,
 			path string,
 			value any,
 		) apicontroller.DispatchRequest {
 			return apicontroller.DispatchRequest{
-				Key:         s.Key,
+				Key:         c.Key,
 				DispatchKey: "dk",
 				Actions: []controller.Action{
 					controller.NewSetAction(controller.SetPayload{
@@ -403,28 +403,28 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the controller and keep its address", func(ctx SpecContext) {
-			s := createController(ctx)
-			grantWrites(ctx, s.Rack)
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed")))
-			got := retrieveController(ctx, s.Key)
+			c := createController(ctx)
+			grantWrites(ctx, c.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(c, "name", "Renamed")))
+			got := retrieveController(ctx, c.Key)
 			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Address).To(Equal(s.Address))
+			Expect(got.Address).To(Equal(c.Address))
 		})
 
 		It("Should set the writes and keep the name", func(ctx SpecContext) {
 			ch := createChannels(ctx, 1)
-			s := createController(ctx)
-			grantWrites(ctx, s.Rack)
+			c := createController(ctx)
+			grantWrites(ctx, c.Rack)
 			testutil.GrantRetrieve(ctx, db, svc, u, channelType)
 			writes := []controller.Write{{
 				Key:     ch[0].String(),
 				Tag:     "Start",
 				Channel: ch[0],
 			}}
-			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "writes", writes)))
-			got := retrieveController(ctx, s.Key)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(c, "writes", writes)))
+			got := retrieveController(ctx, c.Key)
 			Expect(got.Writes).To(Equal(writes))
-			Expect(got.Name).To(Equal(s.Name))
+			Expect(got.Name).To(Equal(c.Name))
 		})
 
 		It("Should move a controller only with update access on the new rack", func(
@@ -439,9 +439,9 @@ var _ = Describe("Service", func() {
 					return svc.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)
 				})).To(Succeed())
 			})
-			s := createController(ctx)
-			move := set(s, "rack", other.Key)
-			grantWrites(ctx, s.Rack)
+			c := createController(ctx)
+			move := set(c, "rack", other.Key)
+			grantWrites(ctx, c.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
 			testutil.Grant(
@@ -453,16 +453,16 @@ var _ = Describe("Service", func() {
 				other.ResourceID(),
 			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
-			Expect(retrieveController(ctx, s.Key).Rack).To(Equal(other.Key))
+			Expect(retrieveController(ctx, c.Key).Rack).To(Equal(other.Key))
 		})
 
 		It("Should reject the request when update is not granted", func(
 			ctx SpecContext,
 		) {
-			s := createController(ctx)
-			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "name", "Renamed"))).
+			c := createController(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(c, "name", "Renamed"))).
 				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveController(ctx, s.Key).Name).To(Equal(s.Name))
+			Expect(retrieveController(ctx, c.Key).Name).To(Equal(c.Name))
 		})
 	})
 
@@ -470,14 +470,14 @@ var _ = Describe("Service", func() {
 		It(
 			"Should remove the controller when delete is granted",
 			func(ctx SpecContext) {
-				s := createController(ctx)
-				grantWrites(ctx, s.Rack)
+				c := createController(ctx)
+				grantWrites(ctx, c.Rack)
 				MustSucceed(del(
 					testutil.AuthedCtx(ctx, u),
-					apicontroller.DeleteRequest{Keys: []controller.Key{s.Key}},
+					apicontroller.DeleteRequest{Keys: []controller.Key{c.Key}},
 				))
 				Expect(svc.Logix.Controllers.NewRetrieve().
-					Where(controller.MatchKeys(s.Key)).
+					Where(controller.MatchKeys(c.Key)).
 					Exists(ctx, db)).To(BeFalse())
 			},
 		)
@@ -485,12 +485,12 @@ var _ = Describe("Service", func() {
 		It("Should reject the request when delete is not granted", func(
 			ctx SpecContext,
 		) {
-			s := createController(ctx)
+			c := createController(ctx)
 			Expect(del(
 				testutil.AuthedCtx(ctx, u),
-				apicontroller.DeleteRequest{Keys: []controller.Key{s.Key}},
+				apicontroller.DeleteRequest{Keys: []controller.Key{c.Key}},
 			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveController(ctx, s.Key).Key).To(Equal(s.Key))
+			Expect(retrieveController(ctx, c.Key).Key).To(Equal(c.Key))
 		})
 	})
 })

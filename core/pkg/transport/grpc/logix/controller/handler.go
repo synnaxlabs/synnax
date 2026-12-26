@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package controller serves the Logix controller routes that the C++ client calls over
-// gRPC.
-// It translates requests and responses between protobuf and API types.
+// gRPC. It translates requests and responses between protobuf and API types.
 package controller
 
 import (
@@ -72,8 +71,7 @@ func (createResponseTranslator) Forward(
 }
 
 // New binds the Logix controller routes that the C++ client calls to t and returns
-// their
-// gRPC transport.
+// their gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
 		RequestTranslator:  createRequestTranslator{},

@@ -18,11 +18,11 @@
 namespace synnax::logix::controller {
 /// @brief it should parse a create action from the JSON that it writes.
 TEST(Actions, CreateRoundTrip) {
-    Controller s;
-    s.rack = 1;
-    s.name = "PLC";
-    s.address.host = "plc.local";
-    const x::json::Parser parser(to_json(create({.controller = s})));
+    Controller c;
+    c.rack = 1;
+    c.name = "PLC";
+    c.address.host = "plc.local";
+    const x::json::Parser parser(to_json(create({.controller = c})));
     const auto action = parse_action(parser);
     ASSERT_NIL(parser.error());
     ASSERT_TRUE(std::holds_alternative<CreatePayload>(action));
