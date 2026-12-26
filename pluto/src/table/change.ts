@@ -26,34 +26,39 @@ export interface Loss extends xy.XY {
  */
 export type ConfirmLosses = (read: () => Loss[]) => Promise<boolean>;
 
+interface Placed extends xy.XY, Pick<table.Cell, "key" | "config"> {}
+
+const find = ({ rows }: table.Table, cellKeys: string[]): Placed[] => {
+  const keys = new Set(cellKeys);
+  return rows.flatMap(({ cells }, y) =>
+    cells.flatMap(({ key, config }, x) =>
+      keys.has(key) ? [{ x, y, key, config }] : [],
+    ),
+  );
+};
+
 const lossesIn = (
-  { rows }: table.Table,
+  current: table.Table,
   cellKeys: string[],
   variant: Cell.Variant,
 ): Loss[] =>
-  rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ key, config }, x) => {
-      if (!cellKeys.includes(key)) return [];
-      const lost = Cell.lossesOf(config, variant);
-      return lost.length === 0 ? [] : [{ x, y, lost }];
-    }),
-  );
+  find(current, cellKeys)
+    .map(({ x, y, config }) => ({ x, y, lost: Cell.lossesOf(config, variant) }))
+    .filter(({ lost }) => lost.length > 0);
 
 // A column that is too narrow for the new type widens.
 const changeActions = (
-  { rows, columns }: table.Table,
+  current: table.Table,
   cellKeys: string[],
   variant: Cell.Variant,
 ): table.Action[] => {
-  const changed = rows.flatMap(({ cells }) =>
-    cells.flatMap(({ key, config }, x) =>
-      config.variant === variant || !cellKeys.includes(key) ? [] : [{ x, key, config }],
-    ),
+  const changed = find(current, cellKeys).filter(
+    ({ config }) => config.variant !== variant,
   );
   const { minWidth = 0 } = Cell.REGISTRY[variant];
   return [
     ...widen(
-      columns,
+      current.columns,
       changed.map(({ x }) => ({ x, width: minWidth })),
     ),
     ...changed.map(({ key, config }) =>
