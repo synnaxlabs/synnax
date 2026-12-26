@@ -49,6 +49,12 @@ export interface Props extends Partial<
    * @default 2 ** 17
    */
   liveSamples?: number;
+  /**
+   * The grid level of the raw blocks. A finer level lets a read of dense samples load
+   * less time around the samples it needs.
+   * @default cacheBlock.RAW_LEVEL
+   */
+  rawLevel?: number;
   /** Used for logging. */
   instrumentation?: alamos.Instrumentation;
   /**
@@ -120,6 +126,8 @@ export type InvalidateHandler = (
  * the floor of the clock on.
  */
 export class Store {
+  /** The grid level of the raw blocks. */
+  readonly rawLevel: number;
   private readonly budget: number;
   private readonly staleThreshold: TimeSpan;
   private readonly dynamicBufferSize: number | TimeSpan;
@@ -169,12 +177,14 @@ export class Store {
   constructor({
     budget = DEFAULT_BUDGET,
     staleThreshold = DEFAULT_STALE_THRESHOLD,
-    dynamicBufferSize = grid.tileSpan(cacheBlock.RAW_LEVEL),
+    rawLevel = cacheBlock.RAW_LEVEL,
+    dynamicBufferSize = grid.tileSpan(rawLevel),
     liveSamples = DEFAULT_LIVE_SAMPLES,
     instrumentation,
     now = () => TimeStamp.now(),
     node = () => undefined,
   }: Props = {}) {
+    this.rawLevel = rawLevel;
     this.budget = budget.valueOf();
     this.staleThreshold = staleThreshold;
     this.dynamicBufferSize = dynamicBufferSize;
@@ -500,7 +510,7 @@ export class Store {
       const start = this.floors.get(clock)?.start;
       if (
         start != null &&
-        cacheBlock.rawTile(start.time) === block.tile &&
+        this.rawTile(start.time) === block.tile &&
         at.before(start.time)
       )
         return false;
@@ -524,7 +534,7 @@ export class Store {
   settle(ch: channel.Key): void {
     if (!this.calculated.has(ch) || this.historyless.has(ch)) return;
     const commitPoint = this.commitPoint(ch);
-    for (let i = cacheBlock.rawTile(commitPoint); i <= this.newestBlock(ch); i++) {
+    for (let i = this.rawTile(commitPoint); i <= this.newestBlock(ch); i++) {
       const block = this.peekRaw(ch, i);
       if (block == null || block.joined || !block.coveredEnd.after(commitPoint))
         continue;
@@ -541,11 +551,12 @@ export class Store {
   addStamps(clock: number, stamps: Series): void {
     if (clock === 0 || stamps.length === 0) return;
     map.getOrInsert(this.channelsOf, clock, () => new Set()).add(clock);
-    cacheBlock.split([stamps], [stamps]).forEach(({ series }, tile) => {
+    cacheBlock.split([stamps], [stamps], this.rawLevel).forEach(({ series }, tile) => {
       // The block keeps its fetched samples past the stale threshold, since other
       // channels' cached samples take their stamps from them.
       const block =
-        this.findRaw(clock, tile) ?? new cacheBlock.Raw(clock, tile, this.now);
+        this.findRaw(clock, tile) ??
+        new cacheBlock.Raw(clock, tile, this.now, this.rawLevel);
       series.forEach((p) => block.addStamps(p));
       this.set(cacheBlock.rawKey(clock, tile), block);
     });
@@ -569,7 +580,7 @@ export class Store {
     const cached = this.findRaw(ch, tile);
     const key = cacheBlock.rawKey(ch, tile);
     if (cached == null) {
-      const block = new cacheBlock.Raw(ch, tile, this.now);
+      const block = new cacheBlock.Raw(ch, tile, this.now, this.rawLevel);
       this.set(key, block);
       return block;
     }
@@ -596,8 +607,8 @@ export class Store {
    */
   holds(ch: channel.Key, s: Series): boolean {
     if (s.timeRange.isZero || s.length === 0) return false;
-    const first = cacheBlock.rawTile(s.timeRange.start);
-    const last = cacheBlock.rawTile(s.timeRange.end.sub(TimeSpan.NANOSECOND));
+    const first = this.rawTile(s.timeRange.start);
+    const last = this.rawTile(s.timeRange.end.sub(TimeSpan.NANOSECOND));
     let upper = s.alignment;
     for (let tile = first; tile <= last; tile++) {
       const block = this.findRaw(ch, tile);
@@ -760,7 +771,7 @@ export class Store {
     const tiles = clock == null ? undefined : this.streamedTiles.get(clock);
     if (clock == null || tiles?.has(tile) !== true) return;
     // The reader trusts history only up to the commit point.
-    const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
+    const { end } = grid.tileRange({ level: this.rawLevel, tile });
     if (end.after(this.commitPoint(ch))) return;
     const blocks: cacheBlock.Raw[] = [];
     for (const key of this.channelsOf.get(clock) ?? []) {
@@ -811,7 +822,7 @@ export class Store {
     const kept = prev?.start;
     this.floors.set(clock, { start: next, kept });
     const tiles = new Set(
-      [next, kept].flatMap((m) => (m == null ? [] : [cacheBlock.rawTile(m.time)])),
+      [next, kept].flatMap((m) => (m == null ? [] : [this.rawTile(m.time)])),
     );
     for (const ch of this.channelsOf.get(clock) ?? []) {
       for (const tile of tiles) {
@@ -830,15 +841,15 @@ export class Store {
       const floor = this.floors.get(clock);
       if (floor == null) continue;
       const { start, kept } = floor;
-      if (cacheBlock.rawTile(start.time) === block.tile)
+      if (this.rawTile(start.time) === block.tile)
         block.split(clock, start.alignment, start.time);
-      if (kept != null && cacheBlock.rawTile(kept.time) === block.tile) {
+      if (kept != null && this.rawTile(kept.time) === block.tile) {
         block.split(clock, kept.alignment, kept.time);
         block.trim(clock, kept.time);
       }
     }
     const kept = this.floors.get(block.channel)?.kept;
-    if (kept != null && cacheBlock.rawTile(kept.time) === block.tile)
+    if (kept != null && this.rawTile(kept.time) === block.tile)
       block.trimStamps(kept.time);
   }
 
@@ -846,6 +857,10 @@ export class Store {
   private peekRaw(ch: channel.Key, tile: number): cacheBlock.Raw | undefined {
     const block = this.entries.get(cacheBlock.rawKey(ch, tile))?.block;
     return block instanceof cacheBlock.Raw ? block : undefined;
+  }
+
+  private rawTile(ts: TimeStamp): number {
+    return cacheBlock.rawTile(ts, this.rawLevel);
   }
 
   private changed(ch: channel.Key): void {

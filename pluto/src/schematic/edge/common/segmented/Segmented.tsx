@@ -458,7 +458,7 @@ const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElem
         return (
           <div
             key={end}
-            className={CSS.BE("diagram-edge", "end")}
+            className={CSS.cls(CSS.BE("diagram-edge", "end"), Diagram.LIVE_ZOOM_CLASS)}
             {...{ [END_ATTRIBUTE]: end, [PIPE_ATTRIBUTE]: edgeKey }}
             style={{ left: at.x, top: at.y }}
           />

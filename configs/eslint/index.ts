@@ -129,6 +129,27 @@ export const reactCompiled: Linter.Config = {
   },
 };
 
+/**
+ * Bans every forEach call in a package that uses for...of loops. The selector has no
+ * type information, so it also matches a class's own forEach method. Give such a class
+ * an iterator before a package that calls the method adds this config.
+ */
+export const forOf: Linter.Config = {
+  // Generated code keeps its own selector list.
+  ignores: ["**/*.gen.ts"],
+  rules: {
+    // A later config replaces the rule's whole selector list, so this one repeats it.
+    "no-restricted-syntax": [
+      "error",
+      ...RESTRICTED_SYNTAX,
+      {
+        selector: "CallExpression[callee.property.name='forEach']",
+        message: "Use for...of.",
+      },
+    ],
+  },
+};
+
 /** Checks that a published package uses only APIs that the minimum browsers have. */
 export const published: Linter.Config = {
   ignores: ["**/*.spec.ts", "**/*.spec.tsx", "**/*.bench.ts"],

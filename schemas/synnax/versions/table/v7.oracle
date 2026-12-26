@@ -38,15 +38,6 @@ Sparkline struct {
     visible         bool = false {
         @doc value "is true when the cell draws the sparkline."
     }
-    value_location  spatial.LocationXY = {
-        x = spatial.XCenterLocationLeft,
-        y = spatial.YCenterLocationCenter
-    } {
-        @doc value """
-            is where the cell places its value while the sparkline is visible. A hidden
-            sparkline leaves the value in the center.
-        """
-    }
     overlaid        bool = false {
         @doc value """
             is true when the sparkline fills the cell behind the value. When false, it
@@ -76,16 +67,79 @@ Sparkline struct {
     @go marshal
 }
 
+LineStyle enum {
+    solid  = "solid" {
+        @doc value "draws an unbroken line."
+    }
+    dashed = "dashed" {
+        @doc value "draws a dashed line."
+    }
+    dotted = "dotted" {
+        @doc value "draws a dotted line."
+    }
+    none   = "none" {
+        @doc value "draws no line, and hides the gridline."
+    }
+
+    @doc value "is how a line is drawn."
+}
+
+Line struct {
+    style LineStyle = LineStyleSolid {
+        @doc value "is how the line is drawn."
+    }
+    width uint8 = 1 {
+        @doc value    "is the width of the line in pixels."
+        @validate max 8
+        @validate min 1
+    }
+    color color.Ref? {
+        @doc value """
+            is the color of the line, a named color or a fixed color. Absent takes the
+            color from the theme.
+        """
+    }
+
+    @doc value  "is a line on one edge of a cell."
+    @go marshal
+}
+
+Borders struct {
+    top    Line? {
+        @doc value "is the line on the top edge. Absent shows the gridline."
+    }
+    right  Line? {
+        @doc value "is the line on the right edge. Absent shows the gridline."
+    }
+    bottom Line? {
+        @doc value "is the line on the bottom edge. Absent shows the gridline."
+    }
+    left   Line? {
+        @doc value "is the line on the left edge. Absent shows the gridline."
+    }
+
+    @doc value  "are the lines on the edges of a cell."
+    @go marshal
+}
+
+Gridlines enum {
+    always  = "always" {
+        @doc value "shows the gridlines at all times."
+    }
+    editing = "editing" {
+        @doc value "shows the gridlines only while a person edits the table."
+    }
+    never   = "never" {
+        @doc value "never shows the gridlines."
+    }
+
+    @doc value "is when a table shows the thin lines between its cells."
+}
+
 CellConfig union on variant extends v6.CellConfig {
     -value
     text {
-        fill_color color.Ref? {
-            @doc value """
-                is the background color of the cell, a named color or a fixed color.
-                When absent the theme picks the fill; a fully transparent value paints
-                nothing.
-            """
-        }
+        -fill_color
         text_color color.Ref? {
             @doc value """
                 is the color of the cell text, a named color or a fixed color. When
@@ -97,7 +151,14 @@ CellConfig union on variant extends v6.CellConfig {
         level           text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
         }
-        staleness_color color.Ref? {
+        location        spatial.LocationXY? {
+            @doc value """
+                is where the cell places a number beside a visible sparkline. Absent
+                places it at the left center. A cell with no sparkline centers its
+                content.
+            """
+        }
+        staleness_color color.Ref?          {
             @doc value """
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
@@ -131,10 +192,24 @@ CellConfig union on variant extends v6.CellConfig {
     }
 }
 
-Cell struct extends v6.Cell {}
+Cell struct extends v6.Cell {
+    fill_color color.Ref? {
+        @doc value """
+            is the fill behind the cell, a named color or a fixed color. Absent paints
+            no fill.
+        """
+    }
+    borders    Borders = {} {
+        @doc value "are the lines on the edges of the cell."
+    }
+}
 
 Row struct extends v6.Row {}
 
 Column = v3.Column
 
-Table struct extends v6.Table {}
+Table struct extends v6.Table {
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+    }
+}

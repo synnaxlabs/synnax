@@ -12,8 +12,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement, ReactNode } from "react";
 
-import { ERASE_COMMAND } from "@/table/commands";
+import { ERASE_COMMAND, SELECT_ALL_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
+import type { InsertOptions } from "@/table/insert";
 import {
   useCellPosition,
   useColumns,
@@ -40,13 +41,15 @@ export interface DefaultProps {
   onCenteredChange?: (next: boolean) => void;
   /** Whether the user may command hardware. When false, the menu offers no control. */
   canCommand?: boolean;
-  onAddRow: (index?: number) => void;
-  onAddCol: (index?: number) => void;
+  onAddRow: (options: InsertOptions) => void;
+  onAddCol: (options: InsertOptions) => void;
   /** Removes the rows with the given keys. */
   onRemoveRow: (keys: string[]) => void;
   /** Removes the columns with the given keys. */
   onRemoveCol: (keys: string[]) => void;
   onEraseCells: (cells: string[]) => void;
+  /** Selects every cell of the table. */
+  onSelectAll: () => void;
   extra?: ReactNode;
 }
 
@@ -135,6 +138,7 @@ export const Default = ({
   onRemoveRow,
   onRemoveCol,
   onEraseCells,
+  onSelectAll,
   extra,
 }: DefaultProps): ReactElement => {
   const resizer = targetID != null ? parseResizer(targetID) : null;
@@ -173,7 +177,7 @@ export const Default = ({
           <Menu.Item
             size="small"
             itemKey="addRowAbove"
-            onClick={() => onAddRow(rowIdx)}
+            onClick={() => onAddRow({ index: rowIdx, like: rowIdx })}
           >
             <Icon.Insert.Row.Above />
             Add row above
@@ -181,7 +185,7 @@ export const Default = ({
           <Menu.Item
             size="small"
             itemKey="addRowBelow"
-            onClick={() => onAddRow(rowIdx + 1)}
+            onClick={() => onAddRow({ index: rowIdx + 1, like: rowIdx })}
           >
             <Icon.Insert.Row.Below />
             Add row below
@@ -191,14 +195,18 @@ export const Default = ({
       {editable && colIdx != null && (
         <>
           <Menu.Divider />
-          <Menu.Item size="small" itemKey="addColLeft" onClick={() => onAddCol(colIdx)}>
+          <Menu.Item
+            size="small"
+            itemKey="addColLeft"
+            onClick={() => onAddCol({ index: colIdx, like: colIdx })}
+          >
             <Icon.Insert.Col.Left />
             Add column left
           </Menu.Item>
           <Menu.Item
             size="small"
             itemKey="addColRight"
-            onClick={() => onAddCol(colIdx + 1)}
+            onClick={() => onAddCol({ index: colIdx + 1, like: colIdx })}
           >
             <Icon.Insert.Col.Right />
             Add column right
@@ -243,8 +251,20 @@ export const Default = ({
           {selected.length > 1 ? "Erase cells" : "Erase cell"}
         </Menu.Item>
       )}
-      {editable && (rowIdx != null || colIdx != null || selected.length > 0) && (
-        <Menu.Divider />
+      {editable && (
+        <>
+          <Menu.Divider />
+          <Menu.Item
+            size="small"
+            itemKey="selectAll"
+            onClick={onSelectAll}
+            shortcut={SELECT_ALL_COMMAND}
+          >
+            <Icon.Selection />
+            Select all
+          </Menu.Item>
+          <Menu.Divider />
+        </>
       )}
       {canCommand && <ControlItems cellKey={editable ? null : cellKey} />}
       <Menu.Divider />

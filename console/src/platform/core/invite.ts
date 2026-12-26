@@ -22,17 +22,6 @@ const FRAGMENT_KEY = "invite";
 const fragment = (code: string): string =>
   `#${new URLSearchParams({ [FRAGMENT_KEY]: code }).toString()}`;
 
-/** Reports whether host is a loopback address, which reaches no other computer. */
-export const isLoopback = (host: string): boolean => {
-  const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
-  return (
-    bare === "localhost" ||
-    bare.endsWith(".localhost") ||
-    bare === "::1" ||
-    /^127(\.\d{1,3}){3}$/.test(bare)
-  );
-};
-
 /**
  * Returns the link that opens the web Console the Core serves, with the invite code
  * filled in. The code is in the fragment, which a browser never sends to a server.

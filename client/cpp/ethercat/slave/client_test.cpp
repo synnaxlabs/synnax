@@ -165,4 +165,16 @@ TEST(Client, RetrieveOneOfManyIsMultipleResults) {
         x::errors::MULTIPLE_RESULTS
     );
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(Client, RefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ethercat.slaves.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
 }

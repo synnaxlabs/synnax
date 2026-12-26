@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore tstill
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -1253,6 +1255,52 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     );
 }
 
+/// @brief it should show a running task and the text of the warning in each warning
+/// status, when a warning of the first cycle races the answer to the start.
+TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto out = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("first_cycle_out"),
+        x::telem::INT32_T,
+        true
+    ));
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("first_cycle")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func divide_by_zero() {val i32} i32 { return val / 0 }\n"
+                   "1 -> divide_by_zero() -> " +
+                   out.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    const auto [meta, cfg] = configure_task(client, "arc_first_cycle", prog);
+    const auto ctx = create_context(client);
+    const auto task = create_task(
+        meta,
+        ctx,
+        cfg,
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        nullptr
+    );
+    for (int i = 0; i < 50; i++) {
+        const auto key = "start_" + std::to_string(i);
+        task->start(key);
+        x::defer::defer stop([&] { task->stop("stop", true); });
+        ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [&](const auto &s) {
+            return s.details.cmd == key;
+        }));
+        // Later runs do not wait for the warning, which the status window can delay.
+        if (i == 0) {
+            ASSERT_NE(wait_for_status(*ctx, synnax::status::VARIANT_WARNING), nullptr);
+        }
+    }
+    for (const auto &s: ctx->snapshot()) {
+        if (s.variant != synnax::status::VARIANT_WARNING) continue;
+        EXPECT_TRUE(s.details.running);
+        EXPECT_EQ(s.message, "Node failed");
+    }
+}
+
 /// @brief it should stop a program whose cycle uses its whole loop budget.
 TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -2359,14 +2407,20 @@ TEST(ArcEdgeCases, RapidStartStop) {
 
     task->start("final_start");
     x::defer::defer stop([&] { task->stop("final_stop", true); });
-    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-
-    const auto final_status = find_status_by_variant(
-        ctx->snapshot(),
-        synnax::status::VARIANT_SUCCESS
-    );
-    ASSERT_NE(final_status, nullptr);
-    EXPECT_TRUE(final_status->details.running);
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.details.cmd == "final_start" && s.details.running;
+    }));
+    for (int i = 0; i < 5; i++)
+        for (const auto *command: {"start_", "stop_"}) {
+            const auto key = std::string("rapid_") + command + std::to_string(i);
+            EXPECT_EQ(
+                std::ranges::count_if(
+                    ctx->snapshot(),
+                    [&](const auto &s) { return s.details.cmd == key; }
+                ),
+                1
+            ) << key;
+        }
 }
 
 TEST(ArcEdgeCases, StopWithoutStart) {
@@ -4118,6 +4172,278 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
     }));
 }
 
+/// @brief a writer factory whose opens wait until a release, or until a stop cancels
+/// them.
+class HeldWriterFactory final : public pipeline::WriterFactory {
+    std::shared_ptr<pipeline::testutil::WriterFactory> internal;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+public:
+    /// @brief the number of opens that began.
+    std::atomic<size_t> entered{0};
+    /// @brief what an open that a stop cancels returns.
+    x::errors::Error cancel_err = x::errors::CANCELLED;
+
+    explicit HeldWriterFactory(
+        std::shared_ptr<pipeline::testutil::WriterFactory> internal
+    ):
+        internal(std::move(internal)) {}
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        std::atomic cancelled = false;
+        {
+            const auto hold = canceler->hold([this, &cancelled] {
+                {
+                    std::lock_guard lock(this->mu);
+                    cancelled = true;
+                }
+                this->cv.notify_all();
+            });
+            if (!hold) return {nullptr, x::errors::CANCELLED};
+            this->entered++;
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [&] { return this->released || cancelled; });
+        }
+        if (cancelled) return {nullptr, this->cancel_err};
+        return this->internal->open_writer(config, canceler);
+    }
+};
+
+/// @brief runs Arc tasks whose writer opens when the spec says so. The parameter is
+/// true for a program that reads a channel.
+class ArcWriterOpen : public ::testing::TestWithParam<bool> {
+protected:
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    std::shared_ptr<task::MockContext> ctx = create_context(this->client);
+    std::shared_ptr<pipeline::testutil::WriterFactory>
+        writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    std::shared_ptr<HeldWriterFactory> held = std::make_shared<HeldWriterFactory>(
+        this->writer
+    );
+    /// @brief the frames that the command streamer delivers.
+    std::shared_ptr<std::vector<x::telem::Frame>>
+        frames = std::make_shared<std::vector<x::telem::Frame>>();
+    synnax::channel::Channel in;
+    /// @brief the channel that gets each value of in, for a program that reads it.
+    synnax::channel::Channel echo;
+    std::unique_ptr<arc::Task> task;
+
+    void SetUp() override {
+        const auto create = [this](const std::string &name) {
+            return ASSERT_NIL_P(this->client->channels.create(
+                make_unique_channel_name(name),
+                x::telem::UINT8_T,
+                true
+            ));
+        };
+        this->in = create("writer_open_in");
+        this->echo = create("writer_open_echo");
+        const auto out = create("writer_open_out");
+        std::string raw = "1 -> " + out.name + "\n";
+        if (GetParam()) raw += this->in.name + " -> " + this->echo.name + "\n";
+        synnax::arc::AutomationArc prog{
+            {.name = make_unique_channel_name("writer_open_test")}
+        };
+        prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = raw}};
+        ASSERT_NIL(create_automation(this->client, prog));
+        const auto [meta, cfg] = configure_task(this->client, "arc_writer_open", prog);
+        this->task = create_task(
+            meta,
+            this->ctx,
+            cfg,
+            this->held,
+            pipeline::testutil::simple_streamer_factory({this->in.key}, this->frames)
+        );
+    }
+
+    void TearDown() override {
+        if (this->task != nullptr) this->task->stop("teardown", true);
+    }
+
+    /// @brief sends a command to the task, as the task manager does.
+    void exec(const std::string &type, const std::string &key) const {
+        synnax::task::Command cmd{.type = type, .key = key};
+        x::breaker::Breaker breaker;
+        this->task->exec(cmd, breaker);
+    }
+
+    /// @returns the statuses that answer the command with key.
+    [[nodiscard]] std::vector<synnax::task::Status>
+    answers(const std::string &key) const {
+        std::vector<synnax::task::Status> found;
+        for (const auto &s: this->ctx->snapshot())
+            if (s.details.cmd == key) found.push_back(s);
+        return found;
+    }
+
+    /// @returns true if any status shows a running task.
+    [[nodiscard]] bool ran() const {
+        return std::ranges::any_of(this->ctx->snapshot(), [](const auto &s) {
+            return s.details.running;
+        });
+    }
+};
+
+/// @brief it should run the program and answer each start once, after the writer opens.
+TEST_P(ArcWriterOpen, StartsAfterTheWriterOpens) {
+    this->exec("start", "first");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("start", "second");
+    const auto released = x::telem::Timestamp::now();
+    this->held->release();
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+    for (const std::string key: {"first", "second"}) {
+        ASSERT_EVENTUALLY_EQ(this->answers(key).size(), 1);
+        const auto answer = this->answers(key).front();
+        EXPECT_TRUE(answer.details.running);
+        EXPECT_EQ(answer.message, "Started task");
+        EXPECT_GE(answer.time, released);
+    }
+}
+
+/// @brief it should answer a start as not running, and never run the program, when a
+/// stop comes while the writer opens.
+TEST_P(ArcWriterOpen, StopsWhileTheWriterOpens) {
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_FALSE(this->answers("start").front().details.running);
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+    EXPECT_EQ(this->writer->writes->size(), 0);
+
+    this->held->release();
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+}
+
+/// @brief it should end the wait for the writer when the task is configured again.
+TEST_P(ArcWriterOpen, ReconfiguresWhileTheWriterOpens) {
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->task->stop(true);
+    this->task.reset();
+    EXPECT_FALSE(this->ran());
+    ASSERT_EQ(this->answers("start").size(), 1);
+}
+
+/// @brief it should answer each start with the error of a writer that the Core refuses,
+/// and never run the program. The next start runs it.
+TEST_P(ArcWriterOpen, AnswersWithAPermanentOpenError) {
+    this->writer->open_errors = {x::errors::Error(x::errors::VALIDATION, "refused")};
+    this->exec("start", "first");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("start", "second");
+    this->held->release();
+    for (const std::string key: {"first", "second"}) {
+        ASSERT_EVENTUALLY_EQ(this->answers(key).size(), 1);
+        const auto answer = this->answers(key).front();
+        EXPECT_EQ(answer.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_FALSE(answer.details.running);
+        EXPECT_EQ(answer.message, "Failed to start task");
+        EXPECT_EQ(answer.description, "refused");
+    }
+    EXPECT_FALSE(this->ran());
+
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+    ASSERT_EVENTUALLY_GE(this->writer->writes->size(), 1);
+}
+
+/// @brief it should answer each command once when the open fails as a stop ends it, so
+/// that the pipeline thread and the stop halt the task at once.
+TEST_P(ArcWriterOpen, StopsAsTheOpenFails) {
+    // Only the halt of the stop cancels the open. It then joins the pipeline thread, so
+    // the halt for this error always runs inside it.
+    this->held->cancel_err = x::errors::Error(x::errors::VALIDATION, "refused");
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("start").size(), 1);
+    EXPECT_EQ(this->answers("start").front().description, "refused");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->ran());
+
+    this->held->release();
+    this->exec("start", "again");
+    ASSERT_EVENTUALLY_EQ(this->answers("again").size(), 1);
+    EXPECT_TRUE(this->answers("again").front().details.running);
+}
+
+/// @brief it should run the program when the Core is unreachable at the start.
+TEST_P(ArcWriterOpen, StartsWhileTheCoreIsUnreachable) {
+    this->writer->open_errors = std::vector(10000, freighter::UNREACHABLE);
+    this->held->release();
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->answers("start").size(), 1);
+    EXPECT_TRUE(this->answers("start").front().details.running);
+    this->exec("stop", "stop");
+    ASSERT_EQ(this->answers("stop").size(), 1);
+    EXPECT_FALSE(this->answers("stop").front().details.running);
+}
+
+/// @brief it should answer a start once when the writer opens again after an outage.
+TEST_P(ArcWriterOpen, AnswersOnceWhenTheWriterReopens) {
+    this->writer->open_errors = {freighter::UNREACHABLE};
+    this->held->release();
+    this->exec("start", "start");
+    // The task writes only through the second open.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        !this->writer->writes->empty(),
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(10)
+    );
+    ASSERT_EVENTUALLY_EQ(this->answers("start").size(), 1);
+    this->exec("stop", "stop");
+    EXPECT_EQ(this->answers("start").size(), 1);
+    EXPECT_FALSE(this->ctx->snapshot().back().details.running);
+}
+
+/// @brief runs only the program that reads a channel.
+class ArcWriterOpenInput : public ArcWriterOpen {};
+
+/// @brief it should give the program the input that arrives while the writer opens.
+TEST_P(ArcWriterOpenInput, KeepsInputUntilTheProgramRuns) {
+    this->frames->emplace_back(this->in.key, x::telem::Series(std::uint8_t(7)));
+    this->exec("start", "start");
+    ASSERT_EVENTUALLY_EQ(this->held->entered.load(), 1);
+    this->held->release();
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(this->writer->writes->snapshot(), [this](const auto &fr) {
+            return fr.contains(this->echo.key) &&
+                   fr.template at<std::uint8_t>(this->echo.key, 0) == 7;
+        })
+    );
+}
+
+INSTANTIATE_TEST_SUITE_P(Programs, ArcWriterOpenInput, ::testing::Values(true));
+
+INSTANTIATE_TEST_SUITE_P(
+    Programs,
+    ArcWriterOpen,
+    ::testing::Bool(),
+    [](const auto &info) { return info.param ? "Reads" : "WritesOnly"; }
+);
+
 /// @brief it should write the error of a boot configure that fails, so a status that
 /// the Core wrote while the Driver was down does not stay.
 TEST(ArcFactory, BootConfigureErrorWritesStatus) {
@@ -4551,6 +4877,34 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
     ASSERT_NIL(writer.close());
     streamer.close_send();
     ASSERT_NIL(streamer.close());
+}
+
+/// @brief it should answer each start as started when the program exits in its first
+/// cycle, so that the exit races the answer.
+TEST_F(ArcExit, AnswersTheStartBeforeAFirstCycleExit) {
+    this->start(
+        "1 => program.exit()\n",
+        {},
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    for (size_t i = 0; i < 50; i++) {
+        const auto key = i == 0 ? "test_start" : "start_" + std::to_string(i);
+        if (i > 0) {
+            synnax::task::Command cmd{.type = "start", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        }
+        // Each run writes the answer to its start, then the status of its exit.
+        ASSERT_EVENTUALLY_EQ(this->ctx->snapshot().size(), 2 * (i + 1));
+        const auto statuses = this->ctx->snapshot();
+        const auto &answer = statuses[2 * i];
+        EXPECT_EQ(answer.details.cmd, key);
+        EXPECT_TRUE(answer.details.running) << key;
+        EXPECT_EQ(answer.message, "Started task") << key;
+        const auto &exit = statuses[(2 * i) + 1];
+        EXPECT_FALSE(exit.details.running) << key;
+        EXPECT_EQ(exit.description, EXIT_DESCRIPTION) << key;
+    }
 }
 
 /// @brief it should start again after an exit, with no wait on the past exit thread.

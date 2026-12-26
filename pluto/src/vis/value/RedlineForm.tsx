@@ -156,13 +156,9 @@ export interface RedlineSectionsProps {
   markable?: boolean;
   /** Whether the transition differs across the values that the form edits. */
   smoothMixed?: boolean;
-  /** The titles of the band and option sections. */
-  titles?: { bands: string; options: string };
   /** Shown in the header of the band section. */
   actions?: ReactNode;
 }
-
-const DEFAULT_TITLES = { bands: "Bands", options: "Options" };
 
 /**
  * Edits a redline as a list of threshold bands, lowest first, in two sections to place
@@ -172,7 +168,6 @@ export const RedlineSections = ({
   path,
   markable = false,
   smoothMixed = false,
-  titles = DEFAULT_TITLES,
   actions,
 }: RedlineSectionsProps): ReactElement => {
   const redline = Form.useFieldValue(path);
@@ -221,11 +216,7 @@ export const RedlineSections = ({
 
   return (
     <>
-      <Form.Section
-        title={titles.bands}
-        actions={actions}
-        className={CSS.B("redline-form")}
-      >
+      <Form.Section title="Bands" actions={actions} className={CSS.B("redline-form")}>
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
           <List.Frame data={keys}>
             <List.Scroll>
@@ -260,7 +251,7 @@ export const RedlineSections = ({
           </Button.Button>
         </Flex.Box>
       </Form.Section>
-      <Form.Section title={titles.options}>
+      <Form.Section title="Options">
         <TransitionField path={path} mixed={smoothMixed} />
       </Form.Section>
     </>

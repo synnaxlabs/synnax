@@ -136,11 +136,7 @@ func (s *Service) planRename(
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}
-	holders, err := s.checkTexts(ctx, snap, c, pass)
-	if err != nil {
-		return impact.Plan{}, healing{}, texting{}, err
-	}
-	entries, t, err := mergeTexts(h.entries, holders, &chosen)
+	entries, t, err := s.mergeTexts(ctx, snap, c, pass, h.entries, &chosen)
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}

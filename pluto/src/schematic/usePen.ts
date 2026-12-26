@@ -46,8 +46,9 @@ const TOUCH = 8;
 const DRAWING = CSS.BM("lines", "drawing");
 
 /** CONNECTING marks the diagram while a person drags a line out of a handle. A class,
- * unlike a :has() rule, restyles only the elements that depend on it. */
-const CONNECTING = CSS.BM("lines", "connecting");
+ * unlike a :has() rule, restyles only the elements that depend on it. Each free handle
+ * shows then, so the whole diagram follows a zoom. */
+const CONNECTING = [CSS.BM("lines", "connecting"), Base.LIVE_ZOOM_CLASS];
 
 const EDITABLE = CSS.editable(true) || "";
 
@@ -921,7 +922,9 @@ export const usePen = (
     // className when it changes, and drop the other.
     const unsubscribe = store.connectionStore.subscribe(({ connection }, prev) => {
       if (connection === prev.connection) return;
-      dom()?.classList.toggle(CONNECTING, connection.inProgress);
+      const classes = dom()?.classList;
+      if (connection.inProgress) classes?.add(...CONNECTING);
+      else classes?.remove(...CONNECTING);
       onConnection(connectionOf(connection));
     });
     window.addEventListener("keydown", onKeyDown, true);
@@ -929,7 +932,7 @@ export const usePen = (
     window.addEventListener("pointermove", onPressMove, true);
     return () => {
       unsubscribe();
-      dom()?.classList.remove(CONNECTING);
+      dom()?.classList.remove(...CONNECTING);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("pointermove", onPressMove, true);

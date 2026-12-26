@@ -1295,7 +1295,7 @@ var _ = Describe("Pause moves", func() {
 					Expect(all(ctx, d1)).To(Equal([]int64{int64(at)}))
 				})
 
-			It("Should refuse them before they are durable", func(ctx SpecContext) {
+			It("Should leave them before they are durable", func(ctx SpecContext) {
 				w := open(ctx, cesium.WriterConfig{}, d1, d2)
 				step(ctx, w, d1, d2)
 				fr := pause(ctx, w, 64, keys(d1), d2)
@@ -1307,7 +1307,7 @@ var _ = Describe("Pause moves", func() {
 					[]cesium.ChannelKey{d1},
 					nil,
 					telem.NewRangeSeconds(10, int(at)),
-				)).To(MatchError(ContainSubstring("durable")))
+				)).To(Succeed())
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
 			})

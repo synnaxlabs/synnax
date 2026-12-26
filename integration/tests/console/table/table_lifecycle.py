@@ -575,13 +575,17 @@ class TableLifecycle(ConsoleCase):
         add_row_btn.wait_for(state="visible", timeout=5000)
         add_col_btn.wait_for(state="visible", timeout=5000)
 
+        table.expect_indicators(visible=True)
+
         table.toggle_editing()
         add_row_btn.wait_for(state="hidden", timeout=5000)
         add_col_btn.wait_for(state="hidden", timeout=5000)
+        table.expect_indicators(visible=False)
 
-        # While editing is off, attempting the Delete shortcut on a selected
-        # row must be a no-op since the gate sits inside the trigger callback.
+        # The gate sits inside the callback of the Delete shortcut, so show the
+        # indicators and press the key on a whole row.
         rows_before = table.get_row_count()
+        table.show_indicators()
         table.select_row_via_header(0)
         table.delete_selected()
         assert table.get_row_count() == rows_before, (
@@ -716,7 +720,7 @@ class TableLifecycle(ConsoleCase):
         assert table.get_toolbar_cell_count() == 2, (
             "Toolbar breadcrumb should report 2-cell selection before color check"
         )
-        table.layout.show_visualization_toolbar()
+        table.open_style()
         swatches = table.colors.selection_swatches()
         expect(table.colors.field("Fill")).to_be_visible()
         expect(swatches).to_have_count(0)
@@ -738,6 +742,7 @@ class TableLifecycle(ConsoleCase):
 
         table.select_cell(0, 0)
         table.shift_select_cell(0, 2)
+        table.open_style()
         colors.set("Fill", "ff0000")
         table.select_cell(0, 1)
         table.shift_select_cell(0, 2)

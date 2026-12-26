@@ -83,11 +83,22 @@
 
 ## Video view
 
-- A live picture has no sign. A sign to the left of the pause button shows only while
-  the picture is paused ("Paused 2s ago") or late ("No new picture for 2s"), and stays
-  when the pointer leaves. A late picture also dims. Rejected: a "Live" sign, because it
-  says only that nothing is wrong, and "Live" as the pause button, because in other
-  players a click on it returns to live.
+- A live picture has no sign. A sign to the left of the buttons shows only while the
+  picture is late ("No new picture for 2s"), or paused with nothing recorded ("Paused 2s
+  ago"), and stays when the pointer leaves. A late picture also dims. Rejected: a "Live"
+  sign, because it says only that nothing is wrong, and "Live" as the pause button,
+  because in other players a click on it returns to live.
+- When the channel holds stored video, a time strip sits under the picture: the time
+  that is recorded, the ranges of a line plot over it, and its ticks. Rejected: a strip
+  over the picture, which hides part of it, and a drag on the picture with no strip,
+  which shows nobody where the recordings are.
+- A pause keeps the picture, and play goes on from it. "Live" shows only while the view
+  is not live.
+- The sign of a recorded picture is its time: whole seconds while it plays, milliseconds
+  while it is paused. In a gap it adds "Not recorded, picture from 14s before", and the
+  picture dims. An old picture never looks current.
+- A tile under 480px wide hides the speed and the step buttons. The arrow keys still
+  step.
 - The sign has an l2 background and an l7 border, so it reads over any picture.
 - The pause button keeps the corner, so it does not move when the text of the sign
   changes.

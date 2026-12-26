@@ -15,6 +15,12 @@ export const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),
   z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Makes other computers use TLS, or ends that. */
+  z.object({ type: z.literal("set_encryption"), on: z.boolean() }),
+  /** Lets other computers connect, through Windows Firewall too, or ends that. */
+  z.object({ type: z.literal("set_other_computers"), on: z.boolean() }),
+  z.object({ type: z.literal("log") }),
+  z.object({ type: z.literal("support_file") }),
   /** Installs a release now, or once nothing records. */
   z.object({
     type: z.literal("update"),
@@ -36,10 +42,10 @@ export const changeZ = z.discriminatedUnion("type", [
   /** Removes the Core and this tool. Only macOS has it. */
   z.object({ type: z.literal("uninstall") }),
 ]);
-/** A change of the Core that a person can ask for. */
+/** What a person can ask of the Core: a change, its log, or a support file. */
 export type Change = z.infer<typeof changeZ>;
 
-/** The last change that a person asked for. */
+/** What a person asked for last. */
 export const requestZ = z.object({
   change: changeZ,
   /** Why the change failed. Absent while the system works on it. */
@@ -51,6 +57,10 @@ const FAILURES: Record<Change["type"], string> = {
   stop: "Failed to stop the Core",
   restart: "Failed to restart the Core",
   set_port: "Failed to change the port",
+  set_encryption: "Failed to change the encryption",
+  set_other_computers: "Failed to change who can connect",
+  log: "Failed to open the log",
+  support_file: "Failed to save the support file",
   update: "Failed to update the Core",
   update_file: "Failed to update the Core",
   resume_update: "Failed to update the Core",

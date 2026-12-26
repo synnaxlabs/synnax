@@ -75,6 +75,7 @@ describe("table ContextMenu.Default", () => {
       onRemoveRow={vi.fn()}
       onRemoveCol={vi.fn()}
       onEraseCells={vi.fn()}
+      onSelectAll={vi.fn()}
       {...props}
     />
   );
@@ -147,6 +148,36 @@ describe("table ContextMenu.Default", () => {
     expect(screen.getByText("Redo")).toBeDefined();
   });
 
+  it.each([
+    ["Add row above", { index: 0, like: 0 }],
+    ["Add row below", { index: 1, like: 0 }],
+  ])("should add a row like the one of the cell: %s", async (name, options) => {
+    const onAddRow = vi.fn();
+    renderMenu({ editable: true, targetID: "a", onAddRow });
+    fireEvent.click(await screen.findByText(name));
+    expect(onAddRow).toHaveBeenCalledWith(options);
+  });
+
+  it.each([
+    ["Add column left", { index: 0, like: 0 }],
+    ["Add column right", { index: 1, like: 0 }],
+  ])("should add a column like the one of the cell: %s", async (name, options) => {
+    const onAddCol = vi.fn();
+    renderMenu({ editable: true, targetID: "a", onAddCol });
+    fireEvent.click(await screen.findByText(name));
+    expect(onAddCol).toHaveBeenCalledWith(options);
+  });
+
+  it("should select every cell from the menu of an editable table", async () => {
+    const onSelectAll = vi.fn();
+    const { rerender } = renderMenu({ editable: true, onSelectAll });
+    fireEvent.click(await screen.findByText("Select all"));
+    expect(onSelectAll).toHaveBeenCalledOnce();
+    rerender(menu({ onEditableChange: vi.fn(), onSelectAll }));
+    expect(await screen.findByText("Enable editing")).toBeDefined();
+    expect(screen.queryByText("Select all")).toBeNull();
+  });
+
   it("appends the consumer's extra items", async () => {
     renderMenu({ extra: <Menu.Item itemKey="extra">Extra</Menu.Item> });
     expect(await screen.findByText("Extra")).toBeDefined();
@@ -175,6 +206,7 @@ describe("table ContextMenu.Default", () => {
           onRemoveRow={vi.fn()}
           onRemoveCol={vi.fn()}
           onEraseCells={vi.fn()}
+          onSelectAll={vi.fn()}
         />
       </Shortcut.Provider>,
       { wrapper },
@@ -214,6 +246,34 @@ describe("table ContextMenu.Default", () => {
     });
     expect(await screen.findByText("Center table")).toBeDefined();
     expect(screen.queryByText("Hide indicators")).toBeNull();
+  });
+
+  describe("add", () => {
+    it.each([
+      ["Add row above", { index: 1, like: 1 }],
+      ["Add row below", { index: 2, like: 1 }],
+    ])(
+      "should give the row of %s the format of the cell's row",
+      async (name, options) => {
+        const onAddRow = vi.fn();
+        renderMenu({ targetID: "c", editable: true, onAddRow });
+        fireEvent.click(await screen.findByText(name));
+        expect(onAddRow).toHaveBeenCalledWith(options);
+      },
+    );
+
+    it.each([
+      ["Add column left", { index: 0, like: 0 }],
+      ["Add column right", { index: 1, like: 0 }],
+    ])(
+      "should give the column of %s the format of the cell's",
+      async (name, options) => {
+        const onAddCol = vi.fn();
+        renderMenu({ targetID: "c", editable: true, onAddCol });
+        fireEvent.click(await screen.findByText(name));
+        expect(onAddCol).toHaveBeenCalledWith(options);
+      },
+    );
   });
 
   describe("delete", () => {

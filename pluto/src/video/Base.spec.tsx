@@ -9,9 +9,9 @@
 
 import { connection } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
@@ -23,6 +23,8 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const BINDINGS: Record<string, string[]> = {
   [Video.PAUSE_COMMAND]: ["H"],
+  [Video.STEP_BACK_COMMAND]: ["B"],
+  [Video.STEP_FORWARD_COMMAND]: ["F"],
   [Shortcut.UNDO_COMMAND]: ["U"],
   [Shortcut.REDO_COMMAND]: ["R"],
 };
@@ -30,8 +32,10 @@ const BINDINGS: Record<string, string[]> = {
 describe("Video.Base", () => {
   stubResizeObserver();
   let source: videoTest.TestVideoSource;
+  let player: videoTest.TestVideoPlayer;
   beforeEach(() => {
     source = new videoTest.TestVideoSource();
+    player = new videoTest.TestVideoPlayer();
     // jsdom has no video decoder.
     vi.stubGlobal("VideoDecoder", class {});
   });
@@ -55,20 +59,12 @@ describe("Video.Base", () => {
         </Shortcut.Provider>
       </SynnaxWrapper>
     );
-    const Host = (): ReactElement => {
-      const [paused, setPaused] = useState(false);
-      return (
-        <Video.Base
-          telem={source.spec}
-          paused={paused}
-          onPausedChange={setPaused}
-          {...props}
-        >
-          <Video.Sign />
-        </Video.Base>
-      );
-    };
-    render(<Host />, { wrapper: Wrapper });
+    render(
+      <Video.Base telem={source.spec} recording={player.spec} {...props}>
+        <Video.Sign />
+      </Video.Base>,
+      { wrapper: Wrapper },
+    );
     await screen.findByRole("figure");
   };
 
@@ -112,8 +108,9 @@ describe("Video.Base", () => {
       variant: "success",
       details: { ...details, clockSkew },
     };
-    await mount({ paused: true }, status);
+    await mount({}, status);
     await show(TimeSpan.minutes(10).add(TimeSpan.hours(2)));
+    press("h");
     expect(await screen.findByText("Paused 2h ago")).toBeTruthy();
   });
 
@@ -143,7 +140,8 @@ describe("Video.Base", () => {
   });
 
   it("should not say that a view with no picture waits while it is paused", async () => {
-    await mount({ paused: true });
+    await mount();
+    press("h");
     expect(await screen.findByText("Paused")).toBeTruthy();
     expect(screen.queryByText("Waiting for a keyframe")).toBeNull();
   });
@@ -163,6 +161,67 @@ describe("Video.Base", () => {
     expect(await screen.findByText("No channel")).toBeTruthy();
     await show();
     expect(screen.queryByText("No channel")).toBeNull();
+  });
+
+  describe("with a recording", () => {
+    const at = TimeStamp.now().sub(TimeSpan.minutes(3)).truncate(TimeSpan.SECOND);
+    const mountRecorded = async (): Promise<void> => {
+      player.recorded = [new TimeRange(at.sub(TimeSpan.minutes(1)), TimeStamp.now())];
+      await mount();
+      await show();
+      await screen.findByRole("group", { name: "Recorded video" });
+    };
+
+    const land = async (time: TimeStamp): Promise<void> =>
+      await act(async () => player.land(videoTest.picture(100, 100), time));
+
+    it("should show a strip only when the channel holds video", async () => {
+      await mount();
+      await show();
+      expect(screen.queryByRole("group", { name: "Recorded video" })).toBeNull();
+      await act(async () => {
+        player.recorded = [new TimeRange(at, TimeStamp.now())];
+        player.setValue(null);
+      });
+      expect(await screen.findByRole("group", { name: "Recorded video" })).toBeTruthy();
+    });
+
+    it("should pause at a time, and play on from it", async () => {
+      await mountRecorded();
+      const play = vi.spyOn(player, "play");
+      await act(async () => player.seek(at));
+      press("h");
+      await land(at);
+      expect(await screen.findByText(at.toString("preciseTime", "local"))).toBeTruthy();
+      expect(screen.queryByText(/^Paused/)).toBeNull();
+      press("h");
+      await waitFor(() => expect(play).toHaveBeenCalledOnce());
+      expect(player.position).not.toBeNull();
+    });
+
+    it("should step with its keys, again while a key is held", async () => {
+      await mountRecorded();
+      const step = vi.spyOn(player, "step");
+      press("b");
+      await waitFor(() => expect(step.mock.calls).toEqual([[-1]]));
+      fireEvent.keyDown(document.body, { key: "f", code: "KeyF" });
+      fireEvent.keyDown(document.body, { key: "f", code: "KeyF", repeat: true });
+      fireEvent.keyUp(document.body, { key: "f", code: "KeyF" });
+      await waitFor(() => expect(step.mock.calls).toEqual([[-1], [1], [1]]));
+    });
+
+    it("should say how old the picture is where nothing is recorded", async () => {
+      await mountRecorded();
+      await act(async () => {
+        player.seek(at);
+        player.land(videoTest.picture(100, 100), at.sub(TimeSpan.seconds(14)));
+      });
+      expect(
+        await screen.findByText("Not recorded, picture from 14s before"),
+      ).toBeTruthy();
+      await act(async () => player.land(null));
+      expect(await screen.findByText("Not recorded")).toBeTruthy();
+    });
   });
 
   describe("without a video decoder", () => {

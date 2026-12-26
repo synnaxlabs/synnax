@@ -223,6 +223,7 @@ const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
     <div
       className={CSS.cls(
         CSS.B("tee"),
+        Base.LIVE_ZOOM_CLASS,
         Node.Grid.DRAG_HANDLE_CLASS,
         pen != null && CSS.BM("tee", pen),
       )}
@@ -244,7 +245,11 @@ const FormingTees = (): ReactElement | null => {
       {tees.map((at, i) => (
         <div
           key={i}
-          className={CSS.cls(CSS.B("tee"), CSS.BM("tee", "forming"))}
+          className={CSS.cls(
+            CSS.B("tee"),
+            Base.LIVE_ZOOM_CLASS,
+            CSS.BM("tee", "forming"),
+          )}
           style={{ left: at.x, top: at.y }}
         />
       ))}

@@ -74,6 +74,11 @@ describe("links", () => {
     });
   });
 
+  it("should report an href that does not parse", async () => {
+    const { failures } = await run("http://[");
+    expect(failures).toEqual([`${SOURCE} - unparsable href "http://["`]);
+  });
+
   describe("malformed anchors", () => {
     it("should report a percent sign that is not an escape", async () => {
       const href = `${TARGET}#100%`;

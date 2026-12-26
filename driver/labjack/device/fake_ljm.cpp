@@ -89,6 +89,10 @@ int LJM_eReadName(const int handle, const char *, double *value) {
              : 0;
 }
 
+int LJM_eWriteName(int, const char *, const double value) {
+    return value == driver::labjack::device::WRITE_VALUE ? 0 : FAILURE;
+}
+
 void LJM_ErrorToString(const int err, char *err_string) {
     if (err == driver::labjack::device::STREAM_BUFFER_FULL_CODE)
         std::strcpy(err_string, "STREAM_BUFFER_FULL");

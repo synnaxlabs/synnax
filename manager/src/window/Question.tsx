@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -28,6 +29,10 @@ const ICONS: Record<Core.Question, ReactElement> = {
   stop: <Icon.Stop />,
   restart: <Icon.Refresh />,
   port: <Icon.Edit />,
+  encryption_on: <Icon.Lock />,
+  encryption_off: <Icon.Unlock />,
+  other_computers_on: <Icon.Computer />,
+  other_computers_off: <Icon.Computer />,
   update: <Icon.Download />,
   update_file: <Icon.Download />,
   resume_update: <Icon.Download />,
@@ -122,6 +127,32 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
           Restart
         </Change.Button>
       );
+    case "encryption_on":
+    case "encryption_off": {
+      const on = question === "encryption_on";
+      return (
+        <Change.Button
+          {...props}
+          change={{ type: "set_encryption", on }}
+          status={on ? interruptStatus : "error"}
+        >
+          {on ? "Encrypt" : "Stop encrypting"}
+        </Change.Button>
+      );
+    }
+    case "other_computers_on":
+    case "other_computers_off": {
+      const on = question === "other_computers_on";
+      return (
+        <Change.Button
+          {...props}
+          change={{ type: "set_other_computers", on }}
+          status={on ? interruptStatus : "error"}
+        >
+          {on ? "Let them connect" : "Only this computer"}
+        </Change.Button>
+      );
+    }
     case "update":
       return (
         <Update
@@ -165,9 +196,11 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
   const { message, detail } = Core.describeQuestion(question, core);
   // The tasks that a person must start again come first, so a long list hides none.
   const activities = Core.listInterrupted(question, core).toSorted(
-    (a, b) => Number(Core.staysStopped(b)) - Number(Core.staysStopped(a)),
+    (a, b) =>
+      Number(installation.staysStopped(b)) - Number(installation.staysStopped(a)),
   );
   const interrupts = activities.length > 0;
+  const diskFull = Core.isDiskFull(core);
   return (
     <div
       role="alertdialog"
@@ -214,7 +247,12 @@ export const Question = ({ question, close }: QuestionProps): ReactElement => {
       </Hero>
       {interrupts && (
         <Groups>
-          <Recordings title="Recording now" activities={activities} markStaysStopped />
+          <Recordings
+            title={diskFull ? "Not being saved" : "Recording now"}
+            activities={activities}
+            markStaysStopped
+            diskFull={diskFull}
+          />
         </Groups>
       )}
     </div>

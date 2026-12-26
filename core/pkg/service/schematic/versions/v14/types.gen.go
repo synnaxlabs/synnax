@@ -1845,6 +1845,9 @@ func (t TextBoxNodeConfig) Validate() error {
 type ReadoutNodeConfig struct {
 	LabeledConfig
 	vis.ReadoutConfig
+	// FillColor is the fill behind the content, a named color or a fixed color. Absent
+	// paints no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// StrokeColor is the color of the readout's border and units divider, a named color
 	// or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
@@ -1874,6 +1877,9 @@ func (r ReadoutNodeConfig) Validate() error {
 	}
 	v.Exec(r.LabeledConfig.Validate)
 	v.Exec(r.ReadoutConfig.Validate)
+	if r.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(r.FillColor.Validate(), "fill_color") })
+	}
 	if r.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.StrokeColor.Validate(), "stroke_color") })
 	}

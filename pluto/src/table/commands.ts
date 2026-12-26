@@ -9,3 +9,6 @@
 
 /** Erases the selected cells of a table. */
 export const ERASE_COMMAND = "table_erase_cells";
+
+/** Selects every cell of a table. */
+export const SELECT_ALL_COMMAND = "table_select_all";

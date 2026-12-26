@@ -199,6 +199,8 @@ one.
   video stays live.
 - **Clock**: The channel is alone in its time group, so it gets a clock of its own (RFC
   0120).
+- **Dropout**: When the connection to a camera ends, the task ends the domain (RFC 0095
+  §4.2), so the time until the camera is back does not count as stored.
 - **Live frames carry times**: This holds with Data saving on or off. When the last
   stage of the streamer (§3.3) drops video, it also drops the times of that video,
   unless the reader asked for them. Else the times fill the queue of a slow reader, and
@@ -251,8 +253,9 @@ before the block. The cost is 64 KB per GB.
   start inside a GOP. A lookup stays in one segment. It finds no keyframe there, and the
   picture waits for the next one.
 - **Lookup**: A read goes to the block of the time, walks its samples, and takes
-  `last_key` of the block before it when it finds no keyframe. A delete uses it first.
-  Playback gets it as one general read option, not a method for video (principle 4).
+  `last_key` of the block before it when it finds no keyframe. A delete uses it.
+  Playback does not, so no read has an option for keyframes (principle 4): it reads back
+  from the time until it finds one (§4.3).
 - **A gap from a full disk**: The writer stops saving inside a segment and can save
   again in the same one, in the middle of a GOP. `last_key` then names a keyframe from
   before the gap. So playback looks for a keyframe only back to the first pointer after
@@ -269,14 +272,24 @@ an H.264 stream and 0.8% of an H.265 stream.
 
 ### 4.3 Playback
 
-The view gains a `range` (`ranger.Ref`), absent for live. Over a range it plays, pauses,
-steps one frame, changes speed, and scrubs. A seek decodes from the keyframe before the
-time. A drag shows keyframes only, and the release shows the exact frame. A time with no
-frame shows the last picture dimmed with its age, never as current. The player is the
-view's own.
+When the channel holds stored video, a time strip under the picture shows when, with the
+ranges of that time over it. The view plays, pauses, steps one frame, changes speed, and
+scrubs, and **Live** returns to the camera. The player is the view's own, and nothing of
+it is stored. The view also gains a `range` (`ranger.Ref`), absent for live, which it
+opens at.
 
-Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s, against a 128 MB
-budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
+- **Where the video is**: `/api/v1/frame/times-with-data` gives the time ranges that a
+  channel holds samples for, from the domains of Cesium. It serves any stored channel.
+- **Seek**: The view decodes from the keyframe before the time. It reads back for it in
+  blocks of 1.024 s, over any break in the recording, and gives up after 64 MB. With
+  1080p at 10 Mbit/s and a keyframe each 2 s, this takes 3 ms on a local Core, 5 ms at
+  p95.
+- **Drag**: A drag shows keyframes only, and the release shows the exact frame.
+- **Gap**: A time with no frame shows the last picture dimmed with its age, never as
+  current. Play goes over a gap.
+- **Cache**: Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s,
+  against a 128 MB budget. So recorded video keeps a cache of its own, with blocks of
+  1.024 s and 64 MB.
 
 ## 5 Targets
 
@@ -330,7 +343,7 @@ broken frame.
 | 11    | Write video in segments that start at keyframes        | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
 | 12    | Find keyframes and store `video` channels              | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `core/pkg/service/rtsp`, `console/src/platform/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `site/docs`                                       | 11         |
 | 13    | Save the video of a camera task                        | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/rtsp`, `core/pkg/service/framer/streamer`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`, `site/docs`                                                                              | 9, 12      |
-| 14    | Play back recorded video                               | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 13         |
+| 14    | Play back recorded video                               | `cesium`, `core/pkg/service/channel`, `core/pkg/api/framer`, `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`    | 13         |
 | 15    | Time frames by the spacing and the clock of the camera | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`, `site/docs`                                                                                                                  | 13         |
 
 Nothing in a stable release changes shape before Phase 14: the data type, the camera,

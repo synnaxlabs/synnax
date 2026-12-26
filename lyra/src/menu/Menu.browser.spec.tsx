@@ -15,7 +15,7 @@ import { Menu } from "@/menu";
 import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, withMotionAsync } from "@/styletest";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -345,6 +345,22 @@ describe("Menu", () => {
         .poll(() => menuBox()?.height ?? 0)
         .toBeGreaterThan(window.innerHeight);
       expect(menuBox()?.top).toBe(0);
+    });
+
+    it("should stay in the window once its opening animation ends", async () => {
+      // Too high to fit above or below the cursor, so it slides into the window.
+      const count = Math.floor((window.innerHeight * 0.85) / 28);
+      const { getByText } = await renderThemed(<AreaMenu count={count} />);
+      const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+      document.addEventListener("animationend", () => end(), { once: true });
+      await withMotionAsync(async () => {
+        await userEvent.click(getByText("Area"), {
+          button: "right",
+          position: { x: 20, y: window.innerHeight * 0.6 },
+        });
+        await ended;
+      });
+      expect(menuBox()?.bottom).toBeCloseTo(window.innerHeight, 0);
     });
 
     it("should fit the window again when it opens a second time at one spot", async () => {

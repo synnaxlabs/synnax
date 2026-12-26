@@ -22,7 +22,7 @@ import type { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { insertion } from "@/framer/cache/insertion";
 
-/** The grid level of raw blocks: 2^16 milliseconds, about 65.5 seconds. */
+/** The usual grid level of raw blocks: 2^16 milliseconds, about 65.5 seconds. */
 export const RAW_LEVEL = 16;
 
 /** A cached part of one channel's samples. */
@@ -50,8 +50,9 @@ export interface Block {
   pins: number;
 }
 
-/** @returns the tile of the raw block that holds the timestamp. */
-export const rawTile = (ts: TimeStamp): number => grid.tileAt(ts, RAW_LEVEL);
+/** @returns the tile of the raw block of the level that holds the timestamp. */
+export const rawTile = (ts: TimeStamp, level: number = RAW_LEVEL): number =>
+  grid.tileAt(ts, level);
 
 /** @returns the store key of the channel's raw block at the tile. */
 export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${tile}`;
@@ -112,15 +113,20 @@ const cut = (s: Series, tr: TimeRange): Series =>
  * Core alignment.
  * @param series - The fetch's series of the channel.
  * @param times - The stamps of each series, at its alignment and with its length.
+ * @param level - The grid level of the raw blocks.
  * @returns the part of each raw block that holds samples, by block tile.
  */
-export const split = (series: Series[], times: Series[]): Map<number, Part> => {
+export const split = (
+  series: Series[],
+  times: Series[],
+  level: number = RAW_LEVEL,
+): Map<number, Part> => {
   const parts = new Map<number, Part>();
   series.forEach((s, i) => {
     const t = times[i];
     for (let lo = 0; lo < t.length;) {
-      const tile = rawTile(new TimeStamp(t.data[lo]));
-      const range = grid.tileRange({ level: RAW_LEVEL, tile });
+      const tile = rawTile(new TimeStamp(t.data[lo]), level);
+      const range = grid.tileRange({ level, tile });
       const hi = search(t, range.end.valueOf(), lo);
       const part = map.getOrInsert(parts, tile, () => ({
         timestamps: [],
@@ -214,8 +220,8 @@ const insertInto = (list: Series[], series: Series): Series[] => {
 };
 
 /**
- * One channel's raw samples over one level 16 tile of the grid. Each sample keeps its
- * Core alignment, and each clock and number has an alignment space of its own. Fetched
+ * One channel's raw samples over one tile of the grid. Each sample keeps its Core
+ * alignment, and each clock and number has an alignment space of its own. Fetched
  * series cover the block from its start. While a join writes the stream into the block,
  * the stream's buffer holds the samples after them. The block of a clock's channel also
  * holds stamps of the clock that came with other channels' samples.
@@ -250,8 +256,9 @@ export class Raw implements Block {
     readonly channel: channel.Key,
     readonly tile: number,
     private readonly now: () => TimeStamp = () => TimeStamp.now(),
+    level: number = RAW_LEVEL,
   ) {
-    this.range = grid.tileRange({ level: RAW_LEVEL, tile });
+    this.range = grid.tileRange({ level, tile });
     this.coveredStart = this.range.start;
     this.coveredEnd = this.range.start;
   }

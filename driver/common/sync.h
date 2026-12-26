@@ -24,6 +24,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/rack/key.h"
+#include "client/cpp/status/text.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -340,7 +341,9 @@ public:
             std::vector<D> created;
             created.reserve(to_create.size());
             for (const auto &res: to_create)
-                created.push_back(res.resource);
+                synnax::status::make_displayable(
+                    created.emplace_back(res.resource).status.value()
+                );
             if (const auto err = this->store->create(created)) {
                 LOG(WARNING) << this->log_prefix
                              << "failed to create resources: " << err;

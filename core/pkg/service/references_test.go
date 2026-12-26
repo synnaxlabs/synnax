@@ -838,7 +838,7 @@ var _ = Describe("References", Ordered, func() {
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
 			cell.Sparkline.Channels = []channel.Key{ch.Key()}
-			t := table.Table{
+			t := defaults.Fill(table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "column", Size: 72}},
@@ -850,7 +850,7 @@ var _ = Describe("References", Ordered, func() {
 						Config: table.CellConfig{Variant: cell},
 					}},
 				}},
-			}
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Table.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())

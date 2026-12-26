@@ -15,12 +15,17 @@ import * as z from "zod";
 
 import { Window } from "@/session/window";
 
+const positionZ = z.enum(["center", "top_left"]);
+export type Position = z.infer<typeof positionZ>;
+
 const stateZ = z.object({
   editable: z.boolean().default(true),
   selectedCells: z.array(z.string()).default([]),
   lastSelected: z.string().nullable().default(null),
-  hideIndicators: z.boolean().default(false),
-  centered: z.boolean().default(false),
+  /** Whether the column letters and row numbers show outside edit mode. */
+  indicatorsVisible: z.boolean().default(false),
+  /** Where the table sits in its tab. */
+  position: positionZ.default("center"),
   /** The last tab selected in a cell's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
   controlStatus: control.statusZ.default("released"),
@@ -62,12 +67,12 @@ export interface SetEditablePayload extends KeyedPayload {
   editable?: boolean;
 }
 
-export interface SetHideIndicatorsPayload extends KeyedPayload {
-  hideIndicators?: boolean;
+export interface SetIndicatorsVisiblePayload extends KeyedPayload {
+  indicatorsVisible: boolean;
 }
 
-export interface SetCenteredPayload extends KeyedPayload {
-  centered?: boolean;
+export interface SetPositionPayload extends KeyedPayload {
+  position: Position;
 }
 
 export interface SetPropertiesTabPayload extends KeyedPayload {
@@ -107,14 +112,14 @@ export const { actions, reducer } = createSlice({
         if (!state.editable) clearSelection(state);
       },
     ),
-    setHideIndicators: withSelectedState<SetHideIndicatorsPayload, SliceState>(
-      (state, { payload: { hideIndicators } }) => {
-        state.hideIndicators = hideIndicators ?? !state.hideIndicators;
+    setIndicatorsVisible: withSelectedState<SetIndicatorsVisiblePayload, SliceState>(
+      (state, { payload: { indicatorsVisible } }) => {
+        state.indicatorsVisible = indicatorsVisible;
       },
     ),
-    setCentered: withSelectedState<SetCenteredPayload, SliceState>(
-      (state, { payload: { centered } }) => {
-        state.centered = centered ?? !state.centered;
+    setPosition: withSelectedState<SetPositionPayload, SliceState>(
+      (state, { payload: { position } }) => {
+        state.position = position;
       },
     ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
@@ -141,8 +146,8 @@ export const {
   create,
   setSelectedCells,
   setEditable,
-  setHideIndicators,
-  setCentered,
+  setIndicatorsVisible,
+  setPosition,
   setPropertiesTab,
   setControlStatus,
   remove,
@@ -168,8 +173,8 @@ export const MIDDLEWARE = [
     create,
     setSelectedCells,
     setEditable,
-    setHideIndicators,
-    setCentered,
+    setIndicatorsVisible,
+    setPosition,
     setPropertiesTab,
     setControlStatus,
   ]),
