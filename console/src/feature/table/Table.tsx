@@ -41,12 +41,10 @@ const Internal: Panel.Content = () => {
   const handleSelectionChange = (cells: string[]) =>
     dispatch(Session.Table.setSelectedCells({ key, cells }));
 
-  const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
-    dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
+  const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) =>
     handleError(async () => {
       await changeVariant(cells, variant);
     }, "Failed to change cell type");
-  };
 
   const handleDoubleClick = () => {
     if (editing) dispatch(Session.Nav.showBottom({}));

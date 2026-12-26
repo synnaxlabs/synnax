@@ -63,7 +63,7 @@ import {
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
-import { scale, type Sized } from "@/table/sizing";
+import { grow, type Sized } from "@/table/sizing";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
@@ -441,14 +441,12 @@ export const Table = ({
 
   // The transaction only shows the sizes. A release sends the last ones as one undo
   // step, and a cancel leaves no step.
-  const startResize = (
-    actionsOf: (size: number) => table.Action[],
-  ): Indicator.Resize => {
+  const startResize = (actionsOf: (by: number) => table.Action[]): Indicator.Resize => {
     const tx = beginTransaction({ key });
     let last: table.Action[] = [];
     return {
-      show: (size) => {
-        last = actionsOf(size);
+      show: (by) => {
+        last = actionsOf(by);
         tx.add(last);
       },
       commit: () => {
@@ -467,7 +465,7 @@ export const Table = ({
     const selected = keysAt(start, whole.rows);
     const group = selected.includes(rowKey) ? selected : [rowKey];
     const sizes = start.filter(({ key }) => group.includes(key));
-    return startResize((size) => scale(sizes, rowKey, size).map(table.resizeRow));
+    return startResize((by) => grow(sizes, by).map(table.resizeRow));
   };
 
   // An edge of a selected column acts on every selected column.
@@ -479,7 +477,7 @@ export const Table = ({
   const handleColResizeStart = (colKey: string) => {
     const group = colsOfEdge(colKey);
     const sizes = columnsRef.current.filter(({ key }) => group.includes(key));
-    return startResize((size) => scale(sizes, colKey, size).map(table.resizeCol));
+    return startResize((by) => grow(sizes, by).map(table.resizeCol));
   };
 
   const handleColFit = (colKey: string): void => fit(colsOfEdge(colKey));

@@ -676,7 +676,7 @@ describe("Container face", () => {
     const client = createTestClient();
     const palette = await client.groups.create({
       scope: "color",
-      name: "Face palette",
+      name: `Face palette ${id.create()}`,
     });
     const named = await client.colors.create({
       name: `Deck blue ${id.create()}`,

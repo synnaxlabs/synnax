@@ -113,7 +113,7 @@ type Rename struct {
 
 // NumberDuplicates gives a free name, as Create does, to each stored entry whose name
 // another entry holds at its place, and returns the renames. An entry of builtins keeps
-// the name, or else the Core-wide entry, or else the entry with the lowest key.
+// the name, or else the global entry, or else the entry with the lowest key.
 func (t NamedTable[K, E]) NumberDuplicates(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -178,7 +178,7 @@ func (t NamedTable[K, E]) placed(
 		return nil, err
 	}
 	defer func() { err = errors.Combine(err, closer.Close()) }()
-	var coreWide, owned []placedEntry[K]
+	var global, owned []placedEntry[K]
 	for e := range stored {
 		place, ok := t.SiblingOf(e)
 		if !ok {
@@ -190,10 +190,10 @@ func (t NamedTable[K, E]) placed(
 		} else if _, isOwned := place.Unowned(); isOwned {
 			owned = append(owned, entry)
 		} else {
-			coreWide = append(coreWide, entry)
+			global = append(global, entry)
 		}
 	}
-	return slices.Concat(placed, coreWide, owned), nil
+	return slices.Concat(placed, global, owned), nil
 }
 
 // places is a set of siblings that answers which place a new one can take.

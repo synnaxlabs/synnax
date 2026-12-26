@@ -83,9 +83,9 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // key in its type's config store; the task row itself carries only the config hash.
 // Create puts the task on the rack of the devices that its config uses. It returns an
 // error wrapping validate.ErrValidation when a task with the key exists, when another
-// task holds the name in its project or the Core-wide part, or when those devices sit
-// on more than one rack. Internal tasks and the tasks of Arcs can share a name. A
-// provided status is persisted as given. Without one, the task gets a "not deployed"
+// task holds the name in its project or in Global, or when those devices sit on more
+// than one rack. Internal tasks and the tasks of Arcs can share a name. A provided
+// status is persisted as given. Without one, the task gets a "not deployed"
 // placeholder. A config that cannot start replaces either with an error status. After
 // the transaction commits, Create broadcasts a create action that carries the stored
 // task.
