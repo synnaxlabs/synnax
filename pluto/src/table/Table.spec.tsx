@@ -212,8 +212,8 @@ describe("Table", () => {
       const b = lastCellBox();
       const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
       expect(drawnAt()).toEqual(xy.translate(offset, origin));
-      // The cell keeps its box while the table moves, so it does not render again.
-      expect(box.topLeft(b)).toEqual(origin);
+      // The table places the cell, so a cell that moves does not render again.
+      expect(box.topLeft(b)).toEqual(xy.ZERO);
       expect(box.dims(b)).toEqual({ width: COL_SIZE, height: rowSize });
     });
 
@@ -1171,11 +1171,14 @@ describe("Table", () => {
       );
       // The left edges of the cells and the bars the next render draws, ascending.
       const drawn = (): number[] => {
-        const before = scissors().length;
+        const { calls } = recorder.upper2d.raw;
+        const before = { calls: calls.length, scissors: scissors().length };
         pumpRender();
+        // Each draw moves the canvas to its cell, then clips to its box in the cell.
+        const places = calls.slice(before.calls).filter((c) => c.op === "setTransform");
         return scissors()
-          .slice(before)
-          .map((s) => box.topLeft(s.args[0] as box.Box).x)
+          .slice(before.scissors)
+          .map((s, i) => Number(places[i].args[4]) + box.left(s.args[0] as box.Box))
           .sort((a, b) => a - b);
       };
       const edges = (i: number): number[] => {
