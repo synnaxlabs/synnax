@@ -12,7 +12,6 @@ import "@/feature/range/toolbar/Content.css";
 import { ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { context } from "@synnaxlabs/lyra/context";
-import { Haul } from "@synnaxlabs/lyra/haul";
 import { Header } from "@synnaxlabs/lyra/header";
 import { useNow, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -71,8 +70,6 @@ const endOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().end;
 
 const stopPropagation = (e: MouseEvent) => e.stopPropagation();
 
-const HAUL_SOURCE = "range_toolbar";
-
 const CARD_LOCATION = {
   targetCorner: location.TOP_RIGHT,
   dialogCorner: location.TOP_LEFT,
@@ -123,28 +120,23 @@ const Line = ({
   const open = Range.useOpen();
   const { update: rename } = Ranger.useRename();
   const canEdit = Access.useUpdateGranted(ranger.resourceID(range.key));
-  const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_SOURCE });
+  const { start, onDragEnd, ...drop } = Tree.useDragAndDrop(range.key);
   const [dragging, setDragging] = useState(false);
   const resolve = Color.useResolve();
   return (
     <Tooltip.Dialog location={CARD_LOCATION} hide={dragging}>
       <Card.Card range={range} />
       <div
+        {...drop}
         id={range.key}
         draggable
         onDragStart={(event) => {
           setDragging(true);
-          startDrag({
-            event,
-            items: [Ranger.createHaulItem(range.payload)],
-            preview: (
-              <Ranger.HaulPreview range={range.payload} color={resolve(range.color)} />
-            ),
-          });
+          start(event, range);
         }}
         onDragEnd={(e) => {
           setDragging(false);
-          onDragEnd(e.nativeEvent);
+          onDragEnd(e);
         }}
         role="listitem"
         aria-label={range.name}
@@ -660,54 +652,57 @@ const Body = ({ groups }: { groups: Groups }): ReactElement => {
         )}
         {...menuProps}
       />
-      <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
-        <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
-          {(running.roots.length > 0 || draft != null) && (
+      <Tree.DropProvider>
+        <div className={CSS.BE(B, "frame")} onContextMenu={menuProps.open}>
+          <div className={CSS.B(B)} role="list" aria-busy={groups.reading}>
+            {(running.roots.length > 0 || draft != null) && (
+              <Group
+                id="running"
+                title="Running"
+                count={groups.running.length}
+                partial={!groups.runningComplete}
+                icon={<Icon.InProgress />}
+              >
+                {draft != null && draft.parent == null && (
+                  <Draft key={draft.startedAt.toString()} draft={draft} />
+                )}
+                <RunningLines nodes={running.roots} tree={running} depth={0} />
+                {!groups.runningComplete && (
+                  <Button.Button
+                    variant="text"
+                    size="small"
+                    textColor={9}
+                    className={CSS.BE(B, "show-more")}
+                    onClick={groups.moreRunning}
+                  >
+                    Show more
+                  </Button.Button>
+                )}
+              </Group>
+            )}
             <Group
-              id="running"
-              title="Running"
-              count={groups.running.length}
-              partial={!groups.runningComplete}
-              icon={<Icon.InProgress />}
+              id="favorites"
+              title="Favorites"
+              count={groups.favorites.length}
+              icon={<Icon.StarFilled color="goldenrod" />}
+              actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
             >
-              {draft != null && draft.parent == null && (
-                <Draft key={draft.startedAt.toString()} draft={draft} />
-              )}
-              <RunningLines nodes={running.roots} tree={running} depth={0} />
-              {!groups.runningComplete && (
-                <Button.Button
-                  variant="text"
-                  size="small"
-                  textColor={9}
-                  className={CSS.BE(B, "show-more")}
-                  onClick={groups.moreRunning}
-                >
-                  Show more
-                </Button.Button>
-              )}
+              <FavoriteLines favorites={groups.favorites} />
             </Group>
-          )}
-          <Group
-            id="favorites"
-            title="Favorites"
-            count={groups.favorites.length}
-            icon={<Icon.StarFilled color="goldenrod" />}
-            actions={groups.favorites.length > 0 ? <UnfavoriteAll /> : undefined}
-          >
-            <FavoriteLines favorites={groups.favorites} />
-          </Group>
-          <Group id="recent" title="Recent" icon={<Icon.Completed />}>
-            <RecentLines
-              nodes={recent.roots.slice(0, RECENT_LIMIT)}
-              tree={recent}
-              depth={0}
-              expanded={expanded}
-              onToggle={toggle}
-            />
-            <AllRanges />
-          </Group>
+            <Group id="recent" title="Recent" icon={<Icon.Completed />}>
+              <RecentLines
+                nodes={recent.roots.slice(0, RECENT_LIMIT)}
+                tree={recent}
+                depth={0}
+                expanded={expanded}
+                onToggle={toggle}
+              />
+              <AllRanges />
+            </Group>
+          </div>
+          <Tree.RootDrop />
         </div>
-      </div>
+      </Tree.DropProvider>
     </List.Frame>
   );
 };

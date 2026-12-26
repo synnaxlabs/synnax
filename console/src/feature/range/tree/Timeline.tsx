@@ -40,6 +40,7 @@ import {
   useState,
 } from "react";
 
+import { useRowDragAndDrop } from "@/feature/range/tree/drop";
 import { Lead } from "@/feature/range/tree/Item";
 import { type Node, useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
@@ -311,10 +312,12 @@ const Lane = ({
   const { depth, expanded, onExpand } = useNode(itemKey);
   const preview = !Access.useUpdateGranted(ranger.resourceID(itemKey));
   const open = Range.useOpen();
+  const dragAndDrop = useRowDragAndDrop(itemKey, range);
   if (range == null) return null;
   return (
     <Select.Item<ranger.Key>
       {...rest}
+      {...dragAndDrop}
       role="listitem"
       className={CSS.cls(CSS.BE("range-timeline", "lane"), className)}
       checkable

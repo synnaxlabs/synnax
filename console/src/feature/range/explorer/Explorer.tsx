@@ -250,16 +250,28 @@ const Internal = (): ReactElement => {
           </Button.Button>
         )}
       </View.Toolbar>
-      <Tree.Layout
-        layout={layout}
-        nodes={tree.nodes}
-        expanded={capped ? search.expanded : expanded}
-        onExpand={capped ? search.onExpand : toggle}
-        more={tree.more}
-        emptyContent={emptyContent}
-        highlight={root.searchTerm === "" ? undefined : root.searchTerm}
-        footer={footer}
-      />
+      <Tree.DropProvider>
+        <Tree.Layout
+          layout={layout}
+          nodes={tree.nodes}
+          expanded={capped ? search.expanded : expanded}
+          onExpand={capped ? search.onExpand : toggle}
+          more={tree.more}
+          emptyContent={emptyContent}
+          highlight={root.searchTerm === "" ? undefined : root.searchTerm}
+          footer={
+            // An empty list centers its message, so it holds no drop space.
+            layout === "timeline" || tree.nodes.length === 0 ? (
+              footer
+            ) : (
+              <>
+                {footer}
+                <Tree.RootDrop />
+              </>
+            )
+          }
+        />
+      </Tree.DropProvider>
     </View.Form>
   );
 };

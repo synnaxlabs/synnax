@@ -26,6 +26,7 @@ import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
 import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
 
+import { useRowDragAndDrop } from "@/feature/range/tree/drop";
 import { useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
@@ -336,10 +337,12 @@ const Base = ({
   const range = List.useItem<ranger.Key, ranger.Range>(itemKey);
   const preview = !Access.useUpdateGranted(ranger.resourceID(itemKey));
   const open = Range.useOpen();
+  const dragAndDrop = useRowDragAndDrop(itemKey, range);
   if (range == null) return null;
   return (
     <Select.Item<ranger.Key>
       {...rest}
+      {...dragAndDrop}
       role="listitem"
       className={CSS.cls(CSS.B("range-item"), className)}
       aria-label={range.name}
