@@ -12,6 +12,7 @@ airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -237,6 +238,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -294,6 +296,7 @@ forbidigo
 formspree
 framecodec
 framertestutil
+frametimes
 freighterctx
 freighterctxkeep
 freightertestutil
@@ -325,6 +328,7 @@ gleak
 globex
 glog
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -397,6 +401,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -465,6 +470,7 @@ lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
@@ -529,6 +535,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -537,6 +544,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap
@@ -573,6 +581,7 @@ paho
 panelversions
 parsererror
 partitioner
+pastable
 pathconv
 pathed
 pathops
@@ -672,6 +681,7 @@ roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
@@ -706,6 +716,7 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
 shirou
 shownormal
@@ -714,6 +725,8 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem

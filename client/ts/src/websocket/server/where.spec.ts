@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { project } from "@/project";
+import { describeCompareCursors } from "@/testutil";
 import { websocket } from "@/websocket";
 
 const LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
@@ -29,34 +30,7 @@ const record = (
     ...place,
   });
 
-describe("compareCursors", () => {
-  const [low, high] = [uuid.create(), uuid.create()].sort(compare.uuids);
-
-  it("should order names by lower case, then by key", () => {
-    const order: websocket.server.Order = { field: "name", descending: false };
-    const positions = [
-      record(high, "alpha"),
-      record(low, "Beta"),
-      record(low, "ALPHA"),
-    ].map((r) => websocket.server.cursor(r, order));
-    positions.sort((a, b) => websocket.server.compareCursors(a, b, order));
-    expect(positions).toEqual([
-      { key: low, name: "ALPHA" },
-      { key: high, name: "alpha" },
-      { key: low, name: "Beta" },
-    ]);
-  });
-
-  it("should order by key alone with no order", () => {
-    const positions = [record(high, "a"), record(low, "b")].map((r) =>
-      websocket.server.cursor(r),
-    );
-    expect(positions.sort((a, b) => websocket.server.compareCursors(a, b))).toEqual([
-      { key: low },
-      { key: high },
-    ]);
-  });
-});
+describeCompareCursors(websocket.server, record);
 
 describe("matches", () => {
   const key = uuid.create();

@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
@@ -24,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -47,29 +45,12 @@ var _ = Describe("DeviceMigration", func() {
 		devices *device.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statusSvc,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, db, roles),
-			),
-			HealthCheckInterval: telem.Hour,
-		}))
+		racks = openRacks(ctx)
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
 		}))
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 	})
 
 	create := func(

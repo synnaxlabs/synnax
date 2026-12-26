@@ -11,6 +11,7 @@
 
 .manager-window {
     height: 100vh;
+    color: var(--pluto-gray-l10);
     background: var(--pluto-gray-l0);
 }
 

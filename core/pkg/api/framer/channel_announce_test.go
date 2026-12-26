@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -41,11 +40,8 @@ import (
 var _ = Describe("Calculation edits on the channel action stream", func() {
 	type batch = actions.Scoped[channel.Key, channel.Action]
 	var (
-		ch     channel.Channel
-		client freighter.ClientStream[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		]
+		ch       channel.Channel
+		client   streamerClient
 		oldAPI   *apichannel.Service
 		calcAPI  *apicalculation.Service
 		retrieve freighter.UnaryHandler[
@@ -84,20 +80,9 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	// open opens a stream of the channel action channel as u.
 	open := func(ctx SpecContext, u user.User) {
 		GinkgoHelper()
-		var server apiframer.StreamerStream
-		client, server = freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		DeferCleanup(func() {
-			Expect(client.CloseSend()).To(Succeed())
-			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+		client = openStream(subjectCtx(ctx, u.ResourceID()), apiframer.StreamerRequest{
+			Keys: channel.Keys{ch.Key()},
 		})
-		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
-			To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
 	}
 	// stream opens a stream of the channel action channel as a new user that may
 	// retrieve it and granted.
@@ -116,24 +101,18 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	until := func(witness channel.Key) []batch {
 		GinkgoHelper()
 		var out []batch
-		for {
-			res := MustSucceed(client.Receive())
-			seen := false
-			for _, series := range res.Frame.Get(ch.Key()).Series {
-				for sample := range series.Samples() {
-					var b batch
-					Expect(json.Unmarshal(sample, &b)).To(Succeed())
-					out = append(out, b)
-					seen = seen || b.Key == witness && slices.ContainsFunc(
-						b.Actions,
-						func(a channel.Action) bool { return a.Rename != nil },
-					)
-				}
-			}
-			if seen {
-				return out
+		for seen := false; !seen; {
+			for _, sample := range receiveSamples(client, ch.Key()) {
+				var b batch
+				Expect(json.Unmarshal(sample, &b)).To(Succeed())
+				out = append(out, b)
+				seen = seen || b.Key == witness && slices.ContainsFunc(
+					b.Actions,
+					func(a channel.Action) bool { return a.Rename != nil },
+				)
 			}
 		}
+		return out
 	}
 	onKey := func(batches []batch, key channel.Key) []batch {
 		return slices.DeleteFunc(slices.Clone(batches), func(b batch) bool {
@@ -146,14 +125,6 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 				return a.Set != nil && slices.Equal(a.Set.Path, []string{path})
 			})
 		}
-	}
-	virtual := func(ctx SpecContext, dt telem.DataType) channel.Channel {
-		GinkgoHelper()
-		c := channel.Channel{Name: UniqueChannelName(), DataType: dt, Virtual: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &c)
-		})).To(Succeed())
-		return c
 	}
 	double := func(c channel.Channel) string {
 		return fmt.Sprintf("return %s * 2", c.Name)
@@ -223,9 +194,9 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		"Should send the calculation to a subject that an operations edit lets read "+
 			"the calculation",
 		func(ctx SpecContext) {
-			in := virtual(ctx, telem.Float32T)
-			secret := virtual(ctx, telem.BooleanT)
-			witness := virtual(ctx, telem.Float32T)
+			in := createVirtual(ctx, telem.Float32T)
+			secret := createVirtual(ctx, telem.BooleanT)
+			witness := createVirtual(ctx, telem.Float32T)
 			output := createOutput(ctx, calculation.Calculation{
 				Expression: double(in),
 				Operations: []calculation.Operation{{
@@ -265,9 +236,9 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		"Should send the calculation to a subject that an expression edit lets read "+
 			"the calculation",
 		func(ctx SpecContext) {
-			in, secret, witness := virtual(ctx, telem.Float32T),
-				virtual(ctx, telem.Float32T),
-				virtual(ctx, telem.Float32T)
+			in, secret, witness := createVirtual(ctx, telem.Float32T),
+				createVirtual(ctx, telem.Float32T),
+				createVirtual(ctx, telem.Float32T)
 			output := createOutput(ctx, calculation.Calculation{
 				Expression: double(secret),
 				Operations: []calculation.Operation{{

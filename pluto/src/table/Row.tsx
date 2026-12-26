@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type border, box, dimensions, xy } from "@synnaxlabs/x";
+import { type border, box } from "@synnaxlabs/x";
 import { memo, type ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -91,7 +91,7 @@ export const Row = memo(
       };
     });
     return (
-      <tr className={CSS.cls(CSS.BE("table", "row"))}>
+      <tr className={CSS.BE("table", "row")}>
         {showIndicator && (
           <Indicator.Item
             direction="y"
@@ -172,10 +172,7 @@ const VariantCell = memo(
     const selected = Selection.useIsMember(cellKey);
     const { dispatch } = useDispatch();
     const resolve = Color.useResolve();
-    const b = box.construct(
-      xy.construct({ x, y }),
-      dimensions.construct(width, height),
-    );
+    const b = box.construct(x, y, width, height);
     const shift = { x: shiftX, y: shiftY };
     if (cell == null) return null;
     const { config, fillColor } = cell;

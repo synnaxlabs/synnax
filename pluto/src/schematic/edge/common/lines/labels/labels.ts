@@ -327,10 +327,8 @@ const groupsOf = (lines: Labeled[]): Map<string, WithLabel[]> => {
  * placed copy keeps the side a person chose, even where something covers it.
  */
 export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
-  const blocks = new rect.Cells([
-    ...obstacles.map((o) => rect.construct(o)),
-    ...lines.flatMap(({ points, width }) => rect.ofLine(points, width)),
-  ]);
+  // Only a label that no person placed looks for room, so most drags need no index.
+  let blocks: rect.Cells | null = null;
   const labels = new Map<string, Label[]>();
   const groups = new Map<string, string>();
   const add = (
@@ -367,6 +365,10 @@ export const place = (lines: Labeled[], obstacles: box.Box[]): Placed => {
       }
       continue;
     }
+    blocks ??= new rect.Cells([
+      ...obstacles.map((o) => rect.construct(o)),
+      ...lines.flatMap(({ points, width }) => rect.ofLine(points, width)),
+    ]);
     const auto = best(members, blocks);
     if (auto != null) add(auto.line, auto.spot, -1, group, 1);
   }

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { color, table } from "@synnaxlabs/client";
-import { color as xcolor, deep, type direction } from "@synnaxlabs/x";
+import { color as xcolor, deep, type direction, math } from "@synnaxlabs/x";
 
 import { type Edge, edges, isDrawn, lineOf } from "@/table/borders/borders";
 import type { RowFormat } from "@/table/format";
@@ -229,8 +229,8 @@ export interface Arc {
 
 /** @returns the round corners that have a line to join. */
 export const arcs = (strokes: Strokes, sizes: Sizes, corners: Corners): Arc[] => {
-  const width = offsets(sizes.columns).at(-1) ?? 0;
-  const height = offsets(sizes.rows).at(-1) ?? 0;
+  const width = math.sum(sizes.columns);
+  const height = math.sum(sizes.rows);
   const arc = (top: boolean, left: boolean, radius: number): Arc[] => {
     const stroke = strokes.x.at(top ? 0 : -1)?.at(left ? 0 : -1);
     if (stroke == null || radius === 0) return [];

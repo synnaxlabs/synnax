@@ -10,22 +10,19 @@
 package framer_test
 
 import (
+	"bytes"
 	"fmt"
-	"strings"
+	"slices"
 	"sync/atomic"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/freighter"
-	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -35,10 +32,7 @@ import (
 )
 
 var _ = Describe("Calculation change stream breaker", func() {
-	var client freighter.ClientStream[
-		apiframer.StreamerRequest,
-		apiframer.StreamerResponse,
-	]
+	var client streamerClient
 	find := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		var ch channel.Channel
@@ -53,28 +47,17 @@ var _ = Describe("Calculation change stream breaker", func() {
 	// commit order, so settle commits a label and waits until a root stream gets it.
 	settle := func(ctx SpecContext) {
 		GinkgoHelper()
-		ch := find(ctx, "sy_label_set")
-		fence, server := freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(rootCtx(ctx), server) }()
-		Expect(fence.Send(apiframer.StreamerRequest{
-			Keys: channel.Keys{ch.Key()},
-		})).To(Succeed())
-		Expect(MustSucceed(fence.Receive()).Frame.Empty()).To(BeTrue())
+		ch := find(ctx, "sy_label_set").Key()
+		fence, done := serveStream(rootCtx(ctx), apiframer.StreamerRequest{
+			Keys: channel.Keys{ch},
+		})
 		l := label.Label{Key: uuid.New(), Name: "settle", Color: labelColor}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Create(ctx, &l)
 		})).To(Succeed())
-		for seen := false; !seen; {
-			res := MustSucceed(fence.Receive())
-			for _, series := range res.Frame.Get(ch.Key()).Series {
-				for sample := range series.Samples() {
-					seen = seen || strings.Contains(string(sample), l.Key.String())
-				}
-			}
+		for !slices.ContainsFunc(receiveSamples(fence, ch), func(s []byte) bool {
+			return bytes.Contains(s, []byte(l.Key.String()))
+		}) {
 		}
 		Expect(fence.CloseSend()).To(Succeed())
 		Eventually(ctx, done).Should(Receive(BeNil()))
@@ -96,22 +79,19 @@ var _ = Describe("Calculation change stream breaker", func() {
 			ctx,
 			append(svcframer.ResourceIDs(channel.Keys{ch.Key()}), granted...)...,
 		)
-		var server apiframer.StreamerStream
-		client, server = freightertestutil.NewStreams[
-			apiframer.StreamerRequest,
-			apiframer.StreamerResponse,
-		](ctx, buffers...)
-		done := make(chan error, 1)
-		go func() { done <- apiSvc.Stream(subjectCtx(ctx, u.ResourceID()), server) }()
-		Expect(client.Send(apiframer.StreamerRequest{
-			Keys:            channel.Keys{ch.Key()},
-			MissedRequested: missed,
-		})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+		var done <-chan error
+		client, done = serveStream(
+			subjectCtx(ctx, u.ResourceID()),
+			apiframer.StreamerRequest{
+				Keys:            channel.Keys{ch.Key()},
+				MissedRequested: missed,
+			},
+			buffers...,
+		)
 		return done
 	}
-	// openStream opens a stream of ch as serve does and closes it after the spec.
-	openStream := func(
+	// openServed opens a stream of ch as serve does and closes it after the spec.
+	openServed := func(
 		ctx SpecContext,
 		ch channel.Channel,
 		missed bool,
@@ -128,24 +108,12 @@ var _ = Describe("Calculation change stream breaker", func() {
 	// closes it after the spec.
 	open := func(ctx SpecContext, ch channel.Channel, granted ...resource.ID) {
 		GinkgoHelper()
-		openStream(ctx, ch, false, granted...)
+		openServed(ctx, ch, false, granted...)
 	}
 	// openMissed opens a stream as open does, which also asks for a missed marker.
 	openMissed := func(ctx SpecContext, ch channel.Channel, granted ...resource.ID) {
 		GinkgoHelper()
-		openStream(ctx, ch, true, granted...)
-	}
-	// samples returns the samples of ch in the next frame.
-	samples := func(ch channel.Channel) []string {
-		GinkgoHelper()
-		res := MustSucceed(client.Receive())
-		var out []string
-		for _, series := range res.Frame.Get(ch.Key()).Series {
-			for sample := range series.Samples() {
-				out = append(out, string(sample))
-			}
-		}
-		return out
+		openServed(ctx, ch, true, granted...)
 	}
 	// tally holds the samples of a channel that a stream received and whether it
 	// received a missed marker.
@@ -186,45 +154,6 @@ var _ = Describe("Calculation change stream breaker", func() {
 		}).Should(BeTrue())
 		Expect(t.samples.Load()).To(BeNumerically("<=", n))
 	}
-	virtual := func(ctx SpecContext) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	calculate := func(ctx SpecContext, expression string) calculation.Calculation {
-		GinkgoHelper()
-		output := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			Expression: expression,
-		}))
-		return MustSucceed(creator.CalculationOf(ctx, output.Key()))
-	}
-	setExpression := func(expression string) calculation.Action {
-		return calculation.NewSetExpressionAction(
-			calculation.SetExpressionPayload{Expression: expression},
-		)
-	}
-	edit := func(ctx SpecContext, c calculation.Calculation, expression string) {
-		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := svc.Calculation.NewWriter(tx).Apply(
-				ctx,
-				c.Key,
-				setExpression(expression),
-			)
-			return err
-		})).To(Succeed())
-	}
-	times := func(ch channel.Channel, n int) string {
-		return fmt.Sprintf("return %s * %d", ch.Name, n)
-	}
 	// links returns the calculation type and each channel that c links.
 	links := func(c calculation.Calculation) []resource.ID {
 		return append(
@@ -237,7 +166,8 @@ var _ = Describe("Calculation change stream breaker", func() {
 		"Should not send an edit that makes a calculation read a channel that the "+
 			"subject cannot read when a later edit in the same commit undoes it",
 		func(ctx SpecContext) {
-			visible, secret := virtual(ctx), virtual(ctx)
+			visible := createVirtual(ctx, telem.Float32T)
+			secret := createVirtual(ctx, telem.Float32T)
 			c := calculate(ctx, times(visible, 2))
 			ch := find(ctx, "sy_calculation_action_set")
 			open(ctx, ch, links(c)...)
@@ -250,7 +180,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 				_, err = w.Apply(ctx, c.Key, setExpression(times(visible, 3)))
 				return err
 			})).To(Succeed())
-			received := samples(ch)
+			received := receiveSamples(client, ch.Key())
 			Expect(received).ToNot(BeEmpty())
 			for _, s := range received {
 				Expect(s).ToNot(ContainSubstring(secret.Name))
@@ -263,7 +193,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		"Should check the oldest change that a lagging stream holds against the "+
 			"window of change checks",
 		func(ctx SpecContext, name string, past bool) {
-			in := virtual(ctx)
+			in := createVirtual(ctx, telem.Float32T)
 			c := calculate(ctx, times(in, 2))
 			ch := find(ctx, name)
 			// With no response buffer, the stream checks the first change and holds it
@@ -280,11 +210,11 @@ var _ = Describe("Calculation change stream breaker", func() {
 			for i := range edits {
 				edit(ctx, c, times(in, i+3))
 			}
-			Expect(samples(ch)).To(HaveLen(1))
+			Expect(receiveSamples(client, ch.Key())).To(HaveLen(1))
 			// A change checked ahead keeps the answer of its check after the check
 			// leaves the window.
 			for i := range ahead {
-				received := samples(ch)
+				received := receiveSamples(client, ch.Key())
 				Expect(received).To(HaveLen(1))
 				Expect(received[0]).To(ContainSubstring(times(in, i+4) + `"`))
 			}
@@ -295,10 +225,10 @@ var _ = Describe("Calculation change stream breaker", func() {
 			if past {
 				want++
 			}
-			next := make(chan []string, 1)
+			next := make(chan [][]byte, 1)
 			go func() {
 				defer GinkgoRecover()
-				next <- samples(ch)
+				next <- receiveSamples(client, ch.Key())
 			}()
 			select {
 			case received := <-next:
@@ -343,7 +273,8 @@ var _ = Describe("Calculation change stream breaker", func() {
 		"Should send the delete of a calculation only to a subject that may "+
 			"retrieve it",
 		func(ctx SpecContext) {
-			visible, secret := virtual(ctx), virtual(ctx)
+			visible := createVirtual(ctx, telem.Float32T)
+			secret := createVirtual(ctx, telem.Float32T)
 			readable := calculate(ctx, times(visible, 2))
 			denied := calculate(ctx, times(secret, 2))
 			ch := find(ctx, "sy_calculation_delete")
@@ -383,7 +314,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 			"stream lags 280 frames, or a missed marker for those it drops",
 		func(ctx SpecContext, name string) {
 			const edits = 280
-			in := virtual(ctx)
+			in := createVirtual(ctx, telem.Float32T)
 			c := calculate(ctx, times(in, 2))
 			ch := find(ctx, name)
 			openMissed(ctx, ch, links(c)...)
