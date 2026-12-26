@@ -10,7 +10,7 @@
 import { math, type xy } from "@synnaxlabs/x";
 
 import type { Extent } from "@/table/fill/plan";
-import type { Block } from "@/table/queries";
+import type { Block } from "@/table/layout";
 import { offsetOf } from "@/table/sizing";
 
 // How far the pointer goes into a row or column before the fill takes it, in px. The

@@ -15,7 +15,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
 import { useFill } from "@/table/fill/useFill";
-import { type Block, blockOf, type RowLayout } from "@/table/queries";
+import { type Block, blockOf, type RowLayout } from "@/table/layout";
 
 export interface UseProps {
   rows: RowLayout[];

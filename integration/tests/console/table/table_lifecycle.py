@@ -116,6 +116,7 @@ class TableLifecycle(ConsoleCase):
             self.test_multi_cell_variant_swap(interaction)
             self.test_drop_cell_type(interaction)
             self.test_drop_channel(interaction)
+            self.test_fill_handle(interaction)
             self.test_multi_cell_color_grouping(interaction)
             self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
@@ -706,6 +707,19 @@ class TableLifecycle(ConsoleCase):
         )
         table.undo()
         table.expect_cell_text(0, 0, "replaced")
+
+    def test_fill_handle(self, table: Table) -> None:
+        """Test that a drag of the fill handle counts on from a cell with a number."""
+        self.log("Testing the fill handle")
+        _grow(table, rows=2, cols=1)
+        table.set_cell_text(0, 0, "Heater 1")
+        table.set_cell_text(1, 0, "replaced")
+        table.select_cell(0, 0)
+        table.drag_fill_handle(1, 0)
+        table.expect_cell_text(1, 0, "Heater 2")
+        table.expect_cell_text(0, 0, "Heater 1")
+        table.undo()
+        table.expect_cell_text(1, 0, "replaced")
 
     def test_paste_properties(self, table: Table) -> None:
         """Test that pasted properties style a whole block and keep its text."""

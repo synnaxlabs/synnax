@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import type { Borders } from "@/table/borders";
-import { blockOf, findCellPosition, type RowLayout } from "@/table/queries";
+import { blockOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { rectOf, type Sizes } from "@/table/sizing";
 
 export interface OverlayProps extends Sizes {

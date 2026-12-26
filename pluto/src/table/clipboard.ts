@@ -16,15 +16,10 @@ import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import { setCellFill } from "@/table/format";
+import { setCellFillColor } from "@/table/format";
 import { growTo } from "@/table/insert";
-import {
-  blockOf,
-  findCellPosition,
-  layoutOf,
-  useDispatch,
-  useGetCurrent,
-} from "@/table/queries";
+import { blockOf, findCellPosition, layoutOf } from "@/table/layout";
+import { useDispatch, useGetCurrent } from "@/table/queries";
 import { type Need, widen } from "@/table/sizing";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
@@ -210,7 +205,7 @@ export const useClipboard = ({
       const { key } = target;
       changes.push(
         table.setCell({ cell: { key, config } }),
-        ...setCellFill(rows[y].key, target, fillColor),
+        ...setCellFillColor(rows[y].key, target, fillColor),
       );
       const isNew = y >= t.rows.length || x >= t.columns.length;
       borders.set(key, { ...(isNew ? outerLinesOf(grown, at[i]) : {}), ...lines });

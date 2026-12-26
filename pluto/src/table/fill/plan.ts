@@ -14,10 +14,10 @@ import { Channel } from "@/channel";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
-import { setCellFill } from "@/table/format";
+import { setCellFillColor } from "@/table/format";
 import { addCols, addRows, clearCopy, type Growth } from "@/table/insert";
+import { type Block, blockOf, layoutOf } from "@/table/layout";
 import type { Preview } from "@/table/preview";
-import { type Block, blockOf, layoutOf } from "@/table/queries";
 import { type Need, widen } from "@/table/sizing";
 
 /** How far a fill goes past the selected block. */
@@ -235,7 +235,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
 
       changes.push(
         table.setCell({ cell: { key, config } }),
-        ...setCellFill(grown.rows[y].key, target, source.fillColor),
+        ...setCellFillColor(grown.rows[y].key, target, source.fillColor),
       );
       borders.set(
         key,

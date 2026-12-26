@@ -13,7 +13,7 @@ import { Cursor } from "@synnaxlabs/lyra/cursor";
 import type { PointerEventHandler, ReactElement } from "react";
 
 import { CSS } from "@/css";
-import type { Block } from "@/table/queries";
+import type { Block } from "@/table/layout";
 import { offsetOf, type Sizes } from "@/table/sizing";
 
 export interface HandleProps extends Sizes {

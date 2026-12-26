@@ -388,7 +388,7 @@ describe("table clipboard", () => {
       const result = await renderClipboard(["e"]);
       const { retrieve } = result.current;
       await client.tables.dispatch(retrieve?.key ?? "", [
-        ...Table.setFill(retrieve?.rows ?? [], ["e"], RED),
+        ...Table.setFillColor(retrieve?.rows ?? [], ["e"], RED),
         ...Table.Borders.set(retrieve?.rows ?? [], ["b"], "bottom", THICK),
       ]);
       await waitFor(() =>
@@ -406,7 +406,7 @@ describe("table clipboard", () => {
       const { retrieve } = result.current;
       await client.tables.dispatch(
         retrieve?.key ?? "",
-        Table.setFill(retrieve?.rows ?? [], ["e"], RED),
+        Table.setFillColor(retrieve?.rows ?? [], ["e"], RED),
       );
       await waitFor(() =>
         expect(cellOf(result.current.retrieve, "e")?.fillColor).toEqual(RED),
@@ -458,7 +458,7 @@ describe("table clipboard", () => {
       await client.tables.dispatch(key, [
         table.resizeRow({ key: rows[2].key, size: 50 }),
         table.resizeCol({ key: columns[2].key, size: 120 }),
-        ...Table.setFill(rows, ["h"], RED),
+        ...Table.setFillColor(rows, ["h"], RED),
         ...Table.Borders.set(rows, all, "outside", LINE),
       ]);
       await waitFor(() =>

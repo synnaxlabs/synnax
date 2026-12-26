@@ -14,7 +14,7 @@ import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import { bindEntry, variantOf } from "@/table/drop/bind";
 import { type Growth, growTo } from "@/table/insert";
-import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
+import { blockOf, findCellPosition, layoutOf } from "@/table/layout";
 import { type Need, widen } from "@/table/sizing";
 
 /** A cell that a drop changes. */
