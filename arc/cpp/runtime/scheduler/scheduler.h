@@ -302,6 +302,7 @@ public:
         this->paths_reported = false;
         for (auto &sc: this->scopes) {
             sc.active = false;
+            sc.partial = false;
             sc.active_step = NO_INDEX;
         }
         for (auto &n: this->nodes) {
