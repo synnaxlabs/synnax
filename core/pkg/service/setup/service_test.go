@@ -108,7 +108,7 @@ var _ = Describe("ServiceConfig", func() {
 var _ = Describe("Service", func() {
 	const (
 		username = "synnax"
-		made     = "MADEBYTHECORE"
+		made     = "MADE-BY-THE-CORE"
 	)
 	var (
 		disk      *slowDB
@@ -183,7 +183,7 @@ var _ = Describe("Service", func() {
 		reports := watch(ctx)
 		Eventually(reports).Should(Receive(left))
 		By("Not reporting it again after the change of another password")
-		set(ctx, other, "alice", "p")
+		set(ctx, other, "alice", "synnax-password")
 		By("Reporting that nothing is left")
 		set(ctx, root, username, "a password of a person")
 		Eventually(reports).Should(Receive(BeNil()))
@@ -234,7 +234,7 @@ var _ = Describe("Service", func() {
 			To(Equal("failed to find if the first setup is left"))
 		Expect(os.Remove(cfg.PasswordFile)).To(Succeed())
 		Expect(os.WriteFile(cfg.PasswordFile, []byte(made), 0o600)).To(Succeed())
-		set(ctx, other, "alice", "p")
+		set(ctx, other, "alice", "synnax-password")
 		Eventually(reports).Should(Receive(left))
 	})
 
@@ -248,7 +248,10 @@ var _ = Describe("Service", func() {
 		go func() {
 			_, err := passwords.Authenticate(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
-					Credentials: auth.Credentials{Username: username, Password: "p"},
+					Credentials: auth.Credentials{
+						Username: username,
+						Password: "synnax-password",
+					},
 				},
 			})
 			login <- err

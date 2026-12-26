@@ -292,11 +292,11 @@ var _ = Describe("API keys", func() {
 		)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
+		bob = createUser(ctx, "bob-"+uuid.New().String(), "synnax-password")
+		eng = createUser(ctx, "eng-"+uuid.New().String(), "synnax-password")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
-		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -388,7 +388,11 @@ var _ = Describe("API keys", func() {
 				func(
 					ctx SpecContext,
 				) {
-					carol := createUser(ctx, "carol-"+uuid.New().String(), "p")
+					carol := createUser(
+						ctx,
+						"carol-"+uuid.New().String(),
+						"synnax-password",
+					)
 					p := MustSucceed(rbactestutil.Grant(
 						ctx,
 						db,
@@ -398,7 +402,10 @@ var _ = Describe("API keys", func() {
 						[]access.Action{access.ActionCreate, access.ActionRetrieve},
 						rackID,
 					))
-					carolToken := logIn(ctx, passwordProof(carol.Name, "p"))
+					carolToken := logIn(
+						ctx,
+						passwordProof(carol.Name, "synnax-password"),
+					)
 					req := apiapikey.CreateRequest{Subject: rackID, Name: "driver"}
 					MustSucceed(send(ctx, carolToken, req))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

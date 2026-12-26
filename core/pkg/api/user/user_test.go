@@ -64,7 +64,7 @@ func createUser(ctx SpecContext, username string) user.User {
 	))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "p"))
+			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "synnax-password"))
 	})).To(Succeed())
 	return u
 }
@@ -633,7 +633,7 @@ var _ = Describe("Service", func() {
 						ctx,
 						created.ResourceID(),
 						username,
-						hash(passwordSvc, "password"),
+						hash(passwordSvc, "synnax-password"),
 					)
 				})).To(Succeed())
 				Expect(del(
@@ -646,7 +646,7 @@ var _ = Describe("Service", func() {
 						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(logIn(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "synnax-password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -696,7 +696,7 @@ var _ = Describe("Service", func() {
 				role.ResourceID(roleOf(ctx, u.Key)),
 			))
 			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
-			Expect(logIn(ctx, u.Name, "p")).Error().
+			Expect(logIn(ctx, u.Name, "synnax-password")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse to delete the root user", func(ctx SpecContext) {

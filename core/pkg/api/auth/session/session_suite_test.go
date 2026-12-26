@@ -58,7 +58,10 @@ var (
 	createKey  func(context.Context, resource.ID) string
 	grant      func(context.Context, user.Key, access.Action, resource.ID)
 	root       user.User
-	creds      = auth.Credentials{Username: "api-session-suite-root", Password: "p"}
+	creds      = auth.Credentials{
+		Username: "api-session-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {

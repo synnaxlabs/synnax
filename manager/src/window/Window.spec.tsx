@@ -513,24 +513,27 @@ describe("Window", () => {
       fireEvent.click(button(/^Finish setup/));
       expect(change).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText("New password"), {
-        target: { value: " a secret " },
+        target: { value: " a long secret " },
       });
       fireEvent.click(button(/^Finish setup/));
-      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, " a secret ");
+      expect(change).toHaveBeenCalledExactlyOnceWith(
+        { type: "setup" },
+        " a long secret ",
+      );
     });
 
     it("should keep the password after a failure, and drop it once it is set", () => {
       const { setCore } = renderWindow(left);
       const field = (): HTMLElement | null => screen.queryByLabelText("New password");
       fireEvent.change(screen.getByLabelText("New password"), {
-        target: { value: "secret" },
+        target: { value: "a-long-password" },
       });
       const request = { change: { type: "setup" } } as const;
       setCore({ ...left, request });
       expect(field()).toHaveProperty("disabled", true);
       setCore({ ...left, request: { ...request, error: "raw" } });
       expect(screen.getByText("Failed to set the password")).toBeTruthy();
-      expect(field()).toHaveProperty("value", "secret");
+      expect(field()).toHaveProperty("value", "a-long-password");
       setCore(pretendSnapshot());
       expect(field()).toBeNull();
       setCore(left);

@@ -230,7 +230,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "root", Password: "p"},
+			auth.Credentials{Username: "root", Password: "synnax-password"},
 			builtinRoles.OwnerKey,
 		))
 		// Cores up to v0.53 converted permissions to roles and set this flag.

@@ -580,7 +580,7 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("secret"))
+			h := MustSucceed(svc.Password.Hash("synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
@@ -593,12 +593,12 @@ var _ = Describe("Write", func() {
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored"))
+				stored := MustSucceed(svc.Password.Hash("stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed"))
+				changed := MustSucceed(svc.Password.Hash("changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(

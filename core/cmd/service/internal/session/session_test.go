@@ -40,7 +40,7 @@ import (
 // The configs start a Core that touches no other Core on the computer.
 const (
 	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-		"password: test-password\n"
+		"password: synnax-password\n"
 	valid = onDisk + "mem: true\n"
 )
 
@@ -150,7 +150,7 @@ var _ = Describe("Run", func() {
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Requests of an administrator", func() {
-		const secret = "test-password"
+		const secret = "synnax-password"
 		logIn := func() testutil.Client {
 			GinkgoHelper()
 			address := read().Addresses[0]
@@ -304,18 +304,18 @@ var _ = Describe("Run", func() {
 			SpecTimeout(time.Minute)),
 		Entry("a password that is a list", "password: [SECRET]",
 			SpecTimeout(time.Minute)),
-		Entry("a license key", "password: test-password\nlicense-key: SECRET",
+		Entry("a license key", "password: synnax-password\nlicense-key: SECRET",
 			SpecTimeout(time.Minute)),
-		Entry("an encryption key", "password: test-password\nsecrets-key: SECRET",
+		Entry("an encryption key", "password: synnax-password\nsecrets-key: SECRET",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret of a provider with no issuer",
-			"password: test-password\noidc-providers: [{client-secret: SECRET}]",
+			"password: synnax-password\noidc-providers: [{client-secret: SECRET}]",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret that is a list",
-			"password: test-password\noidc-providers: [{client-secret: [SECRET]}]",
+			"password: synnax-password\noidc-providers: [{client-secret: [SECRET]}]",
 			SpecTimeout(time.Minute)),
 		Entry("a client secret where the list has text",
-			"password: test-password\noidc-providers: SECRET",
+			"password: synnax-password\noidc-providers: SECRET",
 			SpecTimeout(time.Minute)),
 	)
 

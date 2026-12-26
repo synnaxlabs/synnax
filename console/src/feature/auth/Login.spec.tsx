@@ -737,7 +737,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
     };
@@ -785,7 +785,7 @@ describe("Auth login", () => {
       expect(server.redeemed).toEqual([
         {
           token: INVITE_CODE,
-          credentials: { username: "ada", password: "secret" },
+          credentials: { username: "ada", password: "invited-password" },
           cookie: false,
         },
       ]);
@@ -1452,7 +1452,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
@@ -1471,7 +1471,7 @@ describe("Auth login", () => {
         target: { value: "ada" },
       });
       fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
+        target: { value: "invited-password" },
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() =>

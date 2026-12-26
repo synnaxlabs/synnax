@@ -60,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	creds := auth.Credentials{Username: "root", Password: "p"}
+	creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 	svc = MustOpenContext(layer.Open(
 		ctx,
 		node,

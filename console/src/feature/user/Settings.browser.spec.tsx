@@ -37,7 +37,7 @@ import {
 
 const client = createTestClient();
 
-const PASSWORD = "password123";
+const PASSWORD = "synnax-password";
 
 interface Login {
   u: user.User;
@@ -127,7 +127,7 @@ describe("User.ProfileSettings", () => {
   it("should change the logged-in user's password", async () => {
     const { username, as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
-    const next = "changed123";
+    const next = "changed-password";
     await type("Current password", PASSWORD);
     await type("New password", next);
     await act(async () => {

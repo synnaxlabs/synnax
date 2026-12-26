@@ -178,7 +178,7 @@ describe("oidc", () => {
       const core = { key: "alpha", host: "localhost", port: 9090, insecure: false };
       await Core.redeemInviteWithPassword({ ...core, cnsa2: true }, "invite", {
         username: "ada",
-        password: "secret",
+        password: "invited-password",
       });
       expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
         host: "localhost",

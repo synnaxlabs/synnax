@@ -257,9 +257,9 @@ class TestPickle:
     def test_changed_password(self, core: _FakeCore) -> None:
         """Should log in with the password that the client set for itself."""
         client = core.connect()
-        client.auth.passwords.set("new", current_password=_PASSWORD)
+        client.auth.passwords.set("the-new-password", current_password=_PASSWORD)
         assert _send(client).auth.authenticated
-        uses_new = core.proofs[1]["password"] == "new"
+        uses_new = core.proofs[1]["password"] == "the-new-password"
         assert uses_new
 
     def test_rotated_api_key(self, core: _FakeCore) -> None:
