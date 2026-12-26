@@ -134,8 +134,10 @@ const deletePreviewZSchema = z.object({
   /** size is the disk space of the samples that the delete takes. */
   size: telem.sizeZ,
   /**
-   * freed is the disk space that the delete gives back. It is less than size when the
-   * samples share a file with samples that stay.
+   * freed is the disk space that the delete gives back. It can be less than size,
+   * because a file with samples that stay gives back space only once enough of it is
+   * deleted. It can be more than size, because it counts what earlier deletes left in
+   * the same files.
    */
   freed: telem.sizeZ,
   /**

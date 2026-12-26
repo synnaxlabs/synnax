@@ -46,8 +46,10 @@ type RangeLoss struct {
 type DeletePreview struct {
 	// Size is the disk space of the samples that the delete takes.
 	Size telem.Size `json:"size" msgpack:"size"`
-	// Freed is the disk space that the delete gives back. It is less than size when the
-	// samples share a file with samples that stay.
+	// Freed is the disk space that the delete gives back. It can be less than size,
+	// because a file with samples that stay gives back space only once enough of it is
+	// deleted. It can be more than size, because it counts what earlier deletes left in
+	// the same files.
 	Freed telem.Size `json:"freed" msgpack:"freed"`
 	// InRanges is the part of size that lies in ranges, those of hidden_ranges
 	// included. Samples in more than one range count once.
