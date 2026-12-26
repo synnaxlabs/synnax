@@ -191,6 +191,7 @@ csvg
 curlu
 curlupart
 dacl
+dacs
 daqmx
 dataless
 dbirth
@@ -440,9 +441,12 @@ legacyv
 lerp
 libayatana
 liberrors
+libfake
 libgcrypt
 liblto
 libmodbus
+libnidaqmx
+libold
 libopenblas
 librsvg
 libwebkit
@@ -453,8 +457,10 @@ lineplotversions
 linkobj
 linkopt
 linkopts
+linkshared
 linspace
 ljdevice
+ljmapi
 ljme
 llms
 llvmpipe
@@ -521,6 +527,7 @@ nestif
 nethttp
 netsh
 networkidle
+nicaiu
 nichassis
 nico
 nidaqmx

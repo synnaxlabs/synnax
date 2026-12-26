@@ -1073,26 +1073,6 @@ public:
         return 0;
     }
 
-    int32 CreateAIPowerChan(
-        TaskHandle task,
-        const char physicalChannel[],
-        const char nameToAssignToChannel[],
-        float64 voltageSetpoint,
-        float64 currentSetpoint,
-        bool32 outputEnable
-    ) override {
-        nlohmann::json args = nlohmann::json::object();
-        if (physicalChannel != nullptr)
-            args["physicalChannel"] = std::string(physicalChannel);
-        if (nameToAssignToChannel != nullptr)
-            args["nameToAssignToChannel"] = std::string(nameToAssignToChannel);
-        args["voltageSetpoint"] = voltageSetpoint;
-        args["currentSetpoint"] = currentSetpoint;
-        args["outputEnable"] = outputEnable;
-        this->calls.push_back({{"fn", "CreateAIPowerChan"}, {"args", args}});
-        return 0;
-    }
-
     int32 CreateAIPressureBridgePolynomialChan(
         TaskHandle task,
         const char physicalChannel[],
@@ -4898,70 +4878,6 @@ public:
         args["sampsPerChanRead"] = "<ptr>";
         args["reserved"] = "<ptr>";
         this->calls.push_back({{"fn", "ReadDigitalU8"}, {"args", args}});
-        return 0;
-    }
-
-    int32 ReadPowerBinaryI16(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        int16 readArrayVoltage[],
-        int16 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) override {
-        nlohmann::json args = nlohmann::json::object();
-        args["numSampsPerChan"] = numSampsPerChan;
-        args["timeout"] = timeout;
-        args["fillMode"] = fillMode;
-        if (readArrayVoltage != nullptr) args["readArrayVoltage"] = "<array>";
-        if (readArrayCurrent != nullptr) args["readArrayCurrent"] = "<array>";
-        args["arraySizeInSamps"] = arraySizeInSamps;
-        args["sampsPerChanRead"] = "<ptr>";
-        args["reserved"] = "<ptr>";
-        this->calls.push_back({{"fn", "ReadPowerBinaryI16"}, {"args", args}});
-        return 0;
-    }
-
-    int32 ReadPowerF64(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        float64 readArrayVoltage[],
-        float64 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) override {
-        nlohmann::json args = nlohmann::json::object();
-        args["numSampsPerChan"] = numSampsPerChan;
-        args["timeout"] = timeout;
-        args["fillMode"] = fillMode;
-        if (readArrayVoltage != nullptr) args["readArrayVoltage"] = "<array>";
-        if (readArrayCurrent != nullptr) args["readArrayCurrent"] = "<array>";
-        args["arraySizeInSamps"] = arraySizeInSamps;
-        args["sampsPerChanRead"] = "<ptr>";
-        args["reserved"] = "<ptr>";
-        this->calls.push_back({{"fn", "ReadPowerF64"}, {"args", args}});
-        return 0;
-    }
-
-    int32 ReadPowerScalarF64(
-        TaskHandle task,
-        float64 timeout,
-        float64 *voltage,
-        float64 *current,
-        bool32 *reserved
-    ) override {
-        nlohmann::json args = nlohmann::json::object();
-        args["timeout"] = timeout;
-        args["voltage"] = "<ptr>";
-        args["current"] = "<ptr>";
-        args["reserved"] = "<ptr>";
-        this->calls.push_back({{"fn", "ReadPowerScalarF64"}, {"args", args}});
         return 0;
     }
 

@@ -428,14 +428,6 @@ public:
         int32 acExcitWireMode,
         const char customScaleName[]
     ) = 0;
-    virtual int32 CreateAIPowerChan(
-        TaskHandle task,
-        const char physicalChannel[],
-        const char nameToAssignToChannel[],
-        float64 voltageSetpoint,
-        float64 currentSetpoint,
-        bool32 outputEnable
-    ) = 0;
     virtual int32 CreateAIPressureBridgePolynomialChan(
         TaskHandle task,
         const char physicalChannel[],
@@ -1892,35 +1884,6 @@ public:
         uInt8 readArray[],
         uInt32 arraySizeInSamps,
         int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) = 0;
-    virtual int32 ReadPowerBinaryI16(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        int16 readArrayVoltage[],
-        int16 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) = 0;
-    virtual int32 ReadPowerF64(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        float64 readArrayVoltage[],
-        float64 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) = 0;
-    virtual int32 ReadPowerScalarF64(
-        TaskHandle task,
-        float64 timeout,
-        float64 *voltage,
-        float64 *current,
         bool32 *reserved
     ) = 0;
     virtual int32 ReadRaw(

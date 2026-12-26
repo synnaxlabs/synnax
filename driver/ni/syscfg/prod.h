@@ -18,9 +18,14 @@
 namespace driver::ni::syscfg {
 class ProdAPI final : public API {
 public:
-    explicit ProdAPI(std::unique_ptr<x::lib::Shared> &lib_);
-
+    /// @brief loads the library that NI installs.
     static std::pair<std::shared_ptr<API>, x::errors::Error> load();
+
+    /// @brief loads the library at the given path.
+    /// @returns x::lib::LOAD_ERROR when the library does not load, or when it lacks a
+    /// function that every scan calls.
+    static std::pair<std::shared_ptr<API>, x::errors::Error>
+    load(const std::string &library);
 
     NISYSCFGCFUNC InitializeSession(
         const char *targetName,
@@ -123,5 +128,10 @@ private:
 
     std::unique_ptr<x::lib::Shared> lib;
     FunctionPointers function_pointers{};
+
+    ProdAPI(
+        std::unique_ptr<x::lib::Shared> lib,
+        const FunctionPointers &function_pointers
+    );
 };
 }

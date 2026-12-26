@@ -20,11 +20,16 @@
 namespace driver::ni::daqmx {
 class ProdAPI final : public API {
 public:
-    explicit ProdAPI(std::unique_ptr<x::lib::Shared> &lib_);
-
     ~ProdAPI() override;
 
+    /// @brief loads the library that NI installs.
     static std::pair<std::shared_ptr<API>, x::errors::Error> load();
+
+    /// @brief loads the library at the given path.
+    /// @returns x::lib::LOAD_ERROR when the library does not load, or when it lacks a
+    /// function that every task calls.
+    static std::pair<std::shared_ptr<API>, x::errors::Error>
+    load(const std::string &library);
 
     int32 AddCDAQSyncConnection(const char portList[]) override;
 
@@ -482,15 +487,6 @@ public:
         float64 voltageExcitFreq,
         int32 acExcitWireMode,
         const char customScaleName[]
-    ) override;
-
-    int32 CreateAIPowerChan(
-        TaskHandle task,
-        const char physicalChannel[],
-        const char nameToAssignToChannel[],
-        float64 voltageSetpoint,
-        float64 currentSetpoint,
-        bool32 outputEnable
     ) override;
 
     int32 CreateAIPressureBridgePolynomialChan(
@@ -3076,38 +3072,6 @@ public:
         bool32 *reserved
     ) override;
 
-    int32 ReadPowerBinaryI16(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        int16 readArrayVoltage[],
-        int16 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) override;
-
-    int32 ReadPowerF64(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        float64 readArrayVoltage[],
-        float64 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    ) override;
-
-    int32 ReadPowerScalarF64(
-        TaskHandle task,
-        float64 timeout,
-        float64 *voltage,
-        float64 *current,
-        bool32 *reserved
-    ) override;
-
     int32 ReadRaw(
         TaskHandle task,
         int32 numSampsPerChan,
@@ -5375,5 +5339,10 @@ private:
 
     FunctionPointers function_pointers{};
     std::unique_ptr<x::lib::Shared> lib;
+
+    ProdAPI(
+        std::unique_ptr<x::lib::Shared> lib,
+        const FunctionPointers &function_pointers
+    );
 };
 }

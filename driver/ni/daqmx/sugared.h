@@ -40,6 +40,13 @@ inline const x::errors::Error MISSED_SAMPLE_CLOCK = CRITICAL_ERROR.sub("209802")
 inline const x::errors::Error MISSED_SAMPLE_CLOCKS = CRITICAL_ERROR.sub("201027");
 inline const x::errors::Error WRITE_LATE = CRITICAL_ERROR.sub("209801");
 inline const x::errors::Error MULTIPLE_WRITES_PER_CLOCK = CRITICAL_ERROR.sub("200748");
+/// @brief the installed NI-DAQmx library lacks the function that was called.
+inline const auto FUNCTION_NOT_IN_LIBRARY = x::errors::Error(
+    CRITICAL_ERROR.sub("200091"),
+    "The installed NI-DAQmx library is too old for this. Install a newer version, then "
+    "restart the Driver: " +
+        LIBRARY_INFO.url
+);
 inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
     "The device is temporarily unreachable."
@@ -455,14 +462,6 @@ public:
         float64 voltageExcitFreq,
         int32 acExcitWireMode,
         const char customScaleName[]
-    );
-    x::errors::Error CreateAIPowerChan(
-        TaskHandle task,
-        const char physicalChannel[],
-        const char nameToAssignToChannel[],
-        float64 voltageSetpoint,
-        float64 currentSetpoint,
-        bool32 outputEnable
     );
     x::errors::Error CreateAIPressureBridgePolynomialChan(
         TaskHandle task,
@@ -1869,35 +1868,6 @@ public:
         uInt8 readArray[],
         uInt32 arraySizeInSamps,
         int32 *sampsPerChanRead,
-        bool32 *reserved
-    );
-    x::errors::Error ReadPowerBinaryI16(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        int16 readArrayVoltage[],
-        int16 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    );
-    x::errors::Error ReadPowerF64(
-        TaskHandle task,
-        int32 numSampsPerChan,
-        float64 timeout,
-        int32 fillMode,
-        float64 readArrayVoltage[],
-        float64 readArrayCurrent[],
-        uInt32 arraySizeInSamps,
-        int32 *sampsPerChanRead,
-        bool32 *reserved
-    );
-    x::errors::Error ReadPowerScalarF64(
-        TaskHandle task,
-        float64 timeout,
-        float64 *voltage,
-        float64 *current,
         bool32 *reserved
     );
     x::errors::Error ReadRaw(

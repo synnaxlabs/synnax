@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <cstring>
 #include <memory>
+#include <string>
+#include <type_traits>
 #include <utility>
+
+#include "absl/log/log.h"
 
 #include "x/cpp/lib/lib.h"
 
@@ -25,1847 +28,505 @@ static const std::string LIB_NAME = "libnidaqmx.so.1";
 
 const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
 
-std::pair<std::shared_ptr<API>, x::errors::Error> ProdAPI::load() {
-    auto lib = std::make_unique<x::lib::Shared>(LIB_NAME);
-    if (!lib->load()) return {nullptr, LOAD_ERROR};
-    return {std::make_shared<ProdAPI>(lib), x::errors::Error()};
+namespace {
+/// @brief stands in for a function that the library lacks.
+template<typename Function>
+struct Missing;
+
+template<typename... Args>
+struct Missing<int32(__CFUNC *)(Args...)> {
+    static int32 __CFUNC call(Args...) { return DAQmxErrorFunctionNotInLibrary; }
+};
+
+template<typename... Args>
+struct Missing<int32(__CFUNC_C *)(Args..., ...)> {
+    static int32 __CFUNC_C call(Args..., ...) { return DAQmxErrorFunctionNotInLibrary; }
+};
 }
 
-ProdAPI::ProdAPI(std::unique_ptr<x::lib::Shared> &lib_): lib(std::move(lib_)) {
-    memset(&function_pointers, 0, sizeof(function_pointers));
-    function_pointers
-        .AddCDAQSyncConnection = reinterpret_cast<AddCDAQSyncConnectionPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxAddCDAQSyncConnection"))
-    );
-    function_pointers.AddGlobalChansToTask = reinterpret_cast<AddGlobalChansToTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxAddGlobalChansToTask"))
-    );
-    function_pointers.AddNetworkDevice = reinterpret_cast<AddNetworkDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxAddNetworkDevice"))
-    );
-    function_pointers.AreConfiguredCDAQSyncPortsDisconnected = reinterpret_cast<
-        AreConfiguredCDAQSyncPortsDisconnectedPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxAreConfiguredCDAQSyncPortsDisconnected")
-    ));
-    function_pointers.AutoConfigureCDAQSyncConnections = reinterpret_cast<
-        AutoConfigureCDAQSyncConnectionsPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxAutoConfigureCDAQSyncConnections"))
-    );
-    function_pointers
-        .CalculateReversePolyCoeff = reinterpret_cast<CalculateReversePolyCoeffPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCalculateReversePolyCoeff"))
-    );
-    function_pointers.CfgAnlgEdgeRefTrig = reinterpret_cast<CfgAnlgEdgeRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgEdgeRefTrig"))
-    );
-    function_pointers.CfgAnlgEdgeStartTrig = reinterpret_cast<CfgAnlgEdgeStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgEdgeStartTrig"))
-    );
-    function_pointers
-        .CfgAnlgMultiEdgeRefTrig = reinterpret_cast<CfgAnlgMultiEdgeRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgMultiEdgeRefTrig"))
-    );
-    function_pointers
-        .CfgAnlgMultiEdgeStartTrig = reinterpret_cast<CfgAnlgMultiEdgeStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgMultiEdgeStartTrig"))
-    );
-    function_pointers.CfgAnlgWindowRefTrig = reinterpret_cast<CfgAnlgWindowRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgWindowRefTrig"))
-    );
-    function_pointers
-        .CfgAnlgWindowStartTrig = reinterpret_cast<CfgAnlgWindowStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgAnlgWindowStartTrig"))
-    );
-    function_pointers.CfgBurstHandshakingTimingExportClock = reinterpret_cast<
-        CfgBurstHandshakingTimingExportClockPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxCfgBurstHandshakingTimingExportClock")
-    ));
-    function_pointers.CfgBurstHandshakingTimingImportClock = reinterpret_cast<
-        CfgBurstHandshakingTimingImportClockPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxCfgBurstHandshakingTimingImportClock")
-    ));
-    function_pointers
-        .CfgChangeDetectionTiming = reinterpret_cast<CfgChangeDetectionTimingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgChangeDetectionTiming"))
-    );
-    function_pointers.CfgDigEdgeRefTrig = reinterpret_cast<CfgDigEdgeRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgDigEdgeRefTrig"))
-    );
-    function_pointers.CfgDigEdgeStartTrig = reinterpret_cast<CfgDigEdgeStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgDigEdgeStartTrig"))
-    );
-    function_pointers.CfgDigPatternRefTrig = reinterpret_cast<CfgDigPatternRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgDigPatternRefTrig"))
-    );
-    function_pointers
-        .CfgDigPatternStartTrig = reinterpret_cast<CfgDigPatternStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgDigPatternStartTrig"))
-    );
-    function_pointers.CfgHandshakingTiming = reinterpret_cast<CfgHandshakingTimingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgHandshakingTiming"))
-    );
-    function_pointers.CfgImplicitTiming = reinterpret_cast<CfgImplicitTimingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgImplicitTiming"))
-    );
-    function_pointers.CfgInputBuffer = reinterpret_cast<CfgInputBufferPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgInputBuffer"))
-    );
-    function_pointers.CfgOutputBuffer = reinterpret_cast<CfgOutputBufferPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgOutputBuffer"))
-    );
-    function_pointers
-        .CfgPipelinedSampClkTiming = reinterpret_cast<CfgPipelinedSampClkTimingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgPipelinedSampClkTiming"))
-    );
-    function_pointers.CfgSampClkTiming = reinterpret_cast<CfgSampClkTimingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgSampClkTiming"))
-    );
-    function_pointers.CfgTimeStartTrig = reinterpret_cast<CfgTimeStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgTimeStartTrig"))
-    );
-    function_pointers
-        .CfgWatchdogAOExpirStates = reinterpret_cast<CfgWatchdogAOExpirStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgWatchdogAOExpirStates"))
-    );
-    function_pointers
-        .CfgWatchdogCOExpirStates = reinterpret_cast<CfgWatchdogCOExpirStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgWatchdogCOExpirStates"))
-    );
-    function_pointers
-        .CfgWatchdogDOExpirStates = reinterpret_cast<CfgWatchdogDOExpirStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCfgWatchdogDOExpirStates"))
-    );
-    function_pointers.ClearTEDS = reinterpret_cast<ClearTEDSPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxClearTEDS"))
-    );
-    function_pointers.ClearTask = reinterpret_cast<ClearTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxClearTask"))
-    );
-    function_pointers.ConfigureLogging = reinterpret_cast<ConfigureLoggingPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxConfigureLogging"))
-    );
-    function_pointers.ConfigureTEDS = reinterpret_cast<ConfigureTEDSPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxConfigureTEDS"))
-    );
-    function_pointers.ConnectTerms = reinterpret_cast<ConnectTermsPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxConnectTerms"))
-    );
-    function_pointers.ControlWatchdogTask = reinterpret_cast<ControlWatchdogTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxControlWatchdogTask"))
-    );
-    function_pointers.CreateAIAccel4WireDCVoltageChan = reinterpret_cast<
-        CreateAIAccel4WireDCVoltageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIAccel4WireDCVoltageChan"))
-    );
-    function_pointers.CreateAIAccelChan = reinterpret_cast<CreateAIAccelChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIAccelChan"))
-    );
-    function_pointers
-        .CreateAIAccelChargeChan = reinterpret_cast<CreateAIAccelChargeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIAccelChargeChan"))
-    );
-    function_pointers.CreateAIBridgeChan = reinterpret_cast<CreateAIBridgeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIBridgeChan"))
-    );
-    function_pointers.CreateAIChargeChan = reinterpret_cast<CreateAIChargeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIChargeChan"))
-    );
-    function_pointers.CreateAICurrentChan = reinterpret_cast<CreateAICurrentChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAICurrentChan"))
-    );
-    function_pointers
-        .CreateAICurrentRMSChan = reinterpret_cast<CreateAICurrentRMSChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAICurrentRMSChan"))
-    );
-    function_pointers.CreateAIForceBridgePolynomialChan = reinterpret_cast<
-        CreateAIForceBridgePolynomialChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIForceBridgePolynomialChan"))
-    );
-    function_pointers.CreateAIForceBridgeTableChan = reinterpret_cast<
-        CreateAIForceBridgeTableChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIForceBridgeTableChan"))
-    );
-    function_pointers.CreateAIForceBridgeTwoPointLinChan = reinterpret_cast<
-        CreateAIForceBridgeTwoPointLinChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIForceBridgeTwoPointLinChan"))
-    );
-    function_pointers
-        .CreateAIForceIEPEChan = reinterpret_cast<CreateAIForceIEPEChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIForceIEPEChan"))
-    );
-    function_pointers
-        .CreateAIFreqVoltageChan = reinterpret_cast<CreateAIFreqVoltageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIFreqVoltageChan"))
-    );
-    function_pointers
-        .CreateAIMicrophoneChan = reinterpret_cast<CreateAIMicrophoneChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIMicrophoneChan"))
-    );
-    function_pointers.CreateAIPosEddyCurrProxProbeChan = reinterpret_cast<
-        CreateAIPosEddyCurrProxProbeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIPosEddyCurrProxProbeChan"))
-    );
-    function_pointers.CreateAIPosLVDTChan = reinterpret_cast<CreateAIPosLVDTChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIPosLVDTChan"))
-    );
-    function_pointers.CreateAIPosRVDTChan = reinterpret_cast<CreateAIPosRVDTChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIPosRVDTChan"))
-    );
-    function_pointers.CreateAIPressureBridgePolynomialChan = reinterpret_cast<
-        CreateAIPressureBridgePolynomialChanPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxCreateAIPressureBridgePolynomialChan")
-    ));
-    function_pointers.CreateAIPressureBridgeTableChan = reinterpret_cast<
-        CreateAIPressureBridgeTableChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIPressureBridgeTableChan"))
-    );
-    function_pointers.CreateAIPressureBridgeTwoPointLinChan = reinterpret_cast<
-        CreateAIPressureBridgeTwoPointLinChanPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxCreateAIPressureBridgeTwoPointLinChan")
-    ));
-    function_pointers.CreateAIRTDChan = reinterpret_cast<CreateAIRTDChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIRTDChan"))
-    );
-    function_pointers
-        .CreateAIResistanceChan = reinterpret_cast<CreateAIResistanceChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIResistanceChan"))
-    );
-    function_pointers.CreateAIRosetteStrainGageChan = reinterpret_cast<
-        CreateAIRosetteStrainGageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIRosetteStrainGageChan"))
-    );
-    function_pointers
-        .CreateAIStrainGageChan = reinterpret_cast<CreateAIStrainGageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIStrainGageChan"))
-    );
-    function_pointers.CreateAITempBuiltInSensorChan = reinterpret_cast<
-        CreateAITempBuiltInSensorChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAITempBuiltInSensorChan"))
-    );
-    function_pointers.CreateAIThrmcplChan = reinterpret_cast<CreateAIThrmcplChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIThrmcplChan"))
-    );
-    function_pointers
-        .CreateAIThrmstrChanIex = reinterpret_cast<CreateAIThrmstrChanIexPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIThrmstrChanIex"))
-    );
-    function_pointers
-        .CreateAIThrmstrChanVex = reinterpret_cast<CreateAIThrmstrChanVexPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIThrmstrChanVex"))
-    );
-    function_pointers.CreateAITorqueBridgePolynomialChan = reinterpret_cast<
-        CreateAITorqueBridgePolynomialChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAITorqueBridgePolynomialChan"))
-    );
-    function_pointers.CreateAITorqueBridgeTableChan = reinterpret_cast<
-        CreateAITorqueBridgeTableChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAITorqueBridgeTableChan"))
-    );
-    function_pointers.CreateAITorqueBridgeTwoPointLinChan = reinterpret_cast<
-        CreateAITorqueBridgeTwoPointLinChanPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxCreateAITorqueBridgeTwoPointLinChan")
-    ));
-    function_pointers
-        .CreateAIVelocityIEPEChan = reinterpret_cast<CreateAIVelocityIEPEChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIVelocityIEPEChan"))
-    );
-    function_pointers.CreateAIVoltageChan = reinterpret_cast<CreateAIVoltageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIVoltageChan"))
-    );
-    function_pointers.CreateAIVoltageChanWithExcit = reinterpret_cast<
-        CreateAIVoltageChanWithExcitPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIVoltageChanWithExcit"))
-    );
-    function_pointers
-        .CreateAIVoltageRMSChan = reinterpret_cast<CreateAIVoltageRMSChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAIVoltageRMSChan"))
-    );
-    function_pointers.CreateAOCurrentChan = reinterpret_cast<CreateAOCurrentChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAOCurrentChan"))
-    );
-    function_pointers.CreateAOFuncGenChan = reinterpret_cast<CreateAOFuncGenChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAOFuncGenChan"))
-    );
-    function_pointers.CreateAOVoltageChan = reinterpret_cast<CreateAOVoltageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateAOVoltageChan"))
-    );
-    function_pointers
-        .CreateCIAngEncoderChan = reinterpret_cast<CreateCIAngEncoderChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIAngEncoderChan"))
-    );
-    function_pointers
-        .CreateCIAngVelocityChan = reinterpret_cast<CreateCIAngVelocityChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIAngVelocityChan"))
-    );
-    function_pointers
-        .CreateCICountEdgesChan = reinterpret_cast<CreateCICountEdgesChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCICountEdgesChan"))
-    );
-    function_pointers
-        .CreateCIDutyCycleChan = reinterpret_cast<CreateCIDutyCycleChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIDutyCycleChan"))
-    );
-    function_pointers.CreateCIFreqChan = reinterpret_cast<CreateCIFreqChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIFreqChan"))
-    );
-    function_pointers
-        .CreateCIGPSTimestampChan = reinterpret_cast<CreateCIGPSTimestampChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIGPSTimestampChan"))
-    );
-    function_pointers
-        .CreateCILinEncoderChan = reinterpret_cast<CreateCILinEncoderChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCILinEncoderChan"))
-    );
-    function_pointers
-        .CreateCILinVelocityChan = reinterpret_cast<CreateCILinVelocityChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCILinVelocityChan"))
-    );
-    function_pointers.CreateCIPeriodChan = reinterpret_cast<CreateCIPeriodChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIPeriodChan"))
-    );
-    function_pointers
-        .CreateCIPulseChanFreq = reinterpret_cast<CreateCIPulseChanFreqPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIPulseChanFreq"))
-    );
-    function_pointers
-        .CreateCIPulseChanTicks = reinterpret_cast<CreateCIPulseChanTicksPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIPulseChanTicks"))
-    );
-    function_pointers
-        .CreateCIPulseChanTime = reinterpret_cast<CreateCIPulseChanTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIPulseChanTime"))
-    );
-    function_pointers
-        .CreateCIPulseWidthChan = reinterpret_cast<CreateCIPulseWidthChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCIPulseWidthChan"))
-    );
-    function_pointers
-        .CreateCISemiPeriodChan = reinterpret_cast<CreateCISemiPeriodChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCISemiPeriodChan"))
-    );
-    function_pointers
-        .CreateCITwoEdgeSepChan = reinterpret_cast<CreateCITwoEdgeSepChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCITwoEdgeSepChan"))
-    );
-    function_pointers
-        .CreateCOPulseChanFreq = reinterpret_cast<CreateCOPulseChanFreqPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCOPulseChanFreq"))
-    );
-    function_pointers
-        .CreateCOPulseChanTicks = reinterpret_cast<CreateCOPulseChanTicksPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCOPulseChanTicks"))
-    );
-    function_pointers
-        .CreateCOPulseChanTime = reinterpret_cast<CreateCOPulseChanTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateCOPulseChanTime"))
-    );
-    function_pointers.CreateDIChan = reinterpret_cast<CreateDIChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateDIChan"))
-    );
-    function_pointers.CreateDOChan = reinterpret_cast<CreateDOChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateDOChan"))
-    );
-    function_pointers.CreateLinScale = reinterpret_cast<CreateLinScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateLinScale"))
-    );
-    function_pointers.CreateMapScale = reinterpret_cast<CreateMapScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateMapScale"))
-    );
-    function_pointers
-        .CreatePolynomialScale = reinterpret_cast<CreatePolynomialScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreatePolynomialScale"))
-    );
-    function_pointers
-        .CreateTEDSAIAccelChan = reinterpret_cast<CreateTEDSAIAccelChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIAccelChan"))
-    );
-    function_pointers
-        .CreateTEDSAIBridgeChan = reinterpret_cast<CreateTEDSAIBridgeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIBridgeChan"))
-    );
-    function_pointers
-        .CreateTEDSAICurrentChan = reinterpret_cast<CreateTEDSAICurrentChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAICurrentChan"))
-    );
-    function_pointers
-        .CreateTEDSAIForceBridgeChan = reinterpret_cast<CreateTEDSAIForceBridgeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIForceBridgeChan"))
-    );
-    function_pointers
-        .CreateTEDSAIForceIEPEChan = reinterpret_cast<CreateTEDSAIForceIEPEChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIForceIEPEChan"))
-    );
-    function_pointers
-        .CreateTEDSAIMicrophoneChan = reinterpret_cast<CreateTEDSAIMicrophoneChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIMicrophoneChan"))
-    );
-    function_pointers
-        .CreateTEDSAIPosLVDTChan = reinterpret_cast<CreateTEDSAIPosLVDTChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIPosLVDTChan"))
-    );
-    function_pointers
-        .CreateTEDSAIPosRVDTChan = reinterpret_cast<CreateTEDSAIPosRVDTChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIPosRVDTChan"))
-    );
-    function_pointers.CreateTEDSAIPressureBridgeChan = reinterpret_cast<
-        CreateTEDSAIPressureBridgeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIPressureBridgeChan"))
-    );
-    function_pointers.CreateTEDSAIRTDChan = reinterpret_cast<CreateTEDSAIRTDChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIRTDChan"))
-    );
-    function_pointers
-        .CreateTEDSAIResistanceChan = reinterpret_cast<CreateTEDSAIResistanceChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIResistanceChan"))
-    );
-    function_pointers
-        .CreateTEDSAIStrainGageChan = reinterpret_cast<CreateTEDSAIStrainGageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIStrainGageChan"))
-    );
-    function_pointers
-        .CreateTEDSAIThrmcplChan = reinterpret_cast<CreateTEDSAIThrmcplChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIThrmcplChan"))
-    );
-    function_pointers
-        .CreateTEDSAIThrmstrChanIex = reinterpret_cast<CreateTEDSAIThrmstrChanIexPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIThrmstrChanIex"))
-    );
-    function_pointers
-        .CreateTEDSAIThrmstrChanVex = reinterpret_cast<CreateTEDSAIThrmstrChanVexPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIThrmstrChanVex"))
-    );
-    function_pointers.CreateTEDSAITorqueBridgeChan = reinterpret_cast<
-        CreateTEDSAITorqueBridgeChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAITorqueBridgeChan"))
-    );
-    function_pointers
-        .CreateTEDSAIVoltageChan = reinterpret_cast<CreateTEDSAIVoltageChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIVoltageChan"))
-    );
-    function_pointers.CreateTEDSAIVoltageChanWithExcit = reinterpret_cast<
-        CreateTEDSAIVoltageChanWithExcitPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTEDSAIVoltageChanWithExcit"))
-    );
-    function_pointers.CreateTableScale = reinterpret_cast<CreateTableScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTableScale"))
-    );
-    function_pointers.CreateTask = reinterpret_cast<CreateTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateTask"))
-    );
-    function_pointers
-        .CreateWatchdogTimerTask = reinterpret_cast<CreateWatchdogTimerTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateWatchdogTimerTask"))
-    );
-    function_pointers
-        .CreateWatchdogTimerTaskEx = reinterpret_cast<CreateWatchdogTimerTaskExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxCreateWatchdogTimerTaskEx"))
-    );
-    function_pointers.DeleteNetworkDevice = reinterpret_cast<DeleteNetworkDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDeleteNetworkDevice"))
-    );
-    function_pointers
-        .DeleteSavedGlobalChan = reinterpret_cast<DeleteSavedGlobalChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDeleteSavedGlobalChan"))
-    );
-    function_pointers.DeleteSavedScale = reinterpret_cast<DeleteSavedScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDeleteSavedScale"))
-    );
-    function_pointers.DeleteSavedTask = reinterpret_cast<DeleteSavedTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDeleteSavedTask"))
-    );
-    function_pointers.DeviceSupportsCal = reinterpret_cast<DeviceSupportsCalPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDeviceSupportsCal"))
-    );
-    function_pointers.DisableRefTrig = reinterpret_cast<DisableRefTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDisableRefTrig"))
-    );
-    function_pointers.DisableStartTrig = reinterpret_cast<DisableStartTrigPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDisableStartTrig"))
-    );
-    function_pointers.DisconnectTerms = reinterpret_cast<DisconnectTermsPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxDisconnectTerms"))
-    );
-    function_pointers.ExportSignal = reinterpret_cast<ExportSignalPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxExportSignal"))
-    );
-    function_pointers.GetAIChanCalCalDate = reinterpret_cast<GetAIChanCalCalDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetAIChanCalCalDate"))
-    );
-    function_pointers.GetAIChanCalExpDate = reinterpret_cast<GetAIChanCalExpDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetAIChanCalExpDate"))
-    );
-    function_pointers
-        .GetAnalogPowerUpStates = reinterpret_cast<GetAnalogPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetAnalogPowerUpStates"))
-    );
-    function_pointers.GetAnalogPowerUpStatesWithOutputType = reinterpret_cast<
-        GetAnalogPowerUpStatesWithOutputTypePtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxGetAnalogPowerUpStatesWithOutputType")
-    ));
-    function_pointers
-        .GetArmStartTrigTimestampVal = reinterpret_cast<GetArmStartTrigTimestampValPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetArmStartTrigTimestampVal"))
-    );
-    function_pointers
-        .GetArmStartTrigTrigWhen = reinterpret_cast<GetArmStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetArmStartTrigTrigWhen"))
-    );
-    function_pointers.GetAutoConfiguredCDAQSyncConnections = reinterpret_cast<
-        GetAutoConfiguredCDAQSyncConnectionsPtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxGetAutoConfiguredCDAQSyncConnections")
-    ));
-    function_pointers
-        .GetBufferAttributeUInt32 = reinterpret_cast<GetBufferAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetBufferAttribute"))
-    );
-    function_pointers
-        .GetCalInfoAttributeBool = reinterpret_cast<GetCalInfoAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetCalInfoAttribute"))
-    );
-    function_pointers
-        .GetCalInfoAttributeDouble = reinterpret_cast<GetCalInfoAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetCalInfoAttribute"))
-    );
-    function_pointers
-        .GetCalInfoAttributeString = reinterpret_cast<GetCalInfoAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetCalInfoAttribute"))
-    );
-    function_pointers
-        .GetCalInfoAttributeUInt32 = reinterpret_cast<GetCalInfoAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetCalInfoAttribute"))
-    );
-    function_pointers.GetChanAttributeBool = reinterpret_cast<GetChanAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetChanAttributeDouble = reinterpret_cast<GetChanAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetChanAttributeDoubleArray = reinterpret_cast<GetChanAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetChanAttributeInt32 = reinterpret_cast<GetChanAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetChanAttributeString = reinterpret_cast<GetChanAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetChanAttributeUInt32 = reinterpret_cast<GetChanAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetChanAttribute"))
-    );
-    function_pointers
-        .GetDeviceAttributeBool = reinterpret_cast<GetDeviceAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers
-        .GetDeviceAttributeDouble = reinterpret_cast<GetDeviceAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers.GetDeviceAttributeDoubleArray = reinterpret_cast<
-        GetDeviceAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers
-        .GetDeviceAttributeInt32 = reinterpret_cast<GetDeviceAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers.GetDeviceAttributeInt32Array = reinterpret_cast<
-        GetDeviceAttributeInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers
-        .GetDeviceAttributeString = reinterpret_cast<GetDeviceAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers
-        .GetDeviceAttributeUInt32 = reinterpret_cast<GetDeviceAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers.GetDeviceAttributeUInt32Array = reinterpret_cast<
-        GetDeviceAttributeUInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDeviceAttribute"))
-    );
-    function_pointers.GetDigitalLogicFamilyPowerUpState = reinterpret_cast<
-        GetDigitalLogicFamilyPowerUpStatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDigitalLogicFamilyPowerUpState"))
-    );
-    function_pointers
-        .GetDigitalPowerUpStates = reinterpret_cast<GetDigitalPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDigitalPowerUpStates"))
-    );
-    function_pointers.GetDigitalPullUpPullDownStates = reinterpret_cast<
-        GetDigitalPullUpPullDownStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDigitalPullUpPullDownStates"))
-    );
-    function_pointers.GetDisconnectedCDAQSyncPorts = reinterpret_cast<
-        GetDisconnectedCDAQSyncPortsPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetDisconnectedCDAQSyncPorts"))
-    );
-    function_pointers.GetErrorString = reinterpret_cast<GetErrorStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetErrorString"))
-    );
-    function_pointers.GetExportedSignalAttributeBool = reinterpret_cast<
-        GetExportedSignalAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExportedSignalAttribute"))
-    );
-    function_pointers.GetExportedSignalAttributeDouble = reinterpret_cast<
-        GetExportedSignalAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExportedSignalAttribute"))
-    );
-    function_pointers.GetExportedSignalAttributeInt32 = reinterpret_cast<
-        GetExportedSignalAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExportedSignalAttribute"))
-    );
-    function_pointers.GetExportedSignalAttributeString = reinterpret_cast<
-        GetExportedSignalAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExportedSignalAttribute"))
-    );
-    function_pointers.GetExportedSignalAttributeUInt32 = reinterpret_cast<
-        GetExportedSignalAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExportedSignalAttribute"))
-    );
-    function_pointers
-        .GetExtCalLastDateAndTime = reinterpret_cast<GetExtCalLastDateAndTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExtCalLastDateAndTime"))
-    );
-    function_pointers.GetExtendedErrorInfo = reinterpret_cast<GetExtendedErrorInfoPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetExtendedErrorInfo"))
-    );
-    function_pointers.GetFirstSampClkWhen = reinterpret_cast<GetFirstSampClkWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetFirstSampClkWhen"))
-    );
-    function_pointers
-        .GetFirstSampTimestampVal = reinterpret_cast<GetFirstSampTimestampValPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetFirstSampTimestampVal"))
-    );
-    function_pointers.GetNthTaskChannel = reinterpret_cast<GetNthTaskChannelPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetNthTaskChannel"))
-    );
-    function_pointers.GetNthTaskDevice = reinterpret_cast<GetNthTaskDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetNthTaskDevice"))
-    );
-    function_pointers
-        .GetNthTaskReadChannel = reinterpret_cast<GetNthTaskReadChannelPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetNthTaskReadChannel"))
-    );
-    function_pointers.GetPersistedChanAttributeBool = reinterpret_cast<
-        GetPersistedChanAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedChanAttribute"))
-    );
-    function_pointers.GetPersistedChanAttributeString = reinterpret_cast<
-        GetPersistedChanAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedChanAttribute"))
-    );
-    function_pointers.GetPersistedScaleAttributeBool = reinterpret_cast<
-        GetPersistedScaleAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedScaleAttribute"))
-    );
-    function_pointers.GetPersistedScaleAttributeString = reinterpret_cast<
-        GetPersistedScaleAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedScaleAttribute"))
-    );
-    function_pointers.GetPersistedTaskAttributeBool = reinterpret_cast<
-        GetPersistedTaskAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedTaskAttribute"))
-    );
-    function_pointers.GetPersistedTaskAttributeString = reinterpret_cast<
-        GetPersistedTaskAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPersistedTaskAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeBool = reinterpret_cast<
-        GetPhysicalChanAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeBytes = reinterpret_cast<
-        GetPhysicalChanAttributeBytesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeDouble = reinterpret_cast<
-        GetPhysicalChanAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeDoubleArray = reinterpret_cast<
-        GetPhysicalChanAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeInt32 = reinterpret_cast<
-        GetPhysicalChanAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeInt32Array = reinterpret_cast<
-        GetPhysicalChanAttributeInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeString = reinterpret_cast<
-        GetPhysicalChanAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeUInt32 = reinterpret_cast<
-        GetPhysicalChanAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetPhysicalChanAttributeUInt32Array = reinterpret_cast<
-        GetPhysicalChanAttributeUInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetPhysicalChanAttribute"))
-    );
-    function_pointers.GetReadAttributeBool = reinterpret_cast<GetReadAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetReadAttributeDouble = reinterpret_cast<GetReadAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetReadAttributeInt32 = reinterpret_cast<GetReadAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetReadAttributeString = reinterpret_cast<GetReadAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetReadAttributeUInt32 = reinterpret_cast<GetReadAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetReadAttributeUInt64 = reinterpret_cast<GetReadAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadAttribute"))
-    );
-    function_pointers
-        .GetRealTimeAttributeBool = reinterpret_cast<GetRealTimeAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetRealTimeAttribute"))
-    );
-    function_pointers
-        .GetRealTimeAttributeInt32 = reinterpret_cast<GetRealTimeAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetRealTimeAttribute"))
-    );
-    function_pointers
-        .GetRealTimeAttributeUInt32 = reinterpret_cast<GetRealTimeAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetRealTimeAttribute"))
-    );
-    function_pointers
-        .GetRefTrigTimestampVal = reinterpret_cast<GetRefTrigTimestampValPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetRefTrigTimestampVal"))
-    );
-    function_pointers
-        .GetScaleAttributeDouble = reinterpret_cast<GetScaleAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetScaleAttribute"))
-    );
-    function_pointers.GetScaleAttributeDoubleArray = reinterpret_cast<
-        GetScaleAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetScaleAttribute"))
-    );
-    function_pointers
-        .GetScaleAttributeInt32 = reinterpret_cast<GetScaleAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetScaleAttribute"))
-    );
-    function_pointers
-        .GetScaleAttributeString = reinterpret_cast<GetScaleAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetScaleAttribute"))
-    );
-    function_pointers
-        .GetSelfCalLastDateAndTime = reinterpret_cast<GetSelfCalLastDateAndTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetSelfCalLastDateAndTime"))
-    );
-    function_pointers
-        .GetStartTrigTimestampVal = reinterpret_cast<GetStartTrigTimestampValPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetStartTrigTimestampVal"))
-    );
-    function_pointers.GetStartTrigTrigWhen = reinterpret_cast<GetStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetStartTrigTrigWhen"))
-    );
-    function_pointers.GetSyncPulseTimeWhen = reinterpret_cast<GetSyncPulseTimeWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetSyncPulseTimeWhen"))
-    );
-    function_pointers.GetSystemInfoAttributeString = reinterpret_cast<
-        GetSystemInfoAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetSystemInfoAttribute"))
-    );
-    function_pointers.GetSystemInfoAttributeUInt32 = reinterpret_cast<
-        GetSystemInfoAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetSystemInfoAttribute"))
-    );
-    function_pointers.GetTaskAttributeBool = reinterpret_cast<GetTaskAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTaskAttribute"))
-    );
-    function_pointers
-        .GetTaskAttributeString = reinterpret_cast<GetTaskAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTaskAttribute"))
-    );
-    function_pointers
-        .GetTaskAttributeUInt32 = reinterpret_cast<GetTaskAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTaskAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeBool = reinterpret_cast<GetTimingAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeDouble = reinterpret_cast<GetTimingAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeExBool = reinterpret_cast<GetTimingAttributeExBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeExDouble = reinterpret_cast<GetTimingAttributeExDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeExInt32 = reinterpret_cast<GetTimingAttributeExInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeExString = reinterpret_cast<GetTimingAttributeExStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers.GetTimingAttributeExTimestamp = reinterpret_cast<
-        GetTimingAttributeExTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeExUInt32 = reinterpret_cast<GetTimingAttributeExUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeExUInt64 = reinterpret_cast<GetTimingAttributeExUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttributeEx"))
-    );
-    function_pointers
-        .GetTimingAttributeInt32 = reinterpret_cast<GetTimingAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeString = reinterpret_cast<GetTimingAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeTimestamp = reinterpret_cast<GetTimingAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeUInt32 = reinterpret_cast<GetTimingAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers
-        .GetTimingAttributeUInt64 = reinterpret_cast<GetTimingAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTimingAttribute"))
-    );
-    function_pointers.GetTrigAttributeBool = reinterpret_cast<GetTrigAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeDouble = reinterpret_cast<GetTrigAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeDoubleArray = reinterpret_cast<GetTrigAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeInt32 = reinterpret_cast<GetTrigAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeInt32Array = reinterpret_cast<GetTrigAttributeInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeString = reinterpret_cast<GetTrigAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeTimestamp = reinterpret_cast<GetTrigAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetTrigAttributeUInt32 = reinterpret_cast<GetTrigAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetTrigAttribute"))
-    );
-    function_pointers
-        .GetWatchdogAttributeBool = reinterpret_cast<GetWatchdogAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWatchdogAttribute"))
-    );
-    function_pointers
-        .GetWatchdogAttributeDouble = reinterpret_cast<GetWatchdogAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWatchdogAttribute"))
-    );
-    function_pointers
-        .GetWatchdogAttributeInt32 = reinterpret_cast<GetWatchdogAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWatchdogAttribute"))
-    );
-    function_pointers
-        .GetWatchdogAttributeString = reinterpret_cast<GetWatchdogAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWatchdogAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeBool = reinterpret_cast<GetWriteAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeDouble = reinterpret_cast<GetWriteAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeInt32 = reinterpret_cast<GetWriteAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeString = reinterpret_cast<GetWriteAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeUInt32 = reinterpret_cast<GetWriteAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers
-        .GetWriteAttributeUInt64 = reinterpret_cast<GetWriteAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetWriteAttribute"))
-    );
-    function_pointers.IsTaskDone = reinterpret_cast<IsTaskDonePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxIsTaskDone"))
-    );
-    function_pointers.LoadTask = reinterpret_cast<LoadTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxLoadTask"))
-    );
-    function_pointers.PerformBridgeOffsetNullingCalEx = reinterpret_cast<
-        PerformBridgeOffsetNullingCalExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxPerformBridgeOffsetNullingCalEx"))
-    );
-    function_pointers
-        .PerformBridgeShuntCalEx = reinterpret_cast<PerformBridgeShuntCalExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxPerformBridgeShuntCalEx"))
-    );
-    function_pointers
-        .PerformStrainShuntCalEx = reinterpret_cast<PerformStrainShuntCalExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxPerformStrainShuntCalEx"))
-    );
-    function_pointers.PerformThrmcplLeadOffsetNullingCal = reinterpret_cast<
-        PerformThrmcplLeadOffsetNullingCalPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxPerformThrmcplLeadOffsetNullingCal"))
-    );
-    function_pointers.ReadAnalogF64 = reinterpret_cast<ReadAnalogF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadAnalogF64"))
-    );
-    function_pointers.ReadAnalogScalarF64 = reinterpret_cast<ReadAnalogScalarF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadAnalogScalarF64"))
-    );
-    function_pointers.ReadBinaryI16 = reinterpret_cast<ReadBinaryI16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadBinaryI16"))
-    );
-    function_pointers.ReadBinaryI32 = reinterpret_cast<ReadBinaryI32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadBinaryI32"))
-    );
-    function_pointers.ReadBinaryU16 = reinterpret_cast<ReadBinaryU16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadBinaryU16"))
-    );
-    function_pointers.ReadBinaryU32 = reinterpret_cast<ReadBinaryU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadBinaryU32"))
-    );
-    function_pointers.ReadCounterF64 = reinterpret_cast<ReadCounterF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterF64"))
-    );
-    function_pointers.ReadCounterF64Ex = reinterpret_cast<ReadCounterF64ExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterF64Ex"))
-    );
-    function_pointers.ReadCounterScalarF64 = reinterpret_cast<ReadCounterScalarF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterScalarF64"))
-    );
-    function_pointers.ReadCounterScalarU32 = reinterpret_cast<ReadCounterScalarU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterScalarU32"))
-    );
-    function_pointers.ReadCounterU32 = reinterpret_cast<ReadCounterU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterU32"))
-    );
-    function_pointers.ReadCounterU32Ex = reinterpret_cast<ReadCounterU32ExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCounterU32Ex"))
-    );
-    function_pointers.ReadCtrFreq = reinterpret_cast<ReadCtrFreqPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrFreq"))
-    );
-    function_pointers.ReadCtrFreqScalar = reinterpret_cast<ReadCtrFreqScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrFreqScalar"))
-    );
-    function_pointers.ReadCtrTicks = reinterpret_cast<ReadCtrTicksPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrTicks"))
-    );
-    function_pointers.ReadCtrTicksScalar = reinterpret_cast<ReadCtrTicksScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrTicksScalar"))
-    );
-    function_pointers.ReadCtrTime = reinterpret_cast<ReadCtrTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrTime"))
-    );
-    function_pointers.ReadCtrTimeScalar = reinterpret_cast<ReadCtrTimeScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadCtrTimeScalar"))
-    );
-    function_pointers.ReadDigitalLines = reinterpret_cast<ReadDigitalLinesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadDigitalLines"))
-    );
-    function_pointers.ReadDigitalScalarU32 = reinterpret_cast<ReadDigitalScalarU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadDigitalScalarU32"))
-    );
-    function_pointers.ReadDigitalU16 = reinterpret_cast<ReadDigitalU16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadDigitalU16"))
-    );
-    function_pointers.ReadDigitalU32 = reinterpret_cast<ReadDigitalU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadDigitalU32"))
-    );
-    function_pointers.ReadDigitalU8 = reinterpret_cast<ReadDigitalU8Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadDigitalU8"))
-    );
-    function_pointers.ReadRaw = reinterpret_cast<ReadRawPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReadRaw"))
-    );
-    function_pointers.RegisterDoneEvent = reinterpret_cast<RegisterDoneEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterDoneEvent"))
-    );
-    function_pointers
-        .RegisterEveryNSamplesEvent = reinterpret_cast<RegisterEveryNSamplesEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterEveryNSamplesEvent"))
-    );
-    function_pointers.RegisterSignalEvent = reinterpret_cast<RegisterSignalEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterSignalEvent"))
-    );
-    function_pointers
-        .RemoveCDAQSyncConnection = reinterpret_cast<RemoveCDAQSyncConnectionPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRemoveCDAQSyncConnection"))
-    );
-    function_pointers.ReserveNetworkDevice = reinterpret_cast<ReserveNetworkDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReserveNetworkDevice"))
-    );
-    function_pointers.ResetBufferAttribute = reinterpret_cast<ResetBufferAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetBufferAttribute"))
-    );
-    function_pointers.ResetChanAttribute = reinterpret_cast<ResetChanAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetChanAttribute"))
-    );
-    function_pointers.ResetDevice = reinterpret_cast<ResetDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetDevice"))
-    );
-    function_pointers.ResetExportedSignalAttribute = reinterpret_cast<
-        ResetExportedSignalAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetExportedSignalAttribute"))
-    );
-    function_pointers.ResetReadAttribute = reinterpret_cast<ResetReadAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetReadAttribute"))
-    );
-    function_pointers
-        .ResetRealTimeAttribute = reinterpret_cast<ResetRealTimeAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetRealTimeAttribute"))
-    );
-    function_pointers.ResetTimingAttribute = reinterpret_cast<ResetTimingAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTimingAttribute"))
-    );
-    function_pointers
-        .ResetTimingAttributeEx = reinterpret_cast<ResetTimingAttributeExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTimingAttributeEx"))
-    );
-    function_pointers.ResetTrigAttribute = reinterpret_cast<ResetTrigAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTrigAttribute"))
-    );
-    function_pointers
-        .ResetWatchdogAttribute = reinterpret_cast<ResetWatchdogAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetWatchdogAttribute"))
-    );
-    function_pointers.ResetWriteAttribute = reinterpret_cast<ResetWriteAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetWriteAttribute"))
-    );
-    function_pointers
-        .RestoreLastExtCalConst = reinterpret_cast<RestoreLastExtCalConstPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRestoreLastExtCalConst"))
-    );
-    function_pointers.SaveGlobalChan = reinterpret_cast<SaveGlobalChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveGlobalChan"))
-    );
-    function_pointers.SaveScale = reinterpret_cast<SaveScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveScale"))
-    );
-    function_pointers.SaveTask = reinterpret_cast<SaveTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveTask"))
-    );
-    function_pointers.SelfCal = reinterpret_cast<SelfCalPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSelfCal"))
-    );
-    function_pointers.SelfTestDevice = reinterpret_cast<SelfTestDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSelfTestDevice"))
-    );
-    function_pointers.SetAIChanCalCalDate = reinterpret_cast<SetAIChanCalCalDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAIChanCalCalDate"))
-    );
-    function_pointers.SetAIChanCalExpDate = reinterpret_cast<SetAIChanCalExpDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAIChanCalExpDate"))
-    );
-    function_pointers
-        .SetAnalogPowerUpStates = reinterpret_cast<SetAnalogPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAnalogPowerUpStates"))
-    );
-    function_pointers.SetAnalogPowerUpStatesWithOutputType = reinterpret_cast<
-        SetAnalogPowerUpStatesWithOutputTypePtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxSetAnalogPowerUpStatesWithOutputType")
-    ));
-    function_pointers
-        .SetArmStartTrigTrigWhen = reinterpret_cast<SetArmStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetArmStartTrigTrigWhen"))
-    );
-    function_pointers
-        .SetBufferAttributeUInt32 = reinterpret_cast<SetBufferAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetBufferAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeBool = reinterpret_cast<SetCalInfoAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeDouble = reinterpret_cast<SetCalInfoAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeString = reinterpret_cast<SetCalInfoAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeUInt32 = reinterpret_cast<SetCalInfoAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers.SetChanAttributeBool = reinterpret_cast<SetChanAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeDouble = reinterpret_cast<SetChanAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeDoubleArray = reinterpret_cast<SetChanAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeInt32 = reinterpret_cast<SetChanAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeString = reinterpret_cast<SetChanAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeUInt32 = reinterpret_cast<SetChanAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers.SetDigitalLogicFamilyPowerUpState = reinterpret_cast<
-        SetDigitalLogicFamilyPowerUpStatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalLogicFamilyPowerUpState"))
-    );
-    function_pointers
-        .SetDigitalPowerUpStates = reinterpret_cast<SetDigitalPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalPowerUpStates"))
-    );
-    function_pointers.SetDigitalPullUpPullDownStates = reinterpret_cast<
-        SetDigitalPullUpPullDownStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalPullUpPullDownStates"))
-    );
-    function_pointers.SetExportedSignalAttributeBool = reinterpret_cast<
-        SetExportedSignalAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeDouble = reinterpret_cast<
-        SetExportedSignalAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeInt32 = reinterpret_cast<
-        SetExportedSignalAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeString = reinterpret_cast<
-        SetExportedSignalAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeUInt32 = reinterpret_cast<
-        SetExportedSignalAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetFirstSampClkWhen = reinterpret_cast<SetFirstSampClkWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetFirstSampClkWhen"))
-    );
-    function_pointers.SetReadAttributeBool = reinterpret_cast<SetReadAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeDouble = reinterpret_cast<SetReadAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeInt32 = reinterpret_cast<SetReadAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeString = reinterpret_cast<SetReadAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeUInt32 = reinterpret_cast<SetReadAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeUInt64 = reinterpret_cast<SetReadAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeBool = reinterpret_cast<SetRealTimeAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeInt32 = reinterpret_cast<SetRealTimeAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeUInt32 = reinterpret_cast<SetRealTimeAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRuntimeEnvironment = reinterpret_cast<SetRuntimeEnvironmentPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRuntimeEnvironment"))
-    );
-    function_pointers
-        .SetScaleAttributeDouble = reinterpret_cast<SetScaleAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers.SetScaleAttributeDoubleArray = reinterpret_cast<
-        SetScaleAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers
-        .SetScaleAttributeInt32 = reinterpret_cast<SetScaleAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers
-        .SetScaleAttributeString = reinterpret_cast<SetScaleAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers.SetStartTrigTrigWhen = reinterpret_cast<SetStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetStartTrigTrigWhen"))
-    );
-    function_pointers.SetSyncPulseTimeWhen = reinterpret_cast<SetSyncPulseTimeWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetSyncPulseTimeWhen"))
-    );
-    function_pointers
-        .SetTimingAttributeBool = reinterpret_cast<SetTimingAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeDouble = reinterpret_cast<SetTimingAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeExBool = reinterpret_cast<SetTimingAttributeExBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExDouble = reinterpret_cast<SetTimingAttributeExDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExInt32 = reinterpret_cast<SetTimingAttributeExInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExString = reinterpret_cast<SetTimingAttributeExStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers.SetTimingAttributeExTimestamp = reinterpret_cast<
-        SetTimingAttributeExTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExUInt32 = reinterpret_cast<SetTimingAttributeExUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExUInt64 = reinterpret_cast<SetTimingAttributeExUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeInt32 = reinterpret_cast<SetTimingAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeString = reinterpret_cast<SetTimingAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeTimestamp = reinterpret_cast<SetTimingAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeUInt32 = reinterpret_cast<SetTimingAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeUInt64 = reinterpret_cast<SetTimingAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers.SetTrigAttributeBool = reinterpret_cast<SetTrigAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeDouble = reinterpret_cast<SetTrigAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeDoubleArray = reinterpret_cast<SetTrigAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeInt32 = reinterpret_cast<SetTrigAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeInt32Array = reinterpret_cast<SetTrigAttributeInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeString = reinterpret_cast<SetTrigAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeTimestamp = reinterpret_cast<SetTrigAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeUInt32 = reinterpret_cast<SetTrigAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeBool = reinterpret_cast<SetWatchdogAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeDouble = reinterpret_cast<SetWatchdogAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeInt32 = reinterpret_cast<SetWatchdogAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeString = reinterpret_cast<SetWatchdogAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeBool = reinterpret_cast<SetWriteAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeDouble = reinterpret_cast<SetWriteAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeInt32 = reinterpret_cast<SetWriteAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeString = reinterpret_cast<SetWriteAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeUInt32 = reinterpret_cast<SetWriteAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeUInt64 = reinterpret_cast<SetWriteAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers.StartNewFile = reinterpret_cast<StartNewFilePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStartNewFile"))
-    );
-    function_pointers.StartTask = reinterpret_cast<StartTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStartTask"))
-    );
-    function_pointers.StopTask = reinterpret_cast<StopTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStopTask"))
-    );
-    function_pointers.TaskControl = reinterpret_cast<TaskControlPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxTaskControl"))
-    );
-    function_pointers.TristateOutputTerm = reinterpret_cast<TristateOutputTermPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxTristateOutputTerm"))
-    );
-    function_pointers.UnregisterDoneEvent = reinterpret_cast<UnregisterDoneEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterDoneEvent"))
-    );
-    function_pointers.UnregisterEveryNSamplesEvent = reinterpret_cast<
-        UnregisterEveryNSamplesEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterEveryNSamplesEvent"))
-    );
-    function_pointers.UnregisterSignalEvent = reinterpret_cast<RegisterSignalEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterSignalEvent"))
-    );
-    function_pointers
-        .RemoveCDAQSyncConnection = reinterpret_cast<RemoveCDAQSyncConnectionPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRemoveCDAQSyncConnection"))
-    );
-    function_pointers.ReserveNetworkDevice = reinterpret_cast<ReserveNetworkDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxReserveNetworkDevice"))
-    );
-    function_pointers.ResetBufferAttribute = reinterpret_cast<ResetBufferAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetBufferAttribute"))
-    );
-    function_pointers.ResetChanAttribute = reinterpret_cast<ResetChanAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetChanAttribute"))
-    );
-    function_pointers.ResetDevice = reinterpret_cast<ResetDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetDevice"))
-    );
-    function_pointers.ResetExportedSignalAttribute = reinterpret_cast<
-        ResetExportedSignalAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetExportedSignalAttribute"))
-    );
-    function_pointers.ResetReadAttribute = reinterpret_cast<ResetReadAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetReadAttribute"))
-    );
-    function_pointers
-        .ResetRealTimeAttribute = reinterpret_cast<ResetRealTimeAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetRealTimeAttribute"))
-    );
-    function_pointers.ResetTimingAttribute = reinterpret_cast<ResetTimingAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTimingAttribute"))
-    );
-    function_pointers
-        .ResetTimingAttributeEx = reinterpret_cast<ResetTimingAttributeExPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTimingAttributeEx"))
-    );
-    function_pointers.ResetTrigAttribute = reinterpret_cast<ResetTrigAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetTrigAttribute"))
-    );
-    function_pointers
-        .ResetWatchdogAttribute = reinterpret_cast<ResetWatchdogAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetWatchdogAttribute"))
-    );
-    function_pointers.ResetWriteAttribute = reinterpret_cast<ResetWriteAttributePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxResetWriteAttribute"))
-    );
-    function_pointers
-        .RestoreLastExtCalConst = reinterpret_cast<RestoreLastExtCalConstPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRestoreLastExtCalConst"))
-    );
-    function_pointers.SaveGlobalChan = reinterpret_cast<SaveGlobalChanPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveGlobalChan"))
-    );
-    function_pointers.SaveScale = reinterpret_cast<SaveScalePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveScale"))
-    );
-    function_pointers.SaveTask = reinterpret_cast<SaveTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSaveTask"))
-    );
-    function_pointers.SelfCal = reinterpret_cast<SelfCalPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSelfCal"))
-    );
-    function_pointers.SelfTestDevice = reinterpret_cast<SelfTestDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSelfTestDevice"))
-    );
-    function_pointers.SetAIChanCalCalDate = reinterpret_cast<SetAIChanCalCalDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAIChanCalCalDate"))
-    );
-    function_pointers.SetAIChanCalExpDate = reinterpret_cast<SetAIChanCalExpDatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAIChanCalExpDate"))
-    );
-    function_pointers
-        .SetAnalogPowerUpStates = reinterpret_cast<SetAnalogPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetAnalogPowerUpStates"))
-    );
-    function_pointers.SetAnalogPowerUpStatesWithOutputType = reinterpret_cast<
-        SetAnalogPowerUpStatesWithOutputTypePtr>(const_cast<void *>(
-        lib->get_func_ptr("DAQmxSetAnalogPowerUpStatesWithOutputType")
-    ));
-    function_pointers
-        .SetArmStartTrigTrigWhen = reinterpret_cast<SetArmStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetArmStartTrigTrigWhen"))
-    );
-    function_pointers
-        .SetBufferAttributeUInt32 = reinterpret_cast<SetBufferAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetBufferAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeBool = reinterpret_cast<SetCalInfoAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeDouble = reinterpret_cast<SetCalInfoAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeString = reinterpret_cast<SetCalInfoAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers
-        .SetCalInfoAttributeUInt32 = reinterpret_cast<SetCalInfoAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetCalInfoAttribute"))
-    );
-    function_pointers.SetChanAttributeBool = reinterpret_cast<SetChanAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeDouble = reinterpret_cast<SetChanAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeDoubleArray = reinterpret_cast<SetChanAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeInt32 = reinterpret_cast<SetChanAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeString = reinterpret_cast<SetChanAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers
-        .SetChanAttributeUInt32 = reinterpret_cast<SetChanAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetChanAttribute"))
-    );
-    function_pointers.SetDigitalLogicFamilyPowerUpState = reinterpret_cast<
-        SetDigitalLogicFamilyPowerUpStatePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalLogicFamilyPowerUpState"))
-    );
-    function_pointers
-        .SetDigitalPowerUpStates = reinterpret_cast<SetDigitalPowerUpStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalPowerUpStates"))
-    );
-    function_pointers.SetDigitalPullUpPullDownStates = reinterpret_cast<
-        SetDigitalPullUpPullDownStatesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetDigitalPullUpPullDownStates"))
-    );
-    function_pointers.SetExportedSignalAttributeBool = reinterpret_cast<
-        SetExportedSignalAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeDouble = reinterpret_cast<
-        SetExportedSignalAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeInt32 = reinterpret_cast<
-        SetExportedSignalAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeString = reinterpret_cast<
-        SetExportedSignalAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetExportedSignalAttributeUInt32 = reinterpret_cast<
-        SetExportedSignalAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetExportedSignalAttribute"))
-    );
-    function_pointers.SetFirstSampClkWhen = reinterpret_cast<SetFirstSampClkWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetFirstSampClkWhen"))
-    );
-    function_pointers.SetReadAttributeBool = reinterpret_cast<SetReadAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeDouble = reinterpret_cast<SetReadAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeInt32 = reinterpret_cast<SetReadAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeString = reinterpret_cast<SetReadAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeUInt32 = reinterpret_cast<SetReadAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetReadAttributeUInt64 = reinterpret_cast<SetReadAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeBool = reinterpret_cast<SetRealTimeAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeInt32 = reinterpret_cast<SetRealTimeAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRealTimeAttributeUInt32 = reinterpret_cast<SetRealTimeAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRealTimeAttribute"))
-    );
-    function_pointers
-        .SetRuntimeEnvironment = reinterpret_cast<SetRuntimeEnvironmentPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetRuntimeEnvironment"))
-    );
-    function_pointers
-        .SetScaleAttributeDouble = reinterpret_cast<SetScaleAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers.SetScaleAttributeDoubleArray = reinterpret_cast<
-        SetScaleAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers
-        .SetScaleAttributeInt32 = reinterpret_cast<SetScaleAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers
-        .SetScaleAttributeString = reinterpret_cast<SetScaleAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetScaleAttribute"))
-    );
-    function_pointers.SetStartTrigTrigWhen = reinterpret_cast<SetStartTrigTrigWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetStartTrigTrigWhen"))
-    );
-    function_pointers.SetSyncPulseTimeWhen = reinterpret_cast<SetSyncPulseTimeWhenPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetSyncPulseTimeWhen"))
-    );
-    function_pointers
-        .SetTimingAttributeBool = reinterpret_cast<SetTimingAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeDouble = reinterpret_cast<SetTimingAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeExBool = reinterpret_cast<SetTimingAttributeExBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExDouble = reinterpret_cast<SetTimingAttributeExDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExInt32 = reinterpret_cast<SetTimingAttributeExInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExString = reinterpret_cast<SetTimingAttributeExStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers.SetTimingAttributeExTimestamp = reinterpret_cast<
-        SetTimingAttributeExTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExUInt32 = reinterpret_cast<SetTimingAttributeExUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeExUInt64 = reinterpret_cast<SetTimingAttributeExUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttributeEx"))
-    );
-    function_pointers
-        .SetTimingAttributeInt32 = reinterpret_cast<SetTimingAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeString = reinterpret_cast<SetTimingAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeTimestamp = reinterpret_cast<SetTimingAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeUInt32 = reinterpret_cast<SetTimingAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers
-        .SetTimingAttributeUInt64 = reinterpret_cast<SetTimingAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTimingAttribute"))
-    );
-    function_pointers.SetTrigAttributeBool = reinterpret_cast<SetTrigAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeDouble = reinterpret_cast<SetTrigAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeDoubleArray = reinterpret_cast<SetTrigAttributeDoubleArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeInt32 = reinterpret_cast<SetTrigAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeInt32Array = reinterpret_cast<SetTrigAttributeInt32ArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeString = reinterpret_cast<SetTrigAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeTimestamp = reinterpret_cast<SetTrigAttributeTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetTrigAttributeUInt32 = reinterpret_cast<SetTrigAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetTrigAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeBool = reinterpret_cast<SetWatchdogAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeDouble = reinterpret_cast<SetWatchdogAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeInt32 = reinterpret_cast<SetWatchdogAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWatchdogAttributeString = reinterpret_cast<SetWatchdogAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWatchdogAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeBool = reinterpret_cast<SetWriteAttributeBoolPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeDouble = reinterpret_cast<SetWriteAttributeDoublePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeInt32 = reinterpret_cast<SetWriteAttributeInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeString = reinterpret_cast<SetWriteAttributeStringPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeUInt32 = reinterpret_cast<SetWriteAttributeUInt32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers
-        .SetWriteAttributeUInt64 = reinterpret_cast<SetWriteAttributeUInt64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetWriteAttribute"))
-    );
-    function_pointers.StartNewFile = reinterpret_cast<StartNewFilePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStartNewFile"))
-    );
-    function_pointers.StartTask = reinterpret_cast<StartTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStartTask"))
-    );
-    function_pointers.StopTask = reinterpret_cast<StopTaskPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxStopTask"))
-    );
-    function_pointers.TaskControl = reinterpret_cast<TaskControlPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxTaskControl"))
-    );
-    function_pointers.TristateOutputTerm = reinterpret_cast<TristateOutputTermPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxTristateOutputTerm"))
-    );
-    function_pointers.UnregisterDoneEvent = reinterpret_cast<UnregisterDoneEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterDoneEvent"))
-    );
-    function_pointers.UnregisterEveryNSamplesEvent = reinterpret_cast<
-        UnregisterEveryNSamplesEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterEveryNSamplesEvent"))
-    );
-    function_pointers
-        .UnregisterSignalEvent = reinterpret_cast<UnregisterSignalEventPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxRegisterSignalEvent"))
-    );
-    function_pointers
-        .UnreserveNetworkDevice = reinterpret_cast<UnreserveNetworkDevicePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxUnreserveNetworkDevice"))
-    );
-    function_pointers
-        .WaitForNextSampleClock = reinterpret_cast<WaitForNextSampleClockPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWaitForNextSampleClock"))
-    );
-    function_pointers
-        .WaitForValidTimestamp = reinterpret_cast<WaitForValidTimestampPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWaitForValidTimestamp"))
-    );
-    function_pointers.WaitUntilTaskDone = reinterpret_cast<WaitUntilTaskDonePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWaitUntilTaskDone"))
-    );
-    function_pointers.WriteAnalogF64 = reinterpret_cast<WriteAnalogF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteAnalogF64"))
-    );
-    function_pointers.WriteAnalogScalarF64 = reinterpret_cast<WriteAnalogScalarF64Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteAnalogScalarF64"))
-    );
-    function_pointers.WriteBinaryI16 = reinterpret_cast<WriteBinaryI16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteBinaryI16"))
-    );
-    function_pointers.WriteBinaryI32 = reinterpret_cast<WriteBinaryI32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteBinaryI32"))
-    );
-    function_pointers.WriteBinaryU16 = reinterpret_cast<WriteBinaryU16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteBinaryU16"))
-    );
-    function_pointers.WriteBinaryU32 = reinterpret_cast<WriteBinaryU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteBinaryU32"))
-    );
-    function_pointers.WriteCtrFreq = reinterpret_cast<WriteCtrFreqPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrFreq"))
-    );
-    function_pointers.WriteCtrFreqScalar = reinterpret_cast<WriteCtrFreqScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrFreqScalar"))
-    );
-    function_pointers.WriteCtrTicks = reinterpret_cast<WriteCtrTicksPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrTicks"))
-    );
-    function_pointers.WriteCtrTicksScalar = reinterpret_cast<WriteCtrTicksScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrTicksScalar"))
-    );
-    function_pointers.WriteCtrTime = reinterpret_cast<WriteCtrTimePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrTime"))
-    );
-    function_pointers.WriteCtrTimeScalar = reinterpret_cast<WriteCtrTimeScalarPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteCtrTimeScalar"))
-    );
-    function_pointers.WriteDigitalLines = reinterpret_cast<WriteDigitalLinesPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteDigitalLines"))
-    );
-    function_pointers
-        .WriteDigitalScalarU32 = reinterpret_cast<WriteDigitalScalarU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteDigitalScalarU32"))
-    );
-    function_pointers.WriteDigitalU16 = reinterpret_cast<WriteDigitalU16Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteDigitalU16"))
-    );
-    function_pointers.WriteDigitalU32 = reinterpret_cast<WriteDigitalU32Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteDigitalU32"))
-    );
-    function_pointers.WriteDigitalU8 = reinterpret_cast<WriteDigitalU8Ptr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteDigitalU8"))
-    );
-    function_pointers.WriteRaw = reinterpret_cast<WriteRawPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteRaw"))
-    );
-    function_pointers.WriteToTEDSFromArray = reinterpret_cast<WriteToTEDSFromArrayPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteToTEDSFromArray"))
-    );
-    function_pointers.WriteToTEDSFromFile = reinterpret_cast<WriteToTEDSFromFilePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxWriteToTEDSFromFile"))
-    );
-    function_pointers.SetReadRelativeTo = reinterpret_cast<SetReadRelativeToPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadRelativeTo"))
-    );
-    function_pointers.SetReadOffset = reinterpret_cast<SetReadOffsetPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadOffset"))
-    );
-    function_pointers.SetReadOverWrite = reinterpret_cast<SetReadOverWritePtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxSetReadOverWrite"))
-    );
-    function_pointers.GetReadTotalSampPerChanAcquired = reinterpret_cast<
-        GetReadTotalSampPerChanAcquiredPtr>(
-        const_cast<void *>(lib->get_func_ptr("DAQmxGetReadTotalSampPerChanAcquired"))
-    );
+std::pair<std::shared_ptr<API>, x::errors::Error> ProdAPI::load() {
+    return load(LIB_NAME);
 }
+
+std::pair<std::shared_ptr<API>, x::errors::Error>
+ProdAPI::load(const std::string &library) {
+    auto lib = std::make_unique<x::lib::Shared>(library);
+    if (!lib->load()) return {nullptr, LOAD_ERROR};
+    FunctionPointers f{};
+    std::string missing;
+    const auto require = [&](auto &fn, const char *name) {
+        if (!x::lib::resolve(*lib, fn, name) && missing.empty()) missing = name;
+    };
+    const auto optional = [&](auto &fn, const char *name) {
+        if (x::lib::resolve(*lib, fn, name)) return;
+        VLOG(1) << "[ni] the NI-DAQmx library has no function " << name;
+        fn = Missing<std::remove_reference_t<decltype(fn)>>::call;
+    };
+    // Every task calls these.
+    require(f.CreateTask, "DAQmxCreateTask");
+    require(f.ClearTask, "DAQmxClearTask");
+    require(f.StartTask, "DAQmxStartTask");
+    require(f.StopTask, "DAQmxStopTask");
+    require(f.TaskControl, "DAQmxTaskControl");
+    require(f.GetExtendedErrorInfo, "DAQmxGetExtendedErrorInfo");
+    // Only some tasks call these, so a library that lacks one still loads.
+    optional(f.AddCDAQSyncConnection, "DAQmxAddCDAQSyncConnection");
+    optional(f.AddGlobalChansToTask, "DAQmxAddGlobalChansToTask");
+    optional(f.AddNetworkDevice, "DAQmxAddNetworkDevice");
+    optional(
+        f.AreConfiguredCDAQSyncPortsDisconnected,
+        "DAQmxAreConfiguredCDAQSyncPortsDisconnected"
+    );
+    optional(
+        f.AutoConfigureCDAQSyncConnections,
+        "DAQmxAutoConfigureCDAQSyncConnections"
+    );
+    optional(f.CalculateReversePolyCoeff, "DAQmxCalculateReversePolyCoeff");
+    optional(f.CfgAnlgEdgeRefTrig, "DAQmxCfgAnlgEdgeRefTrig");
+    optional(f.CfgAnlgEdgeStartTrig, "DAQmxCfgAnlgEdgeStartTrig");
+    optional(f.CfgAnlgMultiEdgeRefTrig, "DAQmxCfgAnlgMultiEdgeRefTrig");
+    optional(f.CfgAnlgMultiEdgeStartTrig, "DAQmxCfgAnlgMultiEdgeStartTrig");
+    optional(f.CfgAnlgWindowRefTrig, "DAQmxCfgAnlgWindowRefTrig");
+    optional(f.CfgAnlgWindowStartTrig, "DAQmxCfgAnlgWindowStartTrig");
+    optional(
+        f.CfgBurstHandshakingTimingExportClock,
+        "DAQmxCfgBurstHandshakingTimingExportClock"
+    );
+    optional(
+        f.CfgBurstHandshakingTimingImportClock,
+        "DAQmxCfgBurstHandshakingTimingImportClock"
+    );
+    optional(f.CfgChangeDetectionTiming, "DAQmxCfgChangeDetectionTiming");
+    optional(f.CfgDigEdgeRefTrig, "DAQmxCfgDigEdgeRefTrig");
+    optional(f.CfgDigEdgeStartTrig, "DAQmxCfgDigEdgeStartTrig");
+    optional(f.CfgDigPatternRefTrig, "DAQmxCfgDigPatternRefTrig");
+    optional(f.CfgDigPatternStartTrig, "DAQmxCfgDigPatternStartTrig");
+    optional(f.CfgHandshakingTiming, "DAQmxCfgHandshakingTiming");
+    optional(f.CfgImplicitTiming, "DAQmxCfgImplicitTiming");
+    optional(f.CfgInputBuffer, "DAQmxCfgInputBuffer");
+    optional(f.CfgOutputBuffer, "DAQmxCfgOutputBuffer");
+    optional(f.CfgPipelinedSampClkTiming, "DAQmxCfgPipelinedSampClkTiming");
+    optional(f.CfgSampClkTiming, "DAQmxCfgSampClkTiming");
+    optional(f.CfgTimeStartTrig, "DAQmxCfgTimeStartTrig");
+    optional(f.CfgWatchdogAOExpirStates, "DAQmxCfgWatchdogAOExpirStates");
+    optional(f.CfgWatchdogCOExpirStates, "DAQmxCfgWatchdogCOExpirStates");
+    optional(f.CfgWatchdogDOExpirStates, "DAQmxCfgWatchdogDOExpirStates");
+    optional(f.ClearTEDS, "DAQmxClearTEDS");
+    optional(f.ConfigureLogging, "DAQmxConfigureLogging");
+    optional(f.ConfigureTEDS, "DAQmxConfigureTEDS");
+    optional(f.ConnectTerms, "DAQmxConnectTerms");
+    optional(f.ControlWatchdogTask, "DAQmxControlWatchdogTask");
+    optional(f.CreateAIAccel4WireDCVoltageChan, "DAQmxCreateAIAccel4WireDCVoltageChan");
+    optional(f.CreateAIAccelChan, "DAQmxCreateAIAccelChan");
+    optional(f.CreateAIAccelChargeChan, "DAQmxCreateAIAccelChargeChan");
+    optional(f.CreateAIBridgeChan, "DAQmxCreateAIBridgeChan");
+    optional(f.CreateAIChargeChan, "DAQmxCreateAIChargeChan");
+    optional(f.CreateAICurrentChan, "DAQmxCreateAICurrentChan");
+    optional(f.CreateAICurrentRMSChan, "DAQmxCreateAICurrentRMSChan");
+    optional(
+        f.CreateAIForceBridgePolynomialChan,
+        "DAQmxCreateAIForceBridgePolynomialChan"
+    );
+    optional(f.CreateAIForceBridgeTableChan, "DAQmxCreateAIForceBridgeTableChan");
+    optional(
+        f.CreateAIForceBridgeTwoPointLinChan,
+        "DAQmxCreateAIForceBridgeTwoPointLinChan"
+    );
+    optional(f.CreateAIForceIEPEChan, "DAQmxCreateAIForceIEPEChan");
+    optional(f.CreateAIFreqVoltageChan, "DAQmxCreateAIFreqVoltageChan");
+    optional(f.CreateAIMicrophoneChan, "DAQmxCreateAIMicrophoneChan");
+    optional(
+        f.CreateAIPosEddyCurrProxProbeChan,
+        "DAQmxCreateAIPosEddyCurrProxProbeChan"
+    );
+    optional(f.CreateAIPosLVDTChan, "DAQmxCreateAIPosLVDTChan");
+    optional(f.CreateAIPosRVDTChan, "DAQmxCreateAIPosRVDTChan");
+    optional(
+        f.CreateAIPressureBridgePolynomialChan,
+        "DAQmxCreateAIPressureBridgePolynomialChan"
+    );
+    optional(f.CreateAIPressureBridgeTableChan, "DAQmxCreateAIPressureBridgeTableChan");
+    optional(
+        f.CreateAIPressureBridgeTwoPointLinChan,
+        "DAQmxCreateAIPressureBridgeTwoPointLinChan"
+    );
+    optional(f.CreateAIRTDChan, "DAQmxCreateAIRTDChan");
+    optional(f.CreateAIResistanceChan, "DAQmxCreateAIResistanceChan");
+    optional(f.CreateAIRosetteStrainGageChan, "DAQmxCreateAIRosetteStrainGageChan");
+    optional(f.CreateAIStrainGageChan, "DAQmxCreateAIStrainGageChan");
+    optional(f.CreateAITempBuiltInSensorChan, "DAQmxCreateAITempBuiltInSensorChan");
+    optional(f.CreateAIThrmcplChan, "DAQmxCreateAIThrmcplChan");
+    optional(f.CreateAIThrmstrChanIex, "DAQmxCreateAIThrmstrChanIex");
+    optional(f.CreateAIThrmstrChanVex, "DAQmxCreateAIThrmstrChanVex");
+    optional(
+        f.CreateAITorqueBridgePolynomialChan,
+        "DAQmxCreateAITorqueBridgePolynomialChan"
+    );
+    optional(f.CreateAITorqueBridgeTableChan, "DAQmxCreateAITorqueBridgeTableChan");
+    optional(
+        f.CreateAITorqueBridgeTwoPointLinChan,
+        "DAQmxCreateAITorqueBridgeTwoPointLinChan"
+    );
+    optional(f.CreateAIVelocityIEPEChan, "DAQmxCreateAIVelocityIEPEChan");
+    optional(f.CreateAIVoltageChan, "DAQmxCreateAIVoltageChan");
+    optional(f.CreateAIVoltageChanWithExcit, "DAQmxCreateAIVoltageChanWithExcit");
+    optional(f.CreateAIVoltageRMSChan, "DAQmxCreateAIVoltageRMSChan");
+    optional(f.CreateAOCurrentChan, "DAQmxCreateAOCurrentChan");
+    optional(f.CreateAOFuncGenChan, "DAQmxCreateAOFuncGenChan");
+    optional(f.CreateAOVoltageChan, "DAQmxCreateAOVoltageChan");
+    optional(f.CreateCIAngEncoderChan, "DAQmxCreateCIAngEncoderChan");
+    optional(f.CreateCIAngVelocityChan, "DAQmxCreateCIAngVelocityChan");
+    optional(f.CreateCICountEdgesChan, "DAQmxCreateCICountEdgesChan");
+    optional(f.CreateCIDutyCycleChan, "DAQmxCreateCIDutyCycleChan");
+    optional(f.CreateCIFreqChan, "DAQmxCreateCIFreqChan");
+    optional(f.CreateCIGPSTimestampChan, "DAQmxCreateCIGPSTimestampChan");
+    optional(f.CreateCILinEncoderChan, "DAQmxCreateCILinEncoderChan");
+    optional(f.CreateCILinVelocityChan, "DAQmxCreateCILinVelocityChan");
+    optional(f.CreateCIPeriodChan, "DAQmxCreateCIPeriodChan");
+    optional(f.CreateCIPulseChanFreq, "DAQmxCreateCIPulseChanFreq");
+    optional(f.CreateCIPulseChanTicks, "DAQmxCreateCIPulseChanTicks");
+    optional(f.CreateCIPulseChanTime, "DAQmxCreateCIPulseChanTime");
+    optional(f.CreateCIPulseWidthChan, "DAQmxCreateCIPulseWidthChan");
+    optional(f.CreateCISemiPeriodChan, "DAQmxCreateCISemiPeriodChan");
+    optional(f.CreateCITwoEdgeSepChan, "DAQmxCreateCITwoEdgeSepChan");
+    optional(f.CreateCOPulseChanFreq, "DAQmxCreateCOPulseChanFreq");
+    optional(f.CreateCOPulseChanTicks, "DAQmxCreateCOPulseChanTicks");
+    optional(f.CreateCOPulseChanTime, "DAQmxCreateCOPulseChanTime");
+    optional(f.CreateDIChan, "DAQmxCreateDIChan");
+    optional(f.CreateDOChan, "DAQmxCreateDOChan");
+    optional(f.CreateLinScale, "DAQmxCreateLinScale");
+    optional(f.CreateMapScale, "DAQmxCreateMapScale");
+    optional(f.CreatePolynomialScale, "DAQmxCreatePolynomialScale");
+    optional(f.CreateTEDSAIAccelChan, "DAQmxCreateTEDSAIAccelChan");
+    optional(f.CreateTEDSAIBridgeChan, "DAQmxCreateTEDSAIBridgeChan");
+    optional(f.CreateTEDSAICurrentChan, "DAQmxCreateTEDSAICurrentChan");
+    optional(f.CreateTEDSAIForceBridgeChan, "DAQmxCreateTEDSAIForceBridgeChan");
+    optional(f.CreateTEDSAIForceIEPEChan, "DAQmxCreateTEDSAIForceIEPEChan");
+    optional(f.CreateTEDSAIMicrophoneChan, "DAQmxCreateTEDSAIMicrophoneChan");
+    optional(f.CreateTEDSAIPosLVDTChan, "DAQmxCreateTEDSAIPosLVDTChan");
+    optional(f.CreateTEDSAIPosRVDTChan, "DAQmxCreateTEDSAIPosRVDTChan");
+    optional(f.CreateTEDSAIPressureBridgeChan, "DAQmxCreateTEDSAIPressureBridgeChan");
+    optional(f.CreateTEDSAIRTDChan, "DAQmxCreateTEDSAIRTDChan");
+    optional(f.CreateTEDSAIResistanceChan, "DAQmxCreateTEDSAIResistanceChan");
+    optional(f.CreateTEDSAIStrainGageChan, "DAQmxCreateTEDSAIStrainGageChan");
+    optional(f.CreateTEDSAIThrmcplChan, "DAQmxCreateTEDSAIThrmcplChan");
+    optional(f.CreateTEDSAIThrmstrChanIex, "DAQmxCreateTEDSAIThrmstrChanIex");
+    optional(f.CreateTEDSAIThrmstrChanVex, "DAQmxCreateTEDSAIThrmstrChanVex");
+    optional(f.CreateTEDSAITorqueBridgeChan, "DAQmxCreateTEDSAITorqueBridgeChan");
+    optional(f.CreateTEDSAIVoltageChan, "DAQmxCreateTEDSAIVoltageChan");
+    optional(
+        f.CreateTEDSAIVoltageChanWithExcit,
+        "DAQmxCreateTEDSAIVoltageChanWithExcit"
+    );
+    optional(f.CreateTableScale, "DAQmxCreateTableScale");
+    optional(f.CreateWatchdogTimerTask, "DAQmxCreateWatchdogTimerTask");
+    optional(f.CreateWatchdogTimerTaskEx, "DAQmxCreateWatchdogTimerTaskEx");
+    optional(f.DeleteNetworkDevice, "DAQmxDeleteNetworkDevice");
+    optional(f.DeleteSavedGlobalChan, "DAQmxDeleteSavedGlobalChan");
+    optional(f.DeleteSavedScale, "DAQmxDeleteSavedScale");
+    optional(f.DeleteSavedTask, "DAQmxDeleteSavedTask");
+    optional(f.DeviceSupportsCal, "DAQmxDeviceSupportsCal");
+    optional(f.DisableRefTrig, "DAQmxDisableRefTrig");
+    optional(f.DisableStartTrig, "DAQmxDisableStartTrig");
+    optional(f.DisconnectTerms, "DAQmxDisconnectTerms");
+    optional(f.ExportSignal, "DAQmxExportSignal");
+    optional(f.GetAIChanCalCalDate, "DAQmxGetAIChanCalCalDate");
+    optional(f.GetAIChanCalExpDate, "DAQmxGetAIChanCalExpDate");
+    optional(f.GetAnalogPowerUpStates, "DAQmxGetAnalogPowerUpStates");
+    optional(
+        f.GetAnalogPowerUpStatesWithOutputType,
+        "DAQmxGetAnalogPowerUpStatesWithOutputType"
+    );
+    optional(f.GetArmStartTrigTimestampVal, "DAQmxGetArmStartTrigTimestampVal");
+    optional(f.GetArmStartTrigTrigWhen, "DAQmxGetArmStartTrigTrigWhen");
+    optional(
+        f.GetAutoConfiguredCDAQSyncConnections,
+        "DAQmxGetAutoConfiguredCDAQSyncConnections"
+    );
+    optional(f.GetBufferAttributeUInt32, "DAQmxGetBufferAttribute");
+    optional(f.GetCalInfoAttributeBool, "DAQmxGetCalInfoAttribute");
+    optional(f.GetCalInfoAttributeDouble, "DAQmxGetCalInfoAttribute");
+    optional(f.GetCalInfoAttributeString, "DAQmxGetCalInfoAttribute");
+    optional(f.GetCalInfoAttributeUInt32, "DAQmxGetCalInfoAttribute");
+    optional(f.GetChanAttributeBool, "DAQmxGetChanAttribute");
+    optional(f.GetChanAttributeDouble, "DAQmxGetChanAttribute");
+    optional(f.GetChanAttributeDoubleArray, "DAQmxGetChanAttribute");
+    optional(f.GetChanAttributeInt32, "DAQmxGetChanAttribute");
+    optional(f.GetChanAttributeString, "DAQmxGetChanAttribute");
+    optional(f.GetChanAttributeUInt32, "DAQmxGetChanAttribute");
+    optional(f.GetDeviceAttributeBool, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeDouble, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeDoubleArray, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeInt32, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeInt32Array, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeString, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeUInt32, "DAQmxGetDeviceAttribute");
+    optional(f.GetDeviceAttributeUInt32Array, "DAQmxGetDeviceAttribute");
+    optional(
+        f.GetDigitalLogicFamilyPowerUpState,
+        "DAQmxGetDigitalLogicFamilyPowerUpState"
+    );
+    optional(f.GetDigitalPowerUpStates, "DAQmxGetDigitalPowerUpStates");
+    optional(f.GetDigitalPullUpPullDownStates, "DAQmxGetDigitalPullUpPullDownStates");
+    optional(f.GetDisconnectedCDAQSyncPorts, "DAQmxGetDisconnectedCDAQSyncPorts");
+    optional(f.GetErrorString, "DAQmxGetErrorString");
+    optional(f.GetExportedSignalAttributeBool, "DAQmxGetExportedSignalAttribute");
+    optional(f.GetExportedSignalAttributeDouble, "DAQmxGetExportedSignalAttribute");
+    optional(f.GetExportedSignalAttributeInt32, "DAQmxGetExportedSignalAttribute");
+    optional(f.GetExportedSignalAttributeString, "DAQmxGetExportedSignalAttribute");
+    optional(f.GetExportedSignalAttributeUInt32, "DAQmxGetExportedSignalAttribute");
+    optional(f.GetExtCalLastDateAndTime, "DAQmxGetExtCalLastDateAndTime");
+    optional(f.GetFirstSampClkWhen, "DAQmxGetFirstSampClkWhen");
+    optional(f.GetFirstSampTimestampVal, "DAQmxGetFirstSampTimestampVal");
+    optional(f.GetNthTaskChannel, "DAQmxGetNthTaskChannel");
+    optional(f.GetNthTaskDevice, "DAQmxGetNthTaskDevice");
+    optional(f.GetNthTaskReadChannel, "DAQmxGetNthTaskReadChannel");
+    optional(f.GetPersistedChanAttributeBool, "DAQmxGetPersistedChanAttribute");
+    optional(f.GetPersistedChanAttributeString, "DAQmxGetPersistedChanAttribute");
+    optional(f.GetPersistedScaleAttributeBool, "DAQmxGetPersistedScaleAttribute");
+    optional(f.GetPersistedScaleAttributeString, "DAQmxGetPersistedScaleAttribute");
+    optional(f.GetPersistedTaskAttributeBool, "DAQmxGetPersistedTaskAttribute");
+    optional(f.GetPersistedTaskAttributeString, "DAQmxGetPersistedTaskAttribute");
+    optional(f.GetPhysicalChanAttributeBool, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeBytes, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeDouble, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeDoubleArray, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeInt32, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeInt32Array, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeString, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeUInt32, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetPhysicalChanAttributeUInt32Array, "DAQmxGetPhysicalChanAttribute");
+    optional(f.GetReadAttributeBool, "DAQmxGetReadAttribute");
+    optional(f.GetReadAttributeDouble, "DAQmxGetReadAttribute");
+    optional(f.GetReadAttributeInt32, "DAQmxGetReadAttribute");
+    optional(f.GetReadAttributeString, "DAQmxGetReadAttribute");
+    optional(f.GetReadAttributeUInt32, "DAQmxGetReadAttribute");
+    optional(f.GetReadAttributeUInt64, "DAQmxGetReadAttribute");
+    optional(f.GetRealTimeAttributeBool, "DAQmxGetRealTimeAttribute");
+    optional(f.GetRealTimeAttributeInt32, "DAQmxGetRealTimeAttribute");
+    optional(f.GetRealTimeAttributeUInt32, "DAQmxGetRealTimeAttribute");
+    optional(f.GetRefTrigTimestampVal, "DAQmxGetRefTrigTimestampVal");
+    optional(f.GetScaleAttributeDouble, "DAQmxGetScaleAttribute");
+    optional(f.GetScaleAttributeDoubleArray, "DAQmxGetScaleAttribute");
+    optional(f.GetScaleAttributeInt32, "DAQmxGetScaleAttribute");
+    optional(f.GetScaleAttributeString, "DAQmxGetScaleAttribute");
+    optional(f.GetSelfCalLastDateAndTime, "DAQmxGetSelfCalLastDateAndTime");
+    optional(f.GetStartTrigTimestampVal, "DAQmxGetStartTrigTimestampVal");
+    optional(f.GetStartTrigTrigWhen, "DAQmxGetStartTrigTrigWhen");
+    optional(f.GetSyncPulseTimeWhen, "DAQmxGetSyncPulseTimeWhen");
+    optional(f.GetSystemInfoAttributeString, "DAQmxGetSystemInfoAttribute");
+    optional(f.GetSystemInfoAttributeUInt32, "DAQmxGetSystemInfoAttribute");
+    optional(f.GetTaskAttributeBool, "DAQmxGetTaskAttribute");
+    optional(f.GetTaskAttributeString, "DAQmxGetTaskAttribute");
+    optional(f.GetTaskAttributeUInt32, "DAQmxGetTaskAttribute");
+    optional(f.GetTimingAttributeBool, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeDouble, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeExBool, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExDouble, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExInt32, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExString, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExTimestamp, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExUInt32, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeExUInt64, "DAQmxGetTimingAttributeEx");
+    optional(f.GetTimingAttributeInt32, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeString, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeTimestamp, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeUInt32, "DAQmxGetTimingAttribute");
+    optional(f.GetTimingAttributeUInt64, "DAQmxGetTimingAttribute");
+    optional(f.GetTrigAttributeBool, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeDouble, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeDoubleArray, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeInt32, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeInt32Array, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeString, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeTimestamp, "DAQmxGetTrigAttribute");
+    optional(f.GetTrigAttributeUInt32, "DAQmxGetTrigAttribute");
+    optional(f.GetWatchdogAttributeBool, "DAQmxGetWatchdogAttribute");
+    optional(f.GetWatchdogAttributeDouble, "DAQmxGetWatchdogAttribute");
+    optional(f.GetWatchdogAttributeInt32, "DAQmxGetWatchdogAttribute");
+    optional(f.GetWatchdogAttributeString, "DAQmxGetWatchdogAttribute");
+    optional(f.GetWriteAttributeBool, "DAQmxGetWriteAttribute");
+    optional(f.GetWriteAttributeDouble, "DAQmxGetWriteAttribute");
+    optional(f.GetWriteAttributeInt32, "DAQmxGetWriteAttribute");
+    optional(f.GetWriteAttributeString, "DAQmxGetWriteAttribute");
+    optional(f.GetWriteAttributeUInt32, "DAQmxGetWriteAttribute");
+    optional(f.GetWriteAttributeUInt64, "DAQmxGetWriteAttribute");
+    optional(f.IsTaskDone, "DAQmxIsTaskDone");
+    optional(f.LoadTask, "DAQmxLoadTask");
+    optional(f.PerformBridgeOffsetNullingCalEx, "DAQmxPerformBridgeOffsetNullingCalEx");
+    optional(f.PerformBridgeShuntCalEx, "DAQmxPerformBridgeShuntCalEx");
+    optional(f.PerformStrainShuntCalEx, "DAQmxPerformStrainShuntCalEx");
+    optional(
+        f.PerformThrmcplLeadOffsetNullingCal,
+        "DAQmxPerformThrmcplLeadOffsetNullingCal"
+    );
+    optional(f.ReadAnalogF64, "DAQmxReadAnalogF64");
+    optional(f.ReadAnalogScalarF64, "DAQmxReadAnalogScalarF64");
+    optional(f.ReadBinaryI16, "DAQmxReadBinaryI16");
+    optional(f.ReadBinaryI32, "DAQmxReadBinaryI32");
+    optional(f.ReadBinaryU16, "DAQmxReadBinaryU16");
+    optional(f.ReadBinaryU32, "DAQmxReadBinaryU32");
+    optional(f.ReadCounterF64, "DAQmxReadCounterF64");
+    optional(f.ReadCounterF64Ex, "DAQmxReadCounterF64Ex");
+    optional(f.ReadCounterScalarF64, "DAQmxReadCounterScalarF64");
+    optional(f.ReadCounterScalarU32, "DAQmxReadCounterScalarU32");
+    optional(f.ReadCounterU32, "DAQmxReadCounterU32");
+    optional(f.ReadCounterU32Ex, "DAQmxReadCounterU32Ex");
+    optional(f.ReadCtrFreq, "DAQmxReadCtrFreq");
+    optional(f.ReadCtrFreqScalar, "DAQmxReadCtrFreqScalar");
+    optional(f.ReadCtrTicks, "DAQmxReadCtrTicks");
+    optional(f.ReadCtrTicksScalar, "DAQmxReadCtrTicksScalar");
+    optional(f.ReadCtrTime, "DAQmxReadCtrTime");
+    optional(f.ReadCtrTimeScalar, "DAQmxReadCtrTimeScalar");
+    optional(f.ReadDigitalLines, "DAQmxReadDigitalLines");
+    optional(f.ReadDigitalScalarU32, "DAQmxReadDigitalScalarU32");
+    optional(f.ReadDigitalU16, "DAQmxReadDigitalU16");
+    optional(f.ReadDigitalU32, "DAQmxReadDigitalU32");
+    optional(f.ReadDigitalU8, "DAQmxReadDigitalU8");
+    optional(f.ReadRaw, "DAQmxReadRaw");
+    optional(f.RegisterDoneEvent, "DAQmxRegisterDoneEvent");
+    optional(f.RegisterEveryNSamplesEvent, "DAQmxRegisterEveryNSamplesEvent");
+    optional(f.RegisterSignalEvent, "DAQmxRegisterSignalEvent");
+    optional(f.RemoveCDAQSyncConnection, "DAQmxRemoveCDAQSyncConnection");
+    optional(f.ReserveNetworkDevice, "DAQmxReserveNetworkDevice");
+    optional(f.ResetBufferAttribute, "DAQmxResetBufferAttribute");
+    optional(f.ResetChanAttribute, "DAQmxResetChanAttribute");
+    optional(f.ResetDevice, "DAQmxResetDevice");
+    optional(f.ResetExportedSignalAttribute, "DAQmxResetExportedSignalAttribute");
+    optional(f.ResetReadAttribute, "DAQmxResetReadAttribute");
+    optional(f.ResetRealTimeAttribute, "DAQmxResetRealTimeAttribute");
+    optional(f.ResetTimingAttribute, "DAQmxResetTimingAttribute");
+    optional(f.ResetTimingAttributeEx, "DAQmxResetTimingAttributeEx");
+    optional(f.ResetTrigAttribute, "DAQmxResetTrigAttribute");
+    optional(f.ResetWatchdogAttribute, "DAQmxResetWatchdogAttribute");
+    optional(f.ResetWriteAttribute, "DAQmxResetWriteAttribute");
+    optional(f.RestoreLastExtCalConst, "DAQmxRestoreLastExtCalConst");
+    optional(f.SaveGlobalChan, "DAQmxSaveGlobalChan");
+    optional(f.SaveScale, "DAQmxSaveScale");
+    optional(f.SaveTask, "DAQmxSaveTask");
+    optional(f.SelfCal, "DAQmxSelfCal");
+    optional(f.SelfTestDevice, "DAQmxSelfTestDevice");
+    optional(f.SetAIChanCalCalDate, "DAQmxSetAIChanCalCalDate");
+    optional(f.SetAIChanCalExpDate, "DAQmxSetAIChanCalExpDate");
+    optional(f.SetAnalogPowerUpStates, "DAQmxSetAnalogPowerUpStates");
+    optional(
+        f.SetAnalogPowerUpStatesWithOutputType,
+        "DAQmxSetAnalogPowerUpStatesWithOutputType"
+    );
+    optional(f.SetArmStartTrigTrigWhen, "DAQmxSetArmStartTrigTrigWhen");
+    optional(f.SetBufferAttributeUInt32, "DAQmxSetBufferAttribute");
+    optional(f.SetCalInfoAttributeBool, "DAQmxSetCalInfoAttribute");
+    optional(f.SetCalInfoAttributeDouble, "DAQmxSetCalInfoAttribute");
+    optional(f.SetCalInfoAttributeString, "DAQmxSetCalInfoAttribute");
+    optional(f.SetCalInfoAttributeUInt32, "DAQmxSetCalInfoAttribute");
+    optional(f.SetChanAttributeBool, "DAQmxSetChanAttribute");
+    optional(f.SetChanAttributeDouble, "DAQmxSetChanAttribute");
+    optional(f.SetChanAttributeDoubleArray, "DAQmxSetChanAttribute");
+    optional(f.SetChanAttributeInt32, "DAQmxSetChanAttribute");
+    optional(f.SetChanAttributeString, "DAQmxSetChanAttribute");
+    optional(f.SetChanAttributeUInt32, "DAQmxSetChanAttribute");
+    optional(
+        f.SetDigitalLogicFamilyPowerUpState,
+        "DAQmxSetDigitalLogicFamilyPowerUpState"
+    );
+    optional(f.SetDigitalPowerUpStates, "DAQmxSetDigitalPowerUpStates");
+    optional(f.SetDigitalPullUpPullDownStates, "DAQmxSetDigitalPullUpPullDownStates");
+    optional(f.SetExportedSignalAttributeBool, "DAQmxSetExportedSignalAttribute");
+    optional(f.SetExportedSignalAttributeDouble, "DAQmxSetExportedSignalAttribute");
+    optional(f.SetExportedSignalAttributeInt32, "DAQmxSetExportedSignalAttribute");
+    optional(f.SetExportedSignalAttributeString, "DAQmxSetExportedSignalAttribute");
+    optional(f.SetExportedSignalAttributeUInt32, "DAQmxSetExportedSignalAttribute");
+    optional(f.SetFirstSampClkWhen, "DAQmxSetFirstSampClkWhen");
+    optional(f.SetReadAttributeBool, "DAQmxSetReadAttribute");
+    optional(f.SetReadAttributeDouble, "DAQmxSetReadAttribute");
+    optional(f.SetReadAttributeInt32, "DAQmxSetReadAttribute");
+    optional(f.SetReadAttributeString, "DAQmxSetReadAttribute");
+    optional(f.SetReadAttributeUInt32, "DAQmxSetReadAttribute");
+    optional(f.SetReadAttributeUInt64, "DAQmxSetReadAttribute");
+    optional(f.SetRealTimeAttributeBool, "DAQmxSetRealTimeAttribute");
+    optional(f.SetRealTimeAttributeInt32, "DAQmxSetRealTimeAttribute");
+    optional(f.SetRealTimeAttributeUInt32, "DAQmxSetRealTimeAttribute");
+    optional(f.SetRuntimeEnvironment, "DAQmxSetRuntimeEnvironment");
+    optional(f.SetScaleAttributeDouble, "DAQmxSetScaleAttribute");
+    optional(f.SetScaleAttributeDoubleArray, "DAQmxSetScaleAttribute");
+    optional(f.SetScaleAttributeInt32, "DAQmxSetScaleAttribute");
+    optional(f.SetScaleAttributeString, "DAQmxSetScaleAttribute");
+    optional(f.SetStartTrigTrigWhen, "DAQmxSetStartTrigTrigWhen");
+    optional(f.SetSyncPulseTimeWhen, "DAQmxSetSyncPulseTimeWhen");
+    optional(f.SetTimingAttributeBool, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeDouble, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeExBool, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExDouble, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExInt32, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExString, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExTimestamp, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExUInt32, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeExUInt64, "DAQmxSetTimingAttributeEx");
+    optional(f.SetTimingAttributeInt32, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeString, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeTimestamp, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeUInt32, "DAQmxSetTimingAttribute");
+    optional(f.SetTimingAttributeUInt64, "DAQmxSetTimingAttribute");
+    optional(f.SetTrigAttributeBool, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeDouble, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeDoubleArray, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeInt32, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeInt32Array, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeString, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeTimestamp, "DAQmxSetTrigAttribute");
+    optional(f.SetTrigAttributeUInt32, "DAQmxSetTrigAttribute");
+    optional(f.SetWatchdogAttributeBool, "DAQmxSetWatchdogAttribute");
+    optional(f.SetWatchdogAttributeDouble, "DAQmxSetWatchdogAttribute");
+    optional(f.SetWatchdogAttributeInt32, "DAQmxSetWatchdogAttribute");
+    optional(f.SetWatchdogAttributeString, "DAQmxSetWatchdogAttribute");
+    optional(f.SetWriteAttributeBool, "DAQmxSetWriteAttribute");
+    optional(f.SetWriteAttributeDouble, "DAQmxSetWriteAttribute");
+    optional(f.SetWriteAttributeInt32, "DAQmxSetWriteAttribute");
+    optional(f.SetWriteAttributeString, "DAQmxSetWriteAttribute");
+    optional(f.SetWriteAttributeUInt32, "DAQmxSetWriteAttribute");
+    optional(f.SetWriteAttributeUInt64, "DAQmxSetWriteAttribute");
+    optional(f.StartNewFile, "DAQmxStartNewFile");
+    optional(f.TristateOutputTerm, "DAQmxTristateOutputTerm");
+    optional(f.UnregisterDoneEvent, "DAQmxRegisterDoneEvent");
+    optional(f.UnregisterEveryNSamplesEvent, "DAQmxRegisterEveryNSamplesEvent");
+    optional(f.UnregisterSignalEvent, "DAQmxRegisterSignalEvent");
+    optional(f.UnreserveNetworkDevice, "DAQmxUnreserveNetworkDevice");
+    optional(f.WaitForNextSampleClock, "DAQmxWaitForNextSampleClock");
+    optional(f.WaitForValidTimestamp, "DAQmxWaitForValidTimestamp");
+    optional(f.WaitUntilTaskDone, "DAQmxWaitUntilTaskDone");
+    optional(f.WriteAnalogF64, "DAQmxWriteAnalogF64");
+    optional(f.WriteAnalogScalarF64, "DAQmxWriteAnalogScalarF64");
+    optional(f.WriteBinaryI16, "DAQmxWriteBinaryI16");
+    optional(f.WriteBinaryI32, "DAQmxWriteBinaryI32");
+    optional(f.WriteBinaryU16, "DAQmxWriteBinaryU16");
+    optional(f.WriteBinaryU32, "DAQmxWriteBinaryU32");
+    optional(f.WriteCtrFreq, "DAQmxWriteCtrFreq");
+    optional(f.WriteCtrFreqScalar, "DAQmxWriteCtrFreqScalar");
+    optional(f.WriteCtrTicks, "DAQmxWriteCtrTicks");
+    optional(f.WriteCtrTicksScalar, "DAQmxWriteCtrTicksScalar");
+    optional(f.WriteCtrTime, "DAQmxWriteCtrTime");
+    optional(f.WriteCtrTimeScalar, "DAQmxWriteCtrTimeScalar");
+    optional(f.WriteDigitalLines, "DAQmxWriteDigitalLines");
+    optional(f.WriteDigitalScalarU32, "DAQmxWriteDigitalScalarU32");
+    optional(f.WriteDigitalU16, "DAQmxWriteDigitalU16");
+    optional(f.WriteDigitalU32, "DAQmxWriteDigitalU32");
+    optional(f.WriteDigitalU8, "DAQmxWriteDigitalU8");
+    optional(f.WriteRaw, "DAQmxWriteRaw");
+    optional(f.WriteToTEDSFromArray, "DAQmxWriteToTEDSFromArray");
+    optional(f.WriteToTEDSFromFile, "DAQmxWriteToTEDSFromFile");
+    optional(f.SetReadRelativeTo, "DAQmxSetReadRelativeTo");
+    optional(f.SetReadOffset, "DAQmxSetReadOffset");
+    optional(f.SetReadOverWrite, "DAQmxSetReadOverWrite");
+    optional(f.GetReadTotalSampPerChanAcquired, "DAQmxGetReadTotalSampPerChanAcquired");
+    if (!missing.empty()) return {nullptr, errors::old_lib(LIBRARY_INFO, missing)};
+    return {std::shared_ptr<API>(new ProdAPI(std::move(lib), f)), x::errors::NIL};
+}
+
+ProdAPI::ProdAPI(
+    std::unique_ptr<x::lib::Shared> lib,
+    const FunctionPointers &function_pointers
+):
+    function_pointers(function_pointers), lib(std::move(lib)) {}
 
 ProdAPI::~ProdAPI() = default;
 
@@ -2751,17 +1412,6 @@ int32 ProdAPI::CreateAIPosRVDTChan(
         acExcitWireMode,
         customScaleName
     );
-}
-
-int32 ProdAPI::CreateAIPowerChan(
-    TaskHandle task,
-    const char physicalChannel[],
-    const char nameToAssignToChannel[],
-    float64 voltageSetpoint,
-    float64 currentSetpoint,
-    bool32 outputEnable
-) {
-    return 0;
 }
 
 int32 ProdAPI::CreateAIPressureBridgePolynomialChan(
@@ -7559,44 +6209,6 @@ int32 ProdAPI::ReadDigitalU8(
         sampsPerChanRead,
         reserved
     );
-}
-
-int32 ProdAPI::ReadPowerBinaryI16(
-    TaskHandle task,
-    int32 numSampsPerChan,
-    float64 timeout,
-    int32 fillMode,
-    int16 readArrayVoltage[],
-    int16 readArrayCurrent[],
-    uInt32 arraySizeInSamps,
-    int32 *sampsPerChanRead,
-    bool32 *reserved
-) {
-    return 0;
-}
-
-int32 ProdAPI::ReadPowerF64(
-    TaskHandle task,
-    int32 numSampsPerChan,
-    float64 timeout,
-    int32 fillMode,
-    float64 readArrayVoltage[],
-    float64 readArrayCurrent[],
-    uInt32 arraySizeInSamps,
-    int32 *sampsPerChanRead,
-    bool32 *reserved
-) {
-    return 0;
-}
-
-int32 ProdAPI::ReadPowerScalarF64(
-    TaskHandle task,
-    float64 timeout,
-    float64 *voltage,
-    float64 *current,
-    bool32 *reserved
-) {
-    return 0;
 }
 
 int32 ProdAPI::ReadRaw(
