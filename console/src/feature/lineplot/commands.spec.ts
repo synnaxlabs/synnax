@@ -35,7 +35,7 @@ describe("LinePlot Commands", () => {
     if (tab.variant !== "resource")
       throw new Error("focused tab is not a line plot resource");
     expect(tab.resource.type).toBe(lineplot.TYPE_RESOURCE_ID.type);
-    const created = await client.lineplots.retrieve(tab.resource.key);
+    const created = await client.linePlots.retrieve(tab.resource.key);
     expect(created.name).toBe("Line plot");
   });
 });

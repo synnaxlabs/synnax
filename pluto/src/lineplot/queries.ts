@@ -26,10 +26,10 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
   lineplot.LinePlot
 >({
   name: RESOURCE_NAME,
-  retrieve: async ({ client, query }) => await client.lineplots.retrieve(query.key),
+  retrieve: async ({ client, query }) => await client.linePlots.retrieve(query.key),
   onChange: ({ client, query }, handler) =>
-    client.lineplots.watch(query.key).onChange(handler),
-  getCached: ({ client, query }) => client.lineplots.watch(query.key).getCached(),
+    client.linePlots.watch(query.key).onChange(handler),
+  getCached: ({ client, query }) => client.linePlots.watch(query.key).getCached(),
   awaitCreation: true,
 });
 
@@ -43,10 +43,10 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 >({
   name: PLURAL_RESOURCE_NAME,
   retrieve: async ({ client, query: { keys } }) =>
-    await client.lineplots.retrieve(keys),
+    await client.linePlots.retrieve(keys),
   onChange: ({ client, query: { keys } }, handler) =>
-    client.lineplots.watch(keys).onChange(handler),
-  getCached: ({ client, query: { keys } }) => client.lineplots.watch(keys).getCached(),
+    client.linePlots.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.linePlots.watch(keys).getCached(),
 });
 
 export interface KeyParams {
@@ -388,7 +388,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<UseDeleteParams>({
   name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
-    await client.lineplots.delete(data, {
+    await client.linePlots.delete(data, {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;
@@ -406,7 +406,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
-    await client.lineplots.create(data, {
+    await client.linePlots.create(data, {
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });
@@ -418,7 +418,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.lineplots.rename(key, name);
+    await client.linePlots.rename(key, name);
     return data;
   },
 });
@@ -429,7 +429,7 @@ export const {
   useRedo: useRedoBase,
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<lineplot.Key, lineplot.LinePlot, lineplot.Action>({
-  domain: (client) => client.lineplots,
+  domain: (client) => client.linePlots,
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
