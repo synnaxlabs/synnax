@@ -12,8 +12,6 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"strconv"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,13 +35,9 @@ var _ = Describe("Pointer log delete check", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		db = DeferCloseContext(
+			openDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2))),
+		)
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -58,31 +52,18 @@ var _ = Describe("Pointer log delete check", func() {
 		for i, s := range seconds {
 			values[i] = int64(s)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    seconds[0] * telem.SecondTS,
-			Types: testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			),
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(seconds...),
-			telem.NewSeries(values),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, seconds[0]*telem.SecondTS,
+			testutil.Types(withIndex(idx, data, telem.Int64T)...),
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(values),
+			}),
+		)).To(Succeed())
 	}
 	segments := func(key cesium.ChannelKey) int {
 		GinkgoHelper()
-		n := 0
-		for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				n++
-			}
-		}
-		return n
+		return len(segmentFiles(fs, key))
 	}
 
 	It("Should unlink a segment that a delete empties once a switch seals it", func(
