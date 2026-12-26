@@ -16,16 +16,29 @@ import { Native } from "@/native";
 import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
 import { Panel } from "@/panel";
 
-const renderPanel = async (snapshot: Core.Snapshot) => {
+const renderPanel = async (
+  snapshot: Core.Snapshot,
+  overrides?: Partial<Native.Bridge>,
+) => {
   await page.viewport(280, 600);
   return await renderThemed(
-    <Native.Provider bridge={pretend(snapshot)}>
+    <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Panel />
     </Native.Provider>,
   );
 };
 
 describe("Panel", () => {
+  it.each([
+    ["draw its border and corners on macOS", "macos", true],
+    ["leave its border and corners to Windows", "windows", false],
+  ] as const)("should %s", async (_, platform, draws) => {
+    const { getByRole } = await renderPanel(pretendSnapshot(), { platform });
+    const style = getComputedStyle(getByRole("menu").element());
+    expect(parseFloat(style.borderTopWidth) > 0).toBe(draws);
+    expect(parseFloat(style.borderTopLeftRadius) > 0).toBe(draws);
+  });
+
   it("should cut a long error at one line", async () => {
     const failWith = (message: string): Core.Snapshot =>
       pretendSnapshot("failed", { state: { cause: { type: "other", message } } });

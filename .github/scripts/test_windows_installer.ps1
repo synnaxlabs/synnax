@@ -45,7 +45,9 @@ $stableCore = "$env:TEMP\synnax-stable.exe"
 $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 # The installer is a 32-bit program, so its entry in the list of programs is here.
 $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\" +
-    "Synnax"
+    "Synnax Core"
+# The entry of a Core up to 0.62.
+$listedBefore = "$(Split-Path $listed)\Synnax"
 $tool = "$program\Manager\synnax-manager.exe"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
 $link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Synnax Core.lnk"
@@ -166,6 +168,12 @@ function Assert-NoTool {
         Assert (-not (Test-Path $path)) "$path is left"
     }
     Assert ($null -eq (Get-ToolLogin)) "Windows still starts the tool at a login"
+}
+
+# Fails when the list of installed programs has another version of the Core.
+function Assert-Listed([string]$version, [string]$entry = $listed) {
+    $now = (Get-ItemProperty $entry).DisplayVersion
+    Assert ($now -eq $version) "Windows lists Core '$now', not Core $version"
 }
 
 function Get-WebView2 {
@@ -414,8 +422,7 @@ Test-Check "A silent install of a newer version updates the Core" {
     Assert ($cluster -and $answer.cluster_key -eq $cluster) `
         "the cluster key changed, so the Core started with new data"
     Assert ((Get-Hash $password) -eq $passwordHash) "the root password file changed"
-    $now = (Get-ItemProperty $listed).DisplayVersion
-    Assert ($now -eq $newVersion) "Windows lists Core '$now', not Core $newVersion"
+    Assert-Listed $newVersion
     Wait-Tool $newVersion
 }
 
@@ -590,6 +597,7 @@ Test-Check "An undo puts the older Core back and starts it" {
     $null = Wait-Core $oldVersion
     Assert-Update "done" $newVersion $oldVersion $true
     Wait-Tool $oldVersion
+    Assert-Listed $oldVersion
 }
 
 Test-Check "An administrator can cancel an update that waits" {
@@ -618,6 +626,7 @@ Test-Check "The Core installs an update that waits once nothing records" {
     Assert-Update "done" $oldVersion $newVersion $false
     Assert (-not (Test-Path "$synnax.waiting")) "the file of the update is left"
     Wait-Tool $newVersion
+    Assert-Listed $newVersion
 }
 
 Test-Check "A signed update refuses a Core with no signature" {
@@ -843,12 +852,15 @@ Test-Check "An update from the last stable release adds the tool" {
     & $synnax update retry --data $data
     $cluster = (Wait-Core $stableVersion).cluster_key
     $configHash = Get-Hash $config
+    Assert (Test-Path $listedBefore) "Core $stableVersion has no entry in Windows"
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     Assert ((Wait-Core $newVersion).cluster_key -eq $cluster) `
         "the cluster key changed, so the Core started with new data"
     Assert ((Get-Hash $config) -eq $configHash) "the installer changed $config"
     Wait-Tool $newVersion
+    Assert-Listed $newVersion
+    Assert (-not (Test-Path $listedBefore)) "Windows lists the Core twice"
 }
 
 Test-Check "A signed update accepts a Core that Synnax signed" {
@@ -866,6 +878,7 @@ Test-Check "An undo to the last stable release removes the tool" {
     Assert ($undo.Output -match "has no management tool") `
         "the undo did not name the tool"
     $null = Wait-Core $stableVersion
+    Assert-Listed $stableVersion
     Assert-NoTool
     Assert (-not (Test-Path "$state\state")) "the undo left the state of the Core"
 }
@@ -899,14 +912,30 @@ Test-Check "An updated Core starts by itself once its port is free" {
         Assert ($code -eq 2) "the installer exited with $code, not 2"
         Assert (-not (Test-Path "$data\UPDATE_FAILED")) "the data went back"
         Assert-Update "done" $stableVersion $newVersion $false
-        $now = (Get-ItemProperty $listed).DisplayVersion
-        Assert ($now -eq $newVersion) "Windows lists Core $now, not $newVersion"
+        Assert-Listed $newVersion
     } finally { $taker | Remove-Job -Force }
 
     # No person starts the Core. Windows waits up to a minute between two starts.
     Assert ((Wait-Core $newVersion 150).cluster_key -eq $cluster) `
         "the cluster key changed, so the Core started with new data"
     Wait-Tool $newVersion
+}
+
+Test-Check "An update with no installer keeps the entry of the last stable release" {
+    Uninstall-Core
+    # The last stable release does not open the data of a newer Core.
+    Remove-Item -Recurse -Force $state
+    $null = Install-Core $Stable
+    & $synnax service install --data $data --auto-start --insecure
+    Assert ((Start-Core).Code -eq 0) "Core $stableVersion did not start"
+    $null = Wait-Core $stableVersion
+    $update = Invoke-Core "update", "--file", $newCore
+    Assert ($update.Code -eq 0) "the update exited with $($update.Code)"
+    $null = Wait-Core $newVersion
+    Wait-Tool $newVersion
+    # The uninstaller of the last stable release deletes only its own entry.
+    Assert-Listed $newVersion $listedBefore
+    Assert (-not (Test-Path $listed)) "Windows lists the Core twice"
 }
 
 if ($failed) {

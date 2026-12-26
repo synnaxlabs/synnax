@@ -183,7 +183,7 @@ func (c *change) finish(ctx context.Context, err error) error {
 	// This can remove the state folder, so nothing may write to it from here on.
 	return after(err, errors.Wrap(
 		c.FinishUndo(ctx, c.out, c.back),
-		"failed to remove the management tool",
+		"failed to finish the undo",
 	))
 }
 

@@ -43,8 +43,6 @@ export interface Bridge {
   openConsole: () => void;
   /** Opens the window, or brings it to the front, and asks the question in it. */
   openWindow: (question?: Core.Question) => void;
-  closeWindow: () => void;
-  minimizeWindow: () => void;
   closePanel: () => void;
   /** Gives the panel the height of its page, in CSS pixels. */
   resizePanel: (height: number) => void;
