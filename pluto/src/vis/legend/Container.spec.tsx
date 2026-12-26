@@ -29,7 +29,10 @@ const setRect = (el: Element, left: number, top: number, w: number, h: number) =
     }),
   });
 
-const renderContainer = (props: Legend.ContainerProps): HTMLElement => {
+const renderContainer = (
+  props: Legend.ContainerProps,
+  { x, y }: xy.XY = { x: 40, y: 40 },
+): HTMLElement => {
   const { container } = render(
     <div>
       <Legend.Container {...props} />
@@ -39,7 +42,7 @@ const renderContainer = (props: Legend.ContainerProps): HTMLElement => {
   if (!(legend instanceof HTMLElement) || legend.parentElement == null)
     throw new Error("legend not found");
   setRect(legend.parentElement, 0, 0, 400, 400);
-  setRect(legend, 40, 40, 100, 50);
+  setRect(legend, x, y, 100, 50);
   return legend;
 };
 
@@ -108,6 +111,25 @@ describe("Legend.Container", () => {
     );
     drag(legend, { x: 50, y: 50 }, { x: 90, y: 90 });
     expect(onChange).toHaveBeenLastCalledWith(at(0.2));
+  });
+
+  it("should start a drag from where the legend shows", () => {
+    const onChange = vi.fn<(v: sticky.XY) => void>();
+    const value: sticky.XY = {
+      x: 12,
+      y: 50,
+      root: location.TOP_LEFT,
+      units: { x: "px", y: "px" },
+    };
+    // A grid area moves the legend away from its position in the parent.
+    const legend = renderContainer({ value, onChange }, { x: 120, y: 80 });
+    drag(legend, { x: 130, y: 90 }, { x: 170, y: 130 });
+    expect(onChange).toHaveBeenLastCalledWith({
+      x: 0.4,
+      y: 0.3,
+      root: location.TOP_LEFT,
+      units: { x: "decimal", y: "decimal" },
+    });
   });
 
   it("should not move the legend when it is not draggable", () => {

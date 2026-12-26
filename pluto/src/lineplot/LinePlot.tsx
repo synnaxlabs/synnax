@@ -22,8 +22,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import {
   box,
   color,
+  deep,
   type location,
   resolveWindow,
+  type sticky,
   TimeRange,
   TimeSpan,
   TimeStamp,
@@ -31,6 +33,7 @@ import {
 } from "@synnaxlabs/x";
 import {
   createContext,
+  type CSSProperties,
   type ReactElement,
   type RefObject,
   use,
@@ -448,6 +451,21 @@ interface LegendProps extends Pick<
   onLineVisibleChange?: BaseLegendProps["onLineVisibleChange"];
 }
 
+const DEFAULT_LEGEND_POSITION = lineplot.legendZ.parse({}).position;
+
+// A legend that no one moved starts inside the plot area, so it stays clear of the axes
+// as they change size.
+const LEGEND_START: sticky.XY = { ...DEFAULT_LEGEND_POSITION, x: 12 };
+// A percentage is of the grid area here, so the cap adds the axes back to get half of
+// the frame, the cap that a moved legend has.
+const PLOT_AREA_STYLE: CSSProperties = {
+  gridArea: "plot-start / plot-start / plot-end / plot-end",
+  maxHeight:
+    "calc((100% + var(--pluto-line-plot-top) + var(--pluto-line-plot-bottom)) / 2)",
+};
+const isDefaultPosition = (position: sticky.XY): boolean =>
+  deep.equal(position, DEFAULT_LEGEND_POSITION);
+
 const Legend = ({
   pKey: key,
   editable,
@@ -457,8 +475,12 @@ const Legend = ({
 }: LegendProps): ReactElement | null => {
   const { dispatch } = useDispatch();
   const legend = useLegend({ key });
-  const handlePositionChange = (position: typeof legend.position) =>
-    editable && dispatch({ key, actions: [lineplot.setLegendPosition({ position })] });
+  const handlePositionChange = (next: sticky.XY) => {
+    if (!editable) return;
+    // The stored default means that no one moved the legend, so a drag never stores it.
+    const position = isDefaultPosition(next) ? { ...next, x: next.x + 0.01 } : next;
+    dispatch({ key, actions: [lineplot.setLegendPosition({ position })] });
+  };
   const handleLineColorChange = (lineKey: string, color: color.Color) =>
     editable &&
     dispatch({
@@ -474,12 +496,14 @@ const Legend = ({
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   if (legend.hidden) return null;
+  const moved = !isDefaultPosition(legend.position);
   return (
     <BaseLegend
       onLineColorChange={handleLineColorChange}
       onLineLabelChange={handleLineLabelChange}
       onLineVisibleChange={onLineVisibleChange}
-      position={legend.position}
+      position={moved ? legend.position : LEGEND_START}
+      style={moved ? undefined : PLOT_AREA_STYLE}
       onPositionChange={handlePositionChange}
       ranges={ranges}
       {...rest}
