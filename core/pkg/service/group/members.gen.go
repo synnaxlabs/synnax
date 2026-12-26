@@ -23,12 +23,14 @@ type memberRule struct {
 	// namespaced is true when the names of the records and the groups in one group are
 	// unique.
 	namespaced bool
+	// tiered is true when a group of the scope can sit directly under a project.
+	tiered bool
 }
 
 // memberRules holds the rule of each type that can sit in a group.
 var memberRules = map[resource.Type]memberRule{
 	resource.TypeChannel:         {scope: resource.TypeChannel, namespaced: true},
-	resource.TypeColor:           {scope: resource.TypeColor},
+	resource.TypeColor:           {scope: resource.TypeColor, tiered: true},
 	resource.TypeEtherCATMaster:  {scope: resource.TypeDevice, pinned: true},
 	resource.TypeHTTPServer:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeKafkaCluster:    {scope: resource.TypeDevice, pinned: true},
@@ -44,7 +46,7 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeRack:            {scope: resource.TypeDevice, pinned: true},
 	resource.TypeRTSPCamera:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeSchematic:       {scope: resource.TypeProject},
-	resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol},
+	resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol, tiered: true},
 	resource.TypeSerialPort:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeSiftEnvironment: {scope: resource.TypeDevice, pinned: true},
 	resource.TypeTable:           {scope: resource.TypeProject},

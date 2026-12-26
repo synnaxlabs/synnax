@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -76,6 +77,7 @@ var (
 	importRetired func(arc.Arc) (arc.RetiredIndexes, error)
 	// calculationSvc stores the calculations of the suite.
 	calculationSvc *calculation.Service
+	projectSvc     *project.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -93,6 +95,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
 	}))
+	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))

@@ -14,10 +14,11 @@ import { Channel } from "@/channel";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
-import { formatOf, setCellFill } from "@/table/format";
-import { addCols, addRows, clearCopy } from "@/table/insert";
+import { setCellFillColor } from "@/table/format";
+import { addCols, addRows, clearCopy, type Growth } from "@/table/insert";
+import { type Block, blockOf, layoutOf } from "@/table/layout";
 import type { Preview } from "@/table/preview";
-import { type Block, blockOf, layoutOf } from "@/table/queries";
+import { type Need, widen } from "@/table/sizing";
 
 /** How far a fill goes past the selected block. */
 export interface Extent {
@@ -133,20 +134,16 @@ const continueChannels = (
 
 // addLike adds the rows or columns that a fill needs past the end of the table. Each
 // one has the look of the one it repeats.
-const addLike = (
-  t: table.Table,
-  dir: direction.Direction,
-  likes: number[],
-): table.Action[] => {
+const addLike = (t: table.Table, dir: direction.Direction, likes: number[]): Growth => {
   const add = dir === "y" ? addRows : addCols;
   const actions: table.Action[] = [];
-  let current = t;
+  let grown = t;
   for (const like of likes) {
-    const added = add(current, { like, clear: clearCopy });
+    const added = add(grown, { like, clear: clearCopy });
     actions.push(...added);
-    current = table.reduceAll(current, added).next;
+    grown = table.reduceAll(grown, added).next;
   }
-  return actions;
+  return { actions, grown };
 };
 
 const ENDS = {
@@ -196,22 +193,20 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const sizeOf = ({ rows, columns }: table.Table): number =>
     dir === "y" ? rows.length : columns.length;
   const size = sizeOf(t);
-  const added = addLike(
+  const { actions: added, grown } = addLike(
     t,
     dir,
     steps.flatMap(({ to, from }) =>
       start[dir] + to >= size ? [start[dir] + from] : [],
     ),
   );
-  const grown = table.reduceAll(t, added).next;
-  const formats = formatOf(grown.rows);
 
   const names = new Set<string>();
   const missing = new Map<string, string[]>();
   const cells: PlannedCell[] = [];
   const changes: table.Action[] = [];
   const borders = new Map<string, table.Borders>();
-  const widths = new Map<number, number>();
+  const needs: Need[] = [];
 
   for (let lane = start[across]; lane <= end[across]; lane++) {
     const line = Array.from({ length }, (_, i) => {
@@ -243,7 +238,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
 
       changes.push(
         table.setCell({ cell: { key, config } }),
-        ...setCellFill(formats[y].key, formats[y].cells[x], source.fillColor),
+        ...setCellFillColor(grown.rows[y].key, target, source.fillColor),
       );
       borders.set(
         key,
@@ -256,15 +251,17 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       cells.push({ x, y, key, labels });
       // A column never grows past the one that it repeats, whose width a person set.
       const { size: like } = t.columns[at(lane, start[dir] + from).x];
-      const width = Math.min(Cell.REGISTRY[config.variant].minWidth ?? 0, like);
-      if (width > (widths.get(x) ?? grown.columns[x].size)) widths.set(x, width);
+      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
+      needs.push({ x, width: Math.min(minWidth, like) });
     }
   }
-  widths.forEach((size, x) =>
-    changes.push(table.resizeCol({ key: grown.columns[x].key, size })),
-  );
   return {
-    actions: [...added, ...changes, ...Borders.replace(formats, borders)],
+    actions: [
+      ...added,
+      ...changes,
+      ...widen(grown.columns, needs),
+      ...Borders.replace(grown.rows, borders),
+    ],
     grown,
     cells,
     names: [...names],

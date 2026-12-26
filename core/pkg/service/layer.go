@@ -617,7 +617,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Group, err = group.OpenService(ctx, group.ServiceConfig{
 		Instrumentation: cfg.Child("group"),
 		DB:              cfg.Distribution.DB,
-		// The visualization services open after the group service, so the hook reads
+		// The services of the members open after the group service, so the hook reads
 		// them when it runs.
 		MoveMembers: func(
 			ctx context.Context,
@@ -631,6 +631,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
+				l.Color.MoveGroups,
+				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1224,8 +1226,26 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
 		Instrumentation: cfg.Child("project"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 	}); !ok(err, l.Project) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[project.Key, *project.Project]{
+			Changes:  l.Project.Changes,
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[project.Key, project.Action]{
+			Name:     "sy_project_action_set",
+			Actions:  l.Project.Actions(),
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1974,6 +1994,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
+			resource.TypeArc:     arcDeleter(l.Arc),
+			resource.TypeProject: projectDeleter(l.Project),
 		},
 	}); err != nil {
 		return nil, err
@@ -2423,6 +2445,78 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 				return err
 			}
 			return stopper.Stop(ctx, keys)
+		},
+	}
+}
+
+// arcDeleter returns the impact.Deleter of Arcs. The plan refuses the delete of an Arc
+// that a task runs until the caller picks to delete the task.
+func arcDeleter(svc *arc.Service) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := arc.KeysFromResourceIDs(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := arc.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+	}
+}
+
+// projectDeleter returns the impact.Deleter of projects. The delete of a project takes
+// every record that the project holds.
+func projectDeleter(svc *project.Service) impact.Deleter {
+	keysOf := func(ids []resource.ID) ([]project.Key, error) {
+		keys := make([]project.Key, len(ids))
+		for i, id := range ids {
+			var err error
+			if keys[i], err = project.KeyFromResourceID(id); err != nil {
+				return nil, err
+			}
+		}
+		return keys, nil
+	}
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := keysOf(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			effects, err := svc.PlanDelete(ctx, snap, keys)
+			return ids, effects, err
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Delete(ctx, keys...)
 		},
 	}
 }

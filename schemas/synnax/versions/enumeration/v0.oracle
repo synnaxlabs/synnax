@@ -16,13 +16,15 @@ Key = uuid {
 
 Entry struct {
     key      string     {
-        @doc value "is the key of the entry, unique in its enumeration."
+        @doc value           "is the key of the entry, unique in its enumeration."
+        @validate min_length 1
     }
     value    float64    {
-        @doc value """
+        @doc value       """
             is the value that selects the entry, unique in its enumeration. Selects and
             buttons write it.
         """
+        @validate finite
     }
     name     string     {
         @doc value "is the name of the entry."
@@ -44,17 +46,19 @@ Enumeration struct {
         @key
     }
     name    string         {
-        @doc value "is the name of the enumeration."
+        @doc value           "is the name of the enumeration."
+        @validate min_length 1
     }
     entries Entry[] = [] {
         @doc value "are the states of the enumeration."
     }
     uses    resource.ID[]? {
-        @doc value  """
+        @doc value     """
             are the resources that use the enumeration and that the caller can read,
             filled only when a retrieve request asks for them.
         """
-        @go marshal omit
+        @go marshal    omit
+        @validate skip
     }
 
     @doc value     """

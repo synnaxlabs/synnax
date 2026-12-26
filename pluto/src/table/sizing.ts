@@ -8,12 +8,55 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
+import { math, type xy } from "@synnaxlabs/x";
 
 /** A row or a column. */
 export interface Sized {
   key: string;
   size: number;
 }
+
+/** The sizes of the rows and columns of a table, in px. */
+export interface Sizes {
+  rowSizes: number[];
+  colSizes: number[];
+}
+
+/** @returns how far the row or column at an index is from the first one, in px. */
+export const offsetOf = (sizes: number[], index: number): number =>
+  math.sum(sizes.slice(0, index));
+
+/** @returns the place of the cells from start to end, from the first cell, in px. */
+export const rectOf = (
+  { rowSizes, colSizes }: Sizes,
+  start: xy.XY,
+  end: xy.XY = start,
+): Record<"left" | "top" | "width" | "height", number> => {
+  const left = offsetOf(colSizes, start.x);
+  const top = offsetOf(rowSizes, start.y);
+  return {
+    left,
+    top,
+    width: offsetOf(colSizes, end.x + 1) - left,
+    height: offsetOf(rowSizes, end.y + 1) - top,
+  };
+};
+
+/** The width in px that a cell in a column needs. */
+export interface Need {
+  /** The index of the column. */
+  x: number;
+  width: number;
+}
+
+/** @returns the actions that widen each column to what its cells need. */
+export const widen = (columns: table.Column[], needs: Need[]): table.Action[] => {
+  const widths = columns.map(({ size }) => size);
+  for (const { x, width } of needs) widths[x] = Math.max(widths[x], width);
+  return columns.flatMap(({ key, size }, x) =>
+    widths[x] > size ? [table.resizeCol({ key, size: widths[x] })] : [],
+  );
+};
 
 /**
  * Scales a group of rows or columns so that they keep their proportions.

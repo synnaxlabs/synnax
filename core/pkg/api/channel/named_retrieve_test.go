@@ -10,8 +10,6 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -19,7 +17,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -43,14 +40,8 @@ var _ = Describe("Named retrieves", Ordered, func() {
 			return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 		})).To(Succeed())
 		readable, unreadable = chs[0], chs[1]
-		reader = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc,
-			user.User{Name: "named-reader-" + uuid.New().String()}))
-		grantOn(
-			ctx,
-			reader.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(readable.Key()),
-		)
+		reader = CreateUser(ctx, db, layer)
+		GrantRetrieve(ctx, db, layer, reader, channel.ResourceID(readable.Key()))
 	})
 	ask := func(ctx SpecContext, w channel.Where) ([]channel.Key, error) {
 		res, err := retrieveChannels(
