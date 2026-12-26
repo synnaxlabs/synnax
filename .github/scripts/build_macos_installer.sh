@@ -36,6 +36,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/scripts" "$WORK/resources"
 install -m 0755 "$SOURCE/postinstall" "$WORK/scripts/postinstall"
 install -m 0755 "$CORE" "$WORK/scripts/synnax"
+cp "$SOURCE/logo.png" "$SOURCE/logo_dark.png" "$WORK/resources"
 # Installer shows a page as plain text when a comment comes before its doctype, so the
 # license header goes.
 for FILE in welcome.html conclusion.html; do

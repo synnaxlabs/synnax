@@ -29,6 +29,16 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
+; NSIS takes only bitmaps of these sizes: 164 x 314 for the side of the first and the
+; last page, and 150 x 57 for the top of the others.
+!define MUI_ICON "${__FILEDIR__}\..\..\manager\src-tauri\icons\icon.ico"
+!define MUI_UNICON "${MUI_ICON}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\windows_installer_side.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\windows_installer_header.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${MUI_HEADERIMAGE_BITMAP}"
+
 !insertmacro MUI_PAGE_WELCOME
 Page custom ServiceOptionsPage ServiceOptionsPageLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -40,6 +50,7 @@ Page custom ServiceOptionsPage ServiceOptionsPageLeave
 
 Name "Synnax"
 OutFile "synnax-setup-v${VERSION}.exe"
+BrandingText "Synnax Core ${VERSION}"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
@@ -90,7 +101,7 @@ Function ServiceOptionsPage
     ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
-    ${NSD_CreateLabel} 0 78u 100% 48u "If checked, Synnax will run in the background as a Windows Service. The service can be managed via 'synnax service' commands (install, uninstall, start, stop, status) or the Windows Services console (services.msc)."
+    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with the Synnax Core window, where you start, stop, and update it. You find the window in the Start menu and at the right end of the taskbar."
 
     nsDialogs::Show
 FunctionEnd

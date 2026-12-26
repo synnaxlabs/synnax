@@ -188,7 +188,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   } = props;
   const resolve = Color.useResolve();
   const t = Theming.use();
-  const sample = Value.numberSource({ channel, rollingAverage });
+  const source = telem.streamChannelValue({ channel, rollingAverage });
   const hasRedline = redline.bands.length > 0;
   // A number with a sparkline has no fixed place to put its units beside.
   const showUnits = units !== "" && !sparkline.visible;
@@ -201,13 +201,13 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     fill,
     aetherKey: cellKey,
     box: loading ? box.ZERO : b,
-    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    telem: source,
     level,
     stalenessTimeout,
     precision,
     notation,
     location: sparkline.visible ? place : location.CENTER,
-    group: showUnits ? { width: box.width(b), units, sample } : undefined,
+    group: showUnits ? { width: box.width(b), units } : undefined,
     sparkline: sparkline.visible
       ? {
           ...Value.sparklineSources({
@@ -234,9 +234,9 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
           <BandStrip.BandStrip
             aetherKey={redlineKey(cellKey)}
             box={barBox(b, bottomInset)}
-            source={sample}
+            source={source}
             scale={redline}
-            stale={stale}
+            stalenessTimeout={stalenessTimeout}
             borderRadius={BAR_RADIUS}
           />
         ) : undefined
@@ -339,7 +339,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           fill={fill}
           aetherKey={cellKey}
           box={b}
-          telem={Value.stringSource({ channel })}
+          telem={telem.streamChannelValue({ channel })}
           level={level}
           location={location.CENTER}
           stalenessTimeout={stalenessTimeout}
