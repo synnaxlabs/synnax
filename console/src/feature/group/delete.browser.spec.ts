@@ -18,7 +18,6 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
 import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -26,7 +25,6 @@ import { describe, expect, it } from "vitest";
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
 import { LinePlot } from "@/feature/lineplot";
-import { Panel } from "@/feature/panel";
 import { Schematic } from "@/feature/schematic";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -42,14 +40,12 @@ const client = createTestClient();
 const Item = Group.createTreeItems([
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
-  Panel.GROUP_MEMBER,
 ]).group;
 
 const ITEMS: Tree.Items = {
   group: Item,
   ...Schematic.TREE_ITEMS,
   ...LinePlot.TREE_ITEMS,
-  ...Panel.TREE_ITEMS,
 };
 
 interface Report {
@@ -212,17 +208,14 @@ describe("deleting a group", () => {
   it("should not offer delete for a group that holds a type with no delete", async () => {
     const proj = await createProject();
     const g = await createGroup(project.resourceID(proj.key));
-    const pan = await client.panels.create({
-      key: uuid.create(),
-      name: uniqueName("panel"),
-      project: proj.key,
-      root: { variant: "leaf", tabs: [] },
+    await createSchematic(proj, g);
+    await renderMenu(proj, g, {
+      items: { ...ITEMS, schematic: Tree.createItem({ typeName: "Schematic" }) },
     });
-    await client.panels.setGroup(pan.key, g.key);
-    await renderMenu(proj, g);
     expect(await screen.findByText("Ungroup")).toBeTruthy();
     await expectAlways(() => expect(screen.queryByText("Delete")).toBeNull());
   });
+
   it("should count a selected resource inside a selected group once", async () => {
     const proj = await createProject();
     const g = await createGroup(project.resourceID(proj.key));
