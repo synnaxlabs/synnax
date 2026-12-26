@@ -373,6 +373,66 @@ var _ = Describe("Deletes on a full disk", func() {
 		Entry("at a close with no write", false),
 	)
 
+	It(
+		"Should log many time ranges and the Seal of the segment that they empty, with a "+
+			"full log",
+		func(ctx SpecContext) {
+			mem := xfs.NewMem()
+			db := mustOpenDBOnFS(
+				ctx,
+				fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
+			)
+			idx, filler := GenerateChannelKey(), GenerateChannelKey()
+			types := map[cesium.ChannelKey]telem.DataType{
+				idx:    telem.TimestampT,
+				filler: telem.TimestampT,
+			}
+			open := func(key cesium.ChannelKey) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    types,
+					Channels: []cesium.ChannelKey{key},
+					Clock:    key,
+					Start:    telem.SecondTS,
+				}))
+			}
+			stamps := make([]telem.TimeStamp, 1000)
+			times := make([]telem.TimeRange, len(stamps))
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+				times[i] = stamps[i].SpanRange(telem.Millisecond)
+			}
+			w := open(idx)
+			MustSucceed2(
+				w.Write(ctx, telem.UnaryFrame(idx, telem.NewSeries(stamps)), nil),
+			)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			w = open(filler)
+			var err error
+			for i := 1; err == nil; i++ {
+				err = writeSynced(ctx, w, filler, i)
+			}
+			full := MatchError(ContainSubstring("log file is full"))
+			Expect(err).To(full)
+			Expect(w.Close(ctx)).To(full)
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, times...)).
+				To(Succeed())
+			Expect(
+				MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Len(),
+			).To(BeZero())
+			Eventually(func() []string {
+				var segments []string
+				for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {
+					if strings.HasSuffix(info.Name(), ".seg") {
+						segments = append(segments, info.Name())
+					}
+				}
+				return segments
+			}).WithTimeout(10 * time.Second).Should(BeEmpty())
+		},
+	)
+
 	It("Should leave the delete reserve to deletes when writers past the commit limit "+
 		"take back their samples", func(ctx SpecContext) {
 		mem := xfs.NewMem()
