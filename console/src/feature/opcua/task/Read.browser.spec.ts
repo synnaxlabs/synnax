@@ -47,6 +47,7 @@ import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
+  commitFieldInput,
   deployAndAwaitTask,
   preloadForms,
   renderTaskFormTab,
@@ -57,6 +58,7 @@ import {
 } from "@/platform/task/testutil";
 import {
   captureBrowserDownloads,
+  expectFieldStatus,
   fakePickedFile,
   findDialogTriggerByText,
   findIconButton,
@@ -276,6 +278,23 @@ describe("Read", () => {
     const long = createReadChannel({ dataType: "timestamp" });
     long.nodeName = `${long.nodeName}${"LongNodeName".repeat(12)}`;
     expect(await widthOf(long)).toBe(clock);
+  });
+
+  it("should show the error of the array size in its tooltip", async () => {
+    const { device } = await createScannedDevice(client);
+    const config = createReadConfig(device.key, [createReadChannel()]);
+    const draft = await createDraft(client, {
+      ...config,
+      sampling: { type: "array", size: 5 },
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText("Array size");
+    commitFieldInput(getLabeledInput("Array size"), "0");
+    await expectFieldStatus(
+      "Array size",
+      "error",
+      "Size must be greater than or equal to 1",
+    );
   });
 
   it("should tare a float channel from its button while the task runs", async () => {

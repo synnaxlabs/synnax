@@ -213,7 +213,7 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         """Deploy with a stream rate above the sample rate; the form blocks it."""
         page.set_parameters(sample_rate=10, stream_rate=100)
         page.deploy(expect=None)
-        message = page.field_help_text("Stream rate")
+        message = page.field_tooltip("Stream rate")
         assert "less than or equal to the sample rate" in message, (
             f"Stream rate field should report the rate conflict, got '{message}'"
         )
