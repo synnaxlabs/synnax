@@ -123,7 +123,7 @@ func (w *relayWriter) run(begin time.Time, period time.Duration, perCommit int) 
 			w.due[i] = time.Now()
 		}
 		fr := frame.NewMulti(
-			channel.Keys{w.Clocks[w.key], w.key},
+			channel.Keys{w.Clocks()[w.key], w.key},
 			[]telem.Series{
 				telem.NewSeriesV(telem.NewTimeStamp(at)),
 				telem.NewSeriesV(int64(i)),

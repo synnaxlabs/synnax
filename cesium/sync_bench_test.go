@@ -113,11 +113,20 @@ func BenchmarkConcurrentSync(b *testing.B) {
 func benchmarkConcurrentSync(b *testing.B, writers int) {
 	b.Helper()
 	times := &syncTimes{}
-	db := openBenchDB(b, false, cesium.WithFS(timedFS{FS: xfs.Default, times: times}))
-	keys, channels := createIndexedChannels(writers, 1)
+	db, end := openBench(b, timedFS{FS: benchRoot(b, false), times: times})
+	b.Cleanup(end)
+	const samples = 100
+	keys := benchRange(1, 2*writers)
 	ws := make([]*cesium.Writer, writers)
 	for i := range ws {
-		ws[i] = openBenchWriter(b, db, keys[2*i:2*i+2], channels[2*i:2*i+2]...)
+		cfg := benchConfig(keys[2*i:2*i+2], telem.Float32T)
+		cfg.Start = telem.SecondTS
+		// openBenchWriter also syncs in the background, which the syncs here replace.
+		w, err := db.OpenWriter(b.Context(), cfg)
+		if err != nil {
+			b.Fatal(err)
+		}
+		ws[i] = w
 	}
 	var (
 		commits durations
@@ -132,9 +141,8 @@ func benchmarkConcurrentSync(b *testing.B, writers int) {
 		wg.Go(func() {
 			own, start := keys[2*i:2*i+2], telem.SecondTS
 			for next.Add(1) <= int64(b.N) {
-				if _, _, err := w.Write(
-					b.Context(), benchFrame(own, start), nil,
-				); err != nil {
+				fr := benchFrame(own, benchStamps(samples, start, 1), floats(samples))
+				if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
 					b.Error(err)
 					return
 				}
@@ -148,7 +156,7 @@ func benchmarkConcurrentSync(b *testing.B, writers int) {
 					return
 				}
 				commits.add(time.Since(begin))
-				start += benchFrameSamples
+				start += samples
 			}
 		})
 	}
