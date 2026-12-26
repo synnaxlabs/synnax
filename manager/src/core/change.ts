@@ -10,7 +10,7 @@
 import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const changeZ = z.discriminatedUnion("type", [
+const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start") }),
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),

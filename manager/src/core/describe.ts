@@ -176,20 +176,19 @@ const describeReason = (snapshot: Snapshot): Reason => {
         detail: "Nothing records until someone starts the Core.",
       };
     case "crashed": {
-      const { reason, detail, error } =
+      const described =
         state?.cause == null
           ? {
               reason: "No cause was found",
               detail:
                 "Start the Core again. If it stops again, tell your administrator.",
-              error: undefined,
             }
           : describeCause(state.cause, "start the Core");
       const since =
         state == null
           ? ""
           : `Nothing has recorded since ${formatTime(state.updated)}. `;
-      return { reason, detail: `${since}${detail}`, error };
+      return { ...described, detail: `${since}${described.detail}` };
     }
     case "failed":
       if (state?.cause != null) return describeCause(state.cause, "try again");
