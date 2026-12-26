@@ -147,6 +147,30 @@ const TEST_CASES: TestCase[] = [
     typed: "l",
     expected: false,
   },
+  {
+    name: "double quote inside a backtick f-string",
+    buffer: 'f`say "hi" {va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "backtick inside a double-quoted f-string",
+    buffer: 'f"run `cmd` {va',
+    typed: "l",
+    expected: true,
+  },
+  {
+    name: "closed f-string before a plain backtick string does not trigger",
+    buffer: 'x = f"a" + `b {va',
+    typed: "l",
+    expected: false,
+  },
+  {
+    name: "f ending a word before a quote is not a prefix",
+    buffer: 'x = "if" + `b {va',
+    typed: "l",
+    expected: false,
+  },
 ];
 
 describe("shouldTriggerSuggestion", () => {

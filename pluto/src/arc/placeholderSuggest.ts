@@ -11,10 +11,12 @@ import type { Code } from "@/code";
 
 // monaco-vscode-api ignores `tokenTypes` in language config, so the parent
 // `string.quoted.*.arc` scope suppresses the popup inside `{...}`. Matches an
-// f/rf/fr-prefixed string with an unclosed `{` at the caret. A run of braces opens a
-// placeholder only when its length is odd, since each `{{` is a literal-brace escape.
+// f/rf/fr-prefixed string with an unclosed `{` at the caret. Only the string's own
+// delimiter closes it, so a `"` may sit in a backtick string and the reverse. A run of
+// braces opens a placeholder only when its length is odd, since each `{{` is a
+// literal-brace escape.
 const PLACEHOLDER_RE =
-  /(?:rf|fr|f)["`](?:\\[^{]|\\(?=\{)|[^"`\\])*(?<!\{)(?:\{\{)*\{(?!\{)[^}]*$/;
+  /(?<!\w)(?:rf|fr|f)(?:"(?:\\[^{]|\\(?=\{)|[^"\\])*|`(?:\\[^{]|\\(?=\{)|[^`\\])*)(?<!\{)(?:\{\{)*\{(?!\{)[^}]*$/;
 const WORD_CHAR_RE = /^\w$/;
 
 export const shouldTriggerSuggestion = (
