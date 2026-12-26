@@ -11,6 +11,7 @@ package state
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"iter"
 	"maps"
@@ -1412,24 +1413,19 @@ func (s *State) beginDelete(
 		d.intents = r.keys
 	}
 	r.d = d
-	for {
+	if err := s.retry(context.Background(), func() (<-chan struct{}, error) {
 		r.released = nil
-		if err := s.preloaded(&d.pre, func() error {
+		err := s.preloaded(&d.pre, func() error {
 			if err := s.enqueue(&r); err != nil {
 				return err
 			}
 			return wait(s, d.done)
-		}); err != nil {
-			return nil, err
-		}
-		if r.released == nil {
-			return d, nil
-		}
-		select {
-		case <-r.released:
-		case <-s.exit:
-		}
+		})
+		return r.released, err
+	}); err != nil {
+		return nil, err
 	}
+	return d, nil
 }
 
 type logDeleteRequest struct {

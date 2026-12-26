@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import "context"
+
+// asked is a request that answers done with what f returns once it ran.
+type asked struct {
+	f    func() error
+	done chan error
+}
+
+func (r *asked) run(*State) { r.done <- r.f() }
+
+func (r *asked) fail(err error) { r.done <- err }
+
+// ask runs f on the owner and returns its error, or that of a failed or closed state.
+func (s *State) ask(f func() error) error {
+	r := &asked{f: f, done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return err
+	}
+	return wait(s, r.done)
+}
+
+// ask is State.ask with the answers of w.
+func (w *Writer) ask(f func() error) error {
+	return w.call(&asked{f: f, done: w.done})
+}
+
+// retry calls try until it returns no released channel, and returns its error. It waits
+// for each released channel to close before the next call. When ctx ends during a wait,
+// it returns the error of ctx. Once the owner stops, the next call gets its error.
+func (s *State) retry(
+	ctx context.Context,
+	try func() (<-chan struct{}, error),
+) error {
+	for {
+		released, err := try()
+		if err != nil || released == nil {
+			return err
+		}
+		select {
+		case <-released:
+		case <-s.exit:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// admitted runs f on the owner until it returns no released channel of a delete claim,
+// as retry does, and answers on done. With a pre, it loads the records that f lacks.
+// When ctx ends before the owner takes f, f never runs.
+func (s *State) admitted(
+	ctx context.Context,
+	pre *preloads,
+	done chan error,
+	f func() (<-chan struct{}, error),
+) error {
+	return s.retry(ctx, func() (released <-chan struct{}, err error) {
+		step := func() error {
+			return waitFor(ctx, s, &asked{done: done, f: func() (err error) {
+				released, err = f()
+				return err
+			}}, done)
+		}
+		if pre == nil {
+			err = step()
+		} else {
+			err = s.preloaded(pre, step)
+		}
+		return released, err
+	})
+}

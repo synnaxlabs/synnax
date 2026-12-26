@@ -732,20 +732,10 @@ func (s *State) sealDeleted(records []log.Record) {
 	}
 }
 
-type settleRequest struct{ done chan error }
-
-func (r *settleRequest) fail(err error) { r.done <- err }
-
-func (r *settleRequest) run(*State) { r.done <- nil }
-
 // Settle returns once the owner ran every request queued before the call, or with the
 // error of a failed or closed state.
 func (s *State) Settle() error {
-	r := &settleRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return err
-	}
-	return wait(s, r.done)
+	return s.ask(func() error { return nil })
 }
 
 // Drops returns the count of the Drop records that the state applied.
@@ -963,18 +953,6 @@ func (s *State) checkCommits(records []log.Record) {
 	}
 }
 
-type snapshotRequest struct {
-	snap *Snapshot
-	done chan error
-}
-
-func (r *snapshotRequest) fail(err error) { r.done <- err }
-
-func (r *snapshotRequest) run(s *State) {
-	r.snap = s.core.snapshot()
-	r.done <- nil
-}
-
 // waited is a request that its caller waits for with a context. Once the caller gives
 // up before the owner takes it, the owner neither runs nor fails it, so it leaves no
 // claim with no owner and sends no error that a later call would receive.
@@ -1042,12 +1020,10 @@ func wait(s *State, done chan error) error {
 // Snapshot returns the durable state after every entry that Durable queued before the
 // call.
 func (s *State) Snapshot() (*Snapshot, error) {
-	r := &snapshotRequest{done: make(chan error, 1)}
-	if err := s.enqueue(r); err != nil {
-		return nil, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return nil, err
-	}
-	return r.snap, nil
+	var snap *Snapshot
+	err := s.ask(func() error {
+		snap = s.core.snapshot()
+		return nil
+	})
+	return snap, err
 }
