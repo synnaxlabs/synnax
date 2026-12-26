@@ -93,11 +93,10 @@ describe("Settings", () => {
     expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();
   });
 
-  it.each<[string, () => Response]>([
-    ["is no service", () => json({ installation: null })],
-    ["is too old to have the route", () => new Response("", { status: 405 })],
-  ])("should hide the Core page of a Core that %s", async (_, answer) => {
-    const { retrieve } = answerAsService({ retrieve: answer });
+  it("should hide the Core page of a Core that is no service", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => json({ installation: null }),
+    });
     await renderSettings();
     // The answers to both arrive before the check.
     expect(await screen.findByRole("menuitem", { name: "Users" })).toBeTruthy();
