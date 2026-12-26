@@ -333,16 +333,16 @@ class TestTaskClient:
     def test_retrieve_by_projects(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create a task in a project and return only the project's tasks."""
         project = client.projects.create(name=str(uuid4()))
-        name = str(uuid4())
+        names = [str(uuid4()), str(uuid4())]
         task = client.tasks.create(
-            name=name, type="pagerduty_alert", rack=rack.key, project=project.key
+            name=names[0], type="pagerduty_alert", rack=rack.key, project=project.key
         )
         core_wide = client.tasks.create(
-            name=name, type="pagerduty_alert", rack=rack.key
+            name=names[1], type="pagerduty_alert", rack=rack.key
         )
         assert task.project == project.key
         assert core_wide.project is None
-        res = client.tasks.retrieve(name=[name], projects=project.key)
+        res = client.tasks.retrieve(name=names, projects=project.key)
         assert [(t.key, t.project) for t in res] == [(task.key, project.key)]
 
     def test_configure_keeps_project(self, client: sy.Synnax, rack: sy.Rack) -> None:
