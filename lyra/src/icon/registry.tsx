@@ -256,9 +256,9 @@ import {
   SiOpenid,
   SiOry,
   SiPagerduty,
-  SiRockwellautomation,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";

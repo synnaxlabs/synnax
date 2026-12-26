@@ -1,0 +1,30 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { logix, rack, Synnax } from "@synnaxlabs/client";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+
+/** Creates a rack for controllers on the live Core. The Core allows no other. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({
+    name: uniqueName("logix_rack"),
+    integrations: ["logix"],
+  });
+
+/** Creates a controller on the live Core, on a new rack unless fields names one. */
+export const createController = async (
+  client: Synnax,
+  fields: Partial<logix.controller.New> = {},
+): Promise<logix.controller.Controller> =>
+  await client.logix.controllers.create({
+    rack: fields.rack ?? (await createRack(client)).key,
+    name: uniqueName("controller"),
+    address: { host: "127.0.0.1", port: 44818 },
+    ...fields,
+  });

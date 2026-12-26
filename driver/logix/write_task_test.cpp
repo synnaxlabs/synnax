@@ -161,7 +161,10 @@ TEST_F(LogixWriteTest, WarnsAboutRefusals) {
     );
     write_task.start("start_cmd", this->breaker);
     x::defer::defer stop([&] { write_task.stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_EQ(this->controller.get<float>("Rate").at(0), 2.5F);
+    const auto rate_value = [&]() -> float {
+        return this->controller.get<float>("Rate").at(0);
+    };
+    ASSERT_EVENTUALLY_EQ(rate_value(), 2.5F);
     const auto warning = [&]() -> std::string {
         for (const auto &status: ctx->snapshot())
             if (status.message == "Failed to write commands") return status.description;

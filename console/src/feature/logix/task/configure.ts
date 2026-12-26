@@ -111,9 +111,11 @@ const bind = async (
     const keys = new Set([channel, ...replaced.map((b) => b.channel)].map(String));
     edits.push(
       ...[...keys].map((key) => logix.controller.remove({ path: [list], key })),
+      // No entry has an empty key, so the binding goes last.
       logix.controller.insert({
         path: [list],
         value: { key: String(channel), tag, channel },
+        after: "",
       }),
     );
     bindings = [...bindings.filter((b) => !replaced.includes(b)), { tag, channel }];
