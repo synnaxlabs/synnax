@@ -92,10 +92,8 @@ func fields(v any) map[string]any {
 	return m
 }
 
-// node constructs a node with no config at the given coordinates.
-func node(key string, x, y float64) schematic.Node {
-	return schematic.Node{Key: key, Position: spatial.XY{X: x, Y: y}}
-}
+// node constructs a node with no config at the origin.
+func node(key string) schematic.Node { return schematic.Node{Key: key} }
 
 // configured returns n with the given config.
 func configured(n schematic.Node, cfg schematic.NodeConfig) schematic.Node {
@@ -118,18 +116,17 @@ func edge(key, srcNode, srcParam, tgtNode, tgtParam string) schematic.Edge {
 	}
 }
 
-// pipe constructs a pipe edge from a source handle to a target handle. hex is
-// optional.
-func pipe(key, srcNode, srcParam, tgtNode, tgtParam, hex string) schematic.Edge {
+// pipe constructs a pipe edge from a source handle to a target handle.
+func pipe(key, srcNode, srcParam, tgtNode, tgtParam string) schematic.Edge {
 	GinkgoHelper()
 	e := edge(key, srcNode, srcParam, tgtNode, tgtParam)
-	e.Config = pipeCfg(hex)
+	e.Config = pipeCfg("")
 	return e
 }
 
 var _ = Describe("Action envelope", func() {
 	It("Should error with a zero state when Type is unrecognized", func() {
-		state := schematic.Schematic{Nodes: []schematic.Node{node("n1", 0, 0)}}
+		state := schematic.Schematic{Nodes: []schematic.Node{node("n1")}}
 		Expect(schematic.Reduce(state, schematic.Action{Type: "made_up"})).
 			Error().To(SatisfyAll(
 			MatchError(union.ErrUnknownVariant),
@@ -138,7 +135,7 @@ var _ = Describe("Action envelope", func() {
 	})
 
 	It("Should reject a set_config action", func() {
-		state := schematic.Schematic{Nodes: []schematic.Node{node("n1", 0, 0)}}
+		state := schematic.Schematic{Nodes: []schematic.Node{node("n1")}}
 		Expect(schematic.Reduce(state, schematic.Action{Type: "set_config"})).
 			Error().To(SatisfyAll(
 			MatchError(union.ErrUnknownVariant),
@@ -149,7 +146,7 @@ var _ = Describe("Action envelope", func() {
 	DescribeTable(
 		"Should error when Type names a variant whose payload pointer is nil",
 		func(actionType string) {
-			state := schematic.Schematic{Nodes: []schematic.Node{node("n1", 0, 0)}}
+			state := schematic.Schematic{Nodes: []schematic.Node{node("n1")}}
 			Expect(schematic.Reduce(state, schematic.Action{Type: actionType})).
 				Error().To(MatchError(union.ErrMissingPayload))
 		},
@@ -164,7 +161,7 @@ var _ = Describe("Action envelope", func() {
 	It(
 		"Should dispatch on Type and ignore extra payload pointers when more than one is set",
 		func() {
-			state := schematic.Schematic{Nodes: []schematic.Node{node("n1", 0, 0)}}
+			state := schematic.Schematic{Nodes: []schematic.Node{node("n1")}}
 			pos := schematic.SetNodePositionPayload{
 				Key:      "n1",
 				Position: spatial.XY{X: 50, Y: 60},
@@ -410,7 +407,7 @@ var _ = Describe("Values that only the Core refuses", func() {
 	DescribeTable("Should refuse", func(a schematic.Action, msg string) {
 		state := schematic.Schematic{
 			Name:  "Engine",
-			Nodes: []schematic.Node{configured(node("n1", 0, 0), tankCfg("T1", ""))},
+			Nodes: []schematic.Node{configured(node("n1"), tankCfg("T1", ""))},
 		}
 		Expect(schematic.Reduce(state, a)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -450,7 +447,7 @@ var _ = Describe("Path actions on defaulted fields", func() {
 			To(Succeed())
 		return schematic.Schematic{
 			Name:  "Engine",
-			Nodes: []schematic.Node{configured(node("n1", 0, 0), cfg)},
+			Nodes: []schematic.Node{configured(node("n1"), cfg)},
 		}
 	}
 	configPath := []string{"nodes", "n1", "config"}
