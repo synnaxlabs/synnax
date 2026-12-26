@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
-import { computed, renderThemed } from "@synnaxlabs/lyra/styletest";
-import { box, id } from "@synnaxlabs/x";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
+import { box, color, id } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { cleanup } from "vitest-browser-react";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
@@ -24,17 +25,32 @@ import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
 
-const createTable = async (): Promise<table.Key> => {
+const SOLID = table.lineZ.parse({});
+const THICK = table.lineZ.parse({ width: 4 });
+
+type Format = Partial<Pick<table.Cell, "fillColor" | "borders">>;
+
+interface TableOptions extends Partial<Pick<table.Table, "gridlines">> {
+  /** The fill and the lines of cells, by cell key. */
+  format?: Record<string, Format>;
+}
+
+const createTable = async ({
+  gridlines,
+  format = {},
+}: TableOptions): Promise<table.Key> => {
   const project = await client.projects.create({ name: id.create() });
   const { key } = await client.tables.create({
     project: project.key,
     name: "layout",
+    gridlines,
     rows: ["top", "bottom"].map((row) => ({
       key: row,
       size: 40,
       cells: ["left", "right"].map((col) => ({
         key: `${row}-${col}`,
         config: { variant: "text", value: `${row} ${col}` },
+        ...format[`${row}-${col}`],
       })),
     })),
     columns: [{ size: 100 }, { size: 100 }],
@@ -44,8 +60,8 @@ const createTable = async (): Promise<table.Key> => {
 
 const REGION = { width: 600, height: 400 };
 
-const setup = async () => {
-  const key = await createTable();
+const setup = async (options: TableOptions = {}) => {
+  const key = await createTable(options);
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: aetherTable.REGISTRY,
@@ -211,5 +227,125 @@ describe("Table layout", () => {
           expect(computed(button, property)).toBe(computed(reference, property));
       },
     );
+  });
+
+  describe("lines", () => {
+    const LINE = ".pluto-table-borders:not(.pluto-table-borders--selection) line";
+    const lines = (): SVGLineElement[] =>
+      Array.from(document.querySelectorAll<SVGLineElement>(LINE));
+    const gridlines = (): SVGLineElement[] =>
+      lines().filter((l) => l.matches(".pluto-table-borders__line--grid"));
+    const drawn = (): SVGLineElement[] =>
+      lines().filter((l) => !l.matches(".pluto-table-borders__line--grid"));
+    /** @returns the box that a line paints, measured from the first cell. */
+    const painted = (el: SVGLineElement): box.Box => {
+      const { x: left, y: top } = box.topLeft(box.construct(get("#top-left")));
+      const line = box.construct(el);
+      const half = Number(getComputedStyle(el).strokeWidth.replace("px", "")) / 2;
+      const across = box.width(line) > box.height(line);
+      return box.construct(
+        box.left(line) - left - (across ? 0 : half),
+        box.top(line) - top - (across ? half : 0),
+        box.width(line) + (across ? 0 : 2 * half),
+        box.height(line) + (across ? 2 * half : 0),
+      );
+    };
+
+    const renderLines = async (
+      options: TableOptions,
+      props: Omit<Table.TableProps, "visible"> = {},
+    ): Promise<void> => {
+      const Layout = await setup(options);
+      await renderThemed(<Layout showIndicators={false} {...props} />);
+      await expect.poll(() => box.center(cellsBox())).toEqual(CENTER);
+    };
+
+    it("should draw a thick line centered on an inner edge, over the cells", async () => {
+      await renderLines({ format: { "top-left": { borders: { bottom: THICK } } } });
+      const [line] = drawn();
+      expect(painted(line)).toEqual(box.construct(0, 38, 100, 4));
+      expect(getComputedStyle(line).stroke).toBe(resolve("var(--pluto-gray-l8)"));
+    });
+
+    it("should keep an outer line inside the table", async () => {
+      const format = {
+        "top-left": { borders: { top: THICK } },
+        "bottom-right": { borders: { right: THICK } },
+      };
+      await renderLines({ format });
+      expect(drawn().map(painted)).toEqual([
+        box.construct(0, 0, 100, 4),
+        box.construct(196, 40, 4, 40),
+      ]);
+    });
+
+    it("should round a corner where two thick lines meet", async () => {
+      const borders = { top: THICK, left: THICK };
+      await renderLines({ format: { "top-left": { borders } } });
+      const corner = document.querySelector(".pluto-table-borders path");
+      assertDefined(corner, "the corner did not render");
+      const { stroke, strokeWidth } = getComputedStyle(corner);
+      expect({ stroke, strokeWidth }).toEqual({
+        stroke: getComputedStyle(drawn()[0]).stroke,
+        strokeWidth: "4px",
+      });
+    });
+
+    it("should not move the content of a cell", async () => {
+      await renderLines({});
+      const text = () => box.construct(page.getByText("top left").element());
+      const before = text();
+      await cleanup();
+      const all = { top: THICK, right: THICK, bottom: THICK, left: THICK };
+      await renderLines({ format: { "top-left": { borders: all } } });
+      expect(text()).toEqual(before);
+    });
+
+    it("should paint a line in its own color and dashes", async () => {
+      const bottom = table.lineZ.parse({
+        style: "dashed",
+        width: 2,
+        color: { type: "fixed", value: color.construct("#ff0000") },
+      });
+      await renderLines({ format: { "top-left": { borders: { bottom } } } });
+      const { stroke, strokeDasharray } = getComputedStyle(drawn()[0]);
+      expect(stroke).toBe("rgb(255, 0, 0)");
+      expect(strokeDasharray).not.toBe("none");
+    });
+
+    it.each([
+      ["always", false, true],
+      ["always", true, true],
+      ["editing", false, false],
+      ["editing", true, true],
+      ["never", false, false],
+      ["never", true, false],
+    ] as const)(
+      "should show the gridlines set to %s with editing %s: %s",
+      async (gridlinesSetting, editable, shown) => {
+        const format = { "top-left": { borders: { bottom: SOLID } } };
+        await renderLines({ gridlines: gridlinesSetting, format }, { editable });
+        expect(gridlines().length > 0).toBe(shown);
+        expect(drawn()).toHaveLength(1);
+      },
+    );
+
+    it("should draw one outline round the selected cells", async () => {
+      const selected = ["top-left", "top-right"];
+      await renderLines({}, { editable: true, selected });
+      const outline = document.querySelectorAll(".pluto-table-borders--selection line");
+      expect(outline).toHaveLength(4);
+      expect(getComputedStyle(outline[0]).stroke).toBe(
+        resolve("var(--pluto-primary-z)"),
+      );
+    });
+
+    it("should let the pointer through to the cells", async () => {
+      const onSelectionChange = vi.fn();
+      const format = { "top-left": { borders: { bottom: THICK } } };
+      await renderLines({ format }, { editable: true, onSelectionChange });
+      await userEvent.click(get("#top-left"), { position: { x: 50, y: 39 } });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["top-left"]);
+    });
   });
 });

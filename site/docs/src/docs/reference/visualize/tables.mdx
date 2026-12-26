@@ -49,6 +49,9 @@ find, rename, or delete tables from a Python or TypeScript script, see
 Use the control below the table to add rows, and the control to its right to add
 columns. Enter how many to add, from 1 to 100, then click <Icon.Add />.
 
+A new row or column takes the size, the cell types, the fills, and the borders of the
+one beside it. Its cells have no text and no channel.
+
 Right-click a cell to select **Add row above**, **Add row below**, **Add column left**,
 **Add column right**, or to delete its row or column. While editing is on, an indicator
 shows above each column, with its letter, and beside each row, with its number. To
@@ -115,6 +118,26 @@ colors, select the cell and use the component toolbar. See [text cells](#text-ce
 
 <Divider.Divider x />
 
+## Add fills and borders
+
+1. Select one or more cells, then press **V** to open the component toolbar.
+2. To color the cells, pick a **Fill**. Text set to **Auto** turns light or dark so that
+   it stays easy to read.
+3. To draw lines, click the edges under **Borders**: outside, between rows, between
+   columns, or one side. Click an edge again to clear it.
+4. Set the **Type**, **Width**, and **Color** of the lines.
+
+**None** hides every line of the selected cells, gridlines included.
+
+Two cells share the edge between them, so a new line replaces the one that was there.
+Deleting the content of a cell or changing its type keeps its fill and borders.
+
+To choose when the gray gridlines show, click the empty space around the table, then set
+**Gridlines** to **Always**, **While editing**, or **Never**. A gridline does not show
+beside a filled cell.
+
+<Divider.Divider x />
+
 ## Show limits with a redline
 
 A redline shows a bar under the value of a cell. The bar shows how close the value is to
@@ -134,8 +157,8 @@ and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
 
 With several cells selected, a change applies to all of them. The **Colors** group sets
 **Text** and **Fill** colors. The **Selection** swatches list each color in use; change
-a swatch to recolor every cell that uses it. **Staleness** and **Number format** apply
-only to readout cells.
+a swatch to recolor every text, fill, and border that uses it. **Staleness** and
+**Number format** apply only to readout cells.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
 the settings of the cells, not their values. The table grows to fit the paste.
@@ -164,12 +187,22 @@ this Console window.
 Press **V** or double-click the table to open the component toolbar. The header shows
 the type of the selected cell, with **Change** to switch it.
 
+Every cell has these fields. Except in a text cell, they are on the **Style** tab.
+
+| Field        | Description                                                                |
+| ------------ | -------------------------------------------------------------------------- |
+| Fill         | The color behind the cell. **Auto** shows no fill.                         |
+| Border sides | The edges that have a line. **None** hides the gridlines too.              |
+| Border type  | **Solid**, **Dashed**, or **Dotted**.                                      |
+| Border width | From 1 to 8 px. Where two cells set the same edge, the thicker line shows. |
+| Border color | **Auto** follows the theme.                                                |
+
 ### Text cells
 
 | Group      | Fields                                        |
 | ---------- | --------------------------------------------- |
 | Text       | **Text**, **Size**, **Weight**, **Alignment** |
-| Appearance | **Text** color and **Fill** color             |
+| Appearance | **Text** color                                |
 
 ### Readout cells
 
@@ -187,7 +220,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
 | Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
-| Style     |           | Text, Fill, Size | The colors and the size of the value.                                                  |
+| Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
 | Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |

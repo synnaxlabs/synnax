@@ -88,12 +88,12 @@ var _ = Describe("References across holders", Ordered, func() {
 		for i := range keys {
 			cols[i] = table.Column{Key: "col" + string(rune('a'+i)), Size: 72}
 		}
-		return table.Table{
+		return defaults.Fill(table.Table{
 			Name:    "readings",
 			Project: &proj.Key,
 			Columns: cols,
 			Rows:    []table.Row{{Key: "row", Size: 36, Cells: cells}},
-		}
+		})
 	}
 
 	It("Should clear a never-issued key on a table import and keep a deleted one", func(

@@ -127,7 +127,7 @@ var _ = Describe(
 
 		It("Should move the state channel of each control cell and leave its command "+
 			"channel when a create heals its path", func(ctx SpecContext) {
-			tbl := table.Table{Name: "heaters", Project: &proj.Key}
+			tbl := defaults.Fill(table.Table{Name: "heaters", Project: &proj.Key})
 			dead, live := replaced(ctx, func(tx gorp.Tx, k channel.Key) error {
 				var button table.ButtonCellConfig
 				button.SetDefaults()

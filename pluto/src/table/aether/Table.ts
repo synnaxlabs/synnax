@@ -17,6 +17,8 @@ import { render } from "@/vis/render";
 
 export const tableStateZ = z.object({
   region: box.box,
+  /** Where the table starts in the region before it scrolls. */
+  offset: xy.xyZ.default(xy.ZERO),
   scroll: xy.xyZ.default(xy.ZERO),
   clearOverScan: xy.crudeZ.default(0),
   visible: z.boolean().default(true),
@@ -26,11 +28,11 @@ export const tableStateZ = z.object({
 
 /** What the table gives each cell to lay out. */
 interface LayoutContext extends render.LayoutContext {
-  /** Maps the table's unscrolled coordinates to canvas pixels. */
+  /** Maps the table's own coordinates to canvas pixels. */
   viewportScale: scale.XY;
 }
 
-// A cell lays out only while its box, in the table's unscrolled coordinates, meets the
+// A cell lays out only while its box, in the table's own coordinates, meets the
 // visible part of the table, so a cell off screen measures no text.
 type Cell = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
   readonly box: box.Box;
@@ -81,19 +83,27 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     this.internal.view.delete();
   }
 
+  /** Where the top left of the table is, from the top left of the region. */
+  private get origin(): xy.XY {
+    return xy.sub(this.state.offset, this.state.scroll);
+  }
+
   private get layoutContext(): LayoutContext {
     return {
       region: this.state.region,
       canvases: CANVASES,
       pointer: null,
       viewportScale: scale.XY.translate(
-        xy.sub(box.topLeft(this.state.region), this.state.scroll),
+        xy.translate(box.topLeft(this.state.region), this.origin),
       ),
     };
   }
 
   private get cells(): Cell[] {
-    const visible = box.construct(this.state.scroll, box.dims(this.state.region));
+    const visible = box.construct(
+      xy.scale(this.origin, -1),
+      box.dims(this.state.region),
+    );
     const hidden = new Set(this.state.hidden);
     const shown = (c: aether.Component): c is aether.Component & Cell =>
       isCell(c) &&

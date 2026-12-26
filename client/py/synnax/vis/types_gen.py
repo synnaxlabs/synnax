@@ -96,15 +96,12 @@ class ReadoutConfig(NumericTelemConfig, StalenessConfig):
         redline: Holds the threshold bands of a number.
         text_color: Is the color of the content, a named color or a fixed color. Absent
             takes the color from the theme.
-        fill_color: Is the fill behind the content, a named color or a fixed color.
-            Absent paints no fill.
     """
 
     enumeration: enumeration_.Key | None = None
     units: str = ""
     redline: color_.Scale = Field(default_factory=lambda: color_.Scale())
     text_color: color.Ref | None = None
-    fill_color: color.Ref | None = None
 
 
 class SettableConfig(CommandConfig, StalenessConfig):

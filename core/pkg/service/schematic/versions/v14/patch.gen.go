@@ -1850,14 +1850,14 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		rnc.ReadoutConfig.TextColor = &next
 		return nil
 	case "fill_color":
-		if c = c.Next(); c.Done() || rnc.ReadoutConfig.FillColor == nil {
-			return patch.OptionalValue(&rnc.ReadoutConfig.FillColor, c)
+		if c = c.Next(); c.Done() || rnc.FillColor == nil {
+			return patch.OptionalValue(&rnc.FillColor, c)
 		}
-		next := *rnc.ReadoutConfig.FillColor
+		next := *rnc.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		rnc.ReadoutConfig.FillColor = &next
+		rnc.FillColor = &next
 		return nil
 	case "stroke_color":
 		if c = c.Next(); c.Done() || rnc.StrokeColor == nil {
