@@ -111,7 +111,7 @@ func TestCommitKillProcess(t *testing.T) {
 		AutoIndexPersistInterval: mode.interval,
 		Sync:                     new(true),
 	}))
-	fmt.Printf("key %d 0\n", keys[0])
+	MustSucceed(fmt.Fprintf(os.Stdout, "key %d 0\n", keys[0]))
 	tick := time.NewTicker(killPeriod)
 	defer tick.Stop()
 	for i := int64(0); ; i++ {
@@ -131,7 +131,7 @@ func TestCommitKillProcess(t *testing.T) {
 				t.Fatalf("the commit failed: authorized=%v, err=%v", ok, err)
 			}
 		}
-		fmt.Printf("ack %d %d\n", i, stamp)
+		MustSucceed(fmt.Fprintf(os.Stdout, "ack %d %d\n", i, stamp))
 	}
 }
 
@@ -209,10 +209,9 @@ var _ = Describe("A Core killed after a commit", func() {
 			}
 		},
 		func(m int) string { return killModes[m].name },
-		SpecTimeout(time.Minute),
-		Entry(nil, 0),
-		Entry(nil, 1),
-		Entry(nil, 2),
-		Entry(nil, 3),
+		Entry(nil, SpecTimeout(time.Minute), 0),
+		Entry(nil, SpecTimeout(time.Minute), 1),
+		Entry(nil, SpecTimeout(time.Minute), 2),
+		Entry(nil, SpecTimeout(time.Minute), 3),
 	)
 })
