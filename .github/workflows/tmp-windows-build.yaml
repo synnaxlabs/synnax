@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   tool:
@@ -15,74 +16,6 @@ jobs:
     with:
       os: windows
       version: 0.900.0
-
-  look:
-    needs: tool
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: powershell
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: kit
-          path: kit
-          run-id: 52001763571
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: synnax-manager-windows
-          path: tool
-      - run: |
-          tar.exe -xzf tool\manager.tar.gz -C tool
-          Start-Process (Get-ChildItem kit -Recurse -Filter synnax-setup-v0.900.1.exe).FullName /S -Wait
-          Copy-Item "$env:ProgramFiles\Synnax\Core\Manager\synnax-manager.exe" old.exe
-          rehearse/look.ps1 -Program old.exe -Name before
-          rehearse/look.ps1 -Program tool\synnax-manager.exe -Name after
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: look-${{ matrix.os }}
-          path: photos
-          retention-days: 3
-
-  stress:
-    needs: tool
-    strategy:
-      fail-fast: false
-      matrix:
-        case: [1, 2, 3, 4]
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: powershell
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: kit
-          path: kit
-          run-id: 52001763571
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: synnax-manager-windows
-          path: tool
-      - run: |
-          tar.exe -xzf tool\manager.tar.gz -C tool
-          Start-Process (Get-ChildItem kit -Recurse -Filter synnax-setup-v0.900.1.exe).FullName /S -Wait
-          rehearse/hang.ps1 -Program tool\synnax-manager.exe -Case ${{ matrix.case }}
 
   web:
     runs-on: ubuntu-latest
@@ -195,3 +128,95 @@ jobs:
           compression-level: 1
           retention-days: 3
           if-no-files-found: error
+
+  rehearse:
+    needs: installers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: full
+          - name: short
+            short: -Short
+          - name: killed
+            die: the window offers another port
+    name: rehearse (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell
+    env:
+      DIE_AFTER: ${{ matrix.die }}
+      PHOTOS: ${{ github.workspace }}\photos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit
+          path: check
+      - run: |
+          New-Item -ItemType Directory photos | Out-Null
+          rehearse/station.ps1 -Make -List before.txt
+      - name: The check
+        run: |
+          $ErrorActionPreference = "Continue"
+          powershell -NoProfile -ExecutionPolicy Bypass -File check\core_check.ps1 -Rehearse "$PWD\rehearse\act.ps1" ${{ matrix.short }}
+          "exit $LASTEXITCODE"
+          if ($env:DIE_AFTER) {
+            "The script died. The task of Windows puts the computer back:"
+            Get-ScheduledTask "Synnax Core check*" | Start-ScheduledTask
+            $end = (Get-Date).AddMinutes(4)
+            while ((Test-Path check\saved) -and (Get-Date) -lt $end) { Start-Sleep 3 }
+          }
+          if (Select-String "the check stopped" check\results\check.log) { exit 1 }
+          exit 0
+      - name: Everything is back
+        if: always()
+        run: |
+          rehearse/station.ps1 -List after.txt
+          "lines: $((Get-Content before.txt).Count)"
+          $changes = Compare-Object (Get-Content before.txt) (Get-Content after.txt)
+          $changes | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+          sc.exe start SynnaxCore | Out-Null; Start-Sleep 20
+          $core = Invoke-RestMethod http://localhost:9090/api/v1/connectivity/check -Method Post -Body "{}" -ContentType application/json -TimeoutSec 20
+          "the old Core answers: $($core.node_version)"
+          if ($changes -or $core.node_version -ne "0.62.1") { exit 1 }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rehearsal-${{ matrix.name }}
+          path: |
+            photos
+            check/results
+            before.txt
+            after.txt
+          retention-days: 3
+
+  stress:
+    needs: [tool, installers]
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [1, 3, 4, 5]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    env:
+      PHOTOS: ${{ github.workspace }}\photos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit
+          path: kit
+      - run: |
+          New-Item -ItemType Directory photos | Out-Null
+          Start-Process (Get-ChildItem kit -Recurse -Filter synnax-setup-v0.900.1.exe).FullName /S -Wait
+          rehearse/hang.ps1 -Program "C:\Program Files\Synnax\Core\Manager\synnax-manager.exe" -Case ${{ matrix.case }}
