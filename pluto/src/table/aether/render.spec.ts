@@ -43,6 +43,7 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
         CELL_HEIGHT,
       ),
       telem: telemTest.numberSourceSpec(source),
+      precision: 0,
       clip: true,
       color: colorOf(i),
     });

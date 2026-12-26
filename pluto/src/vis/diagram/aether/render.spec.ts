@@ -40,6 +40,7 @@ const mount = () => {
     m.stack.driver.update([...path, `value-${i}`], value.Value.TYPE, {
       box: box.construct((i % 10) * 100, Math.floor(i / 10) * 100, 80, 20),
       telem: telemTest.numberSourceSpec(source),
+      precision: 0,
       stalenessTimeout: STALENESS_TIMEOUT.nanoseconds,
       stalenessColor: STALE,
     });

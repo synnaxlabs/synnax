@@ -122,6 +122,7 @@ describe("Table", () => {
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
+      controlled: true,
     });
     const project = await client.projects.create({ name: "center" });
     // A value cell, not a text cell: value is the variant that draws on the

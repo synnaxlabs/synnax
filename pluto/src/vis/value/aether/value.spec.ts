@@ -394,7 +394,7 @@ describe("value/aether/Value", () => {
       });
       recorder.clear();
       draw();
-      expect(fillTexts(recorder)).toEqual(["3.00", "1.00", "5"]);
+      expect(fillTexts(recorder)).toEqual(["3", "1", "5"]);
       const fonts = drawCalls(recorder, "set:font").map(({ args }) => args[0]);
       expect(new Set(fonts).size).toBe(2);
     });

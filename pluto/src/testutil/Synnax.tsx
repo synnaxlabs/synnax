@@ -32,6 +32,8 @@ import { Synnax } from "@/synnax";
 import { synnax } from "@/synnax/aether";
 import { Telem } from "@/telem";
 import { telem } from "@/telem/aether";
+import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
 import { createAetherProvider } from "@/testutil/Aether";
 import { theming } from "@/theming/aether";
 import { Canvas } from "@/vis/canvas";
@@ -107,6 +109,8 @@ export interface CreateSynnaxWrapperParams {
    * telemTest source and sink specs.
    */
   telemFactories?: telem.Factory[];
+  /** Mounts a controller around the children. Each part that sends commands needs one. */
+  controlled?: boolean;
   /** Connection status the Synnax context reports; defaults to disconnected. */
   connectionStatus?: connection.Status;
   /** Called with the root of the worker tree, to read component state in a spec. */
@@ -120,6 +124,7 @@ export const createSynnaxWrapper = ({
   additionalRegistry,
   renderContext,
   telemFactories,
+  controlled = false,
   connectionStatus,
   onRoot,
   log = quiet,
@@ -146,6 +151,7 @@ export const createSynnaxWrapper = ({
             ),
           }
         : {}),
+      ...(controlled ? control.REGISTRY : {}),
       ...additionalRegistry,
     },
     onRoot,
@@ -156,6 +162,12 @@ export const createSynnaxWrapper = ({
         children
       ) : (
         <RenderContextSeed context={renderContext}>{children}</RenderContextSeed>
+      );
+    if (controlled)
+      inner = (
+        <Control.Controller name="View" authority={1}>
+          {inner}
+        </Control.Controller>
       );
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
     inner = <Placement.Provider>{inner}</Placement.Provider>;
