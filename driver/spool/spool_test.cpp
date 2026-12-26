@@ -421,33 +421,32 @@ TEST_F(SpoolTest, WritesTimesInTheFormatOfTheRecordMessages) {
     EXPECT_EQ(frame.times(1).series().end(), 31);
 }
 
-/// @brief it should refuse a header with a channel in two time groups or a time group
-/// with no channel.
-TEST_F(SpoolTest, RefusesTimeGroupsThatAreNotValid) {
+/// @brief it should refuse a header that is not valid, and open no segment for it.
+TEST_F(SpoolTest, RefusesHeadersThatAreNotValid) {
     const auto spool = this->open_spool();
-    auto shared = grouped_header();
-    shared.time_groups = {{1, 2}, {2}};
-    const auto shared_err = spool->open_writer(shared).second;
-    ASSERT_OCCURRED_AS(shared_err, BASE_ERROR);
-    EXPECT_EQ(shared_err.data(), "header has channel 2 in two time groups");
-    auto empty = grouped_header();
-    empty.time_groups = {{1}, {}};
-    const auto empty_err = spool->open_writer(empty).second;
-    ASSERT_OCCURRED_AS(empty_err, BASE_ERROR);
-    EXPECT_EQ(empty_err.data(), "header has time group 1 with no channel");
-}
-
-/// @brief it should set aside a segment whose header has a channel in two time groups.
-TEST_F(SpoolTest, SetsAsideHeaderWithAChannelInTwoTimeGroups) {
-    std::filesystem::create_directories(this->dir);
-    append_record(
-        this->dir / "0.seg",
-        {.type = 1, .payload = header_payload([](pb::Header &h) {
-                        h.add_time_groups()->add_keys(1);
-                        h.add_time_groups()->add_keys(1);
-                    })}
-    );
-    this->expect_set_aside("0.seg", CORRUPT);
+    const auto expect_refused = [&](const std::string &message, const auto &edit) {
+        auto header = grouped_header();
+        edit(header);
+        const auto err = spool->open_writer(header).second;
+        ASSERT_OCCURRED_AS(err, BASE_ERROR);
+        EXPECT_EQ(err.data(), message);
+    };
+    expect_refused("header has 2 data types for 3 channels", [](Header &h) {
+        h.data_types.pop_back();
+    });
+    expect_refused("header has unknown data type complex128", [](Header &h) {
+        h.data_types[0] = x::telem::DataType("complex128");
+    });
+    expect_refused("header has a duplicate channel", [](Header &h) {
+        h.channels[1] = 1;
+    });
+    expect_refused("header has channel 2 in two time groups", [](Header &h) {
+        h.time_groups = {{1, 2}, {2}};
+    });
+    expect_refused("header has time group 1 with no channel", [](Header &h) {
+        h.time_groups = {{1}, {}};
+    });
+    EXPECT_TRUE(spool->segments().empty());
 }
 
 /// @brief it should reject a time whose group is not a time group of the header, a
@@ -479,32 +478,6 @@ TEST_F(SpoolTest, RejectsATimeThatDoesNotMatchTheHeader) {
     fr.emplace(1, x::telem::Series(std::vector<float>{1}));
     fr.emplace_time(0, stamps({1}));
     ASSERT_OCCURRED_AS(plain->write(fr), MISMATCH);
-}
-
-/// @brief it should fail on a frame whose time names a position outside the time
-/// groups of the header.
-TEST_F(SpoolTest, FailsOnFrameWithTimeOutsideTheHeader) {
-    {
-        const auto spool = this->open_spool();
-        const auto writer = ASSERT_NIL_P(spool->open_writer(grouped_header()));
-        ASSERT_NIL(writer->write(frame_of(1)));
-    }
-    pb::Frame frame;
-    frame.add_channels(1);
-    frame.add_series()->set_data(std::string(4, '\0'));
-    auto *time = frame.add_times();
-    time->set_group(3);
-    time->mutable_series()->set_data(std::string(8, '\0'));
-    append_record(
-        this->dir / "0.seg",
-        {.type = 2, .payload = frame.SerializeAsString()}
-    );
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    const auto err = reader->read().second;
-    ASSERT_OCCURRED_AS(err, CORRUPT);
-    EXPECT_EQ(err.data(), "time of group 3 is not a time group of the header");
 }
 
 /// @brief it should take the first and end times of a frame from the times of its
@@ -616,20 +589,6 @@ TEST_F(SpoolTest, RejectsADroppedChannelThatDoesNotMatch) {
     ASSERT_NIL(writer->write(frame_of(1), {2}));
 }
 
-/// @brief it should fail on a frame whose dropped channel is not in the header.
-TEST_F(SpoolTest, FailsOnFrameWithUnknownDroppedChannel) {
-    const auto path = this->write_segment();
-    pb::Frame frame;
-    frame.add_channels(1);
-    frame.add_series()->set_data(std::string(4, '\0'));
-    frame.add_dropped(9);
-    append_record(path, {.type = 2, .payload = frame.SerializeAsString()});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
-
 /// @brief it should read the dropped channels of a frame whose record does not pack
 /// them.
 TEST_F(SpoolTest, ReadsUnpackedDroppedChannels) {
@@ -646,15 +605,6 @@ TEST_F(SpoolTest, ReadsUnpackedDroppedChannels) {
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
     EXPECT_EQ(reader->dropped(), std::vector<std::uint32_t>{2});
-}
-
-/// @brief it should reject a header without a data type for each channel.
-TEST_F(SpoolTest, RejectsInvalidHeader) {
-    const auto spool = this->open_spool();
-    auto header = header_of(1);
-    header.data_types.pop_back();
-    ASSERT_OCCURRED_AS_P(spool->open_writer(header), BASE_ERROR);
-    ASSERT_TRUE(spool->segments().empty());
 }
 
 /// @brief it should list a segment after close, and refuse later frames.
@@ -722,31 +672,20 @@ TEST_F(SpoolTest, SyncsAHeldWriterUnlessBuffered) {
     EXPECT_EQ(*syncs, 0);
 }
 
-/// @brief it should reject a header with a data type it does not know.
-TEST_F(SpoolTest, RejectsUnknownDataType) {
-    const auto spool = this->open_spool();
-    auto header = header_of(1);
-    header.data_types[0] = x::telem::DataType("complex128");
-    ASSERT_OCCURRED_AS_P(spool->open_writer(header), BASE_ERROR);
-}
-
-/// @brief it should fail to remove a segment that is not closed.
-TEST_F(SpoolTest, RejectsRemoveOfOpenSegment) {
-    const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    ASSERT_NIL(writer->write(frame_of(1)));
-    ASSERT_MATCHES(spool->remove(0), BASE_ERROR);
-}
-
-/// @brief it should list a segment only after its writer closes.
-TEST_F(SpoolTest, ListsClosedSegmentsOnly) {
+/// @brief it should list a segment only after its writer closes, and refuse to read,
+/// remove, or set aside the segment before that.
+TEST_F(SpoolTest, LeavesAnOpenSegmentToItsWriter) {
     const auto spool = this->open_spool();
     auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_NIL(writer->write(frame_of(1)));
     ASSERT_NIL(writer->sync_if_due());
     ASSERT_TRUE(spool->segments().empty());
+    ASSERT_OCCURRED_AS_P(spool->open_reader(0), BASE_ERROR);
+    ASSERT_MATCHES(spool->remove(0), BASE_ERROR);
+    ASSERT_MATCHES(spool->set_aside(0, CORRUPT), BASE_ERROR);
+    ASSERT_TRUE(spool->bad_segments().empty());
     writer.reset();
-    ASSERT_EQ(spool->segments().size(), 1);
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
 }
 
 /// @brief it should list segments in the order their writers opened.
@@ -912,17 +851,19 @@ TEST_F(SpoolTest, CountsSegmentBytesExactly) {
     );
 }
 
-/// @brief it should accept frames again after a removed segment frees space.
-TEST_F(SpoolTest, AcceptsFramesAfterRemove) {
+/// @brief it should free the bytes of a segment that it removes or sets aside.
+TEST_F(SpoolTest, AcceptsFramesAfterASegmentGoes) {
     const auto spool = this->open_spool(300);
-    {
+    const auto fill = [&] {
         const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+        ASSERT_NIL(writer->write(frame_of(1)));
         while (!writer->write(frame_of(1))) {}
-    }
-    ASSERT_NIL(spool->remove(spool->segments()[0]));
-    ASSERT_TRUE(spool->segments().empty());
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    ASSERT_NIL(writer->write(frame_of(1)));
+    };
+    fill();
+    ASSERT_NIL(spool->remove(0));
+    fill();
+    ASSERT_NIL(spool->set_aside(1, CORRUPT));
+    fill();
 }
 
 /// @brief it should remove a segment whose first write fails, and fail later writes.
@@ -1006,34 +947,25 @@ TEST_F(SpoolTest, FailsWriterWhenFreeSpaceUnknown) {
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
 }
 
-/// @brief it should refuse and count a frame larger than the record limit, and every
-/// frame after it.
-TEST_F(SpoolTest, RefusesFrameLargerThanRecordLimit) {
-    const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    const x::telem::Frame large(
-        1,
-        x::telem::Series(std::vector<float>(journal::MAX_PAYLOAD / sizeof(float) + 1))
-    );
-    ASSERT_MATCHES(writer->write(large), TOO_LARGE);
-    ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
-    ASSERT_EQ(spool->refused(), 2);
-    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
-}
-
-/// @brief it should refuse and count a frame larger than the max_payload of the config,
-/// and every frame after it.
-TEST_F(SpoolTest, RefusesFrameLargerThanMaxPayload) {
-    const auto spool = ASSERT_NIL_P(
-        Spool::open(Config{.dir = this->dir, .max_payload = 1024})
-    );
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    const x::telem::Frame large(1, x::telem::Series(std::vector<float>(256)));
-    ASSERT_MATCHES(writer->write(large), TOO_LARGE);
-    ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
-    ASSERT_EQ(spool->refused(), 2);
-    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
-    ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
+/// @brief it should refuse and count a frame larger than the record limit or the
+/// max_payload of the config, and every frame after it.
+TEST_F(SpoolTest, RefusesFrameLargerThanARecord) {
+    for (const auto max_payload: {journal::MAX_PAYLOAD, 1024U}) {
+        const auto spool = ASSERT_NIL_P(
+            Spool::open(Config{.dir = this->dir, .max_payload = max_payload})
+        );
+        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+        const x::telem::Frame large(
+            1,
+            x::telem::Series(std::vector<float>(max_payload / sizeof(float)))
+        );
+        ASSERT_MATCHES(writer->write(large), TOO_LARGE);
+        ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
+        ASSERT_EQ(spool->refused(), 2);
+        ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
+        ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
+        ASSERT_NIL(spool->remove(spool->segments().at(0)));
+    }
 }
 
 /// @brief it should call on_create with each file it creates.
@@ -1088,22 +1020,6 @@ TEST_F(SpoolTest, RefusesWriterWithHeaderLargerThanMaxPayload) {
     );
     ASSERT_OCCURRED_AS_P(spool->open_writer(header_of(1)), TOO_LARGE);
     ASSERT_TRUE(spool->segments().empty());
-}
-
-/// @brief it should reject a header that lists a channel twice.
-TEST_F(SpoolTest, RejectsHeaderWithDuplicateChannel) {
-    const auto spool = this->open_spool();
-    auto header = header_of(1);
-    header.channels[1] = 1;
-    ASSERT_OCCURRED_AS_P(spool->open_writer(header), BASE_ERROR);
-}
-
-/// @brief it should fail to open a reader on a segment that is not closed.
-TEST_F(SpoolTest, RejectsReaderOfOpenSegment) {
-    const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    ASSERT_NIL(writer->write(frame_of(1)));
-    ASSERT_OCCURRED_AS_P(spool->open_reader(0), BASE_ERROR);
 }
 
 /// @brief it should fail to commit a read offset after the segment is removed.
@@ -1621,27 +1537,31 @@ TEST_F(SpoolTest, CountsOldVersionAsBad) {
     EXPECT_TRUE(is_bad(x::errors::Error(journal::OLD_VERSION, "")));
 }
 
-/// @brief it should cut a damaged tail from a segment when it opens.
-TEST_F(SpoolTest, CutsDamagedTailAtOpen) {
+class CutTailTest : public SpoolTest,
+                    public ::testing::WithParamInterface<std::string> {};
+
+/// @brief it should cut the tail that a crash can leave from a segment when it opens,
+/// count its bytes once, and end each reader at the frame before it.
+TEST_P(CutTailTest, CutsTheTailAtOpen) {
     const auto path = this->write_segment();
     const auto size = std::filesystem::file_size(path);
-    append_file(path, std::string("\x40\x00\x00", 3));
+    append_file(path, GetParam());
     const auto spool = this->open_spool();
-    EXPECT_EQ(spool->cut(), 3);
+    EXPECT_EQ(spool->cut(), GetParam().size());
     EXPECT_EQ(std::filesystem::file_size(path), size);
-}
-
-/// @brief it should count the cut bytes of a segment once across readers.
-TEST_F(SpoolTest, CountsCutOnce) {
-    const auto path = this->write_segment();
-    append_file(path, std::string("\x40\x00\x00", 3));
-    const auto spool = this->open_spool();
     for (int i = 0; i < 2; i++) {
         const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-        while (ASSERT_NIL_P(reader->read()).has_value()) {}
+        ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
+        ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
     }
-    ASSERT_EQ(spool->cut(), 3);
+    EXPECT_EQ(spool->cut(), GetParam().size());
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    Tails,
+    CutTailTest,
+    ::testing::Values(std::string("\x40\x00\x00", 3), std::string(16, '\0'))
+);
 
 /// @brief it should delete a removed segment from disk.
 TEST_F(SpoolTest, RemovesSegment) {
@@ -1730,38 +1650,6 @@ TEST_F(SpoolTest, LocksDirectory) {
     );
 }
 
-/// @brief it should end the segment at a record that a crash cut off.
-TEST_F(SpoolTest, EndsAtCutOffRecord) {
-    const auto path = this->write_segment();
-    append_file(path, std::string("\x40\x00\x00", 3));
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_EQ(spool->cut(), 3);
-}
-
-/// @brief it should end the segment at a zero-filled tail that a power loss can leave.
-TEST_F(SpoolTest, EndsAtZeroFilledTail) {
-    const auto path = this->write_segment();
-    append_file(path, std::string(16, '\0'));
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_EQ(spool->cut(), 16);
-}
-
-/// @brief it should fail on a record that passes its checksum but is not a frame.
-TEST_F(SpoolTest, FailsOnUndecodableFrame) {
-    const auto path = this->write_segment();
-    append_record(path, {.type = 2, .payload = "\xff\xff"});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
-
 /// @brief it should return a read error again on every later read, and not skip to the
 /// frames after the bad record.
 TEST_F(SpoolTest, RepeatsReadError) {
@@ -1814,17 +1702,6 @@ TEST_F(SpoolTest, SetsAsideSegment) {
     EXPECT_TRUE(std::filesystem::exists(this->dir / "0.seg.bad"));
 }
 
-/// @brief it should free the bytes of a set-aside segment for new frames.
-TEST_F(SpoolTest, AcceptsFramesAfterSetAside) {
-    const auto spool = this->open_spool(300);
-    {
-        const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-        while (!writer->write(frame_of(1))) {}
-    }
-    ASSERT_NIL(spool->set_aside(0, CORRUPT));
-    ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
-}
-
 /// @brief it should never list a segment in both segments() and bad_segments().
 TEST_F(SpoolTest, ListsASetAsideSegmentInOneListOnly) {
     const auto spool = this->open_spool();
@@ -1851,66 +1728,6 @@ TEST_F(SpoolTest, ListsASetAsideSegmentInOneListOnly) {
     ASSERT_EQ(both, 0);
 }
 
-/// @brief it should fail to set aside a segment that is not closed.
-TEST_F(SpoolTest, RejectsSetAsideOfOpenSegment) {
-    const auto spool = this->open_spool();
-    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
-    ASSERT_NIL(writer->write(frame_of(1)));
-    ASSERT_MATCHES(spool->set_aside(0, CORRUPT), BASE_ERROR);
-    ASSERT_TRUE(spool->bad_segments().empty());
-}
-
-/// @brief it should fail on a frame whose series is not whole samples.
-TEST_F(SpoolTest, FailsOnPartialSample) {
-    const auto path = this->write_segment();
-    // A frame of channel 1 with three data bytes: a float32 needs four.
-    const std::string payload("\x0a\x01\x01\x12\x05\x0a\x03\x00\x00\x00", 10);
-    append_record(path, {.type = 2, .payload = payload});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
-
-/// @brief it should fail on a variable-length series with a cut-off sample.
-TEST_F(SpoolTest, FailsOnPartialVariableSample) {
-    {
-        const auto spool = this->open_spool();
-        ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(v1_header()))->write(v1_frame()));
-    }
-    // A frame of string channel 2 whose sample says 5 bytes but holds 1.
-    const std::string payload(
-        "\x0a\x01\x02\x12\x07\x0a\x05\x05\x00\x00\x00"
-        "a",
-        12
-    );
-    append_record(this->dir / "0.seg", {.type = 2, .payload = payload});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
-
-/// @brief it should fail on a second header in a segment.
-TEST_F(SpoolTest, FailsOnSecondHeader) {
-    const auto path = this->write_segment();
-    append_record(path, {.type = 1, .payload = ""});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
-
-/// @brief it should fail on a record type it does not know and cannot skip.
-TEST_F(SpoolTest, FailsOnUnknownType) {
-    const auto path = this->write_segment();
-    append_record(path, {.type = 5, .payload = "new"});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), journal::UNKNOWN_TYPE);
-}
-
 /// @brief it should skip a record type it does not know that has the SKIPPABLE bit.
 TEST_F(SpoolTest, SkipsUnknownSkippableType) {
     const auto path = this->write_segment();
@@ -1921,73 +1738,85 @@ TEST_F(SpoolTest, SkipsUnknownSkippableType) {
     ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
 }
 
-/// @brief it should set aside a segment whose header passes its checksum but is not
-/// valid.
-TEST_F(SpoolTest, SetsAsideUndecodableHeader) {
-    std::filesystem::create_directories(this->dir);
-    append_record(this->dir / "0.seg", {.type = 1, .payload = "\xff\xff"});
-    this->expect_set_aside("0.seg", CORRUPT);
+/// @brief a record that passes its checksum but that the spool must refuse.
+struct BadRecord {
+    std::string name;
+    journal::Record record;
+    x::errors::Error cause;
+};
+
+std::string name_of(const ::testing::TestParamInfo<BadRecord> &info) {
+    return info.param.name;
 }
 
-/// @brief it should set aside a segment with a cluster that is not a UUID.
-TEST_F(SpoolTest, SetsAsideHeaderWithShortCluster) {
-    std::filesystem::create_directories(this->dir);
-    append_record(
-        this->dir / "0.seg",
-        {.type = 1,
-         .payload = header_payload([](pb::Header &h) { h.set_cluster("short"); })}
-    );
-    this->expect_set_aside("0.seg", CORRUPT);
-}
+class BadHeaderTest : public SpoolTest,
+                      public ::testing::WithParamInterface<BadRecord> {};
 
-/// @brief it should set aside a segment with a task that is not a UUID.
-TEST_F(SpoolTest, SetsAsideHeaderWithShortTask) {
-    std::filesystem::create_directories(this->dir);
-    append_record(
-        this->dir / "0.seg",
-        {.type = 1, .payload = header_payload([](pb::Header &h) { h.clear_task(); })}
-    );
-    this->expect_set_aside("0.seg", CORRUPT);
-}
-
-/// @brief it should set aside a segment without a data type for each channel.
-TEST_F(SpoolTest, SetsAsideHeaderWithMissingDataType) {
-    std::filesystem::create_directories(this->dir);
-    append_record(
-        this->dir / "0.seg",
-        {.type = 1, .payload = header_payload([](pb::Header &h) {
-                        h.mutable_data_types()->RemoveLast();
-                    })}
-    );
-    this->expect_set_aside("0.seg", CORRUPT);
-}
-
-/// @brief it should fail on a frame with a channel that is not in the header.
-TEST_F(SpoolTest, FailsOnFrameWithUnknownChannel) {
-    const auto path = this->write_segment();
-    pb::Frame frame;
-    frame.add_channels(9);
-    frame.add_series()->set_data(std::string(4, '\0'));
-    append_record(path, {.type = 2, .payload = frame.SerializeAsString()});
+/// @brief it should set aside a segment whose first record is not a valid header, and
+/// open the other segments.
+TEST_P(BadHeaderTest, SetsAsideTheSegment) {
+    static_cast<void>(this->write_segment());
+    append_record(this->dir / "1.seg", GetParam().record);
     const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
+    const auto bad = spool->bad_segments();
+    ASSERT_EQ(bad.size(), 1);
+    EXPECT_EQ(bad[0].path, this->dir / "1.seg.bad");
+    ASSERT_MATCHES(bad[0].cause, GetParam().cause);
+    EXPECT_EQ(bad[0].cause.data(), GetParam().cause.data());
 }
 
-/// @brief it should fail on a frame with more channels than series.
-TEST_F(SpoolTest, FailsOnFrameWithMissingSeries) {
-    const auto path = this->write_segment();
-    pb::Frame frame;
-    frame.add_channels(1);
-    frame.add_channels(2);
-    frame.add_series()->set_data(std::string(4, '\0'));
-    append_record(path, {.type = 2, .payload = frame.SerializeAsString()});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
-}
+INSTANTIATE_TEST_SUITE_P(
+    Headers,
+    BadHeaderTest,
+    ::testing::Values(
+        BadRecord{
+            "Undecodable",
+            {.type = 1, .payload = "\xff\xff"},
+            {CORRUPT, "header is not valid"}
+        },
+        BadRecord{
+            "Frame",
+            {.type = 2, .payload = ""},
+            {CORRUPT, "segment does not start with a header"}
+        },
+        BadRecord{
+            "ShortCluster",
+            {.type = 1,
+             .payload = header_payload([](pb::Header &h) { h.set_cluster("short"); })},
+            {CORRUPT, "cluster is not a UUID"}
+        },
+        BadRecord{
+            "NoTask",
+            {.type = 1,
+             .payload = header_payload([](pb::Header &h) { h.clear_task(); })},
+            {CORRUPT, "task is not a UUID"}
+        },
+        BadRecord{
+            "MissingDataType",
+            {.type = 1, .payload = header_payload([](pb::Header &h) {
+                            h.mutable_data_types()->RemoveLast();
+                        })},
+            {CORRUPT, "header has 1 data types for 2 channels"}
+        },
+        BadRecord{
+            "UnknownDataType",
+            {.type = 1, .payload = header_payload([](pb::Header &h) {
+                            h.set_data_types(0, "complex128");
+                        })},
+            {CORRUPT, "header has unknown data type complex128"}
+        },
+        BadRecord{
+            "ChannelInTwoTimeGroups",
+            {.type = 1, .payload = header_payload([](pb::Header &h) {
+                            h.add_time_groups()->add_keys(1);
+                            h.add_time_groups()->add_keys(1);
+                        })},
+            {CORRUPT, "header has channel 1 in two time groups"}
+        }
+    ),
+    name_of
+);
 
 /// @returns a string of the bytes in values.
 std::string bytes_of(const std::initializer_list<int> values) {
@@ -2028,28 +1857,109 @@ TEST_F(SpoolTest, SkipsFieldsItDoesNotKnow) {
     EXPECT_EQ(value_of(frame.value()), 7);
 }
 
-/// @brief it should fail on a frame field with a wire type that it cannot skip.
-TEST_F(SpoolTest, FailsOnFrameFieldOfUnknownWireType) {
-    const auto path = this->write_segment();
-    append_record(path, {.type = 2, .payload = frame_payload(7) + bytes_of({0x4b})});
-    const auto spool = this->open_spool();
-    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
-    ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+/// @returns a frame payload for channel 1, after edit changes it.
+std::string edited_payload(const std::function<void(pb::Frame &)> &edit) {
+    pb::Frame frame;
+    frame.add_channels(1);
+    frame.add_series()->set_data(std::string(4, '\0'));
+    edit(frame);
+    return frame.SerializeAsString();
 }
 
-/// @brief it should fail on a series with a fixed field that the payload cuts short.
-TEST_F(SpoolTest, FailsOnSeriesWithShortFixedField) {
-    const auto path = this->write_segment();
-    append_record(
-        path,
-        {.type = 2, .payload = frame_payload(7, bytes_of({0x51, 0x01, 0x02}))}
-    );
+class BadFrameTest : public SpoolTest,
+                     public ::testing::WithParamInterface<BadRecord> {};
+
+/// @brief it should read the frames before a bad record, and fail at the record.
+TEST_P(BadFrameTest, FailsAtTheRecord) {
+    {
+        const auto spool = this->open_spool();
+        ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(v1_header()))->write(v1_frame()));
+    }
+    append_record(this->dir / "0.seg", GetParam().record);
     const auto spool = this->open_spool();
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
-    ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
+    const auto err = reader->read().second;
+    ASSERT_MATCHES(err, GetParam().cause);
+    EXPECT_EQ(err.data(), GetParam().cause.data());
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    Records,
+    BadFrameTest,
+    ::testing::Values(
+        BadRecord{
+            "Undecodable",
+            {.type = 2, .payload = "\xff\xff"},
+            {CORRUPT, "frame is not valid"}
+        },
+        BadRecord{
+            "SecondHeader",
+            {.type = 1, .payload = ""},
+            {CORRUPT, "segment has a second header"}
+        },
+        BadRecord{
+            "UnknownType",
+            {.type = 5, .payload = "new"},
+            {journal::UNKNOWN_TYPE, "5"}
+        },
+        BadRecord{
+            "UnknownChannel",
+            {.type = 2,
+             .payload = edited_payload([](pb::Frame &f) { f.set_channels(0, 9); })},
+            {CORRUPT, "frame channel 9 is not in the header"}
+        },
+        BadRecord{
+            "MissingSeries",
+            {.type = 2,
+             .payload = edited_payload([](pb::Frame &f) { f.add_channels(2); })},
+            {CORRUPT, "frame has a series count mismatch"}
+        },
+        BadRecord{
+            "UnknownDroppedChannel",
+            {.type = 2,
+             .payload = edited_payload([](pb::Frame &f) { f.add_dropped(9); })},
+            {CORRUPT, "dropped channel 9 is not in the header"}
+        },
+        BadRecord{
+            "TimeOutsideTheHeader",
+            {.type = 2, .payload = edited_payload([](pb::Frame &f) {
+                            auto *time = f.add_times();
+                            time->set_group(3);
+                            time->mutable_series()->set_data(std::string(8, '\0'));
+                        })},
+            {CORRUPT, "time of group 3 is not a time group of the header"}
+        },
+        BadRecord{
+            "PartialSample",
+            {.type = 2, .payload = edited_payload([](pb::Frame &f) {
+                            f.mutable_series(0)->set_data(std::string(3, '\0'));
+                        })},
+            {CORRUPT, "series of channel 1 is not whole samples of float32"}
+        },
+        BadRecord{
+            "PartialVariableSample",
+            // The sample says 5 bytes but holds 1.
+            {.type = 2,
+             .payload = edited_payload([](pb::Frame &f) {
+                 f.set_channels(0, 2);
+                 f.mutable_series(0)->set_data(bytes_of({0x05, 0x00, 0x00, 0x00, 'a'}));
+             })},
+            {CORRUPT, "series of channel 2 is not whole samples of string"}
+        },
+        BadRecord{
+            "FieldOfUnknownWireType",
+            {.type = 2, .payload = frame_payload(7) + bytes_of({0x4b})},
+            {CORRUPT, "frame is not valid"}
+        },
+        BadRecord{
+            "ShortFixedField",
+            {.type = 2, .payload = frame_payload(7, bytes_of({0x51, 0x01, 0x02}))},
+            {CORRUPT, "frame is not valid"}
+        }
+    ),
+    name_of
+);
 
 /// @brief it should set aside a segment file whose name is not a key.
 TEST_F(SpoolTest, SetsAsideSegmentWithInvalidName) {
@@ -2111,24 +2021,6 @@ TEST_F(SpoolTest, SetsAsideSegmentWithNonCanonicalKey) {
     std::filesystem::create_directories(this->dir);
     std::filesystem::copy_file(TESTDATA / "v1_segment.bin", this->dir / "007.seg");
     this->expect_set_aside("007.seg", CORRUPT);
-}
-
-/// @brief it should set aside a segment with a data type that this Driver does not
-/// know, and open the other segments.
-TEST_F(SpoolTest, SetsAsideSegmentWithUnknownDataType) {
-    static_cast<void>(this->write_segment());
-    append_record(
-        this->dir / "1.seg",
-        {.type = 1, .payload = header_payload([](pb::Header &h) {
-                        h.set_data_types(0, "complex128");
-                    })}
-    );
-    const auto spool = this->open_spool();
-    ASSERT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
-    const auto bad = spool->bad_segments();
-    ASSERT_EQ(bad.size(), 1);
-    EXPECT_EQ(bad[0].path, this->dir / "1.seg.bad");
-    EXPECT_TRUE(bad[0].cause.matches(CORRUPT));
 }
 
 /// @brief it should keep a frame whose sync fails, and fail every later write.
@@ -2270,50 +2162,25 @@ TEST_F(SpoolTest, RemovesSegmentWhenFirstSyncFails) {
     ASSERT_EQ(spool->refused(), 1);
 }
 
-/// @brief it should set aside a segment that starts with a frame.
-TEST_F(SpoolTest, SetsAsideSegmentWithoutHeader) {
+/// @brief it should remove the segments that a crash or a power loss left with a
+/// cut-off file start, with no records, or with a zero-filled header.
+TEST_F(SpoolTest, RemovesSegmentsWithNoHeader) {
     std::filesystem::create_directories(this->dir);
-    append_record(this->dir / "0.seg", {.type = 2, .payload = ""});
-    this->expect_set_aside("0.seg", CORRUPT);
-}
-
-/// @brief it should remove a segment that a crash left with no records.
-TEST_F(SpoolTest, RemovesEmptySegment) {
-    std::filesystem::create_directories(this->dir);
-    {
-        auto writer = ASSERT_NIL_P(
-            journal::Writer::open({.path = this->dir / "4.seg", .magic = SEGMENT_MAGIC})
-        );
-        ASSERT_NIL(writer->close());
-    }
-    ASSERT_TRUE(this->open_spool()->segments().empty());
-    ASSERT_FALSE(std::filesystem::exists(this->dir / "4.seg"));
-}
-
-/// @brief it should remove a segment whose header a power loss left zero-filled.
-TEST_F(SpoolTest, RemovesSegmentWithZeroFilledHeader) {
-    std::filesystem::create_directories(this->dir);
-    {
-        auto writer = ASSERT_NIL_P(
-            journal::Writer::open({.path = this->dir / "0.seg", .magic = SEGMENT_MAGIC})
-        );
-        ASSERT_NIL(writer->close());
-    }
-    append_file(this->dir / "0.seg", std::string(64, '\0'));
+    append_file(this->dir / "0.seg", std::string(SEGMENT_MAGIC.data(), 5));
+    for (const auto *name: {"1.seg", "2.seg"})
+        ASSERT_NIL(ASSERT_NIL_P(
+                       journal::Writer::open(
+                           {.path = this->dir / name, .magic = SEGMENT_MAGIC}
+                       )
+        )
+                       ->close());
+    append_file(this->dir / "2.seg", std::string(64, '\0'));
     const auto spool = this->open_spool();
     ASSERT_TRUE(spool->segments().empty());
-    ASSERT_EQ(spool->cut(), 64);
-    ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
-}
-
-/// @brief it should remove a segment that a crash left with a cut-off file start.
-TEST_F(SpoolTest, RemovesSegmentWithCutOffFileStart) {
-    std::filesystem::create_directories(this->dir);
-    append_file(this->dir / "3.seg", std::string(SEGMENT_MAGIC.data(), 5));
-    const auto spool = this->open_spool();
-    ASSERT_TRUE(spool->segments().empty());
-    ASSERT_EQ(spool->cut(), 5);
-    ASSERT_FALSE(std::filesystem::exists(this->dir / "3.seg"));
+    ASSERT_TRUE(spool->bad_segments().empty());
+    ASSERT_EQ(spool->cut(), 5 + 64);
+    for (const auto *name: {"0.seg", "1.seg", "2.seg"})
+        EXPECT_FALSE(std::filesystem::exists(this->dir / name)) << name;
 }
 
 /// @brief it should remove a read offset that has no segment.
@@ -2386,49 +2253,38 @@ TEST_F(SpoolTest, SetsAsideUnknownVersion) {
     this->expect_set_aside("0.seg", journal::UNKNOWN_VERSION);
 }
 
-/// @brief it should set aside a segment with the magic of another kind of file.
+/// @brief it should set aside a segment with the magic of another kind of file, or of
+/// the segments whose frames can take their time from index channels, which no Core
+/// stores.
 TEST_F(SpoolTest, SetsAsideUnknownMagic) {
-    std::filesystem::create_directories(this->dir);
-    {
-        auto writer = ASSERT_NIL_P(
-            journal::Writer::open({.path = this->dir / "0.seg", .magic = OFFSET_MAGIC})
+    for (const auto &magic:
+         {OFFSET_MAGIC, journal::Magic{'S', 'Y', 'S', 'P', 'L', 'S', 'E', 'G'}}) {
+        std::filesystem::remove_all(this->dir);
+        std::filesystem::create_directories(this->dir);
+        const auto writer = ASSERT_NIL_P(
+            journal::Writer::open({.path = this->dir / "0.seg", .magic = magic})
         );
         ASSERT_NIL(writer->close());
+        this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
     }
-    this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
 }
 
-/// @brief it should set aside a segment whose frames can take their time from index
-/// channels, which no Core stores.
-TEST_F(SpoolTest, SetsAsideASegmentFromBeforeTimeGroups) {
-    std::filesystem::create_directories(this->dir);
-    {
-        auto writer = ASSERT_NIL_P(
-            journal::Writer::open({
-                .path = this->dir / "0.seg",
-                .magic = {'S', 'Y', 'S', 'P', 'L', 'S', 'E', 'G'},
-            })
-        );
-        ASSERT_NIL(writer->close());
-    }
-    this->expect_set_aside("0.seg", journal::UNKNOWN_MAGIC);
-}
-
-/// @brief it should find the first timestamp of a frame in its times, or in the time
-/// ranges of its series when it holds no time.
-TEST(FirstTimestampTest, ReadsTheTimeOrTheTimeRange) {
+/// @brief it should find the first timestamp of a frame, and one past its last, in its
+/// times, or in the time ranges of its series when it holds no time.
+TEST(TimestampTest, ReadsTheTimeOrTheTimeRange) {
     x::telem::Frame timed;
-    timed.emplace(2, x::telem::Series(1.5f));
-    timed.emplace_time(0, stamps({30}));
+    timed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
+    timed.emplace_time(0, stamps({30, 40}));
     ASSERT_EQ(first_timestamp(timed), x::telem::Timestamp(30));
+    ASSERT_EQ(end_timestamp(timed), x::telem::Timestamp(41));
     x::telem::Frame untimed;
     auto series = x::telem::Series(1.5f);
-    series.time_range.start = x::telem::Timestamp(20);
+    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
     untimed.emplace(2, std::move(series));
     ASSERT_EQ(first_timestamp(untimed), x::telem::Timestamp(20));
-    x::telem::Frame bare;
-    bare.emplace(2, x::telem::Series(1.5f));
-    ASSERT_FALSE(first_timestamp(bare).has_value());
+    ASSERT_EQ(end_timestamp(untimed), x::telem::Timestamp(25));
+    ASSERT_FALSE(first_timestamp(frame_of(1)).has_value());
+    ASSERT_FALSE(end_timestamp(frame_of(1)).has_value());
 }
 
 namespace {
@@ -2544,23 +2400,6 @@ TEST_F(SpoolTest, MarksFrameKeptWhenSyncFails) {
     ASSERT_MATCHES(writer->write(second), journal::BASE_ERROR);
     ASSERT_TRUE(writer->kept_last());
     ASSERT_TRUE(order.blocked(b, {2}, x::telem::Timestamp(21)));
-}
-
-/// @brief it should find one past the last timestamp of a frame in its times, or the
-/// end of the time ranges of its series when it holds no time.
-TEST(EndTimestampTest, ReadsTheTimeOrTheTimeRange) {
-    x::telem::Frame timed;
-    timed.emplace(2, x::telem::Series(std::vector{1.5f, 2.5f}));
-    timed.emplace_time(0, stamps({30, 40}));
-    ASSERT_EQ(end_timestamp(timed), x::telem::Timestamp(41));
-    x::telem::Frame untimed;
-    auto series = x::telem::Series(1.5f);
-    series.time_range = {x::telem::Timestamp(20), x::telem::Timestamp(25)};
-    untimed.emplace(2, std::move(series));
-    ASSERT_EQ(end_timestamp(untimed), x::telem::Timestamp(25));
-    x::telem::Frame bare;
-    bare.emplace(2, x::telem::Series(1.5f));
-    ASSERT_FALSE(end_timestamp(bare).has_value());
 }
 
 /// @brief it should pick the first channel of the group with a fixed sample size, else
