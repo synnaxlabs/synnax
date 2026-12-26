@@ -207,6 +207,7 @@ func keepAllowed(
 		Alignment:         series.Alignment,
 		AlignmentMultiple: series.AlignmentMultiple,
 		Clock:             series.Clock,
+		EventTime:         series.EventTime,
 	}
 	variable := series.DataType.IsVariable()
 	anyGone := false

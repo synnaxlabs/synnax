@@ -35,6 +35,7 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/telem/uptime.h"
 #include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/outage.h"
@@ -4142,6 +4143,15 @@ public:
     }
 
 private:
+    /// @brief sets the event time of each series of fr that has none to now, so the
+    /// time in the queue counts toward its age.
+    static void start_age(const x::telem::Frame &fr) {
+        if (fr.series == nullptr) return;
+        const auto now = x::telem::uptime();
+        for (auto &s: *fr.series)
+            if (s.event_time.nanoseconds() == 0) s.event_time = now;
+    }
+
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error write_frame(x::telem::Frame &fr, control::Routed routed = {}) {
@@ -4173,6 +4183,7 @@ private:
                 }
             }
         }
+        start_age(fr);
         this->wait_for_pace();
         const auto bytes = frame_bytes(fr);
         while (true) {

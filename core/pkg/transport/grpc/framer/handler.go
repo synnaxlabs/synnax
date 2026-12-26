@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
+	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
 )
 
@@ -84,6 +85,30 @@ var (
 
 func (t frameWriterRequestTranslator) Backward(
 	_ context.Context,
+	msg *WriterRequest,
+) (framer.WriterRequest, error) {
+	r, err := t.translate(msg)
+	if err != nil || msg.Sent == 0 {
+		return r, err
+	}
+	setEventTimes(r.Frame, telem.TimeSpan(xtime.Uptime()), msg.Ages)
+	return r, nil
+}
+
+// setEventTimes sets the event time of each series of fr to its age in ages before
+// arrived. A series with a negative age keeps an unknown event time.
+func setEventTimes(fr framer.Frame, arrived telem.TimeSpan, ages map[uint32]int64) {
+	for i, s := range fr.RawSeries() {
+		age := ages[uint32(fr.RawKeyAt(i))]
+		if age < 0 {
+			continue
+		}
+		s.EventTime = arrived - telem.TimeSpan(age)
+		fr.SetRawSeriesAt(i, s)
+	}
+}
+
+func (t frameWriterRequestTranslator) translate(
 	msg *WriterRequest,
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}

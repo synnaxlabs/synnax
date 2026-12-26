@@ -36,6 +36,7 @@ import (
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
 )
@@ -517,6 +518,78 @@ var _ = Describe("gRPC Framer Transport", func() {
 			var open framer.WriterRequest
 			Eventually(requests).Should(Receive(&open))
 			Expect(open.Config.SkipsLate).To(BeTrue())
+		})
+
+		It("Should give each series the time of its event", func(ctx SpecContext) {
+			keys := append(
+				createVirtualChannel(ctx, telem.Int32T),
+				createVirtualChannel(ctx, telem.Int32T)...,
+			)
+			fr := frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesV[int32](1),
+				telem.NewSeriesV[int32](2),
+			})
+			write := func(
+				sent time.Duration,
+				ages map[uint32]int64,
+			) *grpcframer.WriterRequest {
+				GinkgoHelper()
+				return &grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandWrite),
+					Frame:   MustSucceed(telempb.FrameToPB(fr.Frame)),
+					Sent:    int64(sent),
+					Ages:    ages,
+				}
+			}
+			requests, _ := serve(transport.FrameWriter, 4)
+			// A later uptime can be slightly lower.
+			before := telem.TimeSpan(xtime.Uptime()) - telem.Second
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				write(100*time.Second, nil),
+				// It left 5 s earlier by the clock of the client, which does not count.
+				write(95*time.Second, map[uint32]int64{
+					uint32(keys[1]): int64(3 * time.Second),
+				}),
+				write(100*time.Second, map[uint32]int64{uint32(keys[0]): -1}),
+				write(0, map[uint32]int64{uint32(keys[0]): 1}),
+			)
+			eventTimes := func() (first, second telem.TimeSpan) {
+				GinkgoHelper()
+				var req framer.WriterRequest
+				Eventually(requests).Should(Receive(&req))
+				return SeriesAt(
+						req.Frame,
+						0,
+					).EventTime, SeriesAt(
+						req.Frame,
+						1,
+					).EventTime
+			}
+			after := func() telem.TimeSpan {
+				return telem.TimeSpan(xtime.Uptime()) + telem.Second
+			}
+
+			first, second := eventTimes()
+			Expect(
+				first,
+			).To(And(BeNumerically(">=", before), BeNumerically("<=", after())))
+			Expect(second).To(Equal(first))
+
+			next, older := eventTimes()
+			Expect(next).To(BeNumerically(">=", first-telem.Second))
+			Expect(older).To(Equal(next - 3*telem.Second))
+
+			unknown, fresh := eventTimes()
+			Expect(unknown).To(BeZero())
+			Expect(
+				fresh,
+			).To(And(BeNumerically(">=", before), BeNumerically("<=", after())))
+
+			first, second = eventTimes()
+			Expect(first).To(BeZero())
+			Expect(second).To(BeZero())
 		})
 	})
 

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -19,6 +20,7 @@
 
 #include "client/cpp/framer/framer.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/telem/uptime.h"
 
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
@@ -26,6 +28,40 @@ namespace synnax::framer {
 namespace {
 std::int32_t command(const WriterCommand cmd) {
     return static_cast<std::int32_t>(cmd);
+}
+
+/// @brief the age that a write must reach before the request names it.
+constexpr auto MIN_AGE = 100 * x::telem::MILLISECOND;
+
+/// @brief the age on the wire of a series whose event time is unknown.
+constexpr std::int64_t UNKNOWN_AGE = -1;
+
+/// @brief sets the send time of req, unless no series of fr has an event time. Sets the
+/// ages when one of them reaches MIN_AGE or is unknown. A channel with more than one
+/// series takes the age of the newest event, or an unknown age when one of them is.
+void set_ages(const x::telem::Frame &fr, grpc::framer::WriterRequest &req) {
+    req.clear_sent();
+    req.clear_ages();
+    const auto unknown = [](const x::telem::Series &s) {
+        return s.event_time.nanoseconds() == 0;
+    };
+    if (fr.series == nullptr || std::ranges::all_of(*fr.series, unknown)) return;
+    const auto now = x::telem::uptime();
+    req.set_sent(now.nanoseconds());
+    if (std::ranges::none_of(*fr.series, [&](const auto &s) {
+            return unknown(s) || now - s.event_time >= MIN_AGE;
+        }))
+        return;
+    auto &ages = *req.mutable_ages();
+    for (const auto &[key, s]: fr) {
+        const auto age = unknown(s) ? UNKNOWN_AGE
+                                    : std::max<std::int64_t>(
+                                          (now - s.event_time).nanoseconds(),
+                                          0
+                                      );
+        const auto [it, added] = ages.try_emplace(key, age);
+        if (!added) it->second = std::min(it->second, age);
+    }
 }
 }
 
@@ -222,6 +258,7 @@ x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
         this->codec_data.data(),
         this->codec_data.size()
     );
+    set_ages(fr, *this->cached_write_req);
     return x::errors::NIL;
 }
 

@@ -579,6 +579,7 @@ func timesOf(clock Series, offset, n int64) (Series, bool) {
 		Data:      clock.Data[lo:hi:hi],
 		Alignment: clock.Alignment.AddSamples(uint32(offset)),
 		Clock:     clock.Clock,
+		EventTime: clock.EventTime,
 	}
 	if n > 0 {
 		t.TimeRange = TimeRange{

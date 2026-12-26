@@ -26,6 +26,7 @@
 #include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/uptime.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
@@ -285,6 +286,65 @@ TEST(WriterStream, SendsTheTimeOfATimeOfWriterUnderItsClock) {
     EXPECT_EQ(time.values<std::int64_t>(), (std::vector<std::int64_t>{5, 6}));
     ASSERT_EQ(got.size(), 1);
     EXPECT_EQ(got.series->at(0).values<float>(), (std::vector<float>{3, 4}));
+    ASSERT_NIL(writer.close());
+}
+
+/// @brief it should send the time of each write, and the ages once a series waited.
+TEST(WriterStream, SendsTheAgesOfAWaitingFrame) {
+    const auto script = std::make_shared<Script>(
+        Script{.responses = {grpc::framer::WriterResponse()}}
+    );
+    const auto client = writer_client(
+        freighter::testutil::scripted_client(script),
+        channel::Client(
+            channel_retrieve(
+                {{.key = 1, .data_type = x::telem::FLOAT32_T},
+                 {.key = 2, .data_type = x::telem::FLOAT32_T},
+                 {.key = 3, .data_type = x::telem::FLOAT32_T}}
+            ),
+            nullptr
+        )
+    );
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1, 2, 3}}));
+    const auto before = x::telem::uptime();
+    const auto add = [](x::telem::Frame &fr,
+                        const channel::Key key,
+                        const x::telem::TimeSpan event_time) {
+        x::telem::Series s(std::vector<float>{1});
+        s.event_time = event_time;
+        fr.emplace(key, std::move(s));
+    };
+    x::telem::Frame fresh;
+    add(fresh, 1, before);
+    // The host may pause, so a fresh frame may reach the age that a request names.
+    ASSERT_NIL(writer.write(fresh));
+    x::telem::Frame waited;
+    add(waited, 1, before - 7 * x::telem::SECOND);
+    add(waited, 2, before - 9 * x::telem::SECOND);
+    add(waited, 2, before - 3 * x::telem::SECOND);
+    add(waited, 3, x::telem::TimeSpan(0));
+    ASSERT_NIL(writer.write(waited));
+    x::telem::Frame unknown;
+    add(unknown, 1, x::telem::TimeSpan(0));
+    ASSERT_NIL(writer.write(unknown));
+    const auto after = x::telem::uptime();
+
+    ASSERT_EQ(script->requests.size(), 4);
+    // A later uptime can be slightly lower.
+    const auto slack = x::telem::SECOND;
+    for (size_t i = 1; i < 3; i++) {
+        const auto sent = script->requests[i].sent();
+        EXPECT_GE(sent, (before - slack).nanoseconds());
+        EXPECT_LE(sent, (after + slack).nanoseconds());
+    }
+    const auto &req = script->requests[2];
+    const auto since = req.sent() - before.nanoseconds();
+    ASSERT_EQ(req.ages_size(), 3);
+    EXPECT_EQ(req.ages().at(1), since + (7 * x::telem::SECOND).nanoseconds());
+    EXPECT_EQ(req.ages().at(2), since + (3 * x::telem::SECOND).nanoseconds());
+    EXPECT_LT(req.ages().at(3), 0);
+    EXPECT_EQ(script->requests[3].sent(), 0);
+    EXPECT_EQ(script->requests[3].ages_size(), 0);
     ASSERT_NIL(writer.close());
 }
 

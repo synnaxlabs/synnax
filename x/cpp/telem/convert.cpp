@@ -27,11 +27,12 @@ bool is_text(const DataType &dt) {
     return dt == STRING_T || dt == JSON_T;
 }
 
-/// @brief returns out with the alignment, time range, and clock of s.
+/// @brief returns out with the alignment, time range, clock, and event time of s.
 Series keep_fields(Series out, const Series &s) {
     out.alignment = s.alignment;
     out.time_range = s.time_range;
     out.clock = s.clock;
+    out.event_time = s.event_time;
     return out;
 }
 

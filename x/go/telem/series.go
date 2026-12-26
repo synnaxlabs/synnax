@@ -50,6 +50,10 @@ type Series struct {
 	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
 	// Clock is the key of the clock that timed the samples. Zero means no clock.
 	Clock uint32 `json:"clock,omitzero"`
+	// EventTime is the uptime of this host at the event that caused the samples, such
+	// as the write of a command. It stays in the process, and holds in the copies of a
+	// series. Zero means unknown.
+	EventTime TimeSpan `json:"-"`
 }
 
 // Multiple returns the number of alignment steps between consecutive samples.
@@ -261,6 +265,7 @@ func (s Series) Last() Series {
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
+		EventTime: s.EventTime,
 	}
 }
 
@@ -322,6 +327,7 @@ func (s Series) Downsample(factor uint32) Series {
 			Alignment:         s.Alignment.AddSamples(uint32(skip)),
 			AlignmentMultiple: factor,
 			Clock:             s.Clock,
+			EventTime:         s.EventTime,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -356,6 +362,7 @@ func (s Series) DeepCopy() Series {
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
 		Clock:             s.Clock,
+		EventTime:         s.EventTime,
 	}
 }
 
