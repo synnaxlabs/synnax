@@ -98,8 +98,6 @@ export const browseResponseZ = z.object({
   truncated: z.boolean().default(false),
 });
 
-interface BrowseResponse extends z.infer<typeof browseResponseZ> {}
-
 export const certificatesResponseZ = z.object({
   current: certificateInfoZ,
   next: certificateInfoZ.optional(),
