@@ -115,6 +115,17 @@ describe("Command.Keyboard", () => {
     });
   });
 
+  it("should take F2 alone, which control keys never use", async () => {
+    const store = await renderKeyboard();
+    record("Undo");
+    press({ key: "F2", code: "F2" });
+    expect(screen.queryByText(/F1 to F12 are kept for control keys/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(keysOf(store)[Shortcut.UNDO_COMMAND]).toEqual([
+      Shortcut.format(Shortcut.parse("F2")),
+    ]);
+  });
+
   it("should ask before it takes a key that another command uses", async () => {
     const store = await renderKeyboard();
     record("Undo");

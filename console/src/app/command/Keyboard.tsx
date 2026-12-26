@@ -63,9 +63,10 @@ const overlaps = (a: Item, b: Item): boolean =>
 
 const FUNCTION_KEY = /^F([1-9]|1[0-2])$/;
 
-// Control keys in schematics take F1 to F12, alone or with Shift.
-const isControlKey = ({ key, mod, control, alt }: Shortcut.Chord): boolean =>
-  FUNCTION_KEY.test(key) && !mod && !control && !alt;
+// Control keys in schematics take F1 to F12, alone or with Shift, but not F2 alone,
+// which renames.
+const isControlKey = ({ key, mod, control, alt, shift }: Shortcut.Chord): boolean =>
+  FUNCTION_KEY.test(key) && !mod && !control && !alt && !(key === "F2" && !shift);
 
 const MODIFIER_KEYS = ["Shift", "Control", "Alt", "Meta"];
 
