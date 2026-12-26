@@ -199,6 +199,8 @@ one.
   video stays live.
 - **Clock**: The channel is alone in its time group, so it gets a clock of its own (RFC
   0120).
+- **Dropout**: When the connection to a camera ends, the task ends the domain (RFC 0095
+  §4.2), so the time until the camera is back does not count as stored.
 - **Live frames carry times**: This holds with Data saving on or off. When the last
   stage of the streamer (§3.3) drops video, it also drops the times of that video,
   unless the reader asked for them. Else the times fill the queue of a slow reader, and

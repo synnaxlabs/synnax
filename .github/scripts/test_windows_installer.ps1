@@ -183,6 +183,21 @@ function Uninstall-Core([int]$seconds = 90) {
     }
 }
 
+# Runs $change on the file of a stopped Core. Windows can hold that file for a moment
+# after the Core stops, so this tries again until the file is free.
+function Edit-Core([scriptblock]$change, [int]$seconds = 30) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        try {
+            & $change
+            return
+        } catch {
+            if ((Get-Date) -gt $deadline) { throw }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 # Runs a synnax command, and returns its exit code and its output.
 function Invoke-Core([string[]]$arguments) {
     # With Stop, Windows PowerShell throws at the first line of the error output.
@@ -375,7 +390,7 @@ Test-Check "A silent install puts back a Core that an update lost" {
     $process = (Get-Core).ProcessId
     & $synnax service stop
     Wait-Process -Id $process -ErrorAction SilentlyContinue
-    Remove-Item $synnax
+    Edit-Core { Remove-Item $synnax }
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $answer = Wait-Core $newVersion
@@ -644,7 +659,7 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
     $null = Invoke-Core "service", "stop"
-    Set-Content $synnax "no program"
+    Edit-Core { Set-Content $synnax "no program" }
     # This also waits until the service is gone.
     Uninstall-Core
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
