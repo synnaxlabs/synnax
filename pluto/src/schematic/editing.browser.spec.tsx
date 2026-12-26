@@ -4135,6 +4135,20 @@ describe("Schematic editing", () => {
       await waitFor(() => expect(center(grip("shaftLength")).x).toBeCloseTo(from.x));
       expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
     });
+
+    it("restores the shaft when editing ends during the drag", async () => {
+      const s = await renderSchematic([mixer("a", 100, 1)], [], ["a"]);
+      await step("pointermove", body("a"), 0);
+      const from = center(grip("shaftLength"));
+      const to = { x: from.x + 20, y: from.y };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(center(grip("shaftLength")).x).toBeCloseTo(to.x);
+      s.edit();
+      await glide(to, { x: to.x + 20, y: to.y }, 1);
+      await step("pointerup", { x: to.x + 20, y: to.y }, 0);
+      expect((await s.stored()).nodes[0].config).toMatchObject({ shaftLength: 50 });
+    });
   });
 
   describe("drag", () => {

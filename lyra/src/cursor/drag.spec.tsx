@@ -375,23 +375,6 @@ describe("Cursor.useDrag", () => {
   });
 
   describe("listener teardown", () => {
-    it("should end the drag on pointer up even when the last move throws", async () => {
-      const onError = vi.fn((e: ErrorEvent) => e.preventDefault());
-      window.addEventListener("error", onError);
-      const onMove = vi.fn(() => {
-        throw new Error("no longer cached");
-      });
-      const el = renderTarget({ onMove });
-      down(el, { x: 0, y: 0 });
-      move({ x: 50, y: 0 });
-      up({ x: 50, y: 0 });
-      move({ x: 80, y: 0 });
-      await scheduler.nextFrame();
-      window.removeEventListener("error", onError);
-      expect(onError).toHaveBeenCalledTimes(1);
-      expect(onMove).toHaveBeenCalledTimes(1);
-    });
-
     it("should stop reporting moves after the drag ends", () => {
       const onMove = vi.fn();
       const el = renderTarget({ onMove });
@@ -454,6 +437,47 @@ describe("Cursor.useDrag", () => {
       fireEvent.keyDown(document.body, { key: "Escape" });
       up({ x: 50, y: 0 });
       expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    describe("when a callback throws", () => {
+      const fail = () =>
+        vi.fn(() => {
+          throw new Error("no longer cached");
+        });
+      const onError = vi.fn((e: ErrorEvent) => e.preventDefault());
+
+      beforeEach(() => {
+        onError.mockClear();
+        window.addEventListener("error", onError);
+      });
+
+      afterEach(() => window.removeEventListener("error", onError));
+
+      it("should end the drag on pointer up after the last move throws", async () => {
+        const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+        const onMove = fail();
+        const onEnd = vi.fn();
+        const el = renderInScope({ onMove, onEnd }, scope);
+        down(el, { x: 0, y: 0 });
+        move({ x: 50, y: 0 });
+        up({ x: 50, y: 0 });
+        move({ x: 80, y: 0 });
+        await scheduler.nextFrame();
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(onMove).toHaveBeenCalledTimes(1);
+        expect(onEnd).toHaveBeenCalledTimes(1);
+        expect(scope.onEnd).toHaveBeenCalledTimes(1);
+      });
+
+      it("should tell the scope that the drag ended after onCancel throws", () => {
+        const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+        const el = renderInScope({ onCancel: fail() }, scope);
+        down(el, { x: 0, y: 0 });
+        move({ x: 50, y: 0 });
+        fireEvent.keyDown(document.body, { key: "Escape" });
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(scope.onEnd).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("should tell the scope nothing about a click", () => {

@@ -51,6 +51,15 @@ export type UseDragStart = (e: ReactPointerEvent) => void;
 /** Distance in pixels the pointer must travel before a press is treated as a drag. */
 const DRAG_THRESHOLD = 4;
 
+// Outside the hook, because the React Compiler cannot compile finally.
+const callBoth = (first: () => void, second: () => void): void => {
+  try {
+    first();
+  } finally {
+    second();
+  }
+};
+
 /**
  * Returns a handler to spread onto an element's `onPointerDown` that drives a pointer
  * drag. The gesture activates only after the pointer moves past {@link DRAG_THRESHOLD},
@@ -102,8 +111,7 @@ export const useDrag = ({
       listeners.abort();
       cancelRef.current = null;
       if (!started) return;
-      report();
-      listener?.onEnd();
+      callBoth(report, () => listener?.onEnd());
     };
 
     // The capture stays until the pointer is up, so the click that follows Escape lands
@@ -117,13 +125,14 @@ export const useDrag = ({
     const handleEnd = (ee: PointerEvent): void => {
       if (ee.pointerId !== pointerId) return;
       if (ee.type === "pointercancel" && onCancel != null) return cancel();
-      finish(() => {
+      finish(() =>
         // A move queued for the next frame must still reach onMove: consumers
         // persist move-built state on end, and a release can outrun the frame.
-        move.flush();
-        if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
-        onEnd?.(box.construct(start, xy.construct(ee)), ee);
-      });
+        callBoth(move.flush, () => {
+          if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+          onEnd?.(box.construct(start, xy.construct(ee)), ee);
+        }),
+      );
     };
 
     const handleKey = (ke: KeyboardEvent): void => {

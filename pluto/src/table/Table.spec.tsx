@@ -1482,12 +1482,15 @@ describe("Table", () => {
       expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(1);
     });
 
-    it("should go back on Escape and leave nothing to undo", async () => {
+    it.each([
+      ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+      ["a lost pointer", () => fireEvent.pointerCancel(window, at(350))],
+    ])("should go back on %s and leave nothing to undo", async (_, cancel) => {
       const c = await renderSizes(A_AND_B);
       const before = c.width();
       await press(c.getByLabelText("Resize column A"), 50);
       await waitFor(() => expect(c.width()).not.toBe(before));
-      fireEvent.keyDown(window, { key: "Escape" });
+      cancel();
       fireEvent.pointerUp(window, at(350));
       await waitFor(() => expect(c.width()).toBe(before));
       expect(client.tables.hasUndo(c.tableKey)).toBe(false);
