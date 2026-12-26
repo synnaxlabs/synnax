@@ -456,10 +456,6 @@ func reportOK(
 	if isNamedFunc(rhsCall, "MustSucceed2") {
 		return false
 	}
-	results, ok := pass.TypesInfo.TypeOf(rhsCall).(*types.Tuple)
-	if !ok || results.Len() != 2 || !isBool(results.At(1).Type()) {
-		return false
-	}
 	replaceable, fixable := dropBinding(pass, stmts, assign, i, okName)
 	if !replaceable {
 		return false
