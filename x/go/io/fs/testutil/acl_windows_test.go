@@ -71,6 +71,7 @@ var _ = Describe("DropBackupPrivileges", func() {
 		// Without an entry for OWNER RIGHTS, an owner can always read the owner.
 		SetDACL(path, "D:(D;;RC;;;OW)(D;;RC;;;WD)")
 		open := func() error {
+			GinkgoHelper()
 			h, err := windows.CreateFile(
 				MustSucceed(windows.UTF16PtrFromString(path)),
 				windows.READ_CONTROL,

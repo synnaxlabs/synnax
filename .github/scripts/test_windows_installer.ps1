@@ -124,6 +124,19 @@ function Wait-Core([string]$version, [int]$seconds = 90) {
     return $answer
 }
 
+# Returns the state of the Core once it says that the Core serves, and so holds its
+# addresses and its CA. The Core writes the state at most once per second.
+function Wait-State {
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        $core = Get-Content "$state\state\core.json" -Raw | ConvertFrom-Json
+        if ($core.phase -eq "running") { return $core }
+        Assert ((Get-Date) -lt $deadline) `
+            "after 30 s, the state of the Core is '$($core.phase)'"
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 # Returns the program that Windows starts at each login for the management tool.
 function Get-ToolLogin {
     return (Get-ItemProperty $logins).PSObject.Properties["Synnax Core"].Value
@@ -180,6 +193,21 @@ function Uninstall-Core([int]$seconds = 90) {
                 "service is '$((Get-Core).State)'"
         }
         Start-Sleep -Milliseconds 500
+    }
+}
+
+# Runs $change on the file of a stopped Core. Windows can hold that file for a moment
+# after the Core stops, so this tries again until the file is free.
+function Edit-Core([scriptblock]$change, [int]$seconds = 30) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        try {
+            & $change
+            return
+        } catch {
+            if ((Get-Date) -gt $deadline) { throw }
+        }
+        Start-Sleep -Milliseconds 100
     }
 }
 
@@ -284,6 +312,15 @@ function Invoke-User([string]$script) {
     }
 }
 
+# Puts a shortcut on the desktop, with the name that the Console uses.
+function Add-Shortcut([string]$target) {
+    $path = "$([Environment]::GetFolderPath('Desktop'))\Synnax.lnk"
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+    $link.TargetPath = $target
+    $link.Save()
+    return $path
+}
+
 function Get-Hash([string]$path) { return (Get-FileHash $path).Hash }
 
 $admin = ([Security.Principal.WindowsPrincipal](
@@ -308,6 +345,50 @@ Test-Check "A fresh silent install starts the service" {
     $printed = & "$program\synnax.bat" version
     Assert ("$printed" -match [regex]::Escape($oldVersion)) `
         "the synnax command printed '$printed', not the version $oldVersion"
+}
+
+Test-Check "A new Core encrypts connections, and serves only this computer" {
+    $core = Wait-State
+    $served = $core.addresses | ForEach-Object {
+        "$($_.secure) $($_.loopback) $($_.plain_loopback)"
+    }
+    Assert ("$served" -eq "True True True") "the Core serves '$served'"
+    $ca = "$env:TEMP\synnax-ca.crt"
+    [IO.File]::WriteAllText($ca, $core.ca.certificate)
+    # Wait-Core shows that a program on this computer needs no TLS. No server can say if
+    # a certificate of the CA is revoked.
+    curl.exe --silent --fail --max-time 5 --cacert $ca --ssl-no-revoke --request POST `
+        --header "Content-Type: application/json" --data "{}" `
+        "https://localhost:$port/api/v1/connectivity/check" | Out-Null
+    Assert ($LASTEXITCODE -eq 0) `
+        "the CA in the state does not prove the Core: curl exited with $LASTEXITCODE"
+    $address = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } |
+        Select-Object -First 1).IPv4Address.IPAddress
+    Assert ([bool]$address) "this computer has no network"
+    curl.exe --silent --insecure --max-time 5 "https://${address}:$port" | Out-Null
+    Assert ($LASTEXITCODE -ne 0) "the Core answers other computers at $address"
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the installer opened the firewall"
+    $status = Invoke-Core "service", "status"
+    Assert ($status.Output -match "Certificate code: ") `
+        "the status has no certificate code"
+}
+
+Test-Check "A Core lets in other computers when an administrator says so" {
+    $kept = Get-Hash $config
+    $on = Invoke-Core "service", "set", "other-computers", "on"
+    Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
+    $null = Wait-Core $oldVersion
+    $rules = @(Get-NetFirewallRule -DisplayName "Synnax Core*")
+    Assert ($rules.Count -eq 2) "the firewall has $($rules.Count) rules, not 2"
+    $off = Invoke-Core "service", "set", "other-computers", "off"
+    Assert ($off.Code -eq 0) "the setting exited with $($off.Code)"
+    $null = Wait-Core $oldVersion
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the firewall rules are left"
+    Assert ((Get-Hash $config) -eq $kept) "the two settings changed more of $config"
 }
 
 Test-Check "A silent install of a newer version updates the Core" {
@@ -375,7 +456,7 @@ Test-Check "A silent install puts back a Core that an update lost" {
     $process = (Get-Core).ProcessId
     & $synnax service stop
     Wait-Process -Id $process -ErrorAction SilentlyContinue
-    Remove-Item $synnax
+    Edit-Core { Remove-Item $synnax }
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $answer = Wait-Core $newVersion
@@ -557,7 +638,10 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert (Test-Path $update) "the updates before this check left no $update"
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
+    $shortcut = Add-Shortcut "$env:SystemRoot\notepad.exe"
     Uninstall-Core
+    Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
+    Remove-Item $shortcut
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"
@@ -643,13 +727,20 @@ Test-Check "The uninstaller removes a Core that Windows cannot start" {
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
     Wait-Tool $newVersion
+    $on = Invoke-Core "service", "set", "other-computers", "on"
+    Assert ($on.Code -eq 0) "the setting exited with $($on.Code)"
     $null = Invoke-Core "service", "stop"
-    Set-Content $synnax "no program"
+    Edit-Core { Set-Content $synnax "no program" }
+    $shortcut = Add-Shortcut $synnax
     # This also waits until the service is gone.
     Uninstall-Core
+    Assert (-not (Test-Path $shortcut)) "the uninstaller left the shortcut of the Core"
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (Test-Path $data) "the uninstaller removed the data"
+    $rules = Get-NetFirewallRule -DisplayName "Synnax Core*" `
+        -ErrorAction SilentlyContinue
+    Assert (-not $rules) "the uninstaller left the firewall rules"
 }
 
 Test-Check "A fresh silent install does not read the old default config file" {
@@ -659,6 +750,15 @@ Test-Check "A fresh silent install does not read the old default config file" {
     try { $code = Install-Core $New } finally { Remove-Item $unread }
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     $null = Wait-Core $newVersion
+}
+
+Test-Check "A silent install with /NOAUTOSTART leaves the start to a person" {
+    Uninstall-Core
+    $code = Install-Core $New "/S /NOAUTOSTART"
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Manual") "the start mode of the service is '$mode', not 'Manual'"
 }
 
 Test-Check "A silent install with /NOSERVICE leaves no service" {
@@ -675,6 +775,25 @@ Test-Check "An install that cannot replace the Core exits with an error" {
     try { $code = Install-Core $New } finally { $lock.Close() }
     Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"
+}
+
+Test-Check "An install waits until Windows frees the Core" {
+    # The installer tries for 10 seconds, so the lock ends before it gives up.
+    $holder = Start-Job -ArgumentList $synnax {
+        param($path)
+        $file = [IO.File]::Open($path, "Open", "Read", "Read")
+        "locked"
+        Start-Sleep -Seconds 6
+        $file.Close()
+    }
+    try {
+        while (-not (Receive-Job $holder)) {
+            Assert ($holder.State -in "NotStarted", "Running") "the lock failed"
+            Start-Sleep -Milliseconds 50
+        }
+        $code = Install-Core $New "/S /NOSERVICE"
+    } finally { $holder | Remove-Job -Force }
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
 }
 
 Test-Check "A fresh install that fails exits with an error" {

@@ -16,7 +16,8 @@ import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import { CSS } from "@/platform/css";
 
 export interface EntryProps extends PropsWithChildren {
-  label: string;
+  /** Text renders in the label style. */
+  label: ReactNode;
   /** Shows under the label. Text renders in the description style. */
   description?: ReactNode;
 }
@@ -28,7 +29,7 @@ export interface EntryProps extends PropsWithChildren {
 export const Entry = ({ label, description, children }: EntryProps): ReactElement => (
   <div className={CSS.BE("settings", "entry")}>
     <Flex.Box y gap="tiny" className={CSS.BE("settings", "entry-text")}>
-      <Text.Text color={11}>{label}</Text.Text>
+      {typeof label === "string" ? <Text.Text color={11}>{label}</Text.Text> : label}
       {typeof description === "string" ? (
         <Text.Text level="small" color={9}>
           {description}

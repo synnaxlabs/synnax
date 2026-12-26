@@ -29,6 +29,7 @@ const documentZ = z.object({
   auth: authZ,
   reads: readZ.array(),
   group: zod.nullToUndefined(z.string()),
+  project: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Cluster>, action: patch.Action): HandlerResult =>

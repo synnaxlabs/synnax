@@ -27,18 +27,10 @@ import (
 var _ = Describe("Orphan pass before a delete", func() {
 	It("Should end before a DeleteTimeRange unlinks the file of a segment that it "+
 		"buries", func(ctx SpecContext) {
-		open := func(fs xfs.FS) *cesium.DB {
-			GinkgoHelper()
-			return MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs), heldIdentity(fs),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-		}
+		sizeCap := cesium.WithFileSizeCap(40 * telem.Byte)
 		keys := []cesium.ChannelKey{1, 2}
-		// write writes 5 samples from start seconds in one writer, which seals one
-		// segment of each key at its close.
+		// write writes 5 samples from start seconds, which fill one segment of each
+		// key.
 		write := func(ctx context.Context, db *cesium.DB, start telem.TimeStamp) {
 			GinkgoHelper()
 			stamps := make([]telem.TimeStamp, 5)
@@ -47,24 +39,21 @@ var _ = Describe("Orphan pass before a delete", func() {
 				stamps[i] = (start + telem.TimeStamp(i)) * telem.SecondTS
 				values[i] = int64(start) + int64(i)
 			}
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    keys[0],
-				Types:    testutil.Types(withIndex(1, 2, telem.Int64T)...),
-				Start:    stamps[0],
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeries(values),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(commitOn(
+				ctx, db, keys[0], stamps[0],
+				testutil.Types(withIndex(1, 2, telem.Int64T)...),
+				telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeries(stamps),
+					telem.NewSeries(values),
+				}),
+			)).To(Succeed())
 		}
 		disk := xfs.NewMem()
-		db := open(disk)
+		db := openDBOnFS(ctx, disk, sizeCap)
 		stop := GoRun(ctx, db.Run)
 		write(ctx, db, 1)
 		write(ctx, db, 10)
+		Expect(segments(disk, 2)).To(HaveLen(2))
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
 		gate := rootListGateFS{
@@ -76,7 +65,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		}
 		release := sync.OnceFunc(func() { close(gate.release) })
 		DeferCleanup(release)
-		db = open(gate)
+		db = openDBOnFS(ctx, gate, sizeCap)
 		gate.armed.Store(true)
 		stop = GoRun(ctx, db.Run)
 		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
@@ -97,6 +86,8 @@ var _ = Describe("Orphan pass before a delete", func() {
 		Expect(fr.Get(2).Series[0].Data).To(Equal(
 			telem.NewSeriesV[int64](10, 11, 12, 13, 14).Data,
 		))
+		Eventually(segments).WithArguments(disk, cesium.ChannelKey(2)).
+			Should(HaveLen(1))
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
 	})

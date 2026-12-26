@@ -76,13 +76,14 @@ protected:
         };
     }
 
-    /// @brief points dev at the slave on port.
-    void serve(const std::uint16_t port) {
+    /// @brief starts slave and points dev at it.
+    void serve(testutil::Slave &slave) {
+        ASSERT_NIL(slave.start());
         this->dev = ASSERT_NIL_P(
             testutil::create_server(
                 *client,
                 task.rack.value(),
-                device::ConnectionConfig{"127.0.0.1", port}
+                device::ConnectionConfig{"127.0.0.1", slave.port()}
             )
         );
     }
@@ -188,9 +189,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
     testutil::SlaveConfig slave_cfg;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
     x::telem::Frame fr(2);
@@ -213,9 +212,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     testutil::SlaveConfig slave_cfg;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto int16_ch = create_virtual_channel(*client, x::telem::INT16_T, "int16");
     auto uint32_ch = create_virtual_channel(*client, x::telem::UINT32_T, "uint32");
@@ -395,9 +392,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     testutil::SlaveConfig slave_cfg;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto coil1 = create_virtual_channel(*client, x::telem::UINT8_T, "coil1");
     auto coil2 = create_virtual_channel(*client, x::telem::UINT8_T, "coil2");
@@ -458,9 +453,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     slave_cfg.holding_registers[1] = 0;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
@@ -503,9 +496,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
     testutil::SlaveConfig slave_cfg;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
@@ -530,9 +521,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     testutil::SlaveConfig slave_cfg;
 
     auto slave = testutil::Slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create three UINT8 channels for sequential holding registers
     auto holding0 = create_virtual_channel(*client, x::telem::UINT8_T, "holding0");
@@ -586,9 +575,7 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -622,7 +609,6 @@ TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
     slave_cfg.port = 1502;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
     this->cfg->props.connection.retries = 0;
     WriteTaskSink sink(devs, std::move(*cfg));
@@ -717,7 +703,6 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     testutil::SlaveConfig slave_cfg;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
@@ -769,7 +754,6 @@ TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     testutil::SlaveConfig slave_cfg;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
@@ -874,9 +858,7 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.holding_registers[4] = static_cast<uint16_t>(0xFF00);
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -904,9 +886,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     x::json::json task_cfg{
         {"device", this->dev.key.to_string()},
@@ -942,9 +922,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
     testutil::Slave slave(slave_cfg);
-    ASSERT_NIL(slave.start());
-    ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     const auto cmd_ch = create_virtual_channel(
         *client,

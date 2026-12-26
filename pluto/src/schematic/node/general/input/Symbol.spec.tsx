@@ -27,6 +27,7 @@ const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: { ...stringValue.REGISTRY, ...input.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 
@@ -62,6 +63,7 @@ const StaleWrapper = createSynnaxWrapper({
     ),
   },
   telemFactories: [new telemTest.TestFactory()],
+  controlled: true,
   renderContext: canvasTest.record(),
 });
 

@@ -23,8 +23,8 @@ import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Gauge } from "@/schematic/node/general/gauge/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { telem } from "@/telem/aether";
 import { Gauge as BaseGauge } from "@/vis/gauge";
-import { Value } from "@/vis/value";
 
 const GAUGE_DIMENSIONS: Record<text.Level, dimensions.Dimensions> = {
   h1: dimensions.construct(220),
@@ -63,17 +63,17 @@ export const Symbol = ({
 }: NodeProps<schematic.GaugeNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
-  const telem = Value.stringSource({ channel, rollingAverage, precision, notation });
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = BaseGauge.use({
     faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
-    telem,
+    telem: telem.streamChannelValue({ channel, rollingAverage }),
     color: resolve(strokeColor),
     level,
     units,
     bounds,
+    precision,
     notation,
     barWidth,
     stalenessTimeout,

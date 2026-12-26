@@ -60,3 +60,12 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "exec_test",
+    srcs = ["exec_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
+    ],
+)

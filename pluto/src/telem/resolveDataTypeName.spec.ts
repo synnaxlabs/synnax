@@ -12,26 +12,17 @@ import { describe, expect, it } from "vitest";
 
 import { Telem } from "@/telem";
 
-describe("Telem.resolveDataTypeName", () => {
-  it("should keep a numeric type lowercase", () => {
-    expect(Telem.resolveDataTypeName(new DataType("float64"))).toBe("float64");
-  });
-
-  it("should capitalize a timestamp and a boolean", () => {
-    expect(Telem.resolveDataTypeName(new DataType("timestamp"))).toBe("Timestamp");
-    expect(Telem.resolveDataTypeName(new DataType("boolean"))).toBe("Boolean");
-  });
-
-  it("should capitalize a variable type", () => {
-    expect(Telem.resolveDataTypeName(new DataType("string"))).toBe("String");
-  });
-
-  it("should write UUID and JSON in capitals", () => {
-    expect(Telem.resolveDataTypeName(new DataType("uuid"))).toBe("UUID");
-    expect(Telem.resolveDataTypeName(new DataType("json"))).toBe("JSON");
-  });
-
-  it("should accept a data type as a string", () => {
-    expect(Telem.resolveDataTypeName("uuid")).toBe("UUID");
+describe("resolveDataTypeName", () => {
+  it.each([
+    [DataType.FLOAT64, "float64"],
+    [DataType.TIMESTAMP, "Timestamp"],
+    [DataType.BOOLEAN, "Boolean"],
+    [DataType.STRING, "String"],
+    [DataType.UUID, "UUID"],
+    [DataType.JSON, "JSON"],
+    // A data type as a string.
+    ["uuid", "UUID"],
+  ])("should write %s as %s", (dataType, name) => {
+    expect(Telem.resolveDataTypeName(dataType)).toBe(name);
   });
 });
