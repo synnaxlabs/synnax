@@ -7,6 +7,8 @@
 - Menus and non-modal dialogs share one fill, `--pluto-gray-l1-l2`. A select keeps its
   bordered search and its framed list. In a submenu, the list has no frame and sits on
   the menu surface.
+- A context menu that is taller than the window takes the height of the window and
+  scrolls.
 - A submenu opens 100 ms after the pointer stops on its item, and at once on a click or
   ArrowRight. ArrowLeft and Esc close one level. While the pointer moves toward an open
   submenu, the items it crosses do not light or open.

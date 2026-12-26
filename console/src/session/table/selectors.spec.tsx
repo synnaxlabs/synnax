@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { table } from "@synnaxlabs/client";
 import { Table as PTable } from "@synnaxlabs/pluto";
 import { act, renderHook } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
@@ -88,6 +89,29 @@ describe("table selector hooks", () => {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
     expect(result.current).toBe("top_left");
+  });
+
+  it("should return the toolbar tab, and whether a click there changes cells", () => {
+    const { result } = renderHook(
+      () => [Table.useSelectToolbarTab(), Table.useSelectChanging()],
+      { wrapper: wrapperFor(createCustomStore(), KEY) },
+    );
+    expect(result.current).toEqual(["properties", true]);
+  });
+
+  it("should return the cells whose properties were copied, from any table", () => {
+    const store = createCustomStore();
+    const { result } = renderHook(
+      () => ({ copied: Table.useSelectCopied(), getCopied: Table.useGetCopied() }),
+      { wrapper: wrapperFor(store, "another-table") },
+    );
+    expect(result.current.copied).toBeNull();
+    const cells: Table.CopiedCell[][] = [
+      [{ config: table.cellConfigZ.parse({ variant: "text" }), borders: {} }],
+    ];
+    act(() => void store.dispatch(Table.copyProperties({ cells })));
+    expect(result.current.copied).toEqual(cells);
+    expect(result.current.getCopied()).toEqual(cells);
   });
 
   it("should return the properties tab", () => {

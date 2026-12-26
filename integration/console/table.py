@@ -14,6 +14,7 @@ from playwright.sync_api import Locator, expect
 import synnax as sy
 from console.layout import LayoutClient
 from console.multiedit import Colors
+from console.notifications import click_past
 from console.page import ConsolePage, PageType
 
 _DATA_ROW_SELECTOR = ".pluto-table__row:not(.pluto-table__col-resizer)"
@@ -432,17 +433,51 @@ class Table(ConsolePage):
     SIZE_LABELS = ("XL", "L", "M", "S", "XS")
 
     def set_toolbar_variant(self, variant: str) -> None:
-        """Open the toolbar header's cell type picker and pick the named option."""
+        """Change the selected cells to a type, and accept the loss of their content.
+
+        :param variant: The name of the type on the cells tab, such as "Readout"
+        """
         self.layout.show_visualization_toolbar()
-        self.page.get_by_role("button", name="Change cell type", exact=True).click()
-        self.layout.select_from_dropdown(variant)
+        click_past(self.page.get_by_label("Change cell type", exact=True))
+        click_past(self._cell_type(variant))
+        chip = ".console-toolbar__change-chip"
+        modal = self.layout.MODAL_SELECTOR
+        # The change ends at once, or it asks first when a cell loses content.
+        self.page.wait_for_function(
+            "([chip, modal]) => document.querySelector(chip) == null"
+            " || document.querySelector(modal) != null",
+            arg=[chip, modal],
+        )
+        dialog = self.page.locator(modal)
+        if dialog.count() > 0:
+            click_past(dialog.get_by_role("button", name="Change", exact=True))
+        self.layout.wait_for_hidden(self.page.locator(chip))
+
+    def drop_cell_type(self, variant: str, *, row: int, col: int) -> None:
+        """Drag a type from the cells tab onto a cell."""
+        self.layout.show_visualization_toolbar()
+        self.page.get_by_role("tab", name="Cells", exact=True).click()
+        self._cell_type(variant).drag_to(self._get_cell(row, col))
+
+    def _cell_type(self, variant: str) -> Locator:
+        """Get a type of cell on the cells tab."""
+        items = self.page.locator(".console-table__cells [draggable]")
+        name = self.page.locator("small").get_by_text(variant, exact=True)
+        return items.filter(has=name).last
+
+    def copy_properties(self, row: int, col: int) -> None:
+        """Copy the properties of the selection, or of a cell outside it."""
+        self.ctx_menu.action(self._get_cell(row, col), "Copy properties")
+
+    def paste_properties(self) -> None:
+        """Paste every copied property onto the selected cells."""
+        self.layout.press_key("ControlOrMeta+Alt+v")
 
     def get_toolbar_variant(self) -> str:
         """Read the cell type from the toolbar header. "Mixed" when the selected
         cells disagree on type."""
         self.layout.show_visualization_toolbar()
-        identity = self.page.locator(".console-table__variant > .lyra-text")
-        return identity.inner_text().strip()
+        return self.page.locator(".console-toolbar__change-name").inner_text().strip()
 
     def open_style(self) -> None:
         """Open the style tab of the selected cells."""

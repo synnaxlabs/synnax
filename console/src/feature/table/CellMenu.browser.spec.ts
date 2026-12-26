@@ -375,6 +375,22 @@ describe("Table cell menu", () => {
       });
     });
 
+    it("should cut a copied block off at the edge of the table", async () => {
+      const menu = await renderMenu(["a", "b"], createGrid(STYLED));
+      await copyFrom(menu, "a", ["f"]);
+      await menu.open("f");
+      await openSubmenu("Paste properties");
+      await menu.choose("All");
+      await waitFor(async () => {
+        const [f] = await menu.cells("f");
+        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+      });
+      const { rows, columns } = await menu.retrieve();
+      expect([rows.length, columns.length]).toEqual([2, 3]);
+      const [d, e] = await menu.cells("d", "e");
+      expect([d.fillColor, e.fillColor]).toEqual([undefined, undefined]);
+    });
+
     it("should clear a fill and a line that the copied cell does not have", async () => {
       const menu = await renderMenu(
         ["c"],

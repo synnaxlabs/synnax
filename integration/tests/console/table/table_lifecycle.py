@@ -105,10 +105,12 @@ class TableLifecycle(ConsoleCase):
             self.test_move_col_via_drag(interaction)
             self.test_edit_toggle_gates_editing(interaction)
             self.test_multi_cell_variant_swap(interaction)
+            self.test_drop_cell_type(interaction)
             self.test_multi_cell_color_grouping(interaction)
             self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
             self.test_multi_cell_level_empty_when_disagreed(interaction)
+            self.test_paste_properties(interaction)
         finally:
             interaction.close()
         self.test_command_from_cell()
@@ -672,8 +674,8 @@ class TableLifecycle(ConsoleCase):
         )
 
     def test_multi_cell_variant_swap(self, table: Table) -> None:
-        """Test that the toolbar's Variant dropdown swaps every selected cell's
-        variant when 2+ cells are selected."""
+        """Test that a click on the cells tab changes the type of every selected
+        cell."""
         self.log("Testing multi-cell variant swap via toolbar")
         while table.get_row_count() < 1:
             table.add_row()
@@ -703,6 +705,34 @@ class TableLifecycle(ConsoleCase):
         for c in (0, 1):
             table.select_cell(0, c)
             table.delete_selected()
+
+    def test_drop_cell_type(self, table: Table) -> None:
+        """Test that a type dragged from the cells tab changes the cell it lands on."""
+        self.log("Testing a drop of a cell type")
+        table.drop_cell_type("Button", row=0, col=0)
+        table.select_cell(0, 0)
+        assert table.get_toolbar_variant() == "Button", (
+            f"Cell (0,0) should be a button, got '{table.get_toolbar_variant()}'"
+        )
+        table.undo()
+        assert table.get_toolbar_variant() == "Text", (
+            f"Undo should bring the text cell back, got '{table.get_toolbar_variant()}'"
+        )
+
+    def test_paste_properties(self, table: Table) -> None:
+        """Test that pasted properties style a cell and keep its text."""
+        self.log("Testing copy and paste of cell properties")
+        table.set_cell_text(0, 0, "source")
+        table.set_cell_text(0, 1, "target")
+        table.select_cell(0, 0)
+        table.open_style()
+        table.colors.set("Fill", "ffa500")
+        table.expect_fill(0, 0, (255, 165, 0))
+        table.copy_properties(0, 0)
+        table.select_cell(0, 1)
+        table.paste_properties()
+        table.expect_fill(0, 1, (255, 165, 0))
+        table.expect_cell_text(0, 1, "target")
 
     def test_multi_cell_color_grouping(self, table: Table) -> None:
         """Test that the multi-cell toolbar sets a fill on cells that store no color,
