@@ -191,7 +191,9 @@ describe("HardenedStreamer", () => {
       await vi.advanceTimersByTimeAsync(600);
       expect(opener).toHaveBeenCalledTimes(2);
       // The second wait is twice the first.
-      await vi.advanceTimersByTimeAsync(2500);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(opener).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1700);
       expect(await read).toBe(A);
       expect(opener).toHaveBeenCalledTimes(3);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -203,15 +205,15 @@ describe("HardenedStreamer", () => {
     ])("should open again when %s", async (_, error) => {
       const [onDrop, onReopen, onRetry] = [vi.fn(), vi.fn(), vi.fn()];
       const [first, second] = [new FakeStreamer([A, error]), new FakeStreamer([B])];
-      const opener = createOpener(first, DOWN, DOWN, second);
+      const opener = createOpener(first, DOWN, DOWN, DOWN, second);
       const hardened = await open(opener, { onDrop, onReopen, onRetry });
       expect(await hardened.read()).toBe(A);
       expect(onDrop).not.toHaveBeenCalled();
       expect(onReopen).not.toHaveBeenCalled();
       expect(await hardened.read()).toBe(B);
       expect(second.read).toHaveBeenCalledTimes(1);
-      expect(opener).toHaveBeenCalledTimes(4);
-      expect(onRetry).toHaveBeenCalledTimes(2);
+      expect(opener).toHaveBeenCalledTimes(5);
+      expect(onRetry).toHaveBeenCalledTimes(3);
       expect(onDrop).toHaveBeenCalledExactlyOnceWith(error);
       expect(onReopen).toHaveBeenCalledTimes(1);
     });
@@ -338,9 +340,11 @@ describe("HardenedStreamer", () => {
       ["fails", DOWN],
       ["ends", new EOF()],
     ])("should update the reopened stream when the first one %s", async (_, error) => {
-      const second = new FakeStreamer();
-      const opener = createOpener(new FakeStreamer([], error), second);
+      const [first, second] = [new FakeStreamer([], error), new FakeStreamer()];
+      first.update.mockResolvedValueOnce();
+      const opener = createOpener(first, second);
       const hardened = await open(opener);
+      await hardened.update([1]);
       await hardened.update([1, 2], { waitForAck: true });
       expect(second.update).toHaveBeenCalledWith([1, 2], { waitForAck: true });
       expect(opener).toHaveBeenCalledTimes(2);
