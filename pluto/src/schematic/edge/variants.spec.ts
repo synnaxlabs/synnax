@@ -11,7 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
-import { Segmented } from "@/schematic/edge/common/segmented";
+import { Edge } from "@/schematic/edge";
 
 describe("Line states", () => {
   it("matches the states the Core lists for every line", async () => {
@@ -22,7 +22,7 @@ describe("Line states", () => {
     for (const { name, states, commands } of lines)
       expect({ name, states, commands }).toEqual({
         name,
-        states: Segmented.states(schematic.edgeConfigTypeZ.parse(name)),
+        states: Edge.VARIANTS[schematic.edgeConfigTypeZ.parse(name)].states,
         commands: [],
       });
   });
@@ -50,7 +50,7 @@ describe("Line states", () => {
         },
       ],
     });
-    expect(Segmented.changeVariant(config, variant)).toEqual({
+    expect(Edge.changeVariant(config, variant)).toEqual({
       ...config,
       variant,
       states: keys.map((k) => config.states.find((b) => b.key === k)),

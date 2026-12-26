@@ -132,7 +132,7 @@ export const touch = ({
 
 export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
   /** lines are the drawn paths of pipes, by the keys of the pipes. */
-  lines: Iterable<{ key: string; points: xy.XY[]; width?: number; tubular?: boolean }>;
+  lines: Iterable<{ key: string; points: xy.XY[]; width?: number; draw?: Edge.Draw }>;
   /** source lets a pipe drawn directly from a port join a bend. */
   source?: Edge.Lines.End["handle"];
   /** pipes are the pipes the cursor may join. Lines of other pipes are left out. */
@@ -171,10 +171,10 @@ export const nearest = ({
   const byKey = new Map(pipes.map((p) => [p.key, p]));
   let best: Tap | null = null;
   let near = Infinity;
-  for (const { key, points, tubular, width } of lines) {
+  for (const { key, points, draw, width } of lines) {
     const pipe = byKey.get(key);
     if (pipe == null) continue;
-    const tube = source != null && tubular === true && width != null;
+    const tube = source != null && draw != null && Edge.tubular(draw) && width != null;
     const limit = tube ? Math.max(reach, width / 2 + EPS) : reach;
     const straight = touch({
       pipe,
@@ -596,6 +596,8 @@ export const heal = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
+  if (!actions.some((a) => a.type === "remove_node" || a.type === "remove_edge"))
+    return actions;
   const removed = new Set<string>();
   const edges = new Map(current.edges.map((e) => [e.key, e]));
   const touched = new Set<string>();
@@ -609,7 +611,6 @@ export const heal = (
       const e = edges.get(a.removeEdge.key);
       if (e != null) drop(e);
     } else if (a.type === "add_edge") edges.set(a.addEdge.edge.key, a.addEdge.edge);
-  if (touched.size === 0 && removed.size === 0) return actions;
   const held = (node: string): schematic.Edge[] =>
     [...edges.values()].filter((e) => e.source.node === node || e.target.node === node);
   // after holds the pipes the actions leave. A removed symbol takes its pipes with it.
@@ -621,8 +622,7 @@ export const heal = (
     pipes.forEach(drop);
     const node = nodes.get(key);
     if (node == null) continue;
-    const routing = Node.routingOf(node.config);
-    if (routing !== "around" && routing !== "under") continue;
+    if (!Edge.Lines.solid(Node.routingOf(node.config))) continue;
     if (pipes.length !== 2 || !joinable(key, pipes)) continue;
     const pipe = join(key, [pipes[0], pipes[1]], null, estimate(nodes));
     edges.set(pipe.key, pipe);

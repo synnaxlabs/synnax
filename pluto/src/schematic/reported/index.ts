@@ -7,15 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
-
-import { Lines } from "@/schematic/edge/common/lines";
-import { Segmented } from "@/schematic/edge/common/segmented";
-import type { Spec } from "@/schematic/edge/spec";
-
-export const spec: Spec<"pipe", schematic.PipeEdgeConfig> = Segmented.createSpec(
-  "pipe",
-  "Pipe",
-  "tube",
-  Lines.tubeWidth,
-);
+export * as Reported from "@/schematic/reported/reported";
