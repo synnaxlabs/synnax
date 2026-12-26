@@ -672,7 +672,7 @@ describe("Table editing", () => {
 
     it("should show a name in one line in the column that it widens", async () => {
       // The widest letters, so a width that counts letters is too small.
-      const { items, channels } = await createChannels("_WWMWWMWW");
+      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
       const { retrieve } = await setup({ items, confirmLosses: allow() });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));
