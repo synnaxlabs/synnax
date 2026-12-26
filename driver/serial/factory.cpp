@@ -16,10 +16,7 @@
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
-#include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
-#include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"

@@ -72,8 +72,8 @@ type StoredKey struct {
 // of the state, while a read may still hold its segment files.
 //
 // A part that it cannot read goes to the error handler with an error that wraps
-// ErrPartReadFailed, and the Users that only that part names stay out. A caller that
-// removes a key because it has no Users must then remove nothing.
+// ErrPartReadFailed, and the Users that only that part names can stay out. A caller
+// that removes a key because it has no Users must then remove nothing.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {

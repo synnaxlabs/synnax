@@ -643,6 +643,62 @@ describe("schematic reducer", () => {
     });
   });
 
+  describe("compact", () => {
+    const moveTo = (key: string, x: number) =>
+      schematic.setNodePosition({ key, position: { x, y: 0 } });
+    const runs = (key: string, x: number) =>
+      schematic.set({
+        path: ["edges", key, "config", "segments"],
+        value: [{ direction: "x", length: x }],
+        guards: [{ path: ["edges", key, "config", "variant"], value: "pipe" }],
+      });
+    const start = empty({
+      nodes: [node("a", 0, 0), node("b", 0, 0)],
+      edges: [edge("ab", "a", "out", "b", "in"), edge("ba", "b", "out", "a", "in")],
+    });
+    const frames = [1, 2, 3].map((x) => [
+      moveTo("a", x),
+      moveTo("b", x),
+      runs("ab", x),
+      runs("ba", x),
+    ]);
+
+    it("should keep the last move of each node and the last path of each line", () => {
+      const compacted = schematic.compact(frames.flat());
+      expect(compacted).toEqual(frames[2]);
+      expect(apply(start, ...compacted)).toEqual(apply(start, ...frames.flat()));
+    });
+
+    it("should undo a drag with one move of each node and one path of each line", () => {
+      const { next, inverse } = schematic.reduceAll(start, frames.flat());
+      const compacted = schematic.compact(inverse);
+      expect(compacted).toHaveLength(4);
+      expect(apply(next, ...compacted)).toEqual(start);
+    });
+
+    it("should keep a set when another edit of its line comes before the next one", () => {
+      const list = [
+        runs("ab", 1),
+        set(["edges", "ab", "config", "variant"], "electric"),
+        runs("ab", 2),
+      ];
+      expect(schematic.compact(list)).toEqual(list);
+      expect(
+        schematic.compact([runs("ab", 1), set(["name"], "New"), runs("ab", 2)]),
+      ).toEqual([set(["name"], "New"), runs("ab", 2)]);
+    });
+
+    it("should keep each action that adds or removes", () => {
+      const list = [
+        moveTo("a", 1),
+        schematic.removeNode({ key: "b" }),
+        schematic.setNode({ node: node("b", 5, 5) }),
+        moveTo("a", 2),
+      ];
+      expect(schematic.compact(list)).toEqual(list.slice(1));
+    });
+  });
+
   describe("immutability", () => {
     it("should leave the input state object unmodified", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });

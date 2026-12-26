@@ -25,17 +25,15 @@ import (
 // message, and a binding that names no field, for the checks to report. detach reports
 // whether it changed wm.
 func detach(ic icd.ICD, wm *icd.WriteMessage) bool {
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == wm.Message
-	})
-	if i < 0 {
+	msg, ok := ic.Message(wm.Message)
+	if !ok {
 		return false
 	}
 	fields := set.New(lo.Map(
-		ic.Messages[i].Payload.FieldBases(),
+		msg.Payload.FieldBases(),
 		func(b icd.BaseField, _ int) icd.FieldKey { return b.Key },
 	)...)
-	for key := range parametersOf(ic.Messages[i]) {
+	for key := range parametersOf(msg) {
 		fields.Add(key)
 	}
 	bound := lo.Filter(wm.Bindings, func(b icd.WriteBinding, _ int) bool {

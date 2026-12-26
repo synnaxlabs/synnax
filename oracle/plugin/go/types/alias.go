@@ -12,6 +12,7 @@ package types
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"strings"
 	"text/template"
 
@@ -64,14 +65,32 @@ type aliasDecl struct {
 type aliasConst struct{ Name, Type, Target, Doc string }
 
 type aliasData struct {
+	*imports.Manager
 	Package string
-	Import  string
 	Types   []aliasDecl
+}
+
+// SingleImport returns the path of the file's only import, which renders without an
+// import block or an alias, or "" when the file has more than one import or the import
+// needs a name that its package does not have.
+func (d aliasData) SingleImport() string {
+	nonStd := d.NonStdImports()
+	if len(d.StdImports()) > 0 || len(nonStd) != 1 {
+		return ""
+	}
+	if imp := nonStd[0]; imp.Alias == "" || imp.Alias == path.Base(imp.Path) {
+		return imp.Path
+	}
+	return ""
 }
 
 // newAliasTemplateData returns the template data that resolves types for the alias file
 // of package pkg.
-func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateData {
+func newAliasTemplateData(
+	ctx *framework.GenerateContext,
+	pkg string,
+	aliasOverrides map[string]string,
+) *templateData {
 	imp := imports.NewManager()
 	rctx := &resolver.Context{
 		Table:                         ctx.Table,
@@ -82,8 +101,12 @@ func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateD
 		SubstituteDefaultedTypeParams: true,
 	}
 	r := &resolver.Resolver{
-		Formatter:       GoFormatter(),
-		ImportResolver:  &GoImportResolver{RepoRoot: ctx.RepoRoot, CurrentPackage: pkg},
+		Formatter: GoFormatter(),
+		ImportResolver: &GoImportResolver{
+			RepoRoot:       ctx.RepoRoot,
+			CurrentPackage: pkg,
+			AliasOverrides: aliasOverrides,
+		},
 		ImportAdder:     imp,
 		PrimitiveMapper: primitiveMapper,
 	}
@@ -97,31 +120,48 @@ func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateD
 		repoRoot:   ctx.RepoRoot,
 		resolver:   r,
 		ctx:        rctx,
+
+		aliasOverrides: aliasOverrides,
 	}
 }
 
 func (g *aliasFileGenerator) GenerateFile(
 	ctx *framework.GenerateContext,
 ) (string, error) {
-	versionedPath, ok := g.pathMap[ctx.OutputPath]
-	if !ok {
+	if _, ok := g.pathMap[ctx.OutputPath]; !ok {
 		return "", nil
 	}
+	content, err := renderResolved(
+		ctx.OutputPath, ctx.RepoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return g.render(ctx, aliasOverrides)
+		},
+	)
+	return string(content), err
+}
+
+// render renders the alias file of ctx, and returns its import alias conflicts.
+func (g *aliasFileGenerator) render(
+	ctx *framework.GenerateContext,
+	aliasOverrides map[string]string,
+) ([]byte, map[string][]string, error) {
 	namespace := ctx.Namespace
 	pkg := naming.DerivePackageName(ctx.OutputPath)
-	data := newAliasTemplateData(ctx, pkg)
+	data := newAliasTemplateData(ctx, pkg, aliasOverrides)
 
 	emitPkg := pkg
 	importPath := ctx.OutputPath + "/versions"
 	if g.pkg != "" {
 		emitPkg = g.pkg
-		importPath = versionedPath
+		importPath = g.pathMap[ctx.OutputPath]
 	}
-	prefix := naming.DerivePackageName(importPath)
-	ad := &aliasData{
-		Package: emitPkg,
-		Import:  resolveGoImportPath(importPath, ctx.RepoRoot),
+	goImportPath := resolveGoImportPath(importPath, ctx.RepoRoot)
+	prefix, ok := aliasOverrides[goImportPath]
+	if !ok {
+		prefix = naming.DerivePackageName(importPath)
 	}
+	ad := &aliasData{Manager: data.Manager, Package: emitPkg}
+	ad.AddInternal(prefix, goImportPath)
 
 	for _, d := range orderDecls(
 		ctx.Table, nil, ctx.TypeDefs, ctx.Enums, ctx.Structs, ctx.Unions,
@@ -144,13 +184,13 @@ func (g *aliasFileGenerator) GenerateFile(
 	// A path whose types are all @go omit generates no aliases; emitting the
 	// file would leave an unused import.
 	if len(ad.Types) == 0 {
-		return "", nil
+		return nil, nil, nil
 	}
 	var buf bytes.Buffer
 	if err := aliasTemplate.Execute(&buf, ad); err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	return buf.String(), nil
+	return buf.Bytes(), ad.Conflicts(), nil
 }
 
 // buildAliasDecls returns the alias declarations re-exporting d's type from
@@ -299,7 +339,7 @@ var aliasTemplate = template.Must(template.New("go-alias").
 
 package {{.Package}}
 
-import "{{.Import}}"
+{{with .SingleImport}}import "{{.}}"{{else}}` + imports.Block + `{{end}}
 {{range .Types}}
 {{- if .Doc}}
 {{formatDoc .Name .Doc}}

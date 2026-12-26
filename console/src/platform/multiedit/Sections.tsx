@@ -11,6 +11,7 @@ import "@/platform/multiedit/Sections.css";
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Notation, Staleness } from "@synnaxlabs/pluto";
 import { notation } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
@@ -103,3 +104,18 @@ export const NumberFormatSection = ({
     </Input.Item>
   </Form.Section>
 );
+
+export interface ReachProps {
+  /** How many elements the section edits. */
+  count: number;
+  /** How many elements the selection holds. */
+  total: number;
+}
+
+/** Tells how many of the selected elements a section edits, when not all of them. */
+export const Reach = ({ count, total }: ReachProps): ReactElement | null =>
+  count < total ? (
+    <Text.Text level="small" color={9}>
+      {count} of {total}
+    </Text.Text>
+  ) : null;

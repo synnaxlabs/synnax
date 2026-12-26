@@ -112,6 +112,55 @@ describe("video/aether/strip", () => {
     });
   });
 
+  describe("show", () => {
+    const ago = (seconds: number): TimeStamp => NOW.sub(TimeSpan.seconds(seconds));
+
+    it("should span the time range, with room at both ends", () => {
+      s.show(new TimeRange(ago(2000), ago(1000)), NOW);
+      expect(age(0)).toBeCloseTo(2030);
+      expect(age(WIDTH)).toBeCloseTo(970);
+      expect(age(0, NOW.add(MINUTE))).toBeCloseTo(2090);
+    });
+
+    it.each([
+      ["days", 100],
+      ["weeks", 1000],
+    ])("should show the start of a time range of %s", (_, hours) => {
+      s.show(new TimeRange(ago(hours * 3600), ago(3600)), NOW);
+      const room = age(0) / 3600 - hours;
+      expect(room).toBeGreaterThan(0);
+      expect(room).toBeLessThan(0.5);
+      expect(age(0) - age(WIDTH)).toBeCloseTo(12 * 3600);
+    });
+
+    it("should follow now for a time range that goes on", () => {
+      s.show(new TimeRange(ago(600), TimeStamp.MAX), NOW);
+      expect(age(WIDTH, NOW.add(MINUTE))).toBe(0);
+      expect(age(0)).toBeGreaterThan(600);
+      expect(age(0)).toBeLessThan(650);
+    });
+
+    it("should follow now for a time range that starts later", () => {
+      s.show(new TimeRange(NOW.add(MINUTE), NOW.add(MINUTE.mult(2))), NOW);
+      expect(age(WIDTH)).toBe(0);
+    });
+
+    it("should follow now again at its first span", () => {
+      const first = age(0);
+      s.show(new TimeRange(ago(8), ago(1)), NOW);
+      s.followNow();
+      expect([age(0), age(WIDTH)]).toEqual([first, 0]);
+    });
+
+    it("should keep the span of a zoom when it follows now again", () => {
+      s.zoom(WIDTH, WIDTH, 2, NOW);
+      const zoomed = age(0);
+      s.pan(-WIDTH, WIDTH, NOW);
+      s.followNow();
+      expect([age(0), age(WIDTH)]).toEqual([zoomed, 0]);
+    });
+  });
+
   describe("isLive", () => {
     it("should hold only near the end of a window that follows now", () => {
       expect([s.isLive(WIDTH - 2, WIDTH), s.isLive(WIDTH - 50, WIDTH)]).toEqual([

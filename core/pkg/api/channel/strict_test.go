@@ -165,6 +165,34 @@ var _ = Describe("Strict retrieve", func() {
 		Expect(keysOf(res)).To(Equal(channel.Keys{top.Key(), alone.Key(), top.Key()}))
 	})
 
+	It(
+		"Should return the keys, then the names, then the paths of one match, each list "+
+			"before its single value",
+		func(ctx SpecContext) {
+			path, nested := shown.Name+"."+solo, shown.Name+"."+name
+			match := channel.Where{
+				Path: &filter.Set[string]{Eq: &path, In: []string{nested}},
+				Name: &filter.String{Eq: &top.Name, In: []string{top.Name}},
+				Key: &filter.Set[channel.Key]{
+					Eq: new(inHidden.Key()),
+					In: []channel.Key{alone.Key()},
+				},
+			}
+			want := channel.Keys{
+				alone.Key(),
+				inHidden.Key(),
+				top.Key(),
+				top.Key(),
+				inShown.Key(),
+				alone.Key(),
+			}
+			Expect(keysOf(MustSucceed(retrieve(ctx, match, true)))).To(Equal(want))
+			Expect(keysOf(MustSucceed(retrieve(
+				ctx, channel.Where{Or: []channel.Where{match}}, true,
+			)))).To(Equal(want))
+		},
+	)
+
 	Describe("A subject that cannot retrieve the channel it names", func() {
 		var v user.User
 		BeforeEach(func(ctx SpecContext) {
@@ -287,14 +315,22 @@ var _ = Describe("Strict retrieve", func() {
 		}}, true)).Error().To(MatchError(query.ErrNotFound))
 	})
 
-	DescribeTable("Should refuse a strict where with any other match", func(
-		ctx SpecContext,
-		where channel.Where,
-	) {
-		Expect(retrieve(ctx, where, true)).Error().To(MatchError(ContainSubstring(
-			"where: a strict retrieve takes only key, name, and path matches",
-		)))
-	},
+	DescribeTable(
+		"Should refuse a strict where with no match or with any other match",
+		func(
+			ctx SpecContext,
+			where channel.Where,
+		) {
+			Expect(retrieve(ctx, where, true)).Error().To(MatchError(ContainSubstring(
+				"where: a strict retrieve takes only key, name, and path matches",
+			)))
+		},
+		Entry("no match", channel.Where{}),
+		Entry("an empty and", channel.Where{And: []channel.Where{}}),
+		Entry("an empty branch of an or", channel.Where{Or: []channel.Where{
+			{Name: &filter.String{In: []string{"x"}}},
+			{},
+		}}),
 		Entry("a data type", channel.Where{
 			Name:     &filter.String{In: []string{"x"}},
 			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
@@ -306,12 +342,36 @@ var _ = Describe("Strict retrieve", func() {
 		Entry("a name prefix", channel.Where{
 			Name: &filter.String{StartsWith: new("x")},
 		}),
+		Entry("a name beside a substring", channel.Where{
+			Name: &filter.String{Eq: new("x"), Contains: new("x")},
+		}),
+		Entry("a name beside a prefix", channel.Where{
+			Name: &filter.String{Eq: new("x"), StartsWith: new("x")},
+		}),
+		Entry("a name beside a pattern", channel.Where{
+			Name: &filter.String{Eq: new("x"), Regex: new("x")},
+		}),
+		Entry("a name beside a match in any case", channel.Where{
+			Name: &filter.String{Eq: new("x"), CaseInsensitive: true},
+		}),
 		Entry("a nested and", channel.Where{Or: []channel.Where{
 			{And: []channel.Where{{Name: &filter.String{In: []string{"x"}}}}},
 		}}),
 		Entry("an or beside another match", channel.Where{
 			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
 			Name: &filter.String{In: []string{"y"}},
+		}),
+		Entry("an or beside a key", channel.Where{
+			Or:  []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Key: &filter.Set[channel.Key]{Eq: new(channel.Key(1))},
+		}),
+		Entry("an or beside a path", channel.Where{
+			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Path: &filter.Set[string]{Eq: new("y")},
+		}),
+		Entry("an or beside a data type", channel.Where{
+			Or:       []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
 		}),
 	)
 

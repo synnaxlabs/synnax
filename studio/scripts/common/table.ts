@@ -67,12 +67,12 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
       await session.click(cell(row, column), { zoom: false });
       await showToolbar();
       await session.click(change, { zoom: false });
-      const option = page
-        .locator(".pluto-table-cell-change-variant__dialog [role='option']")
+      const type = toolbar
+        .locator(".console-table__cells [draggable]")
         .filter({ hasText: "Readout" })
         .first();
-      await session.waitFor(option);
-      await session.click(option, { text: true, zoom: false });
+      await session.waitFor(type);
+      await session.click(type, { zoom: false });
       const telemetry = toolbar.getByText("Telemetry", { exact: true }).first();
       await session.waitFor(telemetry);
       await session.click(telemetry, { text: true, zoom: false });

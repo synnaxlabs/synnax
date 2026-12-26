@@ -138,6 +138,50 @@ describe("List", () => {
   });
 });
 
+describe("static", () => {
+  const DATA = Array.from({ length: 50 }, (_, i) => `item-${i}`);
+
+  it("should show the item that scrollToIndex jumps to", async () => {
+    let scrollToIndex: ((index: number) => void) | undefined;
+    const Capture = () => {
+      ({ scrollToIndex } = List.useScroller());
+      return null;
+    };
+    await renderThemed(
+      <div id="host" style={{ height: 200, display: "flex" }}>
+        <List.Frame data={DATA} itemHeight={30}>
+          <Capture />
+          <List.Scroll>
+            <List.Items>
+              {({ key, ...rest }: List.ItemProps<string>) => (
+                <List.Item key={key} {...rest} id={rest.itemKey}>
+                  {key}
+                </List.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </List.Frame>
+      </div>,
+    );
+    const scroll = document.querySelector(".lyra-list__scroll")!;
+    scrollToIndex?.(30);
+    // The scroll is smooth, so it lands once the offset stops changing.
+    await expect.poll(() => scroll.scrollTop).toBeGreaterThan(0);
+    let last = -1;
+    await expect
+      .poll(() => {
+        const settled = scroll.scrollTop === last;
+        last = scroll.scrollTop;
+        return settled;
+      })
+      .toBe(true);
+    const box = scroll.getBoundingClientRect();
+    const item = document.getElementById("item-30")!.getBoundingClientRect();
+    expect(item.bottom).toBeLessThanOrEqual(box.bottom);
+    expect(item.top).toBeGreaterThanOrEqual(box.top);
+  });
+});
+
 describe("virtual", () => {
   const DATA = Array.from({ length: 200 }, (_, i) => `item-${i}`);
 

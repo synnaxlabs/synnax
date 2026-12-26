@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Control, control, Properties } from "@synnaxlabs/pluto";
 import * as z from "zod";
@@ -18,6 +18,9 @@ import { Window } from "@/session/window";
 const positionZ = z.enum(["center", "top_left"]);
 export type Position = z.infer<typeof positionZ>;
 
+export const toolbarTabZ = z.enum(["cells", "properties"]);
+export type ToolbarTab = z.infer<typeof toolbarTabZ>;
+
 const stateZ = z.object({
   editable: z.boolean().default(true),
   selectedCells: z.array(z.string()).default([]),
@@ -26,6 +29,8 @@ const stateZ = z.object({
   indicatorsVisible: z.boolean().default(false),
   /** Where the table sits in its tab. */
   position: positionZ.default("center"),
+  /** The tab that the toolbar shows. */
+  toolbarTab: toolbarTabZ.default("cells"),
   /** The last tab selected in a cell's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
   controlStatus: control.statusZ.default("released"),
@@ -35,12 +40,18 @@ export interface NewState extends z.input<typeof stateZ> {}
 
 export const ZERO_STATE = stateZ.parse({});
 
+const copiedCellZ = table.cellZ.omit({ key: true });
+/** A cell whose properties were copied. */
+export interface CopiedCell extends z.infer<typeof copiedCellZ> {}
+
 const windowStateZ = z.record(z.string(), stateZ).default({});
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   /** A window is a viewport, so each holds its own view of every table it shows. */
   windows: z.record(z.string(), windowStateZ).default({}),
+  /** The block of cells whose properties were copied last, by row, for a paste. */
+  copied: copiedCellZ.array().array().nullable().default(null),
 });
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
@@ -75,6 +86,10 @@ export interface SetPositionPayload extends KeyedPayload {
   position: Position;
 }
 
+export interface SelectToolbarTabPayload extends KeyedPayload {
+  tab: ToolbarTab;
+}
+
 export interface SetPropertiesTabPayload extends KeyedPayload {
   tab: Properties.TabKey;
 }
@@ -87,6 +102,11 @@ export interface RemovePayload {
   keys: string[];
 }
 
+export interface CopyPropertiesPayload {
+  cells: CopiedCell[][];
+}
+
+// Without a selection, Properties holds the settings of the whole table, so it stays.
 const clearSelection = (state: State): void => {
   state.selectedCells = [];
   state.lastSelected = null;
@@ -104,6 +124,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload }) => {
         state.selectedCells = payload.cells;
         if (payload.anchor !== undefined) state.lastSelected = payload.anchor;
+        state.toolbarTab = payload.cells.length > 0 ? "properties" : "cells";
       },
     ),
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
@@ -122,6 +143,11 @@ export const { actions, reducer } = createSlice({
         state.position = position;
       },
     ),
+    selectToolbarTab: withSelectedState<SelectToolbarTabPayload, SliceState>(
+      (state, { payload: { tab } }) => {
+        state.toolbarTab = tab;
+      },
+    ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
       (state, { payload: { tab } }) => {
         state.propertiesTab = tab;
@@ -138,6 +164,9 @@ export const { actions, reducer } = createSlice({
     remove: (state, { payload }: PayloadAction<RemovePayload>) => {
       Window.removeDocuments(state, payload.keys);
     },
+    copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
+      state.copied = payload.cells;
+    },
   },
   extraReducers: Window.handleRemoved,
 });
@@ -148,9 +177,11 @@ export const {
   setEditable,
   setIndicatorsVisible,
   setPosition,
+  selectToolbarTab,
   setPropertiesTab,
   setControlStatus,
   remove,
+  copyProperties,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
@@ -161,8 +192,10 @@ const purgeState = (state: State): State => {
   return state;
 };
 
+// Copied properties wait for a paste in this session only.
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Window.purgeDocuments(state[SLICE_NAME], purgeState);
+  state[SLICE_NAME].copied = null;
   return state;
 };
 
@@ -175,6 +208,7 @@ export const MIDDLEWARE = [
     setEditable,
     setIndicatorsVisible,
     setPosition,
+    selectToolbarTab,
     setPropertiesTab,
     setControlStatus,
   ]),

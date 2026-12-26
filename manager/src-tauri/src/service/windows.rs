@@ -256,6 +256,9 @@ fn command(change: Change) -> String {
         Change::SetOtherComputers { on } => {
             format!("service set other-computers {}", on_or_off(on))
         }
+        Change::SetConsoleUpdates { on } => {
+            format!("service set console-updates {}", on_or_off(on))
+        }
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -267,6 +270,7 @@ fn command(change: Change) -> String {
         }
         Change::ResumeUpdate => "update resume".to_owned(),
         Change::CancelUpdate => "update cancel".to_owned(),
+        Change::RetryUpdate => "update retry".to_owned(),
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
         Change::Setup => "service setup".to_owned(),

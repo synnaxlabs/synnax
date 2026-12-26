@@ -16,7 +16,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -39,6 +41,13 @@ func TestMain(m *testing.M) {
 func TestInstallation(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Installation Suite", SuiteConfig())
+}
+
+// matchMark matches an error that wraps or carries the mark target.
+func matchMark(target error) types.GomegaMatcher {
+	return MatchError(func(err error) bool {
+		return errors.Is(err, target)
+	}, target.Error())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

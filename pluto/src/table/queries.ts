@@ -56,6 +56,9 @@ export interface KeyParams {
   key: table.Key;
 }
 
+/** @returns the whole table. The caller renders again on every change to it. */
+export const useCurrent = Scope.bindHook(createSelector((t) => t));
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 /** The key, size, and cell keys of a row: what the grid lays out. */
@@ -316,6 +319,26 @@ export const cellsInRegion = (rows: RowLayout[], start: xy.XY, end: xy.XY): stri
     .region(start, end)
     .map(({ x, y }) => rows[y]?.cells[x])
     .filter((cellKey) => cellKey != null);
+
+/** A block of cells, from its top left to its bottom right. */
+export interface Block {
+  start: xy.XY;
+  end: xy.XY;
+}
+
+/** @returns the block that the cells fill, or null when they do not fill one. */
+export const blockOf = (rows: RowLayout[], cellKeys: string[]): Block | null => {
+  const keys = new Set(cellKeys);
+  const at = rows.flatMap(({ cells }, y) =>
+    cells.flatMap((key, x) => (keys.has(key) ? [{ x, y }] : [])),
+  );
+  if (at.length === 0) return null;
+  const xs = at.map(({ x }) => x);
+  const start = { x: Math.min(...xs), y: at[0].y };
+  const end = { x: Math.max(...xs), y: at[at.length - 1].y };
+  const size = (end.x - start.x + 1) * (end.y - start.y + 1);
+  return size === at.length ? { start, end } : null;
+};
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });

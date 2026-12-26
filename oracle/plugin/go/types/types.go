@@ -512,26 +512,35 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	content, conflicts, err := f.render(nil)
+	return renderResolved(f.outputPath, f.repoRoot, f.render)
+}
+
+// renderResolved returns the content of the file at outputPath from render, which also
+// returns the import alias conflicts of the content. Two versions of one dependency, or
+// two packages with one name, derive the same alias. On a conflict, it renders again
+// with aliases that differ, and it returns an error when a conflict remains.
+func renderResolved(
+	outputPath, repoRoot string,
+	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
+) ([]byte, error) {
+	content, conflicts, err := render(nil)
 	if err != nil || len(conflicts) == 0 {
 		return content, err
 	}
-	// Two versions of one dependency, or two packages with one name, derive the same
-	// alias. Rebind them and render again.
 	var conflicted []string
 	for _, paths := range conflicts {
 		conflicted = append(conflicted, paths...)
 	}
 	overrides := naming.ImportAliases(
-		conflicted, resolveGoImportPath(f.outputPath, f.repoRoot),
+		conflicted, resolveGoImportPath(outputPath, repoRoot),
 	)
-	content, conflicts, err = f.render(overrides)
+	content, conflicts, err = render(overrides)
 	if err != nil {
 		return nil, err
 	}
 	if len(conflicts) > 0 {
 		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", f.outputPath, conflicts,
+			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
 		)
 	}
 	return content, nil

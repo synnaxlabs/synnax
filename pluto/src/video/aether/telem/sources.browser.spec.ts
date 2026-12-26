@@ -220,6 +220,16 @@ describe("StreamVideo", () => {
     expect(changes - held).toBeLessThanOrEqual(BLUE.length);
   });
 
+  it("should not stream until its first hold ends", async () => {
+    const subscribe = vi.spyOn(client.feed, "subscribe");
+    source.setHeld(true);
+    expect(source.value().data).toBeNull();
+    expect(subscribe).not.toHaveBeenCalled();
+    source.setHeld(false);
+    await open();
+    expect(color()).toEqual("red");
+  });
+
   it("should keep its picture when samples still decode as the hold starts", async () => {
     let held = 0;
     let holds = false;

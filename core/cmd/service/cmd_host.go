@@ -184,16 +184,18 @@ func newSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "set <setting> <value>",
 		Short: "Change a setting of the Core service",
-		Long: "Changes a setting in " + ConfigPath() + " and restarts the Core with " +
-			"it. The settings are:\n\n" +
+		Long: "Changes a setting in " + ConfigPath() + ". The settings are:\n\n" +
 			"  port             The port of the Core.\n" +
 			"  encryption       on or off. With on, clients on other computers must " +
 			"use TLS.\n" +
 			"  other-computers  on or off. With off, only programs on this computer " +
-			"can connect." + otherComputersNote + "\n\n" +
-			"The command refuses a value that the Core cannot use. When the Core does " +
-			"not start with the new value, the command puts the old one back. It does " +
-			"nothing while a stop with --hold is on.",
+			"can connect." + otherComputersNote + "\n" +
+			"  console-updates  on or off. With on, an administrator can update the " +
+			"Core from the Console, over an encrypted connection.\n\n" +
+			"A change of console-updates applies at once. Each other change restarts " +
+			"the Core. The command refuses a value that the Core cannot use. When the " +
+			"Core does not start with the new value, the command puts the old one " +
+			"back. While a stop with --hold is on, it changes only console-updates.",
 		Example: "synnax service set port 9091\n" +
 			"synnax service set other-computers on",
 		Args: cobra.ExactArgs(2),
@@ -203,7 +205,7 @@ func newSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			c.Printf("%s serves with %s %s.\n", name, args[0], args[1])
+			c.Printf("%s has %s %s.\n", name, args[0], args[1])
 			return nil
 		},
 	}

@@ -50,8 +50,6 @@ import {
   isControlPinned,
   mountCanvasText,
   preloadTab,
-  readMenu,
-  readMenuLabels,
   renderSchematic,
   retrieveConfigs,
   SchematicBench,
@@ -73,6 +71,8 @@ import {
   type Grants,
   HaulProvider,
   installMissingGPU,
+  readMenu,
+  readMenuLabels,
 } from "@/testutil";
 
 const EDIT: Grants = {

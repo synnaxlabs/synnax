@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/table/cells/Cells";
-export * from "@/table/cells/ChangeVariant";
 export * from "@/table/cells/Controls";
 export * from "@/table/cells/Forms";
+export * from "@/table/cells/haul";
+export * from "@/table/cells/Preview";
 export * from "@/table/cells/Readout";
 export * from "@/table/cells/registry";

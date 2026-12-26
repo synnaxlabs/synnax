@@ -49,7 +49,7 @@ var _ = Describe("The management tool", func() {
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 			checked++
 		}
-		Expect(checked).To(Equal(7))
+		Expect(checked).To(Equal(8))
 	})
 
 	DescribeTable("Should not show its flag in the help", func(args ...string) {
@@ -58,6 +58,7 @@ var _ = Describe("The management tool", func() {
 	},
 		Entry("update"),
 		Entry("cancel", "cancel"),
+		Entry("retry", "retry"),
 		Entry("undo", "undo"),
 	)
 
@@ -84,5 +85,7 @@ var _ = Describe("The management tool", func() {
 			"the Core service is not installed", "0.64.0"),
 		Entry("an undo with no service",
 			"the Core service is not installed", "undo", "--yes"),
+		Entry("a retry with no service",
+			"the Core service is not installed", "retry"),
 	)
 })

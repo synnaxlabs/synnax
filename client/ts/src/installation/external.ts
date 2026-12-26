@@ -11,3 +11,4 @@ export * from "@/installation/client";
 export * from "@/installation/code";
 export * from "@/installation/prompt";
 export * from "@/installation/types.gen";
+export * from "@/installation/update";

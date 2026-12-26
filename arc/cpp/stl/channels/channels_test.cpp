@@ -1766,7 +1766,7 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
         EXPECT_TRUE(given({samples_at(6, {7})}).empty());
         EXPECT_TRUE(given({stamps_at(9, {10})}).empty());
         EXPECT_TRUE(source.channels->take_skips().empty());
-        source.channels->reset();
+        (*source.channels).reset();
         EXPECT_TRUE(given({samples_at(12, {13})}).empty());
         EXPECT_TRUE(given({stamps_at(15, {16})}).empty());
         EXPECT_EQ(source.channels->take_skips().size(), 1);
@@ -1864,7 +1864,7 @@ TEST(WaitTest, DropsEachSeriesThatWaitsAtAReset) {
     };
     EXPECT_TRUE(given({samples_at(0, {1})}).empty());
     EXPECT_TRUE(given({samples_at(1, {2})}).empty());
-    source.channels->reset();
+    (*source.channels).reset();
     EXPECT_TRUE(given({stamps_at(0, {1, 2})}).empty());
     EXPECT_TRUE(source.channels->take_skips().empty());
 }
@@ -4162,7 +4162,7 @@ TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
     // The time is not a sample of the channel of the clock.
-    EXPECT_FALSE(checker.read_series(11).ok);
+    EXPECT_FALSE(on.channels->read_series(11).ok);
 }
 
 /// @brief it should pair each part of a data series that a writer split with the

@@ -147,7 +147,7 @@ describe("ReadoutForm kinds", () => {
     await findByText(ch.name);
     expect(fields()).toEqual(NUMBER_FIELDS);
     expect(screen.queryByText("Enumeration")).not.toBeNull();
-    expect(tabs()).toEqual(["Telemetry", "Style", "Redline"]);
+    expect(tabs()).toEqual(["Telemetry", "Style", "Redline", "Arrange"]);
   });
 
   it("should offer only the staleness of a text channel", async () => {
@@ -156,7 +156,7 @@ describe("ReadoutForm kinds", () => {
     await waitFor(() => expect(fields()).toEqual([]));
     expect(screen.queryByText("Enumeration")).toBeNull();
     expect(screen.queryByText("Timeout")).not.toBeNull();
-    expect(tabs()).toEqual(["Telemetry", "Style"]);
+    expect(tabs()).toEqual(["Telemetry", "Style", "Arrange"]);
   });
 
   it("should store a picked enumeration and hide the fields of a number", async () => {
@@ -167,7 +167,7 @@ describe("ReadoutForm kinds", () => {
     await pickOption(names.name, "Search enumerations...");
     await waitFor(() => expect(value(path.enumeration)).toBe(names.key));
     expect(fields()).toEqual([]);
-    expect(tabs()).toEqual(["Telemetry", "Style"]);
+    expect(tabs()).toEqual(["Telemetry", "Style", "Arrange"]);
     expect(value(path.units)).toBe("psi");
   });
 

@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { color, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ClipboardEvent as ReactClipboardEvent, PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -112,13 +112,16 @@ describe("table clipboard", () => {
   };
 
   // Loads a fresh table and renders its clipboard with the given selection.
-  const renderClipboard = async (selected: string[]) => {
+  const renderClipboard = async (
+    selected: string[],
+    props: Partial<Table.UseClipboardParams> = {},
+  ) => {
     const { key } = await createTable();
     await loadTable(key);
     const hook = renderHook(
       () => ({
         retrieve: Table.use({ key }),
-        clipboard: Table.useClipboard({ key, selected }),
+        clipboard: Table.useClipboard({ key, selected, ...props }),
       }),
       { wrapper },
     );
@@ -170,6 +173,85 @@ describe("table clipboard", () => {
       act(() => result.current.clipboard.onCopy(ev));
       expect(ev.defaultPrevented).toBe(false);
       expect(ev._data[MIME]).toBeUndefined();
+    });
+  });
+
+  describe("cut", () => {
+    it("writes the cells and hands them over to erase", async () => {
+      const onCut = vi.fn();
+      const result = await renderClipboard(["d", "e"], { onCut });
+      const e = makeClipboardEvent();
+      act(() => result.current.clipboard.onCut(e));
+      expect(JSON.parse(e._data[MIME]).cells).toHaveLength(2);
+      expect(onCut).toHaveBeenCalledExactlyOnceWith(["d", "e"]);
+    });
+
+    it("erases nothing on a copy, or when it wrote nothing", async () => {
+      const onCut = vi.fn();
+      const result = await renderClipboard(["d"], { onCut });
+      act(() => result.current.clipboard.onCopy(makeClipboardEvent()));
+      expect(onCut).not.toHaveBeenCalled();
+      const empty = await renderClipboard([], { onCut });
+      act(() => empty.current.clipboard.onCut(makeClipboardEvent()));
+      expect(onCut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("paste over a block", () => {
+    const text = (value: string, row: number, col: number) => ({
+      row,
+      col,
+      config: textCfg(value),
+      borders: {},
+    });
+
+    const valuesAfter = async (selected: string[], cells: unknown[]) => {
+      const onPaste = vi.fn();
+      const result = await renderClipboard(selected, { onPaste });
+      act(() => result.current.clipboard.onPaste(pasteEvent(cells)));
+      await waitFor(() => expect(onPaste).toHaveBeenCalledOnce());
+      const t = result.current.retrieve;
+      const values = t?.rows.map((r) =>
+        r.cells.map(({ config }) => (config.variant === "text" ? config.value : "")),
+      );
+      return { values, written: onPaste.mock.calls[0][0] };
+    };
+
+    it("repeats one cell over the whole block", async () => {
+      const { values, written } = await valuesAfter(
+        ["a", "b", "d", "e"],
+        [text("1", 0, 0)],
+      );
+      expect(values).toEqual([
+        ["1", "1", ""],
+        ["1", "1", "F"],
+        ["", "", ""],
+      ]);
+      expect(written).toEqual(["a", "b", "d", "e"]);
+    });
+
+    it("repeats a copy that fits a whole number of times", async () => {
+      const { values } = await valuesAfter(
+        ["a", "b", "d", "e"],
+        [text("1", 0, 0), text("2", 0, 1)],
+      );
+      expect(values).toEqual([
+        ["1", "2", ""],
+        ["1", "2", "F"],
+        ["", "", ""],
+      ]);
+    });
+
+    it("pastes one copy at the top left when it does not fit evenly", async () => {
+      const { values } = await valuesAfter(
+        ["e", "d", "b", "a", "h", "g"],
+        [text("1", 0, 0), text("2", 1, 0)],
+      );
+      expect(values).toEqual([
+        ["1", "", ""],
+        ["2", "E", "F"],
+        ["", "", ""],
+      ]);
     });
   });
 

@@ -275,8 +275,10 @@ an H.264 stream and 0.8% of an H.265 stream.
 When the channel holds stored video, a time strip under the picture shows when, with the
 ranges of that time over it. The view plays, pauses, steps one frame, changes speed, and
 scrubs, and **Live** returns to the camera. The player is the view's own, and nothing of
-it is stored. The view also gains a `range` (`ranger.Ref`), absent for live, which it
-opens at.
+it is stored. The view also gains a `range`, the key of a saved range, absent for live.
+The view opens paused at the start of the range, with the strip over all of it, and play
+goes on past its end. The key is a weak link: after a delete the view keeps it and shows
+"Deleted range", never live video, until the range is restored.
 
 - **Where the video is**: `/api/v1/frame/times-with-data` gives the time ranges that a
   channel holds samples for, from the domains of Cesium. It serves any stored channel.

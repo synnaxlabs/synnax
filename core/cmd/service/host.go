@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -94,9 +95,10 @@ func restart(ctx context.Context, w io.Writer) error {
 	return launch.Restart(ctx, w, Stop, launchConfig())
 }
 
-// changeSetting changes the setting key to value in the config file and restarts the
-// Core with it. When the Core cannot start with the value, changeSetting puts the old
-// one back. It changes nothing while a hold is on.
+// changeSetting changes the setting key to value in the config file, and restarts the
+// Core with it when the setting needs that. When the Core cannot start with the value,
+// changeSetting puts the old one back. While a hold is on, it changes only a setting
+// that needs no restart.
 func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err := requireAdministrator(); err != nil {
 		return err
@@ -108,8 +110,10 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err = requireInstalled(); err != nil {
 		return err
 	}
-	if err = launch.CheckStart(StateDir(), core()); err != nil {
-		return err
+	if change.Restarts() {
+		if err = launch.CheckStart(StateDir(), core()); err != nil {
+			return err
+		}
 	}
 	// The save makes the file a file of the administrators, so another account must not
 	// own it before.
@@ -121,7 +125,48 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 		OpenFirewall: firewallSetter(),
 		Save:         saveConfig,
 		Restart:      func() error { return restart(ctx, w) },
+		Follow: func() {
+			on := installation.ConsoleUpdates(ConfigPath())
+			launch.Await(ctx, StateDir(), func(s installation.State) bool {
+				return s.ConsoleUpdates == on
+			})
+		},
 	})
+}
+
+// cancelTimeout is how long a cancel of an update can take. A client waits 60 seconds.
+const cancelTimeout = 30 * time.Second
+
+// updaterForClients returns how a client of the Core changes its version. An update
+// stops the Core, so it is a process of its own, which update and resume start. They
+// return the ID of that process.
+func updaterForClients(
+	update func(to string, whenIdle bool) (process uint32, err error),
+	resume func() (process uint32, err error),
+) *installation.Updater {
+	return &installation.Updater{
+		Check: func() error {
+			// The account of the service can lack the rights for an update.
+			if err := requireAdministrator(); err != nil {
+				return errors.Wrap(
+					err,
+					"the account of the Core service cannot update it",
+				)
+			}
+			return launch.CheckStart(StateDir(), core())
+		},
+		Update: update,
+		Resume: resume,
+		Cancel: cancelUpdate,
+	}
+}
+
+func cancelUpdate(ctx context.Context) error {
+	binary, _, err := installedBinary()
+	if err != nil {
+		return err
+	}
+	return launch.CancelUpdate(ctx, binary, cancelTimeout)
 }
 
 func requireInstalled() error {

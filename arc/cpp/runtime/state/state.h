@@ -117,7 +117,8 @@ class Node {
         Rearm rearm = Rearm::Always;
         /// @brief the value last taken from the source.
         Value taken;
-        /// @brief true once the node ran on taken.
+        /// @brief true once the node ran on taken. It starts false so that an OnReset
+        /// input, which fresh data does not re-arm, fires on its first arrival.
         bool consumed = false;
         /// @brief marks an input whose series an earlier run consumed. It holds only
         /// its last sample until new data arrives.

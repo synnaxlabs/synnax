@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 GITHUB = Path(__file__).resolve().parents[2]
 SCRIPT = GITHUB / "scripts" / "registry_login.sh"
@@ -70,7 +70,7 @@ class Host:
 
     def calls(self) -> list[str]:
         log = self.path / "log"
-        return log.read_text().splitlines() if log.exists() else []
+        return read_lines(log)
 
 
 @pytest.fixture

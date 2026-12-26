@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -96,17 +95,9 @@ var _ = Describe("Move", func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		groups = OpenGroups(ctx, db)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel:   node.Channel,
-			Framer:    node.Framer,
-			TS:        node.Storage.TS,
-			DB:        db,
-			HostKey:   node.Identity.HostKey,
-			Status:    statuses,
-			Group:     groups,
+		channels = openChannels(ctx, node, db, groups, channel.ServiceConfig{
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
-		}))
+		})
 		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *panel]{
 			DB:   db,
 			Name: "panel",
