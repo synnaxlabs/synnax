@@ -27,7 +27,8 @@ var _ = Describe("Installation", func() {
 	)
 	BeforeEach(func() {
 		root := GinkgoT().TempDir()
-		inst.Binary = filepath.Join(root, "synnax")
+		// Windows runs no file whose name has no extension.
+		inst.Binary = filepath.Join(root, "synnax.exe")
 		dir = filepath.Join(root, "state")
 	})
 
