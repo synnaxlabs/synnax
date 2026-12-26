@@ -351,18 +351,16 @@ describe("Menu", () => {
       // Too high to fit above or below the cursor, so it slides into the window.
       const count = Math.floor((window.innerHeight * 0.85) / 28);
       const { getByText } = await renderThemed(<AreaMenu count={count} />);
+      const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+      document.addEventListener("animationend", () => end(), { once: true });
       await withMotionAsync(async () => {
         await userEvent.click(getByText("Area"), {
           button: "right",
           position: { x: 20, y: window.innerHeight * 0.6 },
         });
-        const menu = page.getByRole("menu").element();
-        const animations = menu.getAnimations();
-        expect(animations).not.toHaveLength(0);
-        await Promise.all(animations.map(async (a) => await a.finished));
+        await ended;
       });
-      expect(menuBox()?.height).toBeGreaterThan(window.innerHeight / 2);
-      expect(menuBox()?.bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(menuBox()?.bottom).toBeCloseTo(window.innerHeight, 0);
     });
 
     it("should fit the window again when it opens a second time at one spot", async () => {
