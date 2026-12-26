@@ -26,6 +26,7 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/index";
 import type { node } from "@/node";
+import { project } from "@/project";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -145,12 +146,14 @@ const createStreamedClient = async ({
   });
   onTestFinished(async () => await cache.close());
   const coreURL = new url.URL(testCoreAddress());
+  const file = new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC });
   const frames = new framer.Client({
     stream: new WebSocketClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     unary,
-    file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
+    file,
     retrieveChannels: async () => [],
     retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");
@@ -167,6 +170,7 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
+    projects: new project.Client({ unary, file, cache }),
     node: () => host ?? undefined,
   });
   await cache.ensureStreaming();

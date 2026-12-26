@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include <include/gtest/gtest.h>
 
@@ -16,7 +17,9 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::channel {
 /// @brief it should create a rate based channel and assign it a non-zero key.
@@ -339,6 +342,55 @@ TEST(TestChannel, testRetrievePathRejectsLimit) {
     );
     ASSERT_MATCHES(err, x::errors::VALIDATION);
     ASSERT_NE(err.data().find("a strict retrieve takes no limit"), std::string::npos);
+}
+
+/// @brief it should find a Core-wide path that it reads in one project.
+TEST(TestChannel, testRetrievePathInProject) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const x::json::json input{{"name", "Stand 3"}};
+    const auto res = ASSERT_NIL_P(post_api(
+        "/project/create",
+        x::json::json{{"projects", x::json::json::array({input})}}
+    ));
+    const auto project = ASSERT_NIL_P(
+        x::uuid::UUID::parse(res.at("projects").at(0).at("key").get<std::string>())
+    );
+    const RetrieveOptions options{.project = project};
+    const auto one = ASSERT_NIL_P(client.channels.retrieve(ch.name, options));
+    ASSERT_EQ(one.key, ch.key);
+    const auto many = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector{ch.name}, options)
+    );
+    ASSERT_EQ(many.size(), 1);
+    ASSERT_EQ(many[0].key, ch.key);
+    ASSERT_FALSE(many[0].path.has_value());
+}
+
+/// @brief it should return the path of each channel of a list when the caller asks.
+TEST(TestChannel, testRetrieveManyByNameIncludePath) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto many = ASSERT_NIL_P(
+        client.channels.retrieve(std::vector{ch.name}, {.include_path = true})
+    );
+    ASSERT_EQ(many.size(), 1);
+    ASSERT_EQ(many[0].path.value(), ch.name);
+}
+
+/// @brief it should return an error for a path in a project that does not exist.
+TEST(TestChannel, testRetrievePathInMissingProject) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto missing = x::uuid::create();
+    const auto want = "project " + missing.to_string() + " not found";
+    for (const auto &err: {
+             client.channels.retrieve(ch.name, {.project = missing}).second,
+             client.channels.retrieve(std::vector{ch.name}, {.project = missing}).second
+         }) {
+        ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+        ASSERT_EQ(err.data(), want);
+    }
 }
 
 /// @brief it should reject a limit or a cursor on a retrieve of one channel.

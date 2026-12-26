@@ -737,6 +737,7 @@ var _ = Describe("Service", func() {
 					channelSvc,
 					access.ActionDelete,
 					resource.TypeFramer,
+					nil,
 					paths,
 				)
 				return err

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -221,6 +222,9 @@ type DeleteRequest struct {
 	Keys   channel.Keys    `json:"keys"`
 	Names  []string        `json:"names"`
 	Bounds telem.TimeRange `json:"bounds"`
+	// Project is the project to read each of Names in, or nil to read them in every
+	// project (channel.Service.KeysByPaths).
+	Project *project.Key `json:"project,omitzero"`
 }
 
 func (s *Service) Delete(
@@ -235,6 +239,7 @@ func (s *Service) Delete(
 		s.channel,
 		access.ActionDelete,
 		resource.TypeFramer,
+		req.Project,
 		req.Names,
 	)
 	if err != nil {

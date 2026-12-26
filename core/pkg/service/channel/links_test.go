@@ -448,8 +448,6 @@ var _ = Describe("Links", Ordered, func() {
 			func(ctx SpecContext) {
 				snap := &countingSnapshot{Snapshot: db}
 				r := svc.NewLinkReader(ctx, snap, readable)
-				read(r, `{"channel": "`+root.Name+`"}`)
-				atTop := snap.reads
 				inSensors := stand + "." + sensors + "."
 				read(r, `{"channel": "`+inSensors+nested.Name+`"}`)
 				snap.reads = 0
@@ -457,7 +455,8 @@ var _ = Describe("Links", Ordered, func() {
 					"`+stand+"."+top.Name+`",
 					"`+inSensors+beside.Name+`"
 				]}`).List).To(Equal([]channel.Key{top.Key(), beside.Key()}))
-				Expect(snap.reads).To(Equal(2 * atTop))
+				// One read for each channel, and none for a folder.
+				Expect(snap.reads).To(Equal(2))
 				Expect(r.Err()).To(Succeed())
 			})
 

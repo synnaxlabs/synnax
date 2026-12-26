@@ -568,20 +568,28 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, insecure, connector });
     tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    const retrieveChannels: framer.ChannelRetriever = async (lookups, project) =>
       (
         await this.channels.lookUp(lookups, {
           includePath: lookups.some((l) => typeof l === "string"),
+          project,
         })
       ).map((ch) => ({
         ...ch.payload,
         path: ch.path,
       }));
-    const retrieveTopLevel = async (names: channel.Name[]) => {
-      // The Core fails a request that names a channel that the caller cannot retrieve,
-      // but inside an "and" it leaves the channel out.
-      const where = { and: [{ name: { in: names } }, { grouped: false }] };
-      return (await this.channels.retrieve({ where })).map((ch) => ch.payload);
+    const retrieveTopLevel = async (
+      names: channel.Name[],
+      project?: project.Lookup,
+    ) => {
+      // A name of digits has no '.', so it is the path of a channel in no group. The
+      // Core fails a request that names a channel that the caller cannot retrieve, but
+      // inside an "and" it leaves the channel out.
+      const found = await this.channels.retrieve({
+        where: { and: [{ path: { in: names } }] },
+        project: project == null ? undefined : await this.projects.lookUpKey(project),
+      });
+      return found.map((ch) => ch.payload);
     };
     super({
       stream: transport.stream,
@@ -589,6 +597,7 @@ export default class Synnax extends framer.Client {
       file: transport.file,
       retrieveChannels,
       retrieveTopLevel,
+      lookUpProject: async (lookup) => await this.projects.lookUpKey(lookup),
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       node: () => this.conn.status.details.nodeKey,
@@ -704,6 +713,11 @@ export default class Synnax extends framer.Client {
           this.websocket.servers.setGroupRequest(keys, to),
       },
     });
+    this.projects = new project.Client({
+      unary,
+      file: this.transport.file,
+      cache,
+    });
     this.channels = new channel.Client({
       framer: this,
       unary,
@@ -711,6 +725,7 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+      projects: this.projects,
       node: () => this.conn.status.details.nodeKey,
     });
     this.forPluto = inspector.createTools({
@@ -746,11 +761,6 @@ export default class Synnax extends framer.Client {
       cache,
       users: this.users,
       caller: () => this.auth.subject,
-    });
-    this.projects = new project.Client({
-      unary,
-      file: this.transport.file,
-      cache,
     });
     this.tasks = new task.Client({
       unary,

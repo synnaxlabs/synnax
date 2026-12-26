@@ -24,6 +24,7 @@ import { batch } from "@/batch";
 import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import { PushStreamer, testCoreAddress } from "@/testutil";
 
@@ -79,6 +80,7 @@ const createFake = async () => {
   });
   onTestFinished(async () => await cache.close());
   const coreURL = new url.URL(testCoreAddress());
+  const file = new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC });
   const batches = new batch.Client(unary);
   const moveNothing = (): batch.Request[] => {
     throw new Error("no spec here moves a member into a group");
@@ -87,15 +89,17 @@ const createFake = async () => {
     framer: new framer.Client({
       stream: new WebSocketClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
       unary,
-      file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
+      file,
       retrieveChannels: async () => [],
       retrieveTopLevel: async () => [],
+      lookUpProject: async () => "",
     }),
     unary,
     writer: new channel.Writer(unary),
     cache,
     batch: batches,
     node: () => 1,
+    projects: new project.Client({ unary, file, cache }),
     groups: new group.Client({
       unary,
       cache,

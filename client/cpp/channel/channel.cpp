@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -112,7 +114,24 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
     const std::vector<std::string> &paths,
     const RetrieveOptions &options
 ) const {
-    return this->retrieve(Where{.path = paths}, options);
+    RetrieveOptions with_path = options;
+    with_path.include_path = true;
+    auto [channels, err] = this->retrieve(Where{.path = paths}, with_path);
+    if (err) return {{}, err};
+    std::unordered_set<std::string> seen;
+    for (auto &ch: channels) {
+        if (ch.path.has_value() && !seen.insert(ch.path.value()).second) {
+            // The Core writes the error, since it names the project of each channel.
+            const auto path_err = this->retrieve(
+                                          ch.path.value(),
+                                          {.project = options.project}
+            )
+                                      .second;
+            if (path_err) return {{}, path_err};
+        }
+        if (!options.include_path) ch.path.reset();
+    }
+    return {std::move(channels), x::errors::NIL};
 }
 
 std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
