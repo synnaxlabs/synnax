@@ -45,7 +45,8 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
   if (item == null) return null;
   const { key: variant, name } = item;
   const preview = <Table.Cell.Preview variant={variant} />;
-  const current = [...cells.values()].every((c) => c.variant === variant);
+  const current =
+    cells.size > 0 && [...cells.values()].every((c) => c.variant === variant);
   const handleClick = (): void =>
     handleError(async () => {
       const changed = await changeVariant(selected, variant);
