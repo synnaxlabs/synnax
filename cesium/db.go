@@ -14,6 +14,7 @@ package cesium
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -123,6 +124,10 @@ type DB struct {
 	guard skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
+	// compact rewrites the segments that pass the candidate test of the state.
+	compact *compactor
+	// check gives each unchecked version 0 segment its check file and its checks.
+	check *checker
 	// deletes counts the channel deletes. It grows after the delete marks its channels
 	// in the keys of the engine, so a read can skip its check of them while it holds.
 	deletes atomic.Uint64
@@ -229,9 +234,32 @@ func (db *DB) Run(ctx context.Context) error {
 // runEngine runs the engine until ctx ends, and then wakes each WaitRemoved, as no
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
-	err := db.engine.run(ctx, db.removeDeleted)
+	err := db.engine.run(ctx, background{
+		segment:       db.check.add,
+		start:         db.startWork,
+		removeDeleted: db.removeDeleted,
+	})
 	db.engine.keys.end()
 	return err
+}
+
+// startWork starts the check pass and the compactor. The returned stop stops the check
+// pass, and waits for it and for the compactor, which drops its rewrite when ctx ends.
+func (db *DB) startWork(ctx context.Context) (stop func()) {
+	var work sync.WaitGroup
+	work.Go(func() { db.compact.run(ctx) })
+	work.Go(func() {
+		// A failed state also fails each owner, so this only reports the error.
+		if err := db.check.run(ctx); err != nil && ctx.Err() == nil {
+			db.errorHandler(
+				errors.Wrap(err, "the check of the converted segments stopped"),
+			)
+		}
+	})
+	return func() {
+		close(db.check.stop)
+		work.Wait()
+	}
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close

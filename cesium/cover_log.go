@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/names"
@@ -357,7 +358,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	e.cover.ended()
 	e.cover.Unlock()
-	e.compact.removed()
+	e.rewrites.removed()
 	return dirs, err
 }
 
@@ -488,4 +489,44 @@ func (e *engine) dropping(key ChannelKey) bool {
 	defer e.cover.Unlock()
 	_, dropped := e.cover.dropped[key]
 	return dropped
+}
+
+// rewriteSignal wakes the owner of the rewrites when the engine made a candidate, or
+// freed the disk space that the last pass lacked.
+type rewriteSignal struct {
+	wake chan struct{}
+	// starved is true when the last pass ended for want of disk space, and removals
+	// counts the calls of removed.
+	starved  atomic.Bool
+	removals atomic.Uint64
+}
+
+func newRewriteSignal() rewriteSignal {
+	return rewriteSignal{wake: make(chan struct{}, 1)}
+}
+
+// signal asks for a look for candidates, and returns at once.
+func (r *rewriteSignal) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// removed tells r that segment files are gone, and returns at once. It signals when the
+// last pass ended for want of disk space.
+func (r *rewriteSignal) removed() {
+	r.removals.Add(1)
+	if r.starved.Swap(false) {
+		r.signal()
+	}
+}
+
+// starve keeps that a pass ended for want of disk space. removals is the count from
+// before the pass, as the space can have come after the copy that found none.
+func (r *rewriteSignal) starve(removals uint64) {
+	r.starved.Store(true)
+	if r.removals.Load() != removals {
+		r.signal()
+	}
 }

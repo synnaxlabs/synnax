@@ -78,8 +78,8 @@ type engine struct {
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
-	// compact rewrites the segments that pass the candidate test of the state.
-	compact *compactor
+	// rewrites wakes the compactor.
+	rewrites rewriteSignal
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// lateBounds are the bounds at which an open segment of a type with keyframes seals
@@ -155,17 +155,11 @@ type engine struct {
 	// logStopped closes once the log stops in the stop of run. The checkpointer stops
 	// after it.
 	logStopped chan struct{}
-	// check gives each unchecked version 0 segment its check file and its checks.
-	check *checker
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
-// root or from the old layout in the root, and returns the recovered state. history
-// receives each change that the engine makes to stored data in the background.
-func openEngine(
-	o *options,
-	history func(context.Context, HistoryChange),
-) (*engine, *state.Snapshot, error) {
+// root or from the old layout in the root, and returns the recovered state.
+func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
@@ -212,9 +206,6 @@ func openEngine(
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
-	limit := newLimiter(o.clock, o.gcCfg.Rate)
-	e.check = newChecker(e, o.L, limit, o.gcCfg.TryInterval, history)
-	e.compact = newCompactor(e, limit)
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -254,6 +245,7 @@ func newEngine(o *options) *engine {
 		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
 		cover:           newCover(),
 		keys:            newKeys(),
+		rewrites:        newRewriteSignal(),
 		appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),
@@ -606,11 +598,11 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, and signals the compactor for a record
-// that may make a candidate. A refusal fails the state, whose later calls return the
-// error, so the hook only hands it to the error handler. Once the stop of run starts,
-// the state stops before the log and run returns its error, so the hooks of the log
-// hand no error of the state to the error handler.
+// durable hands a durable entry to the state, and signals rewrites for a record that
+// may make a candidate. A refusal fails the state, whose later calls return the error,
+// so the hook only hands it to the error handler. Once the stop of run starts, the
+// state stops before the log and run returns its error, so the hooks of the log hand no
+// error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -621,7 +613,7 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 	for _, r := range records {
 		switch r.(type) {
 		case *log.Tombstone, *log.Seal:
-			e.compact.signal()
+			e.rewrites.signal()
 			return
 		}
 	}
@@ -794,17 +786,28 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	return hs.close()
 }
 
+// background is the work that the caller of run gives it.
+type background struct {
+	// segment gets each segment that the orphan pass finds, before start.
+	segment func(ChannelKey, state.Segment)
+	// start starts the work once the orphan pass is done, which would remove a file in
+	// progress. The work ends with ctx or at the returned stop, which waits for it.
+	start func(ctx context.Context) (stop func())
+	// removeDeleted removes the files of the deleted keys.
+	removeDeleted func(ctx context.Context)
+}
+
 // run runs the owners until ctx is done or an owner fails, then stops them in order. It
-// runs the orphan pass first, then starts the check pass and the compactor, and calls
-// removeDeleted for each ask of askDelete.
+// runs the orphan pass first, then starts work, and removes the files of the deleted
+// keys for each ask of askDelete.
 //
-// The stop first stops the check pass, and waits for the compactor to drop its
-// rewrite. It then waits for the writer syncs, writer closes, and range deletes in
-// progress, then stops the state, so no Seal reaches the log after it stops, then the
-// log, so that its queued entries and its mark reach the file, then the checkpointer.
-// It then stops cover from removing files, and waits for the unlinks in flight, so no
-// file goes after run returns. The next Open removes the files that a read still held.
-func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
+// The stop first stops work, and waits for it to end. It then waits for the writer
+// syncs, writer closes, and range deletes in progress, then stops the state, so no Seal
+// reaches the log after it stops, then the log, so that its queued entries and its mark
+// reach the file, then the checkpointer. It then stops cover from removing files, and
+// waits for the unlinks in flight, so no file goes after run returns. The next Open
+// removes the files that a read still held.
+func (e *engine) run(ctx context.Context, work background) error {
 	count := e.register()
 	if e.pending.Load() != nil {
 		if err := e.retryRestart(ctx); err != nil || e.pending.Load() != nil {
@@ -820,8 +823,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
-	// served closes once the orphan pass, each removal of deleted files, the check
-	// pass, and the compactor end, as all four need the state and the log.
+	// served closes once the orphan pass, each removal of deleted files, and work end,
+	// as they need the state and the log.
 	served := make(chan struct{})
 	g.Go(func() error {
 		<-served
@@ -842,22 +845,12 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
-	g.Go(func() error {
-		e.runCheck(ctx)
-		return nil
-	})
-	targets := e.orphanPass()
+	e.orphanPass(work.segment)
 	e.unregister(count)
 	close(e.ready)
-	e.check.start(targets)
-	compacted := make(chan struct{})
-	go func() {
-		defer close(compacted)
-		e.compact.run(ctx)
-	}()
-	e.serve(ctx, removeDeleted)
-	e.check.close()
-	<-compacted
+	stop := work.start(ctx)
+	e.serve(ctx, work.removeDeleted)
+	stop()
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -868,28 +861,11 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	return e.finish(errors.Join(logErr, stateErr))
 }
 
-// runCheck runs the check pass until ctx is done. A failed state also fails each
-// owner, so the check pass only reports its error.
-func (e *engine) runCheck(ctx context.Context) {
-	if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
-		e.errorHandler(
-			errors.Wrap(err, "the check of the converted segments stopped"),
-		)
-	}
-}
-
-// orphanPass runs the orphan pass on the executor and returns the targets of the
-// check pass. It reports a failed pass to the error handler.
-func (e *engine) orphanPass() []target {
-	var targets []target
+// orphanPass runs the orphan pass on the executor, and gives segment each segment that
+// it finds. It reports a failed pass to the error handler.
+func (e *engine) orphanPass(segment func(ChannelKey, state.Segment)) {
 	orphaned := make(chan error, 1)
-	e.exec(func() {
-		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
-			if t, ok := targetOf(key, seg); ok {
-				targets = append(targets, t)
-			}
-		})
-	})
+	e.exec(func() { orphaned <- e.orphans(e.orphanHead, segment) })
 	if err := <-orphaned; err != nil {
 		e.errorHandler(errors.Mark(errors.Wrap(
 			err,
@@ -897,7 +873,6 @@ func (e *engine) orphanPass() []target {
 		), ErrCleanFailed))
 	}
 	e.orphanHead = nil
-	return targets
 }
 
 func (e *engine) finish(err error) error {

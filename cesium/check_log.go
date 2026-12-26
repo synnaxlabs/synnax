@@ -18,7 +18,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -62,18 +61,8 @@ type checker struct {
 	// retry is the time from a round that a claim or a change cut short to the next
 	// one.
 	retry time.Duration
-	// started is closed once the orphan pass is done, which would remove a check file
-	// in progress.
-	started  chan struct{}
-	stop     chan struct{}
-	exit     chan struct{}
-	stopping sync.Once
-	mu       struct {
-		sync.Mutex
-		// began is true once run starts, and closed once close runs, so close waits
-		// only for a run that started.
-		began, closed bool
-	}
+	// stop is closed to end run.
+	stop chan struct{}
 	// targets holds the targets of the next round, newest last stamp first.
 	targets []target
 	// reads holds the three reads of a block.
@@ -141,9 +130,7 @@ func newChecker(
 		l:       l,
 		history: history,
 		retry:   retry,
-		started: make(chan struct{}),
 		stop:    make(chan struct{}),
-		exit:    make(chan struct{}),
 		stepped: make(chan error, 1),
 	}
 	for i := range c.reads {
@@ -154,40 +141,38 @@ func newChecker(
 	return c
 }
 
-// start lets run check targets, once the orphan pass is done. targets can hold a target
-// more than once.
-func (c *checker) start(targets []target) {
-	slices.SortFunc(targets, func(a, b target) int {
+// add makes seg, a segment of key that the orphan pass found, a target when it needs a
+// check. Call it only before run.
+func (c *checker) add(key ChannelKey, seg state.Segment) {
+	if t, ok := targetOf(key, seg); ok {
+		c.targets = append(c.targets, t)
+	}
+}
+
+// sortTargets puts the newest last stamp first, and drops a target that add got twice.
+func (c *checker) sortTargets() {
+	slices.SortFunc(c.targets, func(a, b target) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg, b.seg))
 	})
-	targets = slices.CompactFunc(targets, func(a, b target) bool {
+	c.targets = slices.CompactFunc(c.targets, func(a, b target) bool {
 		return a.seg == b.seg
 	})
-	slices.SortStableFunc(targets, func(a, b target) int {
+	slices.SortStableFunc(c.targets, func(a, b target) int {
 		return cmp.Compare(b.last, a.last)
 	})
-	c.targets = targets
-	close(c.started)
 }
 
 // run checks the targets in rounds: once at the start, and again retry after a round
 // that a claim or a change cut short. It returns nil after a round that cut none short
-// or at close, and the error of ctx or of a failed state otherwise.
+// or once stop is closed, and the error of ctx or of a failed state otherwise.
 func (c *checker) run(ctx context.Context) error {
-	c.mu.Lock()
-	if c.mu.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	c.mu.began = true
-	c.mu.Unlock()
-	defer close(c.exit)
+	c.sortTargets()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.stop:
 		return nil
-	case <-c.started:
+	default:
 	}
 	for {
 		again, err := c.round(ctx)
@@ -204,18 +189,6 @@ func (c *checker) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-	}
-}
-
-// close stops run, which drops a check in progress, and waits for it to return.
-func (c *checker) close() {
-	c.mu.Lock()
-	c.mu.closed = true
-	began := c.mu.began
-	c.mu.Unlock()
-	c.stopping.Do(func() { close(c.stop) })
-	if began {
-		<-c.exit
 	}
 }
 
