@@ -44,7 +44,7 @@ describe("Video.Base strip", () => {
     await renderThemed(
       <Wrapper>
         <div style={{ width: WIDTH, height: HEIGHT }}>
-          <Video.Base telem={source.spec} recording={player.spec} {...props} />
+          <Video.Base telem={{ live: source.spec, player: player.spec }} {...props} />
         </div>
       </Wrapper>,
     );

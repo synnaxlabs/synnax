@@ -278,10 +278,12 @@ var _ = Describe("Compaction on the pointer log", func() {
 	It("Should keep a segment whose dead share is under the threshold", func(
 		ctx SpecContext,
 	) {
-		old := sealed(ctx, data, telem.NewSeries(count(10)), last)
-		deleteRange(ctx, data, 2, 3)
+		old := sealed(ctx, data, telem.NewSeries(count(6<<13)), last)
+		size := files(data)[old]
+		// The delete frees one block of six, under the default threshold of a fifth.
+		deleteRange(ctx, data, 2, 2+1<<13)
 		Consistently(func() map[string]int64 { return files(data) }).
-			Should(HaveKeyWithValue(old, int64(80)))
+			Should(HaveKeyWithValue(old, size))
 	})
 
 	It("Should rewrite a segment that a delete cut while open", func(ctx SpecContext) {
