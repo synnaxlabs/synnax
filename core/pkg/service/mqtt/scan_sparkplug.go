@@ -10,10 +10,10 @@
 package mqtt
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -199,11 +199,11 @@ func sortedNodes(nodes map[sparkplug.NodeID]set.Set[string]) []browsedNode {
 		slices.Sort(n.Devices)
 		res = append(res, n)
 	}
-	sort.Slice(res, func(i, j int) bool {
-		if res[i].Group != res[j].Group {
-			return res[i].Group < res[j].Group
-		}
-		return res[i].EdgeNode < res[j].EdgeNode
+	slices.SortFunc(res, func(a, b browsedNode) int {
+		return cmp.Or(
+			cmp.Compare(a.Group, b.Group),
+			cmp.Compare(a.EdgeNode, b.EdgeNode),
+		)
 	})
 	return res
 }
@@ -332,11 +332,8 @@ func sortedTags(tags map[tagID]browsedTag) []browsedTag {
 	for _, t := range tags {
 		res = append(res, t)
 	}
-	sort.Slice(res, func(i, j int) bool {
-		if res[i].Device != res[j].Device {
-			return res[i].Device < res[j].Device
-		}
-		return res[i].Name < res[j].Name
+	slices.SortFunc(res, func(a, b browsedTag) int {
+		return cmp.Or(cmp.Compare(a.Device, b.Device), cmp.Compare(a.Name, b.Name))
 	})
 	return res
 }

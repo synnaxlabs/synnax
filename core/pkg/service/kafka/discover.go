@@ -583,9 +583,7 @@ func fetchSamples(
 			return nil, false, err
 		}
 		for topic, err := range failed {
-			if errs[topic] == nil {
-				errs[topic] = err
-			}
+			errs[topic] = cmp.Or(errs[topic], err)
 		}
 		if held.full && !newest {
 			break

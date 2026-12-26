@@ -134,9 +134,7 @@ func (s *Service) AnalyzeText(
 		)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
-	base := a.Base()
-	kept := slices.Concat(base.Reads, base.Writes)
-	root, _, err := s.checkedRoot(ctx, snap, lookups, kept)
+	root, _, err := s.checkedRoot(ctx, snap, lookups, a.Base())
 	if err != nil {
 		return nil, false, err
 	}

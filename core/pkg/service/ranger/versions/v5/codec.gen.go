@@ -12,7 +12,7 @@
 package v5
 
 import (
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"uuid"
 )

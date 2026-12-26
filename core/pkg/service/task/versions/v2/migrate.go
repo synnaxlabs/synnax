@@ -100,19 +100,8 @@ func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) err
 		key := uuid.New()
 		keys[old.Key] = key
 		oldKeys[i] = old.Key
-		configHash, err := hashConfig(old.Config)
-		if err != nil {
+		if tasks[i], err = migrateTask(old, key); err != nil {
 			return err
-		}
-		tasks[i] = Task{
-			Key:        key,
-			Rack:       rack.Key(old.Key >> 32),
-			Name:       old.Name,
-			Type:       old.Type,
-			Config:     old.Config,
-			ConfigHash: configHash,
-			Internal:   old.Internal,
-			Snapshot:   old.Snapshot,
 		}
 	}
 	byKey := make(map[Key]Task, len(tasks))
@@ -150,6 +139,24 @@ func migrateKeysToUUID(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) err
 		}
 	}
 	return nil
+}
+
+// migrateTask returns old as a task with key.
+func migrateTask(old v1.Task, key Key) (Task, error) {
+	configHash, err := hashConfig(old.Config)
+	if err != nil {
+		return Task{}, err
+	}
+	return Task{
+		Key:        key,
+		Rack:       rack.Key(old.Key >> 32),
+		Name:       old.Name,
+		Type:       old.Type,
+		Config:     old.Config,
+		ConfigHash: configHash,
+		Internal:   old.Internal,
+		Snapshot:   old.Snapshot,
+	}, nil
 }
 
 // parseLegacyKey parses a legacy uint64 task key out of a resource ID key, returning

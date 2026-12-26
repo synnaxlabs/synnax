@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
@@ -23,7 +24,7 @@ import (
 // Latest is the portable schema version stamped on exported bodies of every type in
 // this package and the highest version import accepts. It equals the current schema
 // version.
-const Latest = v0.Version
+const Latest = v1.Version
 
 // EnumerationLadder decodes Enumeration bodies stamped at any exported version and
 // migrates them to the current shape.
@@ -41,6 +42,16 @@ func decodeEnumeration(
 ) (Enumeration, error) {
 	switch version {
 	case v0.Version:
+		t0, err := imex.DecodeBlob[v0.Enumeration](data, "enumeration.Enumeration", version, opts...)
+		if err != nil {
+			return Enumeration{}, err
+		}
+		t1, err := v1.MigrateEnumeration(ctx, t0)
+		if err != nil {
+			return Enumeration{}, err
+		}
+		return t1, nil
+	case v1.Version:
 		return imex.DecodeBlob[Enumeration](data, "enumeration.Enumeration", version, opts...)
 	}
 	return Enumeration{}, imex.NewErrUnsupportedVersion("enumeration.Enumeration", version, Latest)

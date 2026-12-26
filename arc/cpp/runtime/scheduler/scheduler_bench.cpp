@@ -47,6 +47,8 @@ public:
     x::errors::Error next(node::Context &ctx) override {
         if (this->once && this->fired) return x::errors::NIL;
         this->fired = true;
+        // Without this, a node with no input edge runs in the first cycle only.
+        if (!this->once) ctx.mark_self_changed();
         for (size_t i = 0; i < this->truthy.size(); ++i)
             if (this->truthy[i]) ctx.mark_changed(i);
         return x::errors::NIL;

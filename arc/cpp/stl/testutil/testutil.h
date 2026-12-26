@@ -24,9 +24,9 @@
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/factory.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/types/types.h"
 
 namespace arc::stl::testutil {
@@ -194,10 +194,7 @@ using InputValue = std::variant<x::json::json, std::shared_ptr<VarBinding>>;
 
 /// @brief opens the runtime state of prog with no channels, and throws when it fails.
 inline std::shared_ptr<runtime::state::State> open_state(const ir::IR &prog) {
-    auto [state, err] = runtime::state::State::open(
-        runtime::state::Config{.ir = prog, .channels = {}},
-        runtime::errors::noop_handler
-    );
+    auto [state, err] = runtime::state::State::open(prog);
     if (err) throw std::runtime_error(err.message());
     return state;
 }

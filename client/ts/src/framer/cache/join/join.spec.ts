@@ -386,6 +386,34 @@ describe("Joins", () => {
     });
   });
 
+  it("should place every sample when frames of two stretches interleave", () => {
+    const { store, joins } = createJoins();
+    joins.landed(INDEX, joins.waiting(INDEX));
+    // A writer that stores, and a stream-only writer in the stretch above it.
+    const [stored, streamOnly] = [2n << 32n, 3n << 32n];
+    const turns: [number[], bigint][] = [
+      [[1, 2], stored],
+      [[3, 4], streamOnly],
+      [[5, 6], stored + 2n],
+      [[7, 8], streamOnly + 2n],
+      [[9, 10], stored + 4n],
+    ];
+    turns.forEach(([seconds, alignment]) => {
+      const stamps = createStamps(seconds, alignment);
+      const data = createData(
+        seconds.map((s) => s * 10),
+        alignment,
+      );
+      expect(write(joins, [INDEX, stamps], [DATA, data, stamps]).size).toBe(0);
+    });
+    const placed = store
+      .raw(DATA, BLOCK)
+      .fetched.flatMap((s) => Array.from(s).map(Number));
+    expect([...placed, ...streamed(store, DATA)]).toEqual([
+      10, 20, 30, 40, 50, 60, 70, 80, 90, 100,
+    ]);
+  });
+
   describe("invalidate", () => {
     it("should send back a member whose open block the change touches", () => {
       const { joins } = createJoined();

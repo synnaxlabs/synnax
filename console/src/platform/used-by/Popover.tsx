@@ -18,7 +18,8 @@ import { location, state } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { List, type Selects, type Use } from "@/platform/used-by/List";
+import { List, type Selects } from "@/platform/used-by/List";
+import type { Use } from "@/platform/used-by/uses";
 
 const POPOVER_LOCATION = {
   targetCorner: location.BOTTOM_RIGHT,

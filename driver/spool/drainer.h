@@ -18,7 +18,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <thread>
 #include <vector>
 
@@ -122,8 +121,8 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
 /// stores in part, it sends the samples that the Core lacks, with one writer for the
 /// channels of a time group that lack the same ones. It sends each set of consecutive
 /// other frames through one writer. When the Core refuses the commit of such a set, or
-/// a commit for another reason, it sends those frames one at a time, and drops and
-/// counts the ones with samples that the Core refuses. When the Core deleted some
+/// a commit for another reason, it sends those frames in smaller groups, and drops and
+/// counts the ones with samples that the Core refuses alone. When the Core deleted some
 /// channels of a segment, it sends the other channels, and drops and counts the samples
 /// of the deleted ones. It deletes and counts a segment of another cluster, and sets
 /// aside a segment that fails its checks.
@@ -150,103 +149,15 @@ class Drainer {
     /// @returns the head of each segment of keys that the drainer can read now.
     [[nodiscard]] std::map<std::uint64_t, Head>
     heads(const std::vector<std::uint64_t> &keys) const;
+    class Delivery;
     /// @brief sends the segment, and removes or sets it aside when done. Stops before
-    /// the first frame later than bound, and sets paused to its time.
-    x::errors::Error drain(
-        std::uint64_t key,
-        std::optional<x::telem::Timestamp> bound,
-        std::optional<x::telem::Timestamp> &paused
-    );
+    /// the first frame later than bound.
+    /// @returns the time of the frame it stopped at, and the error of the drain.
+    std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
+    drain(std::uint64_t key, std::optional<x::telem::Timestamp> bound);
     /// @returns an error when the Core that the client reaches is not the cluster of
     /// the drainer.
     [[nodiscard]] x::errors::Error check_cluster() const;
-    /// @brief writes frames through writer and commits them, and opens writer at the
-    /// first timestamp of the frames when it is not open. Drops and counts the frames
-    /// it cannot deliver, and sends no empty frame. ends holds the read offset of
-    /// reader after each frame. Adds to pruned the samples of deleted channels that it
-    /// removed from the frames that the Core committed and whose read offset the caller
-    /// still has to commit.
-    x::errors::Error flush(
-        Header &header,
-        std::optional<synnax::framer::Writer> &writer,
-        std::vector<x::telem::Frame> &frames,
-        const std::vector<std::uint64_t> &ends,
-        Reader &reader,
-        std::uint64_t &pruned
-    );
-    /// @brief sends each frame of frames from from to to through its own writer, and
-    /// after an overlap only the samples that the Core lacks. Drops and counts the
-    /// frames with samples that the Core refuses, and commits the read offset after
-    /// each frame. removed holds the samples of deleted channels that the drain already
-    /// removed from each frame.
-    x::errors::Error flush_each(
-        Header &header,
-        std::vector<x::telem::Frame> &frames,
-        const std::vector<std::uint64_t> &ends,
-        Reader &reader,
-        std::vector<std::uint64_t> &removed,
-        std::size_t from,
-        std::size_t to
-    );
-    /// @brief sends the samples of frames from from to to that the Core lacks. Adds the
-    /// samples of deleted channels that it removes to removed.
-    /// @returns the positions of the frames that lost a sample, or an error when the
-    /// frames must go again later.
-    std::pair<std::set<std::size_t>, x::errors::Error> flush_missing(
-        const Header &header,
-        const Reader &reader,
-        std::vector<x::telem::Frame> &frames,
-        std::vector<std::uint64_t> &removed,
-        std::size_t from,
-        std::size_t to,
-        const HeldTimes &held
-    ) const;
-    /// @brief sends frames after the Core refused them for err. After an overlap, it
-    /// skips the samples that the Core stores, and sends each set of consecutive frames
-    /// that the Core holds no part of through one writer. Else, it sends the frames one
-    /// at a time.
-    x::errors::Error flush_refused(
-        Header &header,
-        std::vector<x::telem::Frame> &frames,
-        const std::vector<std::uint64_t> &ends,
-        Reader &reader,
-        std::vector<std::uint64_t> &removed,
-        const x::errors::Error &err
-    );
-    /// @brief writes the frames of frames from from to to through writer, and commits
-    /// them. Adds the samples of deleted channels that it removes to removed.
-    x::errors::Error write_frames(
-        synnax::framer::Writer &writer,
-        const Header &header,
-        const Reader &reader,
-        std::vector<x::telem::Frame> &frames,
-        std::vector<std::uint64_t> &removed,
-        std::size_t from,
-        std::size_t to
-    ) const;
-    /// @returns the times of each frame of frames from from to to, as frame_times gives
-    /// them, without the channels that prune removed from header.
-    [[nodiscard]] static std::vector<std::vector<ChannelTime>> times_of(
-        const Header &header,
-        const std::vector<x::telem::Frame> &frames,
-        std::size_t from,
-        std::size_t to
-    );
-    /// @returns what the Core stores at times, from times_of.
-    [[nodiscard]] std::pair<HeldTimes, x::errors::Error> held_times(
-        const Header &header,
-        const std::vector<std::vector<ChannelTime>> &times
-    ) const;
-    /// @brief opens a writer for the channels of header at start. When the Core has
-    /// deleted some of the channels, it removes them from header and opens a writer for
-    /// the rest.
-    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
-    open(Header &header, x::telem::Timestamp start) const;
-    [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
-    open_writer(const Header &header, x::telem::Timestamp start) const;
-    /// @brief removes from header each channel that the Core does not have.
-    /// @returns true if it removed a channel.
-    bool prune(Header &header) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
 
 public:

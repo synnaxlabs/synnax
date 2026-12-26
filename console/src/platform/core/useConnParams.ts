@@ -25,7 +25,7 @@ interface StoredToken {
 /** What a client connects to and logs in as. A change to it needs a new client. */
 type Identity = Pick<
   Session.Core.Core,
-  "key" | "host" | "port" | "insecure" | "cnsa2" | "oidc" | "lastLogin"
+  "key" | "host" | "port" | "insecure" | "cnsa2" | "ca" | "oidc" | "lastLogin"
 >;
 
 const identityOf = ({
@@ -34,6 +34,7 @@ const identityOf = ({
   port,
   insecure,
   cnsa2,
+  ca,
   oidc,
   lastLogin,
 }: Session.Core.Core): Identity => ({
@@ -42,6 +43,7 @@ const identityOf = ({
   port,
   insecure,
   cnsa2,
+  ca,
   oidc,
   lastLogin,
 });

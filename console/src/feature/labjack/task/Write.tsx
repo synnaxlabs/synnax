@@ -236,6 +236,9 @@ const Form: FC = PlatformDevice.wrapTaskForm({
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _name,
+  _key,
+  openProject,
 ) => {
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
@@ -277,6 +280,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
         dev.properties,
+        openProject,
       );
       stateChannels.forEach((c, i) => {
         const { port, type } = stateChannelsToCreate[i];
@@ -293,6 +297,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
         dev.properties,
+        openProject,
       );
       commandChannels.forEach((c, i) => {
         const { port, type } = commandChannelsToCreate[i];

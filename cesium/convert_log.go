@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/convert"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -51,7 +52,7 @@ func convertRoot(
 	g.SetLimit(syncWidth)
 	for _, ch := range plan.Channels {
 		g.Go(func() error {
-			fs, err := o.fs.Sub(keyToDirName(ch.Key))
+			fs, err := o.fs.Sub(names.Dir(ch.Key))
 			if err != nil {
 				return err
 			}
@@ -61,7 +62,7 @@ func convertRoot(
 	olds := set.New[string]()
 	for _, ch := range plan.Snapshot.Channels {
 		for seg := range ch.All() {
-			olds.Add(dataFileName(ch.Key, seg.ID, seg.File))
+			olds.Add(names.Data(ch.Key, seg.ID, seg.File))
 		}
 	}
 	for name := range olds {
@@ -91,13 +92,13 @@ func unreadOf(fs xfs.FS, plan *convert.Plan) ([]UnreadFile, error) {
 		if slices.Contains(plan.Snapshot.Intents, s.Key) {
 			continue
 		}
-		dir := keyToDirName(s.Key)
+		dir := names.Dir(s.Key)
 		infos, err := fs.List(dir)
 		if err != nil {
 			return nil, err
 		}
 		if slices.ContainsFunc(infos, func(info os.FileInfo) bool {
-			return !undoneFile(info.Name())
+			return !names.IsUndone(info.Name())
 		}) {
 			unread = append(
 				unread,

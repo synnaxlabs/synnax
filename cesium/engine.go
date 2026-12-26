@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -78,8 +78,8 @@ type engine struct {
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
-	// compact rewrites the segments that pass the candidate test of the state.
-	compact *compactor
+	// rewrites wakes the compactor.
+	rewrites rewriteSignal
 	// bounds are the bounds at which an open segment seals.
 	bounds state.Bounds
 	// lateBounds are the bounds at which an open segment of a type with keyframes seals
@@ -140,6 +140,8 @@ type engine struct {
 	stored set.Set[ChannelKey]
 	// cover holds the dead segments until their files may go.
 	cover cover
+	// keys holds the keys that a call may not use, and the recorded clocks.
+	keys keys
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes chan struct{}
 	// closeErr is the error that run returns, which Close of the DB returns again.
@@ -153,17 +155,11 @@ type engine struct {
 	// logStopped closes once the log stops in the stop of run. The checkpointer stops
 	// after it.
 	logStopped chan struct{}
-	// check gives each unchecked version 0 segment its check file and its checks.
-	check *checker
 }
 
 // openEngine recovers the database of the root of o, or makes a new one in an empty
-// root or from the old layout in the root, and returns the recovered state. history
-// receives each change that the engine makes to stored data in the background.
-func openEngine(
-	o *options,
-	history func(context.Context, HistoryChange),
-) (*engine, *state.Snapshot, error) {
+// root or from the old layout in the root, and returns the recovered state.
+func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	r := &recovery{fs: o.fs, logSize: o.logFileSize, held: o.identity}
 	old, err := r.list()
 	if err != nil {
@@ -210,9 +206,6 @@ func openEngine(
 	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
 		return nil, nil, err
 	}
-	limit := newLimiter(o.clock, o.gcCfg.Rate)
-	e.check = newChecker(e, o.L, limit, o.gcCfg.TryInterval, history)
-	e.compact = newCompactor(e, limit)
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -251,6 +244,8 @@ func newEngine(o *options) *engine {
 		reserve:         o.logDeleteReserve,
 		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
 		cover:           newCover(),
+		keys:            newKeys(),
+		rewrites:        newRewriteSignal(),
 		appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),
@@ -603,11 +598,11 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, and signals the compactor for a record
-// that may make a candidate. A refusal fails the state, whose later calls return the
-// error, so the hook only hands it to the error handler. Once the stop of run starts,
-// the state stops before the log and run returns its error, so the hooks of the log
-// hand no error of the state to the error handler.
+// durable hands a durable entry to the state, and signals rewrites for a record that
+// may make a candidate. A refusal fails the state, whose later calls return the error,
+// so the hook only hands it to the error handler. Once the stop of run starts, the
+// state stops before the log and run returns its error, so the hooks of the log hand no
+// error of the state to the error handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -618,7 +613,7 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 	for _, r := range records {
 		switch r.(type) {
 		case *log.Tombstone, *log.Seal:
-			e.compact.signal()
+			e.rewrites.signal()
 			return
 		}
 	}
@@ -767,7 +762,7 @@ func (e *engine) readHandles(key ChannelKey, id uint64, file uint16) *segmentHan
 		e.handles.m[key] = segs
 	}
 	if hs = segs[id]; hs == nil {
-		hs = &segmentHandles{name: dataFileName(key, id, file)}
+		hs = &segmentHandles{name: names.Data(key, id, file)}
 		hs.idle, hs.all = hs.idleArr[:0], hs.allArr[:0]
 		segs[id] = hs
 	}
@@ -791,17 +786,28 @@ func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	return hs.close()
 }
 
+// background is the work that the caller of run gives it.
+type background struct {
+	// segment gets each segment that the orphan pass finds, before start.
+	segment func(ChannelKey, state.Segment)
+	// start starts the work once the orphan pass is done, which would remove a file in
+	// progress. The work ends with ctx or at the returned stop, which waits for it.
+	start func(ctx context.Context) (stop func())
+	// removeDeleted removes the files of the deleted keys.
+	removeDeleted func(ctx context.Context)
+}
+
 // run runs the owners until ctx is done or an owner fails, then stops them in order. It
-// runs the orphan pass first, then starts the check pass and the compactor, and calls
-// removeDeleted for each ask of askDelete.
+// runs the orphan pass first, then starts work, and removes the files of the deleted
+// keys for each ask of askDelete.
 //
-// The stop first stops the check pass, and waits for the compactor to drop its
-// rewrite. It then waits for the writer syncs, writer closes, and range deletes in
-// progress, then stops the state, so no Seal reaches the log after it stops, then the
-// log, so that its queued entries and its mark reach the file, then the checkpointer.
-// It then stops cover from removing files, and waits for the unlinks in flight, so no
-// file goes after run returns. The next Open removes the files that a read still held.
-func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) error {
+// The stop first stops work, and waits for it to end. It then waits for the writer
+// syncs, writer closes, and range deletes in progress, then stops the state, so no Seal
+// reaches the log after it stops, then the log, so that its queued entries and its mark
+// reach the file, then the checkpointer. It then stops cover from removing files, and
+// waits for the unlinks in flight, so no file goes after run returns. The next Open
+// removes the files that a read still held.
+func (e *engine) run(ctx context.Context, work background) error {
 	count := e.register()
 	if e.pending.Load() != nil {
 		if err := e.retryRestart(ctx); err != nil || e.pending.Load() != nil {
@@ -817,8 +823,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	var stateErr, logErr error
-	// served closes once the orphan pass, each removal of deleted files, the check
-	// pass, and the compactor end, as all four need the state and the log.
+	// served closes once the orphan pass, each removal of deleted files, and work end,
+	// as they need the state and the log.
 	served := make(chan struct{})
 	g.Go(func() error {
 		<-served
@@ -839,22 +845,12 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		e.ckpt.Run(ctx)
 		return nil
 	})
-	g.Go(func() error {
-		e.runCheck(ctx)
-		return nil
-	})
-	targets := e.orphanPass()
+	e.orphanPass(work.segment)
 	e.unregister(count)
 	close(e.ready)
-	e.check.start(targets)
-	compacted := make(chan struct{})
-	go func() {
-		defer close(compacted)
-		e.compact.run(ctx)
-	}()
-	e.serve(ctx, removeDeleted)
-	e.check.close()
-	<-compacted
+	stop := work.start(ctx)
+	e.serve(ctx, work.removeDeleted)
+	stop()
 	close(served)
 	if waitErr := g.Wait(); invariants.Enabled && waitErr != nil &&
 		stateErr == nil && logErr == nil {
@@ -865,28 +861,11 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	return e.finish(errors.Join(logErr, stateErr))
 }
 
-// runCheck runs the check pass until ctx is done. A failed state also fails each
-// owner, so the check pass only reports its error.
-func (e *engine) runCheck(ctx context.Context) {
-	if err := e.check.run(ctx); err != nil && ctx.Err() == nil {
-		e.errorHandler(
-			errors.Wrap(err, "the check of the converted segments stopped"),
-		)
-	}
-}
-
-// orphanPass runs the orphan pass on the executor and returns the targets of the
-// check pass. It reports a failed pass to the error handler.
-func (e *engine) orphanPass() []target {
-	var targets []target
+// orphanPass runs the orphan pass on the executor, and gives segment each segment that
+// it finds. It reports a failed pass to the error handler.
+func (e *engine) orphanPass(segment func(ChannelKey, state.Segment)) {
 	orphaned := make(chan error, 1)
-	e.exec(func() {
-		orphaned <- e.orphans(e.orphanHead, func(key ChannelKey, seg state.Segment) {
-			if t, ok := targetOf(key, seg); ok {
-				targets = append(targets, t)
-			}
-		})
-	})
+	e.exec(func() { orphaned <- e.orphans(e.orphanHead, segment) })
 	if err := <-orphaned; err != nil {
 		e.errorHandler(errors.Mark(errors.Wrap(
 			err,
@@ -894,7 +873,6 @@ func (e *engine) orphanPass() []target {
 		), ErrCleanFailed))
 	}
 	e.orphanHead = nil
-	return targets
 }
 
 func (e *engine) finish(err error) error {
@@ -984,26 +962,6 @@ func (e *engine) closeAllHandles() error {
 	return err
 }
 
-// segmentName returns the file name of segment id of key.
-func segmentName(key ChannelKey, id uint64) string {
-	return fmt.Sprintf("%d/%016x.seg", key, id)
-}
-
-// dataFileName returns the name of the file that holds the samples of segment id of
-// key: old data file n for a version 0 segment, whose n is not zero, and the segment
-// file otherwise. Only a sealed segment has an old data file.
-func dataFileName(key ChannelKey, id uint64, n uint16) string {
-	if n != 0 {
-		return fmt.Sprintf("%d/%d.domain", key, n)
-	}
-	return segmentName(key, id)
-}
-
-// checkName returns the file name of the check file of version 0 segment id of key.
-func checkName(key ChannelKey, id uint64) string {
-	return fmt.Sprintf("%d/%016x.chk", key, id)
-}
-
 // dataFS returns the file system that opens the data file of a segment whose old data
 // file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
 func (e *engine) dataFS(n uint16) xfs.FS {
@@ -1011,11 +969,6 @@ func (e *engine) dataFS(n uint16) xfs.FS {
 		return convert.OldFS{FS: e.fs}
 	}
 	return e.fs
-}
-
-// segmentFile reports whether name is the file of a segment or of its check.
-func segmentFile(name string) bool {
-	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
 // orphans removes each segment file of a channel directory that neither snapshot nor a
@@ -1048,7 +1001,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds.Add(dataFileName(key, seg.ID, seg.File))
+			olds.Add(names.Data(key, seg.ID, seg.File))
 			return
 		}
 		keep(key, seg)
@@ -1108,8 +1061,8 @@ func (e *engine) sweepDirs(
 			detached = append(detached, info.Name())
 			continue
 		}
-		key, err := dirNameToKey(info.Name())
-		if err != nil || unread.Contains(key) {
+		key, ok := names.ParseDir(info.Name())
+		if !ok || unread.Contains(key) {
 			continue
 		}
 		_, stored := slices.BinarySearch(keys, key)
@@ -1159,7 +1112,8 @@ func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
 // scanSegments calls f with each live record of keys, which rise, in one load. A switch
 // can move a record from the head to a part between loads. For a part that it cannot
 // read, it sends the error to the error handler and calls unread with the loaded
-// Channels of keys, while the parts that they name stay.
+// Channels of keys, while the parts that they name stay. It can call f with some
+// records of that part first.
 func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),
@@ -1248,7 +1202,7 @@ func (e *engine) orphansOf(
 	olds set.Set[string],
 	copies []string,
 ) ([]string, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
 		return nil, err
@@ -1265,13 +1219,14 @@ func (e *engine) orphansOf(
 				changed = e.oldCompaction(name, infos, olds) || changed
 			}
 		}
-		if !segmentFile(name) {
+		if !names.IsSegmentOrCheck(name) {
 			continue
 		}
-		if id, ok := numberOf(info.Name(), ".chk"); ok && checked.Contains(id) {
+		id, ok := names.ParseNumber(info.Name(), ".chk")
+		if ok && checked.Contains(id) {
 			continue
 		}
-		id, ok := numberOf(info.Name(), ".seg")
+		id, ok = names.ParseNumber(info.Name(), ".seg")
 		end, live := named[id]
 		if !ok || !live {
 			// No read opens a file that neither the state nor a part names, so no read
@@ -1442,7 +1397,7 @@ func (e *engine) readCommitted(
 		return com, nil
 	}
 	checks, err := e.readHandles(key, seg.ID, seg.File).
-		loadChecks(e.fs, checkName(key, seg.ID), com)
+		loadChecks(e.fs, names.Check(key, seg.ID), com)
 	if err != nil {
 		return segment.Committed{}, errors.Wrapf(err, "key %d", key)
 	}
