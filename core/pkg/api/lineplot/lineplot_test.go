@@ -292,13 +292,12 @@ var _ = Describe("Dispatch", func() {
 	It("Should stamp the dispatch key onto the action batch", func(ctx SpecContext) {
 		grant(ctx, access.ActionUpdate, u.ResourceID(), lp.ResourceID())
 		MustSucceed(dispatchAs(ctx, rename()))
-		Expect(
-			retrieveLinePlot(ctx, lp.Key).Name,
-		).To(Equal("Renamed " + lp.Key.String()))
+		Expect(retrieveLinePlot(ctx, lp.Key).Name).
+			To(Equal("Renamed " + lp.Key.String()))
 		Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
 			HaveField("Key", lp.Key),
 			HaveField("DispatchKey", "dk-dispatch"),
-			HaveField("Actions", []lineplot.Action{rename}),
+			HaveField("Actions", []lineplot.Action{rename()}),
 		)))
 	})
 })
