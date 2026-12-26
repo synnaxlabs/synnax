@@ -256,11 +256,8 @@ func storeBench(
 func floats(n int) telem.Series { return telem.NewSeries(make([]float32, n)) }
 
 // createIndexedChannels returns the given number of index channels, each with perIndex
-// float32 data channels that it indexes, and their keys, each index followed by its
-// data channels.
-func createIndexedChannels(
-	indexes, perIndex int,
-) ([]cesium.ChannelKey, []testutil.Channel) {
+// float32 data channels that it indexes, each index followed by its data channels.
+func createIndexedChannels(indexes, perIndex int) []testutil.Channel {
 	keys := benchRange(1, indexes*(1+perIndex))
 	channels := make([]testutil.Channel, len(keys))
 	for i, key := range keys {
@@ -274,12 +271,11 @@ func createIndexedChannels(
 			}
 		}
 	}
-	return keys, channels
+	return channels
 }
 
 // countSamples reads every sample of an iterator of cfg, span at a time, and returns
-// the
-// number read.
+// the number read.
 func countSamples(
 	ctx context.Context,
 	db *cesium.DB,

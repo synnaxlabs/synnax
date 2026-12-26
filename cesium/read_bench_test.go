@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -241,23 +243,37 @@ func BenchmarkReadWindow(b *testing.B) {
 			loopReaders(b, c.readers, func(r *rand.Rand) func() {
 				return func() {
 					first := stamps[r.IntN(c.stamps-c.samples+1)]
-					readWindow(b, db, first, c.samples)
+					if err := readWindow(
+						b.Context(),
+						db,
+						first,
+						c.samples,
+					); err != nil {
+						b.Error(err)
+					}
 				}
 			})
 		})
 	}
 }
 
-// readWindow reads n samples of the data channel, a millisecond apart, from the stamp
-// first.
-func readWindow(b *testing.B, db *cesium.DB, first telem.TimeStamp, n int) {
+// readWindow reads the data channel from the stamp first, and returns an error unless
+// it gets n samples a millisecond apart.
+func readWindow(
+	ctx context.Context,
+	db *cesium.DB,
+	first telem.TimeStamp,
+	n int,
+) error {
 	tr := first.Range(first + telem.TimeStamp(n-1)*telem.MillisecondTS + 1)
-	fr, err := db.Read(b.Context(), tr, benchKeys[1])
+	fr, err := db.Read(ctx, tr, benchKeys[1])
 	if err != nil {
-		b.Error(err)
-	} else if got := fr.Get(benchKeys[1]).Len(); got != int64(n) {
-		b.Errorf("read %d samples at %d, want %d", got, first, n)
+		return err
 	}
+	if got := fr.Get(benchKeys[1]).Len(); got != int64(n) {
+		return errors.Newf("read %d samples at %d, want %d", got, first, n)
+	}
+	return nil
 }
 
 // BenchmarkIterate moves the bounds of an open iterator to samples samples from a
@@ -400,7 +416,7 @@ func BenchmarkReadTimed(b *testing.B) {
 	for _, shape := range []struct{ clocks, perClock int }{{1, 1}, {1, 100}, {100, 1}} {
 		name := fmt.Sprintf("clocks=%d/perClock=%d", shape.clocks, shape.perClock)
 		b.Run(name, func(b *testing.B) {
-			_, chs := createIndexedChannels(shape.clocks, shape.perClock)
+			chs := createIndexedChannels(shape.clocks, shape.perClock)
 			root := xfs.NewMem()
 			var data []cesium.ChannelKey
 			for _, ch := range chs {
@@ -493,7 +509,10 @@ func readStringWindow(b *testing.B, size, total int, cold bool) {
 				db, end = openBench(b, root)
 				b.StartTimer()
 			}
-			readWindow(b, db, stamps[r.IntN(total-n)], n)
+			first := stamps[r.IntN(total-n)]
+			if err := readWindow(b.Context(), db, first, n); err != nil {
+				b.Error(err)
+			}
 		}
 	})
 	b.StopTimer()
@@ -617,22 +636,20 @@ func BenchmarkReadParts(b *testing.B) {
 	}
 }
 
-func benchmarkReadParts(
-	b *testing.B,
-	count int,
-	parted bool,
-	cache, span string,
-	readers int,
-) {
+// perPart is the number of samples of each day that storeParts stores.
+const perPart = 100
+
+// storeParts returns a closed database of count sealed days, each in a part of its own
+// when parted is set.
+func storeParts(b *testing.B, count int, parted bool) *dailyDB {
 	b.Helper()
-	const perDay = 100
 	size, parts := telem.Size(0), 0
 	if parted {
 		size, parts = telem.Byte, count
 	}
 	d := openDailyDB(b, size)
 	for i := range count {
-		storeDays(b, d.db, benchKeys, i*perDay, perDay)
+		storeDays(b, d.db, benchKeys, i*perPart, perPart)
 		d.pass()
 	}
 	// The extra switch parts the last sealed segments.
@@ -650,22 +667,38 @@ func benchmarkReadParts(
 	if parts != 0 {
 		b.Fatalf("%d parts are missing", parts)
 	}
-	// open opens a copy of the files, so cold reads share no cached state.
-	open := func() (*cesium.DB, func()) {
-		fs := xfs.NewMem()
-		if err := xfs.CopyDir(d.fs, fs, ""); err != nil {
-			b.Fatal(err)
-		}
-		db, end := d.open(fs)
-		storeDays(b, db, benchKeys, count*perDay, 1)
-		return db, end
+	return d
+}
+
+// openParts opens a copy of the files of d, which holds count days, and stores a sample
+// after them. The copy shares no cached state with d.
+func openParts(b *testing.B, d *dailyDB, count int) (*cesium.DB, func()) {
+	b.Helper()
+	fs := xfs.NewMem()
+	if err := xfs.CopyDir(d.fs, fs, ""); err != nil {
+		b.Fatal(err)
 	}
+	db, end := d.open(fs)
+	storeDays(b, db, benchKeys, count*perPart, 1)
+	return db, end
+}
+
+func benchmarkReadParts(
+	b *testing.B,
+	count int,
+	parted bool,
+	cache, span string,
+	readers int,
+) {
+	b.Helper()
+	d := storeParts(b, count, parted)
 	read := func(db *cesium.DB, first bool) {
-		bounds, want := secondAt((count-1)*perDay).Range(telem.TimeStampMax), perDay+1
+		last := secondAt((count - 1) * perPart)
+		bounds, want := last.Range(telem.TimeStampMax), perPart+1
 		if span == "full" {
-			bounds, want = telem.TimeRangeMax, count*perDay+1
+			bounds, want = telem.TimeRangeMax, count*perPart+1
 		} else if first && span == "alternate" {
-			bounds, want = secondAt(0).Range(secondAt(perDay)), perDay
+			bounds, want = secondAt(0).Range(secondAt(perPart)), perPart
 		}
 		got, err := countSamples(b.Context(), db, cesium.IteratorConfig{
 			Bounds:   bounds,
@@ -678,7 +711,7 @@ func benchmarkReadParts(
 		}
 	}
 	if cache == "warm" {
-		db, end := open()
+		db, end := openParts(b, d, count)
 		defer end()
 		read(db, false)
 		read(db, true)
@@ -693,7 +726,7 @@ func benchmarkReadParts(
 	b.ResetTimer()
 	for i := 0; i < b.N; i += readers {
 		b.StopTimer()
-		db, end := open()
+		db, end := openParts(b, d, count)
 		var wg sync.WaitGroup
 		b.StartTimer()
 		for range min(readers, b.N-i) {
@@ -743,7 +776,12 @@ func BenchmarkReadProgressions(b *testing.B) {
 				}},
 				{"seek", seekRandom(b, db, stamps)},
 				{"point", func(r *rand.Rand) func() {
-					return func() { readWindow(b, db, stamps[r.IntN(n)], 1) }
+					return func() {
+						first := stamps[r.IntN(n)]
+						if err := readWindow(b.Context(), db, first, 1); err != nil {
+							b.Error(err)
+						}
+					}
 				}},
 			} {
 				b.Run(

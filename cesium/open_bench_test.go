@@ -300,59 +300,22 @@ func fillFirstLog(b *testing.B, fs xfs.FS, at int64) int {
 // converts it: groups of an index and 9 data channels, each with one domain of 1,000
 // samples in each of its data files.
 func BenchmarkConvert(b *testing.B) {
-	const samples = 1_000
 	for _, keys := range []int{100, 1_000} {
 		for _, files := range []int{1, 16} {
 			b.Run(fmt.Sprintf("keys=%d/files=%d", keys, files), func(b *testing.B) {
-				_, chs := createIndexedChannels(keys/10, 9)
-				old := make([]oldlayout.Key, len(chs))
-				for i, ch := range chs {
-					k := oldlayout.Key{
-						Channel: oldChannel(ch),
-						Counter: uint32(files),
-						Files:   make(map[uint16][]byte, files),
-					}
-					for f := range files {
-						stamps := benchStamps(
-							samples, secondAt(f*samples), telem.SecondTS,
-						)
-						data := floats(samples)
-						if ch.IsIndex {
-							data = telem.NewSeries(stamps)
-						}
-						k.Files[uint16(f+1)] = data.Data
-						k.Pointers = append(k.Pointers, oldlayout.Pointer{
-							TimeRange: stamps[0].Range(stamps[samples-1] + 1),
-							File:      uint16(f + 1),
-							Size:      uint32(len(data.Data)),
-						})
-					}
-					old[i] = k
-				}
+				old := oldKeys(keys, files)
 				dir := b.TempDir()
 				for i := 0; b.Loop(); i++ {
 					b.StopTimer()
 					name := fmt.Sprintf("%s/%d", dir, i)
-					root, err := xfs.Default.Sub(name)
-					if err != nil {
-						b.Fatal(err)
-					}
-					if err = oldlayout.Write(root, old...); err != nil {
-						b.Fatal(err)
-					}
-					syncFiles(b, root)
+					root := writeOld(b, name, old)
 					b.StartTimer()
 					db, err := cesium.Open(b.Context(), "", cesium.WithFS(root))
 					if err != nil {
 						b.Fatal(err)
 					}
 					b.StopTimer()
-					if err = db.Close(b.Context()); err != nil {
-						b.Fatal(err)
-					}
-					if id, _, err := cesium.RootIdentity(root); err != nil || id == 0 {
-						b.Fatalf("the open converted nothing: %v", err)
-					}
+					closeConverted(b, db, root)
 					if err = os.RemoveAll(name); err != nil {
 						b.Fatal(err)
 					}
@@ -360,6 +323,62 @@ func BenchmarkConvert(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// oldKeys returns count channels of the old layout, in groups of an index and 9 data
+// channels, each with one domain of 1,000 samples in each of files data files.
+func oldKeys(count, files int) []oldlayout.Key {
+	const samples = 1_000
+	chs := createIndexedChannels(count/10, 9)
+	old := make([]oldlayout.Key, len(chs))
+	for i, ch := range chs {
+		k := oldlayout.Key{
+			Channel: oldChannel(ch),
+			Counter: uint32(files),
+			Files:   make(map[uint16][]byte, files),
+		}
+		for f := range files {
+			stamps := benchStamps(samples, secondAt(f*samples), telem.SecondTS)
+			data := floats(samples)
+			if ch.IsIndex {
+				data = telem.NewSeries(stamps)
+			}
+			k.Files[uint16(f+1)] = data.Data
+			k.Pointers = append(k.Pointers, oldlayout.Pointer{
+				TimeRange: stamps[0].Range(stamps[samples-1] + 1),
+				File:      uint16(f + 1),
+				Size:      uint32(len(data.Data)),
+			})
+		}
+		old[i] = k
+	}
+	return old
+}
+
+// writeOld writes keys in the old layout to a new root at the path name on disk, and
+// syncs them.
+func writeOld(b *testing.B, name string, keys []oldlayout.Key) xfs.FS {
+	b.Helper()
+	root, err := xfs.Default.Sub(name)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = oldlayout.Write(root, keys...); err != nil {
+		b.Fatal(err)
+	}
+	syncFiles(b, root)
+	return root
+}
+
+// closeConverted closes db, and fails b when its open did not convert root.
+func closeConverted(b *testing.B, db *cesium.DB, root xfs.FS) {
+	b.Helper()
+	if err := db.Close(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	if id, _, err := cesium.RootIdentity(root); err != nil || id == 0 {
+		b.Fatalf("the open converted nothing: %v", err)
 	}
 }
 

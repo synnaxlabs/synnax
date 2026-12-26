@@ -227,9 +227,8 @@ func BenchmarkEncode(b *testing.B) {
 // a millisecond, beside background work: none; the roll of a file about every 50
 // writes; the encoding of a clock of 64 MiB at the default rate; the delete of the
 // middle half of a 64 MiB segment; or that delete and the rewrite that follows it, at a
-// rate. A window of an iteration
-// lasts a second, or as long as its work. It reports the p50, p99, and max of the times
-// of the Writes in the windows, and their count.
+// rate. A window of an iteration lasts a second, or as long as its work. It reports the
+// p50, p99, and max of the times of the Writes in the windows, and their count.
 func BenchmarkWriteLatency(b *testing.B) {
 	for _, shape := range []struct {
 		name              string
@@ -265,7 +264,7 @@ func BenchmarkWriteLatency(b *testing.B) {
 			) {
 				bench := openCompactBench(b, c.opt)
 				l := openLive(b, bench.db, shape.channels, shape.samples)
-				var took []time.Duration
+				took := make([]time.Duration, 0, 1_000*b.N)
 				b.ResetTimer()
 				for i := range b.N {
 					b.StopTimer()
