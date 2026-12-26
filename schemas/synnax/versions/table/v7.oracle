@@ -148,17 +148,17 @@ CellConfig union on variant extends v6.CellConfig {
         }
     }
     readout extends vis.ReadoutConfig {
-        level           text.Level = text.LevelH5 {
+        level     text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
         }
-        location        spatial.LocationXY? {
+        location  spatial.LocationXY? {
             @doc value """
                 is where the cell places a number beside a visible sparkline. Absent
                 places it at the left center. A cell with no sparkline centers its
                 content.
             """
         }
-        sparkline       Sparkline = {} {
+        sparkline Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
 
