@@ -95,7 +95,7 @@ const listElements = (array: TagNode): Device.BrowseResult<TagNode> => {
     const suffix = `[${index.toReversed().join(",")}]`;
     return createTag(array.key + suffix, array.name + suffix, { ...array, dims: [] });
   });
-  return { nodes, truncated: count > nodes.length };
+  return { nodes, truncatedAt: count > nodes.length ? nodes.length : undefined };
 };
 
 /** Lists what is in a structure, or all tags without one. */
@@ -130,7 +130,7 @@ const listTags = async (list: List): Promise<Device.BrowseResult<TagNode>> => {
   return {
     nodes: [...tags, ...Array.from(programs.keys(), createProgram)],
     children: programs,
-    truncated,
+    truncatedAt: truncated ? items.length : undefined,
   };
 };
 
@@ -139,8 +139,8 @@ const listChildren = async (
   node: TagNode,
 ): Promise<Device.BrowseResult<TagNode>> => {
   if (isProgram(node)) {
-    const { children, truncated } = await listTags(list);
-    return { nodes: children?.get(node.key) ?? [], truncated };
+    const { children, truncatedAt } = await listTags(list);
+    return { nodes: children?.get(node.key) ?? [], truncatedAt };
   }
   if (node.dims.length > 0) return listElements(node);
   const { items, truncated } = await list(node.structure);
@@ -148,7 +148,7 @@ const listChildren = async (
     nodes: items.map((item) =>
       createTag(`${node.key}.${item.name}`, `${node.name}.${item.name}`, item),
     ),
-    truncated,
+    truncatedAt: truncated ? items.length : undefined,
   };
 };
 
@@ -165,6 +165,9 @@ export const browse = async (
 const MAX_FOUND = 1000;
 
 const LIMIT_NOTE = `The search stops at ${MAX_FOUND.toLocaleString()} tags. Drag smaller parts to add the rest.`;
+
+const CUT_NOTE =
+  "A list stopped at a limit, so some tags can be missing. To use a missing tag, add a channel and type the tag.";
 
 /** @returns the tags under the nodes that a task channel can hold. */
 export const findTags = async (
@@ -184,10 +187,11 @@ export const findTags = async (
   };
   const found: TagNode[] = [];
   const unread: TagNode[] = [];
-  let truncated = false;
+  let full = false;
+  let cut = false;
   const visit = async (node: TagNode): Promise<void> => {
     if (found.length === MAX_FOUND) {
-      truncated = true;
+      full = true;
       return;
     }
     if (isReadable(node)) {
@@ -199,15 +203,16 @@ export const findTags = async (
       return;
     }
     const children = await listChildren(listOnce, node);
-    truncated ||= children.truncated ?? false;
+    if (children.truncatedAt != null) cut = true;
     for (const child of children.nodes) {
       await visit(child);
-      if (truncated) return;
+      if (full) return;
     }
   };
   for (const node of nodes) await visit(node);
   const notes: string[] = [];
-  if (truncated) notes.push(LIMIT_NOTE);
+  if (full) notes.push(LIMIT_NOTE);
+  else if (cut) notes.push(CUT_NOTE);
   if (unread.length > 0)
     notes.push(
       `Synnax does not read ${strings.count(unread.length, "tag")} of other types, such as ${unread[0].name} (${formatType(unread[0])}).`,

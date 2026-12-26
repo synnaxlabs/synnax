@@ -103,6 +103,31 @@ describe("findTags", () => {
     );
   });
 
+  it("should find 1,000 tags in an array whose list of elements is cut", async () => {
+    const { tags, missing } = await search(
+      { tags: [createItem("Log", { dims: [10_001] })] },
+      ["Log"],
+    );
+    expect(tags).toHaveLength(1000);
+    expect(missing).toBe(
+      "The search stops at 1,000 tags. Drag smaller parts to add the rest.",
+    );
+  });
+
+  it("should find each listed tag of a program when a limit cuts the list", async () => {
+    const { tags, missing } = await search(
+      {
+        tags: [createItem("Program:Main.Rate"), createItem("Program:Main.Speed")],
+        truncated: true,
+      },
+      ["Main"],
+    );
+    expect(tags).toEqual(["Program:Main.Rate", "Program:Main.Speed"]);
+    expect(missing).toBe(
+      "A list stopped at a limit, so some tags can be missing. To use a missing tag, add a channel and type the tag.",
+    );
+  });
+
   it("should not call exactly 1,000 tags a cut list", async () => {
     const { tags, missing } = await search(
       { tags: [createItem("Log", { dims: [1000] })] },

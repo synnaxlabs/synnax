@@ -96,7 +96,7 @@ export const Browser = ({ target }: BrowserProps) => {
     // The warning says why the children leave out the members of the node's structure.
     return {
       nodes,
-      truncated,
+      truncatedAt: truncated ? nodes.length : undefined,
       warning: res.variant === "warning" ? res.description : undefined,
     };
   };

@@ -114,9 +114,9 @@ describe("Browser", () => {
     expect((await findItem(/Span/)).getAttribute("draggable")).not.toBe("true");
   });
 
-  it("should warn when a limit cuts the list", async () => {
+  it("should count the tags of programs when a limit cuts the list", async () => {
     const { controller, statuses } = await renderBrowser({
-      tags: [PRESSURE],
+      tags: [PRESSURE, RATE, createItem("Program:Main.Speed")],
       truncated: true,
     });
     await waitFor(() =>
@@ -124,7 +124,7 @@ describe("Browser", () => {
         expect.objectContaining({
           variant: "warning",
           name: controller.name,
-          message: "Showing the first 1 tag",
+          message: "Showing the first 3 tags",
         }),
       ),
     );
