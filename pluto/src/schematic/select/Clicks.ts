@@ -12,26 +12,15 @@ import { xy } from "@synnaxlabs/x";
 import { useOptionsStore, useReactFlowStoreApi } from "@xyflow/react";
 import { useEffect } from "react";
 
+import type { Selection } from "@/schematic/select/useSelection";
 import { useHits } from "@/schematic/useHits";
 import { Diagram } from "@/vis/diagram";
 
 /** CLICK_SLOP is how far, in screen pixels, a press may move and still be a click. */
 const CLICK_SLOP = 3;
 
-export interface SelectionClicksProps {
-  editable: boolean;
-  selected?: readonly string[];
-  /**
-   * Handles a click with no drag on an item, or on empty canvas when the item is null.
-   * inBox is whether the click landed in the box around a selection.
-   * @returns whether it handled the click. A handled click reaches nothing else.
-   */
-  onClick: (
-    item: string | null,
-    shift: boolean,
-    inBox: boolean,
-    before: readonly string[],
-  ) => boolean;
+export interface ClicksProps {
+  selection: Selection;
 }
 
 interface Press {
@@ -43,29 +32,24 @@ interface Press {
 const clientOf = (e: MouseEvent): xy.XY => ({ x: e.clientX, y: e.clientY });
 
 /**
- * SelectionClicks gives the schematic the clicks that React Flow keeps: a click in the
- * box around a selection, which covers the items in it, and a click on an item of a
- * selection. Render it inside the diagram.
+ * Clicks gives a selection the clicks that React Flow keeps: a click in the box around
+ * a selection, which covers the items in it, and a click on an item of a selection.
+ * Render it inside the diagram, in edit mode.
  */
-export const SelectionClicks = ({
-  editable,
-  selected,
-  onClick,
-}: SelectionClicksProps): null => {
+export const Clicks = ({ selection }: ClicksProps): null => {
   const store = useReactFlowStoreApi();
   const hits = useHits();
   const domNode = useOptionsStore((s) => s.domNode);
-  const selectedRef = useSyncedRef(selected);
-  const onClickRef = useSyncedRef(onClick);
+  const selectionRef = useSyncedRef(selection);
 
   useEffect(() => {
-    if (!editable || domNode == null) return;
+    if (domNode == null) return;
     let press: Press | null = null;
     const handlePointerDown = (e: PointerEvent): void => {
       press =
         e.button === 0 && e.target instanceof Element
           ? {
-              before: selectedRef.current ?? [],
+              before: selectionRef.current.ref.current,
               at: clientOf(e),
               inBox: e.target.closest(Diagram.BOX_SELECTOR) != null,
             }
@@ -81,7 +65,8 @@ export const SelectionClicks = ({
         ? hits.itemAt(client)
         : (e.target.closest(Diagram.ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
       const shift = Diagram.MULTI_SELECT_KEYS.some((k) => e.getModifierState(k));
-      if (!onClickRef.current(item, shift, start.inBox, start.before)) return;
+      const { inBox, before } = start;
+      if (!selectionRef.current.click({ item, shift, inBox, before })) return;
       e.stopPropagation();
       store.optionsStore.setState({ nodesSelectionActive: false });
     };
@@ -91,6 +76,6 @@ export const SelectionClicks = ({
       domNode.removeEventListener("pointerdown", handlePointerDown, true);
       domNode.removeEventListener("click", handleClick, true);
     };
-  }, [editable, domNode, store, hits, onClickRef, selectedRef]);
+  }, [domNode, store, hits, selectionRef]);
   return null;
 };

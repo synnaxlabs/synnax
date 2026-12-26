@@ -14,7 +14,8 @@ import { Node } from "@/schematic/node";
 
 export interface TargetParams {
   selected: readonly string[];
-  configs: Record<string, ElementConfig>;
+  /** readConfig returns the config of a node or a line. */
+  readConfig: (key: string) => ElementConfig | undefined;
   parentOf: Map<string, string>;
   lines: readonly Group.Line[];
 }
@@ -26,19 +27,19 @@ export interface TargetParams {
  */
 export const targetOf = ({
   selected,
-  configs,
+  readConfig,
   parentOf,
   lines,
 }: TargetParams): Target => {
-  const units = Group.unitsOf(selected, parentOf, lines).filter(
-    (k) => configs[k] != null,
+  const configs = Group.unitsOf(selected, parentOf, lines).flatMap(
+    (k) => readConfig(k) ?? [],
   );
-  const nodes = units.filter((k) => Node.isConfig(configs[k]));
-  const lineCount = units.length - nodes.length;
+  const nodes = configs.filter(Node.isConfig);
+  const lineCount = configs.length - nodes.length;
   if (nodes.length === 0) {
     if (lineCount === 0) return "canvas";
     return lineCount === 1 ? "line" : "lines";
   }
   if (nodes.length > 1 || lineCount > 0) return "symbols";
-  return Node.GroupBox.isConfig(configs[nodes[0]]) ? "group" : "symbol";
+  return Node.GroupBox.isConfig(nodes[0]) ? "group" : "symbol";
 };

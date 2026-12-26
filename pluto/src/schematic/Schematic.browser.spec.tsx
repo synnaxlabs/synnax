@@ -12,13 +12,13 @@ import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/te
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
-import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import {
+  type CSSProperties,
   type FC,
   Fragment,
   type PropsWithChildren,
@@ -27,16 +27,8 @@ import {
   useEffect,
   useState,
 } from "react";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  type Mock,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { describe, expect, it, type Mock, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -55,19 +47,6 @@ import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
-
-const RECT = mockBoundingClientRect(0, 0, 1000, 500)();
-
-// Notifies at once, so the schematic measures the fixed box below. Nodes stay
-// unmeasured.
-class ImmediateResizeObserver {
-  constructor(private readonly notify: (entries: ResizeObserverEntry[]) => void) {}
-  observe(el: Element): void {
-    if (!el.classList.contains("react-flow__node")) this.notify([]);
-  }
-  unobserve(): void {}
-  disconnect(): void {}
-}
 
 const PUMP: schematic.New["nodes"] = [
   {
@@ -91,6 +70,9 @@ interface RenderOptions {
   Themed?: FC<PropsWithChildren>;
   children?: ReactNode;
 }
+
+// The schematic fills its parent, and React Flow shows no symbol without a size.
+const SIZE: CSSProperties = { width: 1000, height: 500 };
 
 const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
@@ -153,7 +135,9 @@ const renderSchematic = async (
   await act(async () => {
     utils = render(
       <Themed>
-        <View />
+        <div style={SIZE}>
+          <View />
+        </div>
       </Themed>,
       { wrapper },
     );
@@ -176,18 +160,6 @@ const STALE_REGISTRY: aether.ComponentRegistry = {
 };
 
 describe("Schematic", () => {
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(RECT.width);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(RECT.height);
-  });
-
-  afterAll(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
-
   describe("lens", () => {
     // Returns the CSS filter of the pump, which the tank variant draws.
     const filterOf = (utils: ReturnType<typeof render>): string => {
@@ -1321,12 +1293,12 @@ describe("Schematic", () => {
       if (el == null) throw new Error("no stale badge yet");
       return el;
     });
-    fireEvent.mouseMove(badge);
+    // The badge takes no pointer, so the pointer reaches the symbol under it.
+    await userEvent.hover(badge, { force: true });
     await utils.findByText(command.name, undefined, { timeout: 3000 });
     const icon = utils.container.querySelector<HTMLElement>(".pluto-control-icon");
     if (icon == null) throw new Error("no control icon");
-    fireEvent.mouseMove(icon);
-    fireEvent.pointerOver(icon);
+    await userEvent.hover(icon);
     await waitFor(() => expect(utils.queryByText(command.name)).toBeNull());
   });
 
@@ -1410,7 +1382,7 @@ describe("Schematic", () => {
       if (el == null) throw new Error("no symbol button yet");
       return el;
     });
-    fireEvent.mouseMove(button);
+    await userEvent.hover(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
     fireEvent.click(button);
     const close = await utils.findByRole("menuitem", { name: "Close", hidden: true });
@@ -1426,11 +1398,9 @@ describe("Schematic", () => {
 
   it("should keep the tooltip hidden after a pick off the node", async () => {
     const { utils, button, close } = await openValveMenu();
-    fireEvent.mouseMove(close);
-    fireEvent.click(close);
-    await act(async () => {});
+    await userEvent.click(close);
     expect(utils.queryByText("Stale timeout")).toBeNull();
-    fireEvent.mouseMove(button);
+    await userEvent.hover(button);
     await utils.findByText("Stale timeout", undefined, { timeout: 3000 });
   });
 });

@@ -13,13 +13,20 @@ import {
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uuid, xy } from "@synnaxlabs/x";
+import { useReactFlow } from "@xyflow/react";
 
+import { Channel } from "@/channel";
 import { Drop } from "@/schematic/drop";
+import { useAddNode } from "@/schematic/editor";
 import { Group } from "@/schematic/group";
+import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Node } from "@/schematic/node";
 import { useRead, useSingleDispatch } from "@/schematic/queries";
+import { Scope } from "@/schematic/scope";
+import type { Hits } from "@/schematic/useHits";
 import { Synnax } from "@/synnax";
 
 // The space, in diagram pixels, between the tops of the symbols in a column.
@@ -40,7 +47,7 @@ const specOf = async (
   }
 };
 
-export interface UseDropChannelsParams {
+interface UseDropChannelsParams {
   /** Called with the keys of the symbols that a drop makes or binds. */
   onSelectionChange?: (keys: string[]) => void;
 }
@@ -53,14 +60,10 @@ export interface UseDropChannelsParams {
  * step, and it selects what it made or bound.
  * @param target - The key of the node under the pointer, if any.
  */
-export type DropChannels = (
-  keys: channel.Key[],
-  position: xy.XY,
-  target?: string,
-) => void;
+type DropChannels = (keys: channel.Key[], position: xy.XY, target?: string) => void;
 
 /** @returns a function that drops channels on the schematic in scope. */
-export const useDropChannels = ({
+const useDropChannels = ({
   onSelectionChange,
 }: UseDropChannelsParams): DropChannels => {
   const read = useRead();
@@ -102,4 +105,58 @@ export const useDropChannels = ({
       dispatch(nodes.map((node) => schematic.setNode({ node })));
       onSelectionChange?.(nodes.map((n) => n.key));
     }, "Failed to drop channels");
+};
+
+const NODE_SELECTOR = ".react-flow__node";
+
+export interface UseDropParams extends UseDropChannelsParams {
+  editable: boolean;
+  hits: Hits;
+  /** Called after each drop from outside the canvas. */
+  onDrop: () => void;
+}
+
+/** useDrop takes the symbols and the channels that a person drops on the canvas. */
+export const useDrop = ({
+  editable,
+  hits,
+  onDrop,
+  onSelectionChange,
+}: UseDropParams): Haul.UseDropReturn => {
+  const read = useRead();
+  const addNode = useAddNode();
+  const dropChannels = useDropChannels({ onSelectionChange });
+  const { screenToFlowPosition } = useReactFlow();
+  const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
+    const symbols = filterHaulItems(items);
+    const channels = Channel.filterHaulItems(items);
+    const dropped = [...symbols, ...channels];
+    if (event == null) return dropped;
+    const client = xy.construct(event);
+    const position = xy.truncate(screenToFlowPosition(client), 0);
+    // A part dropped inside a container joins it.
+    const parent = Group.containerAt(read()?.nodes ?? [], position) ?? undefined;
+    symbols.forEach(({ data }) => addNode({ ...data, position, parent }));
+    if (channels.length > 0) {
+      const target = event.target instanceof Element ? event.target : null;
+      const node =
+        hits.nodeInBox(target, client) ??
+        target?.closest(NODE_SELECTOR)?.getAttribute("data-id");
+      dropChannels(
+        channels.map((c) => c.key),
+        position,
+        node ?? undefined,
+      );
+    }
+    onDrop();
+    return dropped;
+  };
+  // In view mode, a drop could rebind the channel of a symbol that runs hardware.
+  return Haul.useDropTarget({
+    type: "Schematic",
+    key: Scope.use(),
+    canDrop: (props) =>
+      editable && (canDropHaulItem(props) || Channel.canDropHaulItem(props)),
+    onDrop: handleDrop,
+  });
 };

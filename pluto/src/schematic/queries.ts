@@ -364,6 +364,20 @@ export const useRead = (): (() => schematic.Schematic | null) => {
 };
 
 /**
+ * useReadConfig returns a function that reads the config of a node or a line in the
+ * cached schematic when it is called. Its caller does not render again when the
+ * schematic changes.
+ */
+export const useReadConfig = (): ((elKey: string) => ElementConfig | undefined) => {
+  const client = Synnax.use();
+  const read = useRead();
+  return (elKey) => {
+    const s = read();
+    return s == null ? undefined : client?.schematics.configsOf(s)[elKey];
+  };
+};
+
+/**
  * Edit builds the actions of an edit from the schematic as it is now, and dispatches
  * them as one undoable step. It returns whether the edit changed the schematic: not
  * while the schematic is not loaded, or when there are no actions.
@@ -427,7 +441,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 /**
  * useGroup returns a callback that groups the given selection, dispatched as a
  * single undoable step. Returns the keys to select, the new group first, or null
- * when the selection cannot be grouped.
+ * when the selection cannot be grouped, as when a lock holds all of it.
  */
 export const useGroup = (): ((selected: readonly string[]) => string[] | null) => {
   const read = useRead();
@@ -435,7 +449,11 @@ export const useGroup = (): ((selected: readonly string[]) => string[] | null) =
   return (selected) => {
     const s = read();
     if (s == null) return null;
-    const result = Group.createActions({ selected, nodes: s.nodes });
+    const { nodes, edges } = s;
+    const parentOf = Group.buildParentOf(nodes);
+    const pinned = Group.pinnedOf(nodes, edges);
+    if (Group.isLocked({ keys: selected, parentOf, lines: edges, pinned })) return null;
+    const result = Group.createActions({ selected, nodes });
     if (result == null) return null;
     dispatch(result.actions);
     return result.selection;
@@ -444,8 +462,8 @@ export const useGroup = (): ((selected: readonly string[]) => string[] | null) =
 
 /**
  * useUngroup returns a callback that dissolves the groups the given selection
- * resolves to, dispatched as a single undoable step. Returns the freed member
- * keys, or null when the selection touches no group.
+ * resolves to, dispatched as a single undoable step, but for those a lock holds.
+ * Returns the freed member keys, or null when the selection touches no group.
  */
 export const useUngroup = (): ((selected: readonly string[]) => string[] | null) => {
   const read = useRead();
@@ -453,7 +471,9 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
   return (selected) => {
     const s = read();
     if (s == null) return null;
-    const result = Group.ungroupActions(selected, s.nodes);
+    const pinned = Group.pinnedOf(s.nodes, s.edges);
+    const free = selected.filter((k) => !pinned.has(k));
+    const result = Group.ungroupActions(free, s.nodes);
     if (result == null) return null;
     dispatch(result.actions);
     return result.freed;
