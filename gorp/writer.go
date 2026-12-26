@@ -135,7 +135,7 @@ func (w *Writer[K, E]) setAt(ctx context.Context, i int, entry E) error {
 			i,
 		)
 	}
-	return w.set(ctx, entry)
+	return w.set(ctx, i, entry)
 }
 
 // Delete deletes the provided keys from the DB. When the Writer wraps a DB, Delete
@@ -193,7 +193,7 @@ func (w *Writer[K, E]) bind(tx Tx) Writer[K, E] {
 	return bound
 }
 
-func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
+func (w *Writer[K, E]) set(ctx context.Context, i int, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
 	state := w.tx.txIdentity()
@@ -203,12 +203,8 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 		return err
 	}
 	if w.exclusive && changes.present(s) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%s %s already exists",
-			w.tableName,
-			key.Format(k),
-		)
+		clash := ExistsError{Holder: NewTarget(w.tableName, k), Index: i}
+		return validate.WithCause(clash, "%s", clash.Error())
 	}
 	var current bool
 	if w.table != nil {

@@ -11,11 +11,14 @@ package kv
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, changes, and deletes key-value pairs.
@@ -32,20 +35,38 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create creates the pairs. It returns an error wrapping validate.ErrValidation when a
-// pair with the same range and key exists. After the transaction commits, Create
-// broadcasts a create action for each pair.
+// Create creates the pairs. When a pair with the same range and key exists, it returns
+// a validation error at the position and the key field of the refused pair. After the
+// transaction commits, Create broadcasts a create action for each pair.
 func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
 	if err := w.table.NewCreate().
 		Exclusive().
 		Entries(new(lo.ToSlicePtr(pairs))).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return keyTaken(err, pairs)
 	}
 	for _, p := range pairs {
 		w.dispatcher.Attach(w.tx, p.GorpKey(), NewCreateAction(CreatePayload{Pair: p}))
 	}
 	return nil
+}
+
+// keyTaken returns err as a validation error at the key of the refused pair when err is
+// a clash of keys, and returns err unchanged otherwise.
+func keyTaken(err error, pairs []Pair) error {
+	clash, ok := errors.AsType[gorp.ExistsError](err)
+	if !ok {
+		return err
+	}
+	return validate.PathedError(
+		validate.WithCause(
+			err,
+			"%s already exists on the range",
+			pairs[clash.Index].Key,
+		),
+		strconv.Itoa(clash.Index),
+		"key",
+	)
 }
 
 // Apply applies acts to the pair with the given Gorp key and attaches them to the
