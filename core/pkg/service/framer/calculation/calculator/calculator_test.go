@@ -46,6 +46,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // loadedStampsPath holds the cases of a stored load of stamps that the Core and the
@@ -212,6 +213,30 @@ var _ = Describe("Calculator", Ordered, func() {
 
 	Describe("History", func() {
 		It(
+			"Should refuse a history read with no numbering, no end, or other time keys",
+			func(ctx SpecContext) {
+				base := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+				}
+				c, _ := open(ctx, nil, &base, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + base[0].Name,
+				})
+				Expect(calculator.Open(ctx, calculator.Config{
+					Module:   c.Module(),
+					TimeKeys: new(calculator.TimeKeys),
+					History:  &calculator.History{},
+				})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("time_keys")),
+					MatchError(ContainSubstring("history.numbering")),
+					MatchError(ContainSubstring("history.until")),
+				))
+			},
+		)
+
+		It(
 			"Should give each calculator of a chain one series of the outputs of the one "+
 				"before it, whatever their alignments step by",
 			func(ctx SpecContext) {
@@ -222,10 +247,14 @@ var _ = Describe("Calculator", Ordered, func() {
 				}
 				createInputs(ctx, clocks, &bases)
 				var (
-					keys = new(calculator.TimeKeys)
-					cfg  = calculator.Config{
-						TimeKeys: keys,
-						Until:    func() telem.TimeStamp { return telem.TimeStampMax },
+					numbering = new(calculator.Numbering)
+					cfg       = calculator.Config{
+						History: &calculator.History{
+							Numbering: numbering,
+							Until: func() telem.TimeStamp {
+								return telem.TimeStampMax
+							},
+						},
 					}
 					openChain = func(expression string) (*calculator.Calculator, channel.Channel) {
 						return open(ctx, nil, nil, calctestutil.Calculation{
@@ -295,13 +324,13 @@ var _ = Describe("Calculator", Ordered, func() {
 					if from == 0 {
 						for _, o := range outputs {
 							own := uint32(compiler.OwnClock(o.ch.Key()))
-							Expect(keys.Start(own, fr, 0, (n+1)*telem.SecondTS)).
+							Expect(numbering.Start(own, fr, 0, (n+1)*telem.SecondTS)).
 								To(BeFalse())
-							Expect(keys.Start(own, fr, 0, begin*telem.SecondTS)).
+							Expect(numbering.Start(own, fr, 0, begin*telem.SecondTS)).
 								To(BeTrue())
 						}
 					}
-					alignments, visits := keys.Alignments(out.Frame())
+					alignments, visits := numbering.Alignments(out.Frame())
 					restored := split.Apart(out.Frame(), alignments)
 					for k, o := range outputs {
 						var (
@@ -335,15 +364,17 @@ var _ = Describe("Calculator", Ordered, func() {
 							}
 						}
 						domain := values[0].Alignment.DomainIndex()
-						Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+						Expect(numbering.Sum(own, domain, weigh)).To(Equal(o.weight))
 						if from > 0 {
-							keys.Forget()
-							Expect(keys.Sum(own, domain, weigh)).To(Equal(o.weight))
+							numbering.Forget()
+							Expect(
+								numbering.Sum(own, domain, weigh),
+							).To(Equal(o.weight))
 						}
 					}
 				}
 				Expect(
-					keys.Sum(uint32(clocks[1]), 1, weigh),
+					numbering.Sum(uint32(clocks[1]), 1, weigh),
 				).To(Equal(uint64(10)))
 			},
 		)
@@ -771,7 +802,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		It("Should report an input with no value once, after 4 steps with no output, "+
 			"then a success at the first output", func(ctx SpecContext) {
 			c, calc := openLive(ctx)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			step := func(at telem.TimeStamp, slow ...telem.TimeStamp) []calculator.Status {
 				GinkgoHelper()
 				return stepGroup(ctx, g, calc, at, slow...)
@@ -794,7 +825,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				ctx,
 				"if time.of(%[1]s) < time.of(%[2]s) {\n\treturn %[2]s\n}\nreturn %[1]s",
 			)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			for at := telem.TimeStamp(1); at <= 3; at++ {
 				Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 			}
@@ -804,7 +835,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		It("Should report an input whose samples are all later than the primary's, "+
 			"until the primary reaches them", func(ctx SpecContext) {
 			c, calc := openLive(ctx)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			Expect(stepGroup(ctx, g, calc, 1, 10)).To(BeEmpty())
 			Expect(stepGroup(ctx, g, calc, 2)).To(BeEmpty())
 			Expect(stepGroup(ctx, g, calc, 3)).To(BeEmpty())
@@ -816,7 +847,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			ctx SpecContext,
 		) {
 			c, calc := openLive(ctx)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			sentence := fmt.Sprintf(
 				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
 					"times did not arrive. The stored data is complete. Check the "+
@@ -926,7 +957,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		It("Should report nothing when an input gets its first value within 4 steps",
 			func(ctx SpecContext) {
 				c, calc := openLive(ctx)
-				g := calculator.Group{c}
+				g := groupOf(c)
 				for at := telem.TimeStamp(1); at <= 3; at++ {
 					Expect(stepGroup(ctx, g, calc, at)).To(BeEmpty())
 				}
@@ -940,7 +971,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		It("Should give an output for each primary frame long after an input was set "+
 			"twice, with no status", func(ctx SpecContext) {
 			c, calc := openLive(ctx)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			for at := telem.TimeStamp(1); at <= 1000; at++ {
 				var (
 					slow []telem.TimeStamp
@@ -1102,7 +1133,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			now = 3 * telem.SecondTS
 			fr := samples(0, 1, 1, 2, 3).
 				Append(bases[1].Key(), samples(1, 10, 1, 2, 3).Get(bases[1].Key()).Series[0])
-			of, changed := calculator.Group{c}.Next(ctx, clocked(fr), saveReport)
+			of, changed := groupOf(c).Next(ctx, clocked(fr), saveReport)
 			Expect(changed).To(BeTrue())
 			expectOutput(
 				of,
@@ -1111,7 +1142,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]telem.TimeStamp{1, 2, 3},
 				[]int64{11, 22, 33},
 			)
-			_, waits := calculator.Group{c}.Wait()
+			_, waits := groupOf(c).Wait()
 			Expect(waits).To(BeFalse())
 		})
 
@@ -1120,7 +1151,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			// Only an input that can lead makes the join wait, so both are fast.
 			unit = 500 * telem.Millisecond
 			c, calc := openSum(ctx, 2)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			now = 5 * telem.SecondTS
 			fr := samples(0, 1, 1, 2, 3).Extend(samples(1, 10, 1, 2, 3, 4, 5))
 			of, _ := g.Next(ctx, clocked(fr), saveReport)
@@ -1160,7 +1191,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			func(ctx SpecContext, bCuts, aCuts []int) {
 				unit = 500 * telem.Millisecond
 				c, calc := openSum(ctx, 2)
-				g := calculator.Group{c}
+				g := groupOf(c)
 				now = 5 * telem.SecondTS
 				fr := samples(0, 1, 1, 2, 3).Extend(samples(1, 10, 1, 2, 3))
 				of, _ := g.Next(ctx, clocked(fr), saveReport)
@@ -1215,7 +1246,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					calculation.Primary = new(bases[primary].Key())
 				}
 				c, calc := open(ctx, nil, nil, calculation, graph)
-				g := calculator.Group{c}
+				g := groupOf(c)
 				var values []int64
 				for _, units := range [][]int64{{1, 2, 3}, {4, 5, 6, 7, 8}} {
 					now = telem.TimeStamp(units[len(units)-1]) * telem.TimeStamp(unit)
@@ -1245,7 +1276,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				return telem.TimeSpan(now)
 			}
 			c, _ := openSum(ctx, 2)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			for i := range int64(4) {
 				now = telem.TimeStamp(i+1) * telem.SecondTS
 				a := []int64{2*i + 1, 2*i + 2}
@@ -1278,7 +1309,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
 				Primary:    new(bases[0].Key()),
 			}, graph)
-			g := calculator.Group{c}
+			g := groupOf(c)
 			units := []int64{1, 2, 3, 4}
 			_, changed := g.Next(ctx, clocked(split(1, 10, units, 1, 2, 3)), saveReport)
 			Expect(changed).To(BeFalse())
@@ -1315,7 +1346,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					),
 					Primary: new(bases[0].Key()),
 				}, graph)
-				g := calculator.Group{c}
+				g := groupOf(c)
 				step := func(at int64, fr frame.Frame) []int64 {
 					now = telem.TimeStamp(at) * telem.TimeStamp(unit)
 					of, _ := g.Next(ctx, clocked(fr), saveReport)
@@ -1382,7 +1413,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					),
 					Primary: new(bases[0].Key()),
 				}, graph)
-				g := calculator.Group{c}
+				g := groupOf(c)
 				step := func(at int64, fr frame.Frame) []int64 {
 					now = telem.TimeStamp(at) * telem.TimeStamp(unit)
 					of, _ := g.Next(ctx, clocked(fr), saveReport)
@@ -1423,7 +1454,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			}, graph)
 			now = 20 * telem.SecondTS
 			fr := samples(0, 1, 1, 2, 3, 4).Extend(samples(1, 10, 1, 2, 3, 4))
-			of, _ := calculator.Group{c, next}.Next(ctx, clocked(fr), saveReport)
+			of, _ := groupOf(c, next).Next(ctx, clocked(fr), saveReport)
 			Expect(of.Get(calc.Key()).Series).To(HaveLen(4))
 			values := make([]int64, 0, 4)
 			for _, s := range of.Get(chained.Key()).Series {
@@ -1444,7 +1475,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			now = telem.SecondTS
 			fr := samples(0, 1, 1).
 				Append(bases[1].Key(), samples(1, 10, 1).Get(bases[1].Key()).Series[0])
-			of, _ := calculator.Group{c, reader}.Next(ctx, clocked(fr), saveReport)
+			of, _ := groupOf(c, reader).Next(ctx, clocked(fr), saveReport)
 			expectOutput(
 				of.KeepKeys(set.New(read.Key(), compiler.OwnClock(calc.Key()))),
 				read,
@@ -1467,7 +1498,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				now = telem.SecondTS
 				fr := samples(0, 1, 1).
 					Append(bases[1].Key(), samples(1, 10, 1).Get(bases[1].Key()).Series[0])
-				of, _ := calculator.Group{next}.Next(ctx, clocked(fr), saveReport)
+				of, _ := groupOf(next).Next(ctx, clocked(fr), saveReport)
 				expectOutput(of, calc, calc, []telem.TimeStamp{1}, []int64{11})
 			},
 		)
@@ -1500,7 +1531,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			}
 			if history {
 				cfg = calculator.Config{
-					Until: func() telem.TimeStamp { return telem.TimeStampMax },
+					History: &calculator.History{
+						Numbering: new(calculator.Numbering),
+						Until:     func() telem.TimeStamp { return telem.TimeStampMax },
+					},
 				}
 			}
 			createInputs(ctx, clocks, &bases)
@@ -2845,7 +2879,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
 				}, graph)
-				g := calculator.Group{calc1, calc2}
+				g := groupOf(calc1, calc2)
 				keys := g.ReadFrom()
 				Expect(keys).To(ConsistOf(b1[0].Key(), b2[0].Key()))
 			},
@@ -2869,7 +2903,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s * 2", base[0].Name),
 			}, graph)
-			g := calculator.Group{calc1, calc2}
+			g := groupOf(calc1, calc2)
 			stamps := telem.NewSeriesSecondsTSV(1, 2)
 			output, changed := g.Next(ctx, clocked(frame.NewMulti(
 				[]channel.Key{clocks[0], base[0].Key()},
@@ -2913,7 +2947,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					)
 				}
 				input = input.KeepKeys(set.New(clocks[0], base[0].Key()))
-				output, changed := calculator.Group{calc, reader}.
+				output, changed := groupOf(calc, reader).
 					Next(ctx, input, saveReport)
 				Expect(changed).To(BeTrue())
 				Expect(output.Count()).To(Equal(3))
@@ -3060,7 +3094,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			It("Should follow its clock through a calculation of a calculation", func(
 				ctx SpecContext,
 			) {
-				g := calculator.Group{calc, reader}
+				g := groupOf(calc, reader)
 				output, changed := g.Next(ctx, on(first, 1, 2), saveReport)
 				Expect(changed).To(BeTrue())
 				expectOn(output, first, telem.NewSeriesSecondsTSV(1, 2),
@@ -3145,7 +3179,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Int64T,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
 				}, graph)
-				g := calculator.Group{calc1, calc2}
+				g := groupOf(calc1, calc2)
 				d1 := telem.NewSeriesV[int64](10, 20)
 				d2 := telem.NewSeriesV[int64](5, 10)
 				i := telem.NewSeriesSecondsTSV(1, 2)
@@ -3190,7 +3224,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s * 2", c1.Name),
 			}, graph)
-			g := calculator.Group{first, failing, last}
+			g := groupOf(first, failing, last)
 			step := func(alignment uint32, values ...int64) framer.Frame {
 				GinkgoHelper()
 				stamps := telem.NewSeriesSecondsTSV(
@@ -3237,7 +3271,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType:   telem.Int64T,
 					Expression: "return 100 / " + base[0].Name,
 				}, graph)
-				g = calculator.Group{c}
+				g = groupOf(c)
 				step = 0
 				saved = true
 			})
@@ -3304,6 +3338,16 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 
 			It(
+				"Should report a success on the first clean step after a failure of an "+
+					"earlier calculator",
+				func(ctx SpecContext) {
+					g[0].Failed = true
+					Expect(next(ctx, 5)).To(successStatus())
+					Expect(next(ctx, 4)).To(BeEmpty())
+				},
+			)
+
+			It(
 				"Should report the success again after a failed save",
 				func(ctx SpecContext) {
 					Expect(next(ctx, 0)).To(errorStatus())
@@ -3323,7 +3367,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						DataType:   telem.Int64T,
 						Expression: fmt.Sprintf("return %s * 2", base[0].Name),
 					}, graph)
-					g = append(g, c)
+					g = append(g, groupOf(c)...)
 					output, changed := g.Next(
 						ctx,
 						clocked(
@@ -3355,7 +3399,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Int64T,
 				Expression: "return " + b2[0].Name,
 			}, graph)
-			g := calculator.Group{calc1, calc2}
+			g := groupOf(calc1, calc2)
 			Expect(g.Close(ctx)).To(Succeed())
 		})
 
@@ -3375,7 +3419,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType:   telem.Int64T,
 				Expression: fmt.Sprintf("return %s * 2", c1.Name),
 			}, graph)
-			g := calculator.Group{calc1, calc2}
+			g := groupOf(calc1, calc2)
 			for i := range 10 {
 				d1 := telem.NewSeriesV[int64](10, 20)
 				d1.Alignment = telem.NewAlignment(0, uint32(i*2))
