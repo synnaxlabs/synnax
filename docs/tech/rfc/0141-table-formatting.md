@@ -186,8 +186,9 @@ between text and a readout, and asks first when it loses content.
 A drop fills one cell for each channel, down from the cell under the pointer. In a
 selection of one row it fills to the right, and beside or below the table it adds rows
 at the end. In an empty row, the channel's name goes in the first column. A cell whose
-type fits the channel keeps its type and look. The table draws every result before the
-release, and asks when a drop would replace content.
+type fits the channel keeps its type and look, and takes the channel with no question,
+as a symbol does. The table draws every result before the release, and asks when a cell
+would lose text or other content that the new type lacks.
 
 A command and its state make one control. `<base>_cmd` pairs with `<base>_state`, and
 with `<base>` when there is no `<base>_state`. The rule moves from

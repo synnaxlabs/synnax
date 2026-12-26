@@ -41,6 +41,19 @@ other.
   cell.
 - **Paste properties** never changes text, a channel, units, or an enumeration.
 
+## Channels dropped on a table
+
+- A drop fills one cell for each channel, down from the cell under the pointer. On a
+  selected block it starts at the first cell, and goes to the right when the block is
+  one row. Beside or below the table it adds rows at the end, except that a table with
+  no content is filled from its first row.
+- A command and its state make one control, by the rule in `symbols.md`: a switch for
+  uint8, else a setpoint. Every other channel makes a readout.
+- In a row with no content, the first column takes the name.
+- A cell of a type that the channel fits keeps its type and look, and takes the channel
+  with no question. A drop asks first only when a cell loses other content.
+- The table draws each result, new rows included, before the release.
+
 ## Fills and lines
 
 A table works like a spreadsheet made for instruments. A person can style every cell,

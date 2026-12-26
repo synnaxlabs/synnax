@@ -106,6 +106,7 @@ class TableLifecycle(ConsoleCase):
             self.test_edit_toggle_gates_editing(interaction)
             self.test_multi_cell_variant_swap(interaction)
             self.test_drop_cell_type(interaction)
+            self.test_drop_channel(interaction)
             self.test_multi_cell_color_grouping(interaction)
             self.test_multi_cell_mixed_and_selection_recolor(interaction)
             self.test_multi_cell_level_bulk_apply(interaction)
@@ -718,6 +719,17 @@ class TableLifecycle(ConsoleCase):
         assert table.get_toolbar_variant() == "Text", (
             f"Undo should bring the text cell back, got '{table.get_toolbar_variant()}'"
         )
+
+    def test_drop_channel(self, table: Table) -> None:
+        """Test that a channel dropped on a cell with text makes a readout of it."""
+        self.log("Testing a drop of a channel")
+        table.set_cell_text(0, 0, "replaced")
+        table.drop_channel(self.data_name, channels=self.console.channels, row=0, col=0)
+        assert table.has_channel(self.data_name, row=0, col=0), (
+            f"Cell (0,0) should show the channel '{self.data_name}'"
+        )
+        table.undo()
+        table.expect_cell_text(0, 0, "replaced")
 
     def test_paste_properties(self, table: Table) -> None:
         """Test that pasted properties style a whole block and keep its text."""
