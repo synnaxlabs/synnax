@@ -755,7 +755,7 @@ const symbolZSchema = z.object({
   data: specZ,
   /** group is the group the symbol sits in, if any. */
   group: group.keyZ.optional(),
-  /** project is the project that holds the symbol. Absent when Core-wide. */
+  /** project is the project that holds the symbol. Absent when global. */
   project: project.keyZ.optional(),
   /**
    * uses are the schematics that use the symbol and that the caller can read, filled

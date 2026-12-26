@@ -419,7 +419,7 @@ type Bus struct {
 	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the bus.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
-	// Project is the project that holds the bus. Absent when the bus is Core-wide.
+	// Project is the project that holds the bus. Absent when the bus is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

@@ -202,8 +202,7 @@ class Server(BaseModel):
             as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
-        project: Is the project that holds the server. Absent when the server is
-            Core-wide.
+        project: Is the project that holds the server. Absent when the server is global.
     """
 
     key: Key = Field(default_factory=uuid4)

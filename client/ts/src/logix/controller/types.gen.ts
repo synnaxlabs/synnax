@@ -180,7 +180,7 @@ const controllerZSchema = z.object({
   group: zod.nullToUndefined(group.keyZ),
   /**
    * project is the project that holds the controller. Absent when the controller is
-   * Core-wide.
+   * global.
    */
   project: zod.nullToUndefined(project.keyZ),
 });
