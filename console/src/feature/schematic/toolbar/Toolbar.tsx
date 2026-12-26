@@ -11,52 +11,35 @@ import "@/feature/schematic/toolbar/Toolbar.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
-import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
-import { Symbol } from "@/feature/schematic/symbol";
 import { Control } from "@/feature/schematic/toolbar/Control";
 import { Properties } from "@/feature/schematic/toolbar/Properties";
-import {
-  useChangeableSymbols,
-  useSymbolName,
-} from "@/feature/schematic/toolbar/selection";
-import type { SymbolsChangeProps } from "@/feature/schematic/toolbar/SymbolGrid";
+import { SymbolSummary } from "@/feature/schematic/toolbar/SymbolChange";
 import { Symbols, SymbolSearch } from "@/feature/schematic/toolbar/Symbols";
-import { useConfirmChange } from "@/feature/schematic/toolbar/useConfirmChange";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Empty } from "@/platform/empty";
 import { Errors } from "@/platform/errors";
 import { Export } from "@/platform/export";
 import { Toolbar as Base } from "@/platform/toolbar";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-const NotEditableContent = (): ReactElement => {
+const NotEditable = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
-  const controlState = Session.Schematic.useSelectControlStatus();
+  const controlled = Session.Schematic.useSelectControlIsAcquired();
   const { canEdit } = Session.Schematic.useSelectEditable();
-  const name = Schematic.useName();
   return (
-    <Empty.Action
-      message={`${name} is not editable`}
-      action={
-        canEdit
-          ? controlState === "acquired"
-            ? "Release control and enable editing"
-            : "Enable editing"
-          : undefined
-      }
-      onClick={() => {
-        dispatch(Session.Schematic.setEditable({ key, editable: true }));
-      }}
+    <Vis.NotEditable
+      name={Schematic.useName()}
+      canEdit={canEdit}
+      controlled={controlled}
+      onEdit={() => dispatch(Session.Schematic.setEditable({ key, editable: true }))}
     />
   );
 };
@@ -68,44 +51,13 @@ const Internal = (): ReactElement => {
   const name = Schematic.useName();
   const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
   const selected = Session.Schematic.useSelectSelected();
-  const changeable = useChangeableSymbols(selected);
-  // Another client can edit the configs while the confirm asks, so it reads them again.
-  const changeableRef = useSyncedRef(changeable);
-  const current = useSymbolName(changeable);
-  const changing = Session.Schematic.useSelectChanging();
-  const changeSymbol = Schematic.useChangeSymbol();
-  const confirmChange = useConfirmChange();
-  const openEditor = Symbol.Edit.useModal();
-  const handleError = Status.useErrorHandler();
   const [symbolSearch, setSymbolSearch] = useState("");
   const searchShown = isCurrentlyEditable && activeTab === "symbols";
   // The search starts empty each time the Symbols tab shows.
   if (!searchShown && symbolSearch !== "") setSymbolSearch("");
-  const setChanging = (changing: boolean) =>
-    dispatch(Session.Schematic.setChanging({ key, changing }));
   const selectedName = Schematic.useElementName({
     elKey: selected.length === 1 ? selected[0] : "",
   });
-  // An alias has no item of its own, so the item that it stands for shows as current.
-  const marked =
-    current.symbol == null
-      ? undefined
-      : (Schematic.Node.ALIASES.get(current.symbol) ?? current.symbol);
-  const change: SymbolsChangeProps | undefined = changing
-    ? {
-        value: marked,
-        onChange: (input, spec) => {
-          handleError(async () => {
-            if (!(await confirmChange(() => changeableRef.current, input, spec)))
-              return;
-            changeSymbol(
-              Array.from(changeableRef.current.keys(), (key) => ({ key, input, spec })),
-            );
-            setChanging(false);
-          }, "Failed to change symbol");
-        },
-      }
-    : undefined;
   const handleTabSelect = (tabKey: string): void => {
     dispatch(
       Session.Schematic.selectToolbarTab({
@@ -137,27 +89,7 @@ const Internal = (): ReactElement => {
             {searchShown && (
               <SymbolSearch value={symbolSearch} onChange={setSymbolSearch} />
             )}
-            {isCurrentlyEditable && changeable.size > 0 && (
-              <Base.Change
-                noun="symbol"
-                name={current.name}
-                changing={changing}
-                onChangingChange={setChanging}
-              >
-                {current.custom != null && (
-                  <Button.Button
-                    variant="text"
-                    size="small"
-                    textColor="var(--pluto-primary-p1)"
-                    aria-label="Edit symbol"
-                    tooltip="Edit the symbol for every node that draws it"
-                    onClick={() => openEditor({ symbolKey: current.custom })}
-                  >
-                    Edit
-                  </Button.Button>
-                )}
-              </Base.Change>
-            )}
+            {isCurrentlyEditable && <SymbolSummary />}
           </Flex.Box>
           <Flex.Box x align="center" empty>
             <Flex.Box
@@ -185,7 +117,6 @@ const Internal = (): ReactElement => {
             <Tabs.Content itemKey="symbols">
               <Errors.SuspenseBoundary>
                 <Symbols
-                  change={change}
                   searchTerm={symbolSearch}
                   onSearchTermChange={setSymbolSearch}
                 />
@@ -204,7 +135,7 @@ const Internal = (): ReactElement => {
           </>
         ) : (
           <Tabs.Content>
-            <NotEditableContent />
+            <NotEditable />
           </Tabs.Content>
         )}
       </Tabs.Frame>

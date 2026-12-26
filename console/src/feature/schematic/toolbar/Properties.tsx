@@ -48,7 +48,7 @@ export const Properties = (): ReactElement => {
   if (selected.length > 1)
     return (
       <Ports>
-        <MultiConfig configByKey={configByKey} />
+        <MultiConfig selected={selected} configByKey={configByKey} />
       </Ports>
     );
   const elKey = selected[0];
@@ -127,16 +127,28 @@ const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   );
 };
 
+interface PropertiesTabProps extends Pick<
+  PProperties.TabsProps,
+  "tab" | "onTabChange"
+> {}
+
+/** The stored Properties tab, which one element and several elements share. */
+const usePropertiesTab = (): PropertiesTabProps => {
+  const key = Schematic.useKey();
+  const dispatch = Session.useDispatch();
+  return {
+    tab: Session.Schematic.useSelectPropertiesTab({ key }),
+    onTabChange: (tab) => dispatch(Session.Schematic.setPropertiesTab({ key, tab })),
+  };
+};
+
 interface IndividualConfigProps {
   elKey: string;
 }
 
 const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
   const schematicKey = Schematic.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
-  const handleTabChange = (tab: PProperties.TabKey) =>
-    sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
+  const tabProps = usePropertiesTab();
   const { form } = Schematic.useConfigForm({ elKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
   const name = Schematic.useElementName({ elKey });
@@ -159,8 +171,7 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     nodeKey: elKey,
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
     places: <PlacesSection configs={configs} total={1} />,
-    tab,
-    onTabChange: handleTabChange,
+    ...tabProps,
     onBuiltinChange: handleBuiltinChange,
   };
   return (
@@ -179,6 +190,7 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
 };
 
 interface MultiConfigProps {
+  selected: string[];
   configByKey: Map<string, Schematic.ElementConfig>;
 }
 
@@ -186,15 +198,10 @@ interface MultiConfigProps {
  * The properties of several elements, in the tabs that the form of one symbol uses. A
  * tab shows when an element in the selection has one of its fields.
  */
-const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
-  const selected = Session.Schematic.useSelectSelected();
+const MultiConfig = ({ selected, configByKey }: MultiConfigProps): ReactElement => {
   const parentOf = Schematic.useParentOf();
   const pinned = Schematic.usePinned();
-  const schematicKey = Schematic.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
-  const handleTabChange = (tab: PProperties.TabKey) =>
-    sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
+  const tabProps = usePropertiesTab();
   const targets = Schematic.Arrange.targetsOf(selected, configByKey, parentOf, pinned);
   const total = totalOf(configByKey);
 
@@ -206,7 +213,7 @@ const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
   if (hasControl(configByKey)) tabs.push("control");
   return (
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
-      <PProperties.Tabs tabs={tabs} tab={tab} onTabChange={handleTabChange}>
+      <PProperties.Tabs tabs={tabs} {...tabProps}>
         <Tabs.Content itemKey="arrange">
           <ArrangeTab
             configs={configByKey}

@@ -14,6 +14,12 @@ import { unique } from "@synnaxlabs/x";
 import { Category } from "@/feature/schematic/category";
 import { MultiEdit } from "@/platform/multiedit";
 
+export type Labeled = Schematic.Node.LabeledNodeConfig;
+
+/** @returns whether the config belongs to a symbol that draws a label. */
+export const isLabeled = (config: Schematic.ElementConfig): config is Labeled =>
+  Schematic.Node.isConfig(config) && Schematic.Node.isLabeled(config);
+
 /** @returns whether any of the configs declares a field of the tab. */
 export const declaresTab = (
   configs: Map<string, Schematic.ElementConfig>,

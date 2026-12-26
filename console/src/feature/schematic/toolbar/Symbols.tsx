@@ -22,6 +22,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import * as z from "zod";
 
 import { Symbol } from "@/feature/schematic/symbol";
+import { useSymbolChange } from "@/feature/schematic/toolbar/SymbolChange";
 import {
   ChangeContext,
   isCustom,
@@ -32,7 +33,6 @@ import {
   SymbolGrid,
   type SymbolGridProps,
   type SymbolItem,
-  type SymbolsChangeProps,
 } from "@/feature/schematic/toolbar/SymbolGrid";
 import {
   CustomGroupItem,
@@ -311,8 +311,6 @@ export const SymbolSearch = ({ value, onChange }: SymbolSearchProps): ReactEleme
 };
 
 export interface SymbolsProps {
-  /** Makes a click on a symbol change the given symbols in place of adding one. */
-  change?: SymbolsChangeProps;
   /** The text of the search field in the toolbar header. */
   searchTerm: string;
   onSearchTermChange: (term: string) => void;
@@ -320,13 +318,14 @@ export interface SymbolsProps {
 
 /**
  * Symbols lists the groups of symbols down its left edge, with the symbols that the
- * search finds or the picked group holds to their right.
+ * search finds or the picked group holds to their right. While a change of the selected
+ * symbols is on, a click on a symbol changes them in place of adding one.
  */
 export const Symbols = ({
-  change,
   searchTerm,
   onSearchTermChange,
 }: SymbolsProps): ReactElement => {
+  const change = useSymbolChange();
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });

@@ -20,8 +20,7 @@ import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 import { LineRouteSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
-import { type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
-import { MultiEdit } from "@/platform/multiedit";
+import type { TabProps } from "@/feature/schematic/toolbar/tab";
 
 // An eighth of the default drag speed of a numeric field.
 const GAP_DRAG_SCALE = { x: 1.25, y: 0.125 };
@@ -145,7 +144,6 @@ export const ArrangeTab = ({
   rotatable,
 }: ArrangeTabProps): ReactElement => {
   const arrange = Schematic.useArrange();
-  const handleChange = useChange();
   const gaps = useGaps(keys, arrange);
   const modifiers = Cursor.useModifiersRef();
   const drag = useRef<Drag | null>(null);
@@ -243,13 +241,7 @@ export const ArrangeTab = ({
           )}
         </Form.Section>
       )}
-      {lines.size > 0 && (
-        <LineRouteSection
-          configs={lines}
-          onChange={handleChange}
-          note={<MultiEdit.Reach count={lines.size} total={total} />}
-        />
-      )}
+      {lines.size > 0 && <LineRouteSection configs={lines} total={total} />}
     </Form.Sections>
   );
 };
