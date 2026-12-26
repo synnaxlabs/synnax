@@ -56,15 +56,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:        node.DB,
 		NameRules: NameRules(),
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groups,
-	}))
+	channelSvc = OpenService(ctx, node, statusSvc, groups)
 	creator = calctestutil.Creator{
 		DB:      db,
 		Channel: channelSvc,
