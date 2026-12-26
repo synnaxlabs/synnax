@@ -35,8 +35,10 @@ class DeletePreview(BaseModel):
 
     Attributes:
         size: The disk space of the samples that the delete takes.
-        freed: The disk space that the delete gives back. It is less than size when the
-            samples share a file with samples that stay.
+        freed: The disk space that the delete gives back. It can be less than size,
+            because a file with samples that stay gives back space only once enough of
+            it is deleted. It can be more than size, because it counts what earlier
+            deletes left in the same files.
         in_ranges: The part of size that lies in ranges, those of hidden_ranges
             included. Samples in more than one range count once.
         ranges: The ranges that lose samples and that the user can see, in the order of

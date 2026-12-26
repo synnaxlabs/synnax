@@ -160,8 +160,9 @@ preview.ranges.forEach(({ name, size }) => console.log(`${name} loses ${size}`))
 </Client.Tabs>
 
 - `size` is the disk space of the samples that the delete takes, with their times.
-- `freed` is the disk space that comes back. It is less than `size` when the samples
-  share a file with samples that stay.
+- `freed` is the disk space that comes back. It can be less than `size`, because a file
+  with samples that stay gives back space only once enough of it is deleted. It can be
+  more than `size`, because it counts what earlier deletes left in the same files.
 - <Client.Var py="in_ranges" ts="inRanges" /> is the part of `size` that lies in ranges.
 - `ranges` lists each range that loses samples. <Client.Var py="hidden_ranges"
   ts="hiddenRanges" /> counts the ranges that lose samples and that your user cannot

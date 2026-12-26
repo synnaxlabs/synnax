@@ -10,3 +10,5 @@ section: minor
   and each range that loses data.
 - Delete old data and keep your tests: `client.delete()` takes `keep_ranges` (Python) or
   `keepRanges` (TypeScript), which keeps the samples inside every range.
+- The `ts_size_gb` channel of the Core now gives the space that the telemetry uses on
+  disk. It used to give the size of the samples, so its value changes with the update.
