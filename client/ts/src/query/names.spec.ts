@@ -125,7 +125,7 @@ const CREATES: Record<string, Create> = {
       opts,
     ),
   lineplot: async (name, opts) =>
-    await client.lineplots.create({ name, project: proj }, opts),
+    await client.linePlots.create({ name, project: proj }, opts),
   log: async (name, opts) => await client.logs.create({ name, project: proj }, opts),
   "Modbus server": async (name, opts) =>
     await client.modbus.servers.create(
