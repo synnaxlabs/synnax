@@ -12,6 +12,7 @@ package controller_test
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -249,7 +250,9 @@ var _ = Describe("Controller", func() {
 				return
 			}
 			Expect(c.OpenGate(cfg)).Error().To(MatchError(control.ErrHeld))
-			Expect(a.Release().IsRelease()).To(BeTrue())
+			Expect(a.Release()).To(Equal(controller.Transfer{From: &controller.State{
+				Subject: gateConfig("a", 2).Subject, Resource: key, Authority: 2,
+			}}))
 			MustSucceed2(c.OpenGate(cfg))
 		},
 		Entry(
@@ -309,7 +312,7 @@ var _ = Describe("Controller", func() {
 			defer close(done)
 			wg.Wait()
 		}()
-		Eventually(done, "10s").Should(BeClosed())
+		Eventually(done, 10*time.Second).Should(BeClosed())
 		Expect(c.LeadingState()).To(BeNil())
 	})
 })
