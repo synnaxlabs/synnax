@@ -554,6 +554,8 @@ var _ = Describe("Disk usage", func() {
 			Expect(r.db.DiskSize(ctx)).To(Equal(r.fileSize()))
 			other := MustSucceed(r.fs.Sub("other"))
 			Expect(xfs.WriteFile(other, "1.seg", make([]byte, 100))).To(Succeed())
+			// A file is no directory of a channel, also with a key as its name.
+			Expect(xfs.WriteFile(r.fs, "77", make([]byte, 100))).To(Succeed())
 			Expect(r.db.DiskSize(ctx)).To(Equal(r.fileSize()))
 		})
 

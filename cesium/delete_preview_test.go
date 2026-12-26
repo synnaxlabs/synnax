@@ -243,6 +243,22 @@ var _ = Describe("PreviewDelete", func() {
 			Expect(p.Freed).To(Equal(telem.Size(32_000)))
 		})
 
+		It("Should leave the stamps that the channels do not use", func(
+			ctx SpecContext,
+		) {
+			r.write(ctx, 0, 1_000, usageAlone)
+			r.write(ctx, 5_000, 1_000, usageAlone)
+			keys, tr := []cesium.ChannelKey{usageAlone}, secondsRange(0, 1_000)
+			clocks := MustSucceed(r.db.Clocks(ctx, keys, tr))
+			Expect(clocks).To(HaveLen(1))
+			Expect(r.db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
+			size := stored(ctx)
+			Expect(r.db.PreviewDelete(ctx, keys, clocks, []telem.TimeRange{tr}, nil)).
+				To(HaveField("Size", BeZero()))
+			Expect(r.db.DeleteTimeRange(ctx, keys, clocks, tr)).To(Succeed())
+			Expect(stored(ctx)).To(Equal(size))
+		})
+
 		It("Should take the stamps of two channels in one delete", func(
 			ctx SpecContext,
 		) {
@@ -255,6 +271,28 @@ var _ = Describe("PreviewDelete", func() {
 			Expect(p.Size).To(Equal(telem.Size(24_000)))
 			Expect(p.Freed).To(Equal(telem.Size(24_000)))
 		})
+	})
+
+	It("Should leave out what a rewrite that waits frees without the delete", func(
+		ctx SpecContext,
+	) {
+		// A rewrite waits for clock, which never moves, to keep to its rate.
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		r = createUsageRoot(ctx, xfs.NewMem(), cesium.WithClock(clock))
+		r.write(ctx, 0, 4*blockSamples, usageAlone)
+		r.write(ctx, farAhead, 1, usageAlone)
+		size := r.fileSize(usageAlone)
+		r.delete(ctx, 0, 2*blockSamples, usageAlone)
+		p := MustSucceed(r.db.PreviewDelete(
+			ctx,
+			[]cesium.ChannelKey{usageAlone},
+			nil,
+			[]telem.TimeRange{secondsRange(2*blockSamples, 3*blockSamples)},
+			nil,
+		))
+		Expect(p.Size).To(BeNumerically("~", blockSize, 4))
+		Expect(p.Freed).To(BeNumerically("~", blockSize, 4))
+		Expect(r.fileSize(usageAlone)).To(Equal(size))
 	})
 
 	It("Should return what a delete beside a recording takes and frees", func(

@@ -53,7 +53,7 @@ func (db *DB) PreviewDelete(
 		e:       db.engine,
 		inside:  inside,
 		preview: DeletePreview{Inside: make([]telem.Size, len(inside))},
-		olds:    map[oldFile]*oldRest{},
+		olds:    map[oldFile]bool{},
 	}
 	if len(timeRanges) == 0 {
 		return c.preview, nil
@@ -159,15 +159,9 @@ type deleteCount struct {
 	e       *engine
 	inside  []telem.TimeRange
 	preview DeletePreview
-	olds    map[oldFile]*oldRest
-}
-
-// oldRest is what a delete does to an old data file.
-type oldRest struct {
-	// taken is true when the delete takes samples of the file.
-	taken bool
-	// left is true when samples of the file are left after the delete.
-	left bool
+	// olds holds each old data file of a counted record, and whether samples of it are
+	// left after the delete.
+	olds map[oldFile]bool
 }
 
 // add counts the delete of the counted time ranges of split from seg, a record of key,
@@ -178,11 +172,7 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	c.preview.Size += taken
 	if seg.File != 0 {
 		f := oldFile{key: key, n: seg.File}
-		if c.olds[f] == nil {
-			c.olds[f] = &oldRest{}
-		}
-		c.olds[f].taken = c.olds[f].taken || taken > 0
-		c.olds[f].left = c.olds[f].left || taken < live
+		c.olds[f] = c.olds[f] || taken < live
 		return taken > 0
 	}
 	if taken > 0 {
@@ -202,8 +192,8 @@ func (c *deleteCount) close(split *timeSplit) {
 
 // addOldFiles counts the old data files that the delete leaves with no sample.
 func (c *deleteCount) addOldFiles() error {
-	for f, rest := range c.olds {
-		if !rest.taken || rest.left {
+	for f, left := range c.olds {
+		if left {
 			continue
 		}
 		size, err := c.e.oldFileSize(f)
@@ -225,7 +215,7 @@ func (e *engine) freed(key ChannelKey, seg state.Segment, left int64) telem.Size
 		before = e.state.RewrittenLength(&seg, int64(seg.Pointers.Size()))
 	}
 	if left > 0 {
-		after = min(before, e.state.RewrittenLength(&seg, left))
+		after = e.state.RewrittenLength(&seg, left)
 	}
 	return telem.Size(com.FileOffset(before) - com.FileOffset(after))
 }

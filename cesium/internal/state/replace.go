@@ -72,9 +72,8 @@ func (c *core) reclaims(live, length int64) bool {
 }
 
 // RewrittenLength returns the stream length of the file of seg once live stream bytes
-// of
-// it are left: the length of its copy when a rewrite then takes it, and its own length
-// otherwise. Seg is sealed, and no part holds its record.
+// of it are left: the length of its copy when a rewrite then takes it, and its own
+// length otherwise. It reads seg as sealed, with its record in no part.
 func (s *State) RewrittenLength(seg *Segment, live int64) int64 {
 	length := int64(seg.Length)
 	if s.core.rewrites(seg, seg.Pointers.Len()) && s.core.reclaims(live, length) {
