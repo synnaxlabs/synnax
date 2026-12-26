@@ -10,7 +10,6 @@
 import {
   type channel,
   DisconnectedError,
-  query,
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -20,8 +19,7 @@ import { uuid, xy } from "@synnaxlabs/x";
 import { Drop } from "@/schematic/drop";
 import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
-import { useSingleDispatch } from "@/schematic/queries";
-import { Scope } from "@/schematic/scope";
+import { useRead, useSingleDispatch } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
 
 // The space, in diagram pixels, between the tops of the symbols in a column.
@@ -65,7 +63,7 @@ export type DropChannels = (
 export const useDropChannels = ({
   onSelectionChange,
 }: UseDropChannelsParams): DropChannels => {
-  const key = Scope.use();
+  const read = useRead();
   const client = Synnax.use();
   const dispatch = useSingleDispatch();
   const handleError = Status.useErrorHandler();
@@ -75,10 +73,7 @@ export const useDropChannels = ({
     target: string,
     channels: Drop.Channel[],
   ): Promise<boolean> => {
-    const s = c.schematics.watch({ key }).getCached();
-    const base = query.isLive(s)
-      ? s.nodes.find((n) => n.key === target)?.config
-      : undefined;
+    const base = read()?.nodes.find((n) => n.key === target)?.config;
     if (base == null || !Node.isConfig(base)) return false;
     const next = Drop.fill(base, channels, await specOf(c, base));
     if (next == null) return false;
@@ -96,8 +91,7 @@ export const useDropChannels = ({
       );
       const channels = keys.flatMap((k) => retrieved.get(k) ?? []);
       if (target != null && (await bindTarget(client, target, channels))) return;
-      const s = client.schematics.watch({ key }).getCached();
-      const held = query.isLive(s) ? s.nodes : [];
+      const held = read()?.nodes ?? [];
       const nodes = Drop.symbolsOf(channels).map((symbol, i) => {
         const at = xy.translate(position, { x: 0, y: i * STEP });
         const node = { ...symbol, key: uuid.create(), position: at };

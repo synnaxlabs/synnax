@@ -727,7 +727,8 @@ describe("group", () => {
   describe("itemOf", () => {
     it.each<[string, string | null, string]>([
       ["s6", "outer", "mid1"],
-      ["s6", "mid1", "s6"],
+      ["s6", "mid1", "inner1"],
+      ["s6", "inner1", "s6"],
       ["s6", null, "outer"],
       ["s6", "side", "outer"],
       ["outer", "outer", "outer"],

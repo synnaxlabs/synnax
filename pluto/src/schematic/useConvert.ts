@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { useReactFlowStoreApi } from "@xyflow/react";
 import { useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
+import { useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
@@ -27,6 +27,7 @@ import { Diagram as Base } from "@/vis/diagram";
 export const useConvert = (): void => {
   const key = Scope.use();
   const client = Synnax.use();
+  const read = useRead();
   const lines = Edge.Lines.useStore("Schematic.useConvert");
   const { nodesStore } = useReactFlowStoreApi();
   const handleError = Status.useErrorHandler();
@@ -34,8 +35,8 @@ export const useConvert = (): void => {
     if (client == null) return;
     /** attempt returns false while the symbols or the lines are not ready. */
     const attempt = (): boolean => {
-      const s = client.schematics.watch({ key }).getCached();
-      if (!query.isLive(s)) return false;
+      const s = read();
+      if (s == null) return false;
       const { nodeLookup } = nodesStore.getState();
       const portsOf = (node: string): Base.Port[] => {
         const internals = nodeLookup.get(node)?.internals;
@@ -76,5 +77,5 @@ export const useConvert = (): void => {
       if (attempt()) unsubscribe();
     });
     return unsubscribe;
-  }, [client, key, lines, nodesStore, handleError]);
+  }, [client, key, read, lines, nodesStore, handleError]);
 };

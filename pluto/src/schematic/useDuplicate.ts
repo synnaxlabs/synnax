@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, query, schematic } from "@synnaxlabs/client";
+import { type actions, schematic } from "@synnaxlabs/client";
 import { uuid, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
 import { Node } from "@/schematic/node";
-import { useDispatch } from "@/schematic/queries";
+import { useDispatch, useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
-import { Synnax } from "@/synnax";
 
 /** The last copy, which the next duplicate of the copy repeats. */
 interface Repeat {
@@ -67,19 +66,14 @@ export const useDuplicate = ({
   besideOf,
 }: UseDuplicateParams): UseDuplicateReturn => {
   const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const { beginTransaction } = useDispatch();
   const repeatRef = useRef<Repeat | null>(null);
   const dragRef = useRef<Drag | null>(null);
 
-  const cached = (): schematic.Schematic | null => {
-    const s = client?.schematics.watch({ key }).getCached();
-    return query.isLive(s) ? s : null;
-  };
-
   const duplicate = (): void => {
     const keys = new Set(selected.current);
-    const nodes = cached()?.nodes.filter((n) => keys.has(n.key)) ?? [];
+    const nodes = read()?.nodes.filter((n) => keys.has(n.key)) ?? [];
     if (nodes.length === 0) return;
     const last = repeatRef.current;
     let offset: xy.XY | null = null;
@@ -105,7 +99,7 @@ export const useDuplicate = ({
   };
 
   const onDragStart = (dragged: Array<{ id: string }>, { copy }: { copy: boolean }) => {
-    const s = cached();
+    const s = read();
     if (s == null) return;
     const tx = beginTransaction({ key });
     dragRef.current = { tx, copied: null };
@@ -161,7 +155,7 @@ export const useDuplicate = ({
     const { tx, copied } = drag;
     const still =
       copied != null &&
-      cached()?.nodes.some((n) => {
+      read()?.nodes.some((n) => {
         const from = copied.get(n.key);
         return from != null && !xy.equals(from, n.position);
       }) !== true;

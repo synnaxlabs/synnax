@@ -348,6 +348,41 @@ export const {
 });
 
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
+
+/**
+ * useRead returns a function that reads the cached schematic in scope when it is
+ * called, or null while the schematic is not loaded. Its caller does not render again
+ * when the schematic changes.
+ */
+export const useRead = (): (() => schematic.Schematic | null) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  return () => {
+    const s = client?.schematics.watch({ key }).getCached();
+    return query.isLive(s) ? s : null;
+  };
+};
+
+/**
+ * Edit builds the actions of an edit from the schematic as it is now, and dispatches
+ * them as one undoable step. It returns whether the edit changed the schematic: not
+ * while the schematic is not loaded, or when there are no actions.
+ */
+export type Edit = (build: (s: schematic.Schematic) => schematic.Action[]) => boolean;
+
+/** useEdit returns the {@link Edit} of the schematic in scope. */
+export const useEdit = (): Edit => {
+  const read = useRead();
+  const dispatch = useSingleDispatch();
+  return (build) => {
+    const s = read();
+    const actions = s == null ? [] : build(s);
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
+  };
+};
+
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
 
@@ -395,13 +430,11 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
  * when the selection cannot be grouped.
  */
 export const useGroup = (): ((selected: readonly string[]) => string[] | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const dispatch = useSingleDispatch();
   return (selected) => {
-    if (client == null) return null;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return null;
+    const s = read();
+    if (s == null) return null;
     const result = Group.createActions({ selected, nodes: s.nodes });
     if (result == null) return null;
     dispatch(result.actions);
@@ -415,13 +448,11 @@ export const useGroup = (): ((selected: readonly string[]) => string[] | null) =
  * keys, or null when the selection touches no group.
  */
 export const useUngroup = (): ((selected: readonly string[]) => string[] | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const dispatch = useSingleDispatch();
   return (selected) => {
-    if (client == null) return null;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return null;
+    const s = read();
+    if (s == null) return null;
     const result = Group.ungroupActions(selected, s.nodes);
     if (result == null) return null;
     dispatch(result.actions);
@@ -437,16 +468,6 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
 export const useMoveLayers = (): ((
   params: Omit<Layers.MoveParams, "nodes">,
 ) => boolean) => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
-  return (params) => {
-    if (client == null) return false;
-    const s = client.schematics.watch({ key }).getCached();
-    if (!query.isLive(s)) return false;
-    const actions = Layers.move({ ...params, nodes: s.nodes });
-    if (actions.length === 0) return false;
-    dispatch(actions);
-    return true;
-  };
+  const edit = useEdit();
+  return (params) => edit(({ nodes }) => Layers.move({ ...params, nodes }));
 };

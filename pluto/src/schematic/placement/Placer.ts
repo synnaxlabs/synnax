@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type actions, query, schematic } from "@synnaxlabs/client";
+import { type actions, schematic } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
@@ -17,9 +17,8 @@ import { Assembly } from "@/schematic/assembly";
 import { Group } from "@/schematic/group";
 import { Order } from "@/schematic/order";
 import { type Land, useRegistry } from "@/schematic/placement/placement";
-import { useDispatch } from "@/schematic/queries";
+import { useDispatch, useRead } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
-import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
 /** GAP is the space between a node and one placed beside it. */
@@ -64,7 +63,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const registry = useRegistry();
   const { nodesStore, viewportStore } = useReactFlowStoreApi();
   const { beginTransaction } = useDispatch();
-  const client = Synnax.use();
+  const read = useRead();
   const { snap } = Diagram.useContext();
   const snapRef = useSyncedRef(snap);
   const onLandRef = useSyncedRef(onLand);
@@ -155,8 +154,8 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
           schematic.setNodePosition({ key: nodeKey, position }),
         ];
         if (findParent) {
-          const current = client?.schematics.watch({ key }).getCached();
-          if (query.isLive(current)) {
+          const current = read();
+          if (current != null) {
             const { width = 0, height = 0 } = node.measured;
             const center = box.center(box.construct(position, { width, height }));
             moves.push(
@@ -192,9 +191,8 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
     };
 
     const land: Land = (node) => {
-      if (client == null) return;
-      const current = client.schematics.watch({ key }).getCached();
-      if (!query.isLive(current)) return;
+      const current = read();
+      if (current == null) return;
       const position = box.center(view());
       const actions = Order.stackNew(
         current,
@@ -221,7 +219,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   }, [
     registry,
     key,
-    client,
+    read,
     nodesStore,
     viewportStore,
     beginTransaction,
