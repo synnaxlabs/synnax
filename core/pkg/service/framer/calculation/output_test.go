@@ -396,6 +396,55 @@ var _ = Describe("Output", func() {
 		out.expect(doubled, ints(20))
 	})
 
+	maximum := func(window telem.TimeSpan) []calcsvc.Operation {
+		return []calcsvc.Operation{{Variant: calcsvc.MaxOperation{
+			Window: calcsvc.Window{Duration: new(window)},
+		}}}
+	}
+
+	DescribeTable("Should follow an edit, while it is live, of", func(
+		ctx SpecContext,
+		path string,
+		value func(b channel.Key) any,
+		want float64,
+	) {
+		a, b := stored(ctx, telem.Float64T), stored(ctx, telem.Float64T)
+		output := calculateWith(ctx, calctestutil.Calculation{
+			Expression: expr("return %s + %s", a, b),
+			Operations: maximum(telem.Hour),
+			Primary:    new(a.Key()),
+		})
+		storeAt(ctx, b, 1, 1.0)
+		settle(ctx)
+		out := openStream(output)
+		openRequest(ctx, live, output)
+		storeAt(ctx, a, 2, 5.0)
+		out.expect(output, telem.NewSeriesV(6.0))
+		calcs := MustSucceed(svcs.Calculation.Outputs(ctx, dist.DB, output.Key()))
+		commit(ctx, func(tx gorp.Tx) error {
+			_, err := svcs.Calculation.NewWriter(tx).Apply(
+				ctx,
+				calcs[output.Key()].Key,
+				calcsvc.NewSetAction(calcsvc.SetPayload{
+					Path: []string{path}, Value: value(b.Key()),
+				}),
+			)
+			return err
+		})
+		settle(ctx)
+		storeAt(ctx, b, 3, 2.0)
+		storeAt(ctx, a, 4, 1.0)
+		out.expect(output, telem.NewSeriesV(want))
+	},
+		Entry("its operation", "operations", func(channel.Key) any {
+			return []calcsvc.Operation{{Variant: calcsvc.MinOperation{}}}
+		}, 3.0),
+		Entry("the window of its operation", "operations", func(channel.Key) any {
+			return maximum(telem.Second)
+		}, 3.0),
+		Entry("its primary", "primary", func(b channel.Key) any { return b }, 7.0),
+	)
+
 	DescribeTable("Should clear a maximum at a sample of its reset channel", func(
 		ctx SpecContext,
 		off, on telem.Series,
