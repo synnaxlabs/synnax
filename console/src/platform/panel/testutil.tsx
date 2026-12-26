@@ -76,7 +76,10 @@ export interface PanelWrapperParams extends Pick<
   store?: TestStore;
   panelKey?: panel.Key;
   tabKey?: panel.TabKey;
-  /** Project selected in the session. Created on the Core when omitted. */
+  /**
+   * Project selected in the session. Defaults to the project of the panel, or to a new
+   * project when there is no panel.
+   */
   project?: project.Key;
 }
 
@@ -104,8 +107,11 @@ export const createPanelWrapper = async ({
     skipPermissionLoad,
     bindings,
   });
-  const projectKey =
-    project ?? (await client.projects.create({ name: uniqueName("project") })).key;
+  const panelProject =
+    project == null && panelKey != null
+      ? (await client.panels.retrieve(panelKey)).project
+      : undefined;
+  const projectKey = project ?? panelProject ?? (await createPanelProject(client));
   resolvedStore.dispatch(Session.Project.select(projectKey));
   // A scoped panel renders because it is the window's selected panel; tab
   // focus/visibility selectors require that term.
@@ -144,7 +150,10 @@ export const focusTab = (
   store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }));
 };
 
-/** Opens the resource in a tab of its own panel, then focuses the tab. */
+/**
+ * Opens the resource in a tab of its own panel, then selects the project and focuses the
+ * tab.
+ */
 export const focusResource = async (
   client: Synnax,
   store: TestStore,
@@ -152,6 +161,7 @@ export const focusResource = async (
   project?: project.Key,
 ): Promise<ResourceTab> => {
   const tab = await createResourceTab(client, id, project);
+  if (project != null) store.dispatch(Session.Project.select(project));
   focusTab(store, tab.panelKey, tab.tabKey);
   return tab;
 };

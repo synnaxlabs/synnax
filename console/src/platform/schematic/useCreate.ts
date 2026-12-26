@@ -13,7 +13,6 @@ import { useDispatch } from "react-redux";
 
 import { Analytics } from "@/platform/analytics";
 import { Panel } from "@/platform/panel";
-import { Project } from "@/platform/project";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
@@ -25,25 +24,27 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
   params?: Partial<schematic.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
-  const maybeChangeProject = Project.useMaybeChange();
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   const dispatch = useDispatch();
   const { capture } = Analytics.use();
   const { update } = Schematic.useCreate({
     afterOptimistic: ({ data: { key } }) => {
-      maybeChangeProject(project ?? getActiveProject());
       dispatch(Session.Schematic.create({ key, editable: true }));
     },
     // A refused create must not leave a tab for a schematic that does not exist.
-    afterSuccess: ({ data: { key } }) => {
-      openTab({
-        variant: "resource",
-        resource: schematic.resourceID(key),
+    afterSuccess: ({ data }) => {
+      openInProject({
+        resource: schematic.resourceID(data.key),
+        project: data.project,
         key: tabKey,
       });
       capture("schematic_created", {});
     },
   });
   return (params = {}) =>
-    update({ name: "Schematic", ...params, project: project ?? getActiveProject() });
+    update({
+      name: "Schematic",
+      ...params,
+      project: params.project ?? project ?? getActiveProject(),
+    });
 };

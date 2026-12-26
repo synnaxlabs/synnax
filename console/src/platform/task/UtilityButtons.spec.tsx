@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot, panel } from "@synnaxlabs/client";
+import { lineplot, panel, type project } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -26,7 +26,12 @@ import {
 } from "@/platform/task/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { CaptureStatuses, getIconButton, queryIcon } from "@/testutil";
+import {
+  CaptureStatuses,
+  getIconButton,
+  queryIcon,
+  resolvePendingOpen,
+} from "@/testutil";
 
 const clickIcon = (container: HTMLElement, icon: string): void => {
   fireEvent.click(getIconButton(container, icon));
@@ -65,12 +70,13 @@ describe("UtilityButtons", () => {
   describe("plot", () => {
     const client = createTestClient();
 
-    const createChannel = async (dataType: string) =>
+    const createChannel = async (dataType: string, project?: project.Key) =>
       (
         await client.channels.create({
           name: uniqueName("value"),
           dataType,
           virtual: true,
+          project,
         })
       ).key;
 
@@ -118,7 +124,7 @@ describe("UtilityButtons", () => {
       const proj = await client.projects.create({ name: uniqueName("proj") });
       store.dispatch(Session.Project.select(proj.key));
       clickIcon(container, "line-plot");
-      return { proj, container, form, panelKey };
+      return { proj, container, form, panelKey, store };
     };
 
     const path = deep.path<{ config: { channels: object[] } }>();
@@ -212,6 +218,19 @@ describe("UtilityButtons", () => {
         y4: [keys[3], keys[4]],
       });
       expect(axes.y4.label).toBe("K, Hz");
+    });
+
+    it("should plot channels of another project in that project", async () => {
+      const { key: other } = await client.projects.create({ name: uniqueName("proj") });
+      const key = await createChannel("float32", other);
+      const { proj, store } = await renderPlot([{ channel: key, disabled: false }]);
+      const plot = await findPlot(other);
+      expect(plot.channels.y1).toEqual([key]);
+      expect(await resolvePendingOpen(store)).toEqual({
+        project: other,
+        resource: lineplot.resourceID(plot.key),
+      });
+      expect(await client.lineplots.retrieve({ projects: [proj.key] })).toEqual([]);
     });
 
     it("should reopen the plot it made, with a new unit on its own axis", async () => {

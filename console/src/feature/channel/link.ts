@@ -16,6 +16,7 @@ export const useLink = (): Link.Handler => {
   return async ({ client, key }) => {
     const channel = await client.channels.retrieve(Number(key));
     create({
+      project: channel.project,
       name: `${channel.name} Plot`,
       channels: { y1: [channel.key] },
       ranges: [Session.Range.RECENT_REF],

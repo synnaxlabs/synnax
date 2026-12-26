@@ -390,7 +390,10 @@ export const renderLiveTree = async ({
     preloadedState,
     bindings,
   });
-  await selectTestProject(store, projectClient);
+  // The Console shows only the tree of the selected project.
+  if (root.type === "project" && root.key !== "")
+    store.dispatch(Session.Project.select(root.key));
+  else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
   const rendered = render(
     <>

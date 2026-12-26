@@ -11,7 +11,6 @@ import { type panel, type project, video } from "@synnaxlabs/client";
 import { Video } from "@synnaxlabs/pluto";
 
 import { Panel } from "@/platform/panel";
-import { Project } from "@/platform/project";
 import { Session } from "@/session";
 
 export interface UseCreateProps {
@@ -23,14 +22,20 @@ export const useCreate = ({ project, tabKey }: UseCreateProps = {}): ((
   params?: Partial<video.New>,
 ) => void) => {
   const getActiveProject = Session.Project.useGetSelected();
-  const maybeChangeProject = Project.useMaybeChange();
-  const openTab = Panel.useOpenTab();
+  const openInProject = Panel.useOpenInProject();
   const { update } = Video.useCreate({
-    afterOptimistic: () => maybeChangeProject(project ?? getActiveProject()),
     // A refused create must not leave a tab for a view that does not exist.
-    afterSuccess: ({ data: { key } }) =>
-      openTab({ variant: "resource", resource: video.resourceID(key), key: tabKey }),
+    afterSuccess: ({ data }) =>
+      openInProject({
+        resource: video.resourceID(data.key),
+        project: data.project,
+        key: tabKey,
+      }),
   });
   return (params = {}) =>
-    update({ name: "Video", ...params, project: project ?? getActiveProject() });
+    update({
+      name: "Video",
+      ...params,
+      project: params.project ?? project ?? getActiveProject(),
+    });
 };

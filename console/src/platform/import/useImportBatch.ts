@@ -12,6 +12,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
+import { Session } from "@/session";
 
 /** Maps the resources importItem created to the tabs that open them. */
 const resourceTabs = (ids: (resource.ID | void)[]): panel.NewTab[] =>
@@ -56,12 +57,14 @@ const importOne = async <I extends { name: string }>(
 /**
  * Returns a batch importer: it imports every item, concurrently unless sequential, then
  * opens the resources they created as one batch of tabs. An item that fails is reported
- * on its own and leaves the rest of the batch running.
+ * on its own and leaves the rest of the batch running. When the selected project changes
+ * before the batch ends, it opens no tabs.
  */
 export const useImportBatch = (): ImportBatch => {
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const openTabs = Panel.useOpenTabs();
+  const store = Session.useStore();
   const onFailure = (error: unknown, name: string): void => {
     const heading = { message: "Failed to import", name };
     if (!TooLargeError.matches(error)) return handleError(error, heading);
@@ -74,6 +77,8 @@ export const useImportBatch = (): ImportBatch => {
     onSuccess,
     sequential = false,
   }: ImportBatchParams<I>): Promise<void> => {
+    const getProject = () => Session.Project.selectOptionalSelected(store.getState());
+    const project = getProject();
     let ids: (void | resource.ID)[] = [];
     if (sequential)
       for (const item of items)
@@ -82,6 +87,7 @@ export const useImportBatch = (): ImportBatch => {
       ids = await Promise.all(
         items.map((item) => importOne(item, importItem, onFailure, onSuccess)),
       );
-    openTabs(resourceTabs(ids), { placement });
+    // A panel of another project cannot show what the batch created.
+    if (getProject() === project) openTabs(resourceTabs(ids), { placement });
   };
 };

@@ -23,6 +23,7 @@ import {
   CaptureStatuses,
   createConsoleWrapper,
   resolveFocusedTab,
+  resolvePendingOpen,
   selectTestProject,
   type TestStore,
 } from "@/testutil";
@@ -87,13 +88,11 @@ describe("Panel.useOpenResource", () => {
       name: uniqueName("table"),
     });
     act(() => open(table.resourceID(key)));
-    await waitFor(() =>
-      expect(Session.Project.selectSelected(store.getState())).toEqual(other.key),
-    );
-    expect(store.getState()[Session.Link.SLICE_NAME].pending).toEqual({
+    expect(await resolvePendingOpen(store)).toEqual({
       project: other.key,
       resource: table.resourceID(key),
     });
+    expect(Session.Project.selectSelected(store.getState())).toEqual(other.key);
     // A tab here would link the panel of the old project to the resource.
     expect(Session.Panel.selectSelected(store.getState())).toBeUndefined();
   });
