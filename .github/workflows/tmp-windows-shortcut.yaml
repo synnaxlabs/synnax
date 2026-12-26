@@ -1,0 +1,43 @@
+# Temporary: shows whether the uninstaller removes the shortcut of the Console.
+name: Temporary - Windows shortcut
+
+on:
+  push:
+    branches: [tmp-windows-check]
+    paths: [.github/workflows/tmp-windows-shortcut.yaml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  shortcut:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: before
+            run: 51999932863
+          - name: after
+            run: 52001763571
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kit
+          path: kit
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - shell: powershell
+        run: |
+          $link = "$([Environment]::GetFolderPath('Desktop'))\Synnax.lnk"
+          Start-Process kit\synnax-setup-v0.900.0.exe -ArgumentList "/S" -Wait
+          Set-Content $link "A shortcut of the Console"
+          "before the uninstall: $(Test-Path $link)"
+          Start-Process "$env:ProgramFiles\Synnax\Core\uninstall.exe" -ArgumentList "/S" -Wait
+          $end = (Get-Date).AddSeconds(90)
+          while ((Test-Path "$env:ProgramFiles\Synnax\Core\synnax-server.exe") -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          Start-Sleep 5
+          "RESULT ${{ matrix.name }}: the Core is gone: $(-not (Test-Path "$env:ProgramFiles\Synnax\Core\synnax-server.exe")), the shortcut is there: $(Test-Path $link)"
