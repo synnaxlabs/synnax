@@ -29,9 +29,6 @@ const UNIT = SIZE / Primitive.BASE_SCALE;
 const VOLUTE = 18;
 /** CASE is the radius of a round casing. */
 const CASE = 17;
-/** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
- * out from a line at rest. */
-const CASING_FILL = 0.4;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
 const TOLERANCE = 0.02;
 /** TIE is how much farther from a line one point must be than another to win over it.
@@ -275,7 +272,7 @@ const shell = (m: Mouths, above: Point[], below = above): Shell => {
  * the pump runs. */
 const filled = (d: string): string =>
   `${Sketch.inside(d)}<path class="${CASING}" d="${d}" ` +
-  `fill-opacity="${Sketch.overTint(CASING_FILL)}" stroke="none" />`;
+  `fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" stroke="none" />`;
 
 /** casing fills the inside of a shell and strokes its walls. */
 const casing = ({ walls, outline }: Pick<Shell, "walls" | "outline">): string => {

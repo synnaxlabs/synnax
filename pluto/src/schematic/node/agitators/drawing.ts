@@ -786,8 +786,6 @@ type MountName = keyof typeof MOUNTS;
 const SIZE = 1.1;
 /** CASE is the radius of a mixer's round casing. */
 const CASE = 17 * SIZE;
-/** CASING_FILL is how strong a running mixer fills its casing, as a pump does. */
-const CASING_FILL = 0.4;
 
 /** teeth are count spokes from radius r0 out to r1, the first along x. */
 const teeth = (count: number, r0: number, r1: number): string =>
@@ -817,7 +815,7 @@ const rotorStator = (width: Sketch.Width): Sketch.Sketch => {
     `stroke-linejoin="round" />`;
   const running =
     `<path class="${CASING}" d="${casing.outline}" ` +
-    `fill-opacity="${Sketch.overTint(CASING_FILL)}" ` +
+    `fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" ` +
     `stroke="none" />`;
   const r = (v: number): number => v * SIZE;
   const [left, right] = casing.ports;

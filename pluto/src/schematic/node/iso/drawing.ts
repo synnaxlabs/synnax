@@ -19,9 +19,6 @@ const BODY = "pluto-iso__body";
 const LEVEL = "pluto-iso__level";
 const DETAIL = "pluto--detail";
 
-/** ON is how strong the body of an active symbol fills: as an open valve does. */
-const ON = 0.4;
-
 const BODY_PART = Sketch.part("body", "Body", BODY);
 const DETAIL_PART = Sketch.part("detail", "Detail", DETAIL);
 const SOLID_LOOK = Custom.createSolidLook(Custom.NODE);
@@ -77,7 +74,7 @@ const fill = (tag: string, attrs: string, end: string, shows: boolean): string =
   const ground = attrs.replace(/\sclass="[^"]*"/, "");
   return (
     `<${tag}${ground} fill="${Sketch.GROUND}" stroke="none" />` +
-    `<${tag}${classed} fill="none" fill-opacity="${ON}"${close}>`
+    `<${tag}${classed} fill="none" fill-opacity="${Sketch.ACTIVE_FILL}"${close}>`
   );
 };
 

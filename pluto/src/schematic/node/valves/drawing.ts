@@ -96,9 +96,6 @@ const ACTUATOR = "pluto-valve__actuator";
 const OPEN_CLASS = "pluto-valve__open";
 const SHUT_CLASS = "pluto-valve__shut";
 
-/** OPEN is how strong a valve's fill draws while it is open. */
-const OPEN = 0.4;
-
 /** opened fills d at opacity while the valve is open. */
 const opened = (d: string, opacity: number, seated: boolean): string =>
   `<path class="${BODY}" d="${d}" fill-opacity="${opacity}"${
@@ -107,9 +104,9 @@ const opened = (d: string, opacity: number, seated: boolean): string =>
 
 /** body tints d with the medium, and fills it over that while the valve is open. */
 const body = (d: string, seated = false): string =>
-  Sketch.tint(d) + opened(d, Sketch.overTint(OPEN), seated);
+  Sketch.tint(d) + opened(d, Sketch.overTint(Sketch.ACTIVE_FILL), seated);
 const actuated = (d: string): string =>
-  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
+  `<path class="${ACTUATOR}" d="${d}" fill-opacity="${Sketch.ACTIVE_FILL}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
 const ink = (d: string, className?: string): string =>
   Sketch.fill(
@@ -348,7 +345,7 @@ const ACTUATORS = {
       lines: `M0 ${n(y0)}V${n(bottom)}`,
       marks:
         inset(barrel + caps) +
-        tint(air, OPEN) +
+        tint(air, Sketch.ACTIVE_FILL) +
         ink(head(shut), SHUT_CLASS) +
         ink(head(open), OPEN_CLASS),
       box: { x0: -w / 2 - LIP, x1: w / 2 + LIP, y0: top, y1: y0 },
@@ -642,7 +639,7 @@ const layout = (
   const housed = b.housing === true;
   // The housing holds the medium for the arms inside it.
   const drawArm = (d: string): string =>
-    housed ? opened(d, OPEN, b.seat != null) : body(d, b.seat != null);
+    housed ? opened(d, Sketch.ACTIVE_FILL, b.seat != null) : body(d, b.seat != null);
   let shapes = angles.map((a) => drawArm(arm(l, a))).join("");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
   if (housed) {

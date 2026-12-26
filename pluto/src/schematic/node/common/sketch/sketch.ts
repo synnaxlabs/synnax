@@ -170,6 +170,10 @@ export const tint = (
   className: string = Custom.SOLID,
 ): string => fill(d, COLOR, className, ` fill-opacity="${opacity}"`);
 
+/** ACTIVE_FILL is how strongly a body fills while it is active, as an open valve or a
+ * running pump, so it stands out from a line at rest. */
+export const ACTIVE_FILL = 0.4;
+
 /** overTint is the opacity of a fill over the medium's tint that brings the two to
  * strength together. */
 export const overTint = (strength: number): number =>

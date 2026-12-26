@@ -22,9 +22,6 @@ const { WALL } = Tube;
 const { LIQUID, GAS } = Sketch;
 /** HOT is how strongly burning gas tints a chamber. */
 const HOT = 0.22;
-/** ACTIVE_FILL is how strongly a casing that is its pipe fills while its machine runs,
- * and a quick disconnect while it is mated, as a running pump and an open valve do. */
-const ACTIVE_FILL = 0.4;
 /** GRAIN is how strongly a motor's propellant grain fills in its color. */
 const GRAIN = 0.45;
 
@@ -94,7 +91,7 @@ const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
  * fills it over that while its machine runs. */
 const casingFill = (d: string): string =>
   `${Sketch.inside(d, Flow.TINT.rest, `${Custom.SOLID} ${REST}`)}<path class="${FILL}" ` +
-  `d="${d}" fill-opacity="${Sketch.overTint(ACTIVE_FILL)}" stroke="none" />`;
+  `d="${d}" fill-opacity="${Sketch.overTint(Sketch.ACTIVE_FILL)}" stroke="none" />`;
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
@@ -1381,7 +1378,7 @@ const disconnect: LineKind = (a, px, tubes) => {
             Sketch.GROUND,
           )
         : "") +
-      Sketch.inside(inside, mated ? ACTIVE_FILL : Flow.TINT.rest) +
+      Sketch.inside(inside, mated ? Sketch.ACTIVE_FILL : Flow.TINT.rest) +
       Sketch.fill(
         poppet(l(mated ? -16 : -3), -1) + poppet(r(mated ? 9 : 0), 1),
         mated ? Sketch.KEY : Sketch.REST,
