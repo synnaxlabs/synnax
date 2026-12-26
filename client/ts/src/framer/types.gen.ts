@@ -51,9 +51,9 @@ type HistoryChangeZSchema = typeof historyChangeZSchema;
 export interface HistoryChangeZ extends HistoryChangeZSchema {}
 /**
  * HistoryChange names a time range of a channel's history that changed: by a delete or
- * a write before the channel's newest data, or by a change to the calculation that
- * writes the channel or one that it reads through. The Core publishes lists of history
- * changes on the sy_history_change channel.
+ * a write before the channel's newest data, or by a change to a calculation or a stored
+ * channel that the channel depends on. The Core publishes lists of history changes on
+ * the sy_history_change channel.
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}

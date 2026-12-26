@@ -11,6 +11,7 @@ package calculation_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -183,8 +183,172 @@ var _ = Describe("Recomputed", func() {
 			})
 			reader := calculate(ctx, "return "+reset.Name+" + 1")
 			calculate(ctx, "return "+base.Name+" * 5")
-			Expect(svc.Dependents(ctx, db, root.Key())).
-				To(Equal(set.New(root.Key(), reset.Key(), reader.Key())))
+			tr := (2 * telem.SecondTS).Range(3 * telem.SecondTS)
+			Expect(svc.Dependents(
+				ctx, db, map[channel.Key]telem.TimeRange{root.Key(): tr},
+			)).To(Equal(map[channel.Key]telem.TimeRange{
+				reset.Key(): telem.TimeRangeMax, reader.Key(): telem.TimeRangeMax,
+			}))
 		},
 	)
+
+	Describe("Ranges of dependents", func() {
+		var (
+			base, other channel.Channel
+			tr          = (72 * telem.SecondTS).Range(73 * telem.SecondTS)
+		)
+		// between returns the range from start to end, in seconds.
+		between := func(start, end telem.TimeStamp) telem.TimeRange {
+			return (start * telem.SecondTS).Range(end * telem.SecondTS)
+		}
+		window := func(d telem.TimeSpan) calculation.Window {
+			return calculation.Window{Duration: &d}
+		}
+		dependents := func(
+			ctx SpecContext, changed telem.TimeRange, keys ...channel.Key,
+		) map[channel.Key]telem.TimeRange {
+			GinkgoHelper()
+			ranges := make(map[channel.Key]telem.TimeRange)
+			for _, key := range keys {
+				ranges[key] = changed
+			}
+			return MustSucceed(svc.Dependents(ctx, db, ranges))
+		}
+		BeforeEach(func(ctx SpecContext) {
+			base, other = create(ctx, telem.Float64T), create(ctx, telem.BooleanT)
+		})
+
+		// In each expression, IN is the changed channel. expected holds for the
+		// calculation, and for one that reads it.
+		DescribeTable("Should hold each output that a change can reach",
+			func(
+				ctx SpecContext,
+				expression string,
+				variants func() []calculation.OperationVariant,
+				expected telem.TimeRange,
+			) {
+				vs := variants()
+				ops := make([]calculation.Operation, len(vs))
+				for i, v := range vs {
+					ops[i].Variant = v
+				}
+				expression = strings.NewReplacer(
+					"IN", base.Name, "OTHER", other.Name,
+				).Replace(expression)
+				calc := calculate(ctx, expression, ops...)
+				reader := calculate(ctx, "return "+calc.Name+" * 2")
+				Expect(dependents(ctx, tr, base.Key())).To(Equal(
+					map[channel.Key]telem.TimeRange{
+						calc.Key(): expected, reader.Key(): expected,
+					},
+				))
+			},
+			Entry("no operation", "return IN * 2", noOperations, tr),
+			Entry("a min with a duration", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.MinOperation{Window: window(10 * telem.Second)},
+					}
+				}, between(70, 80)),
+			Entry("a max with a duration", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.MaxOperation{Window: window(10 * telem.Second)},
+					}
+				}, between(70, 80)),
+			Entry("an avg with a duration", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.AvgOperation{Window: window(10 * telem.Second)},
+					}
+				}, between(70, 80)),
+			Entry("a max with a duration and a reset", "return IN",
+				func() []calculation.OperationVariant {
+					w := window(10 * telem.Second)
+					w.Reset = new(other.Key())
+					return []calculation.OperationVariant{
+						calculation.MaxOperation{Window: w},
+					}
+				}, between(70, 80)),
+			Entry("two operations with a duration", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.MaxOperation{Window: window(10 * telem.Second)},
+						calculation.AvgOperation{Window: window(telem.Minute)},
+					}
+				}, between(60, 120)),
+			Entry("a min with no window", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{calculation.MinOperation{}}
+				}, telem.TimeRangeMax),
+			Entry("a max with no window", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{calculation.MaxOperation{}}
+				}, telem.TimeRangeMax),
+			Entry("an avg with no window", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{calculation.AvgOperation{}}
+				}, telem.TimeRangeMax),
+			Entry("a max with only a reset", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.MaxOperation{Reset: new(other.Key())},
+					}
+				}, telem.TimeRangeMax),
+			Entry("a derivative", "return IN",
+				func() []calculation.OperationVariant {
+					return []calculation.OperationVariant{
+						calculation.DerivativeOperation{},
+					}
+				}, telem.TimeRangeMax),
+			Entry("a stateful variable", "x $= 0.0\nx = x + IN\nreturn x",
+				noOperations, telem.TimeRangeMax),
+			Entry("a second channel", "if OTHER {\n\treturn IN\n}\nreturn 0.0",
+				noOperations, telem.TimeRangeMax),
+		)
+
+		It("Should hold the window of a change to a reset channel", func(
+			ctx SpecContext,
+		) {
+			w := window(10 * telem.Second)
+			w.Reset = new(other.Key())
+			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+				Variant: calculation.MaxOperation{Window: w},
+			})
+			Expect(dependents(ctx, tr, other.Key())).To(Equal(
+				map[channel.Key]telem.TimeRange{calc.Key(): between(70, 80)},
+			))
+		})
+
+		It("Should stop at the end of time", func(ctx SpecContext) {
+			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+				Variant: calculation.MaxOperation{Window: window(10 * telem.Second)},
+			})
+			Expect(dependents(ctx, telem.TimeRangeMax, base.Key())).To(Equal(
+				map[channel.Key]telem.TimeRange{calc.Key(): telem.TimeRangeMax},
+			))
+		})
+
+		It("Should span the changes of each path to a calculation", func(
+			ctx SpecContext,
+		) {
+			reset := calculate(ctx, "return "+other.Name)
+			w := window(10 * telem.Second)
+			w.Reset = new(reset.Key())
+			calc := calculate(ctx, "return "+base.Name, calculation.Operation{
+				Variant: calculation.MaxOperation{Window: w},
+			})
+			reader := calculate(ctx, "return "+calc.Name+" + 1")
+			early := between(11, 12)
+			Expect(svc.Dependents(ctx, db, map[channel.Key]telem.TimeRange{
+				base.Key(): tr, other.Key(): early,
+			})).To(Equal(map[channel.Key]telem.TimeRange{
+				reset.Key():  early,
+				calc.Key():   between(10, 80),
+				reader.Key(): between(10, 80),
+			}))
+		})
+	})
 })
+
+func noOperations() []calculation.OperationVariant { return nil }
