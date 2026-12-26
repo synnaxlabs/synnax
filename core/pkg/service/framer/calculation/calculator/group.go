@@ -45,8 +45,9 @@ type Report = func(
 // Member is a calculator of a Group, with what the group reported of it.
 type Member struct {
 	*Calculator
-	// Failed is true while the stored status is an error or a warning, which the first
-	// clean step with output then replaces. Set it when an earlier calculator left one.
+	// Failed is true from a failed step or an "Input has no value" status until a clean
+	// step with output saves a new status. Set it when an earlier calculator left an
+	// error or a warning.
 	Failed bool
 	// missing holds the inputs of the last "Input has no value" status that was saved,
 	// until a clean step with output.
@@ -125,7 +126,7 @@ func (g Group) Next(
 			continue
 		}
 		changed, m.waited = true, 0
-		if (m.Failed || len(m.missing) > 0) && m.save(ctx, report, m.running()) {
+		if m.Failed && m.save(ctx, report, m.running()) {
 			m.Failed, m.missing = false, nil
 		}
 		m.reportSkips(ctx, report)
@@ -170,7 +171,7 @@ func (m *Member) reportMissing(ctx context.Context, report Report) {
 		// The samples and the stamps of one channel are two inputs.
 		Description: strings.Join(lo.Uniq(sentences), " "),
 	}) {
-		m.missing = slices.Clone(missing)
+		m.Failed, m.missing = true, slices.Clone(missing)
 	}
 }
 
@@ -218,7 +219,7 @@ func (m *Member) save(ctx context.Context, report Report, st Status) bool {
 		}
 		st.Description = strings.Join(sentences, " ")
 	}
-	if !report(ctx, m.Channel().Key(), m.expression(), st) {
+	if !report(ctx, m.Channel().Key(), m.Module().Calculation.Expression, st) {
 		return false
 	}
 	m.savedSkips = len(m.skips)

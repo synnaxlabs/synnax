@@ -191,7 +191,8 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. Output puts the clock back.
+	// closes. Output puts the clock back. A Numbering of History has its own, and takes
+	// their place.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys
@@ -223,7 +224,7 @@ type Config struct {
 // History is what a calculator of a history read needs beside the rest of its Config.
 type History struct {
 	// Numbering takes the alignments of the outputs. The calculators of one read share
-	// it, and it takes the place of their TimeKeys.
+	// it.
 	//
 	// [OPTIONAL] - Defaults to nil, for the alignments that the join gives.
 	Numbering *Numbering
@@ -566,8 +567,6 @@ func (c *Calculator) ReadFrom() channel.Keys {
 }
 
 func (c *Calculator) Channel() channel.Channel { return c.cfg.Module.Channel }
-
-func (c *Calculator) expression() string { return c.cfg.Module.Calculation.Expression }
 
 // Module returns the compiled calculation that the calculator runs.
 func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
