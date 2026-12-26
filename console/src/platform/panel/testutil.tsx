@@ -151,8 +151,8 @@ export const focusTab = (
 };
 
 /**
- * Opens the resource in a tab of its own panel, then selects the project and focuses the
- * tab.
+ * Opens the resource in a tab of its own panel, then selects the project and focuses
+ * the tab.
  */
 export const focusResource = async (
   client: Synnax,

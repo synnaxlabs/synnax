@@ -36,7 +36,7 @@ import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
-import type { Session } from "@/session";
+import { Session } from "@/session";
 import {
   CaptureStatuses,
   type ConsolePreloadedState,
@@ -391,7 +391,7 @@ export const renderLiveTree = async ({
     bindings,
   });
   // The Console shows only the tree of the selected project.
-  if (root.type === "project" && root.key !== "")
+  if (root?.type === "project" && root.key !== "")
     store.dispatch(Session.Project.select(root.key));
   else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);

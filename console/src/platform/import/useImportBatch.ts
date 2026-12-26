@@ -57,8 +57,8 @@ const importOne = async <I extends { name: string }>(
 /**
  * Returns a batch importer: it imports every item, concurrently unless sequential, then
  * opens the resources they created as one batch of tabs. An item that fails is reported
- * on its own and leaves the rest of the batch running. When the selected project changes
- * before the batch ends, it opens no tabs.
+ * on its own and leaves the rest of the batch running. No tab opens when the selected
+ * project changes before the batch ends.
  */
 export const useImportBatch = (): ImportBatch => {
   const handleError = Status.useErrorHandler();
