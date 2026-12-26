@@ -55,6 +55,8 @@ func BenchmarkDriverCommit(b *testing.B) {
 		{commit: 25},
 		{commit: 50},
 		{commit: 100},
+		{commit: 200},
+		{commit: 400},
 	} {
 		b.Run(fmt.Sprintf("auto=%d,commit=%d", c.auto, c.commit), func(b *testing.B) {
 			benchDriverCommit(b, c)

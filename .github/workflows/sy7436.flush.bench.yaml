@@ -21,7 +21,7 @@ jobs:
       # One job per run, so a merge queue build waits for one run at most.
       max-parallel: 1
       matrix:
-        run: [1, 2, 3, 4, 5]
+        run: [1, 2, 3]
     runs-on: macos-build-bot
     timeout-minutes: 25
     steps:
@@ -64,21 +64,17 @@ jobs:
             sleep 10
           done
           uname -a; sysctl -n machdep.cpu.brand_string; uptime
-          case $((RUN % 3)) in
-            0) sides="main fix both" ;;
-            1) sides="fix both main" ;;
-            2) sides="both main fix" ;;
-          esac
-          for side in $sides; do
-            if [ "$side" != fix ]; then
-              "./$side.fs.test" -test.run '^$' -test.bench '^BenchmarkSync$' \
-                -test.benchtime 50x > out.txt 2>&1 || { cat out.txt; exit 1; }
-              grep '^Benchmark' out.txt | sed "s/^/$side $RUN /"
-            fi
-            "./$side.test" -test.run '^$' -test.bench '^BenchmarkDriverCommit$' \
-              -test.benchtime 15x > out.txt 2>&1 || { cat out.txt; exit 1; }
-            grep '^Benchmark' out.txt | sed "s/^/$side $RUN /"
+          # A lone sync of main against this branch, in turn.
+          for _ in 1 2 3 4 5; do
+            for side in main both; do
+              "./$side.fs.test" -test.run '^$' -test.bench '^BenchmarkSync$/files=1$' \
+                -test.benchtime 200x | grep '^Benchmark' | sed "s/^/$side $RUN /"
+            done
           done
+          "./both.test" -test.run '^$' \
+            -test.bench '^BenchmarkDriverCommit$/commit=(200|400)$' \
+            -test.benchtime 15x > out.txt 2>&1 || { cat out.txt; exit 1; }
+          grep '^Benchmark' out.txt | sed "s/^/both $RUN /"
           uptime
       - name: Clean up
         if: always()
