@@ -276,7 +276,9 @@ func (w *pathWalker) linkOf(f resolution.Field, at string) (link, error) {
 	}
 	types, err := w.targets.Of(f, elem)
 	if err != nil {
-		return link{}, errors.Newf("%s: @ref field %s %w", w.root, at, err)
+		return link{}, errors.Newf(
+			"%s: @ref field %s %s", w.root, at, err.Error(),
+		)
 	}
 	return link{Path: leaf, Type: types[0]}, nil
 }
