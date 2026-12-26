@@ -130,6 +130,22 @@ describe("Browser", () => {
     );
   });
 
+  it("should fade a long name and keep its type inside the panel", async () => {
+    await renderBrowser({
+      tags: [createItem("ReactorFeedPumpDischargePressureTransmitterScaled")],
+    });
+    const name = await screen.findByText(/^ReactorFeedPump/);
+    const tree = screen.getByRole("tree");
+    tree.style.width = "200px";
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(tree.scrollWidth).toBe(tree.clientWidth);
+    const type = screen.getByText("REAL");
+    expect(type.scrollWidth).toBe(type.clientWidth);
+    expect(type.getBoundingClientRect().right).toBeLessThan(
+      tree.getBoundingClientRect().right,
+    );
+  });
+
   it("should say why the tags are missing, clear of the edges of the panel", async () => {
     const controller = await createController(client);
     const { wrapper } = await createConsoleWrapper({ client });

@@ -95,12 +95,12 @@ export const BrowserItem = <N extends BrowserNode>({
       draggable={draggable}
       onDragStart={draggable ? handleDragStart : undefined}
     >
-      <Text.Text color={10} gap="small">
+      <Text.Text color={10} gap="small" overflow="fade">
         {resolveIcon(node)}
         {node.name}
       </Text.Text>
       {detail !== "" && (
-        <Text.Text level="small" color={8}>
+        <Text.Text level="small" color={9}>
           {detail}
         </Text.Text>
       )}
