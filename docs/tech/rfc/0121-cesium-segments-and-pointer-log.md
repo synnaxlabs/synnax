@@ -487,10 +487,12 @@ per write: 16 bytes for 125 stamps on a 25 kHz clock.
 **Version 0, an old file in place**: `<key>/<N>.domain` is a sealed segment with a new
 identity, no blocks, and a stream offset equal to its file offset. Its reads are
 unchecked until the check pass reaches it. The pass runs in the background, newest files
-first, under a rate limit, and ends after about 2 × old bytes / rate. It gets its
-segments from the orphan pass, which reads each record of the state and of the parts
-once at open (§5.5 step 10). A segment in a part that cannot be read waits for a later
-open. The pass reads each block twice, takes a CRC only from two reads that agree,
+first, under a rate limit. The syncs of a new file hold up those of the live writers, so
+each check file counts as 4 MiB under a second limit of the same rate. The pass ends
+after about 2 × old bytes / rate, or old files × 4 MiB / rate when that is longer. It
+gets its segments from the orphan pass, which reads each record of the state and of the
+parts once at open (§5.5 step 10). A segment in a part that cannot be read waits for a
+later open. The pass reads each block twice, takes a CRC only from two reads that agree,
 writes `<S>.chk`, syncs it and its directory, and logs a Check record, which turns the
 checks on. In a clock file it also checks the stamps of each pointer. A stamp is bad
 when it lies outside the time range of its pointer, below the last kept stamp, or equal
@@ -1111,7 +1113,8 @@ The writer reads the end of its channel and goes on after it.
   disk does not wait while the compactor encodes old segments, such as each clock
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
-  other.
+  other. Each try counts as a file under the limit of the check files (§5.1). A rewrite
+  that frees space does not, so a delete never waits for that limit.
 
 ### 5.7 Alignment
 

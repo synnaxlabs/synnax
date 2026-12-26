@@ -47,14 +47,22 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	limit := newLimiter(o.clock, o.gcCfg.Rate)
+	reads := newLimiter(o.clock, o.gcCfg.Rate)
+	files := newLimiter(o.clock, o.gcCfg.Rate)
 	db := &DB{
 		options:        o,
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
-		compact:        newCompactor(e, limit),
-		check:          newChecker(e, o.L, limit, o.gcCfg.TryInterval, changes.Notify),
+		compact:        newCompactor(e, reads, files),
+		check: newChecker(
+			e,
+			o.L,
+			reads,
+			files,
+			o.gcCfg.TryInterval,
+			changes.Notify,
+		),
 	}
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
