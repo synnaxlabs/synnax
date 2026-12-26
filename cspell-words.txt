@@ -241,6 +241,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -639,6 +640,7 @@ repoint
 repointed
 repoints
 reportf
+repost
 reqwest
 rescanned
 respan
@@ -842,6 +844,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated

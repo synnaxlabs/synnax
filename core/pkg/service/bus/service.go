@@ -260,10 +260,22 @@ func OpenService[
 		writeStart:  cfg.CheckWriteStart,
 		framed:      !cfg.Unframed,
 	}
-	hashedTables := slices.Concat(icd.HashedTables(), cfg.DeviceTables)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Read, err = config.OpenService(ctx, config.ServiceConfig[R, PR]{
+	if s.Read, err = config.OpenService(ctx, s.readConfig(cfg)); !ok(err, s.Read) {
+		return nil, err
+	}
+	if s.Write, err = config.OpenService(ctx, s.writeConfig(cfg)); !ok(err, s.Write) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// readConfig returns the config of the service of read tasks.
+func (s *Service[R, W, PR, PW]) readConfig(
+	cfg ServiceConfig[R, W, PR, PW],
+) config.ServiceConfig[R, PR] {
+	return config.ServiceConfig[R, PR]{
 		DB:               cfg.DB,
 		References:       cfg.ReadReferences,
 		Instrumentation:  cfg.Instrumentation,
@@ -275,13 +287,17 @@ func OpenService[
 		HashReferences:   s.hashRead,
 		CheckReferences:  s.checkReadStart,
 		DetachReferences: s.detachRead,
-		HashedTables:     hashedTables,
+		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveRead,
 		ValidateEntry:    func(c PR) error { return c.Validate() },
-	}); !ok(err, s.Read) {
-		return nil, err
 	}
-	if s.Write, err = config.OpenService(ctx, config.ServiceConfig[W, PW]{
+}
+
+// writeConfig returns the config of the service of write tasks.
+func (s *Service[R, W, PR, PW]) writeConfig(
+	cfg ServiceConfig[R, W, PR, PW],
+) config.ServiceConfig[W, PW] {
+	return config.ServiceConfig[W, PW]{
 		DB:               cfg.DB,
 		References:       cfg.WriteReferences,
 		Instrumentation:  cfg.Instrumentation,
@@ -293,13 +309,10 @@ func OpenService[
 		HashReferences:   s.hashWrite,
 		CheckReferences:  s.checkWriteStart,
 		DetachReferences: s.detachWrite,
-		HashedTables:     hashedTables,
+		HashedTables:     slices.Concat(icd.HashedTables(), cfg.DeviceTables),
 		ResolveEntry:     s.resolveWrite,
 		ValidateEntry:    func(c PW) error { return c.Validate() },
-	}); !ok(err, s.Write) {
-		return nil, err
 	}
-	return s, nil
 }
 
 func (s *Service[R, W, PR, PW]) resolveRead(
