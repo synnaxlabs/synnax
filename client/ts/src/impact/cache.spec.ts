@@ -54,8 +54,12 @@ const folderOf = async (client: Synnax, key: group.Key) => {
 interface Edit {
   /** The change that the client applies. */
   change: impact.Change;
-  /** The change of the other client that puts the old value back. */
-  undo: impact.Change;
+  /**
+   * The change that another client makes after it. A rename gives a third name, which
+   * shows a cache that goes back to the old record. A move goes back, which shows a
+   * cache that takes a record with its old value as not changed.
+   */
+  later: impact.Change;
   /** Reads the record that both change. */
   read: (client: Synnax) => Promise<unknown>;
 }
@@ -64,10 +68,10 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
   [
     "a channel rename",
     async (client) => {
-      const { key, name } = await newVirtualChannel(client);
+      const { key } = await newVirtualChannel(client);
       return {
         change: impact.renameChannel(key, id.create()),
-        undo: impact.renameChannel(key, name),
+        later: impact.renameChannel(key, id.create()),
         read: async (c) => await placeOf(c, key),
       };
     },
@@ -79,7 +83,7 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
       const { key } = await newVirtualChannel(client);
       return {
         change: impact.moveChannels([key], folder.key),
-        undo: impact.moveChannels([key]),
+        later: impact.moveChannels([key]),
         read: async (c) => await placeOf(c, key),
       };
     },
@@ -87,10 +91,10 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
   [
     "a folder rename",
     async (client) => {
-      const { key, name } = await createChannelGroup(client);
+      const { key } = await createChannelGroup(client);
       return {
         change: impact.renameGroup(key, id.create()),
-        undo: impact.renameGroup(key, name),
+        later: impact.renameGroup(key, id.create()),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -102,7 +106,7 @@ const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
       const { key } = await createChannelGroup(client);
       return {
         change: impact.moveGroups([key], parent.key),
-        undo: impact.moveGroups([key]),
+        later: impact.moveGroups([key]),
         read: async (c) => await folderOf(c, key),
       };
     },
@@ -263,24 +267,23 @@ describe("impact cache", () => {
     expect({ name: shown, group: into }).toEqual({ name, group: folder.key });
   });
 
-  it.each(EDITS)(
-    "should keep a later undo of %s by another client",
-    async (_, edit) => {
-      const { client } = await createHeldClient();
-      const { change, undo, read } = await edit(client);
-      const before = await read(client);
-      const response = holdApply(client);
-      const applied = client.impact.apply(change);
-      await expect.poll(async () => await read(client)).not.toEqual(before);
-      await response.responded;
-      await createTestClient().impact.apply(undo);
-      await expect.poll(async () => await read(client)).toEqual(before);
-      response.release();
-      await applied;
-      expect(await read(client)).toEqual(before);
-      expect(await read(createTestClient())).toEqual(before);
-    },
-  );
+  it.each(EDITS)("should keep a change of another client after %s", async (_, edit) => {
+    const { client } = await createHeldClient();
+    const { change, later, read } = await edit(client);
+    const before = await read(client);
+    const response = holdApply(client);
+    const applied = client.impact.apply(change);
+    await expect.poll(async () => await read(client)).not.toEqual(before);
+    await response.responded;
+    const other = createTestClient();
+    await other.impact.apply(later);
+    const expected = await read(other);
+    await expect.poll(async () => await read(client)).toEqual(expected);
+    response.release();
+    await applied;
+    expect(await read(client)).toEqual(expected);
+    expect(await read(createTestClient())).toEqual(expected);
+  });
 
   it("should show a rename that the Core commits after another client once its frame lands", async () => {
     const request = createRequestHold((target) => target.endsWith("/impact/apply"));
