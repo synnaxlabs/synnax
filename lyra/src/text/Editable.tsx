@@ -56,6 +56,16 @@ const REVERT_EVENT_NAME = "revert";
 const findCopies = (id: string, within: Element | Document): Element[] =>
   Array.from(within.getElementsByClassName(TEXT_CLASS)).filter((el) => el.id === id);
 
+// startEditing starts the edit of a field. React ranks an update by the event under
+// dispatch, and a custom event ranks low: the field would take the focus after the next
+// key. So the field hands its start over, and it runs as part of the key press.
+const startEditing = (el: Element): void => {
+  let start: (() => void) | undefined;
+  const detail = (handler: () => void): void => void (start = handler);
+  el.dispatchEvent(new CustomEvent(START_EDITING_EVENT_NAME, { detail }));
+  start?.();
+};
+
 const isEditable = (el: Element): boolean => el.classList.contains(BASE_CLASS);
 
 // The nearest copy wins, even a read-only one. Without `near`, the first editable copy
@@ -95,7 +105,7 @@ export const asyncEdit = (
         reject(new Error(`The nearest element with id ${id} is read-only`));
         return;
       }
-      el.dispatchEvent(new CustomEvent(START_EDITING_EVENT_NAME));
+      startEditing(el);
       el.setAttribute("contenteditable", "true");
       const handleRenamed = (e: Event): void => {
         el.removeEventListener(ESCAPED_EVENT_NAME, handleEscaped);
@@ -320,7 +330,9 @@ export const Editable = ({
   // A ref callback, so each element Text renders listens before asyncEdit can find it.
   const listenForEdits = (el: HTMLElement | null) => {
     if (el == null) return;
-    const handleStartEditing = (): void => setEditable(true);
+    const handleStartEditing = (e: Event): void => {
+      if (e instanceof CustomEvent) e.detail(() => setEditable(true));
+    };
     const handleRevert = (e: Event): void => {
       if (e instanceof CustomEvent) dropCommit(String(e.detail));
     };
