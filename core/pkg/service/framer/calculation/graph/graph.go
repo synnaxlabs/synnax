@@ -233,8 +233,7 @@ func (g *Graph) link(ctx context.Context, n *node, mod compiler.Module) error {
 
 // reads returns true when source is target, or reads it directly or through other
 // channels of the graph. It examines the channels between them, since an edit of any
-// one
-// can end the read.
+// one can end the read.
 func (g *Graph) reads(source, target channel.Key) bool {
 	visited := make(set.Set[channel.Key])
 	var visit func(channel.Key) bool

@@ -181,9 +181,8 @@ type refusal struct {
 	requests int
 	// stale is true while the graph runs an older calculation than the stored one.
 	stale bool
-	// examined holds the channels that the graph read before it refused the work. Only
-	// a
-	// change to one of them, or to the channel itself, can make the graph take it.
+	// examined holds the channels that the graph read before it refused the work. An
+	// edit of one of them, or its end, can make the graph take the work.
 	examined set.Set[channel.Key]
 }
 
@@ -372,11 +371,19 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 		s.keep(key, r)
 	}
 	edited := set.New(channel.KeysFromChannels(changed)...)
-	took, err := s.settle(ctx, edited, edited)
-	if took || deleted {
-		err = errors.Join(err, s.start(ctx, running))
+	took, err := s.settle(ctx, running, edited, edited)
+	if !took && !deleted {
+		return err
 	}
-	return err
+	startErr := s.start(ctx, running)
+	if startErr != nil && ctx.Err() == nil {
+		for _, ch := range changed {
+			if s.state.graph.Contains(ch.Key()) {
+				s.rejectDefinition(ctx, ch, "Failed to start calculation", startErr)
+			}
+		}
+	}
+	return errors.Join(err, startErr)
 }
 
 // keep stores r as the refused work for the channel with key, or drops the channel when
@@ -389,19 +396,24 @@ func (s *Service) keep(key channel.Key, r refusal) {
 	s.state.refused[key] = r
 }
 
-// settle tries the refused work for the channels in keys, and the refused work that a
-// change to a channel in changed can help. Work that changes the graph is a change too,
-// so settle goes on until none does. It returns true when the graph changed.
+// settle tries the refused work for the channels in keys, and the refused work that an
+// edit of a channel in changed, or the end of a calculation in held, can help. An edit
+// that the graph takes can help more work, so settle goes on until none does. It
+// returns true when the graph took work. When it cannot read the store, it schedules a
+// retry.
 func (s *Service) settle(
 	ctx context.Context,
-	keys, changed set.Set[channel.Key],
+	held, keys, changed set.Set[channel.Key],
 ) (took bool, err error) {
 	for {
+		holds := s.state.graph.CalculatedKeys()
+		ended := held.Difference(holds)
 		var tried []channel.Key
 		for key, r := range s.state.refused {
-			if r.requests == 0 && !s.state.graph.Contains(key) {
+			if r.requests == 0 && !holds.Contains(key) {
 				delete(s.state.refused, key)
-			} else if keys.Contains(key) || overlap(changed, r.examined) {
+			} else if keys.Contains(key) || overlap(changed, r.examined) ||
+				overlap(ended, r.examined) {
 				tried = append(tried, key)
 			}
 		}
@@ -421,13 +433,20 @@ func (s *Service) settle(
 				Entries(&channels).
 				Exec(ctx, snap)
 		}); err != nil {
+			for _, key := range tried {
+				s.retryLater(key)
+			}
 			return took, err
 		}
-		keys, changed = nil, make(set.Set[channel.Key])
+		held, keys, changed = holds, nil, make(set.Set[channel.Key])
 		for _, ch := range channels {
 			if s.apply(ctx, ch, calcs[ch.Key()]) {
-				changed.Add(ch.Key())
 				took = true
+				// A calculation that starts helps no other work: a compile reads the
+				// store, not the graph.
+				if holds.Contains(ch.Key()) {
+					changed.Add(ch.Key())
+				}
 			}
 		}
 	}
@@ -468,7 +487,7 @@ func (s *Service) apply(
 	}
 	r.stale = r.stale && s.state.graph.Contains(key)
 	if r.stale {
-		if err := s.updateCalculation(ctx, ch, c); err != nil {
+		if err := s.state.graph.Update(ctx, ch, c); err != nil {
 			refuse("Failed to compile calculation", err)
 		} else {
 			r.stale, took = false, true
@@ -517,37 +536,14 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 // reads changed during each of its compiles.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
-	took, err := s.settle(ctx, set.New(key), nil)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.cfg.L.Error("failed to retry calculation",
-				zap.Error(err), zap.Stringer("channel", key))
-			s.retryLater(key)
-		}
-		return
+	took, err := s.settle(ctx, running, set.New(key), nil)
+	if took {
+		err = errors.Join(err, s.start(ctx, running))
 	}
-	if !took {
-		return
-	}
-	if err = s.start(ctx, running); err != nil {
-		s.cfg.L.Error("failed to start calculation",
+	if err != nil && ctx.Err() == nil {
+		s.cfg.L.Error("failed to retry calculation",
 			zap.Error(err), zap.Stringer("channel", key))
 	}
-}
-
-func (s *Service) updateCalculation(
-	ctx context.Context,
-	ch channel.Channel,
-	c calculation.Calculation,
-) error {
-	s.cfg.L.Debug("updating calculation",
-		zap.String("channel", ch.Key().String()),
-		zap.String("reason", "channel definition changed"),
-	)
-	if err := s.state.graph.Update(ctx, ch, c); err != nil {
-		return err
-	}
-	return s.rebuildGroups(ctx)
 }
 
 // load returns the samples of ch before the first live ones. It computes those of a
@@ -951,11 +947,12 @@ func (s *Service) applyRequests(
 	requested := channel.VirtualKeys(channels)
 	for _, key := range requested {
 		r := s.state.refused[key]
-		s.state.refused[key] = refusal{requests: r.requests + 1, stale: r.stale}
+		r.requests++
+		s.state.refused[key] = r
 	}
-	_, addErr := s.settle(ctx, set.New(requested...), nil)
+	_, addErr := s.settle(ctx, running, set.New(requested...), nil)
 	// The removes come last, so a calculation that an added one reads keeps running.
-	left := make(set.Set[channel.Key])
+	held := s.state.graph.CalculatedKeys()
 	for _, key := range removed {
 		if r := s.state.refused[key]; r.requests > 0 {
 			r.requests--
@@ -963,11 +960,9 @@ func (s *Service) applyRequests(
 			continue
 		}
 		s.state.graph.Remove(key)
-		left.Add(key)
 	}
-	// The graph can refuse work because of a calculation that now left it.
-	_, leftErr := s.settle(ctx, nil, left)
-	if err := errors.Join(addErr, leftErr, s.start(ctx, running)); err != nil {
+	_, removeErr := s.settle(ctx, held, nil, nil)
+	if err := errors.Join(addErr, removeErr, s.start(ctx, running)); err != nil {
 		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {

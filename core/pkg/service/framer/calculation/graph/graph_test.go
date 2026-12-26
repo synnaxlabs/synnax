@@ -508,6 +508,31 @@ var _ = Describe("Graph", func() {
 				Expect(examined).To(HaveKey(second.Key()))
 			},
 		)
+
+		It(
+			"Should hold the channels between the ends of a cycle",
+			func(ctx SpecContext) {
+				base, inner, outer := createNested(ctx, "between")
+				last := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "exam_between_last",
+					Expression: "return exam_between_outer",
+				}))
+				Expect(add(ctx, g, last)).To(Succeed())
+				g.TakeExamined()
+				rename(ctx, base.Key(), "exam_between_old")
+				rename(ctx, last.Key(), "exam_between_base")
+				// inner now reads last, which reads it through outer.
+				Expect(update(ctx, g, inner)).To(MatchError(graph.ErrCycle))
+				Expect(g.TakeExamined()).To(HaveKey(outer.Key()))
+			},
+		)
+
+		It("Should hold nothing after a call", func(ctx SpecContext) {
+			_, _, outer := createNested(ctx, "taken")
+			Expect(add(ctx, g, outer)).To(Succeed())
+			Expect(g.TakeExamined()).ToNot(BeEmpty())
+			Expect(g.TakeExamined()).To(BeEmpty())
+		})
 	})
 
 	Describe("CalculateFlat", func() {
