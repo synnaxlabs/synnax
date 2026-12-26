@@ -74,7 +74,7 @@ describe("Panel.useOpenPending", () => {
   it("should wait while the window still shows a panel of the old project", async () => {
     const next = await createPanel(pending.project);
     selectPending();
-    // The effect answers from this query, so a tab that opened too early shows after it.
+    // The effect waits for this query, so a tab that opened too early shows after it.
     const { key: user } = await client.users.current.retrieve();
     await act(async () => {
       await client.panels.retrieve({ where: panel.visibleTo(pending.project, user) });

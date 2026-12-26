@@ -36,8 +36,8 @@ export const useOpenPending = (): void => {
         .watch({ where: panel.visibleTo(pending.project, user) })
         .retrieve();
       if (signal.aborted) return;
-      // The session has not left the old project's panel yet, or has not selected one of
-      // the new project. When it does, this effect starts again.
+      // The session still shows a panel of the old project, or has not selected one of
+      // the new project yet. When it does, this effect starts again.
       const shown = records.some(({ key }) => key === selected);
       if (!shown && (selected != null || records.length > 0)) return;
       dispatch(Session.Link.clearPending());

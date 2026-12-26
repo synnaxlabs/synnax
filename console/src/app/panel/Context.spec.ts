@@ -12,8 +12,8 @@ import {
   icd,
   lineplot,
   log,
-  ranger,
   type project,
+  ranger,
   type resource,
   schematic,
   table,
@@ -54,7 +54,10 @@ const OWNED: OwnedCase[] = [
     create: async (r) =>
       await client.arcs.create({ ...r, type: "automation", source: { mode: "text" } }),
   },
-  { type: "task", create: async (r) => await client.tasks.create({ ...r, type: "x" }) },
+  {
+    type: "task",
+    create: async (r) => await client.tasks.create({ ...r, type: "test", config: {} }),
+  },
 ];
 
 const CASES: Case[] = [
