@@ -125,9 +125,9 @@
         min-width: var(--pluto-height-medium);
         padding: 0;
 
-        /* The label fills the trigger, so its row centers the icon, not the trigger. */
-        & .lyra-select__fixed-label {
-            justify-content: center;
+        /* The label fills the trigger, so the icon centers itself in the label. */
+        & svg {
+            margin-inline: auto;
         }
     }
 
