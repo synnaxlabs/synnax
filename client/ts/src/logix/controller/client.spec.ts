@@ -30,7 +30,10 @@ const ADDRESS = { host: "localhost" };
 
 describe("Logix controller", async () => {
   await other.connect();
-  const rack = await client.racks.create({ name: "logix-controller-test" });
+  const rack = await client.racks.create({
+    name: "logix-controller-test",
+    integrations: ["logix"],
+  });
   const create = async (name = "PLC"): Promise<logix.controller.Controller> =>
     await client.logix.controllers.create({
       rack: rack.key,
@@ -222,6 +225,7 @@ describe("Logix controller", async () => {
 
   describeNameOrder(client, client.logix.controllers, {
     prefix: "logix",
+    integrations: ["logix"],
     createNew: (rack, name): logix.controller.New => ({
       rack,
       name,

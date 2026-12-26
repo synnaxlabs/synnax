@@ -20,6 +20,17 @@
 #include "driver/logix/testutil/controller.h"
 
 namespace driver::logix::testutil {
+/// @brief creates a rack that runs Logix. The Core refuses a controller on any other.
+inline std::pair<synnax::rack::Rack, x::errors::Error>
+create_rack(const synnax::Synnax &client, const std::string &name) {
+    synnax::rack::Rack rack{
+        .name = name,
+        .integrations = {synnax::rack::INTEGRATION_LOGIX},
+    };
+    const auto err = client.racks.create(rack);
+    return {std::move(rack), err};
+}
+
 /// @brief creates the record of a simulated controller in the Core.
 inline std::pair<synnax::logix::controller::Controller, x::errors::Error> create_record(
     const synnax::Synnax &client,

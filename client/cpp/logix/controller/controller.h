@@ -54,7 +54,8 @@ public:
     /// @brief creates the controller, and sets it to the controller that the Core
     /// stores.
     /// @param controller the controller to create. A nil key takes a new one.
-    /// @returns an error that matches VALIDATION when the controller is invalid.
+    /// @returns an error that matches VALIDATION when the controller is invalid, or
+    /// when its rack does not run Logix.
     [[nodiscard]] x::errors::Error create(Controller &controller) const;
 
     /// @brief retrieves the controller with the given key.

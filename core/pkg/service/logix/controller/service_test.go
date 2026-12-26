@@ -19,7 +19,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -48,9 +47,10 @@ var _ = Describe("Service", func() {
 		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
-		svc = MustOpen(controller.OpenService(ctx, hardware.Config{
+		svc = MustOpen(controller.OpenService(ctx, controller.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Rack:   rackSvc,
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
@@ -62,6 +62,7 @@ var _ = Describe("Service", func() {
 			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
+		Expect(enableLogix(ctx, tx, rackSvc)).To(Succeed())
 		ch = createChannels(ctx, channelSvc, tx, 6)
 	})
 
@@ -70,6 +71,12 @@ var _ = Describe("Service", func() {
 		c := newController(rackSvc.EmbeddedKey)
 		Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 		return c
+	}
+	createRack := func(ctx context.Context, integrations ...rack.Integration) rack.Key {
+		GinkgoHelper()
+		r := rack.Rack{Name: "Other", Integrations: integrations}
+		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
+		return r.Key
 	}
 	retrieve := func(ctx context.Context, key controller.Key) controller.Controller {
 		GinkgoHelper()
@@ -92,22 +99,27 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
-				cfg := hardware.Config{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*controller.ServiceConfig)) {
+				cfg := controller.ServiceConfig{DB: db, Status: stat, Rack: rackSvc}
 				unset(&cfg)
 				Expect(controller.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
-			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
+			Entry("db", "db", func(c *controller.ServiceConfig) { c.DB = nil }),
+			Entry("status", "status", func(c *controller.ServiceConfig) {
+				c.Status = nil
+			}),
+			Entry("rack", "rack", func(c *controller.ServiceConfig) { c.Rack = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := hardware.Config{DB: db}.Override(hardware.Config{
+			cfg := controller.ServiceConfig{DB: db}.Override(controller.ServiceConfig{
 				Status: stat,
+				Rack:   rackSvc,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))
+			Expect(cfg.Rack).To(BeIdenticalTo(rackSvc))
 			Expect(cfg.Validate()).To(Succeed())
 		})
 	})
@@ -155,6 +167,14 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("already exists")),
 			))
 			Expect(retrieve(ctx, c.Key).Name).To(Equal(c.Name))
+		})
+
+		It("Should reject a rack that does not run Logix", func(ctx SpecContext) {
+			c := newController(createRack(ctx, rack.IntegrationModbus))
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("does not run the logix integration")),
+			))
 		})
 
 		DescribeTable("Should reject an invalid controller",
@@ -265,11 +285,21 @@ var _ = Describe("Service", func() {
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			c := create(ctx)
-			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			move := set([]string{"rack"}, other.Key)
+			other := createRack(ctx, rack.IntegrationLogix)
+			move := set([]string{"rack"}, other)
 			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, move)).To(Succeed())
-			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(other.Key))
+			Expect(retrieveStatus(ctx, c.Key).Details.Rack).To(Equal(other))
+		})
+
+		It("Should reject a move to a rack that does not run Logix", func(
+			ctx SpecContext,
+		) {
+			c := create(ctx)
+			move := set([]string{"rack"}, createRack(ctx))
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, move)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("does not run the logix integration")),
+			))
 		})
 
 		It("Should write a pending status when the status is missing", func(
@@ -504,15 +534,13 @@ var _ = Describe("Service", func() {
 	})
 
 	It("Should refuse to delete a rack that holds a controller", func(ctx SpecContext) {
-		other := rack.Rack{Name: "Other"}
-		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-		c := newController(rackSvc.EmbeddedKey)
-		c.Rack = other.Key
+		other := createRack(ctx, rack.IntegrationLogix)
+		c := newController(other)
 		Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-		Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).To(MatchError(
+		Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other)).To(MatchError(
 			ContainSubstring("because logix_controller %s references it", c.Key),
 		))
-		Expect(retrieve(ctx, c.Key).Rack).To(Equal(other.Key))
+		Expect(retrieve(ctx, c.Key).Rack).To(Equal(other))
 	})
 
 	Describe("Resources", func() {
@@ -552,6 +580,9 @@ var _ = Describe("Service", func() {
 			// spec's transaction holds the write lock, so it closes first.
 			Expect(tx.Close()).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := enableLogix(ctx, tx, rackSvc); err != nil {
+					return err
+				}
 				for _, name := range []string{"Valve", "amber", "Breaker"} {
 					c := newController(rackSvc.EmbeddedKey)
 					c.Name = prefix + name
@@ -595,8 +626,9 @@ var _ = Describe("Service", func() {
 		"controller",
 		func() racktestutil.Groups[controller.Key, controller.Action] {
 			return racktestutil.Groups[controller.Key, controller.Action]{
-				Tx:    tx,
-				Racks: rackSvc,
+				Tx:           tx,
+				Racks:        rackSvc,
+				Integrations: []rack.Integration{rack.IntegrationLogix},
 				Create: func(
 					ctx context.Context,
 					g *group.Key,

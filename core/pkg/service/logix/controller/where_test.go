@@ -12,7 +12,6 @@ package controller_test
 import (
 	"context"
 
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -25,9 +24,10 @@ var _ = racktestutil.DescribeWhere(
 	"name",
 	func(d controller.Controller) rack.Key { return d.Rack },
 	func(ctx context.Context, env *racktestutil.Services) func() controller.Retrieve {
-		svc := MustOpen(controller.OpenService(ctx, hardware.Config{
+		svc := MustOpen(controller.OpenService(ctx, controller.ServiceConfig{
 			DB:     env.DB,
 			Status: env.Status,
+			Rack:   env.Rack,
 		}))
 		return svc.NewRetrieve
 	},

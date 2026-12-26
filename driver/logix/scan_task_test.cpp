@@ -250,8 +250,10 @@ TEST_F(LogixScanTest, UnknownCommand) {
 /// @brief it should save the status of each controller on its rack, and of no other.
 TEST_F(LogixScanTest, SavesStatuses) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto rack = ASSERT_NIL_P(client->racks.create("logix_scan_rack"));
-    const auto other_rack = ASSERT_NIL_P(client->racks.create("logix_scan_other"));
+    const auto rack = ASSERT_NIL_P(testutil::create_rack(*client, "logix_scan_rack"));
+    const auto other_rack = ASSERT_NIL_P(
+        testutil::create_rack(*client, "logix_scan_other")
+    );
     const auto record = ASSERT_NIL_P(
         testutil::create_record(*client, rack.key, this->controller)
     );

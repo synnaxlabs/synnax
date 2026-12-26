@@ -58,7 +58,6 @@ import (
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
@@ -1408,10 +1407,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
-	if l.Logix, err = logix.OpenService(ctx, hardware.Config{
+	if l.Logix, err = logix.OpenService(ctx, logix.ServiceConfig{
 		Instrumentation: cfg.Child("logix"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
+		Rack:            l.Rack,
 		Signals:         l.Signals,
 	}); !ok(err, l.Logix) {
 		return nil, err

@@ -53,7 +53,8 @@ export interface ClientConfig extends statused.Config {}
  * Client creates, retrieves, dispatches actions to, and deletes Logix controllers.
  *
  * create gives each new controller a pending status. It throws a ValidationError if a
- * controller is invalid, its rack does not exist, or another controller holds its key.
+ * controller is invalid, its rack does not exist or does not run Logix, or another
+ * controller holds its key.
  */
 export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,

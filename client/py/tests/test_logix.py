@@ -23,13 +23,11 @@ KEY = UUID("9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25")
 
 
 @pytest.fixture
-def logix_controller(
-    client: sy.Synnax, task_targets: TaskTargets
-) -> sy.logix.controller.Key:
-    """Creates a Logix controller on the rack of task_targets."""
+def logix_controller(client: sy.Synnax, logix_rack: sy.Rack) -> sy.logix.controller.Key:
+    """Creates a Logix controller on a rack that runs Logix."""
     return client.logix.controllers.create(
         sy.logix.controller.Controller(
-            rack=task_targets.rack,
+            rack=logix_rack.key,
             name=random_name(),
             address=net.Address(host="localhost"),
         )

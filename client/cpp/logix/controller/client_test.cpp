@@ -15,6 +15,13 @@
 
 namespace synnax::logix::controller {
 namespace {
+rack::Rack new_rack() {
+    return rack::Rack{
+        .name = "logix_controller_rack",
+        .integrations = {rack::INTEGRATION_LOGIX}
+    };
+}
+
 Controller new_controller(const rack::Key rack) {
     return Controller{.rack = rack, .name = "PLC", .address = {.host = "plc.local"}};
 }
@@ -32,7 +39,7 @@ TEST(Client, RetrieveMissing) {
 /// @brief it should create a controller that a retrieve by rack then returns.
 TEST(Client, CreatesController) {
     const auto client = new_test_client();
-    auto r = rack::Rack{.name = "logix_controller_rack"};
+    auto r = new_rack();
     ASSERT_NIL(client.racks.create(r));
     auto c = new_controller(r.key);
     ASSERT_NIL(client.logix.controllers.create(c));
@@ -50,7 +57,7 @@ TEST(Client, CreatesController) {
 /// @brief it should keep the write bindings of a controller through a round trip.
 TEST(Client, CreatesControllerWithWrites) {
     const auto client = new_test_client();
-    auto r = rack::Rack{.name = "logix_controller_rack"};
+    auto r = new_rack();
     ASSERT_NIL(client.racks.create(r));
     const auto ch = create_virtual_channel(
         client,
@@ -71,7 +78,7 @@ TEST(Client, CreatesControllerWithWrites) {
 /// @brief it should refuse a controller that has no name.
 TEST(Client, RejectsInvalidController) {
     const auto client = new_test_client();
-    auto r = rack::Rack{.name = "logix_controller_rack"};
+    auto r = new_rack();
     ASSERT_NIL(client.racks.create(r));
     auto c = new_controller(r.key);
     c.name = "";

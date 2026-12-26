@@ -31,34 +31,38 @@ def rename(name: str) -> logix.controller.Action:
 
 @pytest.mark.logix
 class TestLogixControllerClient:
-    def test_create_and_retrieve(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
+    def test_create_and_retrieve(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        created = client.logix.controllers.create(new_controller(logix_rack))
         retrieved = client.logix.controllers.retrieve(created.key)
         assert retrieved == created
         assert retrieved.path == "1,0"
 
-    def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_create_many(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
         controllers = client.logix.controllers.create(
-            [new_controller(rack, "A"), new_controller(rack, "B")]
+            [new_controller(logix_rack, "A"), new_controller(logix_rack, "B")]
         )
         assert [c.name for c in controllers] == ["A", "B"]
 
-    def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
-        controllers = client.logix.controllers.retrieve(rack=rack.key)
+    def test_retrieve_by_rack(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        created = client.logix.controllers.create(new_controller(logix_rack))
+        controllers = client.logix.controllers.retrieve(rack=logix_rack.key)
         assert [c.key for c in controllers] == [created.key]
 
-    def test_retrieve_status(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
+    def test_retrieve_status(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        created = client.logix.controllers.create(new_controller(logix_rack))
         retrieved = client.logix.controllers.retrieve(created.key, include_status=True)
         assert retrieved.status is not None
         assert retrieved.status.details is not None
         assert retrieved.status.details.controller == created.key
 
-    def test_retrieve_one_by_keyword(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack, uuid4().hex))
+    def test_retrieve_one_by_keyword(
+        self, client: sy.Synnax, logix_rack: sy.Rack
+    ) -> None:
+        created = client.logix.controllers.create(
+            new_controller(logix_rack, uuid4().hex)
+        )
         by_key: logix.controller.Controller = client.logix.controllers.retrieve(
-            key=created.key, rack=rack.key
+            key=created.key, rack=logix_rack.key
         )
         by_name: logix.controller.Controller = client.logix.controllers.retrieve(
             name=created.name, search_term=created.name
@@ -75,9 +79,9 @@ class TestLogixControllerClient:
             untyped(client.logix.controllers.retrieve)(key=None)
 
     def test_dispatch_keeps_separate_edits(
-        self, client: sy.Synnax, rack: sy.Rack
+        self, client: sy.Synnax, logix_rack: sy.Rack
     ) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
+        created = client.logix.controllers.create(new_controller(logix_rack))
         client.logix.controllers.dispatch(created.key, rename("Renamed"))
         client.logix.controllers.dispatch(
             created.key,
@@ -87,8 +91,8 @@ class TestLogixControllerClient:
         assert stored.name == "Renamed"
         assert stored.path == "1,3"
 
-    def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
+    def test_dispatch_invalid(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        created = client.logix.controllers.create(new_controller(logix_rack))
         with pytest.raises(sy.ValidationError, match="name: required"):
             client.logix.controllers.dispatch(created.key, rename(""))
 
@@ -96,8 +100,8 @@ class TestLogixControllerClient:
         with pytest.raises(sy.NotFoundError):
             client.logix.controllers.dispatch(uuid4(), rename("Missing"))
 
-    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.logix.controllers.create(new_controller(rack))
+    def test_delete(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        created = client.logix.controllers.create(new_controller(logix_rack))
         client.logix.controllers.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.logix.controllers.retrieve(created.key)
