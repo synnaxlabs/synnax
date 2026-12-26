@@ -197,7 +197,7 @@ TEST_F(LogixScanTest, BrowseTags) {
          }}},
         {"truncated", false},
     };
-    EXPECT_EQ(status.details.data, expected);
+    EXPECT_EQ(x::json::json(status.details.data.value()), expected);
     ASSERT_EVENTUALLY_EQ(this->controller.connections(), 0);
 }
 
@@ -209,7 +209,7 @@ TEST_F(LogixScanTest, BrowseMembers) {
     args["structure"] = 291;
     auto status = this->exec(BROWSE_CMD_TYPE, args);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.details.data["items"][0]["name"], "Speed");
+    EXPECT_EQ(status.details.data.value().at("items")[0]["name"], "Speed");
 
     args["structure"] = 292;
     this->ctx->clear();
