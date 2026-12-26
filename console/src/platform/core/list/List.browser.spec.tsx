@@ -9,8 +9,17 @@
 
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import type { Runtime } from "@/session/runtime";
 
@@ -361,6 +370,40 @@ describe("Core List with a CNSA 2.0 Core", () => {
         }),
       ),
     );
+  });
+
+  describe("a Core with a certificate that the Console does not trust", () => {
+    const core = { ...BRAVO, insecure: false, ca: "a1".repeat(32) };
+    beforeEach(() => {
+      mockIPC((cmd) => (cmd === "core_certificate" ? { state: "changed" } : undefined));
+    });
+    afterEach(() => clearMocks());
+
+    it("should label the Core and explain it in the status tooltip", async () => {
+      await renderList([core], core);
+      fireEvent.pointerOver(await screen.findByText("Not trusted"), {
+        pointerType: "mouse",
+      });
+      const tooltip = await screen.findByRole("tooltip");
+      expect(
+        within(tooltip).getByText("The certificate of the Core changed"),
+      ).toBeTruthy();
+    });
+
+    it("should report the certificate on a refresh", async () => {
+      const statuses = await renderListWithStatuses([core], core);
+      fireEvent.contextMenu(await screen.findByText("Bravo"));
+      fireEvent.click(await screen.findByText("Refresh connection"));
+      await waitFor(() =>
+        expect(statuses()).toContainEqual(
+          expect.objectContaining({
+            variant: "error",
+            name: "Bravo",
+            message: "The certificate of the Core changed",
+          }),
+        ),
+      );
+    });
   });
 });
 

@@ -3,7 +3,7 @@
   "private": true,
   "description": "The agent CLIs that the agent and Sedosaur jobs run",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.328",
-    "@openai/codex": "0.170.0"
+    "@anthropic-ai/claude-code": "2.1.352",
+    "@openai/codex": "0.179.0"
   }
 }

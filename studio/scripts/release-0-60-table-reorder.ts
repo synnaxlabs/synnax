@@ -140,9 +140,6 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.searchPalette(session, NAME);
     await session.waitFor(mosaicTab(session, NAME));
     await isolateTab(session, NAME);
-    const surface = page.locator(".console-mosaic .console-table:visible").first();
-    await capture.contextMenu(session, surface, "Center table");
-    session.endZoom();
     await capture.hideBottomToolbar(session);
     await session.settleWall(2000);
     await session.moveTo(capture.PARK);

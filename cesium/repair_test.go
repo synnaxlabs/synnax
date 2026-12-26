@@ -3295,13 +3295,13 @@ var _ = Describe("Repair", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				commitFrames(ctx, db, keys[1:], 20*telem.SecondTS,
 					frameAt(keys[1:], dense(20, 21)))
+				commitEach(ctx, db, keys[:1], stretch(32, 1))
+				commitEach(ctx, db, keys[1:], stretch(32, 1))
 				before = segmentIDs(data)
 				Expect(db.DeleteTimeRange(
 					ctx, keys, nil,
 					(20 * telem.SecondTS).Range(24*telem.SecondTS),
 				)).To(Succeed())
-				commitEach(ctx, db, keys[:1], stretch(32, 1))
-				commitEach(ctx, db, keys[1:], stretch(32, 1))
 				Eventually(func() []uint64 { return segmentIDs(data) }).
 					Should(SatisfyAll(HaveLen(1), Not(ContainElements(before))))
 			})

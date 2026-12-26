@@ -23,6 +23,7 @@ export { Errors } from "@/errors";
 export { Flux } from "@/flux";
 export { Group } from "@/group";
 export { ICD } from "@/icd";
+export { Installation } from "@/installation";
 export { JSON } from "@/json";
 export { Label } from "@/label";
 export { License } from "@/license";
