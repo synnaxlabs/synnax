@@ -78,8 +78,8 @@ var _ = Describe("Claims", func() {
 
 		It("Should fold the letters that lowercase leaves apart", func() {
 			claims := imex.NewClaims()
-			Expect(claims.File("STRASSE", ".json")).To(Equal("strasse.json"))
-			Expect(claims.File("stra\u00dfe", ".json")).To(Equal("strasse (1).json"))
+			Expect(claims.File("MASSE", ".json")).To(Equal("masse.json"))
+			Expect(claims.File("ma\u00dfe", ".json")).To(Equal("masse (1).json"))
 		})
 
 		It("Should replace the characters no disk holds", func() {
