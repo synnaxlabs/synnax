@@ -102,10 +102,6 @@ const centerOffset = (space: number, cells: number, indicatorSize: number): numb
 // from rendering on each change of the selection.
 const useSizes = (items: Sized[]): number[] => items.map(({ size }) => size);
 
-// useSized drops what the canvas does not need, such as the cells of a row.
-const useSized = (items: Sized[]): Sized[] =>
-  items.map(({ key, size }) => ({ key, size }));
-
 // arrange returns the items in the order that a move in progress gives them.
 const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
   move == null ? items : Move.order(items.length, move).map((i) => items[i]);
@@ -333,24 +329,15 @@ export const Table = ({
     confirmLosses,
   });
 
-  const sizedRows = useSized(rows);
-  const sizedColumns = useSized(columns);
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
     schema: aetherTable.Table.stateZ,
-    initialState: {
-      region: box.ZERO,
-      visible,
-      rows: sizedRows,
-      columns: sizedColumns,
-    },
+    initialState: { region: box.ZERO, visible, rows, columns },
   });
 
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
-  useEffect(
-    () => setState((s) => ({ ...s, rows: sizedRows, columns: sizedColumns })),
-    [sizedRows, sizedColumns],
-  );
+  // Each cell sends its box in a layout effect, so its place goes out with it.
+  useLayoutEffect(() => setState((s) => ({ ...s, rows, columns })), [rows, columns]);
 
   // The browser reports a size right before it paints. React renders a store change
   // before that paint and a state update after it, so state would draw a centered table
