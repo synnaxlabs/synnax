@@ -1047,6 +1047,11 @@ func (t *impl) writeLate(ctx context.Context, l *lateSamples) {
 }
 
 func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
+	var warning node.Warning
+	if errors.As(err, &warning) {
+		t.warn(ctx, warning.Message, warning.Description)
+		return
+	}
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
 		nodeType = n.Type

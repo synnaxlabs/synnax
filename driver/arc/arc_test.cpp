@@ -1301,6 +1301,57 @@ TEST(ArcErrorHandling, FirstCycleWarningShowsARunningTask) {
     }
 }
 
+/// @brief it should send a node warning with its own message and description.
+TEST(ArcErrorHandling, NodeWarningSendsItsOwnMessage) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto io = create_io_channels(
+        client,
+        "nyquist_input",
+        "nyquist_output",
+        x::telem::FLOAT64_T
+    );
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("nyquist_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "import math\n" + io.input_ch.name +
+                   " -> math.low_pass(cutoff=1khz) -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(client, "arc_nyquist_test", arc_prog);
+    auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    const auto now = x::telem::Timestamp::now();
+    x::telem::Frame fr(1);
+    add_samples(
+        fr,
+        io.input_ch,
+        {now,
+         now + x::telem::MILLISECOND * 10,
+         now + x::telem::MILLISECOND * 20,
+         now + x::telem::MILLISECOND * 30},
+        std::vector<double>{1, 2, 3, 4}
+    );
+    input_frames->push_back(std::move(fr));
+    auto mock_streamer = pipeline::testutil::simple_streamer_factory(
+        {io.input_ch.key},
+        input_frames
+    );
+    auto ctx = create_context(client);
+    auto task = create_task(task_meta, ctx, task_cfg, mock_writer, mock_streamer);
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    task->start("test_start");
+    const auto warning = wait_for_status(*ctx, synnax::status::VARIANT_WARNING);
+    ASSERT_NE(warning, nullptr);
+    expect_status(*warning, synnax::status::VARIANT_WARNING, true);
+    EXPECT_EQ(warning->message, "Cutoff is near the Nyquist limit");
+    EXPECT_TRUE(
+        warning->description.starts_with("The low_pass cutoff of 1000 Hz is 0.49 or")
+    );
+}
+
 /// @brief it should stop a program whose cycle uses its whole loop budget.
 TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
