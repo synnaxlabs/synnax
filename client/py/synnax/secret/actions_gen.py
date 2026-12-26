@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from synnax.secret.types_gen import Secret
 from x import patch, telem
+from x.sensitive import SensitiveModel
 
 
 class CreatePayload(BaseModel):
@@ -27,7 +28,7 @@ class CreatePayload(BaseModel):
     secret: Secret
 
 
-class ReplaceValuePayload(BaseModel):
+class ReplaceValuePayload(SensitiveModel):
     """Replaces the value of a stored secret. The Core encrypts the value and broadcasts
     value_changed in place of this action, so no client receives it.
 
@@ -35,7 +36,7 @@ class ReplaceValuePayload(BaseModel):
         value: Is the new plain-text value.
     """
 
-    value: str
+    value: str = Field(repr=False)
 
 
 class ValueChangedPayload(BaseModel):
@@ -71,7 +72,7 @@ class CreateAction(BaseModel):
     create: CreatePayload
 
 
-class ReplaceValueAction(BaseModel):
+class ReplaceValueAction(SensitiveModel):
     type: Literal["replace_value"] = "replace_value"
     replace_value: ReplaceValuePayload
 

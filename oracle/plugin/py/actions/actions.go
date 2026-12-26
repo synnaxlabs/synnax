@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	"github.com/synnaxlabs/oracle/domain/sensitive"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/common"
@@ -102,6 +103,11 @@ func (p *Plugin) generateFile(
 	hasConfig := false
 	for i, action := range actions {
 		a := &data.Actions[i]
+		a.Base = "BaseModel"
+		if sensitive.InFields(action.Fields, req.Resolutions) ||
+			sensitive.InRef(action.Alias, req.Resolutions) {
+			a.Base = fp.AddSensitiveModel()
+		}
 		if action.IsAlias() {
 			a.Target = fp.ProcessField(resolution.Field{Type: action.Alias}).PyType
 		}
@@ -172,7 +178,9 @@ type actionData struct {
 	// Field is the envelope attribute that holds the payload. It is also the name of
 	// the builder function.
 	Field string
-	Doc   string
+	// Base is the base class of the payload model and of the envelope.
+	Base string
+	Doc  string
 	// Target is the Python type of the struct that an action alias uses as its payload.
 	Target string
 	// Config is the options of the envelope's model_config, or empty for none.
@@ -214,7 +222,7 @@ from __future__ import annotations{{ .Imports }}
 {{- else }}
 
 
-class {{ .Payload }}(BaseModel):
+class {{ .Payload }}({{ .Base }}):
 {{- with payloadDocstring . }}
 {{ . }}
 {{- end }}
@@ -232,7 +240,7 @@ class {{ .Payload }}(BaseModel):
 {{- range .Actions }}
 
 
-class {{ .Envelope }}(BaseModel):
+class {{ .Envelope }}({{ .Base }}):
 {{- with .Config }}
     model_config = ConfigDict({{ . }})
 {{ end }}

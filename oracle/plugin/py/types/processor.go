@@ -80,6 +80,12 @@ func (fp *FieldProcessor) AddTyping(name string) { fp.data.imports.addTyping(nam
 // AddPydantic imports name from pydantic.
 func (fp *FieldProcessor) AddPydantic(name string) { fp.data.imports.addPydantic(name) }
 
+// AddSensitiveModel imports SensitiveModel, the base of a model that contains a secret,
+// and returns the name to call it by. Reserve every name of the module first.
+func (fp *FieldProcessor) AddSensitiveModel() string {
+	return fp.data.imports.addSensitiveModel()
+}
+
 // ProcessField returns the declaration of field, a field of a model in the module.
 func (fp *FieldProcessor) ProcessField(field resolution.Field) FieldData {
 	fd := processField(field, fp.table, fp.data, nil)
