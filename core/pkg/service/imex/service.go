@@ -168,6 +168,18 @@ func (s *Service) RequiresLinks(envelope Envelope) (bool, error) {
 	return importer.RequiresLinks(), nil
 }
 
+// Format returns the Importer.Format of the type that envelope holds. It returns a
+// validation error scoped to "type" when nothing is registered for it.
+func (s *Service) Format(envelope Envelope) (Format, error) {
+	s.mu.RLock()
+	importer, ok := s.importers[envelope.Type]
+	s.mu.RUnlock()
+	if !ok {
+		return Format{}, notFoundError(envelope.Type, "importer")
+	}
+	return importer.Format(envelope.Type), nil
+}
+
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
 // when envelope has none.
 func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
@@ -246,7 +258,7 @@ func (s *Service) PlanMove(
 }
 
 // Import decodes envelope as Decode does, with opts.Filename, then persists it on tx
-// and returns the created resource's ID.
+// and returns the ID of the resource.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

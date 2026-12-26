@@ -114,9 +114,8 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
-	// Version returns the current version of the store's config type, stamped on
-	// exported envelopes.
-	Version() imex.Version
+	// Format returns the form of the files that Export writes.
+	Format() imex.Format
 	// OnRewrite sets the hook that runs in the transaction of each delete or retarget
 	// that rewrites a record, with the key of the record. An error from the hook fails
 	// the delete or retarget. Set it before the store serves either.
@@ -890,8 +889,15 @@ func (s *Service[T, E]) moveTargets(
 	return nil
 }
 
-// Version implements Store.
-func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
+// Format implements Store.
+func (s *Service[T, E]) Format() imex.Format {
+	return imex.Format{
+		Type:    resource.TypeTask,
+		Version: s.cfg.Ladder.Latest,
+		Links:   s.cfg.Ladder.Links,
+		Updates: true,
+	}
+}
 
 // OnRewrite implements Store.
 func (s *Service[T, E]) OnRewrite(

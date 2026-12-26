@@ -13,15 +13,18 @@ package pagerduty
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/legacy"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -85,6 +88,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	create := createSecret(cfg.Secret)
+	ladder := versions.TaskConfigLadder
+	ladder.Links = append(slices.Clip(ladder.Links), routingKeyLink)
 	s = &Service{create: create}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -98,7 +103,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            AlertTaskType,
 			LegacyVersion:   legacy.LastVersion,
-			Ladder:          versions.TaskConfigLadder,
+			Ladder:          ladder,
 			Legacy:          &legacy.Alert,
 			Migrations: []gorp.Migration{
 				v1.StatusKeysMigration,
@@ -130,6 +135,10 @@ func (s *Service) Close() error { return s.closer.Close() }
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Alert}
 }
+
+// routingKeyLink is the link of an exported alert config that routingKeyReference
+// keeps.
+var routingKeyLink = imex.Link{Path: "routing_key", Type: resource.TypeSecret}
 
 // routingKeyReference returns the reference from each alert config to the secret that
 // holds its routing key, which the Core reads on coreRack.

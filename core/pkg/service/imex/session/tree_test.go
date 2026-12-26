@@ -1,0 +1,625 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"encoding/json/v2"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/notation"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Tree files", func() {
+	var (
+		l       *service.Layer
+		db      *gorp.DB
+		proj    project.Project
+		feed    group.Group
+		palette group.Group
+		ch      channel.Channel
+		trip    color.Named
+	)
+	write := func(ctx SpecContext, f func(tx gorp.Tx) error) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, f)).To(Succeed())
+	}
+	createGroup := func(ctx SpecContext, g group.Group) group.Group {
+		GinkgoHelper()
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Group.NewWriter(tx).Create(ctx, &g)
+		})
+		return g
+	}
+	createColor := func(ctx SpecContext, in *group.Key) color.Named {
+		GinkgoHelper()
+		c := color.Named{
+			Name:  "Trip",
+			Light: MustSucceed(xcolor.Parse("#ff0000")),
+			Group: in,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Color.NewWriter(tx).Create(ctx, &c)
+		})
+		return c
+	}
+	BeforeEach(func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		l = MustOpenContext(layer.Open(ctx, node))
+		proj = project.Project{Name: "Stand"}
+		ch = channel.Channel{
+			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			if err := l.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			return l.Channel.NewWriter(tx).Create(ctx, &ch)
+		})
+		feed = createGroup(ctx, group.Group{
+			Name:   "Feed",
+			Scope:  resource.TypeProject,
+			Parent: new(proj.ResourceID()),
+		})
+		palette = createGroup(ctx, group.Group{
+			Name: "Alarms", Scope: resource.TypeColor,
+		})
+		trip = createColor(ctx, &palette.Key)
+	})
+
+	// createLog creates a log in the group in, with one entry in the color of trip.
+	createLog := func(ctx SpecContext, in *group.Key) log.Log {
+		GinkgoHelper()
+		lg := defaults.Fill(log.Log{
+			Name: "Pressures", Project: &proj.Key, Group: in,
+			Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
+				Channel:  ch.Key(),
+				Notation: notation.NotationStandard,
+				Color:    &color.Ref{Variant: color.NamedRef{Key: trip.Key}},
+			})},
+		})
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Log.NewWriter(tx).Create(ctx, &lg)
+		})
+		return lg
+	}
+	logs := func(ctx SpecContext) []log.Log {
+		GinkgoHelper()
+		var all []log.Log
+		Expect(l.Log.NewRetrieve().Entries(&all).Exec(ctx, db)).To(Succeed())
+		return all
+	}
+
+	// treeText returns the file of the record id as a tree holds it. It holds no key of
+	// the record, and the path of trip in place of its key. change edits the body.
+	treeText := func(
+		ctx SpecContext,
+		id resource.ID,
+		change func(body map[string]any),
+	) string {
+		GinkgoHelper()
+		exp := session.NewExport(ctx, l.ImEx, l.Channel, db, nil)
+		b := MustSucceed(json.Marshal(MustSucceed(exp.Export(id))))
+		var body map[string]any
+		Expect(json.Unmarshal(b, &body)).To(Succeed())
+		delete(body, "key")
+		if change != nil {
+			change(body)
+		}
+		b = MustSucceed(json.Marshal(body, json.Deterministic(true)))
+		return strings.ReplaceAll(string(b), trip.Key.String(), "Alarms.Trip")
+	}
+	fileIn := func(in *group.Key, text string) session.File {
+		return session.File{
+			Text: text,
+			Tree: true,
+			Options: imex.ImportOptions{
+				Filename: "Pressures.json",
+				Parent:   proj.ResourceID(),
+				Group:    in,
+			},
+		}
+	}
+	plan := func(ctx SpecContext, f session.File) (impact.Plan, error) {
+		return session.PlanImport(
+			ctx, l.ImEx, l.Channel, l.Resource, db, f, impact.PlanOptions{},
+		)
+	}
+	apply := func(
+		ctx SpecContext,
+		f session.File,
+		token string,
+	) (p impact.Plan, err error) {
+		err = db.WithTx(ctx, func(tx gorp.Tx) error {
+			p, err = session.ApplyImport(
+				ctx, l.ImEx, l.Channel, l.Resource, tx, f,
+				impact.ApplyOptions{Token: token},
+			)
+			return err
+		})
+		return p, err
+	}
+	precise := func(body map[string]any) { body["timestamp_precision"] = 7 }
+
+	Describe("Matching", func() {
+		It("Should update the record that the folder and the name of the file match",
+			func(ctx SpecContext) {
+				stored := createLog(ctx, &feed.Key)
+				text := treeText(ctx, stored.ResourceID(), precise)
+				Expect(text).ToNot(ContainSubstring(stored.Key.String()))
+				Expect(text).To(ContainSubstring(`"key":"Alarms.Trip"`))
+				f := fileIn(&feed.Key, text)
+
+				p := MustSucceed(plan(ctx, f))
+				Expect(p.Records).To(Equal([]resource.ID{stored.ResourceID()}))
+				Expect(logs(ctx)).To(Equal([]log.Log{stored}))
+
+				applied := MustSucceed(apply(ctx, f, p.Token))
+				Expect(applied.Records).To(Equal(p.Records))
+				want := stored
+				want.TimestampPrecision = 7
+				Expect(logs(ctx)).To(Equal([]log.Log{want}))
+			},
+		)
+
+		It("Should make a new record in a folder that holds none with the name", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(nil, treeText(ctx, stored.ResourceID(), precise))
+			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
+			made := MustSucceed(apply(ctx, f, "")).Records
+			Expect(made).To(HaveLen(1))
+			Expect(made).ToNot(ContainElement(stored.ResourceID()))
+			all := logs(ctx)
+			Expect(all).To(HaveLen(2))
+			Expect(all).To(ContainElement(stored))
+			Expect(all).To(ContainElement(SatisfyAll(
+				HaveField("Group", BeNil()),
+				HaveField("TimestampPrecision", BeEquivalentTo(7)),
+				HaveField("Channels", Equal(stored.Channels)),
+			)))
+		})
+
+		It("Should not match a record with the name in another project", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, nil)
+			other := project.Project{Name: "Tank farm"}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Project.NewWriter(tx).Create(ctx, &other)
+			})
+			f := fileIn(nil, treeText(ctx, stored.ResourceID(), nil))
+			f.Options.Parent = other.ResourceID()
+			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
+		})
+
+		It("Should refuse two records with the name in the folder", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			createLog(ctx, &feed.Key)
+			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
+			Expect(plan(ctx, f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					`more than one log is at "Feed.Pressures"`,
+				)),
+			))
+			Expect(apply(ctx, f, "")).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should refuse a plan made before the record existed", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(nil, treeText(ctx, stored.ResourceID(), nil))
+			token := MustSucceed(plan(ctx, f)).Token
+			clash := createLog(ctx, nil)
+			Expect(apply(ctx, f, token)).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(impact.PlanChangedError{}),
+				HaveField("Plan.Records", Equal([]resource.ID{clash.ResourceID()})),
+			))
+		})
+
+		It("Should make a copy when the file is not one of a tree", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			exp := session.NewExport(ctx, l.ImEx, l.Channel, db, nil)
+			b := MustSucceed(json.Marshal(MustSucceed(
+				exp.Export(stored.ResourceID()),
+			)))
+			f := fileIn(&feed.Key, string(b))
+			f.Tree = false
+			Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
+			made := MustSucceed(apply(ctx, f, "")).Records
+			Expect(made).To(HaveLen(1))
+			Expect(made).ToNot(ContainElement(stored.ResourceID()))
+			Expect(logs(ctx)).To(SatisfyAll(HaveLen(2), ContainElement(stored)))
+		})
+
+		It("Should refuse the plan of the same text outside a tree", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(nil, treeText(ctx, stored.ResourceID(), func(b map[string]any) {
+				b["channels"] = []any{}
+			}))
+			p := MustSucceed(plan(ctx, f))
+			Expect(p.Records).To(BeEmpty())
+			f.Tree = false
+			Expect(apply(ctx, f, p.Token)).Error().
+				To(BeAssignableToTypeOf(impact.PlanChangedError{}))
+		})
+
+		It("Should name the matched record when the subject cannot retrieve it", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
+			for _, refused := range []resource.ID{
+				stored.ResourceID(), feed.ResourceID(),
+			} {
+				f.Options.Retrievable = func(id resource.ID) bool { return id != refused }
+				Expect(MustSucceed(plan(ctx, f)).Records).
+					To(Equal([]resource.ID{stored.ResourceID()}))
+			}
+		})
+
+		It("Should update a task and keep what its file leaves out", func(
+			ctx SpecContext,
+		) {
+			r := rack.Rack{Name: "Stand"}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Rack.NewWriter(tx).Create(ctx, &r)
+			})
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key: "tank_status", Name: "Tank", Variant: status.VariantSuccess,
+					Message: "Full", Time: telem.Now(),
+				})
+			})
+			t := task.Task{
+				Rack: new(r.Key),
+				Name: "Alerts",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{"alerts": []any{map[string]any{
+					"key": "trip", "status": "tank_status", "component": "tank",
+				}}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			f := fileIn(nil, strings.Replace(
+				treeText(ctx, task.ResourceID(t.Key), nil),
+				`"component":"tank"`, `"component":"feed line"`, 1,
+			))
+			Expect(f.Text).To(ContainSubstring("feed line"))
+			Expect(f.Text).ToNot(ContainSubstring("tank_status"))
+			f.Options.Parent = resource.ID{}
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
+			var got task.Task
+			Expect(l.Task.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Rack).To(Equal(t.Rack))
+			Expect(got.Name).To(Equal(t.Name))
+			Expect(got.Config["alerts"]).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("key", "trip"),
+				HaveKeyWithValue("status", "tank_status"),
+				HaveKeyWithValue("component", "feed line"),
+			)))
+			Expect(got.ConfigHash).ToNot(Equal(t.ConfigHash))
+		})
+
+		It("Should find the secret that a task file names", func(ctx SpecContext) {
+			sec := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "PagerDuty key"},
+			}}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Secret.NewWriter(tx).
+					Create(ctx, &sec, []byte("placeholder"))
+			})
+			t := task.Task{
+				Name: "Alerts",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{
+					"routing_key": sec.Base().Key.String(), "alerts": []any{},
+				},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			f := fileIn(
+				nil,
+				treeText(ctx, task.ResourceID(t.Key), func(b map[string]any) {
+					b["routing_key"], b["auto_start"] = "PagerDuty key", true
+				}),
+			)
+			f.Options.Parent = resource.ID{}
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
+			var got task.Task
+			Expect(l.Task.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Config).To(SatisfyAll(
+				HaveKeyWithValue("routing_key", sec.Base().Key.String()),
+				HaveKeyWithValue("auto_start", true),
+			))
+		})
+	})
+
+	Describe("Links", func() {
+		It("Should name each link that no record is at", func(ctx SpecContext) {
+			stored := createLog(ctx, &feed.Key)
+			f := fileIn(&feed.Key, strings.ReplaceAll(
+				treeText(ctx, stored.ResourceID(), nil), "Alarms.Trip", "Alarms.Gone",
+			))
+			Expect(plan(ctx, f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channels.0.color.key")),
+				MatchError(ContainSubstring(`no color is at "Alarms.Gone"`)),
+			))
+		})
+
+		It("Should find a record in a folder of a folder", func(ctx SpecContext) {
+			stored := createLog(ctx, &feed.Key)
+			inner := createGroup(ctx, group.Group{
+				Name:   "Critical",
+				Scope:  resource.TypeColor,
+				Parent: new(palette.ResourceID()),
+			})
+			nested := createColor(ctx, &inner.Key)
+			f := fileIn(&feed.Key, strings.ReplaceAll(
+				treeText(ctx, stored.ResourceID(), nil),
+				"Alarms.Trip", "Alarms.Critical.Trip",
+			))
+			MustSucceed(apply(ctx, f, ""))
+			all := logs(ctx)
+			Expect(all).To(HaveLen(1))
+			Expect(all[0].Channels[0].Color).To(HaveValue(Equal(
+				color.Ref{Variant: color.NamedRef{Key: nested.Key}},
+			)))
+		})
+
+		It("Should refuse a path that two records are at", func(ctx SpecContext) {
+			stored := createLog(ctx, &feed.Key)
+			createColor(ctx, &palette.Key)
+			f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
+			Expect(plan(ctx, f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`"Alarms.Trip" names more than one color`)),
+				MatchError(ContainSubstring("0 in the project and 2 outside")),
+			))
+		})
+
+		It("Should not find a record in a folder that the subject cannot retrieve",
+			func(ctx SpecContext) {
+				stored := createLog(ctx, &feed.Key)
+				f := fileIn(&feed.Key, treeText(ctx, stored.ResourceID(), nil))
+				f.Options.Retrievable = func(id resource.ID) bool {
+					return id != palette.ResourceID()
+				}
+				Expect(plan(ctx, f)).Error().To(
+					MatchError(ContainSubstring(`no color is at "Alarms.Trip"`)),
+				)
+			},
+		)
+
+		It("Should keep a link of the record that no path can name", func(
+			ctx SpecContext,
+		) {
+			sch := schematic.Schematic{
+				Name:    "Pressures",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{{
+					Key: "tank",
+					Config: defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.BoxNodeConfig{FillColor: &color.Ref{
+							Variant: color.NamedRef{Key: trip.Key},
+						}},
+					}),
+				}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})
+			createColor(ctx, &palette.Key)
+			f := fileIn(nil, strings.Replace(
+				treeText(ctx, sch.ResourceID(), nil), `"key":"Alarms.Trip",`, "", 1,
+			))
+			Expect(f.Text).ToNot(ContainSubstring("Alarms.Trip"))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{sch.ResourceID()}))
+			var got schematic.Schematic
+			Expect(l.Schematic.NewRetrieve().Where(schematic.MatchKeys(sch.Key)).
+				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(got.Nodes).To(HaveLen(1))
+			Expect(got.Nodes[0].Config.Variant).To(HaveField(
+				"FillColor",
+				HaveValue(Equal(color.Ref{Variant: color.NamedRef{Key: trip.Key}})),
+			))
+		})
+
+		It("Should keep the color of a log channel that no path can name", func(
+			ctx SpecContext,
+		) {
+			stored := createLog(ctx, &feed.Key)
+			createColor(ctx, &palette.Key)
+			f := fileIn(&feed.Key, strings.NewReplacer(
+				`"key":"Alarms.Trip",`, "", `"alias":""`, `"alias":"Tank"`,
+			).Replace(treeText(ctx, stored.ResourceID(), nil)))
+			Expect(f.Text).ToNot(ContainSubstring("Alarms.Trip"))
+			MustSucceed(apply(ctx, f, ""))
+			stored.Channels[0].Alias = "Tank"
+			Expect(logs(ctx)).To(Equal([]log.Log{stored}))
+		})
+	})
+
+	Describe("Marked fields", func() {
+		var plot lineplot.LinePlot
+		BeforeEach(func(ctx SpecContext) {
+			plot = defaults.Fill(lineplot.LinePlot{
+				Name: "Pressures", Project: &proj.Key,
+				Ranges: []ranger.Ref{{Variant: ranger.WindowRef{
+					Window: telem.Window{
+						Variant: telem.DynamicWindow{TimeSpan: 30 * telem.Second},
+					},
+				}}},
+			})
+			write(ctx, func(tx gorp.Tx) error {
+				return l.LinePlot.NewWriter(tx).Create(ctx, &plot)
+			})
+		})
+		stored := func(ctx SpecContext) (lp lineplot.LinePlot) {
+			GinkgoHelper()
+			Expect(l.LinePlot.NewRetrieve().Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&lp).Exec(ctx, db)).To(Succeed())
+			return lp
+		}
+
+		It("Should leave the field out of the file and keep it on apply", func(
+			ctx SpecContext,
+		) {
+			before := stored(ctx)
+			Expect(before.Ranges).To(HaveLen(1))
+			text := treeText(
+				ctx,
+				lineplot.ResourceID(plot.Key),
+				func(b map[string]any) {
+					Expect(b).ToNot(HaveKey("ranges"))
+					b["channels"] = map[string]any{"y1": []any{ch.Name}}
+				},
+			)
+			Expect(MustSucceed(apply(ctx, fileIn(nil, text), "")).Records).
+				To(Equal([]resource.ID{lineplot.ResourceID(plot.Key)}))
+			after := stored(ctx)
+			Expect(after.Channels.Y1).To(Equal([]channel.Key{ch.Key()}))
+			Expect(after.Ranges).To(Equal(before.Ranges))
+		})
+
+		It("Should take the value of the record over the value in the file", func(
+			ctx SpecContext,
+		) {
+			before := stored(ctx)
+			text := treeText(
+				ctx,
+				lineplot.ResourceID(plot.Key),
+				func(b map[string]any) {
+					b["ranges"] = []any{}
+				},
+			)
+			MustSucceed(apply(ctx, fileIn(nil, text), ""))
+			Expect(stored(ctx).Ranges).To(Equal(before.Ranges))
+		})
+	})
+
+	DescribeTable("Should refuse a file that a tree cannot hold",
+		func(ctx SpecContext, change func(body map[string]any), field, msg string) {
+			lg := createLog(ctx, &feed.Key)
+			f := fileIn(&feed.Key, treeText(ctx, lg.ResourceID(), change))
+			Expect(plan(ctx, f)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(field)),
+				MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry("at an older version",
+			func(b map[string]any) { b["version"] = 5 },
+			"version", "the file is at version 5"),
+		Entry("with no name",
+			func(b map[string]any) { delete(b, "name") },
+			"name", "required"),
+		Entry("of a type that no importer reads",
+			func(b map[string]any) { b["type"] = "gauge" },
+			"type", "gauge"),
+	)
+
+	It("Should refuse a file of another task type than the task with its name", func(
+		ctx SpecContext,
+	) {
+		t := task.Task{
+			Name:   "Alerts",
+			Type:   pagerduty.AlertTaskType,
+			Config: msgpack.EncodedJSON{},
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Create(ctx, &t)
+		})
+		scan := task.Task{
+			Name: "Scan", Type: opcua.ScanTaskType, Config: msgpack.EncodedJSON{},
+		}
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Task.NewWriter(tx).Create(ctx, &scan)
+		})
+		f := fileIn(
+			nil,
+			treeText(ctx, task.ResourceID(scan.Key), func(b map[string]any) {
+				b["name"] = "Alerts"
+			}),
+		)
+		f.Options.Parent = resource.ID{}
+		Expect(plan(ctx, f)).Error().To(MatchError(ContainSubstring(
+			`"Alerts" is a pagerduty_alert, and the file holds a opc_scan`,
+		)))
+	})
+
+	It("Should refuse to update an Arc", func(ctx SpecContext) {
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: UniqueChannelName(),
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "x := 1"},
+			}},
+		}}}
+		write(ctx, func(tx gorp.Tx) error {
+			return l.Arc.NewWriter(tx).Create(ctx, &a)
+		})
+		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
+		f.Options.Parent = resource.ID{}
+		Expect(plan(ctx, f)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("no file can update a record of type arc")),
+		))
+	})
+})

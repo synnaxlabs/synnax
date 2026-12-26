@@ -25,6 +25,28 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v5.Version
 
+// Links are the fields of an exported Symbol that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "data.states.*.enumeration",
+		Type:     "enumeration",
+		Union:    "data.states.*.type",
+		Variants: []string{"enumeration"},
+	},
+	{
+		Path:     "data.looks.*.fill.value.key",
+		Type:     "color",
+		Union:    "data.looks.*.fill.value.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "data.looks.*.stroke.value.key",
+		Type:     "color",
+		Union:    "data.looks.*.stroke.value.type",
+		Variants: []string{"named"},
+	},
+}
+
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Symbol
 // shape and lifts it through the per-version migration chain to the current shape. A
 // version the ladder does not cover is rejected with a path-scoped validation error.

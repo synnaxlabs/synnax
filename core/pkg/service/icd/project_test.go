@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -74,6 +75,15 @@ var _ = Describe("Project of an ICD", func() {
 		)).To(Succeed())
 		Expect(projectOf(ctx)).To(BeNil())
 		Expect(w.Apply(ctx, bus.Key, setProject(proj.Key))).To(Succeed())
+		Expect(projectOf(ctx)).To(Equal(&proj.Key))
+	})
+
+	It("Should keep the project of an ICD that a file replaces", func(ctx SpecContext) {
+		env := LoadEnvelope("testdata/released/v0.62.0/can.json")
+		id := icd.ResourceID(bus.Key)
+		Expect(MustSucceed(projSvc.Decode(ctx, env))(
+			ctx, projTx, imex.ImportOptions{Record: &id},
+		)).To(Equal(id))
 		Expect(projectOf(ctx)).To(Equal(&proj.Key))
 	})
 

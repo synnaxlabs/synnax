@@ -422,7 +422,7 @@ var _ = Describe("Split of a task with two times", func() {
 			Expect(data).To(HaveKey("inline"))
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
 				map[string]any(data), map[string]any{
-					"version": l.HTTP.Read.Version(), "type": "http_read",
+					"version": l.HTTP.Read.Format().Version, "type": "http_read",
 					"name": "Weather",
 				},
 			))), &env)).To(Succeed())

@@ -332,7 +332,7 @@ var _ = Describe("Read config", func() {
 		missing.Key = uuid.New()
 		data := MustSucceed(MustSucceed(svc.Read.Decode(
 			ctx,
-			svc.Read.Version(),
+			svc.Read.Format().Version,
 			readConfigOf(missing, readMessage(f.m, binding(f.m, 1, f.value))),
 		)).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Read, data))

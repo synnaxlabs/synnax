@@ -95,6 +95,8 @@ type Ladder[T any] struct {
 	// Omit holds the path of each field that stays in the Core, in the form that Encode
 	// takes.
 	Omit []string
+	// Links are the fields of an exported body that name other records.
+	Links []Link
 	// Decode decodes data with opts as the type's shape at version and migrates it to
 	// the current shape. It returns a path-scoped validation error for a version the
 	// type never exported.
@@ -136,6 +138,8 @@ type Envelope struct {
 	body map[string]any
 	// members are the fields of the body that Encode built, in the order of the file.
 	members []member
+	// omitted are the top-level fields that Encode left out of members.
+	omitted []member
 	// encoded is the body as Freeze wrote it, or nil.
 	encoded jsontext.Value
 	// decodeOptions are the options that WithDecodeOptions added.
@@ -314,6 +318,7 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	typ, name := e.Type, e.Name
 	// The headers come first, and an importer mints a fresh key.
 	members := make([]member, 3, len(fields)+3)
+	var left []member
 	for _, f := range fields {
 		switch f.name {
 		case "key", "version":
@@ -330,9 +335,11 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 			continue
 		}
 		var omitted bool
-		if f.omit, omitted = below(omit, f.name); !omitted {
-			members = append(members, f)
+		if f.omit, omitted = below(omit, f.name); omitted {
+			left = append(left, f)
+			continue
 		}
+		members = append(members, f)
 	}
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
@@ -343,7 +350,7 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	members[0] = member{name: "version", value: e.Version}
 	members[1] = member{name: "type", value: typ}
 	members[2] = member{name: "name", value: name}
-	e.Type, e.Name, e.members = typ, name, members
+	e.Type, e.Name, e.members, e.omitted = typ, name, members, left
 	return nil
 }
 
@@ -567,9 +574,12 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Record is the record to update, of the type of the Importer. Nil makes a new
+	// record.
+	Record *resource.ID
 	// Retrievable reports whether the importer can retrieve a stored record. An import
-	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
-	// members reuse no stored record.
+	// reuses only such records, and those that Record links already. Nil means none: a
+	// bundle import leaves it nil, so its members reuse no stored record.
 	Retrievable func(resource.ID) bool
 	// Allows reports whether the importer can do action to the record with id. An
 	// import makes a record that the file does not hold only when Allows accepts it.
@@ -582,7 +592,9 @@ type ImportOptions struct {
 }
 
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the
-// resource type uses them, and returns the ID of the created resource.
+// resource type uses them, and returns the ID of the resource. It creates one, or with
+// opts.Record replaces that record, and it returns query.ErrNotFound when the record
+// does not exist.
 type Write func(context.Context, gorp.Tx, ImportOptions) (resource.ID, error)
 
 // Importer materializes a resource from an Envelope and persists it. The envelope's
@@ -606,6 +618,9 @@ type Importer interface {
 	// gives detach to a raw key of no channel. A record of another type works with no
 	// channel in a link, so the plan also offers drop, and gives drop to such a key.
 	RequiresLinks() bool
+	// Format returns the form of the files that an export writes under typ, a type that
+	// this importer is registered for.
+	Format(typ string) Format
 }
 
 // Exporter serializes a stored resource as an Envelope, stamping its own per-schema

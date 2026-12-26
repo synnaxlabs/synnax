@@ -48,6 +48,40 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // returns an error wrapping validate.ErrValidation when a symbol with s.Key exists, the
 // group cannot hold a symbol, or s breaks a rule of the symbol model.
 func (w Writer) Create(ctx context.Context, s *Symbol) error {
+	if s.Key == uuid.Nil() {
+		s.Key = uuid.New()
+	}
+	return w.write(ctx, s, w.table.NewCreate().Exclusive().Entry(s).Exec)
+}
+
+// replace gives s the key of the stored symbol id and writes s in its place, by the
+// rules of Create. With no group, s takes the project of the stored symbol. In the same
+// transaction, it removes the node bindings and overrides that s orphans. It returns an
+// error wrapping query.ErrNotFound when there is no stored symbol.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Symbol) (err error) {
+	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	if err = w.write(ctx, s, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Symbol](s.Key)).
+		Change(func(_ gorp.Context, stored *Symbol) *Symbol {
+			if s.Group == nil {
+				s.Project = stored.Project
+			}
+			return s
+		}).
+		Exec); err != nil {
+		return err
+	}
+	return w.removeOrphans(ctx, w.tx, *s)
+}
+
+// write checks s, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	s *Symbol,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
@@ -57,9 +91,6 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 	if err := checkSpec(s.Data); err != nil {
 		return err
 	}
-	if s.Key == uuid.Nil() {
-		s.Key = uuid.New()
-	}
 	if s.Group != nil {
 		p, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematicSymbol)
 		if err != nil {
@@ -67,7 +98,7 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 		}
 		s.Project = p
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Symbol: *s}))

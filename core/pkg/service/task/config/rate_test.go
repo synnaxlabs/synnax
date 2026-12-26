@@ -87,13 +87,13 @@ var _ = Describe("Rates", func() {
 		Expect(saveErr).To(MatchError(ContainSubstring(
 			"rate: must be less than or equal to 1e+09",
 		)))
-		current := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version(), in)).
+		current := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Format().Version, in)).
 			Normalize(ctx, rateDB))
 		Expect(current["rate"]).To(BeNumerically("==", 1e10))
 		Expect(svc.Prepare(ctx, rateDB, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Version()-1, in)).
+		older := MustSucceed(MustSucceed(svc.Decode(ctx, svc.Format().Version-1, in)).
 			Normalize(ctx, rateDB))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
@@ -105,7 +105,7 @@ var _ = Describe("Rates", func() {
 		svc := openService(ctx, func(c *kafka.ScanConfig) { upgraded = c.Rate })
 		MustSucceed(svc.Decode(
 			ctx,
-			svc.Version()-1,
+			svc.Format().Version-1,
 			msgpack.EncodedJSON{"rate": 1e10},
 		))
 		Expect(upgraded).To(Equal(telem.MaxRate))

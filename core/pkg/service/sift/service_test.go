@@ -54,13 +54,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(siftSvc.Scan.Decode(
-			ctx, siftSvc.Scan.Version(), in,
+			ctx, siftSvc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(siftSvc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(siftSvc.Scan.Decode(
-			ctx, siftSvc.Scan.Version()-1, in,
+			ctx, siftSvc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})

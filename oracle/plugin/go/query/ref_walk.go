@@ -1484,7 +1484,7 @@ func renderNestedRefs(
 	walked []*walkedRef,
 	ownTable, keyType string,
 	entry entryForm,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1492,13 +1492,13 @@ func renderNestedRefs(
 	out := make([]nestedRef, 0, len(walked))
 	for _, ref := range walked {
 		mode := ref.sites[0].mode
-		info, split, err := walkedRefInfo(typ, ref, ownTable, rt, table, r, ctx)
+		info, split, err := walkedRefInfo(typ, ref, ownTable, targets, table, r, ctx)
 		if err != nil {
 			return nil, err
 		}
 		if split {
 			parts, err := renderNestedRefs(
-				typ, ref.byVariant(), ownTable, keyType, entry, rt, table, r, ctx,
+				typ, ref.byVariant(), ownTable, keyType, entry, targets, table, r, ctx,
 			)
 			if err != nil {
 				return nil, err
@@ -1549,7 +1549,7 @@ func walkedRefInfo(
 	typ resolution.Type,
 	ref *walkedRef,
 	ownTable string,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1571,7 +1571,7 @@ func walkedRefInfo(
 	extract := func(s refSite) (refInfo, error) {
 		named := s.field
 		named.Name = ref.path
-		info, err := extractRef(typ, named, ownTable, inElem, rt, table, r, ctx)
+		info, err := extractRef(typ, named, ownTable, inElem, targets, table, r, ctx)
 		if s.direction != refdomain.None {
 			info.Direction = s.direction
 		}
@@ -1639,7 +1639,7 @@ func (r referencesInfo) needsFmt() bool {
 func extractReferencesInfo(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (referencesInfo, error) {
@@ -1676,9 +1676,9 @@ func extractReferencesInfo(
 	goName := naming.GetGoName(typ)
 	entry := entryForm{name: goName}
 	keyType := r.ResolveTypeRef(keyField.Type, ctx)
-	ownTable := plugindomain.GetStringFromType(typ, resourceDomain, "type")
+	ownTable := plugindomain.GetStringFromType(typ, "resource", "type")
 	refs, err := renderNestedRefs(
-		typ, walked, ownTable, keyType, entry, rt, table, r, ctx,
+		typ, walked, ownTable, keyType, entry, targets, table, r, ctx,
 	)
 	if err != nil {
 		return referencesInfo{}, err

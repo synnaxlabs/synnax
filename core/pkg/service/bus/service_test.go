@@ -692,7 +692,9 @@ var _ = Describe("Service", func() {
 			gone := uuid.New()
 			e["messages"] = []any{map[string]any{"message": gone}}
 			data := MustSucceed(MustSucceed(svc.Read.Decode(
-				ctx, svc.Read.Version(), msgpack.EncodedJSON{"entries": []any{e}},
+				ctx,
+				svc.Read.Format().Version,
+				msgpack.EncodedJSON{"entries": []any{e}},
 			)).Normalize(ctx, db))
 			Expect(data["entries"]).To(HaveExactElements(HaveKeyWithValue(
 				"messages",

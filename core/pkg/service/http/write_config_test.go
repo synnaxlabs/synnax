@@ -383,7 +383,9 @@ var _ = Describe("Write config", func() {
 		missing := ic
 		missing.Key = uuid.New()
 		data := MustSucceed(MustSucceed(svc.Write.Decode(
-			ctx, svc.Write.Version(), writeConfigOf(writeEndpoint(missing, m, cmd)),
+			ctx,
+			svc.Write.Format().Version,
+			writeConfigOf(writeEndpoint(missing, m, cmd)),
 		)).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 		var cfg http.WriteConfig

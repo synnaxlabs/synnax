@@ -669,7 +669,11 @@ var _ = Describe("Service", func() {
 	Describe("Export", func() {
 		var env imex.Envelope
 		BeforeEach(func() {
-			env = imex.Envelope{Version: svc.Version(), Type: testType, Name: "Pump"}
+			env = imex.Envelope{
+				Version: svc.Format().Version,
+				Type:    testType,
+				Name:    "Pump",
+			}
 		})
 
 		It("Should encode the stored record as the body", func(ctx SpecContext) {
@@ -1281,9 +1285,14 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Version", func() {
-		It("Should report the ladder's latest version", func() {
-			Expect(svc.Version()).To(Equal(arcversions.Latest))
+	Describe("Format", func() {
+		It("Should report the latest version and the links of the ladder", func() {
+			Expect(svc.Format()).To(Equal(imex.Format{
+				Type:    resource.TypeTask,
+				Version: arcversions.Latest,
+				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
+				Updates: true,
+			}))
 		})
 	})
 })

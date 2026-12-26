@@ -38,11 +38,22 @@ func (*Service) Match(body map[string]any) bool {
 // keeps a link that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:    resource.TypeTable,
+		Version: versions.Latest,
+		Links:   versions.Links,
+		Updates: true,
+	}
+}
+
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
-// be a project. A group must be in the parent project. The key on the wire is discarded
-// so every import mints a new resource. The table clears each channel key the Core
-// never issued, and drops each named color and enumeration the Core does not hold. An
-// unknown envelope version is a path-scoped validation error.
+// be a project. A group must be in the parent project. The key on the wire is
+// discarded: a new record gets a new key, and opts.Record keeps its own. The table
+// clears each channel key the Core never issued, and drops each named color and
+// enumeration the Core does not hold. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -70,7 +81,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		t.Group, t.Project = opts.Group, &proj
-		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {
+		w := s.NewWriter(tx)
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &t)
+		} else {
+			err = w.Create(ctx, &t)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(t.Key), nil

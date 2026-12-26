@@ -45,6 +45,7 @@ Video struct {
         @doc value     """
             is the range that the view opens at. Absent opens at live video.
         """
+        @go imex       omit
         @patch
         @ref kind      use
         @ref on_delete weak

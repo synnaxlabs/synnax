@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -42,11 +43,37 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if ic.Key == uuid.Nil() {
 		ic.Key = uuid.New()
 	}
+	return w.write(ctx, ic, w.table.NewCreate().Exclusive().Entry(ic).Exec)
+}
+
+// replace gives ic the key and the project of the stored ICD id and writes ic in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error) {
+	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return w.write(ctx, ic, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *ICD](ic.Key)).
+		Change(func(_ gorp.Context, stored *ICD) *ICD {
+			ic.Project = stored.Project
+			return ic
+		}).
+		Exec)
+}
+
+// write gives a key to each part of ic that has none, then checks ic and writes it
+// through store.
+func (w Writer) write(
+	ctx context.Context,
+	ic *ICD,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	assignKeys(ic)
 	if err := ic.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(ic).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, ic.Key, NewCreateAction(CreatePayload{ICD: *ic}))

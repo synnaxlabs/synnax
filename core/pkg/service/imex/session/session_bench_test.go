@@ -314,7 +314,7 @@ func planBenchFile(
 		},
 	}
 	if _, err := session.PlanImport(
-		b.Context(), l.ImEx, l.Channel, db, f, impact.PlanOptions{},
+		b.Context(), l.ImEx, l.Channel, l.Resource, db, f, impact.PlanOptions{},
 	); err != nil {
 		b.Fatalf("failed to plan: %v", err)
 	}

@@ -29,6 +29,7 @@ Video struct {
     }
     range   ranger.Key?  {
         @doc value "is the range that the view opens at. Absent opens at live video."
+        @go imex   omit
     }
     group   group.Key?   {
         @doc value "is the group the video view sits in, if any."

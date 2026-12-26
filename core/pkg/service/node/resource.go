@@ -85,6 +85,14 @@ func (p provider) List(
 	return []resource.Resource{{ID: id, Name: name(key)}}, nil
 }
 
+// Placed implements resource.Provider. It returns the host node, which has no place.
+func (p provider) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
+	key := p.svc.cfg.Host.Key
+	return []resource.Placed{
+		{ID: ResourceID(key), Name: name(key)},
+	}, nil
+}
+
 // ResourceID returns the resource ID of the node with key.
 func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeNode, Key: strconv.Itoa(int(key))}

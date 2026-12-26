@@ -294,7 +294,9 @@ var _ = Describe("Service", func() {
 		It(
 			"Should export read configs above every version released Cores stamped",
 			func() {
-				Expect(svc.Read.Version()).To(BeNumerically(">", legacy.LastVersion))
+				Expect(
+					svc.Read.Format().Version,
+				).To(BeNumerically(">", legacy.LastVersion))
 			},
 		)
 	})
@@ -679,13 +681,13 @@ var _ = Describe("Service", func() {
 			"rate: must be less than or equal to 1e+09",
 		)))
 		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
+			ctx, svc.Scan.Format().Version, in,
 		)).Normalize(ctx, db))
 		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
 			Error().To(MatchError(saveErr.Error()))
 		By("Lowering the rate of an older import to 1 GHz")
 		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
+			ctx, svc.Scan.Format().Version-1, in,
 		)).Normalize(ctx, db))
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})

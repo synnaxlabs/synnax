@@ -32,6 +32,22 @@ const Latest = v3.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "entries.*.icd",
+			Type:     "icd",
+			Union:    "entries.*.type",
+			Variants: []string{"plain"},
+		},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{
+			Path:     "entries.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -77,6 +93,27 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "targets.*.icd",
+			Type:     "icd",
+			Union:    "targets.*.type",
+			Variants: []string{"plain"},
+		},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.command.channel",
+			Type:     "channel",
+			Union:    "targets.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -151,6 +188,16 @@ func decodeScanConfig(
 var EdgeConfigLadder = imex.Ladder[EdgeConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{Path: "tags.*.channel", Type: "channel"},
+		{
+			Path:     "tags.*.command.channel",
+			Type:     "channel",
+			Union:    "tags.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeEdgeConfig,
 }
 

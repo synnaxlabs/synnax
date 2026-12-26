@@ -66,6 +66,27 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
+	return w.write(ctx, l, w.table.NewCreate().Exclusive().Entry(l).Exec)
+}
+
+// replace gives l the key of the stored log id and writes l in its place, by the rules
+// of Create. It returns an error wrapping query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, l *Log) (err error) {
+	if l.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return w.write(ctx, l, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Log](l.Key)).
+		Change(func(gorp.Context, *Log) *Log { return l }).
+		Exec)
+}
+
+// write fills in and checks l, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	l *Log,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if l.Group != nil {
 		proj, err := project.GroupProject(ctx, w.tx, l.Group, resource.TypeLog)
 		if err != nil {
@@ -79,7 +100,7 @@ func (w Writer) Create(ctx context.Context, l *Log) error {
 	if err := project.CheckMember(l.Project); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(l).Exec(ctx, w.tx); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
