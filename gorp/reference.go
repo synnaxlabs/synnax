@@ -143,9 +143,11 @@ type referenceSpec struct {
 	tables   []string
 	onDelete OnDelete
 	kind     LinkKind
-	unique   bool
-	acyclic  bool
-	tag      uint8
+	// isOwner is true when the target owns the entry.
+	isOwner bool
+	unique  bool
+	acyclic bool
+	tag     uint8
 	// textKeys is true when a target names its key as caller-provided text, which a
 	// write must check against the text form of its table's keys.
 	textKeys bool
@@ -176,6 +178,12 @@ func (s *referenceSpec) validate(table string, targets bool) error {
 		"must be Restrict, Cascade, Detach, Inline, or Weak",
 	)
 	v.Ternary("kind", s.kind < Place || s.kind > Use, "must be Place or Use")
+	v.Ternary("owner", s.isOwner && s.kind != Place, "requires kind Place")
+	v.Ternary(
+		"owner",
+		s.isOwner && slices.Contains(s.tables, table),
+		"cannot point at its own table",
+	)
 	v.Ternary(
 		"detach",
 		s.onDelete == Detach && !s.detachable,
@@ -283,6 +291,14 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	//
 	// [REQUIRED]
 	Kind LinkKind
+	// Owner is true when the target owns e. An entry that belongs to an owner may hold,
+	// through each Use reference of its table, only entries of the same owner and
+	// entries with none, and an entry with no owner may hold only entries with none.
+	// Gorp checks each link when a write adds it, and the links that a change of owner
+	// affects when the transaction commits. A failed check returns an OwnerError. An
+	// owner can have an owner itself: the last one of the chain counts. A table has at
+	// most one Owner reference, which holds at most one target and has kind Place.
+	Owner bool
 	// Unique allows at most one entry to hold each target.
 	Unique bool
 	// Acyclic rejects a write that makes a chain of references within the table return
@@ -315,6 +331,7 @@ func NewKeyReference[K Key, E Entry[K], T Key](
 		tablesField: "table",
 		onDelete:    cfg.OnDelete,
 		kind:        cfg.Kind,
+		isOwner:     cfg.Owner,
 		unique:      cfg.Unique,
 		acyclic:     cfg.Acyclic,
 		tag:         cfg.Tag,
@@ -845,6 +862,7 @@ func (r *reference[K, E, T]) index() int               { return r.position }
 func (r *reference[K, E, T]) onDeletePolicy() OnDelete { return r.onDelete }
 func (r *reference[K, E, T]) linkKind() LinkKind       { return r.kind }
 func (r *reference[K, E, T]) referenceTag() uint8      { return r.tag }
+func (r *reference[K, E, T]) ownerReference() bool     { return r.isOwner }
 func (r *reference[K, E, T]) targetTables() []string   { return r.tables }
 
 // check implements Reference.
@@ -858,6 +876,7 @@ func (r *reference[K, E, T]) check(
 	k, held := e.GorpKey(), r.targetsOf(e)
 	stored, known := r.store.Held(scopeOf(tx), k)
 	current := r.store.Current(scopeOf(tx), k, held)
+	var added []T
 	for i, v := range held {
 		if current || (known && indexedAt(stored, i, v)) {
 			continue
@@ -865,6 +884,10 @@ func (r *reference[K, E, T]) check(
 		if err := r.checkExists(ctx, tx, t, e, v); err != nil {
 			return false, err
 		}
+		added = append(added, v)
+	}
+	if err := r.checkOwners(ctx, tx, t, e, added); err != nil {
+		return false, err
 	}
 	if r.checkTarget != nil {
 		for _, v := range held {

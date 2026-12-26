@@ -64,6 +64,22 @@ type registeredTable interface {
 	// targetSet runs the hook of the table for a set of an entry of the table named
 	// table, with the entry of the text key k.
 	targetSet(ctx context.Context, tx Tx, k, table string) error
+	// owned reports whether the table has an Owner reference.
+	owned() bool
+	// linksAnyOwner reports TableConfig.LinksAnyOwner.
+	linksAnyOwner() bool
+	// heldOwner returns the target that the entry with the text key k holds through the
+	// Owner reference of the table, or the zero Target when it holds none or tx has no
+	// such entry. It reads the index, and the entry while the index has not loaded.
+	heldOwner(ctx context.Context, tx Tx, k string) (Target, error)
+	// crossedLinks returns the Use links of the entry with the text key k whose target
+	// belongs to another owner than owner, the owner of the entry.
+	crossedLinks(
+		ctx context.Context,
+		tx Tx,
+		k string,
+		owner Target,
+	) ([]CrossedLink, error)
 	// links returns the links that the entry with the text key k holds in snap.
 	links(ctx context.Context, snap Snapshot, k string) ([]Link, error)
 }
@@ -78,6 +94,8 @@ type registeredReference interface {
 	canRetarget() bool
 	linkKind() LinkKind
 	referenceTag() uint8
+	// ownerReference reports KeyReferenceConfig.Owner.
+	ownerReference() bool
 	targetTables() []string
 	// dependents returns, at each position of targets, the text keys of the entries
 	// that hold that target, or nil when no entry holds any of targets. keys is nil or

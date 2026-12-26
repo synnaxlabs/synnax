@@ -319,6 +319,9 @@ type txState struct {
 	// deriving counts the calls of Derive that are running on the transaction. Only
 	// the goroutine that writes through the transaction touches it.
 	deriving int
+	// moved holds the records whose owner a write changed. Commit checks their links.
+	// Only the goroutine that writes through the transaction touches it.
+	moved []Target
 	// attached holds the values of each Attachment. Only the goroutine that writes
 	// through the transaction touches it.
 	attached []attached
@@ -476,23 +479,22 @@ func (t *tx) Delete(ctx context.Context, key []byte) error {
 	return t.Tx.Delete(ctx, key)
 }
 
-// Commit runs the work of BeforeCommit, commits the transaction, and returns once the
-// store syncs its writes. An error from the work rolls the transaction back. The write
-// lock releases before the sync, once the writes are visible to reads. Hooks registered
-// via state.OnCleanup run before the release, with committed=true once the writes are
-// visible and committed=false otherwise. Then the hooks of AfterEnd and the readers of
-// DB.Observe run. The release comes before them, because they can open a transaction.
-// Commit fails once the transaction ends.
+// Commit runs the work of BeforeCommit, checks the links of each record whose owner
+// changed (KeyReferenceConfig.Owner), commits the transaction, and returns once the
+// store syncs its writes. An error from the work or the check rolls the transaction
+// back. The write lock releases before the sync, once the writes are visible to reads.
+// Hooks registered via state.OnCleanup run before the release, with committed=true once
+// the writes are visible and committed=false otherwise. Then the hooks of AfterEnd and
+// the readers of DB.Observe run. The release comes before them, because they can open a
+// transaction. Commit fails once the transaction ends.
 func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	if t.state.ended.Load() {
 		return errTxEnded
 	}
-	for _, work := range t.state.beforeCommit {
-		if err := work(ctx); err != nil {
-			t.end(false)
-			t.state.runAfterEnd(false)
-			return err
-		}
+	if err := t.prepare(ctx); err != nil {
+		t.end(false)
+		t.state.runAfterEnd(false)
+		return err
 	}
 	t.state.committing.Store(true)
 	applied := kv.OnApplied(func() { t.end(true) })
@@ -502,6 +504,20 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 	t.state.runAfterEnd(err == nil)
 	t.db.delivery.run(ctx, t.ticket, &t.state)
 	return err
+}
+
+// prepare runs the work of BeforeCommit and then checks the links of the records whose
+// owner changed.
+func (t *tx) prepare(ctx context.Context) error {
+	for _, work := range t.state.beforeCommit {
+		if err := work(ctx); err != nil {
+			return err
+		}
+	}
+	if len(t.state.moved) == 0 {
+		return nil
+	}
+	return t.db.registry.checkMoves(ctx, t, t.state.moved)
 }
 
 // Close closes the transaction. When it has not committed, hooks registered via

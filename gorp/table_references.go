@@ -44,6 +44,18 @@ func (t *Table[K, E]) register(named bool) error {
 		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
+		if r.ownerReference() {
+			if t.owner != nil {
+				return validate.PathedError(
+					errors.Wrap(
+						validate.ErrValidation,
+						"is the second Owner reference of the table",
+					),
+					t.name, "references", strconv.Itoa(i), "owner",
+				)
+			}
+			t.owner = r
+		}
 		names.Add(r.Name())
 		r.bind(t.name, i)
 	}
