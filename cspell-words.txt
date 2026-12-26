@@ -189,6 +189,9 @@ crashable
 crdt
 crio
 cryopump
+cryptenroll
+cryptsetup
+crypttab
 cschkpt
 csingle
 csptrlog
@@ -485,6 +488,7 @@ logtext
 lookback
 lreal
 lsan
+luks
 lvclass
 lvdt
 lvlib
