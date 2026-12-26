@@ -57,6 +57,7 @@ import {
 } from "@/table/queries";
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
+import { scale } from "@/table/sizing";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
@@ -284,6 +285,7 @@ export const Table = ({
   const selectedRef = useSyncedRef(selected);
   const lastSelectedRef = useRef<string | null>(null);
   const rowsRef = useSyncedRef(rows);
+  const columnsRef = useSyncedRef(columns);
   const tableElRef = useRef<HTMLTableElement>(null);
 
   const selectedRows = fullySelectedRows(rows, selected);
@@ -448,12 +450,24 @@ export const Table = ({
     onSelectionChange?.(colCells);
   };
 
-  const handleRowResize = (size: number, rowKey: string) => {
-    if (editable) dispatch({ key, actions: [table.resizeRow({ key: rowKey, size })] });
+  // A drag on the edge of one of several selected rows or columns resizes all of them.
+  // Both read the table at the press, so a new selection renders no row again.
+  const handleRowResizeStart = (rowKey: string) => {
+    const start = rowsRef.current;
+    const selected = fullySelectedRows(start, selectedRef.current);
+    const group = selected.includes(rowKey) ? selected : [rowKey];
+    const sizes = start.filter(({ key }) => group.includes(key));
+    return (size: number) =>
+      dispatch({ key, actions: scale(sizes, rowKey, size).map(table.resizeRow) });
   };
 
-  const handleColResize = (size: number, colKey: string) => {
-    if (editable) dispatch({ key, actions: [table.resizeCol({ key: colKey, size })] });
+  const handleColResizeStart = (colKey: string) => {
+    const start = columnsRef.current;
+    const selected = fullySelectedCols(rowsRef.current, start, selectedRef.current);
+    const group = selected.includes(colKey) ? selected : [colKey];
+    const sizes = start.filter(({ key }) => group.includes(key));
+    return (size: number) =>
+      dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
   };
 
   const handleSelectAll = () => {
@@ -607,7 +621,7 @@ export const Table = ({
                         editable={editable}
                         onSelect={handleColSelect}
                         onSelectAll={handleSelectAll}
-                        onResize={handleColResize}
+                        onResizeStart={handleColResizeStart}
                         onMovePress={editable ? colMove.press : undefined}
                         shifts={colShifts}
                       />
@@ -629,7 +643,7 @@ export const Table = ({
                         bottomInsets={bottomInsets[rowIndex]}
                         showIndicator={showIndicators}
                         onSelect={handleRowSelect}
-                        onResize={handleRowResize}
+                        onResizeStart={handleRowResizeStart}
                         onCellSelect={handleCellSelect}
                         onMovePress={editable ? rowMove.press : undefined}
                         shift={rowShifts?.[rowIndex]}

@@ -37,14 +37,13 @@ export const getCellColumn = (index: number): string => {
   return label;
 };
 
-export interface ColumnsProps extends Pick<ItemProps, "onMovePress"> {
+export interface ColumnsProps extends Pick<ItemProps, "onMovePress" | "onResizeStart"> {
   columns: table.Column[];
   rows: RowLayout[];
   selected: string[];
   editable: boolean;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   onSelectAll: () => void;
-  onResize: (size: number, key: string) => void;
   /** How far each column slides while a move previews where it lands. */
   shifts?: number[];
 }
@@ -56,7 +55,7 @@ export const Columns = ({
   editable,
   onSelect,
   onSelectAll,
-  onResize,
+  onResizeStart,
   onMovePress,
   shifts,
 }: ColumnsProps): ReactElement => {
@@ -91,7 +90,7 @@ export const Columns = ({
           value={col.size}
           selected={selectedCols.has(i)}
           editable={editable}
-          onChange={onResize}
+          onResizeStart={onResizeStart}
           onSelect={onSelect}
           onMovePress={onMovePress}
           shift={shifts?.[i]}
@@ -110,7 +109,11 @@ export interface ItemProps {
   value: number;
   editable: boolean;
   selected?: boolean;
-  onChange: (size: number, key: string) => void;
+  /**
+   * Starts a drag of the edge of the row or column with the given key.
+   * @returns the function that takes each new size of that row or column.
+   */
+  onResizeStart: (key: string) => (size: number) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   /**
    * Handles a press on the label, which moves the row or column once the pointer
@@ -128,18 +131,21 @@ export const Item = ({
   value,
   editable,
   selected = false,
-  onChange,
+  onResizeStart,
   onSelect,
   onMovePress,
   shift = 0,
 }: ItemProps): ReactElement => {
   const valueRef = useSyncedRef(value);
-  const sizeRef = useRef(value);
+  const dragRef = useRef<{ from: number; resize: (size: number) => void } | null>(null);
   const onDragStart = Cursor.useDrag({
     onStart: () => {
-      sizeRef.current = valueRef.current;
+      dragRef.current = { from: valueRef.current, resize: onResizeStart(itemKey) };
     },
-    onMove: (b: box.Box) => onChange(sizeRef.current + box.dim(b, dir, true), itemKey),
+    onMove: (b: box.Box) => {
+      const drag = dragRef.current;
+      drag?.resize(drag.from + box.dim(b, dir, true));
+    },
   });
   const dim = direction.dimension(dir);
   const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };

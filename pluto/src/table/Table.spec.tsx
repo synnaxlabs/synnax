@@ -1152,6 +1152,88 @@ describe("Table", () => {
     });
   });
 
+  describe("resizing rows and columns", () => {
+    const at = (p: number) => ({
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: p,
+      clientY: p,
+    });
+
+    const drag = async (handle: HTMLElement, by: number): Promise<void> => {
+      fireEvent.pointerDown(handle, at(300));
+      fireEvent.pointerMove(window, at(300 + by));
+      await act(scheduler.nextFrame);
+      fireEvent.pointerUp(window, at(300 + by));
+    };
+
+    const renderSizes = async (selected: string[]) => {
+      const project = await client.projects.create({ name: "resize" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "resize_table",
+        rows: [40, 60, 80].map((size, y) => ({
+          key: `r${y}`,
+          size,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: [100, 200, 50].map((size, x) => ({ key: `c${x}`, size })),
+      });
+      await loadTable(wrapper, tableKey);
+      const c = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a0")).toBeTruthy());
+      const expectSizes = async (columns: number[], rows: number[]): Promise<void> =>
+        await waitFor(async () => {
+          const stored = await client.tables.retrieve({ key: tableKey });
+          expect(stored.columns.map(({ size }) => size)).toEqual(columns);
+          expect(stored.rows.map(({ size }) => size)).toEqual(rows);
+        });
+      return { ...c, expectSizes };
+    };
+
+    const A_AND_B = ["a0", "a1", "a2", "b0", "b1", "b2"];
+    const ROWS_1_AND_2 = ["a0", "b0", "c0", "a1", "b1", "c1"];
+
+    it("should scale every selected column in proportion", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column A"), 50);
+      await c.expectSizes([150, 300, 50], [40, 60, 80]);
+    });
+
+    it("should scale every selected row in proportion", async () => {
+      const c = await renderSizes(ROWS_1_AND_2);
+      await drag(c.getByLabelText("Resize row 2"), 60);
+      await c.expectSizes([100, 200, 50], [80, 120, 80]);
+    });
+
+    it("should stop the group when its smallest column reaches the floor", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column B"), -190);
+      await c.expectSizes([32, 64, 50], [40, 60, 80]);
+    });
+
+    it("should resize one column alone when it is not selected", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column C"), 30);
+      await c.expectSizes([100, 200, 80], [40, 60, 80]);
+    });
+
+    it("should resize one column alone when only some of its cells are selected", async () => {
+      const c = await renderSizes(["a0", "b0"]);
+      await drag(c.getByLabelText("Resize column A"), 30);
+      await c.expectSizes([130, 200, 50], [40, 60, 80]);
+    });
+  });
+
   describe("sparse cell configs", () => {
     // A value cell stored with only its variant takes every other field from the
     // schema defaults, so it renders instead of crashing on missing fields.
