@@ -22,6 +22,7 @@ import {
 import { CSS } from "@/css";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
+import { offsetOf } from "@/table/sizing";
 
 /** A move of rows or columns in progress. */
 export interface Plan {
@@ -68,9 +69,6 @@ interface Held {
   keys: string[];
   to: number;
 }
-
-const offsetOf = (sizes: number[], index: number): number =>
-  math.sum(sizes.slice(0, index));
 
 const indicesOf = (items: Item[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));

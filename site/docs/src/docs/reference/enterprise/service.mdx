@@ -97,9 +97,10 @@ To install with no questions, run the installer with `/S` as an administrator:
 ```
 
 It installs the service, starts it now and when Windows starts, and keeps its data in
-`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. When the computer
-has a Core service, the installer updates that Core and keeps its settings. The exit
-code is not 0 when the install or the update fails, or when the Core does not start.
+`C:\ProgramData\Synnax\data`. It does not open the Synnax Core tool. With
+`/S /NOAUTOSTART`, the service does not start when Windows starts. When the computer has
+a Core service, the installer updates that Core and keeps its settings. The exit code is
+not 0 when the install or the update fails, or when the Core does not start.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, or run it with `/S /NOSERVICE`, then install the service

@@ -277,6 +277,17 @@ class TestWriteFrameAdapter:
             frame = _writer(opened, _TYPED).adapt(data)
             assert {k: list(s) for k, s in frame.items()} == want
 
+    def test_no_lookup(self) -> None:
+        """Should look the channels up when the writer opens, and never in a write."""
+        core = ChannelUnaryClient(_TYPED)
+        adapter = WriteFrameAdapter(retriever=Retriever(client=core))
+        adapter.update(["float64", "int64"])
+        asked = list(core.requests)
+        for _ in range(2):
+            adapter.adapt("float64", 1.5)
+            adapter.adapt(["float64", "int64"], [1.5, 2])
+        assert core.requests == asked
+
     def test_path_column_of_a_writer_opened_by_key(self, client: sy.Synnax) -> None:
         """Should key a column by a path that names a channel of a writer opened by
         key, and refuse a column that names no channel of the writer."""
@@ -717,6 +728,10 @@ class TestReadFrameAdapter:
         assert list(adapted.to_df().columns) == [
             channels[c].name for c in dict.fromkeys(want)
         ]
+
+    def test_no_update(self) -> None:
+        """Should read no channel before the first update."""
+        assert ReadFrameAdapter(Retriever(client=ChannelUnaryClient([_A]))).keys == []
 
     def test_second_update(self) -> None:
         """Should read only the channels of the last update, as its codec does, which

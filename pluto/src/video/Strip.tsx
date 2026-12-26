@@ -12,7 +12,7 @@ import "@/video/Strip.css";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
 import type { box } from "@synnaxlabs/x";
-import { type PointerEvent, type ReactElement, useEffect, useRef } from "react";
+import { type PointerEvent, type ReactElement, type RefObject, useEffect } from "react";
 
 import type { Aether } from "@/aether";
 import { CSS } from "@/css";
@@ -20,6 +20,8 @@ import type { video } from "@/video/aether";
 import { Canvas } from "@/vis/canvas";
 
 export interface StripProps {
+  /** Gets the element that the worker draws over. */
+  trackRef: RefObject<HTMLDivElement | null>;
   /** The height that the worker needs, in pixels. */
   height: number;
   methods: Pick<
@@ -29,6 +31,7 @@ export interface StripProps {
     >["methods"],
     "dragStrip" | "releaseStrip" | "hoverStrip" | "wheelStrip"
   >;
+  /** Called when the element resizes, but not when it only moves. */
   onRegionChange: (region: box.Box) => void;
 }
 
@@ -39,11 +42,11 @@ const xOf = (e: { clientX: number }, el: Element): number =>
 
 /** Takes the pointer of the time strip that the worker draws. */
 export const Strip = ({
+  trackRef,
   height,
   methods,
   onRegionChange,
 }: StripProps): ReactElement => {
-  const trackRef = useRef<HTMLDivElement>(null);
   const ref = useCombinedRefs(trackRef, Canvas.useRegion(onRegionChange));
   const { wheelStrip } = methods;
   useEffect(() => {
@@ -56,7 +59,7 @@ export const Strip = ({
     // React registers wheel listeners passively, so onWheel cannot stop the scroll.
     el.addEventListener("wheel", handleWheel, { passive: false });
     return () => el.removeEventListener("wheel", handleWheel);
-  }, [wheelStrip]);
+  }, [trackRef, wheelStrip]);
   const handleRelease = (e: PointerEvent<HTMLDivElement>): void => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     methods.releaseStrip(xOf(e, e.currentTarget));
