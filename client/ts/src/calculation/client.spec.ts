@@ -94,16 +94,13 @@ const FRAMER = framer.TYPE_RESOURCE_ID;
 
 const createReader = async (objects: resource.ID[], live = true): Promise<Synnax> => {
   const reader = await createTestClientWithPolicy(client, {
-    name: "check",
+    name: "calculation reader",
     objects: live ? [...objects, FRAMER] : objects,
     actions: ["retrieve"],
   });
   if (live) await waitForStreamLive(reader.connection);
   return reader;
 };
-
-const statusOf = (client: Synnax, key: calculation.Key) =>
-  client.calculations.watch({ key, includeStatus: true }).getCached();
 
 describe("calculation", () => {
   describe("create", () => {
@@ -207,13 +204,33 @@ describe("calculation", () => {
       expect(ValidationError.matches(err)).toBe(true);
       expect(err).toHaveProperty(
         "message",
-        `calculations.1.description: only a calculation that names no output makes one`,
+        "calculations.1.description: only a calculation that names no output makes one",
       );
       // The refused create makes no output, though its first input made one.
       expect(await createTestClient().channels.retrieve([made])).toHaveLength(0);
       expect((await createTestClient().channels.retrieve(output.key)).description).toBe(
         "",
       );
+    });
+
+    it("should leave no calculation in the cache when the Core refuses it", async () => {
+      const key = uuid.create();
+      const watched = client.calculations.watch({ key });
+      const answers: unknown[] = [];
+      onTestFinished(watched.onChange((r) => answers.push(r)));
+      let optimistic = false;
+      await expect(
+        client.calculations.create(
+          { key, name: id.create(), expression: "return nope" },
+          {
+            onOptimistic: () => void (optimistic = query.isLive(watched.getCached())),
+          },
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(optimistic).toBe(true);
+      expect(query.isLive(watched.getCached())).toBe(false);
+      expect(answers.some((a) => query.isLive(a as query.Cached<object>))).toBe(true);
+      expect(query.isLive(answers.at(-1) as query.Cached<object>)).toBe(false);
     });
   });
 
@@ -256,6 +273,34 @@ describe("calculation", () => {
           return query.isLive(cached) ? cached.status?.message : undefined;
         })
         .toEqual(FAILED);
+    });
+
+    it("should show the status to a watcher that never retrieves the output channel", async () => {
+      const { calc: up } = await createReading();
+      const upName = (await client.channels.retrieve(up.output)).name;
+      const down = await createCalculation(`return ${upName} + 1`);
+      const watcher = createTestClient();
+      await waitForStreamLive(watcher.connection);
+      const send = spyOnSend(watcher);
+      const first = await watcher.calculations.retrieve({
+        key: down.key,
+        includeStatus: true,
+      });
+      expect(first.status?.variant).not.toEqual("error");
+      const live = watcher.calculations.watch({ key: down.key, includeStatus: true });
+      onTestFinished(live.onChange(() => {}));
+      await client.calculations.setExpression(up.key, `return "a"`);
+      await expect
+        .poll(() => expectLive(live.getCached()).status?.variant)
+        .toEqual("error");
+      const { status } = expectLive(live.getCached());
+      expect(status?.message).toEqual(FAILED);
+      expect(status?.description).toContain("type mismatch");
+      // The upstream output changed its data type, so the channel cache may fetch
+      // it. The watched output is never fetched.
+      expect(JSON.stringify(requestsTo(send, "/channel/retrieve"))).not.toContain(
+        String(down.output),
+      );
     });
   });
 
@@ -390,6 +435,26 @@ describe("calculation", () => {
         .toMatchObject({ expression, reads: [next.key] });
       expect(requestsTo(send, "/calculation/retrieve")).toEqual([]);
     });
+
+    it("should cache the expression and output data type that another client sets", async () => {
+      const { calc, source } = await createReading();
+      const reader = createTestClient();
+      await waitForStreamLive(reader.connection);
+      await reader.calculations.retrieve({ key: calc.key });
+      await reader.channels.retrieve(calc.output);
+      const calcs = reader.calculations.watch({ key: calc.key });
+      const chans = reader.channels.watch({ key: calc.output });
+      [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
+      const next = `return ${source.name} > 1`;
+      await client.calculations.setExpression(calc.key, next);
+      await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);
+      await expect
+        .poll(() => expectLive(chans.getCached()).dataType.toString())
+        .toEqual(DataType.BOOLEAN.toString());
+      expect(
+        (await reader.calculations.retrieve({ key: calc.key })).expression,
+      ).toEqual(next);
+    });
   });
 
   describe("delete", () => {
@@ -466,8 +531,7 @@ describe("calculation", () => {
 
   describe("read by a reader that cannot retrieve it", () => {
     it("should show the output as calculated, with no calculation key", async () => {
-      const src = await newVirtualChannel(client);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const { calc } = await createReading();
       const reader = await createReader([channel.TYPE_RESOURCE_ID]);
       const ch = await reader.channels.retrieve(calc.output);
       expect(ch.calculated).toBe(true);
@@ -478,13 +542,12 @@ describe("calculation", () => {
     });
 
     it("should get no calculation key from the stream when it changes", async () => {
-      const src = await newVirtualChannel(client);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const { calc, source } = await createReading();
       const reader = await createReader([channel.TYPE_RESOURCE_ID]);
       await reader.channels.retrieve(calc.output);
       const watched = reader.channels.watch({ key: calc.output });
       onTestFinished(watched.onChange(() => {}));
-      await client.calculations.setExpression(calc.key, `return i64(${src.name})`);
+      await client.calculations.setExpression(calc.key, `return i64(${source.name})`);
       await expect
         .poll(() => expectLive(watched.getCached()).dataType.toString())
         .toEqual(DataType.INT64.toString());
@@ -494,8 +557,7 @@ describe("calculation", () => {
     });
 
     it("should get no key without access to a channel that it reads", async () => {
-      const src = await newVirtualChannel(client);
-      const calc = await createCalculation(`return ${src.name} * 2`);
+      const { calc } = await createReading();
       const reader = await createReader(
         [channel.resourceID(calc.output), { type: "calculation", key: "" }],
         false,
@@ -506,85 +568,6 @@ describe("calculation", () => {
       await expect(reader.calculations.retrieve({ key: calc.key })).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
-    });
-  });
-
-  describe("status", () => {
-    it("should reach a watcher that never retrieves the output channel", async () => {
-      const src = await newVirtualChannel(client);
-      const up = await createCalculation(`return ${src.name} * 2`);
-      const upName = (await client.channels.retrieve(up.output)).name;
-      const down = await createCalculation(`return ${upName} + 1`);
-      const watcher = createTestClient();
-      await waitForStreamLive(watcher.connection);
-      const send = spyOnSend(watcher);
-      const first = await watcher.calculations.retrieve({
-        key: down.key,
-        includeStatus: true,
-      });
-      expect(first.status?.variant).not.toEqual("error");
-      onTestFinished(
-        watcher.calculations
-          .watch({ key: down.key, includeStatus: true })
-          .onChange(() => {}),
-      );
-      await client.calculations.setExpression(up.key, `return "a"`);
-      await expect
-        .poll(() => expectLive(statusOf(watcher, down.key)).status?.variant)
-        .toEqual("error");
-      const { status } = expectLive(statusOf(watcher, down.key));
-      expect(status?.message).toEqual("Failed to compile calculation");
-      expect(status?.description).toContain("type mismatch");
-      // The upstream output changed its data type, so the channel cache may fetch
-      // it. The watched output is never fetched.
-      expect(JSON.stringify(requestsTo(send, "/channel/retrieve"))).not.toContain(
-        String(down.output),
-      );
-    });
-  });
-
-  describe("create refused by the Core", () => {
-    it("should leave no calculation in the cache", async () => {
-      const key = uuid.create();
-      const watched = client.calculations.watch({ key });
-      const answers: unknown[] = [];
-      onTestFinished(watched.onChange((r) => answers.push(r)));
-      let optimistic = false;
-      await expect(
-        client.calculations.create(
-          { key, name: id.create(), expression: "return nope" },
-          {
-            onOptimistic: () => void (optimistic = query.isLive(watched.getCached())),
-          },
-        ),
-      ).rejects.toSatisfy(ValidationError.matches);
-      expect(optimistic).toBe(true);
-      expect(query.isLive(watched.getCached())).toBe(false);
-      expect(answers.some((a) => query.isLive(a as query.Cached<object>))).toBe(true);
-      expect(query.isLive(answers.at(-1) as query.Cached<object>)).toBe(false);
-    });
-  });
-
-  describe("cache after another client changes the expression", () => {
-    it("should hold the new expression and the new output data type", async () => {
-      const src = await newVirtualChannel(client);
-      const calc = await createCalculation(`return ${src.name} * 2`);
-      const reader = createTestClient();
-      await waitForStreamLive(reader.connection);
-      await reader.calculations.retrieve({ key: calc.key });
-      await reader.channels.retrieve(calc.output);
-      const calcs = reader.calculations.watch({ key: calc.key });
-      const chans = reader.channels.watch({ key: calc.output });
-      [calcs, chans].forEach((w) => onTestFinished(w.onChange(() => {})));
-      const next = `return ${src.name} > 1`;
-      await client.calculations.setExpression(calc.key, next);
-      await expect.poll(() => expectLive(calcs.getCached()).expression).toEqual(next);
-      await expect
-        .poll(() => expectLive(chans.getCached()).dataType.toString())
-        .toEqual(DataType.BOOLEAN.toString());
-      expect(
-        (await reader.calculations.retrieve({ key: calc.key })).expression,
-      ).toEqual(next);
     });
   });
 });

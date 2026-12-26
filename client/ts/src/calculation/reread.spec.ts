@@ -22,7 +22,7 @@ import {
   waitForCacheCurrent,
 } from "@/testutil";
 
-const REFUSED = "the check refused the read";
+const REFUSED = "the spec refused the read";
 
 /** Reports whether the error, or any error in its cause chain, is a refused read. */
 const isRefusal = (err: unknown): boolean =>
