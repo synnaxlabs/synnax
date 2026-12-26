@@ -192,19 +192,25 @@ describe("Live lines", () => {
     const svg = container.querySelector(".pluto-lines")!;
     const easing = () =>
       [...svg.querySelectorAll("*")].filter((el) => el.getAnimations().length > 0);
+    // An ease can end before a slow computer looks at it, so this keeps each one.
+    const eased: Element[] = [];
+    svg.addEventListener("transitionrun", ({ target }) => {
+      if (target instanceof Element) eased.push(target);
+    });
     await withMotionAsync(async () => {
       // An ease starts from a style that the browser resolved, which this read forces.
       expect(easing().length).toBe(0);
       await rerender(view(true, false));
-      const eased = easing();
-      expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
-      expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
-      expect(eased.some((el) => el.matches("text"))).toBe(true);
+      await vi.waitFor(() => {
+        expect(easing().length).toBe(0);
+        expect(eased.some((el) => el.matches("g[color]"))).toBe(true);
+        expect(eased.some((el) => el.matches("path[stroke]"))).toBe(true);
+        expect(eased.some((el) => el.matches("text"))).toBe(true);
+      });
       // WebKit runs the ease of a child after the ease of the ink that it inherits.
       eased.forEach((el) =>
         expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
       );
-      await vi.waitFor(() => expect(easing().length).toBe(0));
       await rerender(view(true, true));
       await rerender(view(false, true));
       expect(easing().length).toBe(0);
