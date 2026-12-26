@@ -119,7 +119,7 @@ describe("queries", () => {
       );
       await act(async () => {
         await result.current.updateAsync({
-          name: "new certificate",
+          name: `new certificate ${id.create()}`,
           source: "stored",
           ...CERTIFICATE,
         });

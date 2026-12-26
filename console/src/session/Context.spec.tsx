@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { resource, type Synnax as Client } from "@synnaxlabs/client";
-import { id } from "@synnaxlabs/x";
 import {
   createEmptyRole,
   createTestClient,
@@ -17,6 +16,7 @@ import {
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
+import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useSelector } from "react-redux";

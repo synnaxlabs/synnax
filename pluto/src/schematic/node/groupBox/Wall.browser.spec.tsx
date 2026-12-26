@@ -17,7 +17,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { id, box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
+import { box, color, type dimensions, id, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";

@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { schematic, type Synnax } from "@synnaxlabs/client";
-import { id } from "@synnaxlabs/x";
 import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
+import { id } from "@synnaxlabs/x";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";

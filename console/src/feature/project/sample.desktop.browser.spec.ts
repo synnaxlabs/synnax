@@ -15,8 +15,8 @@ import {
   type schematic,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { id } from "@synnaxlabs/x";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
