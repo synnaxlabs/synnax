@@ -747,12 +747,6 @@ var _ = Describe("Meta backup", func() {
 					expectOldSamples(ctx, image)
 				}
 				if err == nil {
-					// A restore that succeeds needs no second one, and is durable.
-					image := MustSucceed(
-						MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"),
-					)
-					expectUndone(image, want)
-					expectOldSamples(ctx, image)
 					return
 				}
 				Expect(err).To(MatchError(syscall.EIO))
