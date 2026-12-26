@@ -21,7 +21,7 @@ import {
   location,
   TimeSpan,
 } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
@@ -48,7 +48,16 @@ export interface FormProps extends Properties.SelectionProps {
   fillField?: ReactNode;
   /** Edits the borders, which the cell holds, not its config. */
   bordersSection?: ReactNode;
+  /** Edits the size of the row and the column that hold the cell. */
+  sizeSection?: ReactNode;
 }
+
+/** The tab with what a cell shares with its row and its column. */
+export const ArrangeContent = ({ children }: PropsWithChildren): ReactElement => (
+  <Tabs.Content itemKey="arrange">
+    <Form.Sections x>{children}</Form.Sections>
+  </Tabs.Content>
+);
 
 const TelemForm = () => {
   const t = Theming.use();
@@ -160,12 +169,14 @@ export const ReadoutForm = ({
   fill,
   fillField,
   bordersSection,
+  sizeSection,
 }: FormProps) => {
   const t = Theming.use();
   // Text and the name of an entry have no size, which a redline and a sparkline draw.
   const isNumber = Readout.useFormKind() === "number";
   const tabs: Properties.TabKey[] = ["telemetry", "style"];
   if (isNumber) tabs.push("redline");
+  tabs.push("arrange");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
@@ -193,39 +204,50 @@ export const ReadoutForm = ({
       <Tabs.Content itemKey="redline">
         <Value.RedlineForm path={path.redline} />
       </Tabs.Content>
+      <ArrangeContent>{sizeSection}</ArrangeContent>
     </Properties.Tabs>
   );
 };
 
+const TEXT_TABS: Properties.TabKey[] = ["style", "arrange"];
+
 export const TextForm = ({
+  tab,
+  onTabChange,
   fill,
   fillField,
   bordersSection,
+  sizeSection,
 }: FormProps): ReactElement => {
   const t = Theming.use();
   return (
-    <Form.Sections x>
-      <Form.Section title="Text">
-        <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
-        <Form.Field path={textPath.level} label="Size" padHelpText={false}>
-          {(p) => <Select.Text.Level {...p} />}
-        </Form.Field>
-        <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
-          {(p) => <Select.Text.Weight {...p} />}
-        </Form.Field>
-        <Form.Field path={textPath.align} label="Alignment" padHelpText={false}>
-          {(p) => <Select.Flex.Alignment {...p} />}
-        </Form.Field>
-      </Form.Section>
-      <Form.Section title="Appearance">
-        <Color.Field
-          path={textPath.textColor}
-          label="Text"
-          fallback={colorFallbacks.textColor(t, fill)}
-        />
-        {fillField}
-      </Form.Section>
-      {bordersSection}
-    </Form.Sections>
+    <Properties.Tabs tabs={TEXT_TABS} tab={tab} onTabChange={onTabChange}>
+      <Tabs.Content itemKey="style">
+        <Form.Sections x>
+          <Form.Section title="Text">
+            <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
+            <Form.Field path={textPath.level} label="Size" padHelpText={false}>
+              {(p) => <Select.Text.Level {...p} />}
+            </Form.Field>
+            <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
+              {(p) => <Select.Text.Weight {...p} />}
+            </Form.Field>
+            <Form.Field path={textPath.align} label="Alignment" padHelpText={false}>
+              {(p) => <Select.Flex.Alignment {...p} />}
+            </Form.Field>
+          </Form.Section>
+          <Form.Section title="Appearance">
+            <Color.Field
+              path={textPath.textColor}
+              label="Text"
+              fallback={colorFallbacks.textColor(t, fill)}
+            />
+            {fillField}
+          </Form.Section>
+          {bordersSection}
+        </Form.Sections>
+      </Tabs.Content>
+      <ArrangeContent>{sizeSection}</ArrangeContent>
+    </Properties.Tabs>
   );
 };

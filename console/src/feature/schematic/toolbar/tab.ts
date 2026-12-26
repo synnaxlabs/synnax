@@ -8,10 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Schematic } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
 import { MultiEdit } from "@/platform/multiedit";
@@ -70,17 +68,3 @@ export const useSelection = (
   configs: Map<string, Schematic.ElementConfig>,
 ): MultiEdit.Selection<Schematic.ElementConfig> =>
   MultiEdit.selection({ configs, fields: Category.FIELDS, onChange: useChange() });
-
-export interface ReachProps {
-  /** How many elements the section edits. */
-  count: number;
-  total: number;
-}
-
-/** Tells how many of the selected elements a section edits, when not all of them. */
-export const Reach = ({ count, total }: ReachProps): ReactElement | null =>
-  count < total ? (
-    <Text.Text level="small" color={9}>
-      {count} of {total}
-    </Text.Text>
-  ) : null;

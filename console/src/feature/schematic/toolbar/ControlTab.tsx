@@ -15,10 +15,10 @@ import type { ReactElement } from "react";
 
 import {
   declaresTab,
-  Reach,
   type TabProps,
   useSelection,
 } from "@/feature/schematic/toolbar/tab";
+import { MultiEdit } from "@/platform/multiedit";
 
 /** @returns whether the Control tab has a field for any of the configs. */
 export const hasControl = (configs: Map<string, Schematic.ElementConfig>): boolean =>
@@ -30,7 +30,10 @@ export const ControlTab = ({ configs, total }: TabProps): ReactElement => {
   const count = selection.values("control").length;
   return (
     <Form.Sections x>
-      <Form.Section title="Control" actions={<Reach count={count} total={total} />}>
+      <Form.Section
+        title="Control"
+        actions={<MultiEdit.Reach count={count} total={total} />}
+      >
         <Input.Item label="Control icon" align="start" padHelpText={false}>
           <Input.Switch
             value={selection.first("control")?.hidden !== true}

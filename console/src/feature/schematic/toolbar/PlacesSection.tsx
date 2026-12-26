@@ -36,13 +36,9 @@ import {
   useState,
 } from "react";
 
-import {
-  Reach,
-  type TabProps,
-  useChange,
-  useSpecOf,
-} from "@/feature/schematic/toolbar/tab";
+import { type TabProps, useChange, useSpecOf } from "@/feature/schematic/toolbar/tab";
 import { CSS } from "@/platform/css";
+import { MultiEdit } from "@/platform/multiedit";
 
 type Labeled = Schematic.Node.LabeledNodeConfig;
 type Items = Schematic.Node.Places.Placeable[];
@@ -444,7 +440,7 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       title="Places"
       actions={
         <>
-          <Reach count={symbols.length} total={total} />
+          <MultiEdit.Reach count={symbols.length} total={total} />
           <Button.Button variant="text" size="small" onClick={handleReset}>
             <Icon.Reset />
             Reset
