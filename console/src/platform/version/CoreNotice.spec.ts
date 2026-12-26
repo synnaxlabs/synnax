@@ -37,14 +37,14 @@ const client = createTestClient();
 
 const createInstallation = (
   updateBlocks: installation.UpdateBlock[],
-  undoneVersion?: string,
+  refusedVersion?: string,
 ): installation.Info =>
   installation.infoZ.parse({
     state: {
       version: "1.5.0",
       data: "/var/lib/synnax",
       phase: "running",
-      step: "driver",
+      step: "serve",
       process: 412,
       started: 1n,
       updated: 1n,
@@ -52,7 +52,7 @@ const createInstallation = (
       activities: [],
     },
     updateBlocks,
-    undoneVersion,
+    refusedVersion,
   });
 
 /** Renders a Provider for a Core at coreVersion and returns its notifications. */

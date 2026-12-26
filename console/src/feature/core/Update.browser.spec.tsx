@@ -326,7 +326,7 @@ describe("Core.Service update", () => {
             step: "restore",
             error: "update to Core 0.64.0 failed. Core 0.63.0 is back",
           }),
-          undoneVersion: "0.64.0",
+          refusedVersion: "0.64.0",
         }),
       ),
     );
@@ -347,7 +347,7 @@ describe("Core.Service update", () => {
   it("should name the command that allows a version where the tool does not exist", async () => {
     answerAsService({
       retrieve: () =>
-        json(createInfo({ undoneVersion: "0.64.0", updateBlocks: ["no_service"] })),
+        json(createInfo({ refusedVersion: "0.64.0", updateBlocks: ["no_service"] })),
       latest,
     });
     await renderService();
@@ -371,7 +371,7 @@ describe("Core.Service update", () => {
 
   it("should offer a version that is newer than the one it went back from", async () => {
     answerAsService({
-      retrieve: () => json(createInfo({ undoneVersion: "0.64.0" })),
+      retrieve: () => json(createInfo({ refusedVersion: "0.64.0" })),
       latest: () => json({ version: "0.64.1" }),
     });
     await renderService();

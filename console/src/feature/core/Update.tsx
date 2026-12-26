@@ -40,7 +40,7 @@ const BLOCKS: Record<installation.UpdateBlock, string> = {
     "The connection of this Console is not encrypted. Connect with TLS, or update in the Synnax Core tool on the computer of the Core.",
 };
 
-const describeUndone = (hasTool: boolean): string =>
+const describeRefused = (hasTool: boolean): string =>
   `The Core went back from this version, and does not install it again until an administrator of its computer allows it. Fix the cause, then ${
     hasTool
       ? "allow the version again in the Synnax Core tool"
@@ -212,7 +212,7 @@ const NoCheck = ({ blocks, onCheck }: NoCheckProps): ReactElement => {
 interface AvailableProps {
   version: string;
   /** Whether the Core undid an update to the version, so it refuses the version. */
-  undone: boolean;
+  refused: boolean;
   blocks: installation.UpdateBlock[];
   disabled: boolean;
   onUpdate: () => void;
@@ -220,17 +220,17 @@ interface AvailableProps {
 
 const Available = ({
   version,
-  undone,
+  refused,
   blocks,
   disabled,
   onUpdate,
 }: AvailableProps): ReactElement => {
   let description: ReactNode = "Recording stops while the Core updates.";
   // The other ways to update that a block names refuse the version too.
-  if (undone)
+  if (refused)
     description = (
       <Status.Description level="small" color={9}>
-        {describeUndone(!blocks.includes(NO_SERVICE))}
+        {describeRefused(!blocks.includes(NO_SERVICE))}
       </Status.Description>
     );
   else if (blocks.length > 0) description = <Blocks blocks={blocks} />;
@@ -239,7 +239,7 @@ const Available = ({
       label={`Version ${Version.format(version)} available`}
       description={description}
     >
-      {!undone && blocks.length === 0 && (
+      {!refused && blocks.length === 0 && (
         <Button.Button variant="filled" disabled={disabled} onClick={onUpdate}>
           <Icon.Download />
           Update the Core
@@ -365,7 +365,7 @@ export const Update = ({ info, refresh }: UpdateProps): ReactElement | null => {
       {version != null && (
         <Available
           version={version}
-          undone={version === info.undoneVersion}
+          refused={version === info.refusedVersion}
           blocks={updateBlocks}
           disabled={disabled}
           onUpdate={() => handleUpdate(version)}

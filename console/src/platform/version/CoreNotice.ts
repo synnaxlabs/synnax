@@ -38,7 +38,7 @@ const describePage = async (
     const info = await client.installation.retrieve();
     if (info == null) return null;
     // The command refuses this version too, and the page says how to allow it again.
-    if (info.undoneVersion === to) return "See the Core page in Settings.";
+    if (info.refusedVersion === to) return "See the Core page in Settings.";
     return info.updateBlocks.length === 0
       ? "Install it on the Core page in Settings."
       : null;

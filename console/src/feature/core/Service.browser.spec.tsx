@@ -182,7 +182,9 @@ describe("Core.Service", () => {
     const { retrieve } = answerAsService({ retrieve: () => promise });
     await renderService();
     await waitFor(() => expect(retrieve).toHaveBeenCalledOnce());
-    retrieve.mockImplementation(() => json(createInfo({ host: "test-cell-3" })));
+    retrieve.mockImplementation(() =>
+      json(createInfo({ hosts: { host: "test-cell-3" } })),
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(READ_AGAIN);
     });
@@ -228,7 +230,7 @@ describe("Core.Service", () => {
     act(() => setClient(createTestClient()));
     expect(screen.queryByText("test-cell-2:9090")).toBeNull();
     expect(screen.queryByText(/opened the store/)).toBeNull();
-    resolve(json(createInfo({ host: "test-cell-3" })));
+    resolve(json(createInfo({ hosts: { host: "test-cell-3" } })));
     expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
     expect(screen.queryByText(/opened the store/)).toBeNull();

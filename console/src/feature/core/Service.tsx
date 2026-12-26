@@ -159,8 +159,8 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
       {state.addresses.length > 0 && (
         <PlatformSettings.Entry label="Address">
           <Flex.Box y gap="tiny">
-            {state.addresses.map(({ host, port }) => {
-              const address = url.formatAddress(host, port);
+            {state.addresses.map(({ host, networkHost, port }) => {
+              const address = url.formatAddress(networkHost ?? host, port);
               return <Address key={address}>{address}</Address>;
             })}
           </Flex.Box>
