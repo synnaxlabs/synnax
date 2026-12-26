@@ -15,7 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [1, 2, 3, 4]
+        tool: [old, new]
+        case: [1, 3, 4, 5]
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -33,8 +34,21 @@ jobs:
           path: kit
           run-id: 52001763571
           github-token: ${{ github.token }}
+      - if: matrix.tool == 'new'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-windows
+          path: tool
+          run-id: 52014838967
+          github-token: ${{ github.token }}
       - run: |
           New-Item -ItemType Directory photos | Out-Null
           Get-ChildItem kit -Recurse | Select-Object -ExpandProperty Name
           Start-Process (Get-ChildItem kit -Recurse -Filter synnax-setup-v0.900.1.exe).FullName /S -Wait
-          rehearse/hang.ps1 -Program "C:\Program Files\Synnax\Core\Manager\synnax-manager.exe" -Case ${{ matrix.case }}
+          $program = "C:\Program Files\Synnax\Core\Manager\synnax-manager.exe"
+          if ("${{ matrix.tool }}" -eq "new") {
+            tar.exe -xzf tool\manager.tar.gz -C tool
+            $program = "tool\synnax-manager.exe"
+          }
+          "TOOL ${{ matrix.tool }} $((Get-FileHash $program).Hash)"
+          rehearse/hang.ps1 -Program $program -Case ${{ matrix.case }}

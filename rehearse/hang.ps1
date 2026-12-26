@@ -82,6 +82,12 @@ switch ($Case) {
             & $close; Replace-Tool; Start-Sleep -Milliseconds (Get-Random -Maximum 1500); Start-Process $exe
         } 7 $true
     }
+    5 {
+        Try-It "started many times at once" @("--background") {
+            Procs | Stop-Process -Force; Start-Sleep 1
+            foreach ($k in 1..8) { Start-Process $exe; Start-Sleep -Milliseconds 120 }
+        } 14 $true
+    }
 }
 Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
     Where-Object { $_.Message -match "synnax-manager" } | Select-Object -First 6 | ForEach-Object { "EVENT $($_.TimeCreated) $($_.ProviderName) $(($_.Message -split "`n")[0..2] -join ' ')" }
