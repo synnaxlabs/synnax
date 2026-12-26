@@ -1,0 +1,241 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { logix, type Synnax } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Logix } from "@/feature/logix";
+import { createController, expectTagError } from "@/feature/logix/testutil";
+import {
+  awaitEditableForm,
+  awaitTare,
+  clickFailedDeploy,
+  commitFieldInput,
+  deployAndAwaitTask,
+  expectRedeployTooltip,
+  preloadForms,
+  renderTaskFormTab,
+  reportTaskRunning,
+  reportTaskStopped,
+  selectFromDropdown,
+} from "@/platform/task/testutil";
+import { findIconButton } from "@/testutil";
+
+const client = createTestClient();
+
+await preloadForms(Logix.Task.FORMS);
+
+const createChannel = (
+  tag: string,
+  fields: Partial<Logix.Task.ReadChannel> = {},
+): Logix.Task.ReadChannel =>
+  logix.readChannelZ.parse({ key: id.create(), tag, ...fields });
+
+const createDraft = async (
+  client: Synnax,
+  device: logix.controller.Key | undefined,
+  channels: Logix.Task.ReadChannel[],
+) =>
+  await client.tasks.create(
+    {
+      name: "Allen-Bradley read task",
+      type: Logix.Task.READ_TYPE,
+      config: Logix.Task.READ_SCHEMAS.config.parse({ device, channels }),
+    },
+    Logix.Task.READ_SCHEMAS,
+  );
+
+const renderRead = async (taskKey: string) => {
+  const rendered = await renderTaskFormTab(Logix.Task.FORMS[Logix.Task.READ_TYPE], {
+    client,
+    taskKey,
+  });
+  await awaitEditableForm();
+  return rendered;
+};
+
+/** Deploys the task from its form, then closes the form. */
+const deploy = async (taskKey: string) => {
+  const { container, unmount } = await renderRead(taskKey);
+  const deployed = await deployAndAwaitTask(
+    client,
+    container,
+    taskKey,
+    Logix.Task.READ_SCHEMAS,
+  );
+  await reportTaskStopped(client, deployed.payload);
+  unmount();
+  return deployed;
+};
+
+const retrieveReads = async (key: logix.controller.Key) =>
+  (await client.logix.controllers.retrieve({ key })).reads.map(({ tag, channel }) => ({
+    tag,
+    channel,
+  }));
+
+describe("Logix read task form", () => {
+  it("should ask for a controller before it shows the channels", async () => {
+    await createController(client);
+    const draft = await createDraft(client, undefined, [createChannel("Rate")]);
+    await renderRead(draft.key);
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+    expect(screen.queryByLabelText("Tag")).toBeNull();
+  });
+
+  it("should create a channel for each tag and bind them in order", async () => {
+    const controller = await createController(client);
+    const prefix = uniqueName("Rate");
+    const tags = [`Program:Main.${prefix}`, `${prefix}[3]`, `${prefix}.Valve`];
+    const draft = await createDraft(client, controller.key, [
+      createChannel(tags[0]),
+      createChannel(tags[1], { dataType: "int16" }),
+      createChannel(tags[2], { dataType: "uint8" }),
+    ]);
+    const { rack, config } = await deploy(draft.key);
+    expect(rack).toBe(controller.rack);
+    const keys = config.channels.map(({ channel }) => channel);
+    const created = await Promise.all(
+      keys.map(async (key) => await client.channels.retrieve(key)),
+    );
+    expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
+      [`Main_${prefix}`, "float32"],
+      [`${prefix}_3_`, "int16"],
+      [`${prefix}_Valve`, "uint8"],
+    ]);
+    expect(await retrieveReads(controller.key)).toEqual(
+      tags.map((tag, i) => ({ tag, channel: keys[i] })),
+    );
+  });
+
+  it("should keep the channels and the bindings on a second deploy", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+      createChannel(uniqueName("Level")),
+    ]);
+    const first = await deploy(draft.key);
+    const reads = await retrieveReads(controller.key);
+    const second = await deploy(draft.key);
+    expect(second.config.channels).toEqual(first.config.channels);
+    expect(await retrieveReads(controller.key)).toEqual(reads);
+  });
+
+  it("should read a tag of another task into the same channel, whatever its case", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const first = await deploy(
+      (await createDraft(client, controller.key, [createChannel(tag)])).key,
+    );
+    const second = await deploy(
+      (await createDraft(client, controller.key, [createChannel(tag.toUpperCase())]))
+        .key,
+    );
+    expect(second.config.channels[0].channel).toBe(first.config.channels[0].channel);
+  });
+
+  it("should give two reads of one tag their own channels", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const draft = await createDraft(client, controller.key, [
+      createChannel(tag),
+      createChannel(tag),
+    ]);
+    const { config } = await deploy(draft.key);
+    const names = await Promise.all(
+      config.channels.map(
+        async ({ channel }) => (await client.channels.retrieve(channel)).name,
+      ),
+    );
+    expect(names).toEqual([tag, `${tag}_2`]);
+  });
+
+  it("should create a new channel for a new data type", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const draft = await createDraft(client, controller.key, [createChannel(tag)]);
+    const [before] = (await deploy(draft.key)).config.channels;
+    const { container } = await renderRead(draft.key);
+    await screen.findByText(tag);
+    await selectFromDropdown("float32", "int32");
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    const [after] = config.channels;
+    expect(after.channel).not.toBe(before.channel);
+    const created = await client.channels.retrieve(after.channel);
+    expect(created.name).toBe(`${tag}_2`);
+    expect(created.dataType.toString()).toBe("int32");
+    // Other tasks and plots can still use the first channel.
+    expect(await retrieveReads(controller.key)).toEqual([
+      { tag, channel: before.channel },
+      { tag, channel: after.channel },
+    ]);
+  });
+
+  it("should trim a typed tag and show the name of its new channel", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [createChannel("")]);
+    await renderRead(draft.key);
+    const tag = uniqueName("Rate");
+    commitFieldInput(await screen.findByLabelText<HTMLInputElement>("Tag"), ` ${tag} `);
+    expect(await screen.findByText(tag)).toBeTruthy();
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      expect(config.channels[0].tag).toBe(tag);
+    });
+  });
+
+  it("should not start with an enabled channel that has no tag", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [createChannel("")]);
+    const { container } = await renderRead(draft.key);
+    await clickFailedDeploy(container);
+    await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
+    expect(await retrieveReads(controller.key)).toEqual([]);
+  });
+
+  it("should tare a float channel from its button while the task runs", async () => {
+    const controller = await createController(client);
+    const { key: channel } = await client.channels.create({
+      name: uniqueName("tare"),
+      dataType: "float32",
+      virtual: true,
+    });
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate"), { channel }),
+    ]);
+    await reportTaskRunning(client, draft);
+    const args = await awaitTare(client, draft.key, async () => {
+      const { container } = await renderRead(draft.key);
+      fireEvent.click(await findIconButton(container, "tare"));
+    });
+    expect(args).toEqual({ keys: [channel] });
+  });
+
+  it("should offer a redeploy after the task or its device changed", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, []);
+    await renderRead(draft.key);
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
+    );
+  });
+});
