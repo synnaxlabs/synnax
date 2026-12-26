@@ -41,6 +41,18 @@ const indexAt = (items: { size: number }[], pos: number): number => {
   return index === -1 ? items.length - 1 : index;
 };
 
+/**
+ * @returns the key of the cell that holds the target of an event, or null when no cell
+ * does. The target can be on the letter of a column, or in a dialog that a cell opened.
+ */
+export const cellAt = (
+  rows: RowLayout[],
+  target?: EventTarget | null,
+): string | null => {
+  const key = target instanceof Element ? target.closest("td")?.id : undefined;
+  return key != null && findCellPosition(rows, key) != null ? key : null;
+};
+
 export interface UseSelectProps {
   rows: RowLayout[];
   columns: { size: number }[];
@@ -85,14 +97,6 @@ export const useSelect = ({
   const blockRef = useRef<Ends | null>(null);
   const pressedRef = useRef("");
 
-  // Null when the target is on no cell, such as in a dialog that a cell opened.
-  const cellAt = ({ target }: React.MouseEvent): string | null => {
-    const cell = target instanceof Element ? target.closest("td")?.id : null;
-    return cell != null && findCellPosition(rowsRef.current, cell) != null
-      ? cell
-      : null;
-  };
-
   const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
@@ -134,7 +138,7 @@ export const useSelect = ({
   const handlePointerDown = (e: React.PointerEvent): void => {
     if (!editable || e.pointerType === "touch" || isInputOrContentEditable(e)) return;
     if (e.shiftKey || e.ctrlKey || e.metaKey) return;
-    const cell = cellAt(e);
+    const cell = cellAt(rowsRef.current, e.target);
     if (cell == null) return;
     pressedRef.current = cell;
     startDrag(e);
@@ -173,7 +177,7 @@ export const useSelect = ({
   };
 
   const handleClick = (e: React.MouseEvent): void => {
-    const cell = cellAt(e);
+    const cell = cellAt(rowsRef.current, e.target);
     if (cell != null) press([cell], e, (at) => at);
   };
 
