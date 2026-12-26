@@ -210,7 +210,7 @@ type Port struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the port sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the port. Absent when the port is Core-wide.
+	// Project is the project that holds the port. Absent when the port is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

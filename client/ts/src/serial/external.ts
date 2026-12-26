@@ -9,4 +9,5 @@
 
 export * from "@/serial/client";
 export { serialPort as port } from "@/serial/port";
+export * from "@/serial/scan";
 export * from "@/serial/types.gen";

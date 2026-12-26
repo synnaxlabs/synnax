@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Logix } from "@/feature/logix";
 import { createController } from "@/feature/logix/testutil";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
-import { findDialogTrigger } from "@/testutil";
+import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
 
@@ -38,7 +38,7 @@ describe("Logix.Controller.Select", () => {
       name: new RegExp(controller.name),
     });
     expect(option.textContent).toContain("127.0.0.1:44818");
-    fireEvent.click(option);
+    await pickOption(controller.name, "Search Allen-Bradley controllers...");
     await waitFor(() =>
       expect(screen.getByText(`rack:${controller.rack}`)).toBeTruthy(),
     );

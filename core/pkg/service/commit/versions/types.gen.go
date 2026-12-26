@@ -17,5 +17,5 @@ import "github.com/synnaxlabs/synnax/pkg/service/commit/versions/v0"
 type Key = v0.Key
 
 // Commit is the commit that a unit last applied, or last pushed to the branch that it
-// follows. A unit is one project, or the Core-wide part.
+// follows. A unit is one project, or the Global tier.
 type Commit = v0.Commit

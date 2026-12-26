@@ -181,6 +181,7 @@ describe("Notifications.useForward", () => {
         }),
     ],
     ["MQTT", MQTT.Broker.SCAN_TYPE, async () => {}],
+    ["Serial", serial.SCAN_TYPE, async () => {}],
   ])("should not notify a reply of the %s scanner", async (_, scanType, connect) => {
     const r = await client.racks.create({
       name: uniqueName("rack"),

@@ -10,6 +10,8 @@
 import type { color, table } from "@synnaxlabs/client";
 import { deep, type location } from "@synnaxlabs/x";
 
+import { placedRows } from "@/table/layout";
+
 /** The fill and the lines of a cell. */
 export interface CellFormat extends Pick<table.Cell, "key" | "fillColor" | "borders"> {}
 
@@ -19,8 +21,8 @@ export interface RowFormat extends Pick<table.Row, "key"> {
 }
 
 /** @returns the format of each cell, without the cell configs. */
-export const formatOf = (rows: table.Row[]): RowFormat[] =>
-  rows.map(({ key, cells }) => ({
+export const formatOf = (t: Pick<table.Table, "rows" | "columns">): RowFormat[] =>
+  placedRows(t).map(({ key, cells }) => ({
     key,
     cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
   }));

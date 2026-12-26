@@ -184,6 +184,7 @@ var _ = Describe("Pointer log writer check", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete(keys)).To(Succeed())
 		reopen(ctx)
+		Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 		for _, k := range MustSucceed(db.Keys()) {
 			if k.Deleted {
 				continue

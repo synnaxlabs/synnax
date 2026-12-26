@@ -99,7 +99,7 @@ class Client:
         :param dark: The color in the dark theme when ``colors`` is omitted. When
             None, the theme derives it.
         :param project: The key of the project that holds the color when ``colors`` is
-            omitted. When None, the color is Core-wide.
+            omitted. When None, the color is global.
         :param rename_if_taken: Whether a color whose name is taken gets the first
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.

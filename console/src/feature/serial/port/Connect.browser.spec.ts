@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { serial } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createListPortsReply,
+  createSerialScanDriver,
+  createTestClient,
+} from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -96,6 +100,31 @@ describe("Serial.Port.useConnectModal", () => {
         integration: "serial",
       }),
     );
+  });
+
+  it("should create a port at a path that the Driver finds", async () => {
+    const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
+    const path = "/dev/ttyUSB7";
+    const { answered } = await createSerialScanDriver(
+      client,
+      rack,
+      createListPortsReply([{ path, description: "FT232R USB UART" }]),
+    );
+    const { result } = await renderModalOpener(
+      Serial.Port.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("serial") },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Find ports" }));
+    fireEvent.mouseDown(await screen.findByText(path));
+    pressSubmit();
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a port");
+    expect(await client.serial.ports.retrieve({ key })).toMatchObject({ path });
+    await answered;
   });
 
   it("should write only the changed fields of an existing port", async () => {

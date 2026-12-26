@@ -29,7 +29,7 @@ describe("Range.useAddToNewPlot", () => {
     const tab = await resolveFocusedTab(store, client);
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     await waitFor(async () =>
-      expect((await client.lineplots.retrieve(tab.resource.key)).ranges).toEqual([
+      expect((await client.linePlots.retrieve(tab.resource.key)).ranges).toEqual([
         expect.objectContaining({ variant: "key", key: a.key }),
         expect.objectContaining({ variant: "key", key: b.key }),
       ]),

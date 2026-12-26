@@ -104,7 +104,7 @@ class Client:
         :param entries: The entries of the enumeration to create when
             ``enumerations`` is omitted.
         :param project: The key of the project that holds the enumeration when
-            ``enumerations`` is omitted. When None, the enumeration is Core-wide.
+            ``enumerations`` is omitted. When None, the enumeration is global.
         :param rename_if_taken: Whether an enumeration whose name is taken gets the
             first free number, such as ``"Overview (1)"``. When False, a taken name
             raises a ValidationError.

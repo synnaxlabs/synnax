@@ -181,7 +181,7 @@ const linesOf = (
  */
 export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const { direction: dir, count, selected, sources } = options;
-  const block: Block | null = blockOf(layoutOf(t.rows), selected);
+  const block: Block | null = blockOf(layoutOf(t), selected);
   if (block == null || count === 0) return null;
   const { start, end } = block;
   const across = dir === "y" ? "x" : "y";
@@ -220,8 +220,6 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
     for (const { to, from, cycle } of steps) {
       const { x, y } = at(lane, start[dir] + to);
       const target = grown.rows[y].cells[x];
-      // A row can be short of cells.
-      if (target == null) continue;
       const { key } = target;
       const source = line[from];
       const continued = continueChannels(

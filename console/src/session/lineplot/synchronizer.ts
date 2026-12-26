@@ -19,7 +19,7 @@ import { Window } from "@/session/window";
 export const SYNCHRONIZERS: Synchronizer.Synchronizers<StoreState, Action> = [
   Synchronizer.createRemover<StoreState, Action>({
     name: "remove deleted line plots",
-    domain: (client) => client.lineplots,
+    domain: (client) => client.linePlots,
     selectKeys: (state: StoreState) => Window.documentKeys(state[SLICE_NAME]),
     remove: (keys) => remove({ keys }),
   }),

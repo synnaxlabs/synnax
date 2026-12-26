@@ -218,7 +218,7 @@ Port struct {
     project project.Key?              {
         @cpp omit
         @doc value     """
-            is the project that holds the port. Absent when the port is Core-wide.
+            is the project that holds the port. Absent when the port is global.
         """
         @patch
         @pb omit
