@@ -21,7 +21,9 @@ import { cleanup } from "vitest-browser-react";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -60,11 +62,18 @@ const createTable = async ({
 
 const REGION = { width: 600, height: 400 };
 
-const setup = async (options: TableOptions = {}) => {
-  const key = await createTable(options);
+const setup = async (options: TableOptions = {}) =>
+  await layoutOf(await createTable(options));
+
+const layoutOf = async (key: table.Key) => {
   const Synnax = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: aetherTable.REGISTRY,
+    additionalRegistry: {
+      ...aetherTable.REGISTRY,
+      ...value.REGISTRY,
+      ...button.REGISTRY,
+    },
+    telemFactories: [],
     renderContext: canvasTest.record(),
   });
   const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
@@ -269,6 +278,97 @@ describe("Table layout", () => {
       });
       expect(dragged).not.toBe("");
       expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("fit to content", () => {
+    const LONG = "Oxidizer tank pressure, upstream";
+    const LABEL = "Open the main vent valve";
+
+    /** Renders one column for each config, all 50 px wide, with the text below under it. */
+    const renderNarrow = async (
+      configs: table.CellConfig[],
+      { below = "a", selected }: { below?: string; selected?: string[] } = {},
+    ) => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "fit",
+        rows: [
+          { size: 40, cells: configs.map((config, x) => ({ key: `c${x}`, config })) },
+          {
+            size: 40,
+            cells: configs.map((_, x) => ({
+              key: `s${x}`,
+              config: { variant: "text", value: below },
+            })),
+          },
+        ],
+        columns: configs.map(() => ({ size: 50 })),
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(
+        <Layout editable centered={false} showIndicators selected={selected} />,
+      );
+      await expect.element(page.getByLabelText("Resize column A")).toBeInTheDocument();
+    };
+
+    const fit = async (column: string): Promise<void> => {
+      await userEvent.dblClick(page.getByLabelText(`Resize column ${column}`));
+    };
+    const width = (cell: string): number => box.width(box.construct(get(`#${cell}`)));
+
+    const TEXT = table.cellConfigZ.parse({ variant: "text", value: LONG, weight: 600 });
+    const BUTTON = table.cellConfigZ.parse({ variant: "button", label: LABEL });
+
+    it.each([
+      ["text", TEXT, LONG],
+      ["a button", BUTTON, LABEL],
+    ])("should show all of the content of %s", async (_, config, content) => {
+      await renderNarrow([config]);
+      await fit("A");
+      await expect.poll(() => width("c0")).toBeGreaterThan(50);
+      const text = page.getByText(content).element();
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const drawn = box.width(box.construct(range.getBoundingClientRect()));
+      // The rest is the padding of the cell and the parts beside the text.
+      expect(width("c0") - drawn).toBeLessThan(100);
+    });
+
+    it("should leave room for the number and the units of a readout", async () => {
+      const readout = (units: string) =>
+        table.cellConfigZ.parse({ variant: "readout", units, precision: 2 });
+      await renderNarrow([readout(""), readout("psi")]);
+      await fit("A");
+      await fit("B");
+      await expect.poll(() => width("c0")).toBeGreaterThan(60);
+      await expect.poll(() => width("c1")).toBeGreaterThan(width("c0"));
+      expect(width("c1")).toBeLessThan(150);
+    });
+
+    it("should keep the size of a column with no content", async () => {
+      const empty = table.cellConfigZ.parse({ variant: "text", value: "" });
+      await renderNarrow([empty, TEXT], { below: "" });
+      await fit("A");
+      await fit("B");
+      await expect.poll(() => width("c1")).toBeGreaterThan(100);
+      expect(width("c0")).toBe(50);
+    });
+
+    it("should not go under the smallest size of a column", async () => {
+      await renderNarrow([table.cellConfigZ.parse({ variant: "text", value: "a" })]);
+      await fit("A");
+      await expect.poll(() => width("c0")).toBe(table.MIN_CELL_DIM);
+    });
+
+    it("should fit every selected column from the edge of one", async () => {
+      await renderNarrow([TEXT, TEXT, TEXT], { selected: ["c0", "s0", "c1", "s1"] });
+      await fit("B");
+      await expect.poll(() => width("c0")).toBeGreaterThan(100);
+      expect(width("c1")).toBe(width("c0"));
+      expect(width("c2")).toBe(50);
     });
   });
 
