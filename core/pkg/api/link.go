@@ -125,9 +125,12 @@ func (d linkDescriber) describeOwner(
 	links := make([]string, len(owner.Links))
 	for i, l := range owner.Links {
 		holder, _ := d.holderID(l.Holder)
-		name := names.of(holder)
+		// A refused create stores no holder, so it has no name to show.
+		name := "the " + string(holder.Type)
 		if names.hidden.Contains(holder) {
 			name = "a " + string(holder.Type) + " that is not visible to you"
+		} else if _, stored := names.names[holder]; stored {
+			name = names.of(holder)
 		}
 		place := "is Core-wide"
 		if l.HolderOwner != (gorp.Target{}) {
