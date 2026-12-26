@@ -78,24 +78,34 @@ func (s *holdStep) pass() {
 }
 
 var _ = Describe("Check: a repeat Delete before Run ends a failed removal", func() {
-	It("Should try the removal of the directory again", func(ctx SpecContext) {
+	DescribeTable("Should try the removal of the directory again when it comes", func(
+		ctx SpecContext,
+		holds int,
+	) {
 		var (
 			mem            = xfs.NewMem()
 			left, key      = GenerateChannelKey(), GenerateChannelKey()
 			leftDir, dir   = strconv.Itoa(int(left)), strconv.Itoa(int(key))
 			failed         = make(chan error, 8)
 			drop, unlink   = newHoldStep(), newHoldStep()
-			listed         = newHoldStep()
+			lists          = make([]*holdStep, holds)
+			listed         atomic.Int32
 			hold           atomic.Bool
 			failLeft, fail atomic.Bool
 		)
+		for i := range lists {
+			lists[i] = newHoldStep()
+		}
 		db := DeferCloseContext(openDBOnFS(
 			ctx,
 			holdStepsFS{
 				FS: mem,
 				list: func(name string) {
-					if hold.Load() && name == leftDir {
-						listed.pass()
+					if !hold.Load() || name != leftDir {
+						return
+					}
+					if n := int(listed.Add(1)); n <= len(lists) {
+						lists[n-1].pass()
 					}
 				},
 				remove: func(name string) error {
@@ -130,27 +140,48 @@ var _ = Describe("Check: a repeat Delete before Run ends a failed removal", func
 
 		// While Keys lists the directory that the first removal left, it holds the
 		// lock that Run needs to end the removal of key.
+		keysDone, again := make(chan error, len(lists)), make(chan error, 1)
+		listKeys := func(s *holdStep) {
+			go func() {
+				_, err := db.Keys()
+				keysDone <- err
+			}()
+			// A Keys that waits for the lock enters its step later.
+			select {
+			case <-s.entered:
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(drop.entered).Should(BeClosed())
 		hold.Store(true)
-		keysDone, again := make(chan error, 1), make(chan error, 1)
-		go func() {
-			_, err := db.Keys()
-			keysDone <- err
-		}()
-		Eventually(listed.entered).Should(BeClosed())
+		listKeys(lists[0])
+		Eventually(lists[0].entered).Should(BeClosed())
 		// The repeat Delete waits for the lock first, and Run after it.
 		go func() { again <- db.Delete([]cesium.ChannelKey{key}) }()
 		Consistently(again, 50*time.Millisecond).ShouldNot(Receive())
 		close(drop.release)
 		Eventually(unlink.entered).Should(BeClosed())
 		Consistently(failed, 50*time.Millisecond).ShouldNot(Receive())
+		// Delete takes the lock twice. Each later Keys gets it between two writers, so
+		// the last one holds Run back once the Delete is done.
+		for i, s := range lists[1:] {
+			listKeys(s)
+			close(lists[i].release)
+			Eventually(s.entered).Should(BeClosed())
+			time.Sleep(50 * time.Millisecond)
+		}
 		close(unlink.release)
 		Eventually(failed).Should(Receive(MatchError(errDirRefused)))
-		close(listed.release)
-		Eventually(keysDone).Should(Receive(Succeed()))
+		close(lists[len(lists)-1].release)
+		for range lists {
+			Eventually(keysDone).Should(Receive(Succeed()))
+		}
 		Eventually(again).Should(Receive(Succeed()))
 		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
 		Eventually(db.Keys).Should(ConsistOf(HaveField("Key", left)))
-	}, SpecTimeout(time.Minute))
+	},
+		Entry("after the removal fails", 1, SpecTimeout(time.Minute)),
+		Entry("before the removal fails", 3, SpecTimeout(time.Minute)),
+	)
 })
