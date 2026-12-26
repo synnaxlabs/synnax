@@ -39,6 +39,7 @@ import {
   TableForm,
 } from "@/feature/table/Format";
 import { SizeSection } from "@/feature/table/Size";
+import { useChanging } from "@/feature/table/useChanging";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -67,7 +68,7 @@ const Internal = (): ReactElement => {
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
   const dispatch = Session.useDispatch();
   const tab = Session.Table.useSelectToolbarTab();
-  const changing = Session.Table.useSelectChanging();
+  const changing = useChanging();
   const handleTabChange = (next: string): void => {
     dispatch(
       Session.Table.selectToolbarTab({

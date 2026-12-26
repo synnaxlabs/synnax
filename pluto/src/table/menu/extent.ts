@@ -33,10 +33,12 @@ export const extentOf = (rows: RowLayout[], cells: string[]): Extent => {
     count += at.length;
   });
   const columns = [...xs].sort((a, b) => a - b);
+  // In a table of one row or one column, all of its cells are whole rows and columns.
+  const all = count === rows.length * width;
   const wholeRows = width > 1 && count === ys.length * width;
   const wholeColumns = rows.length > 1 && count === columns.length * rows.length;
   return {
-    rows: wholeColumns && !wholeRows ? [] : ys,
-    columns: wholeRows && !wholeColumns ? [] : columns,
+    rows: wholeColumns && !all ? [] : ys,
+    columns: wholeRows && !all ? [] : columns,
   };
 };

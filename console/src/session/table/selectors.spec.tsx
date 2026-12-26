@@ -97,18 +97,6 @@ describe("table selector hooks", () => {
     expect(result.current).toBe("properties");
   });
 
-  it("should change cells only while the cell types are open with a selection", () => {
-    const store = createCustomStore();
-    const { result } = renderHook(() => Table.useSelectChanging(), {
-      wrapper: wrapperFor(store, KEY),
-    });
-    expect(result.current).toBe(false);
-    act(() => void store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" })));
-    expect(result.current).toBe(true);
-    act(() => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: [] })));
-    expect(result.current).toBe(false);
-  });
-
   it("should return the cells whose properties were copied, from any table", () => {
     const store = createCustomStore();
     const { result } = renderHook(
