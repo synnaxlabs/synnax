@@ -37,9 +37,10 @@ const retypeNote = ({ virtual }: channel.Payload): string => {
 const TYPE_TRIGGER_PROPS = { variant: "shadow", "aria-label": "Data type" } as const;
 
 const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
-  const { update, variant } = PChannel.useEdit();
   const stored = ch.dataType.toString();
   const [picked, setPicked] = useState<string | null>(null);
+  // A failed change keeps the pick, so the user can try again.
+  const { update, variant } = PChannel.useEdit({ afterSuccess: () => setPicked(null) });
   const lock = dataTypeLock(ch.payload);
   const next = picked === stored ? null : picked;
   const note = next != null ? retypeNote(ch.payload) : lock;
@@ -70,10 +71,7 @@ const DataType = ({ ch, canEdit }: PartProps): ReactElement => {
             <Button.Button
               variant="filled"
               disabled={variant === "loading"}
-              onClick={() => {
-                update({ key: ch.key, dataType: next });
-                setPicked(null);
-              }}
+              onClick={() => update({ key: ch.key, dataType: next })}
             >
               Change data type
             </Button.Button>

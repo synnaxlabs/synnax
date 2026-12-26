@@ -9,7 +9,6 @@
 
 import type { ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -167,13 +166,13 @@ export const MetaData = ({
       )
     }
   >
-    <Flex.Box y empty className={CSS.BE("record-page", "fields")}>
+    <RecordPage.Fields>
       {pairs.toSorted(byKey).map((pair) => (
         <Pair key={pair.key} rangeKey={rangeKey} pair={pair} preview={preview} />
       ))}
       {adding && (
         <PairDraft rangeKey={rangeKey} onClose={() => onAddingChange(false)} />
       )}
-    </Flex.Box>
+    </RecordPage.Fields>
   </RecordPage.Section>
 );

@@ -225,6 +225,64 @@ describe("Channel.Overview", () => {
       expect(entry.tagName).toBe("DIV");
     });
 
+    it("should leave the device of its task out of Source and Used by", async () => {
+      const ch = await createChannel();
+      const { device, tsk } = await createLabJackRead(ch);
+      await client.labjack.devices.dispatch(
+        device.key,
+        labjack.device.set({
+          path: ["ports", "analog_input"],
+          value: { AIN0: ch.key },
+        }),
+      );
+      const [{ uses }] = await createTestClient().channels.retrieve({
+        where: { key: { eq: ch.key } },
+        includeUses: true,
+      });
+      expect(uses?.map(({ id }) => id.type).sort()).toEqual(["labjack_device", "task"]);
+      await renderOverview(ch.key, { items: ITEMS });
+      const entry = await findEntry("Source", tsk.name);
+      await waitFor(() => expect(entry.textContent).toContain(device.name));
+      expect(screen.queryByText("LabJack device")).toBeNull();
+      await within(await findSection("Used by")).findByText(
+        "Nothing uses this channel.",
+      );
+    });
+
+    it("should show the camera that writes a video channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("video"),
+        dataType: DataType.VIDEO,
+        virtual: true,
+      });
+      const rack = await client.racks.create({
+        name: uniqueName("rack"),
+        integrations: ["rtsp"],
+      });
+      const camera = await client.rtsp.cameras.create({
+        rack: rack.key,
+        name: uniqueName("camera"),
+        address: { host: "10.0.0.5", port: 554 },
+        reads: [{ path: "/main", channel: ch.key }],
+      });
+      await renderOverview(ch.key, { items: ITEMS });
+      await findEntry("Source", camera.name);
+    });
+
+    it("should show the automation that writes a channel with no other writer", async () => {
+      const [input, output] = await Promise.all([createChannel(), createChannel()]);
+      const program = await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `${input.name} * 2.0 -> ${output.name}` },
+        },
+      });
+      await renderOverview(output.key, { items: ITEMS });
+      await findEntry("Source", program.name);
+    });
+
     it("should follow a port change of the task", async () => {
       const ch = await createChannel();
       const { device, tsk } = await createLabJackRead(ch);
@@ -542,6 +600,27 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).dataType.equals(DataType.FLOAT32)).toBe(true);
     });
 
+    it("should keep the picked type when the change fails", async () => {
+      const ch = await createChannel();
+      const as = createTestClient();
+      const dispatch = vi
+        .spyOn(as.channels, "dispatch")
+        .mockRejectedValueOnce(new Error("no answer"));
+      await renderOverview(ch.key, { as });
+      await findSection("Details");
+      await pickType("float32", "float64");
+      const change = await screen.findByRole("button", { name: "Change data type" });
+      fireEvent.click(change);
+      await waitFor(() => expect(dispatch).toHaveBeenCalledOnce());
+      await waitFor(() => expect(change).toBeEnabled());
+      expect(typeTrigger("float64")).toBeVisible();
+      fireEvent.click(change);
+      await waitFor(async () =>
+        expect((await read(ch.key)).dataType.equals(DataType.FLOAT64)).toBe(true),
+      );
+      await waitFor(() => expect(change).not.toBeInTheDocument());
+    });
+
     it("should change a channel to video", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
@@ -586,6 +665,11 @@ describe("Channel.Overview", () => {
       const ch = await createChannel();
       await renderOverview(ch.key);
       fireEvent.click(await screen.findByRole("button", { name: /^Folder/ }));
+      // The list draws only the folders in view, and the Core can hold many.
+      await userEvent.fill(
+        await screen.findByPlaceholderText("Search folders..."),
+        folder.name,
+      );
       fireEvent.click(await screen.findByText(folder.name));
       await waitFor(async () => expect((await read(ch.key)).group).toBe(folder.key));
       await waitFor(() =>
@@ -642,6 +726,40 @@ describe("Channel.Overview", () => {
     await waitFor(async () => {
       const tab = await resolveFocusedTab(store, client);
       expect(tab).toMatchObject({ variant: "resource", resource: { type } });
+    });
+  });
+
+  describe("newest value", () => {
+    const queryNewest = (): Element | null =>
+      document.querySelector(".console-channel-overview__newest");
+
+    const createStored = async (): Promise<channel.Channel> =>
+      await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.FLOAT32,
+      });
+
+    it("should show for a channel that a plot can draw", async () => {
+      await renderOverview((await createStored()).key);
+      await findSection("Details");
+      expect(queryNewest()).toBeVisible();
+    });
+
+    it("should stay out for a channel that opens in a log", async () => {
+      await renderOverview((await createChannel()).key);
+      await findSection("Details");
+      expect(queryNewest()).toBeNull();
+    });
+
+    it("should stay out for a user who may not read the data", async () => {
+      const as = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [channel.resourceID(0), { type: "panel", key: "" }],
+        actions: ["retrieve"],
+      });
+      await renderOverview((await createStored()).key, { as });
+      await findSection("Details");
+      expect(queryNewest()).toBeNull();
     });
   });
 

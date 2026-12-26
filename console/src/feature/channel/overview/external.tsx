@@ -27,8 +27,9 @@ const useName = (tab: TabQuery): string => Channel.useName(queryOf(tab));
 
 const useTombstone = (tab: TabQuery) => Channel.useTombstone(queryOf(tab));
 
-const useIsNameFixed = (tab: TabQuery): boolean =>
-  Channel.useResult(queryOf(tab)).data?.builtin ?? true;
+const useIsBuiltin = Channel.createSelector(({ builtin }) => builtin);
+
+const useIsNameFixed = (tab: TabQuery): boolean => useIsBuiltin(queryOf(tab));
 
 const useRename = () => {
   const plan = Impact.useDialog();
