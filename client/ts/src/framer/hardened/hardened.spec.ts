@@ -103,17 +103,22 @@ describe("HardenedStreamer", () => {
   it("should pass each call to the stream it opens", async () => {
     const streamer = new FakeStreamer([A]);
     const opener = createOpener(streamer);
-    const config = { channels: [1] };
-    const hardened = await open(opener, {}, config);
+    const hardened = await open(opener);
     expect(opener).toHaveBeenCalledExactlyOnceWith({ channels: [1] });
     expect(hardened.keys).toEqual([1]);
     await hardened.update([1, 2]);
     expect(streamer.update).toHaveBeenCalledExactlyOnceWith([1, 2], undefined);
-    expect(config).toEqual({ channels: [1] });
     expect(await hardened.read()).toBe(A);
     expect(streamer.read).toHaveBeenCalledTimes(1);
     hardened.close();
     expect(streamer.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("should leave the config of its caller as it was after an update", async () => {
+    const config = { channels: [1] };
+    const hardened = await open(createOpener(new FakeStreamer()), {}, config);
+    await hardened.update([1, 2]);
+    expect(config).toEqual({ channels: [1] });
   });
 
   it("should end its iteration and refuse an update after close", async () => {
@@ -243,6 +248,7 @@ describe("HardenedStreamer", () => {
     it("should not report a failed open when closed during the backoff after it", async () => {
       const opener = createOpener(new FakeStreamer([A, DOWN]), DOWN);
       const onRetry = vi.fn();
+      // maxInterval does not cap the first backoff, so it lasts about 60 seconds.
       const hardened = await open(opener, {
         breaker: { baseInterval: TimeSpan.seconds(60), maxInterval: MAX_INTERVAL },
         onRetry,
@@ -299,11 +305,11 @@ describe("HardenedStreamer", () => {
 
     it("should reject an update and a read that wait for an open that fails", async () => {
       const { hardened, second, read } = await holdReopen();
-      const update = expect(hardened.update([1, 2])).rejects;
       const denied = new AccessDeniedError("no permission to stream");
+      const update = expect(hardened.update([1, 2])).rejects.toBe(denied);
       second.reject(denied);
       expect(await read).toBe(denied);
-      await update.toBe(denied);
+      await update;
     });
   });
 
@@ -328,11 +334,12 @@ describe("HardenedStreamer", () => {
       );
       const onDrop = vi.fn();
       const hardened = await open(opener, { onDrop });
-      await expect(hardened.update([1, 2])).rejects.toBe(refused);
+      const update = hardened.update([1, 2], { untimedKeys: [2] });
+      await expect(update).rejects.toBe(refused);
       expect(onDrop).not.toHaveBeenCalled();
       expect(await hardened.read()).toBe(A);
       expect(opener).toHaveBeenCalledTimes(2);
-      expect(opener.mock.lastCall![0]).toMatchObject({ channels: [1] });
+      expect(opener.mock.lastCall![0]).toEqual({ channels: [1] });
     });
   });
 });
@@ -375,9 +382,13 @@ describe("ObservableStreamer", () => {
   });
 
   it.each([
-    ["the failure", new AccessDeniedError("access revoked"), AccessDeniedError],
-    ["an end that nobody asked for", new EOF(), EOF],
-  ])("should report %s of its stream", async (_, error, type) => {
+    [
+      "the failure of its stream",
+      new AccessDeniedError("access revoked"),
+      AccessDeniedError,
+    ],
+    ["an end of its stream that nobody asked for", new EOF(), EOF],
+  ])("should report %s", async (_, error, type) => {
     const onDead = vi.fn();
     await using _observable = new framer.ObservableStreamer(
       new FakeStreamer([error]),
