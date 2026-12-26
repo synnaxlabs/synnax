@@ -36,6 +36,30 @@ void expect_refused(const x::errors::Error &err, const std::string &text) {
 }
 }
 
+/// @brief it should name each type as Rockwell's tools do, with a data type that a
+/// channel of a task can have.
+TEST(Value, NamesAndDataTypes) {
+    const std::vector<std::tuple<Type, std::string, x::telem::DataType>> cases{
+        {Type::BOOL, "BOOL", x::telem::UINT8_T},
+        {Type::SINT, "SINT", x::telem::INT8_T},
+        {Type::INT, "INT", x::telem::INT16_T},
+        {Type::DINT, "DINT", x::telem::INT32_T},
+        {Type::LINT, "LINT", x::telem::INT64_T},
+        {Type::USINT, "USINT", x::telem::UINT8_T},
+        {Type::UINT, "UINT", x::telem::UINT16_T},
+        {Type::UDINT, "UDINT", x::telem::UINT32_T},
+        {Type::ULINT, "ULINT", x::telem::UINT64_T},
+        {Type::REAL, "REAL", x::telem::FLOAT32_T},
+        {Type::LREAL, "LREAL", x::telem::FLOAT64_T},
+        {Type::DWORD, "BOOL", x::telem::UINT8_T},
+    };
+    for (const auto &[type, text, expected]: cases) {
+        EXPECT_EQ(name(type), text);
+        EXPECT_EQ(data_type(type), expected) << text;
+        EXPECT_TRUE(is_channel_type(expected)) << text;
+    }
+}
+
 /// @brief it should decode and encode the bytes of every type that holds one number.
 TEST(Value, RoundTrip) {
     const std::vector<std::tuple<Type, Bytes, SampleValue>> cases{

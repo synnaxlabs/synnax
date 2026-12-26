@@ -329,8 +329,8 @@ export type ImportFileOptions = Omit<ImportChange, "type" | "file">;
  */
 export const importFile = (
   file: Blob | Uint8Array<ArrayBuffer>,
-  { filename, parent, group }: ImportFileOptions,
-): ImportChange => ({ type: "import", file, filename, parent, group });
+  options: ImportFileOptions,
+): ImportChange => ({ type: "import", file, ...options });
 
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>

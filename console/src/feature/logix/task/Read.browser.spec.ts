@@ -7,20 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, type Synnax } from "@synnaxlabs/client";
+import { logix, status, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement, Fragment } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController, expectTagError } from "@/feature/logix/testutil";
+import {
+  createBrowsedController,
+  createController,
+  createItem,
+  createStructure,
+  expectTagError,
+} from "@/feature/logix/testutil";
+import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   awaitTare,
   clickFailedDeploy,
   commitFieldInput,
+  createTaskReadOnlyClient,
   deployAndAwaitTask,
   expectRedeployTooltip,
   preloadForms,
@@ -29,7 +38,7 @@ import {
   reportTaskStopped,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findIconButton } from "@/testutil";
+import { dragOnto, findIconButton } from "@/testutil";
 
 const client = createTestClient();
 
@@ -48,7 +57,7 @@ const createDraft = async (
 ) =>
   await client.tasks.create(
     {
-      name: "Allen-Bradley read task",
+      name: uniqueName("logix_read"),
       type: Logix.Task.READ_TYPE,
       config: Logix.Task.READ_SCHEMAS.config.parse({ device, channels }),
     },
@@ -237,5 +246,125 @@ describe("Logix read task form", () => {
     await expectRedeployTooltip(
       "This task or its device changed since deploy. Redeploy to apply.",
     );
+  });
+
+  describe("drop", () => {
+    const retrieveTags = async (taskKey: string) => {
+      const { config } = await client.tasks.retrieve({
+        key: taskKey,
+        schemas: Logix.Task.READ_SCHEMAS,
+      });
+      return config.channels.map(({ tag, dataType }) => ({ tag, dataType }));
+    };
+
+    it("should add a channel with the data type of a dropped tag, once", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate", { type: "DINT", dataType: "int32" })],
+      });
+      const draft = await createDraft(client, controller.key, []);
+      await renderRead(draft.key);
+      const tag = await screen.findByText("Rate");
+      dragOnto(tag, screen.getByText(/^No channels in task/));
+      const added = [{ tag: "Rate", dataType: "int32" }];
+      await waitFor(async () => expect(await retrieveTags(draft.key)).toEqual(added));
+      dragOnto(tag, await screen.findByLabelText("Tag"));
+      fireEvent.click(screen.getByText("Add channel"));
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          ...added,
+          { tag: "", dataType: "int32" },
+        ]),
+      );
+    });
+
+    it("should take nothing from the browser of another controller", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const { controller: other } = await createBrowsedController(client, {
+        tags: [createItem("Speed"), createStructure("Tank", 300)],
+        structures: { 300: [createItem("Level")] },
+      });
+      const draft = await createDraft(client, controller.key, []);
+      const Read = Logix.Task.FORMS[Logix.Task.READ_TYPE];
+      const ReadBesideOther = (props: Task.FormTabProps) =>
+        createElement(
+          Fragment,
+          null,
+          createElement(Read, props),
+          createElement(Logix.Controller.Browser, { controller: other }),
+        );
+      await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
+      await awaitEditableForm();
+      const list = await screen.findByText(/^No channels in task/);
+      dragOnto(await screen.findByText("Speed"), list);
+      dragOnto(await screen.findByText("Tank"), list);
+      dragOnto(await screen.findByText("Rate"), list);
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          { tag: "Rate", dataType: "float32" },
+        ]),
+      );
+      expect(screen.queryByText("Add 1 tag from Tank?")).toBeNull();
+    });
+
+    it("should show no browser and take no drop in preview", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, []);
+      const Read = Logix.Task.FORMS[Logix.Task.READ_TYPE];
+      const ReadBesideBrowser = (props: Task.FormTabProps) =>
+        createElement(
+          Fragment,
+          null,
+          createElement(Read, props),
+          createElement(Logix.Controller.Browser, { controller }),
+        );
+      const scan = await client.tasks.retrieve({
+        type: "logix_scan",
+        rack: controller.rack,
+        one: true,
+      });
+      await renderTaskFormTab(ReadBesideBrowser, {
+        client,
+        as: await createTaskReadOnlyClient(
+          client,
+          [logix.controller.TYPE_RESOURCE_ID, status.TYPE_RESOURCE_ID],
+          [task.resourceID(scan.key)],
+        ),
+        taskKey: draft.key,
+      });
+      const list = await screen.findByText(/^No channels in task/);
+      dragOnto(await screen.findByText("Rate"), list);
+      expect(screen.getByText(/^No channels in task/)).toBeTruthy();
+      expect(screen.getAllByPlaceholderText("Filter tags")).toHaveLength(1);
+    });
+
+    it("should ask, then add a channel for each member of a dropped structure", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createStructure("Tank", 300)],
+        structures: {
+          300: [
+            createItem("Level"),
+            createItem("Full", { type: "BOOL", dataType: "uint8" }),
+          ],
+        },
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("tank.level"),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Tank"), await screen.findByLabelText("Tag"));
+      await screen.findByText("Add 1 tag from Tank?");
+      expect(await retrieveTags(draft.key)).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          { tag: "tank.level", dataType: "float32" },
+          { tag: "Tank.Full", dataType: "uint8" },
+        ]),
+      );
+    });
   });
 });

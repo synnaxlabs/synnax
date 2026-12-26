@@ -77,7 +77,7 @@ class TestReadTask:
     ) -> None:
         """Should store a read config that the task class parses again."""
         task = task_type(
-            name="Read",
+            name=f"Read {uuid4()}",
             **_device(transport, task_targets),
             data_saving_disabled=True,
             entries=[create_read_entry(client, framing)],
@@ -119,7 +119,7 @@ class TestWriteTask:
         which the task class parses again."""
         target = create_write_target(client, framing)
         task = task_type(
-            name="Write",
+            name=f"Write {uuid4()}",
             **_device(transport, task_targets),
             targets=[
                 target,

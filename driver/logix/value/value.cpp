@@ -122,6 +122,15 @@ parse_type(const std::span<const std::uint8_t> bytes) {
     };
 }
 
+std::string name(const Type type) {
+    return info(type).name;
+}
+
+x::telem::DataType data_type(const Type type) {
+    if (type == Type::BOOL || type == Type::DWORD) return x::telem::UINT8_T;
+    return info(type).data_type;
+}
+
 std::size_t size(const Type type) {
     return info(type).size;
 }
@@ -189,7 +198,7 @@ std::pair<std::vector<std::uint8_t>, x::errors::Error>
 encode(const Type type, const x::telem::SampleValue &v) {
     if (type == Type::BOOL) {
         const auto [on, err] = to_bit(v);
-        return {{on ? BOOL_TRUE : std::uint8_t{0}}, err};
+        return {std::vector<std::uint8_t>{on ? BOOL_TRUE : std::uint8_t{0}}, err};
     }
     const auto &[name, size, data_type, _] = info(type);
     std::vector<std::uint8_t> bytes(size);

@@ -153,11 +153,12 @@ class TestColorClient:
             untyped(client.colors.retrieve)(name={"starts_with": "a"}, one=True, **page)
 
     def test_retrieve_name_multiple_found(self, client: sy.Synnax) -> None:
-        """Should raise MultipleFoundError when several named colors share the
+        """Should raise MultipleFoundError when colors of two projects share the
         name."""
         name = str(uuid4())
-        client.colors.create(name=name, light="#FF0000")
-        client.colors.create(name=name, light="#00FF00")
+        for light in ("#FF0000", "#00FF00"):
+            project = client.projects.create(name=f"Stand {uuid4()}").key
+            client.colors.create(name=name, light=light, project=project)
         with pytest.raises(sy.MultipleFoundError):
             client.colors.retrieve(name=name)
 

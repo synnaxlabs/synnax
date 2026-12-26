@@ -335,6 +335,21 @@ class TestImpact:
         imported = client.logs.retrieve(key=UUID(applied.records[0].key))
         assert [e.channel for e in imported.channels] == [kept.key]
 
+    def test_import_file_taken_name(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse a taken name, and number it with rename_if_taken"""
+        path = self._log_file(tmp_path)
+        name = json.loads(path.read_text(encoding="utf-8"))["name"]
+        proj = client.projects.create(name=str(uuid4()))
+        parent = sy.project.resource_id(proj.key)
+        client.impact.apply(sy.impact.import_file(path, parent=parent))
+        with pytest.raises(sy.ValidationError, match=f"a log named {name} already"):
+            client.impact.apply(sy.impact.import_file(path, parent=parent))
+        applied = client.impact.apply(
+            sy.impact.import_file(path, parent=parent, rename_if_taken=True)
+        )
+        imported = client.logs.retrieve(key=UUID(applied.records[0].key))
+        assert imported.name == f"{name} (1)"
+
     def test_import_file_larger_than_a_request_as_text(
         self, client: sy.Synnax, tmp_path: Path
     ) -> None:

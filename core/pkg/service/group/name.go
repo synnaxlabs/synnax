@@ -11,6 +11,7 @@ package group
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -80,10 +81,14 @@ func (t NamedTable[K, E]) FreeName(
 	s Sibling,
 ) (string, error) {
 	free, err := firstFree(s, func(s Sibling) (bool, error) {
-		_, taken, err := t.Index.Taken(ctx, tx, s)
-		return taken, err
+		return withoutClash(t.Index.Taken(ctx, tx, s))
 	})
 	return free.Name, err
+}
+
+// withoutClash drops the clash from the results of gorp.UniqueIndex.Taken.
+func withoutClash(_ gorp.UniqueError, taken bool, err error) (bool, error) {
+	return taken, err
 }
 
 // firstFree returns s, or s with the first number after its name, that is not taken.
@@ -107,13 +112,14 @@ type Rename struct {
 }
 
 // NumberDuplicates gives a free name, as Create does, to each stored entry whose name
-// another entry holds at its place, and returns the renames. The Core-wide entry keeps
-// the name, or else the entry with the lowest key.
+// another entry holds at its place, and returns the renames. An entry of builtins keeps
+// the name, or else the Core-wide entry, or else the entry with the lowest key.
 func (t NamedTable[K, E]) NumberDuplicates(
 	ctx context.Context,
 	tx gorp.Tx,
+	builtins ...K,
 ) ([]Rename, error) {
-	entries, err := t.placed(ctx, tx)
+	entries, err := t.placed(ctx, tx, builtins)
 	if err != nil {
 		return nil, err
 	}
@@ -160,31 +166,34 @@ type placedEntry[K gorp.Key] struct {
 	place Sibling
 }
 
-// placed returns the stored entries that have a place, in key order, those with no
-// project first.
+// placed returns the stored entries that have a place, in key order: first the
+// builtins, then the others with no project, then those of a project.
 func (t NamedTable[K, E]) placed(
 	ctx context.Context,
 	tx gorp.Tx,
-) (coreWide []placedEntry[K], err error) {
+	builtins []K,
+) (placed []placedEntry[K], err error) {
 	stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Combine(err, closer.Close()) }()
-	var owned []placedEntry[K]
+	var coreWide, owned []placedEntry[K]
 	for e := range stored {
 		place, ok := t.SiblingOf(e)
 		if !ok {
 			continue
 		}
 		entry := placedEntry[K]{key: e.GorpKey(), place: place}
-		if _, isOwned := place.Unowned(); isOwned {
+		if slices.Contains(builtins, entry.key) {
+			placed = append(placed, entry)
+		} else if _, isOwned := place.Unowned(); isOwned {
 			owned = append(owned, entry)
 		} else {
 			coreWide = append(coreWide, entry)
 		}
 	}
-	return append(coreWide, owned...), nil
+	return slices.Concat(placed, coreWide, owned), nil
 }
 
 // places is a set of siblings that answers which place a new one can take.

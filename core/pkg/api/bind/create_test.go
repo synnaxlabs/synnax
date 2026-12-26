@@ -80,6 +80,7 @@ var _ = Describe("Create", func() {
 		fail     error
 		subject  resource.ID
 		key      string
+		name     string
 		binder   *bind.Service
 		allLabel = resource.ID{Type: resource.TypeLabel}
 	)
@@ -98,6 +99,7 @@ var _ = Describe("Create", func() {
 		grant(ctx, u, access.ActionCreate, allLabel)
 		grant(ctx, u, access.ActionRetrieve, allLabel)
 		creates, block, started, fail = 0, nil, nil, nil
+		name = uuid.New().String()
 		key = `"` + uuid.New().String() + `"`
 		network = fmock.NewNetwork[labelsRequest, labelsResponse]()
 		server = network.UnaryServer("")
@@ -154,7 +156,7 @@ var _ = Describe("Create", func() {
 
 	send := func(ctx context.Context, names ...string) (labelsResponse, error) {
 		req := labelsRequest{Labels: lo.Map(names, func(n string, _ int) label.Label {
-			return label.Label{Name: n, Color: labelColor}
+			return label.Label{Name: n + " " + name, Color: labelColor}
 		})}
 		return client.Send(ctx, server.Address(), req)
 	}
@@ -162,7 +164,7 @@ var _ = Describe("Create", func() {
 	It("Should create on each request with no key", func(ctx SpecContext) {
 		key = ""
 		first := MustSucceed(send(ctx, "a"))
-		second := MustSucceed(send(ctx, "a"))
+		second := MustSucceed(send(ctx, "b"))
 		Expect(first.Labels[0].Key).ToNot(Equal(second.Labels[0].Key))
 		Expect(creates).To(Equal(2))
 	})
@@ -183,11 +185,11 @@ var _ = Describe("Create", func() {
 
 	It("Should match a retry that carries another dispatch key", func(ctx SpecContext) {
 		req := labelsRequest{
-			Labels:      []label.Label{{Name: "a", Color: labelColor}},
+			Labels:      []label.Label{{Name: name, Color: labelColor}},
 			DispatchKey: "first",
 		}
 		first := MustSucceed(client.Send(ctx, server.Address(), req))
-		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+		req.Labels = []label.Label{{Name: name, Color: labelColor}}
 		req.DispatchKey = "second"
 		second := MustSucceed(client.Send(ctx, server.Address(), req))
 		Expect(second.Labels).To(Equal(first.Labels))
@@ -207,7 +209,7 @@ var _ = Describe("Create", func() {
 		other := newUser(ctx)
 		grant(ctx, other, access.ActionCreate, allLabel)
 		subject = other.ResourceID()
-		second := MustSucceed(send(ctx, "a"))
+		second := MustSucceed(send(ctx, "b"))
 		Expect(second.Labels[0].Key).ToNot(Equal(first.Labels[0].Key))
 		Expect(creates).To(Equal(2))
 	})
@@ -290,11 +292,11 @@ var _ = Describe("Create", func() {
 		"Should replay a request that carries NaN and infinities",
 		func(ctx SpecContext) {
 			req := labelsRequest{
-				Labels: []label.Label{{Name: "a", Color: labelColor}},
+				Labels: []label.Label{{Name: name, Color: labelColor}},
 				Data:   map[string]any{"nan": math.NaN(), "inf": math.Inf(1)},
 			}
 			first := MustSucceed(client.Send(ctx, server.Address(), req))
-			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+			req.Labels = []label.Label{{Name: name, Color: labelColor}}
 			second := MustSucceed(client.Send(ctx, server.Address(), req))
 			Expect(second.Labels).To(Equal(first.Labels))
 			Expect(creates).To(Equal(1))
@@ -305,11 +307,11 @@ var _ = Describe("Create", func() {
 		"Should replay a request that carries a map with integer keys",
 		func(ctx SpecContext) {
 			req := labelsRequest{
-				Labels: []label.Label{{Name: "a", Color: labelColor}},
+				Labels: []label.Label{{Name: name, Color: labelColor}},
 				Data:   map[string]any{"ports": map[uint16]string{2: "b", 1: "a"}},
 			}
 			first := MustSucceed(client.Send(ctx, server.Address(), req))
-			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+			req.Labels = []label.Label{{Name: name, Color: labelColor}}
 			second := MustSucceed(client.Send(ctx, server.Address(), req))
 			Expect(second.Labels).To(Equal(first.Labels))
 			Expect(creates).To(Equal(1))
@@ -320,7 +322,7 @@ var _ = Describe("Create", func() {
 		"Should need retrieve on what a keyed request reads",
 		func(ctx SpecContext, set func(*labelsRequest, resource.ID)) {
 			hidden := newUser(ctx).ResourceID()
-			req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+			req := labelsRequest{Labels: []label.Label{{Name: name, Color: labelColor}}}
 			set(&req, hidden)
 			Expect(client.Send(ctx, server.Address(), req)).Error().To(denied(
 				u,
@@ -383,9 +385,9 @@ var _ = Describe("Create", func() {
 			err := svc.RBAC.Role.NewWriter(tx, false).Create(ctx, &r)
 			return labelsResponse{}, err
 		})
-		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		req := labelsRequest{Labels: []label.Label{{Name: name, Color: labelColor}}}
 		MustSucceed(client.Send(ctx, addr, req))
-		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+		req.Labels = []label.Label{{Name: name, Color: labelColor}}
 		Expect(client.Send(ctx, addr, req)).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring("%s cannot create", subject)),
@@ -426,9 +428,9 @@ var _ = Describe("Create", func() {
 				}
 			},
 		)
-		req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+		req := labelsRequest{Labels: []label.Label{{Name: name, Color: labelColor}}}
 		first := MustSucceed(client.Send(ctx, addr, req))
-		req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+		req.Labels = []label.Label{{Name: name, Color: labelColor}}
 		second := MustSucceed(client.Send(ctx, addr, req))
 		Expect(second.Labels[0].Key).To(Equal(first.Labels[0].Key))
 		Expect(second.Labels[0].Name).To(Equal("sealed a"))
@@ -523,9 +525,9 @@ var _ = Describe("Create", func() {
 					}
 				},
 			)
-			req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+			req := labelsRequest{Labels: []label.Label{{Name: name, Color: labelColor}}}
 			MustSucceed(client.Send(ctx, addr, req))
-			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+			req.Labels = []label.Label{{Name: name, Color: labelColor}}
 			if !other {
 				MustSucceed(client.Send(ctx, addr, req))
 				return

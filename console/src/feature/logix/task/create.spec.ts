@@ -19,7 +19,7 @@ const client = createTestClient();
 const { createReadChannel, createWriteChannel } = Logix.Task;
 
 describe("Logix.Task create", () => {
-  it("should create a read task with one channel on the given controller", async () => {
+  it("should create an empty read task on the given controller", async () => {
     const { key } = await createController(client);
     const { config } = await createWithHook(
       Logix.Task.useCreateRead,
@@ -27,10 +27,10 @@ describe("Logix.Task create", () => {
       { deviceKey: key },
     );
     expect(config.device).toBe(key);
-    expect(config.channels).toHaveLength(1);
+    expect(config.channels).toEqual([]);
   });
 
-  it("should create a write task with one channel on the given controller", async () => {
+  it("should create an empty write task on the given controller", async () => {
     const { key } = await createController(client);
     const { config } = await createWithHook(
       Logix.Task.useCreateWrite,
@@ -38,7 +38,7 @@ describe("Logix.Task create", () => {
       { deviceKey: key },
     );
     expect(config.device).toBe(key);
-    expect(config.channels).toHaveLength(1);
+    expect(config.channels).toEqual([]);
   });
 
   it("should take the only controller on the rack", async () => {

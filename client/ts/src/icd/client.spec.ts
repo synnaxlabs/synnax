@@ -372,16 +372,17 @@ describe("icd", () => {
     });
 
     it("should create multiple ICDs", async () => {
-      const ics = await client.icds.create([createNew("A"), createNew("B")]);
-      expect(ics.map((i) => i.name)).toEqual(["A", "B"]);
+      const created = [createNew(), createNew()];
+      const ics = await client.icds.create(created);
+      expect(ics.map((i) => i.name)).toEqual(created.map((i) => i.name));
       expect(ics[0].key).not.toEqual(ics[1].key);
     });
 
     it("should refuse an ICD whose key exists", async () => {
-      const ic = await client.icds.create(createNew("Engine"));
+      const ic = await client.icds.create(createNew());
       const create = client.icds.create({ ...ic, name: `Replaced ${id.create()}` });
       await expect(create).rejects.toThrow(`icd ${ic.key} already exists`);
-      expect((await client.icds.retrieve(ic.key)).name).toEqual("Engine");
+      expect((await client.icds.retrieve(ic.key)).name).toEqual(ic.name);
     });
 
     it("should store an ICD that has problems", async () => {
@@ -596,9 +597,11 @@ describe("icd", () => {
     });
 
     it("should retrieve multiple ICDs by key", async () => {
-      const ics = await client.icds.create([createNew("A"), createNew("B")]);
+      const ics = await client.icds.create([createNew(), createNew()]);
       const retrieved = await client.icds.retrieve(ics.map((i) => i.key));
-      expect(retrieved.map((i) => i.name).sort()).toEqual(["A", "B"]);
+      expect(retrieved.map((i) => i.name).sort()).toEqual(
+        ics.map((i) => i.name).sort(),
+      );
     });
 
     it("should search for ICDs by name", async () => {
@@ -801,8 +804,9 @@ describe("icd", () => {
       icd.set({ path: ["name"], value: name });
 
     it("should create an ICD and insert a message in another in one transaction", async () => {
-      const held = await client.icds.create(createNew("Held"));
-      const create = client.icds.createRequest(createNew("Added"));
+      const held = await client.icds.create(createNew());
+      const added = createNew();
+      const create = client.icds.createRequest(added);
       const [{ key }] = create.payload.icds;
       const line: icd.Message = {
         key: uuid.create(),
@@ -819,7 +823,7 @@ describe("icd", () => {
         ),
       ]);
       for (const c of [client, createTestClient()]) {
-        expect((await c.icds.retrieve(key)).name).toEqual("Added");
+        expect((await c.icds.retrieve(key)).name).toEqual(added.name);
         const { messages } = await c.icds.retrieve(held.key);
         expect(messages.map(({ name }) => name)).toEqual(["Line", "Status"]);
         expect(messages[0].cycleTime).toEqual(TimeSpan.milliseconds(100));
@@ -828,11 +832,8 @@ describe("icd", () => {
 
     it("should create and change no ICD when a later dispatch fails", async () => {
       const renamed = `Renamed ${id.create()}`;
-      const [held, refused] = await client.icds.create([
-        createNew("Held"),
-        createNew("Refused"),
-      ]);
-      const create = client.icds.createRequest(createNew("Discarded"));
+      const [held, refused] = await client.icds.create([createNew(), createNew()]);
+      const create = client.icds.createRequest(createNew());
       const [{ key }] = create.payload.icds;
       const err = await client.batch
         .send([
@@ -856,7 +857,7 @@ describe("icd", () => {
         await expect(c.icds.retrieve(key)).rejects.toThrow(
           new NotFoundError(`icd with key ${key} not found`),
         );
-        expect((await c.icds.retrieve(held.key)).name).toEqual("Held");
+        expect((await c.icds.retrieve(held.key)).name).toEqual(held.name);
         expect((await c.icds.retrieve(refused.key)).key).toEqual(refused.key);
       }
     });
@@ -983,7 +984,7 @@ describe("icd", () => {
     });
 
     it("should delete multiple ICDs", async () => {
-      const ics = await client.icds.create([createNew("A"), createNew("B")]);
+      const ics = await client.icds.create([createNew(), createNew()]);
       const keys = ics.map((i) => i.key);
       await client.icds.delete(keys);
       await expect(client.icds.retrieve(keys)).rejects.toThrow(NotFoundError);

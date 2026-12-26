@@ -419,7 +419,7 @@ var _ = Describe("Replace", func() {
 	var from, to enumeration.Enumeration
 	BeforeEach(func(ctx SpecContext) {
 		from = createEnumeration(ctx, "Breaker")
-		to = createEnumeration(ctx, "Valve")
+		to = createEnumeration(ctx, "Damper")
 		createHolders(ctx, from.Key, "a", "b")
 	})
 

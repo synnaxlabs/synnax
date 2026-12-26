@@ -203,15 +203,16 @@ describe("Secret", () => {
 
     it("should create a file secret", async () => {
       const client = createTestClient();
+      const name = `Client key ${id.create()}`;
       const r = await client.racks.create({ name: "File secret" });
       const s = await client.secrets.create({
-        name: `Client key ${id.create()}`,
+        name,
         source: "file",
         filename: "client.key",
         rack: r.key,
       });
       expect(s).toMatchObject({
-        name: "Client key",
+        name,
         source: "file",
         filename: "client.key",
         rack: r.key,
@@ -1176,7 +1177,7 @@ describe("Secret", () => {
       });
       await expect(grant).rejects.toThrow(ValidationError);
       await expect(grant).rejects.toThrow(
-        `certificate "Other certificate" is a file of rack ${other.key}, not of rack:${r.key}`,
+        `certificate "${c.name}" is a file of rack ${other.key}, not of rack:${r.key}`,
       );
     });
   });

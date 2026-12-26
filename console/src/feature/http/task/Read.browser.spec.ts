@@ -85,9 +85,10 @@ const createDraft = async (
   client: Synnax,
   config: z.infer<HTTP.Task.ReadSchemas["config"]>,
 ) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, HTTP.Task.READ_SCHEMAS, {
-    renameIfTaken: true,
-  });
+  await client.tasks.create(
+    { ...ZERO_DRAFT, name: uniqueName("http_read"), config },
+    HTTP.Task.READ_SCHEMAS,
+  );
 
 await preloadForms(HTTP.Task.FORMS);
 
@@ -427,7 +428,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     const [request, response] = format.messages;
     expect(request.http).toEqual({
@@ -572,7 +573,7 @@ describe("Read", () => {
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
     const format = await client.icds.retrieve(icdKey);
-    expect(format.name).toBe("HTTP read task");
+    expect(format.name).toBe(draft.name);
     expect(format.messages.map(({ name }) => name)).toEqual(["GET", "GET response"]);
     expect(ep.request?.message).toBe(format.messages[0].key);
     expect(ep.messages).toEqual([{ message: format.messages[1].key, bindings: [] }]);

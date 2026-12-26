@@ -298,6 +298,32 @@ TEST_F(ClientTest, IdentityWhileOff) {
     EXPECT_EQ(ASSERT_NIL_P(read_identity(*handle)).product, "1756-L83E/B");
 }
 
+/// @brief it should list the tags of the controller and the members of a structure.
+TEST_F(ClientTest, Lists) {
+    constexpr std::uint16_t REAL = 0xCA;
+    this->controller.list("", {{"Speed", REAL}});
+    this->controller.set_layout(0x123, "Motor", {{"Torque", REAL}});
+    const auto tags = this->client->open_tags();
+    const auto members = this->client->open_members(0x123);
+    ASSERT_NIL(this->client->wait());
+    ASSERT_NIL(tags->error());
+    ASSERT_NIL(members->error());
+    EXPECT_NE(tags->text().find("\"Speed\""), std::string::npos);
+    EXPECT_NE(members->text().find("\"Torque\""), std::string::npos);
+}
+
+/// @brief it should give up after the timeout of the caller.
+TEST_F(ClientTest, WaitTimeout) {
+    this->controller.set_silent(true);
+    const auto handle = this->client->open("Count");
+    const auto start = std::chrono::steady_clock::now();
+    ASSERT_OCCURRED_AS(
+        this->client->wait(std::chrono::milliseconds(50)),
+        errors::UNREACHABLE
+    );
+    EXPECT_LT(std::chrono::steady_clock::now() - start, REQUEST_TIMEOUT);
+}
+
 /// @brief it should refuse data that is not an identity.
 TEST_F(ClientTest, NotIdentity) {
     const auto handle = this->client->open("Count");

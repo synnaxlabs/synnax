@@ -84,11 +84,12 @@ describe.skipIf(process.platform === "win32")("surface.sh", () => {
     expect(after).not.toEqual(before);
   });
 
-  it("should leave out the test utilities that the package does not ship", () => {
+  it("should leave out the entries that the package does not ship", () => {
     const before = report();
     mkdirSync(join(dir, "src", "testutil", "vectors"), { recursive: true });
-    mkdirSync(join(dir, "src", "valve"));
+    mkdirSync(join(dir, "src", "valve", "internal"), { recursive: true });
     const source = "export const helper = 1;\n";
+    writeFileSync(join(dir, "src", "valve", "internal", "index.ts"), source);
     writeFileSync(join(dir, "src", "testutil", "vectors", "index.ts"), source);
     writeFileSync(join(dir, "src", "valve", "testutil.ts"), source);
     expect(report()).toEqual(before);

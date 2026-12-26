@@ -56,13 +56,8 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		err := write(ctx, func(w group.Writer) error { return w.Create(ctx, &g) })
 		return g, err
 	}
-	createErr := func(
-		ctx context.Context,
-		name string,
-		scope resource.Type,
-		parent *group.Group,
-	) error {
-		_, err := create(ctx, name, scope, parent)
+	createErr := func(ctx context.Context, name string, scope resource.Type) error {
+		_, err := create(ctx, name, scope, nil)
 		return err
 	}
 	taken := MatchError(MatchRegexp("a (group|channel) named .* already exists"))
@@ -72,9 +67,9 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 	) {
 		name := unique("root")
 		MustSucceed(create(ctx, name, resource.TypeChannel, nil))
-		Expect(createErr(ctx, name, resource.TypeChannel, nil)).To(taken)
+		Expect(createErr(ctx, name, resource.TypeChannel)).To(taken)
 		Expect(
-			createErr(ctx, name, resource.TypeChannel, nil),
+			createErr(ctx, name, resource.TypeChannel),
 		).To(MatchError(validate.ErrValidation))
 	})
 
@@ -186,7 +181,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		Expect(write(ctx, func(w group.Writer) error {
 			return w.Rename(ctx, g.Key, "A\u030A "+suffix)
 		})).To(taken)
-		Expect(createErr(ctx, "A\u030A "+suffix, resource.TypeChannel, nil)).To(taken)
+		Expect(createErr(ctx, "A\u030A "+suffix, resource.TypeChannel)).To(taken)
 	})
 
 	It(
@@ -247,7 +242,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		func(ctx SpecContext, scope resource.Type) {
 			name := unique("other")
 			MustSucceed(create(ctx, name, scope, nil))
-			Expect(createErr(ctx, name, scope, nil)).To(taken)
+			Expect(createErr(ctx, name, scope)).To(taken)
 		},
 		Entry(nil, resource.TypeColor),
 		Entry(nil, resource.TypeDevice),

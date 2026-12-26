@@ -20,6 +20,7 @@ import {
   dispatchesTo,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   RECONCILE_RETRY,
   spyOnSend,
   subscribeSearch,
@@ -439,6 +440,13 @@ describe("NI chassis", async () => {
         key,
         id: ni.chassis.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a chassis into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.ni.chassis, key });
     });
   });
 });

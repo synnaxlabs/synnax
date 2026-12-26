@@ -1880,7 +1880,7 @@ var _ = Describe("Range compare", func() {
 				// The dark value is the light value of the third series color, which
 				// no theme shows next to it.
 				custom := color.Named{
-					Name:  "Custom",
+					Name:  "Dark gray",
 					Light: xcolor.Color{R: 0x40, G: 0x40, B: 0x40, A: 255},
 					Dark:  &xcolor.Color{R: 0x45, G: 0xA7, B: 0x3A, A: 255},
 				}

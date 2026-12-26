@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { strings, type TimeStamp, url } from "@synnaxlabs/x";
 
@@ -19,9 +19,14 @@ import {
 } from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port, loopback }: installation.Address): string =>
+export const formatAddress = ({
+  host,
+  networkHost,
+  port,
+  loopback,
+}: installation.Address): string =>
   // Another computer cannot use the address, so it must not look like it can.
-  url.formatAddress(loopback ? "localhost" : host, port);
+  url.formatAddress(loopback ? "localhost" : (networkHost ?? host), port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
@@ -54,6 +59,7 @@ const STEPS: Record<installation.Step, string> = {
   services: "Loading channels and users",
   port: "Opening its port",
   driver: "Starting the Driver",
+  serve: "Serving clients",
 };
 
 interface Reason {

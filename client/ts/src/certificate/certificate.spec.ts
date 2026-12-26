@@ -128,9 +128,8 @@ describe("Certificate", () => {
       await expect(client.certificates.create({ ...c, name })).rejects.toThrow(
         ValidationError,
       );
-      expect((await createTestClient().certificates.retrieve(c.key)).name).toBe(
-        "Before",
-      );
+      const retrieved = await createTestClient().certificates.retrieve(c.key);
+      expect(retrieved.name).toBe(c.name);
     });
 
     it("should reject a private key that does not match the certificate", async () => {
@@ -149,16 +148,17 @@ describe("Certificate", () => {
 
     it("should create a file certificate", async () => {
       const client = createTestClient();
+      const name = `On disk ${id.create()}`;
       const r = await client.racks.create({ name: "File certificate" });
       const c = await client.certificates.create({
-        name: `On disk ${id.create()}`,
+        name,
         source: "file",
         path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
         rack: r.key,
       });
       expect(c).toMatchObject({
-        name: "On disk",
+        name,
         source: "file",
         path: "/etc/synnax/client.crt",
         privateKeyFile: "client.key",
@@ -575,8 +575,8 @@ describe("Certificate", () => {
       const del = client.secrets.delete(privateKey);
       await expect(del).rejects.toThrow(ValidationError);
       await expect(del).rejects.toThrow(
-        "cannot delete secret In use private key because certificate In use uses it " +
-          "as its private_key",
+        `cannot delete secret ${c.name} private key because certificate ${c.name} ` +
+          "uses it as its private_key",
       );
       const retrieved = await createTestClient().secrets.retrieve(privateKey);
       expect(retrieved.key).toBe(privateKey);

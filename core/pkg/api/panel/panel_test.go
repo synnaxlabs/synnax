@@ -464,7 +464,7 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newUser(ctx)
-			p = createPanel(ctx, "Deleted")
+			p = createPanel(ctx, uuid.New().String())
 		})
 		deleteAs := func(ctx SpecContext) (struct{}, error) {
 			return del(AuthedCtx(ctx, u), apipanel.DeleteRequest{
@@ -535,7 +535,7 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
-		target = createPanel(ctx, "Moved")
+		target = createPanel(ctx, uuid.New().String())
 		dest = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &dest)

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 
@@ -256,6 +257,11 @@ Bus struct {
     status      Status?                   {
         @doc value  "is the current status of the bus."
         @go marshal omit
+    }
+    project     project.Key?              {
+        @doc value """
+            is the project that holds the bus. Absent when the bus is Core-wide.
+        """
     }
 
     @doc value     """

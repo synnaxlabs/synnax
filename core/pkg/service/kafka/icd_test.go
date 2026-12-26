@@ -47,7 +47,7 @@ func jsonMessage(
 // createICD creates an ICD that holds messages.
 func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 	GinkgoHelper()
-	ic := icd.ICD{Name: "Plant", Messages: messages}
+	ic := icd.ICD{Name: uuid.New().String(), Messages: messages}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 	})).To(Succeed())
