@@ -19,7 +19,6 @@ export const PACKAGES = [
   "site/docs",
   "site/www",
   "site/portal",
-  "site/foundation",
   "site/common",
 ] as const;
 

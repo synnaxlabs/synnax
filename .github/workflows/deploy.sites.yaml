@@ -7,10 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys the production landing and foundation sites. A push to main deploys each site
-# its commits affect. A person can deploy both from main at any time. Portal deploys
-# from Vercel: its build migrates the production database, whose URL Vercel does not
-# reveal.
+# Deploys the production landing site. A push to main deploys it when its commits affect
+# the site. A person can deploy it from main at any time. Portal deploys from Vercel: its
+# build migrates the production database, whose URL Vercel does not reveal.
 
 name: Deploy - Sites
 
@@ -36,9 +35,6 @@ jobs:
           - site: landing
             package: "@synnaxlabs/www"
             project: prj_WYVMLkCJBhccVrmuYikwgc9QzW46
-          - site: foundation
-            package: "@synnaxlabs/foundation"
-            project: prj_plE67kbtkjRiCik08iGvDTcValXJ
     # A waiting deploy gives way to a newer one, which deploys its changes too.
     concurrency:
       group: deploy-site-${{ matrix.site }}
