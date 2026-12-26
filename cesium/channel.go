@@ -15,39 +15,11 @@ import (
 	"os"
 	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
-
-// noChannelError returns the error of a call that names key when db holds no channel
-// with key. The error wraps ErrMetaInvalid when Open skipped the directory of key, and
-// ErrChannelNotFound otherwise. The caller holds db.mu.
-func (db *DB) noChannelError(key ChannelKey) error {
-	if db.mu.skippedDirs.Contains(key) {
-		return channel.Wrap(key, errors.Wrap(
-			ErrMetaInvalid,
-			"Open skipped the directory of the channel",
-		))
-	}
-	return channel.Wrap(key, channel.ErrNotFound)
-}
-
-// deleteRunning reports whether the delete of key has not finished. The caller holds
-// db.mu.
-func (db *DB) deleteRunning(key ChannelKey) bool {
-	return db.mu.deleting.Contains(key) || db.engine.dropping(key)
-}
-
-// gone reports whether Open skipped key, or a delete of it has not finished. The
-// samples of such a key can still be visible in the state.
-func (db *DB) gone(key ChannelKey) bool {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return db.mu.skippedDirs.Contains(key) || db.deleteRunning(key)
-}
 
 // StoredKey is a channel key that the DB holds files for.
 type StoredKey struct {
@@ -81,16 +53,18 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	var keys []StoredKey
 	users, err := db.engine.clockUsers()
 	if err != nil {
 		return nil, err
 	}
 	for key := range db.engine.state.Keys() {
-		if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
-			db.mu.torn.Contains(key) || !db.engine.known(key) {
+		if db.engine.keys.deleting.Contains(key) ||
+			db.engine.keys.skipped.Contains(key) ||
+			db.engine.keys.torn.Contains(key) ||
+			!db.engine.known(key) {
 			continue
 		}
 		keys = append(keys, StoredKey{
@@ -99,18 +73,19 @@ func (db *DB) Keys() ([]StoredKey, error) {
 			Users: slices.Sorted(maps.Keys(users[key])),
 		})
 	}
-	for key := range db.mu.deleting {
+	for key := range db.engine.keys.deleting {
 		keys = append(keys, StoredKey{Key: key, Deleted: true})
 	}
 	// After its Drop, a key leaves deleting while a read can still hold its
 	// directory.
 	for _, key := range db.engine.droppingKeys() {
-		if !db.mu.deleting.Contains(key) && !db.mu.torn.Contains(key) &&
+		if !db.engine.keys.deleting.Contains(key) &&
+			!db.engine.keys.torn.Contains(key) &&
 			!db.engine.known(key) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
 	}
-	for key := range db.mu.skippedDirs {
+	for key := range db.engine.keys.skipped {
 		size, err := db.dirSize(key, func(name string) bool {
 			return name == meta.File || mayHoldSamples(name)
 		})
@@ -119,7 +94,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		}
 		keys = append(keys, StoredKey{Key: key, Size: size})
 	}
-	for key := range db.mu.torn {
+	for key := range db.engine.keys.torn {
 		size, err := db.dirSize(key, mayHoldSamples)
 		if err != nil {
 			return nil, err

@@ -13,10 +13,8 @@ import (
 	"context"
 	"sync/atomic"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/set"
 )
 
 // Open opens a Cesium database on the specified directory. If the directory is not
@@ -55,13 +53,10 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 		historyChanges: changes,
 		engine:         e,
 	}
-	db.mu.skippedDirs = set.New[channel.Key]()
-	db.mu.removeFailed = make(map[channel.Key]error)
-	db.mu.removed = make(chan struct{})
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}
-	if len(db.mu.deleting) > 0 {
+	if len(db.engine.keys.deleting) > 0 {
 		e.askDelete()
 	}
 	return db, nil

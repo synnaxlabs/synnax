@@ -1,0 +1,229 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+)
+
+// keys holds the keys that a call may not use as those of stored channels, because of a
+// delete or of what Open found in their directory, and the keys that no open may pick
+// as a clock. Its lock is taken before that of cover. A delete holds it while it logs
+// its intents, so no writer opens on a key whose intent is on its way to the log.
+type keys struct {
+	// torn holds the keys whose directory holds no segment that the state names: a
+	// directory that Open finds with a file other than a segment, check, undone, or
+	// channel file, or one that a removal left when it failed or stopped after its
+	// Drop. A Delete removes its files.
+	torn set.Set[ChannelKey]
+	// deleting holds the keys whose delete Run has not finished.
+	deleting set.Set[ChannelKey]
+	// failed holds the failed removal of each deleted key until a later delete of the
+	// key asks for its removal again.
+	failed map[ChannelKey]error
+	// held holds each deleted key that the last removal pass left for other keys to go
+	// first, such as a clock that the segments of deleted channels still use.
+	held set.Set[ChannelKey]
+	// removed closes, and a new one replaces it, when a removal ends or fails and when
+	// Run returns, so that waitRemoved looks again.
+	removed chan struct{}
+	// runEnded is true once the engine stopped, after which no removal runs.
+	runEnded bool
+	// recorded holds the clocks that SetRecordedClocks named last, or nil before its
+	// first call.
+	recorded set.Set[ChannelKey]
+	// skipped holds the keys of the channel directories that Open skipped. Their files
+	// stay until a Delete of their key.
+	skipped set.Set[ChannelKey]
+	sync.RWMutex
+}
+
+func newKeys() keys {
+	return keys{
+		torn:     set.New[ChannelKey](),
+		deleting: set.New[ChannelKey](),
+		skipped:  set.New[ChannelKey](),
+		failed:   make(map[ChannelKey]error),
+		removed:  make(chan struct{}),
+	}
+}
+
+// signal wakes each waitRemoved. The caller holds the lock.
+func (k *keys) signal() {
+	close(k.removed)
+	k.removed = make(chan struct{})
+}
+
+// markTorn marks torn a key whose directory a removal left after its Drop.
+func (k *keys) markTorn(key ChannelKey) {
+	k.Lock()
+	defer k.Unlock()
+	k.torn.Add(key)
+}
+
+// markDeleting marks the clocks whose delete intent a range delete logged.
+func (k *keys) markDeleting(clocks []ChannelKey) {
+	k.Lock()
+	defer k.Unlock()
+	k.deleting.Add(clocks...)
+}
+
+// markAsked marks logged, the keys whose delete intents a delete of asked logged, and
+// forgets the failed removals of asked, so that Run tries them again. The caller holds
+// the lock.
+func (k *keys) markAsked(logged, asked []ChannelKey) {
+	for _, key := range logged {
+		k.skipped.Remove(key)
+		k.torn.Remove(key)
+		k.deleting.Add(key)
+	}
+	k.retry(asked)
+}
+
+// retry forgets the failed removal of each key of asked in a delete, and reports
+// whether any is. The caller holds the lock.
+func (k *keys) retry(asked []ChannelKey) (found bool) {
+	for _, key := range asked {
+		if k.deleting.Contains(key) {
+			delete(k.failed, key)
+			found = true
+		}
+	}
+	return found
+}
+
+// removals reports whether no delete waits for Run, and returns the keys whose removal
+// failed.
+func (k *keys) removals() (idle bool, failed set.Set[ChannelKey]) {
+	k.RLock()
+	defer k.RUnlock()
+	return len(k.deleting) == 0, set.New(slices.Collect(maps.Keys(k.failed))...)
+}
+
+// hold keeps the keys that a removal pass left for other keys to go first.
+func (k *keys) hold(pending set.Set[ChannelKey]) {
+	k.Lock()
+	defer k.Unlock()
+	k.held = pending
+	k.signal()
+}
+
+// removalEnded ends the removal of key, which err failed unless Run stopped it.
+// dropped is true once the Drop of key is durable. The key is then torn unless its
+// files went.
+func (k *keys) removalEnded(key ChannelKey, dropped, stopped bool, err error) {
+	k.Lock()
+	defer k.Unlock()
+	if dropped {
+		k.deleting.Remove(key)
+		if err != nil && !errors.Is(err, errUnsynced) {
+			k.torn.Add(key)
+		}
+	}
+	if err == nil {
+		delete(k.failed, key)
+	} else if !stopped {
+		k.failed[key] = err
+	}
+	k.signal()
+}
+
+// end wakes each waitRemoved once the engine stopped, as no removal follows.
+func (k *keys) end() {
+	k.Lock()
+	defer k.Unlock()
+	k.runEnded = true
+	k.signal()
+}
+
+// waitRemoved waits as WaitRemoved of the DB does.
+func (k *keys) waitRemoved(ctx context.Context, asked []ChannelKey) error {
+	for {
+		k.RLock()
+		done, err := k.removalsDone(asked)
+		changed := k.removed
+		k.RUnlock()
+		if done {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// removalsDone reports whether the removals of asked ended, and returns the failed
+// removal of a key, the failed removal of another key while a key of asked waits for
+// other keys, or an error when Run returned first. The caller holds the lock.
+func (k *keys) removalsDone(asked []ChannelKey) (bool, error) {
+	var pending []ChannelKey
+	for _, key := range asked {
+		if err, failed := k.failed[key]; failed {
+			return true, err
+		}
+		if k.deleting.Contains(key) {
+			pending = append(pending, key)
+		}
+	}
+	if len(pending) == 0 {
+		return true, nil
+	}
+	if slices.ContainsFunc(pending, k.held.Contains) {
+		for _, key := range slices.Sorted(maps.Keys(k.failed)) {
+			return true, k.failed[key]
+		}
+	}
+	if k.runEnded {
+		return true, errors.Newf(
+			"run returned before the removal of the files of channels %v",
+			pending,
+		)
+	}
+	return false, nil
+}
+
+// deleteRunning reports whether the delete of key has not finished. The caller holds
+// the lock of the keys.
+func (e *engine) deleteRunning(key ChannelKey) bool {
+	return e.keys.deleting.Contains(key) || e.dropping(key)
+}
+
+// usable returns nil when a call may use key, and otherwise the error of a call that
+// names it: one that wraps ErrMetaInvalid when Open skipped the directory of key, and
+// ErrChannelNotFound when a delete of key has not finished. The samples of such a key
+// can still be visible in the state. The caller holds the lock of the keys.
+func (e *engine) usable(key ChannelKey) error {
+	if e.keys.skipped.Contains(key) {
+		return channel.Wrap(key, errors.Wrap(
+			ErrMetaInvalid,
+			"Open skipped the directory of the channel",
+		))
+	}
+	if e.deleteRunning(key) {
+		return channel.Wrap(key, channel.ErrNotFound)
+	}
+	return nil
+}
+
+// gone reports whether usable refuses key.
+func (e *engine) gone(key ChannelKey) bool {
+	e.keys.RLock()
+	defer e.keys.RUnlock()
+	return e.usable(key) != nil
+}

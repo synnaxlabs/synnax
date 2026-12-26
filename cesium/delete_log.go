@@ -35,29 +35,29 @@ import (
 // intent for each key in one entry, and returns once the entry is durable. Run then
 // removes their files. A key that already has a live intent gets no new intent, and Run
 // tries its removal again. A clock with no channel gets an intent only when no key
-// outside keys stays on it. It takes db.mu only for the entry: the wait for a delete in
-// flight on a clock of keys, and the load of the users of each clock in parts, come
-// before it. It returns ErrDBClosed after Close, or when the stop of Run closed the log
-// first.
+// outside keys stays on it. It takes the lock of the keys only for the entry: the wait
+// for a delete in flight on a clock of keys, and the load of the users of each clock in
+// parts, come before it. It returns ErrDBClosed after Close, or when the stop of Run
+// closed the log first.
 func (db *DB) deleteLog(asked []ChannelKey) error {
 	asked = lo.Uniq(asked)
 	for {
 		// isClock can read a part, so it runs between the locks, and only for the keys
 		// that can be hidden clocks. A writer can turn a clock into a data key in
 		// between. The delete then ends it as a clock, which logs the same intent.
-		db.mu.RLock()
+		db.engine.keys.RLock()
 		maybe := lo.Filter(asked, func(key ChannelKey, _ int) bool {
 			return db.mayHideClock(key)
 		})
-		db.mu.RUnlock()
+		db.engine.keys.RUnlock()
 		checked, own := set.New(maybe...), db.engine.clocksAmong(maybe)
-		db.mu.Lock()
+		db.engine.keys.Lock()
 		if db.closed.Load() {
-			db.mu.Unlock()
+			db.engine.keys.Unlock()
 			return ErrDBClosed
 		}
 		keys, clocks, ok := db.splitDelete(asked, own, checked)
-		db.mu.Unlock()
+		db.engine.keys.Unlock()
 		if !ok {
 			continue
 		}
@@ -70,9 +70,9 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 				return err
 			}
 		}
-		db.mu.Lock()
+		db.engine.keys.Lock()
 		err = db.logDelete(asked, own, checked, keys, clocks, d)
-		db.mu.Unlock()
+		db.engine.keys.Unlock()
 		if !errors.Is(err, state.ErrStale) {
 			return err
 		}
@@ -82,14 +82,14 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 // splitDelete returns the keys of asked that Delete gives an intent, and apart from
 // them the hidden clocks of asked, where own holds the keys of checked that store their
 // own stamps. It returns false when a key outside checked can now be a hidden clock.
-// The caller holds db.mu.
+// The caller holds the lock of the keys.
 func (db *DB) splitDelete(
 	asked []ChannelKey,
 	own, checked set.Set[ChannelKey],
 ) (keys, clocks []ChannelKey, ok bool) {
 	for _, key := range asked {
 		switch {
-		case db.mu.deleting.Contains(key):
+		case db.engine.keys.deleting.Contains(key):
 		case db.mayHideClock(key) && !checked.Contains(key):
 			return nil, nil, false
 		case own.Contains(key) && db.mayHideClock(key):
@@ -107,7 +107,7 @@ func (db *DB) splitDelete(
 // asked, own and checked, through d, the delete that the engine began for clocks, or
 // nil when clocks is empty. It returns an error that wraps state.ErrStale, and logs
 // nothing, when keys or clocks changed since the split, or when d must begin again. The
-// caller holds db.mu.
+// caller holds the lock of the keys.
 func (db *DB) logDelete(
 	asked []ChannelKey,
 	own, checked set.Set[ChannelKey],
@@ -137,30 +137,15 @@ func (db *DB) logDelete(
 		}
 	}
 	if len(keys) == 0 {
-		retried := lo.Filter(asked, func(key ChannelKey, _ int) bool {
-			return db.mu.deleting.Contains(key)
-		})
-		for _, key := range retried {
-			delete(db.mu.removeFailed, key)
-		}
-		if len(retried) > 0 {
+		if db.engine.keys.retry(asked) {
 			db.engine.askDelete()
 		}
 		return nil
 	}
 	for _, key := range keys {
 		db.engine.dropReads(key)
-		db.mu.skippedDirs.Remove(key)
-		db.mu.torn.Remove(key)
-		db.mu.deleting.Add(key)
 	}
-	// The delete asks again for the removal of each key of asked that a failed removal
-	// left, as well as of keys.
-	for _, key := range asked {
-		if db.mu.deleting.Contains(key) {
-			delete(db.mu.removeFailed, key)
-		}
-	}
+	db.engine.keys.markAsked(keys, asked)
 	db.deletes.Add(1)
 	db.engine.askDelete()
 	return nil
@@ -202,14 +187,9 @@ func (e *engine) logIntents(d *state.Delete) ([]ChannelKey, error) {
 // writer claims. The close of a writer asks for it again. A clock goes only once no
 // other key stores a segment on it and no channel names it as its index, so it keeps
 // its intent until then. A key whose removal failed waits for its next delete or the
-// next Open. It first marks torn each key whose directory a removal on the executor
-// left. removeDeleted returns when ctx ends.
+// next Open. removeDeleted returns when ctx ends.
 func (db *DB) removeDeleted(ctx context.Context) {
-	db.mu.Lock()
-	db.mu.torn.Add(db.engine.takeFailed()...)
-	idle := len(db.mu.deleting) == 0
-	failed := set.New(slices.Collect(maps.Keys(db.mu.removeFailed))...)
-	db.mu.Unlock()
+	idle, failed := db.engine.keys.removals()
 	if idle {
 		return
 	}
@@ -244,7 +224,9 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			used, err := db.engine.usedInParts(key, kills)
 			if err != nil {
 				pending.Remove(key)
-				db.failRemoval(key, err)
+				err = removeFailedError(key, err)
+				db.engine.keys.removalEnded(key, false, false, err)
+				db.errorHandler(err)
 				continue
 			}
 			if used {
@@ -260,10 +242,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			progress = true
 		}
 	}
-	db.mu.Lock()
-	db.mu.held = pending
-	db.signalRemoved()
-	db.mu.Unlock()
+	db.engine.keys.hold(pending)
 }
 
 // removeKey removes the files of the deleted key, and reports whether its Drop is
@@ -278,21 +257,10 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		err = db.removeDropped(ctx, key, sequence)
 	}
 	stopped := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
-	db.mu.Lock()
-	if dropped {
-		db.mu.deleting.Remove(key)
-		if err != nil && !errors.Is(err, errUnsynced) {
-			db.mu.torn.Add(key)
-		}
-	}
-	if err == nil {
-		delete(db.mu.removeFailed, key)
-	} else if !stopped {
+	if err != nil && !stopped {
 		err = removeFailedError(key, err)
-		db.mu.removeFailed[key] = err
 	}
-	db.signalRemoved()
-	db.mu.Unlock()
+	db.engine.keys.removalEnded(key, dropped, stopped, err)
 	switch {
 	case err == nil:
 	case stopped:
@@ -305,23 +273,6 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		db.errorHandler(err)
 	}
 	return dropped
-}
-
-// failRemoval keeps the failed removal err of key for WaitRemoved, and sends it to the
-// error handler.
-func (db *DB) failRemoval(key ChannelKey, err error) {
-	err = removeFailedError(key, err)
-	db.mu.Lock()
-	db.mu.removeFailed[key] = err
-	db.signalRemoved()
-	db.mu.Unlock()
-	db.errorHandler(err)
-}
-
-// signalRemoved wakes each WaitRemoved. The caller holds db.mu.
-func (db *DB) signalRemoved() {
-	close(db.mu.removed)
-	db.mu.removed = make(chan struct{})
 }
 
 // WaitRemoved returns nil once the removal by Run ended for each key of keys. It
@@ -337,50 +288,7 @@ func (db *DB) signalRemoved() {
 // returns an error when Run returns before the removals end, and ctx.Err() when ctx
 // ends.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
-	for {
-		db.mu.RLock()
-		done, err := db.removalsDone(keys)
-		changed := db.mu.removed
-		db.mu.RUnlock()
-		if done {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-changed:
-		}
-	}
-}
-
-// removalsDone reports whether the removals of keys ended, and returns the failed
-// removal of a key, the failed removal of another key while a key of keys waits for
-// other keys, or an error when Run returned first. The caller holds db.mu.
-func (db *DB) removalsDone(keys []ChannelKey) (bool, error) {
-	var pending []ChannelKey
-	for _, key := range keys {
-		if err, failed := db.mu.removeFailed[key]; failed {
-			return true, err
-		}
-		if db.mu.deleting.Contains(key) {
-			pending = append(pending, key)
-		}
-	}
-	if len(pending) == 0 {
-		return true, nil
-	}
-	if slices.ContainsFunc(pending, db.mu.held.Contains) {
-		for _, key := range slices.Sorted(maps.Keys(db.mu.removeFailed)) {
-			return true, db.mu.removeFailed[key]
-		}
-	}
-	if db.mu.runEnded {
-		return true, errors.Newf(
-			"run returned before the removal of the files of channels %v",
-			pending,
-		)
-	}
-	return false, nil
+	return db.engine.keys.waitRemoved(ctx, keys)
 }
 
 // usedInParts reports whether a part holds a live record of another key on clock. kills
@@ -567,9 +475,10 @@ func (db *DB) restartError() error {
 // deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
 // claims tr in every key at once, builds the cuts of each key with data in tr, and logs
 // their Tombstones in one entry, each key before its clocks, so the delete is all or
-// nothing. It holds db.mu only while it reads the channels. It returns the history
-// change of each key that it removed data from. It refuses a range that starts after it
-// ends. It waits for the orphan pass of Run, or returns the error of ctx.
+// nothing. It holds the lock of the keys only while it reads the channels. It returns
+// the history change of each key that it removed data from. It refuses a range that
+// starts after it ends. It waits for the orphan pass of Run, or returns the error of
+// ctx.
 func (db *DB) deleteTimeRangeLog(
 	ctx context.Context,
 	keys []ChannelKey,
@@ -635,9 +544,9 @@ func (db *DB) clocksLog(
 	// The registered count keeps each part that the reads of parts use.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
-	db.mu.RLock()
+	db.engine.keys.RLock()
 	maybe := db.mayHideClocks(keys)
-	db.mu.RUnlock()
+	db.engine.keys.RUnlock()
 	if len(maybe) == 0 {
 		return nil, nil
 	}
@@ -696,7 +605,7 @@ func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
 }
 
 // mayHideClocks returns each stored key that is not one of keys and for which
-// mayHideClock reports true. The caller holds db.mu.
+// mayHideClock reports true. The caller holds the lock of the keys.
 func (db *DB) mayHideClocks(keys []ChannelKey) []ChannelKey {
 	asked := set.New(keys...)
 	var maybe []ChannelKey
@@ -835,7 +744,7 @@ func (db *DB) readRangeDelete(
 	if tr.Start == tr.End {
 		return keys, nil, drops, nil
 	}
-	// isClock can read a part, so it runs after db.mu is free.
+	// isClock can read a part, so it runs after the lock of the keys is free.
 	hidden = lo.Filter(maybe, func(k ChannelKey, _ int) bool {
 		return db.engine.isClock(k)
 	})
@@ -901,19 +810,19 @@ func (e *engine) clocksLast(
 }
 
 // readRangeKeys returns the keys of clocks outside keys for which mayHideClock reports
-// true, and the count of Drops that the state applied, all under db.mu. It returns the
-// errors of readRangeDelete.
+// true, and the count of Drops that the state applied, all under the lock of the keys.
+// It returns the errors of readRangeDelete.
 func (db *DB) readRangeKeys(
 	keys, clocks []ChannelKey,
 ) (maybe []ChannelKey, drops uint64, err error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
+	db.engine.keys.Lock()
+	defer db.engine.keys.Unlock()
 	if db.closed.Load() {
 		return nil, 0, ErrDBClosed
 	}
 	for _, k := range keys {
-		if db.mu.skippedDirs.Contains(k) || db.deleteRunning(k) {
-			return nil, 0, db.noChannelError(k)
+		if err := db.engine.usable(k); err != nil {
+			return nil, 0, err
 		}
 	}
 	maybe = lo.Filter(lo.Uniq(clocks), func(k ChannelKey, _ int) bool {
@@ -925,9 +834,7 @@ func (db *DB) readRangeKeys(
 // endClocks marks the clocks whose delete intent a range delete logged as deleting,
 // and asks Run to remove their files.
 func (db *DB) endClocks(clocks []ChannelKey) {
-	db.mu.Lock()
-	db.mu.deleting.Add(clocks...)
-	db.mu.Unlock()
+	db.engine.keys.markDeleting(clocks)
 	db.deletes.Add(1)
 	db.engine.askDelete()
 }

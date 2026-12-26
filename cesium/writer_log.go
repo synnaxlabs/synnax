@@ -391,8 +391,8 @@ func (db *DB) namedClock(cfg WriterConfig) (channel.Channel, error) {
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
 // and the channels of cfg and is not open yet, against the samples of source when it is
 // not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
-// no start. It holds db.mu only while it reads the channels of cfg, since the open of
-// the state writer can wait.
+// no start. It holds the lock of the keys only while it reads the channels of cfg,
+// since the open of the state writer can wait.
 func (db *DB) newLogGroup(
 	cfg WriterConfig,
 	i int,
@@ -531,12 +531,12 @@ func (db *DB) readLogChannels(
 	}, nil
 }
 
-// checkWriterKeys checks under db.mu that cfg gives a type for each of its keys, and
-// for its clock unless noClock, and that no key is in a delete or in a directory that
-// Open skipped. It returns ErrDBClosed when db is closed.
+// checkWriterKeys checks under the lock of the keys that cfg gives a type for each of
+// its keys, and for its clock unless noClock, and that no key is in a delete or in a
+// directory that Open skipped. It returns ErrDBClosed when db is closed.
 func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -547,8 +547,8 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 				"the writer gives no data type for the channel",
 			)), "types")
 		}
-		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
-			return db.noChannelError(key)
+		if err := db.engine.usable(key); err != nil {
+			return err
 		}
 		return nil
 	}

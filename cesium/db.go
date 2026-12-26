@@ -14,7 +14,6 @@ package cesium
 
 import (
 	"context"
-	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -125,39 +123,12 @@ type DB struct {
 	guard skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
-	// deletes counts the channel deletes. It grows after the delete takes the channels
-	// out of mu, so a read can skip its check of mu while it holds.
+	// deletes counts the channel deletes. It grows after the delete marks its channels
+	// in the keys of the engine, so a read can skip its check of them while it holds.
 	deletes atomic.Uint64
 	// run orders the start of Run against Close, and started is true once Run began.
 	run     lifetime.Guard
 	started atomic.Bool
-	mu      struct {
-		// torn holds the keys whose directory holds no segment that the state names: a
-		// directory that Open finds with a file other than a segment, check, undone, or
-		// channel file, or one that a removal left when it failed or stopped after its
-		// Drop. A Delete removes its files.
-		torn set.Set[ChannelKey]
-		// deleting holds the keys whose delete Run has not finished.
-		deleting set.Set[ChannelKey]
-		// removeFailed holds the failed removal of each deleted key until a later
-		// delete of the key asks for its removal again.
-		removeFailed map[ChannelKey]error
-		// held holds each deleted key that the last removal pass left for other keys to
-		// go first, such as a clock that the segments of deleted channels still use.
-		held set.Set[ChannelKey]
-		// removed closes, and a new one replaces it, when a removal ends or fails and
-		// when Run returns, so that WaitRemoved looks again.
-		removed chan struct{}
-		// runEnded is true once the engine stopped, after which no removal runs.
-		runEnded bool
-		// recorded holds the clocks that SetRecordedClocks named last, or nil before
-		// its first call.
-		recorded set.Set[ChannelKey]
-		// skippedDirs holds the keys of the channel directories that Open skipped.
-		// Their files stay until a Delete of their key.
-		skippedDirs set.Set[ChannelKey]
-		sync.RWMutex
-	}
 }
 
 // Identity is the identity of a database, and what the Open that returned it did.
@@ -228,11 +199,11 @@ func (db *DB) Read(
 // Metrics returns current metrics for the database.
 func (db *DB) Metrics() Metrics {
 	db.guard.check()
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	var size telem.Size
 	for key := range db.engine.state.Keys() {
-		if !db.mu.deleting.Contains(key) {
+		if !db.engine.keys.deleting.Contains(key) {
 			size += storedSize(db.engine.state.Channel(key))
 		}
 	}
@@ -259,10 +230,7 @@ func (db *DB) Run(ctx context.Context) error {
 // removal follows.
 func (db *DB) runEngine(ctx context.Context) error {
 	err := db.engine.run(ctx, db.removeDeleted)
-	db.mu.Lock()
-	db.mu.runEnded = true
-	db.signalRemoved()
-	db.mu.Unlock()
+	db.engine.keys.end()
 	return err
 }
 
@@ -284,9 +252,9 @@ func (db *DB) Close(ctx context.Context) error {
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
-	db.mu.Lock()
+	db.engine.keys.Lock()
 	db.closed.Store(true)
-	db.mu.Unlock()
+	db.engine.keys.Unlock()
 	if !first {
 		return nil
 	}

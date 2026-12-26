@@ -140,6 +140,8 @@ type engine struct {
 	stored set.Set[ChannelKey]
 	// cover holds the dead segments until their files may go.
 	cover cover
+	// keys holds the keys that a call may not use, and the recorded clocks.
+	keys keys
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes chan struct{}
 	// closeErr is the error that run returns, which Close of the DB returns again.
@@ -251,6 +253,7 @@ func newEngine(o *options) *engine {
 		reserve:         o.logDeleteReserve,
 		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),
 		cover:           newCover(),
+		keys:            newKeys(),
 		appends:         newAppendGate(),
 		drained:         make(chan struct{}),
 		logStopped:      make(chan struct{}),

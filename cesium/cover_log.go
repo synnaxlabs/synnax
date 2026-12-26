@@ -202,9 +202,6 @@ type cover struct {
 	// dropped holds each key that a Drop took out of the state and whose directory has
 	// not gone.
 	dropped map[ChannelKey]droppedKey
-	// failed holds the dropped keys whose directory a removal on the executor failed to
-	// remove, until removeDeleted marks them torn.
-	failed set.Set[ChannelKey]
 	// closed is true once the engine closes. From then on, free takes no file.
 	closed bool
 	// oldFiles counts, for each old data file, the version 0 segments that name it and
@@ -243,7 +240,6 @@ func newCover() cover {
 		unlinking: map[ChannelKey]int{},
 		unlinked:  make(chan struct{}),
 		dropped:   map[ChannelKey]droppedKey{},
-		failed:    make(set.Set[ChannelKey]),
 		oldFiles:  map[oldFile]int{},
 	}
 }
@@ -285,8 +281,8 @@ func (c *cover) waitAll() {
 }
 
 // unlinkLater unlinks what free took on the executor, then removes each directory that
-// is due, and sends each failure to the error handler. It asks Run to mark torn each
-// key whose directory stays.
+// is due, and sends each failure to the error handler. It marks torn each key whose
+// directory stays.
 func (e *engine) unlinkLater(f freed) {
 	if len(f.dead) == 0 && len(f.dirs) == 0 && len(f.parts) == 0 {
 		return
@@ -306,33 +302,16 @@ func (e *engine) unlinkLater(f freed) {
 				ErrCleanFailed,
 			))
 		}
-		failed := false
 		for _, key := range dirs {
 			if err = e.removeDir(key); err == nil {
 				continue
 			}
 			e.errorHandler(removeFailedError(key, err))
 			if !errors.Is(err, errUnsynced) {
-				e.cover.Lock()
-				e.cover.failed.Add(key)
-				e.cover.Unlock()
-				failed = true
+				e.keys.markTorn(key)
 			}
 		}
-		if failed {
-			e.askDelete()
-		}
 	})
-}
-
-// takeFailed returns the keys whose directory a removal on the executor failed to
-// remove, and forgets them.
-func (e *engine) takeFailed() []ChannelKey {
-	e.cover.Lock()
-	defer e.cover.Unlock()
-	keys := e.cover.failed.Slice()
-	e.cover.failed = make(set.Set[ChannelKey])
-	return keys
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
