@@ -10,9 +10,9 @@
 import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Table } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import type { DragEvent, ReactElement } from "react";
 
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
@@ -26,10 +26,9 @@ interface Item {
   name: string;
 }
 
-const ITEMS: Item[] = Object.values(Table.Cell.REGISTRY).map(({ key, name }) => ({
-  key,
-  name,
-}));
+const ITEMS: Item[] = record
+  .entries(Table.Cell.REGISTRY)
+  .map(([key, { name }]) => ({ key, name }));
 
 const HAUL_DRAG_PROPS: Haul.UseDragProps = { type: "Table-Cells", key: "cells" };
 
@@ -41,7 +40,6 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
   const cells = Table.useCells({ cellKeys: selected });
   const changeVariant = useChangeVariant();
   const dispatch = Session.useDispatch();
-  const handleError = Status.useErrorHandler();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);
   if (item == null) return null;
   const { key: variant, name } = item;
@@ -49,11 +47,10 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
   const current =
     cells.size > 0 && [...cells.values()].every((c) => c.variant === variant);
   const handleClick = (): void =>
-    handleError(async () => {
-      const changed = await changeVariant(selected, variant);
-      if (changed && changing)
+    changeVariant(selected, variant, () => {
+      if (changing)
         dispatch(Session.Table.selectToolbarTab({ key, tab: "properties" }));
-    }, "Failed to change cell type");
+    });
   const handleDragStart = (event: DragEvent<HTMLElement>): void =>
     startDrag({
       event,

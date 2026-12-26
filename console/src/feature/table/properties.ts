@@ -79,7 +79,7 @@ export interface Clipboard {
  * paste time.
  */
 export const useClipboard = (): Clipboard => {
-  const getCurrent = Table.useGetCurrent({ key: Table.useKey() });
+  const getCurrent = Table.useGetCurrent();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
   const sessionDispatch = Session.useDispatch();

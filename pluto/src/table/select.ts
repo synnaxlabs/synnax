@@ -10,7 +10,7 @@
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { box, xy } from "@synnaxlabs/x";
+import { type box, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
 import {
@@ -19,6 +19,7 @@ import {
   nextCellPosition,
   type RowLayout,
 } from "@/table/layout";
+import { pointIn } from "@/table/sizing";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -126,9 +127,8 @@ export const useSelect = ({
       const block = blockRef.current;
       if (ref.current == null || block == null) return;
       const rows = rowsRef.current;
-      const { x, y } = box.topLeft(box.construct(ref.current));
-      const row = rows.at(indexAt(rows, e.clientY - y - inset));
-      const head = row?.cells[indexAt(columnsRef.current, e.clientX - x - inset)];
+      const { x, y } = pointIn(ref.current, inset, e);
+      const head = rows.at(indexAt(rows, y))?.cells[indexAt(columnsRef.current, x)];
       if (head != null && head !== block.head)
         selectBlock({ anchor: block.anchor, head });
     },
@@ -216,7 +216,7 @@ export const useSelect = ({
       press(rowsRef.current[index]?.cells ?? [], e, ({ y }) => ({ x: 0, y })),
     selectColumn: (index, e) =>
       press(
-        rowsRef.current.flatMap(({ cells }) => cells[index] ?? []),
+        rowsRef.current.map(({ cells }) => cells[index]),
         e,
         ({ x }) => ({ x, y: 0 }),
       ),

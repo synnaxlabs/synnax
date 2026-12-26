@@ -9,7 +9,7 @@
 
 import "@/table/cells/Readout.css";
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -31,12 +31,9 @@ import { StringValue } from "@/vis/stringValue";
 import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
-export const readoutConfigZ = table.readoutCellConfigZ;
-export type ReadoutConfig = table.ReadoutCellConfig;
-
 interface KindProps
   extends
-    VariantProps<ReadoutConfig>,
+    VariantProps<table.ReadoutCellConfig>,
     Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
 
 const STATE = CSS.variable("table-state");
@@ -334,7 +331,7 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = (props: VariantProps<ReadoutConfig>): ReactElement => {
+export const Readout = (props: VariantProps<table.ReadoutCellConfig>): ReactElement => {
   const { kind, loading, deleted } = BaseReadout.useKind(props);
   const Kind = KINDS[kind];
   return <Kind {...props} loading={loading} deleted={deleted} />;

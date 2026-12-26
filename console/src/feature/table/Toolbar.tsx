@@ -18,7 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Access, Color, Panel as PPanel, Properties, Table } from "@synnaxlabs/pluto";
+import { Color, Panel as PPanel, Properties, Table } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -33,6 +33,7 @@ import {
 } from "@/feature/table/Format";
 import { SizeSection } from "@/feature/table/Size";
 import { useChanging } from "@/feature/table/useChanging";
+import { useView } from "@/feature/table/view";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -48,9 +49,7 @@ const path = deep.path<{ variant: Table.Cell.Variant }>();
 const Internal = (): ReactElement => {
   const key = Table.useKey();
   const name = Table.useName();
-  const editable = Session.Table.useSelectEditable();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const canEdit = hasUpdatePermission && editable;
+  const { editing } = useView();
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
   const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
   const liveCellCount = cellsByKey.size;
@@ -90,7 +89,7 @@ const Internal = (): ReactElement => {
                 <Breadcrumb.Segment color={9}>{liveCellCount} cells</Breadcrumb.Segment>
               )}
             </Breadcrumb.Breadcrumb>
-            {canEdit && liveCellCount > 0 && (
+            {editing && liveCellCount > 0 && (
               <Base.Change
                 noun="cell type"
                 name={variant == null ? "Mixed" : Table.Cell.REGISTRY[variant].name}
@@ -109,7 +108,7 @@ const Internal = (): ReactElement => {
                 resourceID={table.resourceID(key)}
               />
             </Flex.Box>
-            {canEdit && (
+            {editing && (
               <Tabs.Selector>
                 <Tabs.Tab itemKey="cells">Cells</Tabs.Tab>
                 <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
@@ -117,7 +116,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
         </Base.Header>
-        {canEdit ? (
+        {editing ? (
           <>
             <Tabs.Content itemKey="cells">
               <Cells />
@@ -202,16 +201,13 @@ interface NotEditableContentProps {
 }
 
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
-  const key = Table.useKey();
-  const dispatch = Session.useDispatch();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const isAcquired = Session.Table.useSelectControlIsAcquired();
+  const { canEdit, isAcquired, toggleEditing } = useView();
   const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
     <Empty.Action
       message={`${name} is not editable`}
-      action={hasUpdatePermission ? action : undefined}
-      onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
+      action={canEdit ? action : undefined}
+      onClick={toggleEditing}
     />
   );
 };

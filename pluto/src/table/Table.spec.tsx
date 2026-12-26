@@ -29,6 +29,7 @@ import type { z } from "zod";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
@@ -1343,6 +1344,18 @@ describe("Table", () => {
       c.press("ArrowLeft", SHIFT);
       c.press("ArrowLeft", SHIFT);
       c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    // Each row takes the corners, so new ones render every row again.
+    it("should not work out the lines or the corners again for a new selection", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      const construct = vi.spyOn(Borders, "construct");
+      const corners = vi.spyOn(Borders, "corners");
+      c.press("ArrowDown");
+      c.expectSelected("b3");
+      expect(construct).not.toHaveBeenCalled();
+      expect(corners).not.toHaveBeenCalled();
     });
 
     it("should start a new block after a click on the same cell", async () => {

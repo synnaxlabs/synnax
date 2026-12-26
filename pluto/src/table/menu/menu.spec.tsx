@@ -78,10 +78,8 @@ describe("Table.Menu", () => {
     copy: vi.fn(),
     paste: vi.fn(),
     erase: vi.fn(),
-    addRows: vi.fn(),
-    addColumns: vi.fn(),
-    removeRows: vi.fn(),
-    removeColumns: vi.fn(),
+    insert: vi.fn(),
+    remove: vi.fn(),
     ...props,
   });
 
@@ -195,26 +193,26 @@ describe("Table.Menu", () => {
     ["Add 2 rows above", { index: 0, count: 2, like: 0 }],
     ["Add 2 rows below", { index: 2, count: 2, like: 1 }],
   ])("should add rows like the nearest one: %s", (name, options) => {
-    const { addRows } = renderMenu({ cells: ["a", "e"] });
+    const { insert } = renderMenu({ cells: ["a", "e"] });
     fireEvent.click(screen.getByText(name));
-    expect(addRows).toHaveBeenCalledExactlyOnceWith(options);
+    expect(insert).toHaveBeenCalledExactlyOnceWith("y", options);
   });
 
   it.each([
     ["Add 2 columns left", { index: 1, count: 2, like: 1 }],
     ["Add 2 columns right", { index: 3, count: 2, like: 2 }],
   ])("should add columns like the nearest one: %s", (name, options) => {
-    const { addColumns } = renderMenu({ cells: ["b", "f"] });
+    const { insert } = renderMenu({ cells: ["b", "f"] });
     fireEvent.click(screen.getByText(name));
-    expect(addColumns).toHaveBeenCalledExactlyOnceWith(options);
+    expect(insert).toHaveBeenCalledExactlyOnceWith("x", options);
   });
 
   it("should delete rows and columns by their keys", () => {
-    const { removeRows, removeColumns } = renderMenu({ cells: ["a", "f"] });
+    const { remove } = renderMenu({ cells: ["a", "f"] });
     fireEvent.click(screen.getByText("Delete 2 rows"));
-    expect(removeRows).toHaveBeenCalledExactlyOnceWith(["row-0", "row-1"]);
+    expect(remove).toHaveBeenLastCalledWith("y", ["row-0", "row-1"]);
     fireEvent.click(screen.getByText("Delete 2 columns"));
-    expect(removeColumns).toHaveBeenCalledExactlyOnceWith(["col-0", "col-2"]);
+    expect(remove).toHaveBeenLastCalledWith("x", ["col-0", "col-2"]);
   });
 
   it("should show the keys of the commands", () => {

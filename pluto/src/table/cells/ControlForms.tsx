@@ -94,10 +94,10 @@ export const ButtonForm = (props: FormProps): ReactElement => {
   );
 };
 
-interface SettableFormProps extends ControlFormProps {}
-
-// The form of a control that shows a state. The children go after the state channel.
-const SettableForm = ({ children, ...rest }: SettableFormProps): ReactElement => (
+/**
+ * The form of a control that follows a state. The children go after the state channel.
+ */
+export const SettableForm = ({ children, ...rest }: ControlFormProps): ReactElement => (
   <ControlForm {...rest}>
     <Command.StateSection>{children}</Command.StateSection>
     <Form.Section title="Command">
@@ -108,10 +108,6 @@ const SettableForm = ({ children, ...rest }: SettableFormProps): ReactElement =>
       <Staleness.TimeoutField />
     </Form.Section>
   </ControlForm>
-);
-
-export const SwitchForm = (props: FormProps): ReactElement => (
-  <SettableForm {...props} />
 );
 
 export const SetpointForm = (props: FormProps): ReactElement => (

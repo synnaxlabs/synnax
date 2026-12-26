@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import type { table } from "@synnaxlabs/client";
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
@@ -16,11 +16,11 @@ import type { ClipboardEvent, ClipboardEventHandler, RefObject } from "react";
 
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import { setCellFillColor } from "@/table/format";
 import { growTo } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/layout";
-import { useDispatch, useGetCurrent } from "@/table/queries";
-import { type Need, widen } from "@/table/sizing";
+import { type Copy, place } from "@/table/place";
+import { useGetCurrent, useSingleDispatch } from "@/table/queries";
+import { Scope } from "@/table/scope";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
 // the clipboard without it.
@@ -41,7 +41,7 @@ const describe = (p: Payload): string => strings.count(p.cells.length, "cell");
 
 export interface UseClipboardParams {
   key: table.Key;
-  selected?: string[];
+  selected: string[];
   /**
    * Receives every cell that a paste wrote. A paste starts at the top left of a
    * selected block, and fills it when it holds a whole number of copies. Any other
@@ -93,15 +93,15 @@ const tile = (cells: CellPayload[], rows: number, cols: number): CellPayload[] =
   ).flat();
 };
 
-export const useClipboard = ({
+const useClipboardBase = ({
   key,
   selected,
   onPaste,
   onCut,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
-  const { dispatch } = useDispatch();
-  const selectedRef = useSyncedRef(selected ?? []);
+  const dispatch = useSingleDispatch({ key });
+  const selectedRef = useSyncedRef(selected);
   const getTable = useGetCurrent({ key });
   const { copy, cut, paste, remember, isCutting } = clipboard.useTriggers({
     mime: MIME,
@@ -193,32 +193,19 @@ export const useClipboard = ({
       Math.max(...at.map(({ y }) => y)) + 1,
       Math.max(...at.map(({ x }) => x)) + 1,
     );
-    const { rows, columns } = grown;
-    const changes: table.Action[] = [];
-    const borders = new Map<string, table.Borders>();
-    const needs: Need[] = [];
-    pasted.forEach(({ config, fillColor, borders: lines }, i) => {
-      const { x, y } = at[i];
-      const target = rows[y].cells[x];
-      const { key } = target;
-      changes.push(
-        table.setCell({ cell: { key, config } }),
-        ...setCellFillColor(rows[y].key, target, fillColor),
-      );
-      borders.set(key, { ...outerLinesOf(grown, at[i]), ...lines });
+    const targets = at.map(({ x, y }) => grown.rows[y].cells[x]);
+    const copies = pasted.map(({ config, fillColor, borders }, i): Copy => {
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      if (config.variant !== target.config.variant) needs.push({ x, width: minWidth });
+      return {
+        ...at[i],
+        config,
+        fillColor,
+        borders: { ...outerLinesOf(grown, at[i]), ...borders },
+        width: config.variant === targets[i].config.variant ? 0 : minWidth,
+      };
     });
-    dispatch({
-      key,
-      actions: [
-        ...added,
-        ...changes,
-        ...widen(columns, needs),
-        ...Borders.replace(rows, borders),
-      ],
-    });
-    onPaste?.([...borders.keys()]);
+    dispatch([...added, ...place(grown, copies)]);
+    onPaste?.(targets.map(({ key }) => key));
   };
 
   return {
@@ -230,3 +217,6 @@ export const useClipboard = ({
     paste,
   };
 };
+
+/** Copies, cuts, and pastes cells of the table in scope. */
+export const useClipboard = Scope.bindHook(useClipboardBase);

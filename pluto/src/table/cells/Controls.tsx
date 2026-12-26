@@ -119,6 +119,24 @@ const useCommand = (
   };
 };
 
+interface UseSettableReturn extends UseCommandReturn {
+  /** The last value sent, by any session. */
+  value: number | null;
+  send: (value: number) => void;
+}
+
+// Registers the command of a cell that follows the value it sends.
+const useSettable = (variant: Variant, props: UseCommandProps): UseSettableReturn => {
+  const { cellKey, commandChannel } = props;
+  const command = useCommand(variant, props);
+  const { set, value } = BaseSetpoint.use({
+    aetherKey: cellKey,
+    sink: control.setChannelValue({ channel: commandChannel }),
+    source: telem.streamChannelValue({ channel: commandChannel }),
+  });
+  return { ...command, value, send: command.guard(set) };
+};
+
 interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
@@ -211,15 +229,9 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
  * or does not follow the last command.
  */
 export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
-    props;
+  const { cellKey, stateChannel, stalenessTimeout, onClickDelay } = props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard } = useCommand("switch", props);
-  const { set, value: commanded } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, guard, value, send } = useSettable("switch", props);
   const { key, stale } = StateIndicator.use({
     aetherKey: stateKey(cellKey),
     source: telem.streamChannelValue({ channel: stateChannel }),
@@ -227,10 +239,9 @@ export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElemen
     stalenessTimeout,
   });
   const state = SWITCH_STATES.find((s) => s.key === key);
-  const pending = state != null && commanded != null && commanded !== state.value;
+  const pending = state != null && value != null && value !== state.value;
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [asking, setAsking] = useState(false);
-  const send = guard(set);
   const ask = guard(() => setAsking(true));
   const handleChange = (): void => {
     if (state == null || pending) ask();
@@ -331,14 +342,9 @@ const NumberState = ({
 export const Setpoint = (
   props: VariantProps<table.SetpointCellConfig>,
 ): ReactElement => {
-  const { cellKey, commandChannel, units, level, onClickDelay } = props;
+  const { units, level, onClickDelay } = props;
   const resolve = Color.useResolve();
-  const { deleted, disabled, guard } = useCommand("setpoint", props);
-  const { set, value } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, value, send } = useSettable("setpoint", props);
   return (
     <Frame
       {...props}
@@ -348,7 +354,7 @@ export const Setpoint = (
     >
       <Command.NumberField
         value={value}
-        onSend={guard(set)}
+        onSend={send}
         units={box.width(props.box) < MIN_WIDTHS.setpoint ? undefined : units}
         fillColor={resolve(props.fillColor)}
         size={Component.TEXT_LEVEL_SIZES[level]}
@@ -396,15 +402,10 @@ const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement 
  * last commanded state, and the state that the device reports shows beside it.
  */
 export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
-  const { cellKey, commandChannel, enumeration, onClickDelay } = props;
+  const { enumeration, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);
-  const { deleted, disabled, guard } = useCommand("select", props);
-  const { set, value } = BaseSetpoint.use({
-    aetherKey: cellKey,
-    sink: control.setChannelValue({ channel: commandChannel }),
-    source: telem.streamChannelValue({ channel: commandChannel }),
-  });
+  const { deleted, disabled, value, send } = useSettable("select", props);
   return (
     <Frame
       {...props}
@@ -415,7 +416,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
       <Command.SelectField
         value={options.find((o) => o.value === value)?.key ?? null}
         options={options}
-        onSend={guard(set)}
+        onSend={send}
         fillColor={resolve(props.fillColor)}
         size="small"
         level="h5"
