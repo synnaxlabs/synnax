@@ -50,6 +50,7 @@ Page custom ServiceOptionsPage ServiceOptionsPageLeave
 
 Name "Synnax"
 OutFile "synnax-setup-v${VERSION}.exe"
+BrandingText "Synnax Core ${VERSION}"
 RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
