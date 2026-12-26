@@ -186,12 +186,18 @@ project of its chassis or master. With no such project, it starts Core-wide, and
 person moves it into one. A project filters lists in the Console, but never hides a
 running task.
 
-A move between tiers needs `update` on the record and on the project. Nothing can grant
-access to the Core-wide part, since it is no record. A chassis or master takes its
-modules or slaves with it. A module or slave that joins or leaves a project through its
-chassis or master needs `update` on that chassis or master in place of the project,
-because the Driver writes such a move after a scan and has no access to projects. A new
-chassis or master also covers the project that the module or slave leaves.
+A move between tiers needs `update` on the record and on each project that it leaves or
+joins. Nothing can grant access to the Core-wide part, since it is no record.
+
+A chassis or master that moves into a project takes its modules or slaves with it. A
+module or slave that changes project through its chassis or master needs `update` on
+that chassis or master, and not on the projects. The Driver writes such a move after a
+scan, and it has no access to projects. So a role that can edit devices but no project
+can also move a module to another project through its chassis. Of the built-in roles,
+only the Driver can. A module or slave keeps its project when its new chassis or master
+is Core-wide. When it is wired to channels of the project that it would leave, the Core
+refuses the move (§4.2), and the scan task shows the error until a person changes the
+wiring.
 
 ### 4.2 Paths, names, and links
 
@@ -360,8 +366,9 @@ Driver writes two fields of an OPC UA server:
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
   or after a copy, the plan lists each such file, and a person matches it once to a
-  Core-wide device that the Driver found. The apply writes the file's fields to that
-  record and moves it into the unit. That move needs `update` on the device and on the
+  device that the Driver found. That device is Core-wide, or already in the project
+  through its chassis or master. The apply writes the file's fields to that record and
+  moves a Core-wide one into the unit. That move needs `update` on the device and on the
   project (§4.1). A person without it leaves the device out, or asks someone who has it
   to move the device first. The plan then matches the file to that project device. The
   Console may suggest a match by device type and port count.
