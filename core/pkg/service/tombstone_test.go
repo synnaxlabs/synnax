@@ -440,8 +440,9 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		moveOnto := func(ctx SpecContext, ch channel.Channel, g group.Key) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyMove(
-					ctx, tx, []channel.Key{ch.Key()}, &g, nil, impact.ApplyOptions{},
+				_, err := layer.Tree.Apply(
+					ctx, tx, layer.Tree.Move([]channel.Key{ch.Key()}, &g), nil,
+					impact.ApplyOptions{},
 				)
 				return err
 			})).To(Succeed())
@@ -837,11 +838,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			return layer.Channel.NewWriter(tx).Create(ctx, &live)
 		})).To(Succeed())
 		keys := []channel.Key{live.Key()}
-		planned := MustSucceed(layer.Tree.PlanMove(
+		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
 			db,
-			keys,
-			&g.Key,
+			layer.Tree.Move(keys, &g.Key),
 			nil,
 			impact.PlanOptions{},
 		))
@@ -851,11 +851,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		)))
 		Expect(planned.Kept).To(BeZero())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.Tree.ApplyMove(
+			_, err := layer.Tree.Apply(
 				ctx,
 				tx,
-				keys,
-				&g.Key,
+				layer.Tree.Move(keys, &g.Key),
 				nil,
 				impact.ApplyOptions{Token: planned.Token},
 			)
@@ -897,11 +896,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &live)
 		})).To(Succeed())
-		planned := MustSucceed(layer.Tree.PlanMove(
+		planned := MustSucceed(layer.Tree.Plan(
 			ctx,
 			db,
-			[]channel.Key{live.Key()},
-			&g.Key,
+			layer.Tree.Move([]channel.Key{live.Key()}, &g.Key),
 			nil,
 			impact.PlanOptions{},
 		))
@@ -1352,11 +1350,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				names[i] = ch.Name
 			}
 			keys := channel.KeysFromChannels(createChannels(ctx, names...))
-			return keys, MustSucceed(layer.Tree.PlanMove(
+			return keys, MustSucceed(layer.Tree.Plan(
 				ctx,
 				db,
-				keys,
-				&g.Key,
+				layer.Tree.Move(keys, &g.Key),
 				nil,
 				impact.PlanOptions{},
 			))
@@ -1594,11 +1591,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 				).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
 				Expect(planned.Kept).To(BeZero())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := layer.Tree.ApplyMove(
+					_, err := layer.Tree.Apply(
 						ctx,
 						tx,
-						keys,
-						&g.Key,
+						layer.Tree.Move(keys, &g.Key),
 						nil,
 						impact.ApplyOptions{Token: planned.Token},
 					)
@@ -1641,11 +1637,10 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(entries).To(ConsistOf(HaveField("Effect", impact.EffectRetarget)))
 			Expect(planned.Kept).To(BeZero())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := layer.Tree.ApplyMove(
+				_, err := layer.Tree.Apply(
 					ctx,
 					tx,
-					keys,
-					&g.Key,
+					layer.Tree.Move(keys, &g.Key),
 					nil,
 					impact.ApplyOptions{Token: planned.Token},
 				)

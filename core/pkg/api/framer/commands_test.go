@@ -176,6 +176,12 @@ var _ = Describe("Task commands", func() {
 				To(MatchError(access.ErrDenied))
 		},
 		Entry(
+			"Logix",
+			"logix_scan",
+			resource.TypeLogixController,
+			resource.TypeModbusServer,
+		),
+		Entry(
 			"Modbus",
 			"modbus_scan",
 			resource.TypeModbusServer,

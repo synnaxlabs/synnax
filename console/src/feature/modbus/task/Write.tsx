@@ -29,7 +29,6 @@ import {
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenWriteChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
-import { PlannedNames, usePlannedName } from "@/feature/modbus/task/plannedNames";
 import { RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
@@ -87,7 +86,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const ch = PForm.useFieldValue(entry);
   const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
-  const planned = usePlannedName(ch.key);
+  const planned = Task.usePlannedName(ch.key);
   return (
     <Task.Views.ListChannelItem
       {...rest}
@@ -264,7 +263,7 @@ const Form: FC = () => {
     ],
   );
   return (
-    <PlannedNames value={names}>
+    <Task.PlannedNames value={names}>
       <RegisterMapProvider>
         <Task.Views.List
           path={path.config.channels}
@@ -277,7 +276,7 @@ const Form: FC = () => {
           checkable
         />
       </RegisterMapProvider>
-    </PlannedNames>
+    </Task.PlannedNames>
   );
 };
 
