@@ -3334,6 +3334,16 @@ var _ = Describe("Calculator", Ordered, func() {
 			)
 
 			It(
+				"Should report a success on the first clean step after a failure of an "+
+					"earlier calculator",
+				func(ctx SpecContext) {
+					g[0].Failed = true
+					Expect(next(ctx, 5)).To(successStatus())
+					Expect(next(ctx, 4)).To(BeEmpty())
+				},
+			)
+
+			It(
 				"Should report the success again after a failed save",
 				func(ctx SpecContext) {
 					Expect(next(ctx, 0)).To(errorStatus())
