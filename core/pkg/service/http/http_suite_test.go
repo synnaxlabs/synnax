@@ -98,6 +98,22 @@ func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	return ch
 }
 
+// createICD creates ic, and frees its name when the spec ends, because the specs share
+// one store.
+func createICD(ctx context.Context, ic *icd.ICD) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdSvc.NewWriter(tx).Create(ctx, ic)
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+				icd.SetPayload{Path: []string{"name"}, Value: ic.Key.String()},
+			))
+		})).To(Succeed())
+	})
+}
+
 func openRacks(ctx context.Context) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

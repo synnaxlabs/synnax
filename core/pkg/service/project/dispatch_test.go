@@ -31,7 +31,7 @@ var _ = Describe("Dispatch", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		p = project.Project{Name: "Before"}
+		p = project.Project{Name: uuid.New().String()}
 		Expect(write(ctx, func(w project.Writer) error {
 			return w.Create(ctx, &p)
 		})).To(Succeed())

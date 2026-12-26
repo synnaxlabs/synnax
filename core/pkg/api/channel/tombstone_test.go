@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"fmt"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -83,7 +84,7 @@ var _ = Describe("Tombstone", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			dead = createChannel(ctx, telem.Float32T)
-			proj := project.Project{Name: "heal"}
+			proj := project.Project{Name: uuid.New().String()}
 			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = dead.Key()

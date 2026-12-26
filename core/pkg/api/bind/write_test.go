@@ -241,7 +241,7 @@ func denied(u user.User, action access.Action, object resource.ID) types.GomegaM
 
 func createLabel(ctx context.Context) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "label", Color: labelColor}
+	l := label.Label{Name: uuid.New().String(), Color: labelColor}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Label.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -279,7 +279,7 @@ func createTask(ctx context.Context) task.Task {
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
 		Rack: new(svc.Rack.EmbeddedKey),
-		Name: "task",
+		Name: uuid.New().String(),
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -982,7 +982,7 @@ var _ = Describe("Write", func() {
 				if err := stage(ctx, tx, u); err != nil {
 					return err
 				}
-				l := label.Label{Name: "staged", Color: labelColor}
+				l := label.Label{Name: uuid.New().String(), Color: labelColor}
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			}
 			Expect(write(ctx, u, f)).To(MatchError(access.ErrDenied))
@@ -995,7 +995,7 @@ var _ = Describe("Write", func() {
 			"a policy",
 			func(ctx context.Context, tx gorp.Tx, u user.User) error {
 				p := policy.Policy{
-					Name: "staged",
+					Name: uuid.New().String(),
 					Role: u.Role,
 					Objects: []resource.ID{
 						{Type: resource.TypeLabel},
@@ -1194,7 +1194,7 @@ var _ = Describe("Owned records", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		owner, other = newUser(ctx), newUser(ctx)
-		proj = project.Project{Name: "drafts"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
@@ -1305,7 +1305,7 @@ var _ = Describe("Records placed in owned records", func() {
 				return err
 			}
 			cert = certificate.Certificate{Variant: certificate.FileCertificate{
-				Base: certificate.Base{Name: "Driver"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Path: "/var/lib/synnax/driver.der",
 				Rack: rck.Key,
 			}}
@@ -1389,7 +1389,9 @@ var _ = Describe("Vouched records", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		rck = newRack(ctx)
-		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "key"}}}
+		s := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: uuid.New().String()},
+		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
@@ -1467,7 +1469,7 @@ var _ = Describe("Vouched records", func() {
 	createCertificate := func(ctx SpecContext, certPEM, keyPEM string) certificate.Key {
 		GinkgoHelper()
 		c := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "plc"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1587,7 +1589,7 @@ var _ = Describe("Vouched records", func() {
 			t := task.Task{
 				Type: pagerduty.AlertTaskType,
 				Rack: new(rck.Key),
-				Name: "Alerts",
+				Name: uuid.New().String(),
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.Task.NewWriter(tx)

@@ -944,12 +944,12 @@ var _ = Describe("Service", func() {
 				GinkgoHelper()
 				g = createChannelGroup(ctx, UniqueChannelName())
 				dead = createChannel(ctx, telem.Float32T)
-				proj := project.Project{Name: "heal"}
+				proj := project.Project{Name: uuid.New().String()}
 				var value schematic.ReadoutNodeConfig
 				value.SetDefaults()
 				value.Channel = dead.Key()
 				sc := schematic.Schematic{
-					Name: "pid",
+					Name: uuid.New().String(),
 					Nodes: []schematic.Node{{
 						Key:    "value",
 						Config: schematic.NodeConfig{Variant: value},

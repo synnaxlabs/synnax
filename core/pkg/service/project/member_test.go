@@ -27,7 +27,7 @@ import (
 
 func createProject(ctx SpecContext) project.Project {
 	GinkgoHelper()
-	p := project.Project{Name: "Holder"}
+	p := project.Project{Name: uuid.New().String()}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.NewWriter(tx).Create(ctx, &p)
 	})).To(Succeed())
@@ -41,7 +41,7 @@ func createGroup(
 	scope resource.Type,
 ) group.Group {
 	GinkgoHelper()
-	g := group.Group{Name: "Holder", Parent: parent, Scope: scope}
+	g := group.Group{Name: uuid.New().String(), Parent: parent, Scope: scope}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return groupSvc.NewWriter(tx).Create(ctx, &g)
 	})).To(Succeed())

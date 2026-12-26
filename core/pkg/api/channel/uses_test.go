@@ -43,12 +43,12 @@ var _ = Describe("Uses", func() {
 		u = CreateUser(ctx, db, layer)
 		ch = createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		proj := project.Project{Name: "Uses"}
+		proj := project.Project{Name: uuid.New().String()}
 		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = ch.Key()
 		sch = schematic.Schematic{
-			Name:    "pid",
+			Name:    uuid.New().String(),
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
 				Key:    "value",

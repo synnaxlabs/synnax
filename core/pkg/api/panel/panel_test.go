@@ -536,7 +536,7 @@ var _ = Describe("Dispatch of a move", func() {
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
 		target = createPanel(ctx, "Moved")
-		dest = project.Project{Name: "Destination"}
+		dest = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &dest)
 		})).To(Succeed())

@@ -39,12 +39,12 @@ var _ = Describe("Import of an old file with a symbol copy", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = newUser(ctx)
-		g = group.Group{Name: "Library", Scope: resource.TypeSchematicSymbol}
+		g = group.Group{Name: uuid.New().String(), Scope: resource.TypeSchematicSymbol}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		sym = defaults.Fill(symbol.Symbol{
-			Name:  "Tank",
+			Name:  uuid.New().String(),
 			Group: &g.Key,
 			Data: symbol.Spec{
 				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},

@@ -10,6 +10,8 @@
 package schematic_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -38,7 +40,7 @@ var _ = Describe("Retrieve by page", func() {
 			access.ActionRetrieve,
 			resource.ID{Type: resource.TypeSchematic},
 		)
-		paged = project.Project{Name: "paged"}
+		paged = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &paged)
 		})).To(Succeed())
