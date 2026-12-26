@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import type { direction } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { insert, type InsertOptions } from "@/table/insert";
+import { growTo, insert, type InsertOptions } from "@/table/insert";
 
 const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
 
@@ -97,6 +97,12 @@ describe("insert", () => {
     expect(new Set(rows.map(({ cells }) => cells.length))).toEqual(
       new Set([columns.length]),
     );
+  });
+
+  it("should grow an empty table to the size it is given", () => {
+    const { rows, columns } = growTo({ ...TABLE, rows: [], columns: [] }, 2, 3).grown;
+    expect(columns).toHaveLength(3);
+    expect(rows.map(({ cells }) => cells.length)).toEqual([3, 3]);
   });
 
   it.each<[string, direction.Direction, "rows" | "columns"]>([

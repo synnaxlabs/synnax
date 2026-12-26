@@ -406,6 +406,27 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, s.Key).Rows).To(HaveLen(1))
 		})
 
+		It(
+			"Should reject a new row with a column that gets no cell",
+			func(ctx SpecContext) {
+				s := seed(ctx)
+				Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
+					table.NewAddRowAction(table.AddRowPayload{
+						Index: 1,
+						Key:   "r1",
+						Size:  30,
+						Cells: map[string]table.Cell{"c0": cell("c", textCfg(""))},
+					}),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("rows.1.cells.1.config.variant: required"),
+					),
+				))
+				Expect(retrieve(ctx, s.Key).Rows).To(HaveLen(1))
+			},
+		)
+
 		It("Should reject an action that duplicates a row key", func(ctx SpecContext) {
 			s := seed(ctx)
 			Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
