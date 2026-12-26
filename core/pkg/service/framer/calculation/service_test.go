@@ -3009,6 +3009,37 @@ var _ = Describe("Calculation", Ordered, func() {
 					Should(BeEquivalentTo(1))
 			},
 		)
+
+		It(
+			"Should not compile a refused request again for a request for a channel "+
+				"that it reads",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				failed := compileErr.Swap(nil)
+				open := func(key channel.Key) {
+					GinkgoHelper()
+					rm := svc.OpenRequestManager()
+					DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+					Expect(rm.Set(ctx, channel.Keys{key})).To(Succeed())
+				}
+				readers := channel.Keys{
+					createDouble(ctx, calc).Key(),
+					createDouble(ctx, base).Key(),
+				}
+				flushChanges(ctx)
+				open(calc.Key())
+				compileErr.Store(failed)
+				open(readers[0])
+				open(readers[1])
+				Expect(failures.Load()).To(BeEquivalentTo(2))
+				By("Requesting a calculation that runs")
+				open(calc.Key())
+				Expect(failures.Load()).To(BeEquivalentTo(2))
+				By("Requesting a channel that no calculation writes")
+				open(base.Key())
+				Expect(failures.Load()).To(BeEquivalentTo(2))
+			},
+		)
 	})
 
 	Describe("Cancelled Requests", func() {

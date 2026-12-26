@@ -371,7 +371,8 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 		}
 		s.keep(key, r)
 	}
-	took, err := s.settle(ctx, set.New(channel.KeysFromChannels(changed)...))
+	edited := set.New(channel.KeysFromChannels(changed)...)
+	took, err := s.settle(ctx, edited, edited)
 	if took || deleted {
 		err = errors.Join(err, s.start(ctx, running))
 	}
@@ -388,24 +389,23 @@ func (s *Service) keep(key channel.Key, r refusal) {
 	s.state.refused[key] = r
 }
 
-// settle tries the refused work that a change to a channel in changed can help. Work
-// that the graph takes is a change too, so settle goes on until the graph takes none.
-// It
-// returns true when the graph took any.
+// settle tries the refused work for the channels in keys, and the refused work that a
+// change to a channel in changed can help. Work that changes the graph is a change too,
+// so settle goes on until none does. It returns true when the graph changed.
 func (s *Service) settle(
 	ctx context.Context,
-	changed set.Set[channel.Key],
+	keys, changed set.Set[channel.Key],
 ) (took bool, err error) {
-	for len(changed) > 0 {
-		var keys []channel.Key
+	for {
+		var tried []channel.Key
 		for key, r := range s.state.refused {
 			if r.requests == 0 && !s.state.graph.Contains(key) {
 				delete(s.state.refused, key)
-			} else if changed.Contains(key) || overlap(changed, r.examined) {
-				keys = append(keys, key)
+			} else if keys.Contains(key) || overlap(changed, r.examined) {
+				tried = append(tried, key)
 			}
 		}
-		if len(keys) == 0 {
+		if len(tried) == 0 {
 			return took, nil
 		}
 		var (
@@ -413,7 +413,7 @@ func (s *Service) settle(
 			calcs    map[channel.Key]calculation.Calculation
 		)
 		if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-			if calcs, err = s.cfg.Calculation.Outputs(ctx, snap, keys...); err != nil {
+			if calcs, err = s.cfg.Calculation.Outputs(ctx, snap, tried...); err != nil {
 				return err
 			}
 			return s.cfg.Channel.NewRetrieve().
@@ -423,7 +423,7 @@ func (s *Service) settle(
 		}); err != nil {
 			return took, err
 		}
-		changed = make(set.Set[channel.Key])
+		keys, changed = nil, make(set.Set[channel.Key])
 		for _, ch := range channels {
 			if s.apply(ctx, ch, calcs[ch.Key()]) {
 				changed.Add(ch.Key())
@@ -431,7 +431,6 @@ func (s *Service) settle(
 			}
 		}
 	}
-	return took, nil
 }
 
 // overlap returns true when a and b have a key in common.
@@ -445,7 +444,7 @@ func overlap(a, b set.Set[channel.Key]) bool {
 }
 
 // apply gives the graph the refused work for ch, whose stored calculation is c, and
-// returns true when the graph took any of it. When the channels that ch reads changed
+// returns true when that changed the graph. When the channels that ch reads changed
 // during each compile, apply schedules a retry.
 func (s *Service) apply(
 	ctx context.Context,
@@ -477,12 +476,13 @@ func (s *Service) apply(
 		}
 	}
 	for r.requests > 0 {
+		added := !s.state.graph.Contains(key)
 		if err := s.state.graph.Add(ctx, ch, c); err != nil {
 			refuse("Failed to request calculation", err)
 			break
 		}
 		r.requests--
-		took = true
+		took = took || added
 	}
 	return took
 }
@@ -517,7 +517,7 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 // reads changed during each of its compiles.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
-	took, err := s.settle(ctx, set.New(key))
+	took, err := s.settle(ctx, set.New(key), nil)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
@@ -953,7 +953,7 @@ func (s *Service) applyRequests(
 		r := s.state.refused[key]
 		s.state.refused[key] = refusal{requests: r.requests + 1, stale: r.stale}
 	}
-	_, addErr := s.settle(ctx, set.New(requested...))
+	_, addErr := s.settle(ctx, set.New(requested...), nil)
 	// The removes come last, so a calculation that an added one reads keeps running.
 	left := make(set.Set[channel.Key])
 	for _, key := range removed {
@@ -966,7 +966,7 @@ func (s *Service) applyRequests(
 		left.Add(key)
 	}
 	// The graph can refuse work because of a calculation that now left it.
-	_, leftErr := s.settle(ctx, left)
+	_, leftErr := s.settle(ctx, nil, left)
 	if err := errors.Join(addErr, leftErr, s.start(ctx, running)); err != nil {
 		return errors.Mark(err, errNotStarted)
 	}
