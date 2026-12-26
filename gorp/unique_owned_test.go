@@ -274,8 +274,9 @@ var _ = Describe("NewOwnedUniqueIndex", func() {
 			Expect(clash).To(
 				Equal(clashOf(valveTarget(2), tc, ownedName{Name: "tc"})),
 			)
-			_, found = MustSucceed2(index.Taken(ctx, tx, pt("stand_5")))
+			clash, found = MustSucceed2(index.Taken(ctx, tx, pt("stand_5")))
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 		})
 
 		DescribeTable(
@@ -284,14 +285,16 @@ var _ = Describe("NewOwnedUniqueIndex", func() {
 				tx := db.OpenTx()
 				defer func() { Expect(tx.Close()).To(Succeed()) }()
 				var (
+					clash gorp.UniqueError
 					found bool
 					err   error
 				)
 				allocs := testing.AllocsPerRun(100, func() {
-					_, found, err = index.Taken(ctx, tx, free)
+					clash, found, err = index.Taken(ctx, tx, free)
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(found).To(BeFalse())
+				Expect(clash).To(BeZero())
 				Expect(allocs).To(BeZero())
 			},
 			Entry("with an owner", ownedName{Stand: "stand_3", Name: "free"}),

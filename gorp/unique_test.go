@@ -624,8 +624,11 @@ var _ = Describe("UniqueIndex", func() {
 			)
 			Expect(found).To(BeTrue())
 			Expect(clash.Holder).To(Equal(itemTarget(1)))
-			_, found = MustSucceed2(itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}))
+			clash, found = MustSucceed2(
+				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "pt"}),
+			)
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 		})
 
 		It("Should see a value that the transaction staged in another table", func(
@@ -643,10 +646,11 @@ var _ = Describe("UniqueIndex", func() {
 			Expect(tx.Close()).To(Succeed())
 			tx = db.OpenTx()
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
-			_, found = MustSucceed2(
+			clash, found = MustSucceed2(
 				itemIndex.Taken(ctx, tx, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 		})
 
 		It("Should allocate nothing for a value that no entry holds", func(
@@ -656,14 +660,16 @@ var _ = Describe("UniqueIndex", func() {
 			defer func() { Expect(tx.Close()).To(Succeed()) }()
 			missing := uniqueSibling{Name: "missing"}
 			var (
+				clash gorp.UniqueError
 				found bool
 				err   error
 			)
 			allocs := testing.AllocsPerRun(100, func() {
-				_, found, err = itemIndex.Taken(ctx, tx, missing)
+				clash, found, err = itemIndex.Taken(ctx, tx, missing)
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(found).To(BeFalse())
+			Expect(clash).To(BeZero())
 			Expect(allocs).To(BeZero())
 		})
 	})
