@@ -502,9 +502,9 @@ var _ = Describe("Disk usage", func() {
 			gate := newOpGateFS(p.FS)
 			p.FS = gate
 			p.open(ctx)
-			many := []cesium.ChannelKey{1, 2, 3}
-			for key := range cesium.ChannelKey(100) {
-				many = append(many, 1_000+key)
+			many := make([]cesium.ChannelKey, 100)
+			for i := range many {
+				many[i] = cesium.ChannelKey(i + 1)
 			}
 			gate.arm("read", ".part")
 			release := sync.OnceFunc(func() { close(gate.release) })

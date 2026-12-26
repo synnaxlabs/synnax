@@ -57,8 +57,6 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
-	DeletePreview           = framer.DeletePreview
-	DiskUsage               = framer.DiskUsage
 	Usage                   = framer.Usage
 )
 
@@ -322,7 +320,7 @@ func (s *Service) PreviewDelete(
 	keys channel.Keys,
 	tr telem.TimeRange,
 	keep, inside []telem.TimeRange,
-) (DeletePreview, error) {
+) (framer.DeletePreview, error) {
 	return s.cfg.Framer.PreviewDelete(ctx, keys, deleted(tr, keep), inside)
 }
 
@@ -344,7 +342,7 @@ func (s *Service) DiskUsage(
 	ctx context.Context,
 	keys channel.Keys,
 	timeRanges ...telem.TimeRange,
-) (DiskUsage, error) {
+) (framer.DiskUsage, error) {
 	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
 }
 
