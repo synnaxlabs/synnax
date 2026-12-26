@@ -124,10 +124,8 @@ var _ = Describe("Check: a channel that reads its old reader", Ordered, func() {
 		GinkgoHelper()
 		for range 2 {
 			var (
-				ch = channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-				}
+				name = UniqueChannelName()
+				ch   = channel.Channel{Name: name, DataType: telem.Int64T}
 				seen = make(chan struct{})
 			)
 			ch.Virtual = true
@@ -136,7 +134,7 @@ var _ = Describe("Check: a channel that reads its old reader", Ordered, func() {
 				changes calcgraph.Changes,
 			) {
 				for c := range changes {
-					if c.Value.Name == ch.Name {
+					if c.Value.Name == name {
 						close(seen)
 					}
 				}

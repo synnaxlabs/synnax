@@ -203,31 +203,29 @@ func (g *Graph) add(
 func (g *Graph) link(ctx context.Context, n *node, mod compiler.Module) error {
 	key := mod.Channel.Key()
 	n.module, n.calcDeps = mod, nil
-	if len(mod.Dependencies.Reads) > 0 {
-		channels, calcs, err := g.fetchChannels(ctx, mod.Dependencies.Reads.Slice())
-		if err != nil {
-			return errors.Wrap(err, "failed to retrieve dependency channels")
+	channels, calcs, err := g.fetchChannels(ctx, mod.Dependencies.Reads.Slice())
+	if err != nil {
+		return errors.Wrap(err, "failed to retrieve dependency channels")
+	}
+	for _, ch := range channels {
+		c, ok := calcs[ch.Key()]
+		if !ok {
+			continue
 		}
-		for _, ch := range channels {
-			c, ok := calcs[ch.Key()]
-			if !ok {
-				continue
-			}
-			if g.reads(ch.Key(), key) {
-				return errors.Wrapf(ErrCycle, "channel %v", key)
-			}
-			if _, ok = g.nodes[ch.Key()]; !ok {
-				if err = g.add(ctx, ch, c); err != nil {
-					return errors.Wrapf(
-						err,
-						"failed to add calculated dependency %v",
-						ch.Key(),
-					)
-				}
-			}
-			g.nodes[ch.Key()].depCount++
-			n.calcDeps = append(n.calcDeps, ch.Key())
+		if g.reads(ch.Key(), key) {
+			return errors.Wrapf(ErrCycle, "channel %v", key)
 		}
+		if _, ok = g.nodes[ch.Key()]; !ok {
+			if err = g.add(ctx, ch, c); err != nil {
+				return errors.Wrapf(
+					err,
+					"failed to add calculated dependency %v",
+					ch.Key(),
+				)
+			}
+		}
+		g.nodes[ch.Key()].depCount++
+		n.calcDeps = append(n.calcDeps, ch.Key())
 	}
 	g.resolveBase(n)
 	return nil
