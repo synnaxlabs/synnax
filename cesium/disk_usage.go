@@ -285,12 +285,12 @@ func (db *DB) waitForRanges(ctx context.Context, trs []telem.TimeRange) error {
 // them each one whose directory Open skipped or found torn. It leaves out a key that a
 // delete removes, whose records stay until Run drops them.
 func (db *DB) recordedAmong(keys []ChannelKey) (recorded, others []ChannelKey) {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	for _, key := range keys {
 		switch {
-		case db.deleteRunning(key):
-		case db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key):
+		case db.engine.deleteRunning(key):
+		case db.engine.keys.skipped.Contains(key) || db.engine.keys.torn.Contains(key):
 			others = append(others, key)
 		default:
 			recorded = append(recorded, key)
@@ -302,8 +302,8 @@ func (db *DB) recordedAmong(keys []ChannelKey) (recorded, others []ChannelKey) {
 // hiddenAmong returns each of clocks, the clocks of samples, that has no channel and
 // that keys, which rise, do not hold.
 func (db *DB) hiddenAmong(clocks, keys []ChannelKey) []ChannelKey {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	return lo.Filter(clocks, func(clock ChannelKey, _ int) bool {
 		_, asked := slices.BinarySearch(keys, clock)
 		return !asked && db.mayHideClock(clock)
@@ -312,11 +312,11 @@ func (db *DB) hiddenAmong(clocks, keys []ChannelKey) []ChannelKey {
 
 // liveKeys returns, in rising order, each stored key that no delete removes.
 func (db *DB) liveKeys() []ChannelKey {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
+	db.engine.keys.RLock()
+	defer db.engine.keys.RUnlock()
 	var keys []ChannelKey
 	for key := range db.engine.state.Keys() {
-		if !db.deleteRunning(key) {
+		if !db.engine.deleteRunning(key) {
 			keys = append(keys, key)
 		}
 	}

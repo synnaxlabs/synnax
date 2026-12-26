@@ -23,7 +23,6 @@ import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
 const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
@@ -328,40 +327,17 @@ describe("Cell.Readout", () => {
       const { cell, bar, footer, strip } = await renderRedline({
         redline: REDLINE,
         rollingAverage: 4,
+        stalenessTimeout: TimeSpan.seconds(2).nanoseconds,
       });
       expect(bar).not.toBeNull();
       expect(footer).toBeGreaterThan(0);
       expect(strip?.scale).toEqual(REDLINE);
+      expect(strip?.stalenessTimeout).toBe(TimeSpan.seconds(2).nanoseconds);
       expect(strip?.source).toEqual(
-        Value.numberSource({ channel: 7, rollingAverage: 4 }),
+        telem.streamChannelValue({ channel: 7, rollingAverage: 4 }),
       );
       expect(cell?.style.backgroundColor).toBe("");
     });
-
-    it("should tell the bar once its value went stale", async () => {
-      CapturingBandStrip.states.length = 0;
-      const samples = new OldSampleFactory();
-      const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
-      await renderLiveReadout(7, { redline: REDLINE, stalenessTimeout }, [samples]);
-      await expect
-        .poll(
-          () => {
-            samples.send();
-            return CapturingBandStrip.states.at(-1)?.stale;
-          },
-          { timeout: 5000 },
-        )
-        .toBe(true);
-    });
-  });
-
-  // A cell with no data stays blank, as a readout with no data does not.
-  it("should send an empty placeholder to the worker", async () => {
-    const before = CapturingValue.states.length;
-    renderReadout({});
-    await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(before));
-    for (const state of CapturingValue.states.slice(before))
-      expect(state.placeholder ?? "").toBe("");
   });
 
   it("should send the theme warning color with no staleness color", async () => {

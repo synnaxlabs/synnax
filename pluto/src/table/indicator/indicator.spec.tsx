@@ -80,12 +80,12 @@ describe("Indicator.Item resize", () => {
     return { onResizeStart, resize };
   };
 
-  it("starts with the key of its row or column and commits the size shown", async () => {
+  it("starts with the key of its row or column and commits the distance shown", async () => {
     const { onResizeStart, resize } = await drag();
     expect(resize.commit).not.toHaveBeenCalled();
     fireEvent.pointerUp(window, at(130));
     expect(onResizeStart).toHaveBeenCalledExactlyOnceWith("c0");
-    expect(resize.show).toHaveBeenLastCalledWith(110);
+    expect(resize.show).toHaveBeenLastCalledWith(30);
     expect(resize.commit).toHaveBeenCalledTimes(1);
     expect(resize.cancel).not.toHaveBeenCalled();
   });

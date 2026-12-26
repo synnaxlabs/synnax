@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { bind } from "@/schematic/node/symbol/bind";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 
 const SPEC: schematic.symbol.Spec = {
   drawing: { type: "svg", markup: "<svg></svg>" },
@@ -165,8 +165,8 @@ describe("bind.commandChannels", () => {
 describe("bind.sinks", () => {
   it("should build a number sink for each channel, by its key", () => {
     expect(bind.sinks([2, 5])).toEqual({
-      2: Command.numberSink(2),
-      5: Command.numberSink(5),
+      2: control.setChannelValue({ channel: 2 }),
+      5: control.setChannelValue({ channel: 5 }),
     });
   });
 });

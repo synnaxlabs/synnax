@@ -14,12 +14,10 @@ import (
 	"context"
 	"io/fs"
 	"slices"
-	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -36,13 +34,8 @@ type oldFiles struct {
 	// files holds the files in rising order of key, then of number. Only the start and
 	// run of the compactor use it.
 	files []*oldData
-	mu    struct {
-		sync.Mutex
-		// keys holds the keys of files at the start, and changed the time range of the
-		// records of each of them that changed since the last pass.
-		keys    set.Set[ChannelKey]
-		changed map[ChannelKey]telem.TimeRange
-	}
+	// short is true once a pass left a file for want of room.
+	short bool
 }
 
 // oldData is an old data file with its live version 0 segments. Its size is zero until
@@ -96,6 +89,8 @@ func (c *compactor) addOld(key ChannelKey, seg state.Segment) {
 	if c.olds.room == nil || seg.File == 0 {
 		return
 	}
+	// A delete can change the records from the end of the orphan pass on.
+	c.e.rewrites.track(key)
 	f := oldFile{key: key, n: seg.File}
 	i, ok := c.olds.search(f)
 	if !ok {
@@ -112,11 +107,6 @@ func (c *compactor) startOld() {
 		return c.e.cover.oldFiles[d.oldFile] == 0
 	})
 	c.e.cover.Unlock()
-	c.olds.mu.Lock()
-	defer c.olds.mu.Unlock()
-	for _, d := range c.olds.files {
-		c.olds.mu.keys.Add(d.key)
-	}
 }
 
 // search returns the position of f in the files of o, or the one where it belongs, and
@@ -125,29 +115,6 @@ func (o *oldFiles) search(f oldFile) (int, bool) {
 	return slices.BinarySearchFunc(o.files, f, func(d *oldData, f oldFile) int {
 		return cmp.Or(cmp.Compare(d.key, f.key), cmp.Compare(d.n, f.n))
 	})
-}
-
-// changed tells c that the state changed segments of key in tr, and returns at once.
-// The next pass reads them again.
-func (c *compactor) changed(key ChannelKey, tr telem.TimeRange) {
-	c.olds.mu.Lock()
-	defer c.olds.mu.Unlock()
-	if !c.olds.mu.keys.Contains(key) {
-		return
-	}
-	if last, ok := c.olds.mu.changed[key]; ok {
-		tr = last.Union(tr)
-	}
-	c.olds.mu.changed[key] = tr
-}
-
-// takeChanged returns the changes since the last call.
-func (c *compactor) takeChanged() map[ChannelKey]telem.TimeRange {
-	c.olds.mu.Lock()
-	defer c.olds.mu.Unlock()
-	changed := c.olds.mu.changed
-	c.olds.mu.changed = make(map[ChannelKey]telem.TimeRange)
-	return changed
 }
 
 // refreshOld reads again the old segments that changed names, and the size of each file

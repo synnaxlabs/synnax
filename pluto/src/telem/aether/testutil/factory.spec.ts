@@ -38,10 +38,8 @@ describe("TestFactory", () => {
   });
 
   it.each([
-    ["sink", "boolean", sink(telemTest.booleanSinkSpec)],
     ["sink", "number", sink(telemTest.numberSinkSpec)],
     ["sink", "string", sink(telemTest.stringSinkSpec)],
-    ["source", "boolean", source(telemTest.booleanSourceSpec, true)],
     ["source", "number", source(telemTest.numberSourceSpec, 1)],
     ["source", "string", source(telemTest.stringSourceSpec, "a")],
   ])(

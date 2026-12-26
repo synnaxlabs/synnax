@@ -100,13 +100,16 @@ TEST_F(LogixWriteTest, Writes) {
     this->controller.set<bool>("Run", false);
     this->controller.set<std::int32_t>("Untouched", 5);
     const auto rate = this->bind("Rate", x::telem::FLOAT64_T);
-    const auto on = this->bind("Run", x::telem::UINT8_T);
+    const auto on = this->bind("Run", x::telem::BOOLEAN_T);
     this->bind("Untouched");
     const auto sink = this->create_sink();
     ASSERT_NIL(sink->start("", this->breaker));
     x::telem::Frame fr(2);
     fr.emplace(rate.key, x::telem::Series(std::vector<double>{1.5, 2.5}));
-    fr.emplace(on.key, x::telem::Series(static_cast<std::uint8_t>(1)));
+    fr.emplace(
+        on.key,
+        x::telem::Series(static_cast<std::uint8_t>(1), x::telem::BOOLEAN_T)
+    );
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(this->controller.get<float>("Rate"), std::vector{2.5F});
     EXPECT_EQ(this->controller.get<bool>("Run"), std::vector{true});

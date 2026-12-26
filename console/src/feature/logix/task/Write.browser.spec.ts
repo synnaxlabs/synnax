@@ -91,7 +91,7 @@ describe("Logix write task form", () => {
     const tag = uniqueName("Setpoint");
     const draft = await createDraft(client, controller.key, [
       createChannel(tag),
-      createChannel(`${tag}.Open`, { dataType: "uint8" }),
+      createChannel(`${tag}.Open`, { dataType: "boolean" }),
     ]);
     const { rack, config } = await deploy(draft.key);
     expect(rack).toBe(controller.rack);
@@ -101,7 +101,7 @@ describe("Logix write task form", () => {
     );
     expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
       [`${tag}_cmd`, "float32"],
-      [`${tag}_Open_cmd`, "uint8"],
+      [`${tag}_Open_cmd`, "boolean"],
     ]);
     expect(await retrieveWrites(controller.key)).toEqual([
       { tag, channel: keys[0] },
@@ -125,7 +125,7 @@ describe("Logix write task form", () => {
     expect(await retrieveWrites(controller.key)).toHaveLength(1);
   });
 
-  it("should replace the command channel of a tag for a new data type", async () => {
+  it("should change the data type of the command channel for a new data type", async () => {
     const controller = await createController(client);
     const tag = uniqueName("Setpoint");
     const draft = await createDraft(client, controller.key, [createChannel(tag)]);
@@ -133,17 +133,19 @@ describe("Logix write task form", () => {
     const { container } = await renderWrite(draft.key);
     await screen.findByText(`${tag}_cmd`);
     await selectFromDropdown("float32", "int32");
+    await waitFor(async () => {
+      const { dataType } = await client.channels.retrieve(before.cmdChannel);
+      expect(dataType.toString()).toBe("int32");
+    });
     const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       Logix.Task.WRITE_SCHEMAS,
     );
-    const [after] = config.channels;
-    expect(after.cmdChannel).not.toBe(before.cmdChannel);
-    // A controller binds one write to a tag.
+    expect(config.channels[0].cmdChannel).toBe(before.cmdChannel);
     expect(await retrieveWrites(controller.key)).toEqual([
-      { tag, channel: after.cmdChannel },
+      { tag, channel: before.cmdChannel },
     ]);
   });
 

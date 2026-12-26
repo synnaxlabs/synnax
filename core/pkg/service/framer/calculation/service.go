@@ -581,7 +581,7 @@ func (s *Service) load(
 func (s *Service) openCalculator(
 	ctx context.Context,
 	mod compiler.Module,
-) (*calculator.Calculator, error) {
+) (*calculator.Member, error) {
 	failed, err := s.cfg.ChannelGraph.Failed(ctx, mod.Channel.Key())
 	if err != nil {
 		return nil, err
@@ -591,7 +591,6 @@ func (s *Service) openCalculator(
 		calculator.Config{
 			Module:   mod,
 			TimeKeys: &s.state.timeKeys,
-			Failed:   failed,
 			Load:     s.load,
 		},
 	)
@@ -600,14 +599,14 @@ func (s *Service) openCalculator(
 			err, "failed to open calculator for channel %s", mod.Channel,
 		)
 	}
-	return calc, nil
+	return &calculator.Member{Calculator: calc, Failed: failed}, nil
 }
 
 func groupEquals(mods []compiler.Module, g *group) bool {
 	return g != nil && slices.EqualFunc(
 		mods,
 		g.Calculators,
-		func(m compiler.Module, c *calculator.Calculator) bool {
+		func(m compiler.Module, c *calculator.Member) bool {
 			return sameModule(m, c.Module())
 		},
 	)

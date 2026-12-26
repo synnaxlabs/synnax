@@ -67,14 +67,12 @@ export const Provider = ({
 }: ProviderProps): ReactElement => {
   const [store] = useState(() => new Store());
   const { needsControlOf, status } = useContext();
-  const [, { states }, setState] = Aether.use({
+  const { reported: states } = Aether.useControlled({
     type: control.States.TYPE,
     schema: control.statesZ,
-    initialState: { states: [], needsControlOf, colors },
+    props: { needsControlOf, colors },
+    select: (state) => state.states,
   });
-  useEffect(() => {
-    setState((prev) => ({ ...prev, needsControlOf, colors }));
-  }, [needsControlOf, colors, setState]);
   const userKeys = userKeysOf(states);
   const { data: users } = User.useResultMultiple(
     userKeys.length === 0 ? null : { keys: userKeys },

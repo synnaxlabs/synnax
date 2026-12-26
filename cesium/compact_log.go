@@ -15,7 +15,6 @@ import (
 	"encoding/binary"
 	"io"
 	"slices"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/names"
@@ -45,11 +44,6 @@ var errNoFit = errors.New("progressions do not fit")
 type compactor struct {
 	e     *engine
 	limit *limiter
-	wake  chan struct{}
-	// starved is true when the last pass ended for want of disk space, and removals
-	// counts the calls of removed.
-	starved  atomic.Bool
-	removals atomic.Uint64
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
 	failed set.Set[uint64]
@@ -90,7 +84,6 @@ func newCompactor(e *engine, limit *limiter, o *options) *compactor {
 	c := &compactor{
 		e:        e,
 		limit:    limit,
-		wake:     make(chan struct{}, 1),
 		failed:   set.New[uint64](),
 		unopened: set.New[uint64](),
 		rd:       segment.NewReader(nil),
@@ -99,28 +92,9 @@ func newCompactor(e *engine, limit *limiter, o *options) *compactor {
 		fired:    make(chan struct{}, 1),
 	}
 	c.olds.room, c.olds.threshold = o.version0Room, o.gcCfg.Threshold
-	c.olds.mu.keys = set.New[ChannelKey]()
-	c.olds.mu.changed = make(map[ChannelKey]telem.TimeRange)
 	c.step = func() { c.stepped <- c.copyChunk() }
 	c.fire = func() { c.fired <- struct{}{} }
 	return c
-}
-
-// signal asks run to look for candidates, and returns at once.
-func (c *compactor) signal() {
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-}
-
-// removed tells c that segment files are gone, and returns at once. It signals c when
-// its last pass ended for want of disk space.
-func (c *compactor) removed() {
-	c.removals.Add(1)
-	if c.starved.Swap(false) {
-		c.signal()
-	}
 }
 
 // run rewrites the candidates at its start and each time it is signaled, until ctx is
@@ -128,16 +102,13 @@ func (c *compactor) removed() {
 // would remove the file of a rewrite in progress. It returns before the state and the
 // log stop, so a Replace in the log always ends.
 func (c *compactor) run(ctx context.Context) {
+	c.startOld()
 	for ctx.Err() == nil {
-		c.starved.Store(false)
-		removals := c.removals.Load()
+		c.olds.short = false
+		removals := c.e.rewrites.removals.Load()
 		err := c.pass(ctx)
-		if xfs.IsDiskFull(err) {
-			c.starved.Store(true)
-		}
-		// The space can have come after the copy that found none.
-		if c.starved.Load() && c.removals.Load() != removals {
-			c.signal()
+		if xfs.IsDiskFull(err) || c.olds.short {
+			c.e.rewrites.starve(removals)
 		}
 		// A failed state returns its error from its own Run.
 		if err != nil && ctx.Err() == nil && c.e.state.Err() == nil {
@@ -150,7 +121,7 @@ func (c *compactor) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-c.wake:
+		case <-c.e.rewrites.wake:
 		}
 	}
 }
@@ -188,7 +159,7 @@ const (
 // that the next one would meet too, such as a refused log write, and at the end of ctx.
 func (c *compactor) pass(ctx context.Context) error {
 	// The state has each change that takeChanged returns before the call of Candidates.
-	changed := c.takeChanged()
+	changed := c.e.rewrites.takeChanged()
 	candidates, err := c.e.state.Candidates()
 	if err != nil {
 		return err
@@ -226,7 +197,7 @@ func (c *compactor) pass(ctx context.Context) error {
 	yields := false
 	for _, u := range units {
 		if u.rank != reclaims {
-			if yields && len(c.wake) > 0 {
+			if yields && len(c.e.rewrites.wake) > 0 {
 				return nil
 			}
 			yields = true
@@ -234,7 +205,7 @@ func (c *compactor) pass(ctx context.Context) error {
 		switch {
 		case u.rank == converts && u.size > c.olds.room():
 			// The next removal of a file can make the room.
-			c.starved.Store(true)
+			c.olds.short = true
 		case u.old != nil:
 			err = c.copyOld(ctx, u.old)
 		default:

@@ -28,6 +28,7 @@ import { aether } from "@/aether/aether";
 import { Flow } from "@/schematic/flow";
 import { Border } from "@/schematic/node/common/border";
 import { Tank } from "@/schematic/node/vessels/tank";
+import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose();
@@ -35,6 +36,7 @@ const state = z.object({ outline: z.unknown(), showSurface: z.unknown() }).loose
 const updated = vi.fn();
 const surfaced = vi.fn();
 const colored = vi.fn();
+const sourced = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
@@ -50,6 +52,7 @@ class StubScale extends aether.Leaf<typeof state> {
     surfaced(this.state.showSurface);
     const { color, surfaceColor, backgroundColor } = this.state;
     colored({ color, surfaceColor, backgroundColor });
+    sourced(this.state.telem);
   }
 }
 
@@ -58,7 +61,7 @@ const renderTank = async (
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
   outline: Pick<
     Partial<schematic.TankNodeConfig>,
-    "shape" | "heads" | "dimensions" | "fillColor" | "levelColor"
+    "shape" | "heads" | "dimensions" | "fillColor" | "levelColor" | "rollingAverage"
   > = {},
 ): Promise<RenderResult> => {
   const [workerSide, mainSide] = aether.createMockPair();
@@ -98,6 +101,7 @@ describe("Tank.Symbol", () => {
     updated.mockClear();
     surfaced.mockClear();
     colored.mockClear();
+    sourced.mockClear();
   });
 
   it("should fill an Auto level and the empty part in the color of the wall", async () => {
@@ -129,6 +133,12 @@ describe("Tank.Symbol", () => {
       }),
     );
     expect(container.querySelector(".pluto-tank__body")).toBeNull();
+  });
+
+  it("should read its channel at the average that it stores", async () => {
+    await renderTank(7, undefined, { rollingAverage: 3 });
+    const source = telem.streamChannelValue({ channel: 7, rollingAverage: 3 });
+    await waitFor(() => expect(sourced).toHaveBeenLastCalledWith(source));
   });
 
   it("should draw no fill when the tank reads no channel", async () => {
