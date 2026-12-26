@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/resolution"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // record returns a struct of the resource type name whose key has the type key.
