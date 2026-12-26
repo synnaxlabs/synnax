@@ -179,10 +179,13 @@ system disk. The service that `synnax service install` makes waits for a disk th
 To move a Core to the new disk:
 
 1. Stop the Core with `sudo systemctl stop synnax`.
-2. Copy all of `/var/lib/synnax` to the new disk with `sudo cp -a`. The folder also
-   holds the certificates.
-3. Rename the old folder to `/var/lib/synnax.old`.
-4. Add the disk to `/etc/fstab` at `/var/lib/synnax`, mount it, and start the Core.
+2. Mount the new disk at a temporary folder, such as `/mnt/new`. Copy the data folder,
+   which also holds the certificates, with `sudo cp -a /var/lib/synnax/. /mnt/new/`.
+   Then unmount the disk.
+3. Rename the old folder with `sudo mv /var/lib/synnax /var/lib/synnax.old`, and make an
+   empty one with `sudo mkdir /var/lib/synnax`.
+4. Add the disk to `/etc/fstab` at `/var/lib/synnax`. Mount it with
+   `sudo mount /var/lib/synnax`, and start the Core with `sudo systemctl start synnax`.
 5. Check that the Core has your data, then delete `/var/lib/synnax.old`. Until then, the
    system disk holds an unencrypted copy. Deleted files can stay readable on a disk, so
    encrypt the system disk too.
