@@ -113,7 +113,7 @@ describe("Input", () => {
         const input = screen.getByRole<HTMLTextAreaElement>("textbox");
         act(() => input.focus());
         fireEvent.change(input, { target: { value: "one" } });
-        // An unprevented Enter lets the browser add the line.
+        // The browser adds the line, since nothing prevents the key.
         expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
         expect(document.activeElement).toBe(input);
         expect(onChange).not.toHaveBeenCalled();
