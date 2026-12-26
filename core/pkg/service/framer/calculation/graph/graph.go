@@ -110,8 +110,8 @@ type Graph struct {
 	cfg    Config
 	nodes  map[channel.Key]*node
 	groups map[int]*group
-	// examined holds every channel the graph has read, including ones that a failed
-	// Add or Update left out.
+	// examined holds the channels that the graph read since the last call of
+	// TakeExamined, including ones that a failed Add or Update left out.
 	examined    set.Set[channel.Key]
 	nextGroupID int
 }
@@ -232,7 +232,8 @@ func (g *Graph) link(ctx context.Context, n *node, mod compiler.Module) error {
 }
 
 // reads returns true when source is target, or reads it directly or through other
-// channels of the graph.
+// channels of the graph. It examines the channels between them, since an edit of any
+// one can end the read.
 func (g *Graph) reads(source, target channel.Key) bool {
 	visited := make(set.Set[channel.Key])
 	var visit func(channel.Key) bool
@@ -254,7 +255,11 @@ func (g *Graph) reads(source, target channel.Key) bool {
 		// Update.
 		return slices.ContainsFunc(n.calcDeps, visit)
 	}
-	return visit(source)
+	if !visit(source) {
+		return false
+	}
+	g.examined.Add(visited.Slice()...)
+	return true
 }
 
 // resolveBase sets the base dependencies of n from its reads and those of its
@@ -504,9 +509,13 @@ func (g *Graph) modules(keys set.Set[channel.Key]) []compiler.Module {
 	})
 }
 
-// Examined returns the keys of every channel that the graph has read since it was
-// created, including ones that a failed Add or Update left out.
-func (g *Graph) Examined() set.Set[channel.Key] { return g.examined.Copy() }
+// TakeExamined returns the keys of the channels that the graph read since the last call
+// of TakeExamined, including ones that a failed Add or Update left out.
+func (g *Graph) TakeExamined() set.Set[channel.Key] {
+	examined := g.examined
+	g.examined = make(set.Set[channel.Key])
+	return examined
+}
 
 // CalculatedKeys returns the keys of all calculated channels that the graph holds.
 func (g *Graph) CalculatedKeys() set.Set[channel.Key] {

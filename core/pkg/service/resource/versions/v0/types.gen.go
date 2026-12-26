@@ -104,6 +104,8 @@ const (
 	TypeRTSPCamera Type = "rtsp_camera"
 	// TypeVideo identifies a video view.
 	TypeVideo Type = "video"
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = "logix_controller"
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = "commit"
 )
@@ -112,7 +114,7 @@ const (
 // values.
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeCommit:
+	case TypeArc, TypeBuiltin, TypeChannel, TypeDevice, TypeFramer, TypeGroup, TypeLabel, TypeLineplot, TypeLog, TypeNode, TypePanel, TypePolicy, TypeProject, TypeRack, TypeRange, TypeRole, TypeSchematic, TypeSchematicSymbol, TypeStatus, TypeTable, TypeTask, TypeUser, TypeView, TypeEtherCATMaster, TypeEtherCATSlave, TypeHTTPServer, TypeLabjackDevice, TypeModbusServer, TypeNIChassis, TypeNIDevice, TypeOPCUAServer, TypeArcDirectory, TypeSecret, TypeCertificate, TypeColor, TypeICD, TypeEnumeration, TypeMqttBroker, TypeKafkaCluster, TypeSiftEnvironment, TypeTCPServer, TypeUDPSocket, TypeSerialPort, TypeCANBus, TypeCalculation, TypeWebsocketServer, TypeRTSPCamera, TypeVideo, TypeLogixController, TypeCommit:
 		return true
 	default:
 		return false

@@ -103,8 +103,8 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
+// of the project that a move into a group of another project needs.
 type DispatchResponse = actions.DispatchResponse[symbol.Action]
 
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
@@ -114,7 +114,7 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[symbol.Action](
+	return actions.Added(
 		s.internal.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
 			Apply(ctx, req.Key, req.Actions...),

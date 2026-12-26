@@ -107,6 +107,8 @@ const (
 	TypeRTSPCamera Type = versions.TypeRTSPCamera
 	// TypeVideo identifies a video view.
 	TypeVideo Type = versions.TypeVideo
+	// TypeLogixController identifies a Logix controller.
+	TypeLogixController Type = versions.TypeLogixController
 	// TypeCommit identifies the commit that a unit last applied.
 	TypeCommit Type = versions.TypeCommit
 )

@@ -139,6 +139,9 @@ Type enum {
     video            = "video" {
         @doc value "identifies a video view."
     }
+    logix_controller = "logix_controller" {
+        @doc value "identifies a Logix controller."
+    }
     commit           = "commit" {
         @doc value "identifies the commit that a unit last applied."
     }

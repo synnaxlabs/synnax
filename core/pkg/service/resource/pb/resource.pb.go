@@ -84,7 +84,8 @@ const (
 	Type_TYPE_WEBSOCKET_SERVER Type = 46
 	Type_TYPE_RTSP_CAMERA      Type = 47
 	Type_TYPE_VIDEO            Type = 48
-	Type_TYPE_COMMIT           Type = 49
+	Type_TYPE_LOGIX_CONTROLLER Type = 49
+	Type_TYPE_COMMIT           Type = 50
 )
 
 // Enum value maps for Type.
@@ -138,7 +139,8 @@ var (
 		46: "TYPE_WEBSOCKET_SERVER",
 		47: "TYPE_RTSP_CAMERA",
 		48: "TYPE_VIDEO",
-		49: "TYPE_COMMIT",
+		49: "TYPE_LOGIX_CONTROLLER",
+		50: "TYPE_COMMIT",
 	}
 	Type_value = map[string]int32{
 		"TYPE_ARC":              0,
@@ -189,7 +191,8 @@ var (
 		"TYPE_WEBSOCKET_SERVER": 46,
 		"TYPE_RTSP_CAMERA":      47,
 		"TYPE_VIDEO":            48,
-		"TYPE_COMMIT":           49,
+		"TYPE_LOGIX_CONTROLLER": 49,
+		"TYPE_COMMIT":           50,
 	}
 )
 
@@ -290,7 +293,7 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"+core/pkg/service/resource/pb/resource.proto\x12\x13service.resource.pb\"E\n" +
 	"\x02ID\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.service.resource.pb.TypeR\x04type\x12\x10\n" +
-	"\x03key\x18\x02 \x01(\tR\x03key*\xbe\a\n" +
+	"\x03key\x18\x02 \x01(\tR\x03key*\xd9\a\n" +
 	"\x04Type\x12\f\n" +
 	"\bTYPE_ARC\x10\x00\x12\x10\n" +
 	"\fTYPE_BUILTIN\x10\x01\x12\x10\n" +
@@ -347,8 +350,9 @@ const file_core_pkg_service_resource_pb_resource_proto_rawDesc = "" +
 	"\x15TYPE_WEBSOCKET_SERVER\x10.\x12\x14\n" +
 	"\x10TYPE_RTSP_CAMERA\x10/\x12\x0e\n" +
 	"\n" +
-	"TYPE_VIDEO\x100\x12\x0f\n" +
-	"\vTYPE_COMMIT\x101\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
+	"TYPE_VIDEO\x100\x12\x19\n" +
+	"\x15TYPE_LOGIX_CONTROLLER\x101\x12\x0f\n" +
+	"\vTYPE_COMMIT\x102\"\x04\b\x0f\x10\x0fB\xcc\x01\n" +
 	"\x17com.service.resource.pbB\rResourceProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/service/resource/pb\xa2\x02\x03SRP\xaa\x02\x13Service.Resource.Pb\xca\x02\x13Service\\Resource\\Pb\xe2\x02\x1fService\\Resource\\Pb\\GPBMetadata\xea\x02\x15Service::Resource::Pbb\x06proto3"
 
 var (
