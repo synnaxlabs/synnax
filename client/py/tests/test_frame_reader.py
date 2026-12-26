@@ -10,8 +10,9 @@
 import base64
 import json
 import pathlib
+import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
@@ -816,6 +817,39 @@ class TestTimesWithData:
         """Should refuse a name that no channel has"""
         with pytest.raises(sy.NotFoundError):
             client.times_with_data(sy.TimeRange.MAX, "no_such_channel")
+
+
+@pytest.mark.framer
+class TestLookup:
+    @pytest.mark.parametrize("text", ["{}", "00{}"])
+    def test_text_of_a_key(
+        self,
+        client: sy.Synnax,
+        stored_channel: sy.Channel,
+        virtual_channel: sy.Channel,
+        text: str,
+    ) -> None:
+        """Should refuse the text of a key in each call, alone and beside a channel it
+        finds, since text is only a path, and take the key."""
+        ch = stored_channel
+        start = sy.Timestamp(sy.TimeSpan.SECOND)
+        _write(client, ch, [1])
+        ref = text.format(ch.key)
+        calls: list[Callable[[], object]] = [
+            lambda: client.read(sy.TimeRange.MAX, ref),
+            lambda: client.read(sy.TimeRange.MAX, [ref]),
+            lambda: client.read(sy.TimeRange.MAX, [virtual_channel.key, ref]),
+            lambda: client.read_latest(ref),
+            lambda: client.open_streamer([ref]),
+            lambda: client.open_writer(start, [ref]),
+        ]
+        for call in calls:
+            with pytest.raises(
+                sy.NotFoundError, match=re.escape(f"{ref} does not exist")
+            ):
+                call()
+        assert list(client.read(sy.TimeRange.MAX, [ch.key])[ch.key]) == [1]
+        assert list(client.read_latest(ch.key)) == [1]
 
 
 @pytest.mark.framer
