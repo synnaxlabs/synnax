@@ -12,8 +12,6 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -198,7 +196,7 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 			writePassRoot(disk)
 			start(ctx, 4<<20)
 			close(gate.release)
-			n := lo.Sum(slices.Collect(maps.Values(segmentCounts(disk, keys...))))
+			n := lo.Sum(lo.Values(segmentCounts(disk, keys...)))
 			Expect(n).To(BeNumerically(">", 2))
 			expectTime(time.Duration(n-1) * time.Second)
 			Expect(checkFiles(disk, keys...)).To(Equal(segmentCounts(disk, keys...)))
@@ -211,15 +209,13 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 			close(gate.release)
 			checked := func() int {
 				GinkgoHelper()
-				return lo.Sum(slices.Collect(maps.Values(
-					MustSucceed(checkFiles(disk, keys...)),
-				)))
+				return lo.Sum(lo.Values(MustSucceed(checkFiles(disk, keys...))))
 			}
 			elapsed(func() bool { return checked() == 2 })
 			// The pass waits for the clock before the next check file.
 			Eventually(fake.Pending).Should(Equal(base + 1))
 			stop()
-			n := lo.Sum(slices.Collect(maps.Values(segmentCounts(disk, keys...))))
+			n := lo.Sum(lo.Values(segmentCounts(disk, keys...)))
 			disk.Writeback()
 			start(ctx, 4<<20)
 			close(gate.release)
@@ -278,13 +274,10 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				}
 				Expect(elapsed(func() bool {
 					now := segmentFiles(disk, data)
-					kept := lo.CountBy(
-						slices.Collect(maps.Keys(now)),
-						func(f string) bool {
-							_, ok := before[f]
-							return ok
-						},
-					)
+					kept := lo.CountBy(lo.Keys(now), func(f string) bool {
+						_, ok := before[f]
+						return ok
+					})
 					return kept == 1 && len(now) == segments+1
 				})).To(BeNumerically("<", time.Second))
 				Expect(counted(logs, roundDone)()).To(BeZero())

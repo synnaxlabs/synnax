@@ -781,13 +781,10 @@ var _ = Describe("Compaction on the pointer log", func() {
 						fake.Advance(step)
 						took += step
 					}
-					return lo.CountBy(
-						slices.Collect(maps.Keys(files(key))),
-						func(f string) bool {
-							_, ok := before[f]
-							return ok
-						},
-					)
+					return lo.CountBy(lo.Keys(files(key)), func(f string) bool {
+						_, ok := before[f]
+						return ok
+					})
 				}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
 					Should(Equal(1))
 				return took

@@ -53,11 +53,10 @@ const (
 // the pointer or do not rise, with the samples of each key that the stamps time. It
 // warns once a round of the cuts of each clock.
 type checker struct {
-	e     *engine
-	l     *alamos.Logger
-	pacer *pacer
-	// files paces the check files.
-	files *pacer
+	e *engine
+	l *alamos.Logger
+	// reads paces the bytes that the jobs read, and files the check files.
+	reads, files *pacer
 	// history receives the time range of each cut, for each key that lost samples.
 	history func(context.Context, HistoryChange)
 	// retry is the time from a round that a claim or a change cut short to the next
@@ -67,8 +66,8 @@ type checker struct {
 	stop chan struct{}
 	// targets holds the targets of the next round, newest last stamp first.
 	targets []target
-	// reads holds the three reads of a block.
-	reads [3][]byte
+	// blocks holds the three reads of a block.
+	blocks [3][]byte
 	// sg is the segment in progress.
 	sg pass
 	// cuts holds what the round in progress cut from each clock.
@@ -135,10 +134,10 @@ func newChecker(
 		stop:    make(chan struct{}),
 		stepped: make(chan error, 1),
 	}
-	for i := range c.reads {
-		c.reads[i] = make([]byte, segment.BlockSize)
+	for i := range c.blocks {
+		c.blocks[i] = make([]byte, segment.BlockSize)
 	}
-	c.pacer = newPacer(e.clock, reads, c.stop)
+	c.reads = newPacer(e.clock, reads, c.stop)
 	c.files = newPacer(e.clock, files, c.stop)
 	c.step = func() { c.stepped <- c.readBlocks() }
 	return c
@@ -184,7 +183,7 @@ func (c *checker) run(ctx context.Context) error {
 			if !again {
 				return nil
 			}
-			err = c.pacer.wait(ctx, c.e.clock.Now().Add(c.retry))
+			err = c.reads.wait(ctx, c.e.clock.Now().Add(c.retry))
 		}
 		if errors.Is(err, errStopped) {
 			return nil
@@ -332,7 +331,7 @@ func (c *checker) read(ctx context.Context, t target) (state.Segment, bool, erro
 		c.e.exec(c.step)
 		err = <-c.stepped
 		// The reads of a job that fails count too, so a bad disk is not read faster.
-		if paceErr := c.pacer.pace(ctx, c.sg.read-read); paceErr != nil {
+		if paceErr := c.reads.pace(ctx, c.sg.read-read); paceErr != nil {
 			err = paceErr
 		}
 	}
@@ -443,7 +442,7 @@ func (c *checker) readBlocks() error {
 func (c *checker) agree(off int64, size int) ([]byte, error) {
 	sg := &c.sg
 	read := func(i int) ([]byte, error) {
-		p := c.reads[i][:size]
+		p := c.blocks[i][:size]
 		n, err := sg.file.ReadAt(p, sg.com.FileOffset(off))
 		sg.read += int64(n)
 		if n < size {
