@@ -297,8 +297,15 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     dispatch(actions);
   };
 
+  // Auto text suits the fill of its cell, so cells all on Auto share one fallback and
+  // read as Auto, not Mixed.
+  const textColors = selection
+    .colors("textColor", (_, key) =>
+      Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
+    )
+    .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
   const timeouts = selection.values("stalenessTimeout");
-  const precisions = selection.values("precision");
+  const precisions = selection.values("precision").map((p) => p ?? 2);
   const levels = selection.values("level");
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
@@ -318,9 +325,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
             {selection.has("textColor") && (
               <MultiEdit.ColorField
                 label="Text"
-                values={selection.colors("textColor", (_, key) =>
-                  Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
-                )}
+                values={textColors}
                 onChange={(c) => selection.set("textColor", c)}
               />
             )}
