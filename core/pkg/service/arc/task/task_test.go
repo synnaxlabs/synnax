@@ -310,7 +310,7 @@ var _ = Describe("Task", func() {
 				key uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				root := symbol.NewRoot(
 					symbols,
 					slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
@@ -341,7 +341,7 @@ var _ = Describe("Task", func() {
 				_ uuid.UUID,
 				_ rack.Key,
 			) (svcarc.AutomationArc, error) {
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				root := symbol.NewRoot(symbols, slices.Concat(
 					stl.NewSymbols(),
 					arcstatus.NewSymbols(),
@@ -2071,7 +2071,7 @@ var _ = Describe("Task", func() {
 			fromName := "graph_" + uuid.New().String()[:8]
 			textName := "text_" + uuid.New().String()[:8]
 			root := symbol.NewRoot(
-				resolver.New(channelSvc, db),
+				resolver.New(channelSvc, db, nil),
 				slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols()),
 			)
 			text := MustSucceed(graph.ToText(ctx, alarm(textName), root))

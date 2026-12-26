@@ -115,6 +115,16 @@ class TestState:
                     state["missing"]
         assert len(client.requests) == 1
 
+    def test_share_samples(self) -> None:
+        """Should read the samples of another state by its own paths."""
+        source = State({})
+        a = State({"pt_01": PRESSURE.key}, value=source.value)
+        b = State({"pt_01": TEMPERATURE.key}, value=source.value)
+        source.update(frame(PRESSURE, [1.5]))
+        source.update(frame(TEMPERATURE, [2.5]))
+        assert a["pt_01"].to_numpy().tolist() == [1.5]
+        assert b["pt_01"].to_numpy().tolist() == [2.5]
+
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""
         state = State({PRESSURE.name: PRESSURE.key})

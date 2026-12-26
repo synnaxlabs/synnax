@@ -196,6 +196,46 @@ var _ = Describe("Channel links", func() {
 		))
 	})
 
+	It("Should refuse the path of a channel that only another project holds", func(
+		ctx SpecContext,
+	) {
+		stand := project.Project{Name: uuid.New().String()}
+		folder := uuid.New().String()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projectSvc.NewWriter(tx).Create(ctx, &stand); err != nil {
+				return err
+			}
+			g := group.Group{
+				Name:   folder,
+				Scope:  resource.TypeChannel,
+				Parent: new(stand.ResourceID()),
+			}
+			if err := groupSvc.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     "pt_01",
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			})
+		})).To(Succeed())
+		name := uuid.New().String()
+		files := zip.Files{
+			"manifest.json": bundleManifest(name),
+			"Pressures.json": MustSucceed(json.Marshal(map[string]any{
+				"version":  5,
+				"type":     "log",
+				"name":     "Pressures",
+				"channels": []any{map[string]any{"channel": folder + ".pt_01"}},
+			})),
+		}
+		Expect(importFiles(ctx, files, name+".zip")).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`no channel is at "`+folder+`.pt_01"`)),
+		))
+	})
+
 	It("Should name a graph Arc's channel inputs by path beside the other files", func(
 		ctx SpecContext,
 	) {

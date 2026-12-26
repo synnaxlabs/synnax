@@ -14,6 +14,7 @@ package v3
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -30,6 +31,12 @@ func (c Channel) EncodeOrc(w *orc.Writer) error {
 	if c.Group != nil {
 		w.Bool(true)
 		w.Write((*c.Group)[:])
+	} else {
+		w.Bool(false)
+	}
+	if c.Project != nil {
+		w.Bool(true)
+		w.Write((*c.Project)[:])
 	} else {
 		w.Bool(false)
 	}
@@ -73,6 +80,19 @@ func (c *Channel) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			c.Group = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			c.Project = &hv
 		}
 	}
 	return nil
@@ -198,6 +218,15 @@ func (wv Where) EncodeOrc(w *orc.Writer) error {
 		w.Bool(true)
 		if err := wv.Used.EncodeOrc(w); err != nil {
 			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if wv.Projects != nil {
+		w.Bool(true)
+		w.Uint32(uint32(len(wv.Projects)))
+		for j := range wv.Projects {
+			w.Write(wv.Projects[j][:])
 		}
 	} else {
 		w.Bool(false)
@@ -424,6 +453,24 @@ func (wv *Where) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			wv.Used = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			wv.Projects = make([]uuid.UUID, n)
+			for j := range wv.Projects {
+				if _, err := r.Read(wv.Projects[j][:]); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

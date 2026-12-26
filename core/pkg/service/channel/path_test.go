@@ -127,8 +127,8 @@ var _ = Describe("Paths", Ordered, func() {
 			tx := DeferClose(db.OpenTx())
 			held := UniqueChannelName()
 			for _, name := range []string{held, held + "_2"} {
-				// The Writer takes no channel folder at the top of a project, so the
-				// spec stores each one with no check.
+				// The projects do not exist, so the spec stores each folder with no
+				// check.
 				Expect(gorp.WrapWriter[group.Key, *group.Group](tx).Set(
 					ctx,
 					&group.Group{

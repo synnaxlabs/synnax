@@ -128,7 +128,9 @@ func Check(
 		ctx,
 		snap,
 		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
+		resolver.NewConsistent(
+			resolver.New(cfg.ChannelService, snap, cfg.Channel.Project),
+		),
 		result,
 	)
 	return err
@@ -178,7 +180,9 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			resolver.NewChecked(cfg.ChannelService, snap, lookups),
+			resolver.NewChecked(
+				cfg.ChannelService, snap, cfg.Channel.Project, lookups,
+			),
 			lookups,
 		)
 	})
@@ -420,7 +424,7 @@ func compile(
 	lookups *resolver.Lookups,
 ) (Module, error) {
 	result, err := NewAnalyzer(
-		symbols,
+		resolver.ForEvery(symbols),
 		snap,
 	).WithChannels(cfg.ChannelService, lookups).
 		AnalyzeExpression(

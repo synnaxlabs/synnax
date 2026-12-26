@@ -357,7 +357,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			keys := MustSucceed(arc.KeysFromResourceIDs([]resource.ID{id}))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, keys[0]))
 			Expect(ok).To(BeTrue())
-			return src
+			return src.Source
 		}
 		fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
 		// renamed returns the plan of the rename that res carries.

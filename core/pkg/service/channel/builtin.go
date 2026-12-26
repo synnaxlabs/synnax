@@ -104,8 +104,7 @@ func (s *Service) IsBuiltin(k Key) bool { return s.builtins.Load().contains(k) }
 // at the top level, with the data type and virtual flag of ch, becomes the built-in,
 // unless the holder of one of its uses computes it. Otherwise Declare renames that
 // channel with the first free suffix (_2, _3) and writes a warning status for it.
-// Before it creates ch, it renames each folder of that name at the top level, or at the
-// top of a project, the same way. Channels of that name in folders stay as they are.
+// Before it creates ch, it takes the name from each other holder, as Vacate does.
 // Declare fills ch with the stored channel. It returns an error when another built-in
 // holds the name.
 func (w Writer) Declare(ctx context.Context, ch *Channel) error {
@@ -132,14 +131,20 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 		if i == match {
 			continue
 		}
-		if err := w.renameHolder(ctx, h); err != nil {
+		if w.svc.IsBuiltin(h.Key()) {
+			return errors.Newf(
+				"built-in channel %q has another data type or virtual flag",
+				h.Name,
+			)
+		}
+		if err := w.renameHolder(ctx, h, builtinNeed); err != nil {
 			return err
 		}
 	}
 	if match >= 0 {
 		*ch = holders[match]
 	} else {
-		if err := w.renameFolders(ctx, ch.Name); err != nil {
+		if err := w.Vacate(ctx, ch.Name, builtinNeed); err != nil {
 			return err
 		}
 		if err := w.Create(ctx, ch, func(o *createOptions) {
@@ -183,81 +188,119 @@ func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 	return slices.ContainsFunc(uses[0], w.svc.cfg.Computes), nil
 }
 
-// renameHolder renames h, a channel that holds the name of a built-in, with the first
-// free suffix and writes a warning status that says so.
-func (w Writer) renameHolder(ctx context.Context, h Channel) error {
-	if w.svc.IsBuiltin(h.Key()) {
-		return errors.Newf(
-			"built-in channel %q has another data type or virtual flag",
-			h.Name,
-		)
-	}
-	name, err := w.svc.freeName(ctx, w.tx, siblingOf(h.Group, h.Name), nil)
-	if err != nil {
-		return err
-	}
-	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
-		return err
-	}
-	return w.warnRenamed(ctx, "channel", h.Name, name, fmt.Sprintf(
-		"Update each calculation, Arc program, and script that names %s.",
-		h.Name,
-	))
-}
+// builtinNeed says in a warning status that a built-in channel needs a name.
+const builtinNeed = "a built-in channel"
 
-// renameFolders renames each folder that refuses name at the top level, the one there
-// and the one at the top of each project, with the first free suffix. It writes a
-// warning status for each that says so.
-func (w Writer) renameFolders(ctx context.Context, name string) error {
+// Vacate renames each channel and each channel folder that refuses name to a new record
+// of the Core-wide top: one at that top, or at the top of a project. Each stays in its
+// place and gets the first free suffix (_2, _3). Vacate writes a warning status for
+// each, which says what the Core needs the name for: need, such as "its metrics
+// folder". It returns an error when a built-in channel holds name.
+func (w Writer) Vacate(ctx context.Context, name, need string) error {
 	clashes, err := w.svc.indexes.sibling.Clashes(
-		ctx, w.tx, group.Sibling{Name: name},
+		ctx, w.tx, group.Sibling{Name: normalizeName(name)},
 	)
 	if err != nil {
 		return err
 	}
 	for _, clash := range clashes {
 		place, ok := clash.Held.(group.Sibling)
-		if !ok || clash.Holder.Table != string(resource.TypeGroup) {
+		if !ok {
 			continue
 		}
-		key, err := group.KeyFromResourceID(
-			resource.ID{Type: resource.TypeGroup, Key: clash.Holder.Key},
-		)
+		switch clash.Holder.Table {
+		case string(resource.TypeGroup):
+			err = w.renameFolder(ctx, clash.Holder.Key, place, need)
+		case tableName:
+			err = w.renameHolderAt(ctx, clash.Holder.Key, need)
+		}
 		if err != nil {
-			return err
-		}
-		next, err := w.svc.freeName(ctx, w.tx, place, nil)
-		if err != nil {
-			return err
-		}
-		if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, key, next); err != nil {
-			return err
-		}
-		if err = w.warnRenamed(
-			ctx,
-			"folder",
-			name,
-			next,
-			"Update each calculation, Arc program, and script that names a channel in "+
-				"the folder by its path.",
-		); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// renameHolderAt renames the channel with key, in its text form, as renameHolder does,
+// and returns an error for a built-in channel.
+func (w Writer) renameHolderAt(ctx context.Context, key, need string) error {
+	k, err := ParseKey(key)
+	if err != nil {
+		return err
+	}
+	var h Channel
+	if err = w.svc.NewRetrieve().
+		Where(MatchKeys(k)).
+		Entry(&h).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if w.svc.IsBuiltin(k) {
+		return errors.Newf("built-in channel %q holds the name", h.Name)
+	}
+	return w.renameHolder(ctx, h, need)
+}
+
+// renameHolder renames h, a channel that holds a name that the Core needs for need,
+// with the first free suffix and writes a warning status that says so.
+func (w Writer) renameHolder(ctx context.Context, h Channel, need string) error {
+	name, err := w.svc.freeName(ctx, w.tx, placeOf(h), nil)
+	if err != nil {
+		return err
+	}
+	if err := w.Rename(ctx, h.Key(), name, false); err != nil {
+		return err
+	}
+	return w.warnRenamed(ctx, "channel", h.Name, name, need, fmt.Sprintf(
+		"Update each calculation, Arc program, and script that names %s.",
+		h.Name,
+	))
+}
+
+// renameFolder renames the channel folder with key, in its text form, which holds
+// place, with the first free suffix and writes a warning status that says so.
+func (w Writer) renameFolder(
+	ctx context.Context,
+	key string,
+	place group.Sibling,
+	need string,
+) error {
+	k, err := group.KeyFromResourceID(resource.ID{Type: resource.TypeGroup, Key: key})
+	if err != nil {
+		return err
+	}
+	name, err := w.svc.freeName(ctx, w.tx, place, nil)
+	if err != nil {
+		return err
+	}
+	if err = w.svc.cfg.Group.NewWriter(w.tx).Rename(ctx, k, name); err != nil {
+		return err
+	}
+	return w.warnRenamed(
+		ctx,
+		"folder",
+		place.Name,
+		name,
+		need,
+		"Update each calculation, Arc program, and script that names a channel in the "+
+			"folder by its path.",
+	)
+}
+
 // warnRenamed writes the warning status that says the Core renamed the channel or
-// folder from to next, because a built-in channel needs the name from, and then todo.
-func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) error {
+// folder from to next, because the Core needs the name from for need, and then todo.
+func (w Writer) warnRenamed(
+	ctx context.Context,
+	noun, from, next, need, todo string,
+) error {
 	return w.svc.cfg.Status.NewWriter(w.tx).Set(ctx, &status.Status[any]{
 		Name:    next,
 		Variant: status.VariantWarning,
 		Message: "Renamed " + noun,
 		Description: fmt.Sprintf(
-			"The Core needs the name %s for a built-in channel, so the %s %s is now "+
-				"%s. %s",
+			"The Core needs the name %s for %s, so the %s %s is now %s. %s",
 			from,
+			need,
 			noun,
 			from,
 			next,

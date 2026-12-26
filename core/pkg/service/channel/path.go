@@ -340,9 +340,12 @@ func Paths(
 	paths := make([]Path, len(channels))
 	for i, ch := range channels {
 		paths[i].Name = ch.Name
-		if ch.Group != nil {
+		switch {
+		case ch.Group != nil:
 			paths[i].Folders = folders[*ch.Group]
 			paths[i].Project = paths[i].Folders.Project()
+		case ch.Project != nil:
+			paths[i].Project = *ch.Project
 		}
 	}
 	return paths, nil
@@ -488,23 +491,10 @@ func (s *Service) notFound(
 	if err != nil {
 		return err
 	}
-	projects, err := projectsOf(ctx, snap, allowed, paths)
+	paths = lo.Filter(paths, func(p Path, _ int) bool { return p.Visible(allowed) })
+	seen, err := PlaceTexts(ctx, snap, allowed, paths)
 	if err != nil {
 		return err
-	}
-	texts := PathTexts(paths)
-	var seen []string
-	for i, p := range paths {
-		if !p.Visible(allowed) {
-			continue
-		}
-		text := texts[i]
-		if name, ok := projects[p.Project]; ok {
-			text += " in project " + name
-		} else if p.Project != uuid.Nil() {
-			text += " in another project"
-		}
-		seen = append(seen, text)
 	}
 	if len(seen) == 0 {
 		return query.Newf(query.ErrNotFound, "%s does not exist", path)

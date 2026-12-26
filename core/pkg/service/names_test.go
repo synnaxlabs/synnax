@@ -467,7 +467,7 @@ var _ = Describe("Name upgrade", func() {
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
+				symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())

@@ -72,7 +72,7 @@ var _ = Describe("Kept names", func() {
 			Expect(create(ctx, &higher)).To(Succeed())
 			Expect(higher.Key()).To(BeNumerically(">", lower.Key()))
 			storeName(ctx, higher, "kept_pt")
-			sym := MustSucceed(resolver.New(svc, db).Resolve(ctx, "kept_pt"))
+			sym := MustSucceed(resolver.New(svc, db, nil).Resolve(ctx, "kept_pt"))
 			// v0.62 and Arc take the last match in key order.
 			Expect(channel.Key(sym.ID)).To(Equal(higher.Key()))
 			again := virtual("kept_pt")

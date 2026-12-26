@@ -29,7 +29,7 @@ type memberRule struct {
 
 // memberRules holds the rule of each type that can sit in a group.
 var memberRules = map[resource.Type]memberRule{
-	resource.TypeChannel:         {scope: resource.TypeChannel, namespaced: true},
+	resource.TypeChannel:         {scope: resource.TypeChannel, namespaced: true, tiered: true},
 	resource.TypeColor:           {scope: resource.TypeColor, tiered: true},
 	resource.TypeEtherCATMaster:  {scope: resource.TypeDevice, pinned: true},
 	resource.TypeHTTPServer:      {scope: resource.TypeDevice, pinned: true},

@@ -118,7 +118,9 @@ the [execution model](/reference/control/arc/execution-model).
 To refer to a channel in a folder by its path, join the folder names and the channel
 name with dots, such as `stand.sensors.pt_01 -> stand.valve_cmd`. A path works in each
 place that a channel name works. A path that no channel has fails with `E4011`:
-`stand.pt_02 does not exist`.
+`stand.pt_02 does not exist`. An automation in a
+[project](/reference/channels#channels-in-a-project) finds the channels of that project
+and the Core-wide channels. A Core-wide automation finds only Core-wide channels.
 
 A dotted name that a call follows, such as `math.avg()`, is always a module member. A
 dotted name that is both a member of an imported module and the path of a channel, such

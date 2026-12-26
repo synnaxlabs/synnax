@@ -256,20 +256,12 @@ export class Paths {
     let found: Channel | undefined;
     for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
       if (!this.known(ch) || this.get(ch) !== path) continue;
-      const at = this.projectOf(ch);
-      if (at != null && at !== unit) continue;
+      if (ch.project != null && ch.project !== unit) continue;
       if (found != null) return undefined;
       found = ch;
     }
     // The Core can still refuse the edit.
     return found == null || this.edited(found) ? undefined : found;
-  }
-
-  /** @returns the project at the top of which the known path of the channel starts. */
-  private projectOf({ group: g }: Channel): project.Key | undefined {
-    if (g == null) return undefined;
-    const parent = this.cfg.groups.getCachedChain(g).groups.at(-1)?.parent;
-    return parent?.type === "project" ? parent.key : undefined;
   }
 
   /**

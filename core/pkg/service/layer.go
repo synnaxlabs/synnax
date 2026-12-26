@@ -634,6 +634,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
 				l.Color.MoveGroups,
+				l.Channel.MoveGroups,
 				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
@@ -2026,7 +2027,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
 			resource.TypeArc:     arcDeleter(l.Arc),
-			resource.TypeProject: projectDeleter(l.Project),
+			resource.TypeProject: projectDeleter(l.Project, l.Tree),
 		},
 	}); err != nil {
 		return nil, err
@@ -2320,10 +2321,10 @@ func arcText(svc *arc.Service) tree.TextHolder {
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
-		) (string, bool, error) {
+		) (resolver.Text, bool, error) {
 			key, err := keyOf(id)
 			if err != nil {
-				return "", false, err
+				return resolver.Text{}, false, err
 			}
 			return svc.ReadText(ctx, snap, key)
 		},
@@ -2389,10 +2390,10 @@ func calculationText(svc *calculation.Service) tree.TextHolder {
 			ctx context.Context,
 			snap gorp.Snapshot,
 			id resource.ID,
-		) (string, bool, error) {
+		) (resolver.Text, bool, error) {
 			key, err := resource.ParseUUIDKey(id)
 			if err != nil {
-				return "", false, err
+				return resolver.Text{}, false, err
 			}
 			return svc.ReadText(ctx, snap, key)
 		},
@@ -2511,9 +2512,27 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 	}
 }
 
+// planProjectDelete returns the effects of the delete of the projects keys, less those
+// on tombstones, and the keys of those tombstones.
+func planProjectDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	svc *project.Service,
+	keys []project.Key,
+) (gorp.DeleteEffects, []channel.Key, error) {
+	effects, err := svc.PlanDelete(ctx, snap, keys)
+	if err != nil {
+		return gorp.DeleteEffects{}, nil, err
+	}
+	var dead []channel.Key
+	effects.Cascades, dead, err = channel.WithoutTombstones(effects.Cascades)
+	return effects, dead, err
+}
+
 // projectDeleter returns the impact.Deleter of projects. The delete of a project takes
-// every record that the project holds.
-func projectDeleter(svc *project.Service) impact.Deleter {
+// every record that the project holds, and the tombstones of its deleted channels,
+// which t lists.
+func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 	keysOf := func(ids []resource.ID) ([]project.Key, error) {
 		keys := make([]project.Key, len(ids))
 		for i, id := range ids {
@@ -2534,7 +2553,7 @@ func projectDeleter(svc *project.Service) impact.Deleter {
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
-			effects, err := svc.PlanDelete(ctx, snap, keys)
+			effects, _, err := planProjectDelete(ctx, snap, svc, keys)
 			return ids, effects, err
 		},
 		Delete: func(
@@ -2548,6 +2567,22 @@ func projectDeleter(svc *project.Service) impact.Deleter {
 				return err
 			}
 			return svc.NewWriter(tx).Delete(ctx, keys...)
+		},
+		Entries: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) ([]impact.Entry, error) {
+			keys, err := keysOf(removed)
+			if err != nil {
+				return nil, err
+			}
+			_, dead, err := planProjectDelete(ctx, snap, svc, keys)
+			if err != nil {
+				return nil, err
+			}
+			return t.TombstoneEntries(ctx, snap, dead...)
 		},
 	}
 }

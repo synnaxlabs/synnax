@@ -12,7 +12,6 @@ package channel_test
 import (
 	"context"
 	"slices"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -409,19 +408,13 @@ var _ = Describe("Heal", func() {
 				ctx, project.ServiceConfig{DB: db},
 			))
 			stand3 := project.Project{Name: "stand_3"}
-			g := group.Group{
-				Key:   uuid.New(),
-				Name:  UniqueChannelName(),
-				Scope: resource.TypeChannel,
-			}
+			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := projects.NewWriter(tx).Create(ctx, &stand3); err != nil {
 					return err
 				}
-				// The Writer takes no channel folder at the top of a project, so the
-				// spec stores the folder with no check.
 				g.Parent = new(project.ResourceID(stand3.Key))
-				return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			dead := create(ctx, UniqueChannelName(), g)
 			display := hold(ctx, dead.Key())
@@ -440,6 +433,48 @@ var _ = Describe("Heal", func() {
 			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
+
+		It("Should heal a path at the top of a project in that project only", func(
+			ctx SpecContext,
+		) {
+			projects := MustOpen(project.OpenService(
+				ctx, project.ServiceConfig{DB: db},
+			))
+			stand3 := project.Project{Name: "stand_3"}
+			stand4 := project.Project{Name: "stand_4"}
+			name := UniqueChannelName()
+			in := func(p project.Project) channel.Channel {
+				return channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Project:  &p.Key,
+				}
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := projects.NewWriter(tx)
+				if err := w.Create(ctx, &stand3); err != nil {
+					return err
+				}
+				return w.Create(ctx, &stand4)
+			})).To(Succeed())
+			dead := in(stand3)
+			add := func(ch *channel.Channel) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, ch)
+				})
+			}
+			Expect(add(&dead)).To(Succeed())
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			other := in(stand4)
+			Expect(add(&other)).To(Succeed())
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			live := in(stand3)
+			Expect(add(&live)).To(Succeed())
+			Expect(held(ctx, display)).To(Equal(live.Key()))
+			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		})
 
 		It("Should leave a tombstone that a plain rename puts a channel on", func(

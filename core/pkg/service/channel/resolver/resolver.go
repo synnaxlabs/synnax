@@ -16,34 +16,73 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
 
 // New returns a resolver that maps the channels of channels to Arc symbols by path,
-// name, or key, for analyzing and compiling Arc expressions such as calculations. The
-// resolver looks up channels in snap.
-func New(channels *channel.Service, snap gorp.Snapshot) arc.SymbolResolver {
-	return &symbolResolver{channels: channels, snap: snap}
+// name, or key, for analyzing and compiling Arc expressions such as calculations. It
+// looks up channels in snap, as the text of a record of reader names them: a name or a
+// path starts at the top of the project reader or of the Core-wide part, or of the
+// Core-wide part alone when reader is nil. A key finds a channel of any project.
+func New(
+	channels *channel.Service,
+	snap gorp.Snapshot,
+	reader *project.Key,
+) arc.SymbolResolver {
+	return &symbolResolver{channels: channels, snap: snap, reader: reader}
+}
+
+// Text is the text of a record that names channels, and where it reads the names.
+type Text struct {
+	// Source is the Arc text.
+	Source string
+	// Project is the project whose channels Source can name beside the Core-wide ones,
+	// or nil for a Core-wide record.
+	Project *project.Key
+	// Output is the channel whose project the record takes, such as the output of a
+	// calculation, or zero for a record that holds its own.
+	Output channel.Key
+}
+
+// ByReader returns a function that returns New of channels and snap for a reader.
+func ByReader(
+	channels *channel.Service,
+	snap gorp.Snapshot,
+) func(reader *project.Key) arc.SymbolResolver {
+	return func(reader *project.Key) arc.SymbolResolver {
+		return New(channels, snap, reader)
+	}
+}
+
+// ForEvery returns a function that returns r for every reader.
+func ForEvery(r arc.SymbolResolver) func(reader *project.Key) arc.SymbolResolver {
+	return func(*project.Key) arc.SymbolResolver { return r }
 }
 
 // NewSubject returns a resolver like New that sees only the channels that a subject can
-// retrieve. A name finds the channel of that name at the top level, and a path passes
-// only folders that the subject can retrieve. access returns whether the subject can
-// retrieve a record, and the resolver calls it at each lookup.
+// retrieve. A path passes only folders that the subject can retrieve. access returns
+// whether the subject can retrieve a record, and the resolver calls it at each lookup.
 func NewSubject(
 	channels *channel.Service,
 	snap gorp.Snapshot,
+	reader *project.Key,
 	access func(context.Context) (func(resource.ID) bool, error),
 ) arc.SymbolResolver {
-	return &symbolResolver{channels: channels, snap: snap, access: access}
+	return &symbolResolver{
+		channels: channels,
+		snap:     snap,
+		reader:   reader,
+		access:   access,
+	}
 }
 
 // symbolResolver resolves cluster channels into Arc symbols by path, name, or key.
@@ -52,6 +91,9 @@ func NewSubject(
 type symbolResolver struct {
 	channels *channel.Service
 	snap     gorp.Snapshot
+	// reader is the project of the record that holds the text, or nil for a Core-wide
+	// one.
+	reader *project.Key
 	// access returns a check of whether the subject of the resolver can retrieve a
 	// record, or is nil when the resolver sees every channel and folder.
 	access func(context.Context) (func(resource.ID) bool, error)
@@ -71,7 +113,7 @@ func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {
 
 // retrieve returns a query that sees only what the subject of r can retrieve.
 func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error) {
-	q := r.channels.NewRetrieve()
+	q := r.channels.NewRetrieve().InUnit(lo.FromPtr(r.reader))
 	if r.access == nil {
 		return q, nil
 	}
@@ -88,9 +130,9 @@ func (r *symbolResolver) retrieve(ctx context.Context) (channel.Retrieve, error)
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by path when name holds a '.', or else the
-// channel of that name at the top level. Names compare in NFC. Digits are a name, never
-// a key. A resolved path is the name of its symbol.
+// Resolve resolves a single cluster channel by path, which for a name with no '.' is
+// the channel of that name at the top level. Names compare in NFC. Digits are a name,
+// never a key. A resolved path is the name of its symbol.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -99,20 +141,17 @@ func (r *symbolResolver) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	path := strings.IndexByte(name, channel.PathSeparator) >= 0
-	match := channel.MatchSiblings(group.Sibling{Name: name})
-	if path {
-		match = channel.MatchPaths(name)
-	}
 	var ch channel.Channel
-	if err = q.Where(match).Entry(&ch).Exec(ctx, r.snap); err != nil {
+	if err = q.Where(channel.MatchPaths(name)).
+		Entry(&ch).
+		Exec(ctx, r.snap); err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return nil, errors.Wrapf(query.ErrNotFound, "no channel at %q", name)
 		}
 		return nil, err
 	}
 	sym := r.toSymbol(ch)
-	if path {
+	if strings.IndexByte(name, channel.PathSeparator) >= 0 {
 		sym.Name = name
 	}
 	return sym, nil
@@ -137,8 +176,9 @@ func (r *symbolResolver) ResolveKey(
 }
 
 // Search fuzzy-searches the cluster channels that are not built-in by name. The name of
-// each symbol is the path of its channel. A channel in a folder that the subject of r
-// cannot retrieve is left out, since its path names that folder.
+// each symbol is the path of its channel. A channel of a project other than the reader
+// of r is left out, since no path of the reader names it. So is a channel in a folder
+// that the subject of r cannot retrieve, since its path names that folder.
 func (r *symbolResolver) Search(
 	ctx context.Context,
 	name string,
@@ -150,6 +190,7 @@ func (r *symbolResolver) Search(
 	var results []channel.Channel
 	if err = q.
 		Where(channel.MatchBuiltin(false)).
+		Where(r.matchReader()).
 		Search(name).
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err
@@ -164,6 +205,18 @@ func (r *symbolResolver) Search(
 		symbols[i].Name = paths[i]
 	}
 	return symbols, nil
+}
+
+// matchReader returns a filter for the channels that the reader of r can name.
+func (r *symbolResolver) matchReader() channel.Filter {
+	reader := lo.FromPtr(r.reader)
+	return channel.Match(func(
+		_ gorp.Context,
+		_ channel.Retrieve,
+		ch *channel.Channel,
+	) (bool, error) {
+		return ch.Project == nil || *ch.Project == reader, nil
+	})
 }
 
 // visiblePaths returns each of channels whose folders the subject of r can retrieve,
@@ -209,18 +262,20 @@ func NewConsistent(r arc.SymbolResolver) arc.SymbolResolver {
 }
 
 // NewChecked returns a consistent resolver that looks up the channels of channels in
-// snap and records each name and key it looks up in lookups, for CompileConsistent.
+// snap for reader, as New does, and records each name and key it looks up in lookups,
+// for CompileConsistent.
 func NewChecked(
 	channels *channel.Service,
 	snap gorp.Snapshot,
+	reader *project.Key,
 	lookups *Lookups,
 ) arc.SymbolResolver {
 	return &consistentResolver{
-		SymbolResolver: New(channels, snap),
+		SymbolResolver: New(channels, snap, reader),
 		resolved:       make(map[lookup]resolution),
 		record: func(l lookup, first resolution) {
 			lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
-				return first.same(l.run(ctx, New(channels, snap)))
+				return first.same(l.run(ctx, New(channels, snap, reader)))
 			})
 		},
 	}

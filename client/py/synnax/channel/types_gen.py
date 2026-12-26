@@ -98,6 +98,7 @@ class Where(BaseModel):
         used: Matches channels that a record reads or writes through a stored link, or
             channels with no such link when false. Records the caller cannot retrieve
             count.
+        projects: Matches the channels in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -117,8 +118,9 @@ class Where(BaseModel):
     grouped: bool | None = None
     calculated: bool | None = None
     used: filter.Bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", "within", mode="before")
+    @field_validator("groups", "within", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -144,6 +146,7 @@ WhereInput = TypedDict(
         "grouped": bool,
         "calculated": bool,
         "used": filter.BoolInput,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -201,6 +204,7 @@ class Payload(BaseModel):
         description: Is free text that says what the channel holds.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
+        project: Is the project that holds the channel. Absent when Core-wide.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -215,6 +219,7 @@ class Payload(BaseModel):
     path: str | None = None
     description: str = Field(max_length=1024, default="")
     calculated: bool = False
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

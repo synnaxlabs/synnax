@@ -21,11 +21,11 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CheckMove returns the error that Writer.SetGroup of keys to the folder to, or out of
-// any folder for nil, returns for a name that a channel or a folder in to holds, or
-// that two of the channels share, as seen by snap. It passes over a name whose holder
-// allowed refuses, so that its answer names no record that the caller cannot see. A nil
-// allowed accepts each record.
+// CheckMove returns the error that Writer.SetGroup of keys to the folder to, or for nil
+// out of any folder to the top of the tree of each, returns for a name that a channel
+// or a folder there holds, or that two of the channels share, as seen by snap. It
+// passes over a name whose holder allowed refuses, so that its answer names no record
+// that the caller cannot see. A nil allowed accepts each record.
 func (s *Service) CheckMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -45,8 +45,8 @@ func (s *Service) CheckMove(
 }
 
 // Arrivals returns, for group.Service.CheckArrivals, the arrival of each channel in
-// moves at the folder that it maps to, or out of any folder for nil, by key, as snap
-// sees them.
+// moves at the folder that it maps to, or for nil at the top of its tree, by key, as
+// snap sees them.
 func (s *Service) Arrivals(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -67,12 +67,12 @@ func (s *Service) Arrivals(
 	return arrivals, nil
 }
 
-// arrivalOf returns the arrival of c at its name and folder.
+// arrivalOf returns the arrival of c at its place.
 func arrivalOf(c Channel) group.Arrival {
 	return group.Arrival{
 		Record: targetOf(c.Key()),
 		Scope:  resource.TypeChannel,
-		Place:  siblingOf(c.Group, c.Name),
+		Place:  placeOf(c),
 	}
 }
 

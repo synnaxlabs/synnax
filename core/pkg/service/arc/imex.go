@@ -147,13 +147,13 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// writePaths writes, in each text of a, the path of each channel of tx in a folder that
-// a bare name reads, when only that channel holds the name (channel.ImportRename). It
-// returns the lists of a: the channels in folders that the texts still read and write
-// by a bare name (channelv1.Rewriter.Held). For each name that several channels hold
-// and that a text reads or writes, it writes a warning status. Of a text that does not
-// analyze, each bare name counts. Each channel of retired holds its name too, and a
-// name that only it holds stays.
+// writePaths writes, in each text of a, the path of each Core-wide channel of tx in a
+// folder that a bare name reads, when only that channel holds the name
+// (channel.ImportRename). It returns the lists of a: the channels in folders that the
+// texts still read and write by a bare name (channelv1.Rewriter.Held). For each name
+// that several channels hold and that a text reads or writes, it writes a warning
+// status. Of a text that does not analyze, each bare name counts. Each channel of
+// retired holds its name too, and a name that only it holds stays.
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -165,6 +165,9 @@ func (s *Service) writePaths(
 	if err = s.cfg.Channel.NewRetrieve().Entries(&live).Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
+	live = lo.Filter(live, func(c channel.Channel, _ int) bool {
+		return c.Project == nil
+	})
 	channels := slices.Concat(live, retired)
 	if err = s.quoteDashes(ctx, tx, a, channels, opts); err != nil {
 		return nil, nil, err

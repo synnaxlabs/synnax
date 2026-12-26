@@ -20,6 +20,7 @@ import {
 } from "@/channel/types.gen";
 import { group } from "@/group";
 import { node } from "@/node";
+import { project } from "@/project";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
@@ -37,6 +38,7 @@ export type Lines = filter.Lines<
   | "grouped"
   | "calculated"
   | "used"
+  | "projects"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -102,6 +104,8 @@ const inputsShape = {
    * channels with no such link when false. Records the caller cannot retrieve count.
    */
   used: filter.boolInputZ.exactOptional(),
+  /** projects matches the channels in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -150,6 +154,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "grouped",
         "calculated",
         "used",
+        "projects",
       ]),
     );
 
@@ -160,6 +165,7 @@ export const LIST_FIELDS: readonly string[] = [
   "data_type",
   "description",
   "group",
+  "project",
 ];
 
 const compareNumbers = (a: number | bigint, b: number | bigint): number =>

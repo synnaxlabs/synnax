@@ -70,6 +70,7 @@ class Channel(Payload):
         calculated: bool = False,
         path: str | None = None,
         description: str = "",
+        project: project_.Key | None = None,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -92,6 +93,7 @@ class Channel(Payload):
             joined by '.', set only when a retrieve asks for it.
         :param description: Free text that says what the channel holds, at most 1,024
             characters.
+        :param project: The project that holds the channel, or None when Core-wide.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -109,6 +111,7 @@ class Channel(Payload):
             calculated=calculated,
             path=path,
             description=description,
+            project=project,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -262,6 +265,7 @@ class Client:
         virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
+        project: project_.Key | None = None,
         retrieve_if_name_exists: bool = False,
     ) -> Channel: ...
 
@@ -285,6 +289,7 @@ class Client:
         virtual: bool = False,
         group: group_.Key | None = None,
         description: str = "",
+        project: project_.Key | None = None,
         retrieve_if_name_exists: bool = False,
     ) -> Channel | list[Channel]:
         """Creates new channel(s) in the Synnax cluster.
@@ -300,8 +305,11 @@ class Client:
         compute a channel from others, use ``client.calculations.create``.
         :param group: The group to create the channel in, if any.
         :param description: Free text that says what the channel holds.
+        :param project: The project to create the channel at the top of. With neither a
+            project nor a group, the channel is Core-wide. A channel in a group is in
+            the project of the group.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
-        channel with the same name in the same folder, if one exists.
+        channel with the same name at the same place, if one exists.
         :returns: The created channel.
         :raises ValidationError: If the channel has no data type.
 
@@ -309,14 +317,14 @@ class Client:
 
         :param channels: A single channel to create.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve the
-        channel with the same name in the same folder, if one exists.
+        channel with the same name at the same place, if one exists.
         :returns: The created channel.
 
         Overload 3:
 
         :param channels: A list of channels to create.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve each
-        channel with the same name in the same folder, if one exists.
+        channel with the same name at the same place, if one exists.
         :returns: The created channels.
         """
 
@@ -332,6 +340,7 @@ class Client:
                     virtual=virtual,
                     group=group,
                     description=description,
+                    project=project,
                 )
             ]
         elif isinstance(channels, Channel):
@@ -357,6 +366,7 @@ class Client:
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -387,6 +397,7 @@ class Client:
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -414,6 +425,7 @@ class Client:
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -446,6 +458,7 @@ class Client:
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -481,6 +494,7 @@ class Client:
         groups: group_.Key | list[group_.Key] = ...,
         within: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        projects: project_.Key | list[project_.Key] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -548,6 +562,7 @@ class Client:
             them.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
+        :param projects: Keeps channels in any of these projects.
         :param and_: Keeps channels that match every filter in the list.
         :param or_: Keeps channels that match any filter in the list.
         :param not_: Keeps channels that do not match the filter.
@@ -682,7 +697,8 @@ class Client:
         self._creator.rename(normalize(keys), normalize(names))
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
-        """Moves channels into a group, or out of their group when group is None.
+        """Moves channels into a group, or out of their group when group is None. A
+        channel that leaves its group stays in its project.
 
         :param keys: The key of the channel to move, or a list of keys.
         :param group: The key of the group to move the channels into.

@@ -94,8 +94,8 @@ func (UngroupGroupsChange) isChangeVariant() {}
 type MoveChannelsChange struct {
 	// Channels are the channels to move.
 	Channels []channel.Key `json:"channels" msgpack:"channels"`
-	// Group is the channel folder to move the channels to. Absent moves them out of any
-	// folder.
+	// Group is the channel folder to move the channels to. Absent moves each to the top
+	// of the project that holds it, or of the Core-wide part.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
@@ -132,8 +132,8 @@ func (RenameGroupChange) isChangeVariant() {}
 type MoveGroupsChange struct {
 	// Groups are the channel folders to move.
 	Groups []group.Key `json:"groups" msgpack:"groups"`
-	// Parent is the channel folder to move the folders into. Absent moves them to the
-	// top.
+	// Parent is the channel folder to move the folders into. Absent moves each to the
+	// top of the project that holds it, or of the Core-wide part.
 	Parent *group.Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 }
 

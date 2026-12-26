@@ -16,6 +16,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/query"
@@ -83,7 +86,7 @@ func analyze(
 
 var _ = Describe("Modules", func() {
 	It("Should read no module that a program can import", func(ctx SpecContext) {
-		a := compiler.NewAnalyzer(StaticResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return math.inf * 2.0",
@@ -111,7 +114,9 @@ var _ = Describe("Kept channels", func() {
 	// newAnalyzer returns an analyzer that reads the channels of the suite.
 	newAnalyzer := func() *compiler.Analyzer {
 		return compiler.NewAnalyzer(
-			resolver.NewConsistent(resolver.New(channelSvc, db)),
+			resolver.ForEvery(
+				resolver.NewConsistent(resolver.New(channelSvc, db, nil)),
+			),
 			db,
 		)
 	}
@@ -235,7 +240,7 @@ var _ = Describe("Analyze", func() {
 	It("Should return the error of a failed read instead of diagnostics", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(failingResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(failingResolver{}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return sensor + 1",
@@ -247,7 +252,7 @@ var _ = Describe("Analyze", func() {
 	It("Should analyze an expression whose last line ends in a comment", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		res := MustSucceed(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return 1 + 1 // two",
@@ -258,7 +263,7 @@ var _ = Describe("Analyze", func() {
 	DescribeTable(
 		"Should place an error at its position in the expression",
 		func(ctx SpecContext, expression, message string) {
-			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 			Expect(
 				analyze(ctx, a, formula{Name: "calc", Expression: expression}),
 			).
@@ -280,7 +285,7 @@ var _ = Describe("Analyze", func() {
 	It("Should place an analysis error on the first line at its position", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		res, err := analyze(
 			ctx,
 			a,
@@ -291,7 +296,7 @@ var _ = Describe("Analyze", func() {
 	})
 
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
-		a := compiler.NewAnalyzer(StaticResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})
 		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
@@ -303,7 +308,7 @@ var _ = Describe("Analyze", func() {
 	It("Should reject a derivative of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "1 + 1",
@@ -320,7 +325,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should infer the correct type for integer literal expressions",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				ch := formula{Name: "calc", Expression: "return 1 + 2"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Int64T))
@@ -330,7 +335,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should infer the correct type for float literal expressions",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				ch := formula{Name: "calc", Expression: "return 1.0 + 2.0"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -348,7 +353,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return sensor * 2.0"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float32T))
@@ -366,7 +371,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return sensor + 1"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Int64T))
@@ -390,7 +395,7 @@ var _ = Describe("Analyze", func() {
 						ID:   20,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return a + b"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -411,7 +416,7 @@ var _ = Describe("Analyze", func() {
 					ID:   30 - 10*i,
 				})
 			}
-			a := compiler.NewAnalyzer(r, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 			res := MustSucceed(analyze(ctx, a, formula{
 				Name:       "calc",
 				Expression: expression,
@@ -435,7 +440,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should return no deps for a pure literal expression",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				ch := formula{Name: "calc", Expression: "return 1 + 2"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.Deps).To(BeEmpty())
@@ -453,7 +458,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return sensor * 2.0"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.Deps).To(ConsistOf(channel.Key(10)))
@@ -477,7 +482,7 @@ var _ = Describe("Analyze", func() {
 						ID:   20,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return a + b"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.Deps).To(ConsistOf(channel.Key(10), channel.Key(20)))
@@ -495,7 +500,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{
 					Name:       "calc",
 					Expression: "return sensor + sensor",
@@ -513,12 +518,12 @@ var _ = Describe("Analyze", func() {
 					Expression: "return 1.0",
 					RawKey:     distchannel.NewKey(1, 5),
 				}
-				a := compiler.NewAnalyzer(StaticResolver{{
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
 					Name: "first",
 					Kind: symbol.KindChannel,
 					Type: types.Chan(types.I32()),
 					ID:   int(first.Key()),
-				}}, nil)
+				}}), nil)
 				MustSucceed(analyze(ctx, a, first))
 				second := formula{
 					Name:       "second",
@@ -531,12 +536,12 @@ var _ = Describe("Analyze", func() {
 
 		It("Should return the keys of the channels that an expression with an "+
 			"undefined name reads", func(ctx SpecContext) {
-			a := compiler.NewAnalyzer(StaticResolver{{
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
 				Name: "sensor",
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F64()),
 				ID:   10,
-			}}, nil)
+			}}), nil)
 			res, err := analyze(ctx, a, formula{
 				Name:       "calc",
 				Expression: "return sensor + missing",
@@ -557,12 +562,12 @@ var _ = Describe("Analyze", func() {
 					Expression: "return 1.0",
 					RawKey:     distchannel.NewKey(1, 1),
 				}
-				a := compiler.NewAnalyzer(StaticResolver{{
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
 					Name: "sensor",
 					Kind: symbol.KindChannel,
 					Type: types.Chan(types.I32()),
 					ID:   int(sensor.Key()),
-				}}, nil)
+				}}), nil)
 				MustSucceed(analyze(ctx, a, sensor))
 				calc := formula{
 					Name:       "calc",
@@ -587,7 +592,7 @@ var _ = Describe("Analyze", func() {
 					Expression: "return first + 1.0",
 					RawKey:     distchannel.NewKey(1, 6),
 				}
-				a := compiler.NewAnalyzer(StaticResolver{
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{
 					{
 						Name: "first",
 						Kind: symbol.KindChannel,
@@ -600,7 +605,7 @@ var _ = Describe("Analyze", func() {
 						Type: types.Chan(types.I32()),
 						ID:   int(second.Key()),
 					},
-				}, nil)
+				}), nil)
 				MustSucceed(analyze(ctx, a, first))
 				MustSucceed(analyze(ctx, a, second))
 				third := formula{
@@ -624,7 +629,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				MustSucceed(analyze(ctx, a, formula{
 					Name:       "sensor",
 					Expression: "return 1",
@@ -640,7 +645,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should still resolve by name when the channel has key 0",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				sensor := formula{
 					Name:       "sensor",
 					Expression: "return 1.0",
@@ -658,7 +663,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should refuse a channel in a folder that is not stored yet",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				Expect(a.AnalyzeExpression(
 					ctx,
 					channel.Channel{Name: "calc", Group: new(uuid.New())},
@@ -674,7 +679,7 @@ var _ = Describe("Analyze", func() {
 
 	Describe("Error Handling", func() {
 		It("Should return an error for invalid syntax", func(ctx SpecContext) {
-			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 			ch := formula{Name: "calc", Expression: "return {{invalid"}
 			Expect(
 				analyze(ctx, a, ch),
@@ -685,7 +690,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should return an error for an undefined channel reference",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				ch := formula{
 					Name:       "calc",
 					Expression: "return nonexistent + 1",
@@ -702,7 +707,7 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should return zero AnalysisResult on parse error",
 			func(ctx SpecContext) {
-				a := compiler.NewAnalyzer(StaticResolver{}, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 				ch := formula{Name: "calc", Expression: "return {{invalid"}
 				Expect(analyze(ctx, a, ch)).Error().
 					To(MatchError(ContainSubstring("extraneous input")))
@@ -712,7 +717,7 @@ var _ = Describe("Analyze", func() {
 		It("Should refuse a statement that returns no value", func(
 			ctx SpecContext,
 		) {
-			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 			ch := formula{Name: "calc", Expression: "x := 1.0"}
 			res, err := analyze(ctx, a, ch)
 			Expect(err).To(And(
@@ -733,7 +738,7 @@ var _ = Describe("Analyze", func() {
 						ID:   10,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				res, err := analyze(ctx, a, formula{
 					Name:       "calc",
 					Expression: "x := sensor * 2.0",
@@ -747,7 +752,7 @@ var _ = Describe("Analyze", func() {
 		It("Should not resolve program.exit, which stops an Arc task", func(
 			ctx SpecContext,
 		) {
-			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 			res, err := analyze(ctx, a, formula{
 				Name:       "calc",
 				Expression: "program.exit()\nreturn 1.0",
@@ -757,7 +762,7 @@ var _ = Describe("Analyze", func() {
 		})
 
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
-			a := compiler.NewAnalyzer(StaticResolver{}, nil)
+			a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 			ch := formula{Name: "calc", Expression: "return nonexistent + 1"}
 			res, err := analyze(ctx, a, ch)
 			Expect(err).To(MatchError(ContainSubstring("undefined symbol")))
@@ -778,7 +783,7 @@ var _ = Describe("Analyze", func() {
 						ID:   1,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{
 					Name:       "calc",
 					Expression: "return sensor",
@@ -829,7 +834,7 @@ var _ = Describe("Analyze", func() {
 						ID:   100,
 					},
 				}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				ch := formula{Name: "calc", Expression: "return external * 2.0"}
 				res := MustSucceed(analyze(ctx, a, ch))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -841,7 +846,7 @@ var _ = Describe("Analyze", func() {
 			"Should never report an analyzed channel without a data type",
 			func(ctx SpecContext, found int) {
 				r := &disappearingResolver{found: found}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				res, err := analyze(ctx, a, formula{
 					Name:       "calc",
 					Expression: "return 100 / base",
@@ -857,7 +862,7 @@ var _ = Describe("Analyze", func() {
 			"Should resolve a dependency the same way throughout one analysis",
 			func(ctx SpecContext) {
 				r := &disappearingResolver{found: 1}
-				a := compiler.NewAnalyzer(r, nil)
+				a := compiler.NewAnalyzer(resolver.ForEvery(r), nil)
 				res := MustSucceed(analyze(ctx, a, formula{
 					Name:       "calc",
 					Expression: "return 100 / base",
@@ -928,7 +933,7 @@ var _ = Describe("Scopes", func() {
 	It("Should give the scope at a position, where a local variable binds", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res := MustSucceed(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "sensor := 1.0\nreturn sensor",
@@ -939,7 +944,7 @@ var _ = Describe("Scopes", func() {
 	})
 
 	It("Should bind a channel on the first line", func(ctx SpecContext) {
-		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res := MustSucceed(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "return sensor",
@@ -951,7 +956,7 @@ var _ = Describe("Scopes", func() {
 	It("Should hold the scopes of an expression that does not compile", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "x := missing\nreturn sensor",
@@ -965,7 +970,7 @@ var _ = Describe("Scopes", func() {
 	It("Should hold only the scopes of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "sensor := 1.0\nsensor + 1",
@@ -984,7 +989,7 @@ var _ = Describe("Scopes", func() {
 	It("Should hold no scope for an expression that does not parse", func(
 		ctx SpecContext,
 	) {
-		a := compiler.NewAnalyzer(StaticResolver{sensor}, nil)
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res, err := analyze(ctx, a, formula{Name: "calc", Expression: "return ("})
 		Expect(err).To(And(
 			BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
@@ -992,5 +997,80 @@ var _ = Describe("Scopes", func() {
 		))
 		Expect(res.Scoped()).To(BeFalse())
 		Expect(res.ScopeAt(1, 0)).To(BeNil())
+	})
+})
+
+var _ = Describe("Projects", func() {
+	symbolOf := func(name string, key int, t types.Type) symbol.Symbol {
+		return symbol.Symbol{
+			Name: name,
+			Kind: symbol.KindChannel,
+			Type: types.Chan(t),
+			ID:   key,
+		}
+	}
+	stand3, stand4 := uuid.New(), uuid.New()
+
+	It("Should read the channel of the project of each output", func(ctx SpecContext) {
+		at3 := symbolOf("pt_01", 3, types.F32())
+		at4 := symbolOf("pt_01", 4, types.I64())
+		a := compiler.NewAnalyzer(func(reader *project.Key) arc.SymbolResolver {
+			switch lo.FromPtr(reader) {
+			case stand3:
+				return StaticResolver{at3}
+			case stand4:
+				return StaticResolver{at4}
+			default:
+				return StaticResolver{}
+			}
+		}, nil)
+		analyzeIn := func(
+			reader *project.Key,
+			key channel.Key,
+		) (compiler.AnalysisResult, error) {
+			output := channel.Channel{Name: "doubled", Project: reader, RawKey: key}
+			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false)
+		}
+		Expect(MustSucceed(analyzeIn(&stand3, distchannel.NewKey(1, 9))).Deps).
+			To(ConsistOf(channel.Key(at3.ID)))
+		Expect(MustSucceed(analyzeIn(&stand4, distchannel.NewKey(1, 10))).Deps).
+			To(ConsistOf(channel.Key(at4.ID)))
+		res, err := analyzeIn(nil, distchannel.NewKey(1, 11))
+		Expect(err).To(MatchError(ContainSubstring("undefined symbol: pt_01")))
+		Expect(res.Unresolved).To(ConsistOf("pt_01"))
+	})
+
+	It("Should keep apart two outputs with one path that are not stored yet", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
+		analyzeIn := func(
+			reader *project.Key,
+			name, expression string,
+		) (compiler.AnalysisResult, error) {
+			output := channel.Channel{Name: name, Project: reader}
+			return a.AnalyzeExpression(ctx, output, expression, false)
+		}
+		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
+		MustSucceed(analyzeIn(&stand4, "total", "return 1"))
+		in3 := MustSucceed(analyzeIn(&stand3, "copy", "return total"))
+		Expect(in3.ChanDataType).To(Equal(telem.Float64T))
+		in4 := MustSucceed(analyzeIn(&stand4, "copy", "return total"))
+		Expect(in4.ChanDataType).To(Equal(telem.Int64T))
+		wide, err := analyzeIn(nil, "copy", "return total")
+		Expect(err).To(MatchError(ContainSubstring("undefined symbol: total")))
+		Expect(wide.Unresolved).To(ConsistOf("total"))
+	})
+
+	It("Should read from a project a Core-wide output that is not stored yet", func(
+		ctx SpecContext,
+	) {
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
+		MustSucceed(a.AnalyzeExpression(
+			ctx, channel.Channel{Name: "total"}, "return 1", false,
+		))
+		copied := channel.Channel{Name: "copy", Project: &stand3}
+		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 })

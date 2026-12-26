@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
@@ -397,6 +399,29 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// MoveGroups moves the channels in groups into the project top, or makes them Core-wide
+// when top is nil, in tx, after those groups move under top. It returns an error
+// wrapping validate.ErrValidation when groups hold a channel and top is not a project.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Channel
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeChannel)
+	if err != nil {
+		return err
+	}
+	return s.NewWriter(tx).setProject(ctx, p, moved)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

@@ -71,22 +71,26 @@ func (s *Service) ReadText(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
-) (string, bool, error) {
+) (resolver.Text, bool, error) {
 	var a Arc
 	err := gorp.BindValue(s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
-		return "", false, nil
+		return resolver.Text{}, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return resolver.Text{}, false, err
 	}
-	src, ok := a.Base().Source.Variant.(TextSource)
+	b := a.Base()
+	src, ok := b.Source.Variant.(TextSource)
 	if !ok {
-		return "", false, nil
+		return resolver.Text{}, false, nil
 	}
-	return src.Text.Materialize().Raw, true, nil
+	return resolver.Text{
+		Source:  src.Text.Materialize().Raw,
+		Project: b.Project,
+	}, true, nil
 }
 
 // KeptChannels returns the keys of the channels that the last compile of the Arc with
@@ -129,7 +133,7 @@ func (s *Service) AnalyzeText(
 	parsed, diag := arctext.Parse(arctext.Text{Raw: src})
 	if parses := diag == nil || diag.Ok(); !parses {
 		channels := symbol.NewRoot(
-			resolver.NewChecked(s.cfg.Channel, snap, lookups),
+			resolver.NewChecked(s.cfg.Channel, snap, a.Base().Project, lookups),
 			nil,
 		)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil

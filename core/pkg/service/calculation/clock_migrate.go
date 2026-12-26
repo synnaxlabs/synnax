@@ -335,9 +335,9 @@ func (p *clockPass) explain(
 	if err != nil {
 		return err
 	}
-	result, err := analyze(ctx, p.svc.newAnalyzer(
+	result, err := p.svc.analyze(ctx, p.tx, p.svc.newAnalyzer(
 		p.tx,
-		resolver.New(p.svc.channels, p.tx),
+		resolver.ByReader(p.svc.channels, p.tx),
 		nil,
 	), timed)
 	if err != nil {

@@ -86,6 +86,31 @@ func projectsOf(
 	return projectNames(ctx, snap, allowed, lo.Uniq(keys)...)
 }
 
+// PlaceTexts returns the text of each of paths, as PathTexts does. The name of its
+// project follows a path in one, as in "pressure.pt_01 in project stand_3", or the
+// words "in another project" when a subject that allowed accepts cannot see that
+// project. A nil allowed accepts every record.
+func PlaceTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed func(resource.ID) bool,
+	paths []Path,
+) ([]string, error) {
+	names, err := projectsOf(ctx, snap, allowAll(allowed), paths)
+	if err != nil {
+		return nil, err
+	}
+	texts := PathTexts(paths)
+	for i, p := range paths {
+		if name, ok := names[p.Project]; ok {
+			texts[i] += " in project " + name
+		} else if p.Project != uuid.Nil() {
+			texts[i] += " in another project"
+		}
+	}
+	return texts, nil
+}
+
 // multipleFound returns the query.ErrMultipleFound error of path, which found hold in
 // one project each. It names each of those projects that a subject that allowed accepts
 // can see.

@@ -12,6 +12,8 @@ package arc_test
 import (
 	"context"
 	"crypto/rand"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -25,14 +27,19 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
 
@@ -527,6 +534,197 @@ var _ = Describe("Projects", func() {
 				MatchError(ContainSubstring("shared")),
 				unknown("limits"),
 			))
+		})
+	})
+
+	Describe("Channels", func() {
+		var (
+			// at3 and at4 are pressure.pt_01 in the two projects, and wide is
+			// facility.pt_01 in the Core-wide part.
+			at3, at4, wide channel.Channel
+			folder4        group.Group
+		)
+		createFolder := func(
+			ctx SpecContext,
+			p *project.Key,
+			name string,
+		) (group.Group, error) {
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			if p != nil {
+				g.Parent = new(project.ResourceID(*p))
+			}
+			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
+			}); err != nil {
+				return group.Group{}, err
+			}
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groupSvc.NewWriter(tx).Delete(ctx, g.Key)
+				})).To(Succeed())
+			})
+			return g, nil
+		}
+		createIn := func(ctx SpecContext, g group.Group) channel.Channel {
+			GinkgoHelper()
+			chs := []channel.Channel{{
+				Name:     "pt_01",
+				DataType: telem.Float64T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}}
+			createChannels(ctx, chs)
+			return chs[0]
+		}
+		BeforeEach(func(ctx SpecContext) {
+			at3 = createIn(ctx, MustSucceed(createFolder(ctx, stand3, "pressure")))
+			folder4 = MustSucceed(createFolder(ctx, stand4, "pressure"))
+			at4 = createIn(ctx, folder4)
+			wide = createIn(ctx, MustSucceed(createFolder(ctx, nil, "facility")))
+		})
+		reading := func(path string) string {
+			return "func f() f64 { return " + path + " }"
+		}
+		reads := func(ctx SpecContext, a arc.Arc) []channel.Key {
+			GinkgoHelper()
+			program := MustSucceed(svc.CompileProgram(ctx, a.Base().Key)).Program
+			return lo.Map(
+				slices.Collect(maps.Keys(program.Functions[0].Channels.Read)),
+				func(k uint32, _ int) channel.Key { return channel.Key(k) },
+			)
+		}
+
+		It("Should compile a program of each project against its own channel", func(
+			ctx SpecContext,
+		) {
+			for p, ch := range map[*project.Key]channel.Channel{
+				stand3: at3, stand4: at4,
+			} {
+				a := createArc(
+					ctx, arc.TypeAutomation, p, "monitor", reading("pressure.pt_01"),
+				)
+				Expect(reads(ctx, a)).To(ConsistOf(ch.Key()))
+			}
+		})
+
+		It("Should compile a program that moves against the channel of its new "+
+			"project", func(ctx SpecContext) {
+			a := createArc(
+				ctx, arc.TypeAutomation, stand3, "monitor", reading("pressure.pt_01"),
+			)
+			Expect(reads(ctx, a)).To(ConsistOf(at3.Key()))
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Apply(ctx, a.Base().Key, setProject(stand4))
+			})).To(Succeed())
+			Expect(reads(ctx, a)).To(ConsistOf(at4.Key()))
+		})
+
+		It("Should compile a program of any project against a Core-wide channel", func(
+			ctx SpecContext,
+		) {
+			for name, p := range map[string]*project.Key{
+				"monitor_all": nil, "monitor_3": stand3, "monitor_4": stand4,
+			} {
+				a := createArc(
+					ctx, arc.TypeAutomation, p, name, reading("facility.pt_01"),
+				)
+				Expect(reads(ctx, a)).To(ConsistOf(wide.Key()))
+			}
+		})
+
+		It(
+			"Should not compile a Core-wide program that names a project's channel",
+			func(
+				ctx SpecContext,
+			) {
+				a := createArc(
+					ctx, arc.TypeAutomation, nil, "monitor", reading("pressure.pt_01"),
+				)
+				Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().
+					To(MatchError(ContainSubstring("pressure.pt_01")))
+			},
+		)
+
+		It("Should refuse a Core-wide folder with the name of a project's folder", func(
+			ctx SpecContext,
+		) {
+			Expect(createFolder(ctx, nil, "pressure")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists in a project")),
+			))
+		})
+
+		It("Should read the text of an Arc with its project", func(ctx SpecContext) {
+			raw := reading("pressure.pt_01")
+			a := createArc(ctx, arc.TypeAutomation, stand3, "monitor", raw)
+			text, ok := MustSucceed2(svc.ReadText(ctx, db, a.Base().Key))
+			Expect(ok).To(BeTrue())
+			Expect(text).To(Equal(resolver.Text{Source: raw, Project: stand3}))
+		})
+
+		Describe("Editor", func() {
+			// diagnose opens a document for the resource id that names path, as a
+			// subject that can retrieve every record but hidden, and returns the
+			// messages of its diagnostics.
+			diagnose := func(
+				ctx SpecContext,
+				id resource.ID,
+				path string,
+				hidden ...resource.ID,
+			) []string {
+				GinkgoHelper()
+				server := MustSucceed(svc.NewLSP(arc.LSPConfig{
+					Allowed: func(context.Context) (func(resource.ID) bool, error) {
+						return func(id resource.ID) bool {
+							return !slices.Contains(hidden, id)
+						}, nil
+					},
+					Rename: noRename,
+				}))
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(server.Shutdown(ctx)).To(Succeed())
+				})
+				client := &MockClient{}
+				server.SetClient(client)
+				doc := uri.URI("arc://text/" +
+					strings.ReplaceAll(id.String(), ":", "%3A") + "/" + rand.Text())
+				OpenArcDocument(server, ctx, doc, reading(path))
+				return lo.Map(client.Diagnostics(), func(
+					d protocol.Diagnostic, _ int,
+				) string {
+					return DiagnosticMessage(d)
+				})
+			}
+			undefined := ContainElement(ContainSubstring("pressure"))
+
+			It("Should read the channels of the project of an open program", func(
+				ctx SpecContext,
+			) {
+				a := createArc(ctx, arc.TypeAutomation, stand3, "monitor", "")
+				Expect(diagnose(ctx, a.ResourceID(), "pressure.pt_01")).To(BeEmpty())
+				wide := createArc(ctx, arc.TypeAutomation, nil, "monitor_all", "")
+				Expect(diagnose(ctx, wide.ResourceID(), "pressure.pt_01")).
+					To(undefined)
+			})
+
+			It("Should read the channels of the place of a new channel", func(
+				ctx SpecContext,
+			) {
+				Expect(diagnose(ctx, project.ResourceID(*stand4), "pressure.pt_01")).
+					To(BeEmpty())
+				Expect(diagnose(ctx, folder4.ResourceID(), "pressure.pt_01")).
+					To(BeEmpty())
+				facility := group.ResourceID(*wide.Group)
+				Expect(diagnose(ctx, facility, "pressure.pt_01")).To(undefined)
+				Expect(diagnose(ctx, facility, "facility.pt_01")).To(BeEmpty())
+			})
+
+			It("Should read only Core-wide channels for a place the subject cannot "+
+				"retrieve", func(ctx SpecContext) {
+				id := folder4.ResourceID()
+				Expect(diagnose(ctx, id, "pressure.pt_01", id)).To(undefined)
+				Expect(diagnose(ctx, id, "facility.pt_01", id)).To(BeEmpty())
+			})
 		})
 	})
 

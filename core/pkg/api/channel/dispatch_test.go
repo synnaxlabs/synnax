@@ -92,7 +92,7 @@ var _ = Describe("Dispatch text", func() {
 			Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(ch.Name)))
+			Expect(src.Source).To(Equal(fn(ch.Name)))
 		},
 		Entry("a subject that cannot retrieve the Arc", false),
 		Entry("a subject that can retrieve the Arc", true),

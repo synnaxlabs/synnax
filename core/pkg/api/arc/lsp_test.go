@@ -237,7 +237,7 @@ var _ = Describe("LSP", func() {
 					GinkgoHelper()
 					src, ok := MustSucceed2(arcSvc.ReadText(ctx, db, a.Base().Key))
 					Expect(ok).To(BeTrue())
-					return src
+					return src.Source
 				}
 				Expect(
 					stored(open),

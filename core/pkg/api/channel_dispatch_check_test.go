@@ -59,7 +59,7 @@ var _ = Describe("Channel dispatch text checks", func() {
 		GinkgoHelper()
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, key))
 		Expect(ok).To(BeTrue())
-		return src
+		return src.Source
 	}
 	rename := func(key channel.Key, name string) apichannel.DispatchRequest {
 		return apichannel.DispatchRequest{
@@ -138,7 +138,7 @@ var _ = Describe("Channel dispatch text checks", func() {
 		).To(Succeed())
 		src, ok := MustSucceed2(svc.Calculation.ReadText(ctx, db, calc.Key))
 		Expect(ok).To(BeTrue())
-		Expect(src).To(Equal("return " + ref(y) + " + " + ref(y)))
+		Expect(src.Source).To(Equal("return " + ref(y) + " + " + ref(y)))
 	},
 		Entry("a bare name of a channel at the top", false),
 		Entry("a path of a channel in a folder", true),

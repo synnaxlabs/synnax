@@ -252,6 +252,25 @@ invisible character, such as a tab or a zero-width space. In Arc, put a path in 
 quotes when a name in it holds a space, a `-`, or another character that an Arc
 identifier cannot hold: `'Stand A.pt_01'`.
 
+### Channels in a project
+
+A channel belongs to one [project](/reference/visualize/projects), or it is Core-wide. A
+channel in a group is in the project of the group. A channel that you make in the
+Console is Core-wide, unless you put it in a group of a project. To put a channel or a
+group at the top level of a project,
+[use a script](/reference/channels/create#in-a-project).
+
+Two projects can each have a channel at the path `pressure.pt_01`. A name at the top
+level of the Core-wide part is taken in every project, so a path never finds both a
+Core-wide channel and a channel of the project.
+
+| Reader                                          | Reads the path in                       |
+| ----------------------------------------------- | --------------------------------------- |
+| An Arc automation or a calculation in a project | Its own project and the Core-wide part. |
+| A Core-wide Arc automation or calculation       | The Core-wide part only.                |
+| A script that names a project                   | That project and the Core-wide part.    |
+| A script that names no project                  | The Core-wide part and every project.   |
+
 <Divider.Divider x />
 
 ## Channels that tasks create

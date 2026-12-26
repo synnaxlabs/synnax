@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -280,7 +281,7 @@ func importBenchFile(
 		err   error
 	)
 	if paths {
-		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 		if write, err = imp.Decode(env, "Bench.json"); err == nil {
 			err = imp.Err()
 		}
