@@ -297,7 +297,9 @@ struct ModuleConfig {
     program::Program program;
     std::vector<std::shared_ptr<stl::Module>> modules;
     std::shared_ptr<stl::strings::State> strings;
-    /// @brief the channels that the function bodies read and write.
+    /// @brief the channels that the function bodies read and write. It must be the
+    /// state that the host functions in modules use. The default suits functions that
+    /// use no channels.
     std::shared_ptr<stl::channels::State>
         channels = std::make_shared<stl::channels::State>();
     std::uint32_t stack_size = 2 * 1024 * 1024; // 2MB (Wasmtime default)

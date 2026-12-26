@@ -946,6 +946,14 @@ TEST(RawTest, SampleToRawMatchesSampleToWasm) {
     }
 }
 
+/// @brief it should give the bits of each numeric kind, zero-extended to 64 bits.
+TEST(RawTest, WasmBitsZeroExtends) {
+    EXPECT_EQ(wasm_bits(wasmtime::Val(int32_t{-3})), uint64_t{0xFFFFFFFD});
+    EXPECT_EQ(wasm_bits(wasmtime::Val(int64_t{-4})), uint64_t{0xFFFFFFFFFFFFFFFC});
+    EXPECT_EQ(wasm_bits(wasmtime::Val(1.25F)), uint64_t{0x3FA00000});
+    EXPECT_EQ(wasm_bits(wasmtime::Val(-2.5)), uint64_t{0xC004000000000000});
+}
+
 /// @brief it should keep the bits of a guest value of every numeric kind.
 TEST(RawTest, WasmToRawKeepsTheBits) {
     const std::vector<wasmtime::Val> values = {
