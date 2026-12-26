@@ -102,10 +102,12 @@ var _ = Describe("NamedTable", func() {
 	create := func(ctx context.Context, renameIfTaken bool, v view) (string, error) {
 		named := views
 		named.RenameIfTaken = renameIfTaken
-		err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			return named.Create(ctx, tx, &v)
-		})
-		return v.Name, err
+		}); err != nil {
+			return "", err
+		}
+		return v.Name, nil
 	}
 	folder, stand3, stand4 := uuid.New(), uuid.New(), uuid.New()
 
