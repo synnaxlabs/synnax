@@ -205,6 +205,31 @@ var _ = Describe("NamedTable", func() {
 		})
 	})
 
+	Describe("TakeFreeName", func() {
+		DescribeTable("Should give an entry the name that Create stores", func(
+			ctx SpecContext,
+			renameIfTaken bool,
+			v view,
+			name string,
+		) {
+			StartRun(db.Run)
+			open(ctx)
+			MustSucceed(create(ctx, false, view{Key: "1", Name: "Overview"}))
+			named := views
+			named.RenameIfTaken = renameIfTaken
+			tx := DeferClose(db.OpenTx())
+			v.Key, v.Name = "2", "Overview"
+			Expect(named.TakeFreeName(ctx, tx, &v)).To(Succeed())
+			Expect(v.Name).To(Equal(name))
+		},
+			Entry("a taken name", true, view{}, "Overview (1)"),
+			Entry("a taken name with no RenameIfTaken", false, view{}, "Overview"),
+			Entry("a name that is free in its folder", true, view{Group: folder},
+				"Overview"),
+			Entry("a draft", true, view{Draft: true}, "Overview"),
+		)
+	})
+
 	Describe("FreeName", func() {
 		It("Should skip each name that a record holds", func(ctx SpecContext) {
 			StartRun(db.Run)

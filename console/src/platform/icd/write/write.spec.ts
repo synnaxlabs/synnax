@@ -598,7 +598,7 @@ describe("ICD.Write.retrieveOthers", () => {
       ],
     });
     const written = await client.tasks.create({
-      name: "write",
+      name: uniqueName("write"),
       type: "http_write",
       rack,
       config,

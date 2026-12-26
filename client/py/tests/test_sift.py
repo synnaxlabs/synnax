@@ -58,7 +58,7 @@ class TestSiftStreamTask:
     def test_parse_internal(self) -> None:
         """Should parse the config of a stored task."""
         internal = sy.Task(
-            name="stream",
+            name=f"stream {random_name()}",
             type=sy.sift.StreamTask.TYPE,
             config={"device": str(self.KEY), "asset": "Stand 1", "channels": [3]},
         )

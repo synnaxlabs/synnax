@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -196,6 +197,9 @@ var _ = Describe("Duplicate names of an older release", func() {
 			}),
 			storeTwins(ctx, n.DB, func(k color.Key) *color.Named {
 				return &color.Named{Key: k, Name: name, Light: xcolor.Color{A: 255}}
+			}),
+			storeTwins(ctx, n.DB, func(k task.Key) *task.Task {
+				return &task.Task{Key: k, Name: name, Type: "labjack_read"}
 			}),
 			storeTwins(ctx, n.DB, func(k label.Key) *label.Label {
 				return &label.Label{

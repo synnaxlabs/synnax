@@ -11,6 +11,8 @@ package query
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	groupdomain "github.com/synnaxlabs/oracle/domain/group"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
@@ -159,40 +161,78 @@ func (p *siblingPlace) add(
 }
 
 // exemption returns the Go condition on an entry e of typ that exempt leaves out: that
-// its field is true, or that its optional field is set.
+// one of its fields is true or set, or is the string after the name of the field.
 func exemption(
 	typ resolution.Type,
 	fields []resolution.Field,
 	exempt resolution.Expression,
 	table *resolution.Table,
 ) (string, error) {
-	if len(exempt.Values) != 1 {
+	var conditions []string
+	for i, value := range exempt.Values {
+		if value.Kind == resolution.ValueKindString {
+			continue
+		}
+		var equals *string
+		if next := i + 1; next < len(exempt.Values) &&
+			exempt.Values[next].Kind == resolution.ValueKindString {
+			equals = &exempt.Values[next].StringValue
+		}
+		condition, err := exemptCondition(typ, fields, value.IdentValue, equals, table)
+		if err != nil {
+			return "", err
+		}
+		conditions = append(conditions, condition)
+	}
+	if len(conditions) == 0 {
 		return "", errors.Newf(
-			"%s: @index exempt takes the name of one field",
+			"%s: @index exempt takes the name of a field",
 			typ.QualifiedName,
 		)
 	}
-	f, err := findField(typ, fields, "exempt", exempt.Values[0].IdentValue)
+	return strings.Join(conditions, " || "), nil
+}
+
+// exemptCondition returns the Go condition that the field of typ called name holds
+// equals, or, when equals is nil, that it is true or set.
+func exemptCondition(
+	typ resolution.Type,
+	fields []resolution.Field,
+	name string,
+	equals *string,
+	table *resolution.Table,
+) (string, error) {
+	f, err := findField(typ, fields, "exempt", name)
 	if err != nil {
 		return "", err
-	}
-	isBool := resolution.PrimitiveBase(f.Type, table) == "bool"
-	if isBool == f.Optional {
-		return "", errors.Newf(
-			"%s: @index exempt takes a bool or an optional field, not %s",
-			typ.QualifiedName,
-			f.Name,
-		)
 	}
 	selector, err := accessOf(typ, f, table)
 	if err != nil {
 		return "", err
 	}
-	condition := "e." + selector
-	if f.Optional {
-		condition += " != nil"
+	selector = "e." + selector
+	base := resolution.PrimitiveBase(f.Type, table)
+	switch {
+	case equals != nil && base == "string" && !f.Optional:
+		return selector + " == " + strconv.Quote(*equals), nil
+	case equals != nil:
+		return "", errors.Newf(
+			"%s: @index exempt takes a value for a required string, not for %s",
+			typ.QualifiedName,
+			f.Name,
+		)
+	case f.Optional && base != "bool":
+		return selector + " != nil", nil
+	case !f.Optional && base == "bool":
+		return selector, nil
+	default:
+		return "", errors.Newf(
+			"%s: @index exempt takes a bool, an optional field, or a string and its "+
+				"value, not %s",
+			typ.QualifiedName,
+			f.Name,
+		)
 	}
-	return condition, nil
 }
 
 // accessOf returns the selector that reads f from an entry of typ.

@@ -595,7 +595,7 @@ describe("Certificate", () => {
       });
       assert(c.source === "stored" && c.privateKey != null);
       const t = await client.tasks.create({
-        name: "Grant scanner",
+        name: `Grant scanner ${id.create()}`,
         type: "sift_scan",
         rack: r.key,
         config: { rate: 1 },

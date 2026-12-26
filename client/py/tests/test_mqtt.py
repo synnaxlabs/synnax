@@ -210,7 +210,7 @@ class TestMQTTReadTask:
             match='topic "plant/line2": the ICD Line 2 does not have the message',
         ):
             client.tasks.create(
-                name="test-mqtt-read-task",
+                name=f"test-mqtt-read-task {uuid4()}",
                 type="mqtt_read",
                 config=task.config.model_dump(exclude_none=True),
             )
@@ -528,7 +528,7 @@ class TestMQTTTaskRack:
         ic = client.icds.create(name=f"Rack Test {uuid4()}", messages=[message])
         task = sy.mqtt.WriteTask(
             device=dev.key,
-            name="mqtt-rack-test",
+            name=f"mqtt-rack-test {uuid4()}",
             targets=[
                 sy.mqtt.PlainWriteTarget(
                     topic="plant/rack/set",

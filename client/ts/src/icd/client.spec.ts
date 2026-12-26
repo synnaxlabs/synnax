@@ -650,7 +650,7 @@ describe("icd", () => {
         expect((await c.icds.retrieve(q)).uses).toEqual([]);
         const rack = await c.racks.create({ name: "uses" });
         const t = await rack.createTask({
-          name: "Setpoints",
+          name: `Setpoints ${id.create()}`,
           type: "kafka_write",
           config: {
             targets: [

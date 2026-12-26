@@ -388,7 +388,7 @@ class TestChannel:
             )
         )
         task = client.tasks.create(
-            name="read",
+            name=f"read {uuid4()}",
             type="modbus_read",
             rack=rack.key,
             config={

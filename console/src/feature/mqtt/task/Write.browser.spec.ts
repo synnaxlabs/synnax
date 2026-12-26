@@ -62,7 +62,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.WriteSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.WriteConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 /**
  * Creates an ICD that holds one message with a float field at /value, and a plain

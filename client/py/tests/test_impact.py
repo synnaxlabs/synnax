@@ -37,7 +37,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         )
     )
     return client.tasks.create(
-        name="read",
+        name=f"read {uuid4()}",
         type="modbus_read",
         rack=rack.key,
         config={

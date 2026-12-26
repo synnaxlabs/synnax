@@ -127,7 +127,9 @@ export const TAB: Panel.Tab = {
       }
     // The status goes with the instance, not the row: a restored task has
     // nothing running, so core seeds it as never deployed.
-    await client.tasks.create({ ...corpse.payload, status: undefined });
+    await client.tasks.create({ ...corpse.payload, status: undefined }, undefined, {
+      renameIfTaken: true,
+    });
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),

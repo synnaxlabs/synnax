@@ -604,7 +604,7 @@ class TestICD:
         """Should retrieve the tasks that use an ICD."""
         target = create_write_target(client)
         task = sy.tcp.WriteTask(
-            name="Write",
+            name=f"Write {uuid4()}",
             device=task_targets.tcp_server(),
             targets=[target],
         )

@@ -89,7 +89,10 @@ const ZERO_DRAFT: task.New<OPCUA.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<OPCUA.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, OPCUA.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 describe("Write", () => {
   afterEach(() => {

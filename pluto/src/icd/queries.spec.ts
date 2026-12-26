@@ -85,7 +85,7 @@ describe("ICD queries", () => {
       await waitFor(() => expect(result.current.data?.[0]?.uses).toEqual([]));
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const t = await rack.createTask({
-        name: "Setpoints",
+        name: `Setpoints ${id.create()}`,
         type: "kafka_write",
         config: {
           targets: [

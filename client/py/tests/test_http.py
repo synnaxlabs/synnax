@@ -101,7 +101,7 @@ def create_read_task(
     request = request_message(path=path, parameters=parameters, replies=[reply.key])
     ic = client.icds.create(name=random_name(), messages=[request, reply])
     return sy.http.ReadTask(
-        name="test-http-read-task",
+        name=f"test-http-read-task {uuid4()}",
         device=server,
         endpoints=[
             sy.http.ReadEndpoint(
@@ -620,7 +620,7 @@ class TestHTTPWriteTask:
             )
 
         task = sy.http.WriteTask(
-            name="test-http-write-task",
+            name=f"test-http-write-task {uuid4()}",
             device=http_server,
             endpoints=[endpoint(setpoint), endpoint(off, disabled=True)],
         )

@@ -67,6 +67,9 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
         "table": lambda name, **kw: client.tables.create(
             name=name, project=project, **kw
         ),
+        "task": lambda name, **kw: client.tasks.create(
+            name=name, type="labjack_read", **kw
+        ),
         "video": lambda name, **kw: client.videos.create(
             name=name, project=project, **kw
         ),
@@ -89,6 +92,7 @@ TYPES = [
     "secret",
     "symbol",
     "table",
+    "task",
     "video",
 ]
 

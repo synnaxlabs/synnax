@@ -630,7 +630,7 @@ describe("Secret", () => {
         expect((await client.secrets.retrieve(q)).uses).toEqual([]);
         const r = await client.racks.create({ name: "Uses" });
         const t = await r.createTask({
-          name: "Alerts",
+          name: `Alerts ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
@@ -663,7 +663,7 @@ describe("Secret", () => {
         await held.responded;
         const r = await client.racks.create({ name: "Listed uses" });
         const t = await r.createTask({
-          name: "Alerts",
+          name: `Alerts ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
@@ -696,7 +696,7 @@ describe("Secret", () => {
         const held = holdResponses(client, "/secret/retrieve");
         const r = await client.racks.create({ name: "Ordered uses" });
         const t = await r.createTask({
-          name: "Alerts",
+          name: `Alerts ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
@@ -741,7 +741,7 @@ describe("Secret", () => {
         const held = holdResponses(client, "/secret/retrieve");
         const r = await client.racks.create({ name: "Waiting uses" });
         await r.createTask({
-          name: "Alerts",
+          name: `Alerts ${id.create()}`,
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
@@ -774,7 +774,7 @@ describe("Secret", () => {
       const held = holdResponses(client, "/secret/retrieve");
       const r = await client.racks.create({ name: "Closed uses" });
       await r.createTask({
-        name: "Alerts",
+        name: `Alerts ${id.create()}`,
         type: "pagerduty_alert",
         config: { routingKey: s.key },
       });
@@ -1018,7 +1018,7 @@ describe("Secret", () => {
     ): Promise<task.Key> =>
       (
         await client.tasks.create({
-          name: "Grant scanner",
+          name: `Grant scanner ${id.create()}`,
           type: "sift_scan",
           rack: rackKey,
           config: { rate: 1 },

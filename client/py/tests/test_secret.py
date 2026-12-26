@@ -226,7 +226,10 @@ class TestSecret:
         """Should return the key of a new grant each time."""
         r = client.racks.create(name="Grant rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
@@ -247,7 +250,10 @@ class TestSecret:
         """Should raise NotFoundError when no secret has a key."""
         r = client.racks.create(name="Grant rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
         key = uuid4()
         with pytest.raises(sy.NotFoundError, match=f"Secrets with keys \\[{key}\\]"):
@@ -260,7 +266,10 @@ class TestSecret:
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=other.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=other.key,
         )
         s = client.secrets.create(
             secret.NewStored(name=f"Grant {uuid4()}", value="abc")
@@ -276,7 +285,10 @@ class TestSecret:
         r = client.racks.create(name="Grant rack")
         other = client.racks.create(name="Other rack")
         t = client.tasks.create(
-            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+            name=f"Grant scanner {uuid4()}",
+            type="sift_scan",
+            config={"rate": 1},
+            rack=r.key,
         )
 
         def file(name: str, rack_key: int) -> certificate.Certificate:

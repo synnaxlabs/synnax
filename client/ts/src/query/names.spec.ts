@@ -67,6 +67,12 @@ const CREATES: Record<string, Create> = {
     ),
   table: async (name, opts) =>
     await client.tables.create({ name, project: proj }, opts),
+  task: async (name, opts) =>
+    await client.tasks.create(
+      { name, type: "labjack_read", config: {} },
+      undefined,
+      opts,
+    ),
   video: async (name, opts) =>
     await client.videos.create({ name, project: proj }, opts),
 };

@@ -161,6 +161,12 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 	},
 		Entry("whose bool is true", "internal", "e.Internal"),
 		Entry("whose optional field is set", "owner", "e.Owner != nil"),
+		Entry("whose string has a value", `title "Draft"`, `e.Title == "Draft"`),
+		Entry(
+			"that one of several fields exempts",
+			`internal title "Draft" owner`,
+			`e.Internal || e.Title == "Draft" || e.Owner != nil`,
+		),
 	)
 
 	DescribeTable("Should refuse", func(name, message string) {
@@ -188,19 +194,32 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			`@index exempt names "draft", which is not a field`,
 		),
 		Entry(
-			"an exemption by a required field that is not a bool",
+			"an exemption by a required string with no value",
 			"@index sibling\n@index exempt title",
-			"@index exempt takes a bool or an optional field, not title",
+			"a string and its value, not title",
 		),
 		Entry(
 			"an exemption by an optional bool",
 			"@index sibling\n@index exempt hidden",
-			"@index exempt takes a bool or an optional field, not hidden",
+			"@index exempt takes a bool, an optional field, or a string and its "+
+				"value, not hidden",
 		),
 		Entry(
 			"an exemption with no field",
 			"@index sibling\n@index exempt",
-			"@index exempt takes the name of one field",
+			"@index exempt takes the name of a field",
+		),
+		Entry(
+			"an exemption by a value alone",
+			`@index sibling
+			@index exempt "Draft"`,
+			"@index exempt takes the name of a field",
+		),
+		Entry(
+			"an exemption by the value of an optional field",
+			`@index sibling
+			@index exempt owner "Draft"`,
+			"@index exempt takes a value for a required string, not for owner",
 		),
 		Entry(
 			"a unique index on the same name",

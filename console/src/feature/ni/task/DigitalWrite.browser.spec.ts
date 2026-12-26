@@ -56,7 +56,9 @@ const ZERO_DRAFT: task.New<NI.Task.DigitalWriteSchemas> = {
 const createDraft = async (
   config: task.Payload<NI.Task.DigitalWriteSchemas>["config"],
 ) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_WRITE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.DIGITAL_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderDigitalWrite = async (
   config: task.Payload<NI.Task.DigitalWriteSchemas>["config"],

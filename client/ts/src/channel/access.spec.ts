@@ -131,7 +131,7 @@ describe("channel", () => {
         connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
-        name: "read",
+        name: `read ${id.create()}`,
         type: "modbus_read",
         config: {
           device: device.key,

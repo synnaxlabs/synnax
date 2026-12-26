@@ -51,14 +51,25 @@ type NamedTable[K gorp.Key, E gorp.Entry[K]] struct {
 // that is free, such as "Overview (1)". It returns an error wrapping
 // validate.ErrValidation when an entry with the key of e exists.
 func (t NamedTable[K, E]) Create(ctx context.Context, tx gorp.Tx, e E) error {
-	if s, ok := t.SiblingOf(e); ok && t.RenameIfTaken {
-		name, err := t.FreeName(ctx, tx, s)
-		if err != nil {
-			return err
-		}
-		t.SetName(e, name)
+	if err := t.TakeFreeName(ctx, tx, e); err != nil {
+		return err
 	}
 	return SiblingError(t.Table.NewCreate().Exclusive().Entry(e).Exec(ctx, tx))
+}
+
+// TakeFreeName gives e the name that Create stores it with, for a writer that needs the
+// name before the create. It changes nothing without RenameIfTaken.
+func (t NamedTable[K, E]) TakeFreeName(ctx context.Context, tx gorp.Tx, e E) error {
+	s, ok := t.SiblingOf(e)
+	if !ok || !t.RenameIfTaken {
+		return nil
+	}
+	name, err := t.FreeName(ctx, tx, s)
+	if err != nil {
+		return err
+	}
+	t.SetName(e, name)
+	return nil
 }
 
 // FreeName returns the name of s, or, when an entry in tx holds it at the place of s,

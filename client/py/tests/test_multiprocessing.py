@@ -85,7 +85,7 @@ class TestMultiprocessing:
             time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
         )
         task = client.tasks.create(
-            name="pickled", type="pagerduty_alert", rack=rack.key
+            name=f"pickled {uuid.uuid4()}", type="pagerduty_alert", rack=rack.key
         )
         for record in (
             client.channels.retrieve(virtual_channel.key),

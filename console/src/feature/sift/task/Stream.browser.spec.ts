@@ -79,6 +79,7 @@ describe("Sift stream form", () => {
         },
       },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     const { container } = await renderStream({ taskKey: t.key });
     const deployed = await deployAndAwaitTask(
@@ -128,6 +129,7 @@ describe("Sift stream form", () => {
         config: { ...ZERO_DRAFT.config, device: dev.key, asset: "rig" },
       },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     const { answered } = await answerNextCommand(client, scan, {
       type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
@@ -148,6 +150,7 @@ describe("Sift stream form", () => {
         config: { ...ZERO_DRAFT.config, device: dev.key, asset: "Test stand 1" },
       },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     await renderTaskFormTab(Sift.Task.FORMS[Sift.Task.STREAM_TYPE], {
       client,
@@ -163,6 +166,7 @@ describe("Sift stream form", () => {
     const t = await client.tasks.create(
       { ...ZERO_DRAFT, config: { ...ZERO_DRAFT.config, device: dev.key } },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     const messages: string[] = [];
     await renderTaskFormTab(Sift.Task.FORMS[Sift.Task.STREAM_TYPE], {
@@ -200,6 +204,7 @@ describe("Sift stream form", () => {
         config: { ...ZERO_DRAFT.config, device: first.key, asset: "rig" },
       },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     const { answered: listedFirst } = await answerNextCommand(client, scan, {
       type: Sift.Environment.LIST_ASSETS_COMMAND_TYPE,
@@ -244,6 +249,7 @@ describe("Sift stream form", () => {
         },
       },
       Sift.Task.STREAM_SCHEMAS,
+      { renameIfTaken: true },
     );
     const { container } = await renderStream({ taskKey: t.key });
     fireEvent.click(await screen.findByText("Select labels"));
@@ -278,7 +284,9 @@ describe("Sift stream form", () => {
   });
 
   it("should show the progress of the stream once the Core writes it", async () => {
-    const t = await client.tasks.create(ZERO_DRAFT, Sift.Task.STREAM_SCHEMAS);
+    const t = await client.tasks.create(ZERO_DRAFT, Sift.Task.STREAM_SCHEMAS, {
+      renameIfTaken: true,
+    });
     await renderStream({ taskKey: t.key });
     const description = "Sent 12 samples to asset Test stand 1 since the task started.";
     await client.statuses.set({

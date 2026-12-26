@@ -58,8 +58,16 @@ describe("queries", () => {
     it("should render again only the item whose task status changed", async () => {
       const rack = await client.racks.create({ name: "renderRack" });
       const [a, b] = await Promise.all([
-        rack.createTask({ name: "a", type: "pagerduty_alert", config: {} }),
-        rack.createTask({ name: "b", type: "pagerduty_alert", config: {} }),
+        rack.createTask({
+          name: `a ${id.create()}`,
+          type: "pagerduty_alert",
+          config: {},
+        }),
+        rack.createTask({
+          name: `b ${id.create()}`,
+          type: "pagerduty_alert",
+          config: {},
+        }),
       ]);
       const renders = new Map<task.Key, number>();
       const Item = ({ itemKey }: { itemKey: task.Key }): ReactElement => {
@@ -93,8 +101,9 @@ describe("queries", () => {
 
     it("should read the shown records while a search has no answer", async () => {
       const rack = await client.racks.create({ name: "searchRack" });
+      const name = `shown ${id.create()}`;
       const t = await rack.createTask({
-        name: "shown",
+        name,
         type: "pagerduty_alert",
         config: {},
       });
@@ -112,7 +121,7 @@ describe("queries", () => {
       const shown = result.current.getItem(t.key);
       expect(shown?.status?.variant).toEqual("error");
       holdRequests(client, "/task/retrieve");
-      act(() => result.current.search("shown"));
+      act(() => result.current.search(name));
       await waitFor(() => expect(result.current.variant).toEqual("loading"));
       expect(result.current.data).toEqual([t.key]);
       expect(result.current.getItem(t.key)).toBe(shown);
@@ -121,7 +130,11 @@ describe("queries", () => {
     it("should leave out internal tasks unless the query sets where.internal", async () => {
       const rack = await client.racks.create({ name: "testRack" });
       const [visible, internal] = await Promise.all([
-        rack.createTask({ name: "visible", type: "pagerduty_alert", config: {} }),
+        rack.createTask({
+          name: `visible ${id.create()}`,
+          type: "pagerduty_alert",
+          config: {},
+        }),
         rack.createTask({
           name: "internal",
           type: "pagerduty_alert",
@@ -151,7 +164,7 @@ describe("queries", () => {
     it("should update the status of a task in the list", async () => {
       const rack = await client.racks.create({ name: "testRack" });
       const t = await rack.createTask({
-        name: "statusTask",
+        name: `statusTask ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -170,7 +183,7 @@ describe("queries", () => {
     it("should read the status of a task outside the list", async () => {
       const rack = await client.racks.create({ name: "testRack" });
       const t = await rack.createTask({
-        name: "statusTask",
+        name: `statusTask ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -194,7 +207,7 @@ describe("queries", () => {
         name: "retrieveRack",
       });
       const testTask = await rack.createTask({
-        name: "retrieve_test",
+        name: `retrieve_test ${id.create()}`,
         type: "pagerduty_alert",
         config: { routingKey: ROUTING_KEY },
       });
@@ -207,7 +220,7 @@ describe("queries", () => {
       );
       await waitFor(() => expect(result.current).not.toBeNull());
       expect(result.current?.key).toEqual(testTask.key);
-      expect(result.current?.name).toEqual("retrieve_test");
+      expect(result.current?.name).toEqual(testTask.name);
       expect(result.current?.type).toEqual("pagerduty_alert");
       expect(result.current?.config).toMatchObject({ routingKey: ROUTING_KEY });
     });
@@ -217,7 +230,7 @@ describe("queries", () => {
         name: "statusRack",
       });
       const testTask = await rack.createTask({
-        name: "status_task",
+        name: `status_task ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -254,7 +267,7 @@ describe("queries", () => {
         name: "renameRack",
       });
       const testTask = await rack.createTask({
-        name: "original_retrieve",
+        name: `original_retrieve ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -263,8 +276,8 @@ describe("queries", () => {
         Task,
         wrapper,
         testTask.key,
-        "original_retrieve",
-        "renamed_retrieve",
+        testTask.name,
+        `renamed_retrieve ${id.create()}`,
       );
     });
 
@@ -273,7 +286,7 @@ describe("queries", () => {
         name: "statusUpdateRack",
       });
       const testTask = await rack.createTask({
-        name: "status_update_task",
+        name: `status_update_task ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -317,7 +330,7 @@ describe("queries", () => {
         name: "schemaRack",
       });
       const testTask = await rack.createTask({
-        name: "schema_task",
+        name: `schema_task ${id.create()}`,
         type: "pagerduty_alert",
         config: { routingKey: ROUTING_KEY, autoStart: true },
       });
@@ -358,7 +371,7 @@ describe("queries", () => {
     const createUntyped = async () => {
       const rack = await client.racks.create({ name: "untypedRack" });
       const created = await rack.createTask({
-        name: "untyped_task",
+        name: `untyped_task ${id.create()}`,
         type: "pagerduty_alert",
         config: { routingKey: ROUTING_KEY, autoStart: true },
       });
@@ -383,10 +396,11 @@ describe("queries", () => {
         wrapper,
       });
       await waitFor(() => expect(result.current?.config.severity).toBe("critical"));
+      const name = `renamed_task ${id.create()}`;
       await act(async () => {
-        await client.tasks.rename(created.key, "renamed_task");
+        await client.tasks.rename(created.key, name);
       });
-      await waitFor(() => expect(result.current?.name).toBe("renamed_task"));
+      await waitFor(() => expect(result.current?.name).toBe(name));
       expect(result.current?.config.severity).toBe("critical");
     });
   });
@@ -395,7 +409,11 @@ describe("queries", () => {
     it("should add a task on the rack created after the query resolves", async () => {
       const rack = await client.racks.create({ name: "testRack" });
       const type = "pagerduty_alert";
-      const first = await rack.createTask({ name: "first", type, config: {} });
+      const first = await rack.createTask({
+        name: `first ${id.create()}`,
+        type,
+        config: {},
+      });
       const { result } = await renderHookSuspended(
         () =>
           Task.useMultiple({ where: { rack: { eq: rack.key }, type: { in: [type] } } }),
@@ -404,7 +422,11 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current?.map((t) => t.key)).toEqual([first.key]),
       );
-      const second = await rack.createTask({ name: "second", type, config: {} });
+      const second = await rack.createTask({
+        name: `second ${id.create()}`,
+        type,
+        config: {},
+      });
       await waitFor(() =>
         expect(result.current?.map((t) => t.key).sort()).toEqual(
           [first.key, second.key].sort(),
@@ -433,7 +455,7 @@ describe("queries", () => {
         name: "deleteRack",
       });
       const testTask = await rack.createTask({
-        name: "delete_single",
+        name: `delete_single ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -454,12 +476,12 @@ describe("queries", () => {
         name: "deleteMultiRack",
       });
       const task1 = await rack.createTask({
-        name: "delete_multi_1",
+        name: `delete_multi_1 ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
       const task2 = await rack.createTask({
-        name: "delete_multi_2",
+        name: `delete_multi_2 ${id.create()}`,
         type: "pagerduty_alert",
         config: {},
       });
@@ -579,11 +601,12 @@ describe("queries", () => {
       // write on a slow machine. The hold keeps the Core from applying it first.
       const { release } = holdRequests(client, "/task/dispatch");
       act(() => result.current.form.set(path.config.routingKey, OTHER_ROUTING_KEY));
+      const name = `renamed ${id.create()}`;
       await act(async () => {
-        await createTestClient().tasks.rename(t.key, "renamed");
+        await createTestClient().tasks.rename(t.key, name);
       });
       await waitFor(() =>
-        expect(result.current.form.get(path.name).value).toEqual("renamed"),
+        expect(result.current.form.get(path.name).value).toEqual(name),
       );
       expect(result.current.form.get(path.config.routingKey).value).toEqual(
         OTHER_ROUTING_KEY,
@@ -602,7 +625,7 @@ describe("queries", () => {
       const args = { a: "dog" };
       const testRack = await client.racks.create({ name: "test" });
       const t = await testRack.createTask({
-        name: "test",
+        name: `test ${id.create()}`,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
