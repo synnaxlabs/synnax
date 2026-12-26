@@ -10,6 +10,7 @@
 import { ni, rack, resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors, Flux } from "@synnaxlabs/pluto";
@@ -17,9 +18,11 @@ import { deep, id, TimeSpan, verbs } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  fireEvent,
   render,
   type RenderOptions,
   type RenderResult,
+  screen,
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { onTestFinished } from "vitest";
@@ -335,6 +338,36 @@ export const RackProbe = (): ReactElement => {
 };
 RackProbe.displayName = "RackProbe";
 
+const DRAG_HANDLE = "drag the device";
+
+interface DragSourceProps {
+  /** The haul items of the dragged tree row. */
+  items: Haul.Item[];
+}
+
+/** Stands in for a device tree row. Mount it inside a Haul.Provider. */
+const DragSource = ({ items }: DragSourceProps): ReactElement => {
+  const { startDrag, onDragEnd } = Haul.useDrag({ type: "tree" });
+  return (
+    <button
+      draggable
+      onDragStart={(event) => startDrag({ event, items, preview: DRAG_HANDLE })}
+      onDragEnd={onDragEnd}
+    >
+      {DRAG_HANDLE}
+    </button>
+  );
+};
+
+/** Starts a drag from the DragSource. */
+export const startDrag = async (): Promise<void> => {
+  await act(async () => {
+    fireEvent.dragStart(screen.getByRole("button", { name: DRAG_HANDLE }), {
+      dataTransfer: new DataTransfer(),
+    });
+  });
+};
+
 /**
  * Mounts a device change listener hook in the Console provider stack of the client, and
  * waits until its change stream is live. statuses returns the notifications the
@@ -480,18 +513,28 @@ export const renderWithDeviceForm = async (
   return { ...rendered, store };
 };
 
+export interface RenderSelectInFormOptions extends Omit<
+  RenderWithDeviceFormOptions,
+  "deviceKey"
+> {
+  /** The haul items of the DragSource. */
+  dragged?: Haul.Item[];
+}
+
 /**
- * Renders a device select in a device form with no device, next to a RackProbe.
+ * Renders a device select in a device form with no device, next to a RackProbe and a
+ * DragSource.
  * @param options - The device form options. deviceKey defaults to none.
  */
 export const renderSelectInForm = async (
   props: SelectProps,
-  options: Omit<RenderWithDeviceFormOptions, "deviceKey">,
+  { dragged = [], ...options }: RenderSelectInFormOptions,
 ): Promise<RenderResult & { store: TestStore }> =>
   await renderWithDeviceForm(
-    <>
+    <Haul.Provider>
       <Select {...props} />
       <RackProbe />
-    </>,
+      <DragSource items={dragged} />
+    </Haul.Provider>,
     { deviceKey: "", ...options },
   );

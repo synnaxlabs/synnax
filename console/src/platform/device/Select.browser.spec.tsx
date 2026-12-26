@@ -43,6 +43,8 @@ interface Entry {
  * variant that the select gives its list.
  */
 const createSource = (entries: Entry[] = []): Device.SelectSource => ({
+  type: "modbus_server",
+  typeName: "Modbus server",
   List: ({ onChange, emptyContent, footer, icon, triggerProps, value }) => (
     <>
       {entries.map((e) => (
@@ -210,7 +212,7 @@ describe("Device.Select", () => {
     const onConfigure = vi.fn();
     await renderSelect({
       onConfigure,
-      source: { List, retrieve },
+      source: { type: "modbus_server", typeName: "Modbus server", List, retrieve },
     });
     fireEvent.click(await screen.findByText("pick first"));
     fireEvent.click(screen.getByText("pick second"));
@@ -244,7 +246,7 @@ describe("Device.Select", () => {
         <Device.Select
           icon={DEVICE_ICON}
           onConfigure={onConfigure}
-          source={{ List, retrieve }}
+          source={{ type: "modbus_server", typeName: "Modbus server", List, retrieve }}
         />
         <SetDevice />
         <RackProbe />
