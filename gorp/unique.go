@@ -188,47 +188,46 @@ func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e E) error {
 	if err != nil || (holds && held == v) {
 		return err
 	}
-	if other, taken, found, err := u.refusing(scope, v, &k); err != nil {
+	if clash, found, err := u.refusing(scope, v, &k); err != nil {
 		return err
 	} else if found {
-		return u.clash(NewTarget(u.table, other), v, taken)
+		return clash
 	}
 	for _, m := range *u.members.members.Load() {
 		if m == uniqueMember[V](u) {
 			continue
 		}
-		if holder, taken, found, err := m.refuser(ctx, scope, v); err != nil {
+		if clash, found, err := m.refuser(ctx, scope, v); err != nil {
 			return err
 		} else if found {
-			return u.clash(holder, v, taken)
+			return clash
 		}
 	}
 	return nil
 }
 
-// refusing returns the key of an entry of the table of u that refuses a write of v,
-// with the changes of scope, and the value that it holds. It never returns a non-nil
-// skip.
+// refusing returns the error of a write of v that an entry of the table of u refuses,
+// with the changes of scope, and false when none does. It passes over the entry with
+// the key skip, unless skip is nil.
 func (u *UniqueIndex[K, E, V]) refusing(
 	scope *txState,
 	v V,
 	skip *K,
-) (k K, held V, found bool, err error) {
-	if k, found, err = u.store.Holder(scope, v, skip); err != nil || found {
-		return k, v, found, err
+) (UniqueError, bool, error) {
+	held := v
+	k, found, err := u.store.Holder(scope, v, skip)
+	if err == nil && !found && u.unowned != nil {
+		if shared, owned := u.unowned(v); owned {
+			held = shared
+			k, found, err = u.store.Holder(scope, shared, skip)
+		} else if k, found, err = u.owned.Holder(scope, v, skip); err == nil && found {
+			held, _, err = u.store.Value(scope, k)
+		}
 	}
-	if u.unowned == nil {
-		return k, held, false, nil
+	if err != nil || !found {
+		return UniqueError{}, false, err
 	}
-	if shared, owned := u.unowned(v); owned {
-		k, found, err = u.store.Holder(scope, shared, skip)
-		return k, shared, found, err
-	}
-	if k, found, err = u.owned.Holder(scope, v, skip); err != nil || !found {
-		return k, held, false, err
-	}
-	held, _, err = u.store.Value(scope, k)
-	return k, held, true, err
+	return u.clash(NewTarget(u.table, k), v, held), true, nil
 }
 
 // Holder returns the entry of any table of the space of u that holds v as storage holds
@@ -259,12 +258,11 @@ func (u *UniqueIndex[K, E, V]) Clashes(
 ) ([]UniqueError, error) {
 	var clashes []UniqueError
 	for _, m := range *u.members.members.Load() {
-		if err := m.eachRefuser(ctx, snap, v, func(holder Target, held V) bool {
-			clashes = append(clashes, u.clash(holder, v, held))
-			return true
-		}); err != nil {
+		found, err := m.refusers(ctx, snap, v)
+		if err != nil {
 			return nil, err
 		}
+		clashes = append(clashes, found...)
 	}
 	return clashes, nil
 }
@@ -293,12 +291,8 @@ func (u *UniqueIndex[K, E, V]) Taken(
 ) (UniqueError, bool, error) {
 	scope := tx.txIdentity()
 	for _, m := range *u.members.members.Load() {
-		holder, held, found, err := m.refuser(ctx, scope, v)
-		if err != nil {
-			return UniqueError{}, false, err
-		}
-		if found {
-			return u.clash(holder, v, held), true, nil
+		if clash, found, err := m.refuser(ctx, scope, v); err != nil || found {
+			return clash, found, err
 		}
 	}
 	return UniqueError{}, false, nil
@@ -353,16 +347,11 @@ func (u *UniqueIndex[K, E, V]) refuser(
 	ctx context.Context,
 	scope *txState,
 	v V,
-) (Target, V, bool, error) {
-	var none V
+) (UniqueError, bool, error) {
 	if err := u.store.Wait(ctx); err != nil {
-		return Target{}, none, false, err
+		return UniqueError{}, false, err
 	}
-	k, held, found, err := u.refusing(scope, v, nil)
-	if err != nil || !found {
-		return Target{}, none, false, err
-	}
-	return NewTarget(u.table, k), held, true, nil
+	return u.refusing(scope, v, nil)
 }
 
 // stored implements uniqueMember.
@@ -378,20 +367,27 @@ func (u *UniqueIndex[K, E, V]) stored(
 	return holder, found, err
 }
 
-// eachRefuser implements uniqueMember.
-func (u *UniqueIndex[K, E, V]) eachRefuser(
+// refusers implements uniqueMember.
+func (u *UniqueIndex[K, E, V]) refusers(
 	ctx context.Context,
 	snap Snapshot,
 	v V,
-	yield func(holder Target, held V) bool,
-) error {
-	if err := u.read(ctx, snap, u.store, v, yield); err != nil || u.unowned == nil {
-		return err
+) ([]UniqueError, error) {
+	var clashes []UniqueError
+	add := func(holder Target, held V) bool {
+		clashes = append(clashes, u.clash(holder, v, held))
+		return true
+	}
+	err := u.read(ctx, snap, u.store, v, add)
+	if err != nil || u.unowned == nil {
+		return clashes, err
 	}
 	if shared, owned := u.unowned(v); owned {
-		return u.read(ctx, snap, u.store, shared, yield)
+		err = u.read(ctx, snap, u.store, shared, add)
+	} else {
+		err = u.read(ctx, snap, u.owned, v, add)
 	}
-	return u.read(ctx, snap, u.owned, v, yield)
+	return clashes, err
 }
 
 // read passes yield each entry that from, the store or the owned lookup of u, maps to
@@ -512,21 +508,15 @@ type checkedIndex[K Key, E Entry[K]] interface {
 
 // uniqueMember is a UniqueIndex of a space, as other indexes of the space reach it.
 type uniqueMember[V comparable] interface {
-	// refuser returns an entry that refuses a write of v, with the changes of scope
-	// applied, and the value that it holds.
-	refuser(ctx context.Context, scope *txState, v V) (Target, V, bool, error)
+	// refuser returns the error of a write of v that an entry of the table of the index
+	// refuses, with the changes of scope applied, and false when none does.
+	refuser(ctx context.Context, scope *txState, v V) (UniqueError, bool, error)
 	// stored returns the entry of the table of the index that holds v as storage holds
 	// it in snap.
 	stored(ctx context.Context, snap Snapshot, v V) (Target, bool, error)
-	// eachRefuser passes yield each entry of the table of the index that refuses a
-	// write of v, as storage holds it in snap, with the value that it holds, until
-	// yield returns false.
-	eachRefuser(
-		ctx context.Context,
-		snap Snapshot,
-		v V,
-		yield func(holder Target, held V) bool,
-	) error
+	// refusers returns the error of a write of v for each entry of the table of the
+	// index that refuses it, as storage holds the entry in snap.
+	refusers(ctx context.Context, snap Snapshot, v V) ([]UniqueError, error)
 }
 
 // uniqueSpace is the set of UniqueIndexes of one space on a DB.

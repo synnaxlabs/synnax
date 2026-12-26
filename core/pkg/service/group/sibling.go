@@ -71,15 +71,15 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
+	held, _ := clash.Held.(Sibling)
 	var where string
-	switch held, _ := clash.Held.(Sibling); {
+	switch {
 	case s.Parent != uuid.Nil():
 		where = " in the same group"
-	case held.Project == s.Project:
-	case held.Project == uuid.Nil():
-		where = " in the Core-wide part"
-	default:
+	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
 		where = " in a project"
+	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
+		where = " in the Core-wide part"
 	}
 	return validate.PathedError(validate.WithCause(
 		err,

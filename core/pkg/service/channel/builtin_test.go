@@ -370,6 +370,15 @@ var _ = Describe("Built-in channels", func() {
 			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
 			Expect(retrieveFolder(ctx, first).Name).To(Equal(ch.Name + "_2"))
 			Expect(retrieveFolder(ctx, second).Name).To(Equal(ch.Name + "_3"))
+			var warnings []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](ch.Name+"_2", ch.Name+"_3")).
+				Entries(&warnings).
+				Exec(ctx, db)).To(Succeed())
+			Expect(warnings).To(ConsistOf(
+				HaveField("Name", ch.Name+"_2"),
+				HaveField("Name", ch.Name+"_3"),
+			))
 		})
 
 		It("Should leave a folder of the name inside another folder", func(

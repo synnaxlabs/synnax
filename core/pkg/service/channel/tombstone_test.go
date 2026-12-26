@@ -308,6 +308,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 		Context("Folders in a project", func() {
 			var projects *project.Service
 			BeforeAll(func(ctx SpecContext) {
+				ShouldNotLeakGoroutines()
 				projects = MustOpen(project.OpenService(
 					ctx, project.ServiceConfig{DB: db},
 				))

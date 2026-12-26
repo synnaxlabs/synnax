@@ -287,17 +287,11 @@ func (s *Service) tombstoneMoves(
 	if err != nil {
 		return nil, nil, err
 	}
-	moved = make([]Tombstone, len(dead))
 	targets := make([]group.Sibling, len(dead))
 	names := make([]Name, len(dead))
 	for i, t := range dead {
-		names[i] = t.Name
 		targets[i] = folders.placeOf(t.Group, t.Name)
-		t.Group = moves[*t.Group]
-		if targets[i].Project != uuid.Nil() {
-			t.Project = &targets[i].Project
-		}
-		moved[i] = t
+		names[i] = t.Name
 	}
 	var live []Channel
 	if err = s.NewRetrieve().
@@ -319,16 +313,19 @@ func (s *Service) tombstoneMoves(
 	for _, t := range waiting {
 		taken.Add(tombstonePlace(t))
 	}
-	kept := moved[:0]
-	for i, t := range moved {
+	for i, t := range dead {
 		if taken.Contains(targets[i]) {
-			dropped = append(dropped, dead[i])
+			dropped = append(dropped, t)
 			continue
 		}
 		taken.Add(targets[i])
-		kept = append(kept, t)
+		t.Group = moves[*t.Group]
+		if p := targets[i].Project; p != uuid.Nil() {
+			t.Project = &p
+		}
+		moved = append(moved, t)
 	}
-	return kept, dropped, nil
+	return moved, dropped, nil
 }
 
 // folderMoves maps the key of a folder to the place that its members move to, without

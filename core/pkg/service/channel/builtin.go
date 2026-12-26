@@ -294,11 +294,10 @@ func (s *Service) placeHeld(
 	snap gorp.Snapshot,
 	place group.Sibling,
 ) (bool, error) {
-	normal := place
-	normal.Name = normalizeName(place.Name)
-	clashes, err := s.indexes.sibling.Clashes(ctx, snap, normal)
+	place.Name = normalizeName(place.Name)
+	clashes, err := s.indexes.sibling.Clashes(ctx, snap, place)
 	if err != nil || len(clashes) > 0 {
 		return len(clashes) > 0, err
 	}
-	return s.hasTombstone(ctx, snap, normal)
+	return s.hasTombstone(ctx, snap, place)
 }
