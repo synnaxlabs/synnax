@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strings"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,11 +21,9 @@ import (
 	channelpb "github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -107,13 +104,7 @@ var _ = Describe("Description on the wire", func() {
 	It("Should set a description through dispatch and find it by search", func(
 		ctx SpecContext,
 	) {
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "describer-" + uuid.New().String()},
-		))
+		u := CreateUser(ctx, db, layer)
 		grantOn(
 			ctx,
 			u.ResourceID(),

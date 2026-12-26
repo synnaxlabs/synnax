@@ -12,11 +12,13 @@ import { TimeRange } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { project } from "@/project";
 
 const reqZ = z.object({
   keys: channel.keyZ.array().optional(),
   bounds: TimeRange.z,
   names: channel.payloadZ.shape.name.array().optional(),
+  project: project.keyZ.optional(),
 });
 interface Request extends z.infer<typeof reqZ> {}
 

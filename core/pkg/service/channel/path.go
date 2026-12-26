@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -24,40 +25,34 @@ import (
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
-// folders from the top, then the name of the channel, joined by '.', in any normal
-// form. A path that no channel is at, or that passes a folder that
-// Retrieve.AllowFolders refuses, matches nothing. Each folder and channel of a path
-// matches as storage holds it, also while a commit is in flight: each segment reads the
-// folder that holds its name, and the filter checks the folder and the name of each
-// channel that it decodes.
+// folders from the top of a unit that Retrieve.InUnit gives, then the name of the
+// channel, joined by '.', in any normal form. A path that no channel is at, or that
+// passes a folder that Retrieve.AllowFolders refuses, matches nothing. Each folder and
+// channel of a path matches as storage holds it, also while a commit is in flight: each
+// segment reads the folder that holds its name, and the filter checks the folder and
+// the name of each channel that it decodes.
 func MatchPaths(paths ...string) Filter { return matchPaths(nil, paths...) }
 
-// matchPaths returns the filter of MatchPaths. When known is not nil, it holds the key
-// of each folder found on a path, by the path of the folder, so the paths of one folder
-// read the folder once. A folder in known skips its read and its access check, so one
-// map serves only one snapshot and one Retrieve.AllowFolders.
-func matchPaths(known map[string]group.Key, paths ...string) Filter {
+// matchPaths returns the filter of MatchPaths. When known is not nil, it holds the keys
+// of the folders found at a path, one for each unit, by the path, so the paths of one
+// folder read the folder once. A folder in known skips its read and its access check,
+// so one map serves only one snapshot, one Retrieve.AllowFolders, and one
+// Retrieve.InUnit.
+func matchPaths(known map[string][]group.Key, paths ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
-			siblings := make([]group.Sibling, 0, len(paths))
+			places := make([]group.Sibling, 0, len(paths))
 			for _, p := range paths {
-				s, found, err := r.siblingAt(
-					ctx,
-					ctx.Snapshot,
-					normalizeName(p),
-					known,
-				)
+				at, err := r.placesAt(ctx, ctx.Snapshot, normalizeName(p), known)
 				if err != nil {
 					return nil, err
 				}
-				if found {
-					siblings = append(siblings, s)
-				}
+				places = append(places, at...)
 			}
-			return siblings, nil
+			return places, nil
 		})
 	}
 }
@@ -83,63 +78,169 @@ func MatchSiblings(places ...group.Sibling) Filter {
 func MatchWithin(keys ...group.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.group.FilterFunc(func(ctx gorp.Context) ([]group.Key, error) {
-			return r.groups.Within(ctx, ctx.Snapshot, r.folders.allowed, keys...)
+			return r.groups.Within(ctx, ctx.Snapshot, r.paths.allowed, keys...)
 		})
 	}
 }
 
-// siblingAt returns the folder of the last segment of path and that segment, as seen by
-// snap. It returns false when a folder on the path does not exist or r does not allow
-// it. When known is not nil, siblingAt reads a folder from it before snap, and adds
-// each folder that it finds and that r allows.
-func (r Retrieve) siblingAt(
+// placesAt returns each place that path names, as snap sees the units that r reads: the
+// last segment, in each folder at the segments before it. A path of one segment names
+// the places at the top that an entry holds.
+func (r Retrieve) placesAt(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	path string,
-	known map[string]group.Key,
-) (group.Sibling, bool, error) {
-	var (
-		parent group.Key
-		start  int
-	)
-	for {
-		i := strings.IndexByte(path[start:], PathSeparator)
-		if i < 0 {
-			return group.Sibling{Parent: parent, Name: path[start:]}, true, nil
-		}
-		end := start + i
-		if key, ok := known[path[:end]]; ok {
-			parent, start = key, end+1
-			continue
-		}
-		folder := group.Sibling{Parent: parent, Name: path[start:end]}
-		holder, found, err := r.indexes.sibling.Holder(ctx, snap, folder)
-		if err != nil || !found {
-			return group.Sibling{}, false, err
-		}
-		switch holder.Table {
-		case tableName:
-			return group.Sibling{}, false, nil
-		case string(resource.TypeGroup):
-			id := resource.ID{Type: resource.TypeGroup, Key: holder.Key}
-			if parent, err = group.KeyFromResourceID(id); err != nil {
-				return group.Sibling{}, false, err
-			}
-			if allowed := r.folders.allowed; allowed != nil && !allowed(id) {
-				return group.Sibling{}, false, nil
-			}
-		default:
-			return group.Sibling{}, false, errors.Newf(
-				"%s %s holds a name among channels",
-				holder.Table,
-				holder.Key,
-			)
-		}
-		if known != nil {
-			known[path[:end]] = parent
-		}
-		start = end + 1
+	known map[string][]group.Key,
+) ([]group.Sibling, error) {
+	parent, name, nested := splitPath(path)
+	if !nested {
+		tops, err := r.topsAt(ctx, snap, name)
+		return lo.Map(tops, func(t top, _ int) group.Sibling { return t.place }), err
 	}
+	folders, err := r.foldersAt(ctx, snap, parent, known)
+	return lo.Map(folders, func(f group.Key, _ int) group.Sibling {
+		return group.Sibling{Parent: f, Name: name}
+	}), err
+}
+
+// foldersAt returns the key of the folder at path in each unit that r reads, as snap
+// sees it. It leaves out a folder that r does not allow, or that sits in one. When
+// known is not nil, foldersAt reads a path from it before snap, and adds each path that
+// it finds a folder at.
+func (r Retrieve) foldersAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+	known map[string][]group.Key,
+) ([]group.Key, error) {
+	if folders, ok := known[path]; ok {
+		return folders, nil
+	}
+	holders, err := r.holdersAt(ctx, snap, path, known)
+	if err != nil {
+		return nil, err
+	}
+	var folders []group.Key
+	for _, h := range holders {
+		key, ok, err := r.folderOf(h)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			folders = append(folders, key)
+		}
+	}
+	if known != nil && len(folders) > 0 {
+		known[path] = folders
+	}
+	return folders, nil
+}
+
+// holdersAt returns the entry at path in each unit that r reads, as snap sees it. It
+// reads the folders on path as foldersAt does.
+func (r Retrieve) holdersAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+	known map[string][]group.Key,
+) ([]gorp.Target, error) {
+	parent, name, nested := splitPath(path)
+	if !nested {
+		tops, err := r.topsAt(ctx, snap, name)
+		return lo.Map(tops, func(t top, _ int) gorp.Target { return t.holder }), err
+	}
+	folders, err := r.foldersAt(ctx, snap, parent, known)
+	if err != nil {
+		return nil, err
+	}
+	var holders []gorp.Target
+	for _, f := range folders {
+		holder, found, err := r.indexes.sibling.Holder(
+			ctx,
+			snap,
+			group.Sibling{Parent: f, Name: name},
+		)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			holders = append(holders, holder)
+		}
+	}
+	return holders, nil
+}
+
+// top is an entry at the top of a unit.
+type top struct {
+	holder gorp.Target
+	place  group.Sibling
+}
+
+// topsAt returns the entry that holds name at the top of each unit that r reads, as
+// snap sees it.
+func (r Retrieve) topsAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	name string,
+) ([]top, error) {
+	at := group.Sibling{Name: name}
+	if unit := r.paths.unit; unit != nil {
+		if *unit == uuid.Nil() {
+			holder, found, err := r.indexes.sibling.Holder(ctx, snap, at)
+			if err != nil || !found {
+				return nil, err
+			}
+			return []top{{holder: holder, place: at}}, nil
+		}
+		at.Project = *unit
+	}
+	// The entries that refuse a name at the top of a unit are the ones that a record of
+	// the unit can read there.
+	clashes, err := r.indexes.sibling.Clashes(ctx, snap, at)
+	if err != nil {
+		return nil, err
+	}
+	tops := make([]top, 0, len(clashes))
+	for _, c := range clashes {
+		place, ok := c.Held.(group.Sibling)
+		if !ok {
+			return nil, errors.Newf("%s holds a %T among channels", c.Holder, c.Held)
+		}
+		tops = append(tops, top{holder: c.Holder, place: place})
+	}
+	return tops, nil
+}
+
+// folderOf returns the key of holder, and false when holder is a channel or a folder
+// that r does not allow.
+func (r Retrieve) folderOf(holder gorp.Target) (group.Key, bool, error) {
+	switch holder.Table {
+	case tableName:
+		return group.Key{}, false, nil
+	case string(resource.TypeGroup):
+		id := resource.ID{Type: resource.TypeGroup, Key: holder.Key}
+		key, err := group.KeyFromResourceID(id)
+		if err != nil {
+			return group.Key{}, false, err
+		}
+		return key, r.paths.allowed == nil || r.paths.allowed(id), nil
+	default:
+		return group.Key{}, false, errors.Newf(
+			"%s %s holds a name among channels",
+			holder.Table,
+			holder.Key,
+		)
+	}
+}
+
+// splitPath returns the path of the folder of path and its last segment, and false when
+// path has one segment.
+func splitPath(path string) (parent, name string, nested bool) {
+	parent, name, nested = strings.CutLast(path, string(PathSeparator))
+	if !nested {
+		return "", path, false
+	}
+	return parent, name, true
 }
 
 // Place is a place among channels: a folder, nil for the top level, and a name in it.
@@ -148,17 +249,24 @@ type Place struct {
 	Name  string
 }
 
-// VacantPlace returns the place of a new channel at path, with _2, _3, and so on after
-// the name when a channel, folder, or tombstone holds it. It returns false when a
-// folder on path does not exist.
+// VacantPlace returns the place of a new channel at path in the Core-wide part, with
+// _2, _3, and so on after the name when a channel, folder, or tombstone holds it. It
+// returns false when a folder on path does not exist.
 func (s *Service) VacantPlace(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	path string,
 ) (Place, bool, error) {
-	at, found, err := s.NewRetrieve().siblingAt(ctx, snap, normalizeName(path), nil)
-	if err != nil || !found {
-		return Place{}, false, err
+	parent, name, nested := splitPath(normalizeName(path))
+	at := group.Sibling{Name: name}
+	if nested {
+		folders, err := s.NewRetrieve().
+			InUnit(uuid.Nil()).
+			foldersAt(ctx, snap, parent, nil)
+		if err != nil || len(folders) == 0 {
+			return Place{}, false, err
+		}
+		at.Parent = folders[0]
 	}
 	held, err := s.placeHeld(ctx, snap, at)
 	if err == nil && held {
@@ -177,6 +285,8 @@ func (s *Service) VacantPlace(
 // Path is where a channel sits: the folders from the top down to its folder, then its
 // name.
 type Path struct {
+	// Project is the project that holds the channel, or zero for the Core-wide part.
+	Project uuid.UUID
 	Folders group.Path
 	Name    string
 }
@@ -232,6 +342,7 @@ func Paths(
 		paths[i].Name = ch.Name
 		if ch.Group != nil {
 			paths[i].Folders = folders[*ch.Group]
+			paths[i].Project = paths[i].Folders.Project()
 		}
 	}
 	return paths, nil
@@ -313,23 +424,29 @@ func (p Path) Visible(allowed func(resource.ID) bool) bool {
 // KeysByPaths returns the key of the channel at each of paths, as a subject that
 // allowed accepts sees snap, or as anyone sees it when allowed is nil. A path is the
 // names of the folders from the top level down and the name of the channel, joined by
-// '.', so a path with no '.' is a channel at the top level. Names compare in NFC. A
-// channel that allowed refuses is missing, and so is a path through a folder that it
-// refuses. The first missing path returns a query.ErrNotFound error that names the
-// paths of the channels of its last name that the subject can see.
+// '.', so a path with no '.' is a channel at the top level. The top level is the one of
+// the Core-wide part and of project, or of every project when project is nil. Names
+// compare in NFC. A channel that allowed refuses is missing, and so is a path through a
+// folder that it refuses. The first missing path returns a query.ErrNotFound error that
+// names the paths of the channels of its last name that the subject can see. A path at
+// which the subject can see channels in several projects returns a
+// query.ErrMultipleFound error that names those projects.
 func (s *Service) KeysByPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	allowed func(resource.ID) bool,
+	project *uuid.UUID,
 	paths []string,
 ) (Keys, error) {
 	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
+		q := s.NewRetrieve().AllowFolders(allowed)
+		if project != nil {
+			q = q.InUnit(*project)
+		}
 		var found []Channel
-		if err := s.NewRetrieve().
-			AllowFolders(allowed).
-			Where(MatchPaths(path)).
+		if err := q.Where(MatchPaths(path)).
 			Entries(&found).
 			Exec(ctx, snap); err != nil {
 			return nil, err
@@ -340,13 +457,16 @@ func (s *Service) KeysByPaths(
 		if len(found) == 0 {
 			return nil, s.notFound(ctx, snap, allowed, path)
 		}
+		if len(found) > 1 {
+			return nil, multipleFound(ctx, snap, allowed, path, found)
+		}
 		keys = append(keys, found[0].Key())
 	}
 	return keys, nil
 }
 
-// notFound returns the query.ErrNotFound error of path, which names the path of each
-// channel of its last name that a subject that allowed accepts can see.
+// notFound returns the query.ErrNotFound error of path, which names the path and the
+// project of each channel of its last name that a subject that allowed accepts can see.
 func (s *Service) notFound(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -368,18 +488,30 @@ func (s *Service) notFound(
 	if err != nil {
 		return err
 	}
+	projects, err := projectsOf(ctx, snap, allowed, paths)
+	if err != nil {
+		return err
+	}
 	texts := PathTexts(paths)
 	var seen []string
 	for i, p := range paths {
-		if p.Visible(allowed) {
-			seen = append(seen, texts[i])
+		if !p.Visible(allowed) {
+			continue
 		}
+		text := texts[i]
+		if name, ok := projects[p.Project]; ok {
+			text += " in project " + name
+		} else if p.Project != uuid.Nil() {
+			text += " in another project"
+		}
+		seen = append(seen, text)
 	}
 	if len(seen) == 0 {
-		return query.NotFound("%s does not exist", path)
+		return query.Newf(query.ErrNotFound, "%s does not exist", path)
 	}
 	slices.Sort(seen)
-	return query.NotFound(
+	return query.Newf(
+		query.ErrNotFound,
 		"%s does not exist. Did you mean %s?",
 		path,
 		strings.Join(seen, ", "),

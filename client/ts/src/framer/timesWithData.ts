@@ -14,6 +14,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { checkNoTime } from "@/framer/frame";
+import type { project } from "@/project";
 
 const reqZ = z.object({ key: channel.keyZ, bounds: TimeRange.z });
 
@@ -25,9 +26,10 @@ export const timesWithData = async (
   retrieveChannels: ChannelRetriever,
   tr: CrudeTimeRange,
   lookup: channel.Key | string,
+  project?: project.Lookup,
 ): Promise<TimeRange[]> => {
   checkNoTime([lookup]);
-  const [{ key }] = await retrieveChannels([lookup]);
+  const [{ key }] = await retrieveChannels([lookup], project);
   const { timeRanges } = await client.send(
     "/frame/times-with-data",
     { key, bounds: new TimeRange(tr) },

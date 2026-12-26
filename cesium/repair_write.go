@@ -19,17 +19,15 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
 
-// The suffixes of the files that a repair keeps aside.
-const (
-	damagedSuffix     = ".damaged"
-	unrecoveredSuffix = ".unrecovered"
-)
+// damagedSuffix ends the name of each damaged file that a repair keeps aside.
+const damagedSuffix = ".damaged"
 
 // write commits the repair. First it renames each unrecovered segment file, the file
 // of each bad part, and each part file of the bad files aside and syncs their
@@ -92,10 +90,10 @@ func (rp *repairer) write(ctx context.Context) error {
 // damagedFiles returns the name of each log with a bad frame, in log order, and then
 // each bad file of the report.
 func (rp *repairer) damagedFiles() []string {
-	var names []string
+	var files []string
 	add := func(name string) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
+		if !slices.Contains(files, name) {
+			files = append(files, name)
 		}
 	}
 	for _, bf := range rp.rep.BadFrames {
@@ -106,7 +104,7 @@ func (rp *repairer) damagedFiles() []string {
 			add(bf.File)
 		}
 	}
-	return names
+	return files
 }
 
 // lostHeadsReason is the reason of each segment file and each part file of a root whose
@@ -117,7 +115,7 @@ const lostHeadsReason = "the heads and logs of its database are lost"
 // heads and logs are lost, and as bad each part file, which holds the records of those
 // segments.
 func (rp *repairer) listLost() error {
-	keys, err := rp.keyDirs()
+	keys, err := names.ListDirs(rp.fs)
 	if err != nil {
 		return err
 	}
@@ -126,7 +124,7 @@ func (rp *repairer) listLost() error {
 		return err
 	}
 	for _, info := range infos {
-		if id, ok := numberOf(info.Name(), ".part"); ok && !info.IsDir() {
+		if id, ok := names.ParseNumber(info.Name(), ".part"); ok && !info.IsDir() {
 			rp.rep.BadParts = append(
 				rp.rep.BadParts,
 				BadPart{ID: id, Reason: lostHeadsReason},
@@ -134,12 +132,12 @@ func (rp *repairer) listLost() error {
 		}
 	}
 	for _, key := range keys {
-		infos, err := rp.fs.List(keyToDirName(key))
+		infos, err := rp.fs.List(names.Dir(key))
 		if err != nil {
 			return err
 		}
 		for _, info := range infos {
-			id, ok := numberOf(info.Name(), ".seg")
+			id, ok := names.ParseNumber(info.Name(), ".seg")
 			if !ok || info.IsDir() {
 				continue
 			}
@@ -216,17 +214,17 @@ func unpart(s *state.Snapshot) {
 // before the commit: a root with no head reads as new.
 func (rp *repairer) setAsideDamaged() error {
 	// A log can be in both lists.
-	names := make(map[string]string)
+	renamed := make(map[string]string)
 	setAside := func(file string) (string, error) {
-		if name, ok := names[file]; ok {
+		if name, ok := renamed[file]; ok {
 			return name, nil
 		}
 		exists, err := rp.fs.Exists(file)
 		if err != nil || !exists {
 			return "", err
 		}
-		names[file], err = renameAside(rp.fs, file, damagedSuffix)
-		return names[file], err
+		renamed[file], err = renameAside(rp.fs, file, damagedSuffix)
+		return renamed[file], err
 	}
 	var err error
 	for i := range rp.rep.BadFrames {
@@ -254,7 +252,7 @@ func (rp *repairer) setAsideBadParts() error {
 	renamed := false
 	for i := range rp.rep.BadFiles {
 		bf := &rp.rep.BadFiles[i]
-		if _, ok := numberOf(bf.File, ".part"); !ok {
+		if _, ok := names.ParseNumber(bf.File, ".part"); !ok {
 			continue
 		}
 		exists, err := rp.fs.Exists(bf.File)
@@ -285,14 +283,14 @@ func (rp *repairer) setAsideFiles() error {
 			continue
 		}
 		if rp.aside.Contains(f.Segment) {
-			rp.rep.Unrecovered[i].Name = segmentName(f.Key, f.Segment) +
-				unrecoveredSuffix
+			rp.rep.Unrecovered[i].Name = names.Segment(f.Key, f.Segment) +
+				names.UnrecoveredSuffix
 			continue
 		}
 		name, err := renameAside(
 			rp.fs,
-			segmentName(f.Key, f.Segment),
-			unrecoveredSuffix,
+			names.Segment(f.Key, f.Segment),
+			names.UnrecoveredSuffix,
 		)
 		if err != nil {
 			return err
@@ -301,7 +299,7 @@ func (rp *repairer) setAsideFiles() error {
 		dirs.Add(f.Key)
 	}
 	for _, key := range slices.Sorted(maps.Keys(dirs)) {
-		if err := rp.fs.SyncDir(keyToDirName(key)); err != nil {
+		if err := rp.fs.SyncDir(names.Dir(key)); err != nil {
 			return err
 		}
 	}
@@ -345,16 +343,11 @@ func asideStem(name string) string {
 			base = head
 		}
 	}
-	if stem, ok := strings.CutSuffix(base, unrecoveredSuffix); ok &&
+	if stem, ok := strings.CutSuffix(base, names.UnrecoveredSuffix); ok &&
 		strings.HasSuffix(stem, ".seg") {
 		return stem
 	}
 	return name
-}
-
-// unrecoveredFile reports whether name is a segment file that a repair set aside.
-func unrecoveredFile(name string) bool {
-	return strings.Contains(name, ".seg"+unrecoveredSuffix)
 }
 
 // renameAside renames name in fs to name with suffix, or with suffix and the next free
