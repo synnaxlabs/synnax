@@ -99,6 +99,30 @@ describe("ChangeIdentifierMenuItem", () => {
     });
   });
 
+  it("should keep the identifier and report an error when the new one is invalid", async () => {
+    const dev = await createTestDevice(client, { identifier: "old_id" });
+    const errors: unknown[] = [];
+    const captureHandler: Status.ErrorHandler = (funcOrExc) => {
+      if (typeof funcOrExc === "function")
+        funcOrExc().catch((e: unknown) => errors.push(e));
+    };
+    await renderMenuItem(
+      <ChangeIdentifierMenuItem
+        selection={createSelection({ ids: [createDeviceResource(dev).id] })}
+        handleError={captureHandler}
+      />,
+      { client },
+    );
+    fireEvent.click(await screen.findByText("Change identifier"));
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "1 bad id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(errors).toHaveLength(1));
+    expect(String(errors[0])).toContain("Identifier must start with a letter");
+    const unchanged = await client.ni.devices.retrieve(dev.key);
+    expect(unchanged.identifier).toEqual("old_id");
+  });
+
   it("should leave the identifier unchanged when the rename prompt is dismissed", async () => {
     const dev = await createTestDevice(client, { identifier: "old_id" });
     const { modals } = await renderItem([dev], client);

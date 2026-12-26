@@ -13,6 +13,7 @@ import { Access } from "@synnaxlabs/pluto";
 import type { ComponentType, ReactElement } from "react";
 
 import type { Adapter, ChangeIdentifierParams } from "@/platform/device/adapter";
+import { identifierZ } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
 import type { Tree } from "@/platform/tree";
 
@@ -46,6 +47,8 @@ const Internal = ({
         icon: Icon.resolve(icon),
       });
       if (newIdentifier == null) return;
+      const parsed = identifierZ.safeParse(newIdentifier);
+      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
       await save({ key: deviceKey, identifier: newIdentifier });
     }, "Failed to change identifier");
   return (
