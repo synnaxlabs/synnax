@@ -109,7 +109,7 @@ export interface CreateSynnaxWrapperParams {
    * telemTest source and sink specs.
    */
   telemFactories?: telem.Factory[];
-  /** Mounts a controller around the children. Each part that sends commands needs one. */
+  /** Mounts a controller around the children, for each part that sends commands. */
   controlled?: boolean;
   /** Connection status the Synnax context reports; defaults to disconnected. */
   connectionStatus?: connection.Status;

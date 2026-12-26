@@ -375,7 +375,7 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   // The last samples that arrived. A NaN enters like any other, so the average reports
   // it until it leaves.
-  private window: number[] = [];
+  private readonly window: number[] = [];
   // The appended count of the newest sample in window.
   private counted?: number;
 
@@ -419,13 +419,13 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
 
   protected override clear(): void {
     super.clear();
-    this.window = [];
+    this.window.length = 0;
     this.counted = undefined;
   }
 
   private trim(): void {
     const size = Math.max(this.props.rollingAverage, 1);
-    if (this.window.length > size) this.window = this.window.slice(-size);
+    while (this.window.length > size) this.window.shift();
   }
 }
 
