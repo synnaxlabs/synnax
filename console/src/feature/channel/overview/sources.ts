@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, resource } from "@synnaxlabs/client";
+import { type channel, group, type resource } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 /** A record that feeds a channel, or that a channel drives, with its places. */
 export interface Source {
@@ -28,23 +29,14 @@ const toSource = ({ id, points }: channel.Use): Source => ({ id, points });
 
 const WRITERS: ReadonlySet<resource.Type> = new Set(["task", "calculation"]);
 
-/** The records of devices that keep the channel of each port. */
+/** The records of devices, which keep the channel of each port. */
 const DEVICES: ReadonlySet<resource.Type> = new Set([
+  // No group holds these two, so they have no member rule.
   "can_bus",
   "ethercat_slave",
-  "http_server",
-  "kafka_cluster",
-  "labjack_device",
-  "logix_controller",
-  "modbus_server",
-  "mqtt_broker",
-  "ni_device",
-  "opcua_server",
-  "rtsp_camera",
-  "serial_port",
-  "tcp_server",
-  "udp_socket",
-  "websocket_server",
+  ...record
+    .keys(group.MEMBER_RULES)
+    .filter((type) => group.MEMBER_RULES[type].scope === "device"),
 ]);
 
 /**
