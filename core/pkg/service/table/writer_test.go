@@ -111,9 +111,13 @@ var _ = Describe("Writer", func() {
 				t := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "test",
-					Rows: []table.Row{{
-						Key: "r0", Size: 30, Cells: []table.Cell{cell("c0", textCfg(""))},
-					}},
+					Rows: []table.Row{
+						{
+							Key:   "r0",
+							Size:  30,
+							Cells: []table.Cell{cell("c0", textCfg(""))},
+						},
+					},
 					Columns: []table.Column{{Key: "x0", Size: 30}},
 				})
 				t.Rows[0].Cells[0].Borders.Top = &table.Line{
