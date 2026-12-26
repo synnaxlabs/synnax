@@ -1229,6 +1229,13 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 
 func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
 	cs, ss := l.secs[sectionChans], l.secs[sectionSegs]
+	if cs.count == 0 && ss.count > 0 {
+		return partFormat.corrupt(
+			"part %d has %d segment records, but no channel record",
+			l.h.Generation,
+			ss.count,
+		)
+	}
 	size := uint64(partFormat.sizes[sectionChans])
 	b, err := c.read(f, l, cs.off, cs.off+cs.count*size)
 	if err != nil {
