@@ -40,7 +40,7 @@ export const ABOUT: Item = { key: "about", name: "About", icon: <Icon.About /> }
 const useServiceVisible = (): boolean => {
   const granted = Access.useUpdateGranted(installation.RESOURCE_ID);
   const { variant, data, status } = Installation.useResult(granted ? {} : null);
-  if (variant === "error") return !FreighterError.matches(status.details.error);
+  if (variant === "error") return !FreighterError.matches(status.details.error.cause);
   return data != null;
 };
 
