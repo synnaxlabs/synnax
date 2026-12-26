@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +39,6 @@ func openLog(
 ) (*cesium.DB, func() error, error) {
 	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs), heldIdentity(fs),
-		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
@@ -52,73 +52,6 @@ func openLog(
 		}
 		return db.Close(ctx)
 	}, nil
-}
-
-// durableFS calls onEvent after each call that changes what a crash keeps: a create, a
-// truncate, a sync, a remove, a rename, and a directory sync. It calls onWrite, when
-// set, after each write.
-type durableFS struct {
-	xfs.FS
-	onEvent func()
-	onWrite func()
-}
-
-func (f durableFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	if flag&os.O_CREATE != 0 {
-		f.onEvent()
-	}
-	return durableFile{File: file, onEvent: f.onEvent, onWrite: f.onWrite}, nil
-}
-
-func (f durableFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.onEvent()
-	return durableFS{FS: sub, onEvent: f.onEvent, onWrite: f.onWrite}, nil
-}
-
-func (f durableFS) Remove(name string) error {
-	defer f.onEvent()
-	return f.FS.Remove(name)
-}
-
-func (f durableFS) Rename(from, to string) error {
-	defer f.onEvent()
-	return f.FS.Rename(from, to)
-}
-
-func (f durableFS) SyncDir(name string) error {
-	defer f.onEvent()
-	return f.FS.SyncDir(name)
-}
-
-type durableFile struct {
-	xfs.File
-	onEvent func()
-	onWrite func()
-}
-
-func (f durableFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.onWrite != nil {
-		defer f.onWrite()
-	}
-	return f.File.WriteAt(p, off)
-}
-
-func (f durableFile) Truncate(size int64) error {
-	defer f.onEvent()
-	return f.File.Truncate(size)
-}
-
-func (f durableFile) Sync() error {
-	defer f.onEvent()
-	return f.File.Sync()
 }
 
 // images hands a crash image of disk to its checker at each call of take while taking
@@ -219,9 +152,12 @@ var _ = Describe("Pointer log open check", func() {
 				runKey: runKey,
 			}
 			stop := im.check(ctx)
-			_, closeDB := MustSucceed2(
-				openLog(ctx, durableFS{FS: im.disk, onEvent: im.take}),
-			)
+			// A write alone adds nothing that a crash keeps, so it takes no image.
+			disk := Intercept(im.disk)
+			disk.After(func(c *Call) bool {
+				return Changes(c) && c.Op != OpWrite && c.Op != OpWriteAt
+			}, im.take)
+			_, closeDB := MustSucceed2(openLog(ctx, disk))
 			Expect(closeDB()).To(Succeed())
 			taken, failed := stop()
 			Expect(taken).To(BeNumerically(">", 0))
@@ -237,11 +173,9 @@ var _ = Describe("Pointer log open check", func() {
 				disk:   MustSucceed(fault.New(fault.Config{})),
 				runKey: runKey,
 			}
-			db, closeDB := MustSucceed2(openLog(ctx, durableFS{
-				FS:      im.disk,
-				onEvent: im.take,
-				onWrite: im.take,
-			}))
+			disk := Intercept(im.disk)
+			disk.After(Changes, im.take)
+			db, closeDB := MustSucceed2(openLog(ctx, disk))
 			stop := im.check(ctx)
 			writeLogStamp(ctx, db)
 			taken, failed := stop()

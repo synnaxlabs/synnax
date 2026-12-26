@@ -23,7 +23,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-// Call is one call that can change an intercepted file system, or an open.
+// Call is one call that can change an intercepted file system, an open, or a ReadAt.
 type Call struct {
 	// Op is the kind of the call.
 	Op Op
@@ -33,8 +33,13 @@ type Call struct {
 	Path string
 	// Flag holds the flags of an open.
 	Flag int
-	// Offset is the place of a WriteAt.
+	// Offset is the place of a WriteAt or a ReadAt.
 	Offset int64
+	// Data holds the bytes of a Write or a WriteAt, and, once next returned, the bytes
+	// that a ReadAt read. It is the buffer of the caller, so a rule that keeps it past
+	// the call copies it. A rule can change the bytes of a read, and then the caller
+	// gets the changed ones. It must not change the bytes of a write.
+	Data []byte
 }
 
 // Match reports whether a rule applies to c.
@@ -46,9 +51,16 @@ func On(ops ...Op) Match {
 }
 
 // Changes is a Match for each call that can change what the disk holds or what a crash
-// keeps: each one but an open that neither creates nor truncates.
+// keeps: each one but a ReadAt and an open that neither creates nor truncates.
 func Changes(c *Call) bool {
-	return c.Op != OpOpen || c.Flag&(os.O_CREATE|os.O_TRUNC) != 0
+	switch c.Op {
+	case OpReadAt:
+		return false
+	case OpOpen:
+		return c.Flag&(os.O_CREATE|os.O_TRUNC) != 0
+	default:
+		return true
+	}
 }
 
 // Do decides what a call does. next does the call and returns its error. A Do that
@@ -57,10 +69,10 @@ func Changes(c *Call) bool {
 // can be in a Do at the same time.
 type Do func(c *Call, next func() error) error
 
-// Interceptor is a file system whose opens and changes, and the changes of the files
-// that it opens, pass through the rules that a spec adds and stops while its subject
-// works. Other calls, such as reads, meet no rule. A Sub of it has the same rules and
-// gives them paths from the root.
+// Interceptor is a file system whose opens and changes, and the changes and ReadAts of
+// the files that it opens, pass through the rules that a spec adds and stops while its
+// subject works. Other calls, such as List, Stat, and Read, meet no rule. A Sub of it
+// has the same rules and gives them paths from the root.
 //
 // Use it to fail, hold, or follow chosen calls. Use fault.FS for what a disk keeps at a
 // crash, and crash.Run to check an engine at each crash point.
@@ -245,7 +257,7 @@ type interceptFile struct {
 }
 
 func (f *interceptFile) Write(p []byte) (n int, err error) {
-	err = f.do(&Call{Op: OpWrite, Path: f.path}, func() (err error) {
+	err = f.do(&Call{Op: OpWrite, Path: f.path, Data: p}, func() (err error) {
 		n, err = f.File.Write(p)
 		return err
 	})
@@ -253,9 +265,19 @@ func (f *interceptFile) Write(p []byte) (n int, err error) {
 }
 
 func (f *interceptFile) WriteAt(p []byte, off int64) (n int, err error) {
-	c := &Call{Op: OpWriteAt, Path: f.path, Offset: off}
+	c := &Call{Op: OpWriteAt, Path: f.path, Offset: off, Data: p}
 	err = f.do(c, func() (err error) {
 		n, err = f.File.WriteAt(p, off)
+		return err
+	})
+	return n, err
+}
+
+func (f *interceptFile) ReadAt(p []byte, off int64) (n int, err error) {
+	c := &Call{Op: OpReadAt, Path: f.path, Offset: off}
+	err = f.do(c, func() (err error) {
+		n, err = f.File.ReadAt(p, off)
+		c.Data = p[:n]
 		return err
 	})
 	return n, err

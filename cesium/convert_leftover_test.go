@@ -400,7 +400,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 	It("Should keep the old data files of each channel whose index file the "+
 		"conversion leaves unread", func(ctx SpecContext) {
 		before := filesOf(disk)
-		db, closeDB := openConverted(ctx, unsteadyFS{FS: disk, name: "1/index.domain"})
+		db, closeDB := openConverted(ctx, unsteady(disk, "1/index.domain"))
 		Expect(db.Identity().Unread).To(ContainElement(
 			HaveField("Name", "1/index.domain"),
 		))

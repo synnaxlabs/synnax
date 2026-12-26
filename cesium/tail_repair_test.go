@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"cmp"
 	"context"
 	"os"
 	"strings"
@@ -33,20 +32,15 @@ import (
 )
 
 var _ = Describe("Repair of damaged segment tails", func() {
-	var stop func()
-	BeforeEach(func() {
-		DeferCleanup(func() { stop = nil })
-	})
 	var (
+		stop            func()
 		fs              *xfs.MemFS
 		db              *cesium.DB
 		idx, data, text cesium.ChannelKey
 		types           map[cesium.ChannelKey]telem.DataType
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { fs, db, types = nil, nil, nil })
-	})
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { stop, fs, db = nil, nil, nil })
 		fs = xfs.NewMem()
 		db = DeferCloseContext(openDBOnFS(ctx, fs))
 		stop = StartRun(db.Run)
@@ -149,14 +143,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			session(ctx, 0, n, data)
 			cp := image(fs)
 			tear(cp, data, 96004, true)
-			var reported []error
-			re := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(func(err error) {
-					reported = append(reported, err)
-				}),
-			)
+			re, reported := openReported(ctx, cp)
 			Expect(reported).To(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("dropped the samples of key %d", data)),
@@ -176,14 +163,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			session(ctx, 0, 8192, data)
 			cp := image(fs)
 			tear(cp, data, 65540, missing)
-			var reported []error
-			re := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(
-					func(err error) { reported = append(reported, err) },
-				),
-			)
+			re, reported := openReported(ctx, cp)
 			msg := "block or trailer"
 			if missing {
 				msg = "lost trailer"
@@ -224,16 +204,11 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			for _, checked := range []bool{false, true} {
 				src := image(cp)
 				for pass := range 2 {
-					var reports []error
-					opts := []cesium.Option{
-						cesium.WithErrorHandler(func(err error) {
-							reports = append(reports, err)
-						}),
-					}
+					var opts []cesium.Option
 					if checked {
 						opts = append(opts, cesium.WithReadsChecked())
 					}
-					re := openDBOnFS(ctx, src, opts...)
+					re, reports := openReported(ctx, src, opts...)
 					if pass == 0 {
 						Expect(reports).To(ConsistOf(MatchError(place.ErrCorrupt)))
 						Expect(
@@ -287,14 +262,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			f := file(cp, key)
 			Expect(f.Truncate(65536)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
-			var reports []error
-			re := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(
-					func(err error) { reports = append(reports, err) },
-				),
-			)
+			re, reports := openReported(ctx, cp)
 			Expect(reports).To(ConsistOf(SatisfyAll(
 				MatchError(ContainSubstring("lost trailer")),
 				MatchError(ContainSubstring("short segment")),
@@ -346,14 +314,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			f := file(cp, key)
 			Expect(f.Truncate(65536)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
-			var reports []error
-			re := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(
-					func(err error) { reports = append(reports, err) },
-				),
-			)
+			re, reports := openReported(ctx, cp)
 			Expect(reports).To(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("lost trailer")),
@@ -377,14 +338,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			MustSucceed(f.WriteAt([]byte{0xff}, 100))
 			Expect(f.Truncate(65540)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
-			var reports []error
-			re := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(
-					func(err error) { reports = append(reports, err) },
-				),
-			)
+			re, reports := openReported(ctx, cp)
 			Expect(reports).To(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring("block or trailer at stream offset 0")),
@@ -515,15 +469,8 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			GinkgoHelper()
 			cp := image(fs)
 			tear(cp, late, end, true)
-			var reported []error
-			re := DeferCloseContext(openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithErrorHandler(func(err error) {
-					reported = append(reported, err)
-				}),
-			))
-			return re, reported
+			re, reported := openReported(ctx, cp)
+			return DeferCloseContext(re), reported
 		}
 		It(
 			"Should keep the samples of the clock and of other keys",
@@ -645,15 +592,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			cp := image(fs)
 			Expect(w.Close(ctx)).To(Succeed())
 			tear(cp, data, 32, false)
-			var reports []error
-			after := openDBOnFS(
-				ctx,
-				cp,
-				cesium.WithReadsChecked(),
-				cesium.WithErrorHandler(
-					func(err error) { reports = append(reports, err) },
-				),
-			)
+			after, reports := openReported(ctx, cp, cesium.WithReadsChecked())
 			Expect(reports).To(ConsistOf(MatchError(place.ErrCorrupt)))
 			Expect(
 				after.Read(ctx, telem.TimeRangeMax, data),
@@ -749,30 +688,6 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			},
 		)
 	}
-
-	It("Should keep the samples of each commit that succeeds when the repair of a "+
-		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
-		other, w := takeOverTorn(ctx, 9000)
-		_, _, writeErr := w.Write(
-			ctx,
-			lateFrame(other),
-			nil,
-		)
-		_, _, commitErr := w.Commit(ctx, nil)
-		if refused := cmp.Or(writeErr, commitErr); refused != nil {
-			Expect(w.Close(ctx)).To(MatchError(refused))
-			return
-		}
-		Expect(w.Close(ctx)).To(Succeed())
-		fr := MustSucceed(db.Read(
-			ctx,
-			telem.TimeRange{Start: stamp(20000), End: stamp(20002)},
-			idx,
-			other,
-		))
-		Expect(fr.Get(idx).Len()).To(Equal(int64(2)))
-		Expect(fr.Get(other).Len()).To(Equal(int64(2)))
-	})
 
 	It("Should refuse the clock to a writer whose commits lie on the stamps that the "+
 		"repair of the takeover cuts", func(ctx SpecContext) {

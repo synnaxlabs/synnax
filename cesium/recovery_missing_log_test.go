@@ -30,6 +30,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,9 +46,8 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	)
 	BeforeEach(func() {
 		DeferCleanup(func() { fs = nil })
+		fs, key, last = xfs.NewMem(), GenerateChannelKey(), 0
 	})
-	BeforeEach(func() { DeferCleanup(func() { fs, key, last = nil, 0, 0 }) })
-	BeforeEach(func() { fs, key = xfs.NewMem(), GenerateChannelKey() })
 	// open opens the database with the identity that the root holds, or with opts in
 	// its place.
 	open := func(ctx context.Context, opts ...cesium.Option) (*cesium.DB, error) {
@@ -127,24 +127,14 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			)).Len()).To(BeEquivalentTo(last))
 		})
 	}
-	// files returns the bytes of each file of fs, by path.
-	files := func() map[string][]byte {
+	// expectRefused expects two opens to fail with match and to change no file.
+	expectRefused := func(ctx context.Context, match OmegaMatcher) {
 		GinkgoHelper()
-		out := make(map[string][]byte)
-		var walk func(dir string)
-		walk = func(dir string) {
-			GinkgoHelper()
-			for _, info := range MustSucceed(fs.List(dir)) {
-				name := path.Join(dir, info.Name())
-				if info.IsDir() {
-					walk(name)
-					continue
-				}
-				out[name] = MustSucceed(xfs.ReadFile(fs, name))
-			}
+		before := filesOf(fs)
+		for range 2 {
+			Expect(open(ctx)).Error().To(match)
+			Expect(filesOf(fs)).To(Equal(before))
 		}
-		walk("")
-		return out
 	}
 	// write writes b at off of the file name.
 	write := func(name string, off int64, b []byte) {
@@ -179,16 +169,12 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			commitTo(ctx, 2)
 			saved := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
 			lose()
-			before := files()
-			for range 2 {
-				Expect(open(ctx)).Error().To(And(
-					MatchError(place.ErrCorrupt),
-					MatchError(ContainSubstring(
-						"log 2 is missing or holds no header that passes its checks",
-					)),
-				))
-				Expect(files()).To(Equal(before))
-			}
+			expectRefused(ctx, And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(
+					"log 2 is missing or holds no header that passes its checks",
+				)),
+			))
 			// The refusal keeps what a copy of the log needs to read whole again.
 			Expect(xfs.WriteFile(fs, log.Name(2), saved)).To(Succeed())
 			expectWhole(ctx)
@@ -238,18 +224,14 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 				}
 			}
 			also()
-			before := files()
-			Expect(before).To(HaveKey(MatchRegexp(name)))
-			for range 2 {
-				Expect(open(ctx)).Error().To(And(
-					MatchError(place.ErrCorrupt),
-					MatchError(MatchRegexp(
-						"the root holds "+name+", and the heads and logs of its "+
-							"database are lost",
-					)),
-				))
-				Expect(files()).To(Equal(before))
-			}
+			Expect(filesOf(fs)).To(HaveKey(MatchRegexp(name)))
+			expectRefused(ctx, And(
+				MatchError(place.ErrCorrupt),
+				MatchError(MatchRegexp(
+					"the root holds "+name+", and the heads and logs of its "+
+						"database are lost",
+				)),
+			))
 		},
 		Entry("when a segment is left", `\d+/[0-9a-f]{16}\.seg`, func() {}),
 		Entry("when a segment is left beside a create that a crash cut short",
@@ -292,7 +274,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			Expect(xfs.WriteFile(fs, dir+"/channel", []byte{1})).To(Succeed())
 			Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
 				To(Succeed())
-			before := files()
+			before := filesOf(fs)
 			Expect(before).To(HaveKey(dir + "/meta.json"))
 			Expect(before).To(HaveKey(MatchRegexp(`\.domain$`)))
 			Expect(before).ToNot(HaveKey(MatchRegexp(`\.(seg|chk|part|head)$`)))
@@ -304,7 +286,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 				}
 				Expect(data).To(Equal(telem.NewSeriesSecondsTSV(1, 2, 3).Data))
 			})
-			Expect(files()).To(HaveKey(MatchRegexp(`\.head$`)))
+			Expect(filesOf(fs)).To(HaveKey(MatchRegexp(`\.head$`)))
 		})
 
 	It("Should open a new database in a root whose channel directory holds no file",
@@ -323,14 +305,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 					Should(BeTrue())
 			})
 			lose()
-			before := files()
-			for range 2 {
-				Expect(open(ctx)).Error().To(And(
-					MatchError(place.ErrCorrupt),
-					MatchError(ContainSubstring(message)),
-				))
-				Expect(files()).To(Equal(before))
-			}
+			expectRefused(ctx, And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(message)),
+			))
 		},
 		Entry(
 			"when log 1 holds only zeros and log 2 is there",
@@ -367,6 +345,29 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 				// The length and the checksum of the first frame are at its start.
 				write(log.Name(1), 0, make([]byte, log.FramesStart+16))
 			},
+		),
+		Entry(
+			"when head 2 is damaged, log 1 holds only zeros, and log 2 holds the samples",
+			"log 1 is missing or holds no header that passes its checks",
+			func() {
+				commitTo(context.Background(), 2)
+				damage(2)
+				zero(1)
+			},
+		),
+		Entry(
+			"when each head is missing and logs 1 and 2 hold the samples",
+			"no head of the database passes its checks: generations [], with logs [1 2 3]",
+			func() {
+				commitTo(context.Background(), 2)
+				remove(checkpoint.Name(1))
+				remove(checkpoint.Name(2))
+			},
+		),
+		Entry(
+			"when head 1 is missing, log 1 holds a frame, and log 2 is there",
+			"no head of the database passes its checks: generations [], with logs [1 2]",
+			func() { remove(checkpoint.Name(1)) },
 		),
 		Entry(
 			"when head 1 is missing and log 1 holds a frame",
@@ -427,13 +428,15 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			session(ctx, func(*cesium.DB) {})
 			remove(log.Name(2))
 			lose()
-			before := files()
-			fs = tailFS{FS: fs, from: from, done: &atomic.Bool{}}
+			before := filesOf(fs)
+			disk := Intercept(fs)
+			disk.Add(badRead(log.Name(1), from, zeroBytes))
+			fs = disk
 			Expect(open(ctx)).Error().To(And(
 				MatchError(place.ErrCorrupt),
 				MatchError(ContainSubstring(message)),
 			))
-			Expect(files()).To(Equal(before))
+			Expect(filesOf(fs)).To(Equal(before))
 		},
 		Entry(
 			"when no head is there",
@@ -458,14 +461,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			saved := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
 			write(log.Name(2), 0, make([]byte, log.FramesStart))
 			frames()
-			before := files()
-			for range 2 {
-				Expect(open(ctx)).Error().To(And(
-					MatchError(place.ErrCorrupt),
-					MatchError(ContainSubstring(message)),
-				))
-				Expect(files()).To(Equal(before))
-			}
+			expectRefused(ctx, And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(message)),
+			))
 			Expect(xfs.WriteFile(fs, log.Name(2), saved)).To(Succeed())
 			expectWhole(ctx)
 		},
@@ -476,31 +475,37 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		}),
 	)
 
-	// wrongRead makes read n of the end of log g, which holds only zeros, wrong, and
-	// returns a check that the read came.
-	wrongRead := func(g uint64, n int64) func() {
-		GinkgoHelper()
-		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(g)))).
-			To(Equal(make([]byte, minLogFileSize)))
-		reads := &atomic.Int64{}
-		fs = wrongReadFS{
-			FS:    fs,
-			name:  log.Name(g),
-			end:   minLogFileSize,
-			n:     n,
-			reads: reads,
-		}
+	// wrongRead makes read n of the bytes of log g up to end wrong, and returns a check
+	// that the read came.
+	wrongRead := func(g uint64, end, n int64) func() {
+		var reads atomic.Int64
+		disk := Intercept(fs)
+		disk.Add(readsOf(log.Name(g)), func(c *Call, next func() error) error {
+			err := next()
+			if c.Offset+int64(len(c.Data)) == end && reads.Add(1) == n {
+				c.Data[len(c.Data)-1] ^= 1
+			}
+			return err
+		})
+		fs = disk
 		return func() {
 			GinkgoHelper()
 			Expect(reads.Load()).To(BeNumerically(">=", n))
 		}
+	}
+	// expectZeros expects log g to hold only zeros.
+	expectZeros := func(g uint64) {
+		GinkgoHelper()
+		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(g)))).
+			To(Equal(make([]byte, minLogFileSize)))
 	}
 
 	DescribeTable("Should open when one read of the log that the next switch takes is "+
 		"wrong",
 		func(ctx SpecContext, n int64) {
 			commitTo(ctx, 2)
-			expectRead := wrongRead(3, n)
+			expectZeros(3)
+			expectRead := wrongRead(3, minLogFileSize, n)
 			expectWhole(ctx)
 			expectRead()
 		},
@@ -517,7 +522,8 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			if headCut {
 				cut(1)
 			}
-			expectRead := wrongRead(1, n)
+			expectZeros(1)
+			expectRead := wrongRead(1, minLogFileSize, n)
 			commitTo(ctx, 1)
 			expectWhole(ctx)
 			expectRead()
@@ -534,12 +540,15 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		Expect(log.Prepare(disk, 1, minLogFileSize)).To(Succeed())
 		// A process that dies before that sync leaves the header sector of head 1 in
 		// the page cache.
-		Expect(checkpoint.Write(
-			lostSyncFS{FS: disk, syncs: &atomic.Int64{}},
-			1,
-			1,
-			&state.Snapshot{},
-		)).To(Succeed())
+		var syncs atomic.Int64
+		cached := Intercept(disk)
+		cached.Add(On(OpSync), func(_ *Call, next func() error) error {
+			if syncs.Add(1) > 1 {
+				return nil
+			}
+			return next()
+		})
+		Expect(checkpoint.Write(cached, 1, 1, &state.Snapshot{})).To(Succeed())
 		fs = MustSucceed(disk.Crash(fault.CrashConfig{}))
 		Expect(checkpoint.Read(fs, 1)).Error().To(MatchError(checkpoint.ErrIncomplete))
 		fs = disk
@@ -557,6 +566,24 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		return n
 	}
 
+	// cutPower fails each sync of log 2 after the first passed ones, as a power cut
+	// does. lose zeros the writes since the last sync that passed.
+	cutPower := func(passed int64, lose bool) {
+		faults := &syncFaults{}
+		faults.lose.Store(lose)
+		var syncs atomic.Int64
+		disk := Intercept(syncFaultFS{FS: fs, faults: faults})
+		disk.Add(func(c *Call) bool {
+			return c.Op == OpSync && c.Path == log.Name(2)
+		}, func(_ *Call, next func() error) error {
+			if syncs.Add(1) > passed {
+				faults.logSyncs.Store(true)
+			}
+			return next()
+		})
+		fs = disk
+	}
+
 	DescribeTable(
 		"Should open with no loss after a power cut stopped an open that wrote the "+
 			"headers of a log with no frame again",
@@ -570,28 +597,15 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 				log.FramesStart,
 				make([]byte, minLogFileSize-log.FramesStart),
 			)
-			Expect(MustSucceed(xfs.ReadFile(fs, log.Name(3)))).
-				To(Equal(make([]byte, minLogFileSize)))
+			expectZeros(3)
 			change()
 			disk, image := fs, xfs.NewMem()
 			Expect(xfs.CopyDir(disk, image, "")).To(Succeed())
 			fs = image
 			want := count(ctx)
-			faults := &syncFaults{}
-			faults.lose.Store(true)
-			fs = wrongReadFS{
-				FS: cutSyncFS{
-					FS:     syncFaultFS{FS: disk, faults: faults},
-					g:      2,
-					passed: int64(passed),
-					syncs:  &atomic.Int64{},
-					faults: faults,
-				},
-				name:  log.Name(2),
-				end:   log.HeaderCopy + log.HeaderSize,
-				n:     int64(wrong),
-				reads: &atomic.Int64{},
-			}
+			fs = disk
+			cutPower(int64(passed), true)
+			wrongRead(2, log.HeaderCopy+log.HeaderSize, int64(wrong))
 			Expect(open(ctx)).Error().To(MatchError(errSyncFault))
 			fs = disk
 			b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
@@ -627,16 +641,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		remove(checkpoint.Name(2))
 		empty := make([]byte, minLogFileSize-log.FramesStart)
 		write(log.Name(2), log.FramesStart, empty)
-		disk, faults := fs, &syncFaults{}
+		disk := fs
 		// The open stops at its last sync of log 2, before the Restart, and keeps the
 		// writes before that sync.
-		fs = cutSyncFS{
-			FS:     syncFaultFS{FS: disk, faults: faults},
-			g:      2,
-			passed: 1,
-			syncs:  &atomic.Int64{},
-			faults: faults,
-		}
+		cutPower(1, false)
 		Expect(open(ctx)).Error().To(MatchError(errSyncFault))
 		fs = disk
 		Expect(MustSucceed(xfs.ReadFile(fs, log.Name(2)))[log.FramesStart:]).
@@ -653,12 +661,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		binary.LittleEndian.PutUint32(b[508:], at.Sum(b[:508]))
 		write(checkpoint.Name(2), 0, b)
 		remove(log.Name(2))
-		before := files()
-		Expect(open(ctx)).Error().To(And(
+		expectRefused(ctx, And(
 			MatchError(checkpoint.ErrUnknown),
 			Not(MatchError(place.ErrCorrupt)),
 		))
-		Expect(files()).To(Equal(before))
 	})
 
 	// shorten makes log g the first n bytes of a log of another database, as a full
@@ -765,12 +771,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		DescribeTable("Should refuse a root that lost one of them",
 			func(ctx SpecContext, g uint64) {
 				remove(log.Name(g))
-				before := files()
-				Expect(open(ctx)).Error().To(And(
+				expectRefused(ctx, And(
 					MatchError(place.ErrCorrupt),
 					MatchError(ContainSubstring(fmt.Sprintf("log %d is missing", g))),
 				))
-				Expect(files()).To(Equal(before))
 			},
 			Entry("the first", uint64(2)),
 			Entry("the middle one", uint64(3)),
@@ -782,136 +786,14 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		commitTo(ctx, 2)
 		id, _ := MustSucceed2(cesium.RootIdentity(fs))
 		var reads atomic.Int64
-		fs = headReadFS{FS: fs, reads: &reads}
+		disk := Intercept(fs)
+		disk.After(func(c *Call) bool {
+			return c.Op == OpOpen && c.Flag == os.O_RDONLY &&
+				strings.HasSuffix(c.Path, ".head")
+		}, func() { reads.Add(1) })
+		fs = disk
 		db := MustSucceed(open(ctx, cesium.WithIdentity(id)))
 		Expect(reads.Load()).To(BeEquivalentTo(1))
 		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
-
-// headReadFS counts the opens of head files for a read.
-type headReadFS struct {
-	xfs.FS
-	reads *atomic.Int64
-}
-
-func (f headReadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return headReadFS{FS: sub, reads: f.reads}, nil
-}
-
-func (f headReadFS) Open(name string, flag int) (xfs.File, error) {
-	if strings.HasSuffix(name, ".head") && flag == os.O_RDONLY {
-		f.reads.Add(1)
-	}
-	return f.FS.Open(name, flag)
-}
-
-// wrongReadFS wraps an FS so that read n of the file name that ends at offset end is
-// wrong. No read is wrong when n is 0.
-type wrongReadFS struct {
-	xfs.FS
-	name  string
-	end   int64
-	n     int64
-	reads *atomic.Int64
-}
-
-func (f wrongReadFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil || name != "" {
-		return sub, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f wrongReadFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != f.name {
-		return file, err
-	}
-	return wrongReadFile{File: file, fs: f}, nil
-}
-
-type wrongReadFile struct {
-	xfs.File
-	fs wrongReadFS
-}
-
-func (f wrongReadFile) ReadAt(p []byte, off int64) (int, error) {
-	n, err := f.File.ReadAt(p, off)
-	if off+int64(n) == f.fs.end && f.fs.reads.Add(1) == f.fs.n {
-		p[n-1] ^= 1
-	}
-	return n, err
-}
-
-// lostSyncFS wraps an FS so that only its first file sync reaches the disk.
-type lostSyncFS struct {
-	xfs.FS
-	syncs *atomic.Int64
-}
-
-func (f lostSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return lostSyncFile{File: file, syncs: f.syncs}, nil
-}
-
-type lostSyncFile struct {
-	xfs.File
-	syncs *atomic.Int64
-}
-
-func (f lostSyncFile) Sync() error {
-	if f.syncs.Add(1) > 1 {
-		return nil
-	}
-	return f.File.Sync()
-}
-
-// cutSyncFS sets the logSyncs fault of faults at the sync of log g that follows passed
-// syncs of it, as a power cut does. Over a syncFaultFS that loses its writes, that sync
-// fails and zeros each write since the sync before it.
-type cutSyncFS struct {
-	xfs.FS
-	g      uint64
-	passed int64
-	syncs  *atomic.Int64
-	faults *syncFaults
-}
-
-func (f cutSyncFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	f.FS = sub
-	return f, nil
-}
-
-func (f cutSyncFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || name != log.Name(f.g) {
-		return file, err
-	}
-	return cutSyncFile{File: file, fs: f}, nil
-}
-
-type cutSyncFile struct {
-	xfs.File
-	fs cutSyncFS
-}
-
-func (f cutSyncFile) Sync() error {
-	if f.fs.syncs.Add(1) > f.fs.passed {
-		f.fs.faults.logSyncs.Store(true)
-	}
-	return f.File.Sync()
-}
