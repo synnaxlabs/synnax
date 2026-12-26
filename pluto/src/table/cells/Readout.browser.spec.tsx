@@ -326,8 +326,8 @@ describe("Cell.Readout kinds", () => {
     it("should show the text of a string channel", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel, units: "psi" });
-      await s.sendText("Chilldown");
-      await expectShown(s, { text: "Chilldown" });
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
     });
 
     it("should show dashes until text arrives", async () => {
@@ -347,8 +347,8 @@ describe("Cell.Readout kinds", () => {
       const channel = await createChannel(DataType.STRING);
       const names = await createNames(createEntry("Open", 1));
       const s = await setup({ channel, enumeration: names });
-      await s.sendText("Chilldown");
-      await expectShown(s, { text: "Chilldown" });
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
     });
   });
 
@@ -480,8 +480,8 @@ describe("Cell.Readout kinds", () => {
     it("should keep the color of a text", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel, ...STALE });
-      await s.sendText("Chilldown");
-      await expectShown(s, { text: "Chilldown" });
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
       const live = s.textColor();
       await waitForBadge(s);
       expect(s.textColor()).toEqual(live);

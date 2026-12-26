@@ -128,9 +128,9 @@ export const resolveSpec = (variant: string): Spec => {
 };
 
 /**
- * defaultConfig returns the default configuration for a cell variant, derived by parsing
- * the variant's schema with its declared field defaults. The renderer fills in a text
- * color that the schema leaves absent.
+ * defaultConfig returns the default configuration for a cell variant, derived by
+ * parsing the variant's schema with its declared field defaults. The renderer fills in
+ * a text color that the schema leaves absent.
  */
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
