@@ -205,7 +205,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		lp = createLinePlot(ctx, "Deleted")
+		lp = createLinePlot(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apilineplot.DeleteRequest{
@@ -264,7 +264,7 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		lp = createLinePlot(ctx, "Dispatched")
+		lp = createLinePlot(ctx, uuid.New().String())
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 		DeferCleanup(svc.LinePlot.OnAction(rec.Record))
 	})
@@ -283,7 +283,7 @@ var _ = Describe("Dispatch", func() {
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx, rename)).Error().
 				To(Denied(u, access.ActionUpdate, lp.ResourceID()))
-			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveLinePlot(ctx, lp.Key).Name).To(Equal(lp.Name))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},
 	)
@@ -362,7 +362,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -436,9 +436,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		target = createLinePlot(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
+		target = createLinePlot(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[lineplot.Key, lineplot.Action]{}
 	})
 	setGroup := func(k group.Key) lineplot.Action {

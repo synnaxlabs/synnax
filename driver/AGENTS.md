@@ -53,9 +53,10 @@ Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software time
   `discrete_input`. **Excluded on NI Linux Real-Time.**
 - **Allen-Bradley** (`/driver/logix/`): vendored libplctag, for ControlLogix and
   CompactLogix tags. `connection::Client` opens tag handles, `tags::Reader` and
-  `tags::Writer` move values, and `testutil::Controller` simulates a controller for the
-  specs. Never set `read_cache_ms` or `auto_sync`: the scheduler of libplctag costs
-  about three times the CPU of our own reads.
+  `tags::Writer` move values, `browse` reads the controller's lists of tags, and
+  `testutil::Controller` simulates a controller for the specs. Never set `read_cache_ms`
+  or `auto_sync`: the scheduler of libplctag costs about three times the CPU of our own
+  reads.
 - **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR OpenSSL. `connection::Pool`
   shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
   security policy support. Windows/Linux/macOS.

@@ -1,0 +1,781 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"math/rand/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
+	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
+	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// typedDevice makes the calls of one device type that the specs of its project need.
+type typedDevice interface {
+	// create stores a device in the project, or Core-wide when p is nil.
+	create(ctx context.Context, tx gorp.Tx, p *project.Key) (resource.ID, error)
+	// move puts the device last created into the project.
+	move(ctx context.Context, tx gorp.Tx, p project.Key) error
+	// inProject returns the devices that the projects filter matches.
+	inProject(ctx context.Context, snap gorp.Snapshot, p project.Key) (
+		[]resource.ID, error,
+	)
+}
+
+// deviceRecord is a stored device D with the key K.
+type deviceRecord[K gorp.Key] interface {
+	GorpKey() K
+	ResourceID() resource.ID
+}
+
+// deviceRetrieve is a retrieve query of the devices D.
+type deviceRetrieve[D, Q any] interface {
+	Entries(devices *[]D) Q
+	Exec(ctx context.Context, snap gorp.Snapshot) error
+}
+
+// deviceCalls implements typedDevice for the devices D with the key K, the writer W,
+// and the query Q.
+type deviceCalls[
+	K gorp.Key,
+	D deviceRecord[K],
+	W interface {
+		Create(ctx context.Context, device *D) error
+	},
+	Q deviceRetrieve[D, Q],
+] struct {
+	key    K
+	record func(*project.Key) D
+	writer func(gorp.Tx) W
+	set    func(context.Context, W, K, patch.Set) error
+	query  func(project.Key) Q
+}
+
+func (d *deviceCalls[K, D, W, Q]) create(
+	ctx context.Context,
+	tx gorp.Tx,
+	p *project.Key,
+) (resource.ID, error) {
+	r := d.record(p)
+	if err := d.writer(tx).Create(ctx, &r); err != nil {
+		return resource.ID{}, err
+	}
+	d.key = r.GorpKey()
+	return r.ResourceID(), nil
+}
+
+func (d *deviceCalls[K, D, W, Q]) move(
+	ctx context.Context,
+	tx gorp.Tx,
+	p project.Key,
+) error {
+	return d.set(
+		ctx, d.writer(tx), d.key, patch.Set{Path: []string{"project"}, Value: p},
+	)
+}
+
+func (d *deviceCalls[K, D, W, Q]) inProject(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p project.Key,
+) ([]resource.ID, error) {
+	var records []D
+	if err := d.query(p).Entries(&records).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	ids := make([]resource.ID, len(records))
+	for i, r := range records {
+		ids[i] = r.ResourceID()
+	}
+	return ids, nil
+}
+
+var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
+	var (
+		layer  *service.Layer
+		db     *gorp.DB
+		rk     rack.Key
+		ecat   master.Master
+		stand3 project.Key
+		stand4 project.Key
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		// These types refuse a rack that does not run their integration.
+		r := rack.Rack{Name: "Fridge", Integrations: []rack.Integration{
+			rack.IntegrationKafka,
+			rack.IntegrationLogix,
+			rack.IntegrationMqtt,
+			rack.IntegrationRTSP,
+			rack.IntegrationSift,
+		}}
+		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			rk, ecat.Rack = r.Key, r.Key
+			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
+		})).To(Succeed())
+	})
+	BeforeEach(func(ctx SpecContext) {
+		create := func() project.Key {
+			GinkgoHelper()
+			p := project.Project{Name: uuid.New().String()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Project.NewWriter(tx).Create(ctx, &p)
+			})).To(Succeed())
+			return p.Key
+		}
+		stand3, stand4 = create(), create()
+	})
+
+	var (
+		tlsTransport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+			ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+		}}}
+		address = net.Address{Host: "fridge.example.com"}
+	)
+	everyType := []TableEntry{
+		Entry("CAN bus", &deviceCalls[
+			canbus.Key, canbus.Bus, canbus.Writer, canbus.Retrieve,
+		]{
+			record: func(p *project.Key) canbus.Bus {
+				return defaults.Fill(canbus.Bus{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Adapter: canbus.Adapter{
+						Variant: canbus.SocketcanAdapter{Interface: "can0"},
+					},
+				})
+			},
+			writer: func(tx gorp.Tx) canbus.Writer {
+				return layer.CAN.Buses.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w canbus.Writer, key canbus.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, canbus.NewSetAction(canbus.SetPayload(s)))
+			},
+			query: func(p project.Key) canbus.Retrieve {
+				return layer.CAN.Buses.NewRetrieve().Where(canbus.MatchProjects(p))
+			},
+		}),
+		Entry("EtherCAT master", &deviceCalls[
+			master.Key, master.Master, master.Writer, master.Retrieve,
+		]{
+			record: func(p *project.Key) master.Master {
+				return defaults.Fill(master.Master{
+					Rack:      rk,
+					Name:      "Fridge",
+					Project:   p,
+					Interface: "eth" + uuid.New().String()[:8],
+				})
+			},
+			writer: func(tx gorp.Tx) master.Writer {
+				return layer.EtherCAT.Masters.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w master.Writer, key master.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, master.NewSetAction(master.SetPayload(s)))
+			},
+			query: func(p project.Key) master.Retrieve {
+				return layer.EtherCAT.Masters.NewRetrieve().
+					Where(master.MatchProjects(p))
+			},
+		}),
+		Entry("EtherCAT slave", &deviceCalls[
+			slave.Key, slave.Slave, slave.Writer, slave.Retrieve,
+		]{
+			record: func(p *project.Key) slave.Slave {
+				return defaults.Fill(slave.Slave{
+					Rack:        rk,
+					Name:        "Fridge",
+					Project:     p,
+					Serial:      uint64(rand.Uint32()),
+					VendorID:    2,
+					ProductCode: 0x0C1E3052,
+					Master:      ecat.Key,
+				})
+			},
+			writer: func(tx gorp.Tx) slave.Writer {
+				return layer.EtherCAT.Slaves.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w slave.Writer, key slave.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, slave.NewSetAction(slave.SetPayload(s)))
+			},
+			query: func(p project.Key) slave.Retrieve {
+				return layer.EtherCAT.Slaves.NewRetrieve().Where(slave.MatchProjects(p))
+			},
+		}),
+		Entry("HTTP server", &deviceCalls[
+			httpserver.Key, httpserver.Server, httpserver.Writer, httpserver.Retrieve,
+		]{
+			record: func(p *project.Key) httpserver.Server {
+				return defaults.Fill(httpserver.Server{
+					Rack:      rk,
+					Name:      "Fridge",
+					Project:   p,
+					Address:   address,
+					Transport: tlsTransport,
+					Auth:      auth.Auth{Variant: auth.NoneAuth{}},
+				})
+			},
+			writer: func(tx gorp.Tx) httpserver.Writer {
+				return layer.HTTP.Servers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w httpserver.Writer, key httpserver.Key, s patch.Set,
+			) error {
+				_, err := w.Apply(
+					ctx,
+					key,
+					httpserver.NewSetAction(httpserver.SetPayload(s)),
+				)
+				return err
+			},
+			query: func(p project.Key) httpserver.Retrieve {
+				return layer.HTTP.Servers.NewRetrieve().
+					Where(httpserver.MatchProjects(p))
+			},
+		}),
+		Entry("Kafka cluster", &deviceCalls[
+			cluster.Key, cluster.Cluster, cluster.Writer, cluster.Retrieve,
+		]{
+			record: func(p *project.Key) cluster.Cluster {
+				return defaults.Fill(cluster.Cluster{
+					Rack:      rk,
+					Name:      "Fridge",
+					Project:   p,
+					Brokers:   []net.Address{address},
+					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+				})
+			},
+			writer: func(tx gorp.Tx) cluster.Writer {
+				return layer.Kafka.Clusters.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w cluster.Writer, key cluster.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, cluster.NewSetAction(cluster.SetPayload(s)))
+			},
+			query: func(p project.Key) cluster.Retrieve {
+				return layer.Kafka.Clusters.NewRetrieve().
+					Where(cluster.MatchProjects(p))
+			},
+		}),
+		Entry("LabJack device", &deviceCalls[
+			labjack.Key, labjack.Device, labjack.Writer, labjack.Retrieve,
+		]{
+			record: func(p *project.Key) labjack.Device {
+				return defaults.Fill(labjack.Device{
+					Rack:       rk,
+					Name:       "Fridge",
+					Project:    p,
+					Serial:     rand.Uint32(),
+					Connection: labjack.ConnectionUSB,
+					Model:      labjack.ModelT7,
+					Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
+				})
+			},
+			writer: func(tx gorp.Tx) labjack.Writer {
+				return layer.LabJack.Devices.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w labjack.Writer, key labjack.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, labjack.NewSetAction(labjack.SetPayload(s)))
+			},
+			query: func(p project.Key) labjack.Retrieve {
+				return layer.LabJack.Devices.NewRetrieve().
+					Where(labjack.MatchProjects(p))
+			},
+		}),
+		Entry("Logix controller", &deviceCalls[
+			logix.Key, logix.Controller, logix.Writer, logix.Retrieve,
+		]{
+			record: func(p *project.Key) logix.Controller {
+				return defaults.Fill(logix.Controller{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: address,
+				})
+			},
+			writer: func(tx gorp.Tx) logix.Writer {
+				return layer.Logix.Controllers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w logix.Writer, key logix.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, logix.NewSetAction(logix.SetPayload(s)))
+			},
+			query: func(p project.Key) logix.Retrieve {
+				return layer.Logix.Controllers.NewRetrieve().
+					Where(logix.MatchProjects(p))
+			},
+		}),
+		Entry("Modbus server", &deviceCalls[
+			modbus.Key, modbus.Server, modbus.Writer, modbus.Retrieve,
+		]{
+			record: func(p *project.Key) modbus.Server {
+				s := modbustestutil.NewServer(rk)
+				s.Project = p
+				return s
+			},
+			writer: func(tx gorp.Tx) modbus.Writer {
+				return layer.Modbus.Servers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w modbus.Writer, key modbus.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, modbus.NewSetAction(modbus.SetPayload(s)))
+			},
+			query: func(p project.Key) modbus.Retrieve {
+				return layer.Modbus.Servers.NewRetrieve().Where(modbus.MatchProjects(p))
+			},
+		}),
+		Entry("MQTT broker", &deviceCalls[
+			broker.Key, broker.Broker, broker.Writer, broker.Retrieve,
+		]{
+			record: func(p *project.Key) broker.Broker {
+				return defaults.Fill(broker.Broker{
+					Rack:      rk,
+					Name:      "Fridge",
+					Project:   p,
+					Address:   address,
+					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+					Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+				})
+			},
+			writer: func(tx gorp.Tx) broker.Writer {
+				return layer.MQTT.Brokers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w broker.Writer, key broker.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, broker.NewSetAction(broker.SetPayload(s)))
+			},
+			query: func(p project.Key) broker.Retrieve {
+				return layer.MQTT.Brokers.NewRetrieve().Where(broker.MatchProjects(p))
+			},
+		}),
+		Entry("NI chassis", &deviceCalls[
+			chassis.Key, chassis.Chassis, chassis.Writer, chassis.Retrieve,
+		]{
+			record: func(p *project.Key) chassis.Chassis {
+				return defaults.Fill(chassis.Chassis{
+					Rack:         rk,
+					Name:         "Fridge",
+					Project:      p,
+					Serial:       uuid.New().String(),
+					ResourceName: uuid.New().String(),
+					Model:        "PXIe-1071",
+				})
+			},
+			writer: func(tx gorp.Tx) chassis.Writer {
+				return layer.NI.Chassis.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w chassis.Writer, key chassis.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, chassis.NewSetAction(chassis.SetPayload(s)))
+			},
+			query: func(p project.Key) chassis.Retrieve {
+				return layer.NI.Chassis.NewRetrieve().Where(chassis.MatchProjects(p))
+			},
+		}),
+		Entry("NI device", &deviceCalls[
+			ni.Key, ni.Device, ni.Writer, ni.Retrieve,
+		]{
+			record: func(p *project.Key) ni.Device {
+				return defaults.Fill(ni.Device{
+					Rack:         rk,
+					Name:         "Fridge",
+					Project:      p,
+					Serial:       new(uuid.New().String()),
+					ResourceName: uuid.New().String(),
+					Model:        "PXI-6255",
+				})
+			},
+			writer: func(tx gorp.Tx) ni.Writer {
+				return layer.NI.Devices.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w ni.Writer, key ni.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, ni.NewSetAction(ni.SetPayload(s)))
+			},
+			query: func(p project.Key) ni.Retrieve {
+				return layer.NI.Devices.NewRetrieve().Where(ni.MatchProjects(p))
+			},
+		}),
+		Entry("OPC UA server", &deviceCalls[
+			opcua.Key, opcua.Server, opcua.Writer, opcua.Retrieve,
+		]{
+			record: func(p *project.Key) opcua.Server {
+				return defaults.Fill(opcua.Server{
+					Rack:       rk,
+					Name:       "Fridge",
+					Project:    p,
+					Connection: opcua.Connection{Endpoint: "opc.tcp://fridge:4840"},
+				})
+			},
+			writer: func(tx gorp.Tx) opcua.Writer {
+				return layer.OPCUA.Servers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w opcua.Writer, key opcua.Key, s patch.Set,
+			) error {
+				_, err := w.Apply(ctx, key, opcua.NewSetAction(opcua.SetPayload(s)))
+				return err
+			},
+			query: func(p project.Key) opcua.Retrieve {
+				return layer.OPCUA.Servers.NewRetrieve().Where(opcua.MatchProjects(p))
+			},
+		}),
+		Entry("RTSP camera", &deviceCalls[
+			camera.Key, camera.Camera, camera.Writer, camera.Retrieve,
+		]{
+			record: func(p *project.Key) camera.Camera {
+				return defaults.Fill(camera.Camera{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: address,
+				})
+			},
+			writer: func(tx gorp.Tx) camera.Writer {
+				return layer.RTSP.Cameras.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w camera.Writer, key camera.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, camera.NewSetAction(camera.SetPayload(s)))
+			},
+			query: func(p project.Key) camera.Retrieve {
+				return layer.RTSP.Cameras.NewRetrieve().Where(camera.MatchProjects(p))
+			},
+		}),
+		Entry("serial port", &deviceCalls[
+			port.Key, port.Port, port.Writer, port.Retrieve,
+		]{
+			record: func(p *project.Key) port.Port {
+				return defaults.Fill(port.Port{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Path:    "/dev/ttyUSB0",
+				})
+			},
+			writer: func(tx gorp.Tx) port.Writer {
+				return layer.Serial.Ports.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w port.Writer, key port.Key, s patch.Set,
+			) error {
+				return w.Apply(ctx, key, port.NewSetAction(port.SetPayload(s)))
+			},
+			query: func(p project.Key) port.Retrieve {
+				return layer.Serial.Ports.NewRetrieve().Where(port.MatchProjects(p))
+			},
+		}),
+		Entry("Sift environment", &deviceCalls[
+			environment.Key, environment.Environment, environment.Writer, environment.Retrieve,
+		]{
+			record: func(p *project.Key) environment.Environment {
+				return defaults.Fill(environment.Environment{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: address,
+					Transport: environment.Transport{
+						Variant: environment.PlaintextTransport{},
+					},
+				})
+			},
+			writer: func(tx gorp.Tx) environment.Writer {
+				return layer.Sift.Environments.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w environment.Writer, key environment.Key, s patch.Set,
+			) error {
+				return w.Apply(
+					ctx,
+					key,
+					environment.NewSetAction(environment.SetPayload(s)),
+				)
+			},
+			query: func(p project.Key) environment.Retrieve {
+				return layer.Sift.Environments.NewRetrieve().
+					Where(environment.MatchProjects(p))
+			},
+		}),
+		Entry("TCP server", &deviceCalls[
+			tcpserver.Key, tcpserver.Server, tcpserver.Writer, tcpserver.Retrieve,
+		]{
+			record: func(p *project.Key) tcpserver.Server {
+				return defaults.Fill(tcpserver.Server{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
+				})
+			},
+			writer: func(tx gorp.Tx) tcpserver.Writer {
+				return layer.TCP.Servers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w tcpserver.Writer, key tcpserver.Key, s patch.Set,
+			) error {
+				return w.Apply(
+					ctx,
+					key,
+					tcpserver.NewSetAction(tcpserver.SetPayload(s)),
+				)
+			},
+			query: func(p project.Key) tcpserver.Retrieve {
+				return layer.TCP.Servers.NewRetrieve().Where(tcpserver.MatchProjects(p))
+			},
+		}),
+		Entry("UDP socket", &deviceCalls[
+			udpsocket.Key, udpsocket.Socket, udpsocket.Writer, udpsocket.Retrieve,
+		]{
+			record: func(p *project.Key) udpsocket.Socket {
+				return defaults.Fill(udpsocket.Socket{
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Local:   net.BindAddress{Port: new(uint16(5020))},
+				})
+			},
+			writer: func(tx gorp.Tx) udpsocket.Writer {
+				return layer.UDP.Sockets.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w udpsocket.Writer, key udpsocket.Key, s patch.Set,
+			) error {
+				return w.Apply(
+					ctx,
+					key,
+					udpsocket.NewSetAction(udpsocket.SetPayload(s)),
+				)
+			},
+			query: func(p project.Key) udpsocket.Retrieve {
+				return layer.UDP.Sockets.NewRetrieve().Where(udpsocket.MatchProjects(p))
+			},
+		}),
+		Entry("WebSocket server", &deviceCalls[
+			websocketserver.Key, websocketserver.Server, websocketserver.Writer, websocketserver.Retrieve,
+		]{
+			record: func(p *project.Key) websocketserver.Server {
+				return defaults.Fill(websocketserver.Server{
+					Rack:      rk,
+					Name:      "Fridge",
+					Project:   p,
+					Address:   address,
+					Transport: tlsTransport,
+					Auth:      auth.Auth{Variant: auth.NoneAuth{}},
+				})
+			},
+			writer: func(tx gorp.Tx) websocketserver.Writer {
+				return layer.WebSocket.Servers.NewWriter(tx)
+			},
+			set: func(
+				ctx context.Context, w websocketserver.Writer, key websocketserver.Key, s patch.Set,
+			) error {
+				return w.Apply(
+					ctx,
+					key,
+					websocketserver.NewSetAction(websocketserver.SetPayload(s)),
+				)
+			},
+			query: func(p project.Key) websocketserver.Retrieve {
+				return layer.WebSocket.Servers.NewRetrieve().
+					Where(websocketserver.MatchProjects(p))
+			},
+		}),
+	}
+
+	create := func(ctx SpecContext, d typedDevice, p *project.Key) resource.ID {
+		GinkgoHelper()
+		var id resource.ID
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			id, err = d.create(ctx, tx, p)
+			return err
+		})).To(Succeed())
+		return id
+	}
+	inProject := func(ctx SpecContext, d typedDevice, p project.Key) []resource.ID {
+		GinkgoHelper()
+		return MustSucceed(d.inProject(ctx, db, p))
+	}
+	exists := func(ctx SpecContext, id resource.ID) bool {
+		GinkgoHelper()
+		return len(MustSucceed(layer.Resource.Retrieve(
+			ctx, db, func(resource.ID) bool { return true }, id,
+		))) == 1
+	}
+
+	DescribeTable("Should move a device into a project",
+		func(ctx SpecContext, d typedDevice) {
+			id := create(ctx, d, nil)
+			Expect(inProject(ctx, d, stand3)).To(BeEmpty())
+			for _, p := range []project.Key{stand3, stand4} {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return d.move(ctx, tx, p)
+				})).To(Succeed())
+				Expect(inProject(ctx, d, p)).To(Equal([]resource.ID{id}))
+			}
+			Expect(inProject(ctx, d, stand3)).To(BeEmpty())
+		},
+		everyType,
+	)
+
+	It("Should take the modules of a chassis along to another project", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		c := chassis.Chassis{
+			Rack:         rk,
+			Name:         "Fridge",
+			Serial:       uuid.New().String(),
+			ResourceName: uuid.New().String(),
+			Model:        "PXIe-1071",
+			Project:      &stand4,
+		}
+		Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+		d := ni.Device{
+			Rack:         rk,
+			Name:         "Fridge",
+			Serial:       new(uuid.New().String()),
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+			Chassis:      &c.Key,
+		}
+		Expect(layer.NI.Devices.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+		Expect(layer.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+			chassis.SetPayload{Path: []string{"project"}, Value: stand3},
+		))).To(Succeed())
+		var devices []ni.Device
+		Expect(layer.NI.Devices.NewRetrieve().
+			Where(ni.MatchProjects(stand3)).
+			Entries(&devices).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(devices).To(HaveExactElements(HaveField("Key", d.Key)))
+
+		By("leaving them there when the chassis becomes Core-wide")
+		Expect(layer.NI.Chassis.NewWriter(tx).Apply(
+			ctx,
+			c.Key,
+			chassis.NewRemoveAction(chassis.RemovePayload{Key: "project"}),
+		)).To(Succeed())
+		Expect(layer.NI.Devices.NewRetrieve().
+			Where(ni.MatchKeys(d.Key)).
+			Entry(&d).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(d.Project).To(Equal(&stand3))
+	})
+
+	It("Should take the slaves of a master along to another project", func(
+		ctx SpecContext,
+	) {
+		tx := DeferClose(db.OpenTx())
+		move := func(to project.Key) {
+			GinkgoHelper()
+			Expect(layer.EtherCAT.Masters.NewWriter(tx).Apply(
+				ctx,
+				ecat.Key,
+				master.NewSetAction(
+					master.SetPayload{Path: []string{"project"}, Value: to},
+				),
+			)).To(Succeed())
+		}
+		move(stand4)
+		s := slave.Slave{Rack: rk, Name: "Fridge", Serial: 1001, Master: ecat.Key}
+		Expect(layer.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		move(stand3)
+		var slaves []slave.Slave
+		Expect(layer.EtherCAT.Slaves.NewRetrieve().
+			Where(slave.MatchProjects(stand3)).
+			Entries(&slaves).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(slaves).To(ContainElement(HaveField("Key", s.Key)))
+	})
+
+	DescribeTable("Should plan and delete a device with its project",
+		func(ctx SpecContext, d typedDevice) {
+			other := create(ctx, d, &stand4)
+			id := create(ctx, d, &stand3)
+			records := []resource.ID{project.ResourceID(stand3)}
+			plan := MustSucceed(layer.Impact.Plan(
+				ctx, db, records, impact.PlanOptions{},
+			))
+			Expect(plan.Entries).To(SatisfyAll(
+				ContainElement(SatisfyAll(
+					HaveField("Record", id),
+					HaveField("Effect", impact.EffectCascade),
+				)),
+				Not(ContainElement(HaveField("Record", other))),
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.Impact.Apply(
+					ctx, tx, records, impact.ApplyOptions{Token: plan.Token},
+				)
+				return err
+			})).To(Succeed())
+			Expect(exists(ctx, id)).To(BeFalse())
+			Expect(exists(ctx, other)).To(BeTrue())
+		},
+		everyType,
+	)
+})

@@ -207,7 +207,7 @@ class TestMQTTReadTask:
         task_targets.attach(task.config)
         with pytest.raises(
             sy.ValidationError,
-            match='topic "plant/line2": the ICD Line 2 does not have the message',
+            match=f'topic "plant/line2": the ICD {ic.name} does not have the message',
         ):
             client.tasks.create(
                 name=f"test-mqtt-read-task {uuid4()}",

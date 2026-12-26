@@ -95,7 +95,7 @@ describe("queries", () => {
       await screen.findByText(/^b /);
       const rendersOfB = renders.get(b.key);
       await setStatus(a.key);
-      await screen.findByText("a error");
+      await screen.findByText(`${a.name} error`);
       expect(renders.get(b.key)).toBe(rendersOfB);
     });
 
@@ -614,7 +614,7 @@ describe("queries", () => {
       release();
       await act(async () => expect(await result.current.flush()).toBe(true));
       const stored = await createTestClient().tasks.retrieve(t.key);
-      expect(stored.name).toEqual("renamed");
+      expect(stored.name).toEqual(name);
       expect(stored.config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
     });
   });

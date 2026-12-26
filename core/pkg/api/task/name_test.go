@@ -30,6 +30,7 @@ var _ = Describe("Create with a taken name", func() {
 		apitestutil.Grant(
 			ctx, node.DB, svc, u, access.AllActions,
 			resource.ID{Type: resource.TypeTask},
+			resource.ID{Type: resource.TypeStatus},
 		)
 		res, err := create(apitestutil.AuthedCtx(ctx, u), apitask.CreateRequest{
 			Tasks:         []task.Task{{Name: name, Type: "labjack_read"}},

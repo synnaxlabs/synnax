@@ -92,7 +92,8 @@ class Handle {
         std::size_t &load,
         Group group,
         const std::string &name,
-        std::size_t count
+        std::size_t count,
+        bool list
     );
 
     /// @brief runs request, a library call that returns before the reply arrives.
@@ -134,6 +135,9 @@ public:
     /// @returns the number of bytes of data.
     [[nodiscard]] std::size_t size() const;
 
+    /// @returns the data that the last read returned, as text.
+    [[nodiscard]] std::string text() const;
+
     /// @brief copies the data that the last read returned from the start into out,
     /// which holds at most size() bytes.
     /// @returns false when the handle holds less data.
@@ -158,6 +162,15 @@ class Client {
     /// because each handle refers to its place.
     std::vector<std::size_t> loads;
 
+    /// @param list whether the name asks for a list, which the library turns to JSON.
+    [[nodiscard]] std::unique_ptr<Handle>
+    open(const std::string &name, std::size_t count, bool list);
+
+    /// @brief creates a handle for a name that the library answers itself, and starts
+    /// its first read.
+    [[nodiscard]] std::unique_ptr<Handle>
+    open_special(const std::string &name, bool list);
+
 public:
     /// @param batch outlives the client.
     /// @param groups the connections that the client may open. It opens each one only
@@ -181,13 +194,23 @@ public:
     /// of a tag that every controller has.
     [[nodiscard]] std::unique_ptr<Handle> open_identity();
 
+    /// @brief creates a handle whose text browse::parse_tags takes. Its read ends after
+    /// the controller listed its own tags and those of each program.
+    [[nodiscard]] std::unique_ptr<Handle> open_tags();
+
+    /// @brief creates a handle whose text browse::parse_members takes.
+    /// @param structure the number of the layout, from browse::Item.
+    [[nodiscard]] std::unique_ptr<Handle> open_members(std::uint16_t structure);
+
     /// @returns the error of a controller that does not answer.
     [[nodiscard]] x::errors::Error unreachable() const;
 
     /// @brief waits for every request in flight.
-    /// @returns errors::UNREACHABLE when no reply arrives for REQUEST_TIMEOUT, and
-    /// NOMINAL_SHUTDOWN_ERROR when the batch is interrupted.
-    [[nodiscard]] x::errors::Error wait() const;
+    /// @param timeout the longest time in which no request ends.
+    /// @returns errors::UNREACHABLE after the timeout, and NOMINAL_SHUTDOWN_ERROR when
+    /// the batch is interrupted.
+    [[nodiscard]] x::errors::Error
+    wait(std::chrono::milliseconds timeout = REQUEST_TIMEOUT) const;
 };
 
 /// @brief what a controller says about itself.

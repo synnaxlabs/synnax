@@ -19,6 +19,7 @@ import {
   describeNameOrder,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -365,6 +366,13 @@ describe("Logix controller", async () => {
         key,
         id: logix.controller.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a controller into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.logix.controllers, key });
     });
   });
 });

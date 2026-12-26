@@ -22,6 +22,7 @@ import {
   ValidationError,
 } from "@/index";
 import { project } from "@/project";
+import type { query } from "@/query";
 import { task } from "@/task";
 import {
   createTestClient,
@@ -383,6 +384,29 @@ describe("impact", () => {
       expect(applied.records).toHaveLength(1);
       const imported = await client.logs.retrieve({ key: applied.records[0].key });
       expect(imported.channels.map(({ channel }) => channel)).toEqual([kept.key]);
+    });
+
+    it.each([
+      ["refuse a taken name", {}],
+      ["number a taken name with renameIfTaken", { renameIfTaken: true }],
+    ])("should %s", async (_, opts: query.NameOptions) => {
+      const proj = await client.projects.create({ name: id.create() });
+      const change = impact.importFile(logFile(), {
+        filename: "Pressures.json",
+        parent: project.resourceID(proj.key),
+        ...opts,
+      });
+      const [first] = (await client.impact.apply(change)).records;
+      const { name } = await client.logs.retrieve({ key: first.key });
+      const again = client.impact.apply(change);
+      if (opts.renameIfTaken !== true) {
+        await expect(again).rejects.toThrow(`a log named ${name} already exists`);
+        return;
+      }
+      const [second] = (await again).records;
+      expect((await client.logs.retrieve({ key: second.key })).name).toBe(
+        `${name} (1)`,
+      );
     });
 
     it("should send a Blob file again for each request", async () => {

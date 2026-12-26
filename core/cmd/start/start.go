@@ -752,6 +752,7 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		func(a net.Address, i int) installation.Address {
 			return installation.Address{
 				Host:          a.Host,
+				NetworkHost:   b.networkHost(a.Host, b.listeners[i].Loopback),
 				Port:          lo.FromPtr(a.Port),
 				Secure:        !*b.cfg.insecure,
 				Loopback:      b.listeners[i].Loopback,
@@ -766,6 +767,24 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// networkHost returns the name of this computer when other computers can connect to a
+// listener whose host does not name it, and nil otherwise.
+func (b *boot) networkHost(host string, loopback bool) *string {
+	if loopback || server.Reachable(host) {
+		return nil
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		b.cfg.L.Warn(
+			"failed to read the name of this computer, so the management tool and "+
+				"the Console cannot show it in the address of the Core",
+			zap.Error(err),
+		)
+		return nil
+	}
+	return &name
 }
 
 // reportAuthority reports the CA that signs the certificates of the Core, and logs what

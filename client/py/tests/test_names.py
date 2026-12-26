@@ -26,6 +26,7 @@ Create = Callable[..., Any]
 def creates(client: sy.Synnax) -> dict[str, Create]:
     """The create of each record type whose names are unique, in one new project."""
     project = client.projects.create(name=f"Stand 3 {uuid4()}").key
+    rack = client.racks.create(name=f"Rack {uuid4()}").key
     role = client.access.roles.create(sy.Role(name=f"Holder {uuid4()}")).key
     return {
         "certificate": lambda name, **kw: client.certificates.create(
@@ -68,7 +69,7 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
             name=name, project=project, **kw
         ),
         "task": lambda name, **kw: client.tasks.create(
-            name=name, type="labjack_read", **kw
+            name=name, type="labjack_read", rack=rack, **kw
         ),
         "video": lambda name, **kw: client.videos.create(
             name=name, project=project, **kw

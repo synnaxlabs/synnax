@@ -129,12 +129,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // NumberDuplicateNames gives a free name to each stored enumeration whose name another
-// one holds at its place, and returns the renames.
+// one holds at its place, and returns the renames. A built-in keeps its name.
 func (s *Service) NumberDuplicateNames(
 	ctx context.Context,
 	tx gorp.Tx,
 ) ([]group.Rename, error) {
-	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx, builtinKeys()...)
 }
 
 // DropDangling removes each reference of e whose target the Core does not hold, such as

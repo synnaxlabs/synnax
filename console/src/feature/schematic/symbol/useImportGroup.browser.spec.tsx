@@ -127,7 +127,7 @@ const createExportedBundle = async () => {
     encoding: "JSON",
   });
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-  return { groupName: grp.name, sourceKey: grp.key, symbolName: payload.name, bytes };
+  return { groupName: grp.name, symbolName: payload.name, bytes };
 };
 
 describe("Schematic.Symbol.useImportGroup", () => {
@@ -139,24 +139,23 @@ describe("Schematic.Symbol.useImportGroup", () => {
       fireEvent.click(screen.getByText(ZONE_TEXT));
       await waitFor(() => expect(picker.lastInput()).toBeDefined());
       picker.selectFiles([fakePickedFile(`${groupName}.zip`, bytes)]);
-      await awaitStatus(statuses, importedStatus(groupName));
-      // The export's source group shares the name, so the import adds a second.
-      const groups = await importedGroupsNamed(groupName);
-      expect(groups).toHaveLength(2);
+      // The export's source group holds the name, so the import gets a number.
+      const imported = `${groupName} (1)`;
+      await awaitStatus(statuses, importedStatus(imported));
+      expect(await importedGroupsNamed(imported)).toHaveLength(1);
       expect(screen.queryByText(ZONE_TEXT)).toBeNull();
     });
 
     it("imports a dropped zip export", async () => {
-      const { groupName, sourceKey, symbolName, bytes } = await createExportedBundle();
+      const { groupName, symbolName, bytes } = await createExportedBundle();
       const { statuses } = await renderModal();
       startFileDrag();
       fireFileDrop(screen.getByText(ZONE_TEXT), [
         fakeFileEntry(createFile(`${groupName}.zip`, bytes)),
       ]);
-      await awaitStatus(statuses, importedStatus(groupName));
-      const groups = await importedGroupsNamed(groupName);
-      expect(groups).toHaveLength(2);
-      const imported = groups.find((g) => g.key !== sourceKey);
+      const name = `${groupName} (1)`;
+      await awaitStatus(statuses, importedStatus(name));
+      const [imported] = await importedGroupsNamed(name);
       if (imported == null) throw new Error("imported group not found");
       expect(await symbolNames(imported.key)).toContain(symbolName);
     });
