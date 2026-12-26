@@ -10,6 +10,7 @@
 package cert
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -22,8 +23,9 @@ import (
 )
 
 // NewCmd returns the command that generates self-signed certificates, with its ca,
-// node, and code subcommands.
-func NewCmd() *cobra.Command {
+// node, and code subcommands. serviceDir returns the certificate directory of the Core
+// service, or an empty string when there is none.
+func NewCmd(serviceDir func() (string, error)) *cobra.Command {
 	group := &cobra.Command{
 		Use:   "cert",
 		Short: "Generate self-signed certificates for a Synnax Core",
@@ -99,14 +101,23 @@ See each sub-command's help for details on how to use them.`,
 		Short: "Show the code of the CA certificate",
 		Long: "Show the code of the CA certificate. When the Console connects to this " +
 			"Core for the first time, it shows the code that it got. If both codes " +
-			"are the same, the Console reached this Core.",
+			"are the same, the Console reached this Core. Without --certs-dir, the " +
+			"command reads the certificates of the Core service, if there is one.",
 		Args: cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			code, err := readCode()
+			cfg := BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{})
+			if !viper.IsSet(FlagCertsDir) {
+				dir, err := serviceDir()
+				if err != nil {
+					return err
+				}
+				cfg.CertsDir = cmp.Or(dir, cfg.CertsDir)
+			}
+			code, err := readCode(cfg)
 			if err != nil {
 				return err
 			}
@@ -122,10 +133,8 @@ See each sub-command's help for details on how to use them.`,
 }
 
 // readCode returns the code of the CA certificate in the certificates folder.
-func readCode() (string, error) {
-	l, err := cert.NewLoader(
-		BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
-	)
+func readCode(cfg cert.LoaderConfig) (string, error) {
+	l, err := cert.NewLoader(cfg)
 	if err != nil {
 		return "", err
 	}

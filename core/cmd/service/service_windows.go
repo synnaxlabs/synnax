@@ -187,7 +187,7 @@ func Run() error {
 				}
 				return detach(args...)
 			},
-			func() (uint32, error) { return detach("update", "resume") },
+			func() (uint32, error) { return detach(launch.ResumeArgs(false)...) },
 		),
 	}})
 }
@@ -200,14 +200,13 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	}
 	return goback.Find(
 		ctx,
-		installation.Installation{Binary: binary}.Old(),
-		data,
+		installation.Installation{Binary: binary, Data: data},
 		func(version string) bool { return !manager.InVersion(version) },
 	)
 }
 
 func resumeUpdate(context.Context) error {
-	_, err := detach("update", "resume", "--when-idle")
+	_, err := detach(launch.ResumeArgs(true)...)
 	return err
 }
 
@@ -413,7 +412,7 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigPath: ConfigPath()}
+	info := StatusInfo{ConfigInfo: readConfigInfo()}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State
@@ -422,7 +421,7 @@ func status() (StatusInfo, error) {
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
 		return StatusInfo{}, err
 	}
-	if err := info.readFiles(installation.StateDir()); err != nil {
+	if err := info.readState(installation.StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

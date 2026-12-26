@@ -12,16 +12,11 @@
 package service
 
 import (
-	"io/fs"
 	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
-	"github.com/synnaxlabs/synnax/cmd/cert"
-	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
-	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/version"
@@ -51,34 +46,12 @@ type StatusInfo struct {
 	Hold *installation.Hold
 	// Update is the last update that `synnax update` wrote, or nil when there is none.
 	Update *installation.Update
-	// ConfigPath is the path of the config file of the service.
-	ConfigPath string
-	// DataDir is the data directory in the config file.
-	DataDir string
-	// LogFile is the log file in the config file.
-	LogFile string
-	// CertsDir is the certificate directory in the config file.
-	CertsDir string
-	// Listen is the listen address in the config file.
-	Listen string
-	// Insecure is true when the config file turns off TLS.
-	Insecure bool
-	// ConfigError is the error from reading the config file, if any.
-	ConfigError error
+	ConfigInfo
 }
 
-// readFiles sets the fields that come from the config file and the state folder dir.
-// The caller sets ConfigPath and ProcessID first.
-func (i *StatusInfo) readFiles(dir string) (err error) {
-	v := viper.New()
-	v.SetConfigFile(i.ConfigPath)
-	if i.ConfigError = cmdstart.ReadConfigFile(v); i.ConfigError == nil {
-		i.DataDir = v.GetString(cmdstart.FlagData)
-		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
-		i.CertsDir = v.GetString(cert.FlagCertsDir)
-		i.Listen = listenAddress(v)
-		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
-	}
+// readState sets the fields that come from the state folder dir. The caller sets
+// ProcessID first.
+func (i *StatusInfo) readState(dir string) (err error) {
 	if i.Hold, err = launch.Held(dir, core()); err != nil {
 		return err
 	}
@@ -121,7 +94,7 @@ func FormatStatus(c *cobra.Command, info StatusInfo) {
 			formatCore(c, *info.Core, info.ProcessID > 0)
 		}
 	}
-	formatConfig(c, info)
+	formatConfig(c, info.ConfigInfo)
 	// The last errors help to find why the Core does not run.
 	if info.Installed && info.ProcessID == 0 && info.LogFile != "" {
 		lines, err := readRecentLogs(info.LogFile, 10)
@@ -234,36 +207,6 @@ func formatAuthority(c *cobra.Command, ca *installation.Authority) {
 	c.Printf("Certificate code: %s\n", code)
 	if warning := ca.Warning(time.Now()); warning != "" {
 		c.Println("Warning: " + warning)
-	}
-}
-
-func formatConfig(c *cobra.Command, info StatusInfo) {
-	c.Println()
-	c.Println("Configuration:")
-	c.Printf("  Config file:  %s\n", info.ConfigPath)
-	switch {
-	case errors.Is(info.ConfigError, fs.ErrPermission):
-		c.Println("  (Only an administrator can read it)")
-	case errors.Is(info.ConfigError, fs.ErrNotExist):
-		c.Println("  (No config file found)")
-	case info.ConfigError != nil:
-		c.Printf("  (Error reading config: %v)\n", info.ConfigError)
-	case info.DataDir == "" && info.LogFile == "":
-		c.Println("  (No settings found)")
-	default:
-		if info.DataDir != "" {
-			c.Printf("  Data dir:     %s\n", info.DataDir)
-		}
-		if info.LogFile != "" {
-			c.Printf("  Log file:     %s\n", info.LogFile)
-		}
-		if info.CertsDir != "" {
-			c.Printf("  Certs dir:    %s\n", info.CertsDir)
-		}
-		if info.Listen != "" {
-			c.Printf("  Listen:       %s\n", info.Listen)
-		}
-		c.Printf("  Insecure:     %t\n", info.Insecure)
 	}
 }
 
