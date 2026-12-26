@@ -19,6 +19,7 @@ import pytest
 import yaml
 from scripts_common import write_stubs
 
+import rerun_ci
 from linear_comment import comment
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
@@ -413,6 +414,44 @@ class TestShepherdMergeAuto:
         runs = [step["run"] for step in job["steps"]]
         assert "check.review.yaml" in runs[0]
         assert job["permissions"] == {"actions": "write"}
+
+
+class TestShepherdRerun:
+    """Tests for the rerun of a failed CI run that Agent - Shepherd run asks for."""
+
+    def test_should_start_a_run_that_waits_for_the_ci_run(self, tmp_path: Path) -> None:
+        """Should hold no turn of the pull request, since the CI run can still be
+        active."""
+        log = tmp_path / "calls"
+        gh = f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n'
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
+        [step] = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+                "CI": "51845674000 2",
+                "PR": "7",
+                "REF": "main",
+            },
+            check=True,
+        )
+        args = log.read_text().splitlines()
+        workflow = "actions/workflows/agent.rerun.yaml/dispatches"
+        assert f"repos/synnaxlabs/synnax/{workflow}" in args
+        inputs = {a for a in args if a.startswith("inputs[")}
+        assert inputs == {
+            "inputs[pr]=7",
+            "inputs[run]=51845674000",
+            "inputs[attempt]=2",
+        }
+        known = load("agent.rerun.yaml")[True]["workflow_dispatch"]["inputs"]
+        assert set(known) == {"pr", "run", "attempt"}
+
+    def test_should_give_the_wait_time_to_end_by_itself(self) -> None:
+        job = load("agent.rerun.yaml")["jobs"]["rerun"]
+        assert job["timeout-minutes"] * 60 > rerun_ci.POLL * rerun_ci.POLLS
 
 
 class TestReviewGateOfBodies:

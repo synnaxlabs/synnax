@@ -104,8 +104,7 @@ var _ = Describe("Upgrade repair", func() {
 			To(Succeed())
 		Expect(cfg.Endpoints).To(HaveLen(1))
 		ep := cfg.Endpoints[0]
-		msg, ok := retrieveICD(ctx, *ep.ICD).Message(ep.Message.Message)
-		Expect(ok).To(BeTrue())
+		msg := MustBeOK(retrieveICD(ctx, *ep.ICD).Message(ep.Message.Message))
 		return key, msg, ep.Message.Bindings
 	}
 	// save saves the stored config of key again, as a new config.
@@ -225,8 +224,7 @@ var _ = Describe("Upgrade repair", func() {
 		Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
 			To(Succeed())
 		ep := cfg.Endpoints[0]
-		msg, ok := retrieveICD(ctx, *ep.ICD).Message(ep.Request.Message)
-		Expect(ok).To(BeTrue())
+		msg := MustBeOK(retrieveICD(ctx, *ep.ICD).Message(ep.Request.Message))
 		path, headers, query := sent(msg, ep.Request.Bindings)
 		Expect(path).To(Equal("/now"))
 		Expect(headers).To(BeEmpty())

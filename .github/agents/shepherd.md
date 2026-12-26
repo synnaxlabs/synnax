@@ -27,7 +27,8 @@ When CI failed on the head:
 2. Find the cause and fix it in one place. Run the failed check locally when you can.
 3. When the failure does not come from this pull request, change no code:
    - For a flake or an outage, put the line `<!-- agent:rerun -->` in your last message.
-     The workflow then reruns the failed jobs of the CI run on the head.
+     The workflow then reruns the failed jobs of the CI run on the head, once the run
+     ends. Do not wait for it.
    - For a break on the base branch, a rerun tests the same merge commit again, so it
      never sees a later fix. The checkout step of the failed job names the merge commit
      as `Merge <head> into <tested base>`. `--log-failed` leaves out passed steps, so

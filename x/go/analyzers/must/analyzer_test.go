@@ -86,7 +86,7 @@ var _ = Describe("Analyzer", func() {
 		foundImportEdit := false
 		for _, r := range results {
 			for _, d := range r.Diagnostics {
-				if !strings.Contains(d.Message, "MustSucceed") {
+				if !strings.Contains(d.Message, "import") {
 					continue
 				}
 				for _, fix := range d.SuggestedFixes {
@@ -208,6 +208,27 @@ var _ = Describe("Analyzer", func() {
 	It("Should assign a result that is already declared with =", func() {
 		texts := fixTexts("example")
 		Expect(texts).To(ContainElement("r = MustSucceed(returnsValErr())"))
+	})
+
+	It("Should replace an asserted ok value with MustBeOK, but not changed", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "okalias",
+		)
+	})
+
+	It("Should call MustBeOK without a qualifier inside testutil", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(),
+			analysistest.TestData(),
+			must.Analyzer,
+			"github.com/synnaxlabs/x/testutil",
+		)
+	})
+
+	It("Should add a dot import for MustBeOK when testutil is missing", func() {
+		analysistest.RunWithSuggestedFixes(
+			GinkgoT(), analysistest.TestData(), must.Analyzer, "okdot",
+		)
 	})
 
 	It("Should not treat Expect on a Gomega value as the global Expect", func() {

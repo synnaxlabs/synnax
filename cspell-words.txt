@@ -2,8 +2,10 @@ absl
 acontext
 actiongraph
 actool
+addf
 addopts
 advapi
+advfirewall
 aexpression
 affordances
 airtd
@@ -30,6 +32,7 @@ apigroup
 apiicd
 apiimex
 apiimpact
+apiinstallation
 apikey
 apikv
 apilabel
@@ -72,6 +75,7 @@ arctypes
 arcversions
 argjson
 armhf
+arraydimensions
 asname
 assetsv
 asyncua
@@ -85,6 +89,7 @@ aveva
 azerty
 backticked
 badc
+basex
 bazelbuild
 bazelignore
 bazelrc
@@ -96,6 +101,7 @@ benchtime
 bento
 binfmt
 bitrates
+blackbox
 bluenviron
 bonilla
 bootout
@@ -223,6 +229,7 @@ devicev
 deviceversions
 dewesoft
 diffable
+differencer
 distchannel
 distframer
 distincts
@@ -237,6 +244,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -262,6 +270,7 @@ ethercat
 ethercatmaster
 ethercatslave
 excit
+expandednodeid
 failf
 fanout
 fasthttp
@@ -299,8 +308,11 @@ fuzztime
 gaal
 gbytes
 gctx
+genproto
 genrule
 getconf
+getfixturevalue
+getifaddr
 getrandom
 gexec
 gfni
@@ -315,11 +327,14 @@ glog
 gocognit
 gofips
 gofmt
+gofumpt
 goldens
+golines
 gomega
 gomod
 goprimitives
 goproxy
+gopsutil
 goroutineleak
 gorptestutil
 gortsplib
@@ -343,11 +358,14 @@ größe
 gstruct
 handleid
 handlepos
+hascomponent
 hasdc
 headerless
 healthpb
 hectosecond
 hectoseconds
+hierarchicalreferences
+historizing
 historyless
 hitl
 hklm
@@ -357,6 +375,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hresult
 htmls
 httprequest
 httptestutil
@@ -436,6 +455,8 @@ llms
 llvmpipe
 loadgen
 localappdata
+localsubnet
+logtext
 lookback
 lsan
 lvclass
@@ -459,6 +480,7 @@ microfortnights
 milliday
 millidays
 millihertz
+minimumsamplinginterval
 minisign
 mjson
 mldsa
@@ -491,6 +513,7 @@ ndeath
 neondatabase
 nestif
 nethttp
+netsh
 networkidle
 nichassis
 nico
@@ -513,6 +536,7 @@ nolintnextline
 nonroot
 norecursedirs
 nosniff
+notef
 npcap
 nport
 nprocessors
@@ -523,6 +547,8 @@ nsis
 ntdll
 objcopy
 oici
+okalias
+okdot
 oldlayout
 olet
 omittable
@@ -534,9 +560,11 @@ opcua
 opcuaserver
 opcuatls
 opcuav
+operationlimits
 opfs
 oracleparser
 orientable
+overlayable
 owrite
 paho
 panelversions
@@ -561,6 +589,7 @@ pickable
 pico
 picocoulombs
 pingv
+pirani
 piwheels
 pjdotson
 plottable
@@ -578,6 +607,7 @@ projectv
 projectversions
 protowire
 prrt
+prüfstand
 psapi
 pymodbus
 pypa
@@ -594,6 +624,7 @@ randn
 rangerv
 rawfile
 rbactestutil
+rcgen
 rdiv
 rdynamic
 readback
@@ -612,6 +643,7 @@ relinks
 relock
 relocks
 relogin
+remoteip
 renamable
 renameable
 renderable
@@ -622,6 +654,7 @@ repoint
 repointed
 repoints
 reportf
+repost
 reqwest
 rescanned
 respan
@@ -644,6 +677,7 @@ rtsps
 runsv
 rustls
 rvdt
+rvid
 safed
 safing
 samber
@@ -659,14 +693,19 @@ scrollport
 sddl
 secrettestutil
 secretversions
+sectestutil
+securitycert
 sedosaur
 seldon
 selectables
 selsrc
+servercapabilities
 serverpb
 servicecolor
 setpoints
 shiki
+shirou
+shownormal
 siftstack
 siifind
 siigetbyte
@@ -680,6 +719,7 @@ sparkline
 sparklines
 spatialv
 spctl
+splitn
 spsc
 srcs
 stageless
@@ -719,6 +759,7 @@ svclayer
 svcs
 svcserver
 svctestutil
+swaggo
 swiftshader
 symboltest
 symboltestutil
@@ -755,6 +796,7 @@ temurin
 ternaryf
 tescom
 testonly
+testpackage
 testpass
 testpaths
 testutil
@@ -766,6 +808,7 @@ thrmstr
 timegroup
 timespan
 timestamppb
+timestampstoreturn
 timetestutil
 tlsoverlay
 tobytes
@@ -820,6 +863,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated
@@ -882,13 +926,16 @@ xconfig
 xcontrol
 xcrun
 xdiagnostics
+xerror
 xerrors
 xhttp
 xjson
 xlsp
 xmath
 xmsgpack
+xpayload
 xpem
+xslices
 xstg
 xstrconv
 xtce

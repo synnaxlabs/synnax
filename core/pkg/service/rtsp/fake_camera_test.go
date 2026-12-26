@@ -12,6 +12,7 @@ package rtsp_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"net"
 	"sync"
@@ -30,6 +31,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/pion/rtp"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sync/errgroup"
@@ -120,6 +123,18 @@ func newCamera(cfg cameraConfig) *fakeCamera {
 	})
 	DeferCleanup(c.close)
 	return c
+}
+
+// restart ends the connections of c, waits until t warns, and returns a new H.264
+// camera at the same port once it sends its packets to t.
+func (c *fakeCamera) restart(ctx context.Context, t task.Task) *fakeCamera {
+	GinkgoHelper()
+	c.close()
+	stat := eventually(ctx, t, status.VariantWarning, "connection to the camera")
+	Expect(stat.Details.Running).To(BeTrue())
+	next := newCamera(cameraConfig{format: h264Format(), port: c.port})
+	next.waitForTask()
+	return next
 }
 
 // portOf returns the TCP port that l listens on.
