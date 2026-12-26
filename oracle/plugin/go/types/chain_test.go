@@ -1101,49 +1101,124 @@ Doc struct {
 	})
 })
 
-var _ = Describe("Versioned type with a constraint from another schema", func() {
-	It("Should import the constraint's package in each alias file", func() {
-		const livePath = "schemas/synnax/doc.oracle"
-		const imp = `
+var _ = Describe("Versioned type with constraints from other schemas", func() {
+	const livePath = "schemas/synnax/doc.oracle"
+
+	// generate returns the output for Doc, which has the version v0 and imports files.
+	generate := func(imports, doc string, files map[string]string) *plugin.Response {
+		GinkgoHelper()
+		files["schemas/synnax/versions/doc/v0.oracle"] = imports + doc
+		files[livePath] = imports + "\n@go output \"core/doc\"\n" + doc
+		return chainGenerate(
+			gotypes.New(gotypes.DefaultOptions()), files, livePath, "doc",
+		)
+	}
+
+	DescribeTable("Should import the constraint's package",
+		func(path, decl string) {
+			content := generatedFile(generate(
+				`
 import "schemas/synnax/size"
-`
-		const doc = `
+`,
+				`
 Doc struct<T extends size.Size> {
 	key uuid @key
 	value T
 }
-`
-		resp := chainGenerate(
-			gotypes.New(gotypes.DefaultOptions()),
-			map[string]string{
-				"schemas/synnax/size.oracle": `
+`,
+				map[string]string{"schemas/synnax/size.oracle": `
 @go output "core/size"
 
 Size enum {
 	small = "small"
 	large = "large"
 }
-`,
-				"schemas/synnax/versions/doc/v0.oracle": imp + doc,
-				livePath: imp + `
-@go output "core/doc"
-` + doc,
-			},
-			livePath,
-			"doc",
-		)
-		for _, path := range []string{
-			"core/doc/types.gen.go",
-			"core/doc/versions/types.gen.go",
-		} {
-			Expect(generatedFile(resp, path)).To(
+`},
+			), path)
+			Expect(content).To(
 				ContainSubstring(`"github.com/synnaxlabs/synnax/core/size"`),
-				path,
 			)
-		}
-		Expect(generatedFile(resp, "core/doc/types.gen.go")).To(
-			ContainSubstring("type Doc[T size.Size] = versions.Doc[T]"),
-		)
+			Expect(content).To(ContainSubstring(decl))
+		},
+		Entry("in the package root", "core/doc/types.gen.go",
+			"type Doc[T size.Size] = versions.Doc[T]"),
+		Entry("in the version selector", "core/doc/versions/types.gen.go",
+			"type Doc[T size.Size] = v0.Doc[T]"),
+	)
+
+	DescribeTable("Should rename the constraints' packages that share a name",
+		func(path, decl string) {
+			content := generatedFile(generate(
+				`
+import "schemas/synnax/size"
+import "schemas/synnax/shape"
+`,
+				`
+Doc struct<T extends size.Size, U extends shape.Shape> {
+	key uuid @key
+	value T
+	other U
+}
+`,
+				map[string]string{
+					"schemas/synnax/size.oracle": `
+@go output "core/size/kind"
+
+Size enum {
+	small = "small"
+}
+`,
+					"schemas/synnax/shape.oracle": `
+@go output "core/shape/kind"
+
+Shape enum {
+	round = "round"
+}
+`,
+				},
+			), path)
+			Expect(content).To(ContainSubstring(
+				`sizekind "github.com/synnaxlabs/synnax/core/size/kind"`,
+			))
+			Expect(content).To(ContainSubstring(
+				`shapekind "github.com/synnaxlabs/synnax/core/shape/kind"`,
+			))
+			Expect(content).To(ContainSubstring(decl))
+		},
+		Entry("in the package root", "core/doc/types.gen.go",
+			"type Doc[T sizekind.Size, U shapekind.Shape] = versions.Doc[T, U]"),
+		Entry("in the version selector", "core/doc/versions/types.gen.go",
+			"type Doc[T sizekind.Size, U shapekind.Shape] = v0.Doc[T, U]"),
+	)
+
+	It("Should rename the package that shares the version package's name", func() {
+		content := generatedFile(generate(
+			`
+import "schemas/synnax/size"
+`,
+			`
+Doc struct<T extends size.Size> {
+	key uuid @key
+	value T
+}
+`,
+			map[string]string{"schemas/synnax/size.oracle": `
+@go output "core/size/versions"
+
+Size enum {
+	small = "small"
+}
+`},
+		), "core/doc/types.gen.go")
+		Expect(content).To(ContainSubstring(
+			"type Doc[T sizeversions.Size] = docversions.Doc[T]",
+		))
+		Expect(content).To(ContainSubstring(
+			`docversions "github.com/synnaxlabs/synnax/core/doc/versions"`,
+		))
+		Expect(content).To(ContainSubstring(
+			`sizeversions "github.com/synnaxlabs/synnax/core/size/versions"`,
+		))
 	})
 })
 

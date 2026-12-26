@@ -12,6 +12,7 @@ package types
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"strings"
 	"text/template"
 
@@ -23,7 +24,6 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -71,18 +71,26 @@ type aliasData struct {
 }
 
 // SingleImport returns the path of the file's only import, which renders without an
-// import block, or "" when the file has more than one.
+// import block or an alias, or "" when the file has more than one import or the import
+// needs a name that its package does not have.
 func (d aliasData) SingleImport() string {
 	nonStd := d.NonStdImports()
-	if len(d.StdImports()) > 0 || len(nonStd) != 1 || nonStd[0].NeedsAlias() {
+	if len(d.StdImports()) > 0 || len(nonStd) != 1 {
 		return ""
 	}
-	return nonStd[0].Path
+	if imp := nonStd[0]; imp.Alias == "" || imp.Alias == path.Base(imp.Path) {
+		return imp.Path
+	}
+	return ""
 }
 
 // newAliasTemplateData returns the template data that resolves types for the alias file
 // of package pkg.
-func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateData {
+func newAliasTemplateData(
+	ctx *framework.GenerateContext,
+	pkg string,
+	aliasOverrides map[string]string,
+) *templateData {
 	imp := imports.NewManager()
 	rctx := &resolver.Context{
 		Table:                         ctx.Table,
@@ -93,8 +101,12 @@ func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateD
 		SubstituteDefaultedTypeParams: true,
 	}
 	r := &resolver.Resolver{
-		Formatter:       GoFormatter(),
-		ImportResolver:  &GoImportResolver{RepoRoot: ctx.RepoRoot, CurrentPackage: pkg},
+		Formatter: GoFormatter(),
+		ImportResolver: &GoImportResolver{
+			RepoRoot:       ctx.RepoRoot,
+			CurrentPackage: pkg,
+			AliasOverrides: aliasOverrides,
+		},
 		ImportAdder:     imp,
 		PrimitiveMapper: primitiveMapper,
 	}
@@ -108,29 +120,48 @@ func newAliasTemplateData(ctx *framework.GenerateContext, pkg string) *templateD
 		repoRoot:   ctx.RepoRoot,
 		resolver:   r,
 		ctx:        rctx,
+
+		aliasOverrides: aliasOverrides,
 	}
 }
 
 func (g *aliasFileGenerator) GenerateFile(
 	ctx *framework.GenerateContext,
 ) (string, error) {
-	versionedPath, ok := g.pathMap[ctx.OutputPath]
-	if !ok {
+	if _, ok := g.pathMap[ctx.OutputPath]; !ok {
 		return "", nil
 	}
+	content, err := renderResolved(
+		ctx.OutputPath, ctx.RepoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return g.render(ctx, aliasOverrides)
+		},
+	)
+	return string(content), err
+}
+
+// render renders the alias file of ctx, and returns its import alias conflicts.
+func (g *aliasFileGenerator) render(
+	ctx *framework.GenerateContext,
+	aliasOverrides map[string]string,
+) ([]byte, map[string][]string, error) {
 	namespace := ctx.Namespace
 	pkg := naming.DerivePackageName(ctx.OutputPath)
-	data := newAliasTemplateData(ctx, pkg)
+	data := newAliasTemplateData(ctx, pkg, aliasOverrides)
 
 	emitPkg := pkg
 	importPath := ctx.OutputPath + "/versions"
 	if g.pkg != "" {
 		emitPkg = g.pkg
-		importPath = versionedPath
+		importPath = g.pathMap[ctx.OutputPath]
 	}
-	prefix := naming.DerivePackageName(importPath)
+	goImportPath := resolveGoImportPath(importPath, ctx.RepoRoot)
+	prefix, ok := aliasOverrides[goImportPath]
+	if !ok {
+		prefix = naming.DerivePackageName(importPath)
+	}
 	ad := &aliasData{Manager: data.Manager, Package: emitPkg}
-	ad.AddExternal(resolveGoImportPath(importPath, ctx.RepoRoot))
+	ad.AddInternal(prefix, goImportPath)
 
 	for _, d := range orderDecls(
 		ctx.Table, nil, ctx.TypeDefs, ctx.Enums, ctx.Structs, ctx.Unions,
@@ -153,18 +184,13 @@ func (g *aliasFileGenerator) GenerateFile(
 	// A path whose types are all @go omit generates no aliases; emitting the
 	// file would leave an unused import.
 	if len(ad.Types) == 0 {
-		return "", nil
-	}
-	if conflicts := ad.Conflicts(); len(conflicts) > 0 {
-		return "", errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", ctx.OutputPath, conflicts,
-		)
+		return nil, nil, nil
 	}
 	var buf bytes.Buffer
 	if err := aliasTemplate.Execute(&buf, ad); err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	return buf.String(), nil
+	return buf.Bytes(), ad.Conflicts(), nil
 }
 
 // buildAliasDecls returns the alias declarations re-exporting d's type from
