@@ -23,7 +23,7 @@ import { value } from "@/vis/value/aether";
 const SIZE = { width: 400, height: 200 };
 // The lines draw under the number.
 const NUMBER_HEIGHT = 48;
-// The top label of the axis, on the right, reaches up beside the number.
+// The top mark of the lines, at the right, reaches above them.
 const NUMBER_WIDTH = 100;
 
 interface SetupParams {
