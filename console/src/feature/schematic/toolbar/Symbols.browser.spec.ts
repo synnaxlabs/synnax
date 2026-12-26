@@ -563,7 +563,7 @@ describe("Schematic toolbar Symbols", () => {
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
     expect(archive.startsWith("PK")).toBe(true);
     expect(archive).toContain("manifest.json");
-    names.forEach((name) => expect(archive).toContain(`${name}.json`));
+    names.forEach((name) => expect(archive).toContain(`${name.toLowerCase()}.json`));
   });
 
   it("renames a remote group in place through its context menu", async () => {

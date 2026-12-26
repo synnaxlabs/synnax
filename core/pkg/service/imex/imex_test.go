@@ -657,6 +657,9 @@ var _ = Describe("ImEx", func() {
 					Expect(string(MustSucceed(
 						json.Marshal(env, jsontext.EscapeForHTML(false)),
 					))).To(ContainSubstring(`"a":{"b":"<"}`))
+					Expect(string(MustSucceed(
+						json.Marshal(env, jsontext.EscapeForHTML(true)),
+					))).To(ContainSubstring(`"a":{"b":"\u003c"}`))
 				})
 			})
 

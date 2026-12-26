@@ -74,7 +74,7 @@ var _ = Describe("Export", func() {
 			Expect(MustSucceed(export(
 				AuthedCtx(ctx, author),
 				apiproject.ExportRequest{Key: proj.Key, Encoding: apiimex.EncodingJSON},
-			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("Metrics.json")))
+			))).To(SatisfyAll(HaveKey("manifest.json"), HaveKey("metrics.json")))
 		},
 	)
 	It("Should reject an unsupported encoding", func(ctx SpecContext) {

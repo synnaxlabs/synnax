@@ -136,6 +136,11 @@ An import always makes a new copy. It does not change the original, so importing
 same file two times makes two copies. Files from older versions of the Console also
 import.
 
+A file does not hold the ranges of a line plot, or the status that each alert of a
+PagerDuty task watches, because they belong to the Core that made the file. After an
+import, add the ranges again, and select a status for each alert before you start the
+task.
+
 <Note.Note variant="warning">
   A file names each channel by its path, such as `Plant.pt_01`. An import binds each
   path to the channel at that path on this Core, and fails with a list of each path that

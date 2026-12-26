@@ -428,7 +428,8 @@ when most types need it, declare it file-level and omit the exceptions.
   can return a stored record without a secret. `@go imex omit` keeps a field in the
   Core: an exported file leaves it out, at any depth of the exported type. Use it for a
   field that the Driver or the Core writes, and for a link to a record that no file
-  holds, such as a range. All three are version-owned.
+  holds, such as a range. It has an effect only in a type with a bare or `body`
+  `@go imex`, and in the types that such a type holds. All three are version-owned.
 
 ## Protobuf field numbers
 

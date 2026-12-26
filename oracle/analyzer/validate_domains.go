@@ -284,12 +284,10 @@ func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateFieldOmits errors on an illegal field-level omit. A field may omit any
-// generated language but Go, which has @go marshal omit, @go wire omit, and
-//
-//	@go	imex omit instead. A key field may not leave any language, the wire, or an
-//
-// exported file, a field may not omit a language its type does not generate in, and a
-// field must stay in at least one language.
+// generated language but Go, which has an omit for its codec (@go marshal), its wire
+// form (@go wire), and its exported file (@go imex) instead. A key field may not leave
+// any language, the wire, or an exported file, a field may not omit a language its type
+// does not generate in, and a field must stay in at least one language.
 func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 	for _, t := range types {
 		form, ok := t.Form.(resolution.StructForm)
