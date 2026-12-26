@@ -12,6 +12,7 @@ airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -674,6 +675,7 @@ roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
