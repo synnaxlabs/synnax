@@ -21,7 +21,6 @@ import {
   moves,
 } from "@/schematic/node/common/custom/motion";
 import type { Paint } from "@/schematic/node/common/custom/paint";
-import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
 
 const ORIGINAL_FILL_ATTRIBUTE = "data-original-fill";
@@ -58,19 +57,6 @@ const iterElements = (
 const setStroke = (el: SVGElement, strokeColor: color.Color | undefined) => {
   if (strokeColor == null) el.style.removeProperty("stroke");
   else el.style.setProperty("stroke", color.hex(strokeColor));
-};
-
-// The CSS theme band paints a symbol color over the stroke of the paint.
-const setSymbolStroke = (el: SVGElement, symbolColor: color.Crude | undefined) => {
-  const rgba = color.rgbaString(symbolColor);
-  if (rgba == null) {
-    el.classList.remove(CSS.symbolColored);
-    el.style.removeProperty(Primitive.SYMBOL_COLOR);
-    return;
-  }
-  el.style.removeProperty("stroke");
-  el.classList.add(CSS.symbolColored);
-  el.style.setProperty(Primitive.SYMBOL_COLOR, rgba);
 };
 
 const setFill = (el: SVGElement, fillColor: color.Color | undefined) => {
@@ -115,9 +101,6 @@ const isStoredStrokeHidden = (el: Element): boolean => {
   return parsed.success && color.opacity(parsed.data) === 0;
 };
 
-const isStoredStrokeShown = (el: Element): boolean =>
-  el.hasAttribute("stroke") && !isStoredStrokeHidden(el);
-
 // A whole-drawing stroke skips a shape whose markup hides its stroke. A part stroke
 // does not.
 const strokeOf = (
@@ -139,28 +122,6 @@ const applyPaints = (drawing: Element, paints: Paint[], prevPaints: Paint[]) => 
   });
 };
 
-// A symbol color replaces each stroke the drawing shows: the stroke of the shape's
-// paint, or its stored stroke when no paint sets one. It runs after applyPaints and
-// overrides it.
-const applySymbolStrokes = (
-  drawing: Element,
-  paints: Paint[],
-  symbolColor: color.Crude | undefined,
-) => {
-  const paintStrokes = new Map<SVGElement, color.Color>();
-  iterElements(paints, drawing, (el, paint) => {
-    const stroke = strokeOf(el, paint);
-    if (stroke != null) paintStrokes.set(el, stroke);
-  });
-  const elements = new Set([...Region.allGraphics(drawing), ...paintStrokes.keys()]);
-  elements.forEach((el) => {
-    const paintStroke = paintStrokes.get(el);
-    const shown =
-      paintStroke != null ? color.opacity(paintStroke) > 0 : isStoredStrokeShown(el);
-    setSymbolStroke(el, symbolColor != null && shown ? symbolColor : undefined);
-  });
-};
-
 /** RenderMotion moves the parts of a drawing by its looks, or by a cycle. */
 export interface RenderMotion extends MotionParams {
   cycle?: Cycle;
@@ -172,8 +133,6 @@ export interface UseRenderParams {
   paints?: Paint[];
   /** Called with the <g> that holds the drawing each time the drawing mounts. */
   onMount?: (drawing: SVGGElement) => void;
-  /** The color of the whole symbol. */
-  strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
   builtin?: boolean;
   /** motion moves the parts of the drawing. With none, nothing moves. */
@@ -318,7 +277,6 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
     spec,
     paints = NO_PAINTS,
     onMount,
-    strokeColor,
     builtin = false,
     mirrored = false,
   } = params;
@@ -341,7 +299,6 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   if (drawing == null) return;
   applyPaints(drawing, paints, state.prevPaints);
   state.prevPaints = paints;
-  applySymbolStrokes(drawing, paints, strokeColor);
   applyStrokeScaled(drawing, spec.strokeScaled);
   applyMirrored(drawing, mirrored);
   applyMotion(spec, params.motion, state);
@@ -358,24 +315,15 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
  * identity, so copy the spec on change and never change it in place.
  */
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
-  const { spec, paints, strokeColor, motion, mirrored } = params;
+  const { spec, paints, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);
   const paramsRef = useSyncedRef(params);
   const stateRef = useInitializerRef<RenderState>(createRenderState);
-  const strokeRGBA = color.rgbaString(strokeColor);
 
   useLayoutEffect(() => {
     if (hostRef.current != null)
       runRender(hostRef.current, paramsRef.current, stateRef.current);
-  }, [
-    paramsRef,
-    stateRef,
-    spec?.drawing.markup,
-    spec?.strokeScaled,
-    paints,
-    strokeRGBA,
-    mirrored,
-  ]);
+  }, [paramsRef, stateRef, spec?.drawing.markup, spec?.strokeScaled, paints, mirrored]);
 
   useLayoutEffect(() => {
     const { spec, motion } = paramsRef.current;

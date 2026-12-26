@@ -37,8 +37,9 @@ import { Region } from "@/schematic/node/common/region";
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
 const MOVING_CLASS = CSS.BEM("symbol", "drawing", "moving");
 
-export interface DrawingProps extends Primitive.SVGBasedProps {
+export interface DrawingProps extends Primitive.OrientableProps {
   spec: schematic.symbol.Spec;
+  scale?: number;
   /**
    * Marks a drawing that ships with Pluto. Its markup mounts without the sanitizer, and
    * shapes with no stroke of their own take the symbol color.
@@ -225,7 +226,6 @@ export const Drawing = ({
   builtin = false,
   orientation = "left",
   scale = 1,
-  strokeColor,
   readings = NO_READINGS,
   motionDisabled = false,
   still = false,
@@ -246,7 +246,6 @@ export const Drawing = ({
   const setDrawing = useRender({
     spec,
     paints,
-    strokeColor,
     builtin,
     motion,
     mirrored,
@@ -296,7 +295,6 @@ export const Drawing = ({
       dimensions={dims}
       orientation={orientation}
       scale={svgScale}
-      strokeColor={strokeColor}
       className={CSS.cls(
         DRAWING_CLASS,
         moving && MOVING_CLASS,
