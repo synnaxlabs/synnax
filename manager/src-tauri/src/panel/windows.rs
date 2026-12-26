@@ -17,7 +17,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use super::place::{Area, place};
 
 /// Where the panel opens: the icon, and the display that holds it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Anchor {
     icon: Area,
     /// The display without its taskbar.
@@ -127,7 +127,7 @@ impl Inner {
     /// Gives the panel its place and its height at the current anchor.
     fn fit(&self) -> tauri::Result<()> {
         let state = self.state();
-        let (Some(anchor), height) = (state.anchor, state.height) else {
+        let (Some(anchor), height) = (state.anchor.clone(), state.height) else {
             return Ok(());
         };
         drop(state);
@@ -152,7 +152,7 @@ impl Inner {
 
     /// Returns whether a mouse button is down on the icon.
     fn icon_pressed(&self) -> bool {
-        let Some(anchor) = self.state().anchor else {
+        let Some(anchor) = self.state().anchor.clone() else {
             return false;
         };
         let Ok(cursor) = self.page.cursor_position() else {
