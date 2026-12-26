@@ -19,6 +19,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 
+#include "driver/common/block.h"
 #include "driver/common/write_task.h"
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
@@ -99,7 +100,7 @@ protected:
     static x::errors::Error check(
         const x::errors::Error &err,
         const std::string &table,
-        const block::Block &b,
+        const common::Block &b,
         const std::vector<Channel> &chs,
         Refusals &refused
     ) {
@@ -135,7 +136,7 @@ public:
         Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, this->limit, 0)) {
+        for (const auto &b: common::plan_blocks(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &value = command(commands, cmds[i]);
@@ -166,7 +167,7 @@ public:
         Refusals &refused
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, this->limit, 0)) {
+        for (const auto &b: common::plan_blocks(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &ch = cmds[i];
@@ -212,7 +213,7 @@ public:
                     or_mask |= bit;
             }
             const auto err = dev->mask_write_register(address, and_mask, or_mask);
-            const block::Block b{address, 1, first, last};
+            const common::Block b{address, 1, first, last};
             if (auto stop = check(err, "holding registers", b, cmds, refused))
                 return stop;
         }

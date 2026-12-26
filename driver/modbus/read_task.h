@@ -17,6 +17,7 @@
 #include "client/cpp/modbus/json.gen.h"
 #include "client/cpp/synnax.h"
 
+#include "driver/common/block.h"
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
 #include "driver/modbus/block.h"
@@ -72,7 +73,7 @@ protected:
     [[nodiscard]] x::errors::Error wrap(
         const x::errors::Error &err,
         const std::string &table,
-        const block::Block &b
+        const common::Block &b
     ) const {
         if (err.matches(device::UNREACHABLE)) return err;
         std::vector<std::string> names;
@@ -83,7 +84,7 @@ protected:
 };
 
 /// @returns the size of the buffer that holds the largest block.
-inline std::size_t max_count(const std::vector<block::Block> &blocks) {
+inline std::size_t max_count(const std::vector<common::Block> &blocks) {
     std::size_t count = 0;
     for (const auto &b: blocks)
         count = std::max(count, b.count);
@@ -95,7 +96,7 @@ class RegisterReader final : public BaseReader<channel::InputRegister> {
     /// @brief the register type to read from. either HoldingRegister or InputRegister.
     device::RegisterType register_type;
     /// @brief the requests that cover the channels.
-    std::vector<block::Block> blocks;
+    std::vector<common::Block> blocks;
     /// @brief the buffer to read each block into.
     std::vector<uint16_t> buffer;
 
@@ -107,7 +108,13 @@ public:
     ):
         BaseReader(chs),
         register_type(register_type),
-        blocks(block::plan(this->channels, requests.max_registers, requests.max_gap)),
+        blocks(
+            common::plan_blocks(
+                this->channels,
+                requests.max_registers,
+                requests.max_gap
+            )
+        ),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(
@@ -147,7 +154,7 @@ class BitReader final : public BaseReader<channel::InputDiscrete> {
     /// @brief the bit type to read from. either Coil or DiscreteInput.
     device::BitType bit_type;
     /// @brief the requests that cover the channels.
-    std::vector<block::Block> blocks;
+    std::vector<common::Block> blocks;
     /// @brief the buffer to read each block into.
     std::vector<uint8_t> buffer;
 
@@ -159,7 +166,13 @@ public:
     ):
         BaseReader(channels),
         bit_type(bit_type),
-        blocks(block::plan(this->channels, requests.max_read_bits, requests.max_gap)),
+        blocks(
+            common::plan_blocks(
+                this->channels,
+                requests.max_read_bits,
+                requests.max_gap
+            )
+        ),
         buffer(max_count(this->blocks)) {}
 
     x::errors::Error read(

@@ -117,6 +117,18 @@ TEST(Controller, testReadModifyWriteTagExample) {
     EXPECT_EQ(controller.get<std::int32_t>("ControlWord"), std::vector{0b000101});
 }
 
+/// @brief it should say what product it is.
+TEST(Controller, testIdentity) {
+    Controller controller({.product = "5069-L306ER/A"});
+    const Bytes request{0x01, 0x02, 0x20, 0x01, 0x24, 0x01};
+    const auto answer = controller.answer(request, LIMIT);
+    ASSERT_EQ(answer.size(), 33);
+    EXPECT_EQ((Bytes(answer.begin(), answer.begin() + 4)), (Bytes{0x81, 0, 0, 0}));
+    EXPECT_EQ((Bytes(answer.begin() + 10, answer.begin() + 12)), (Bytes{33, 11}));
+    EXPECT_EQ(answer[18], 13);
+    EXPECT_EQ(std::string(answer.begin() + 19, answer.begin() + 32), "5069-L306ER/A");
+}
+
 /// @brief it should answer the Multiple Service Packet example of 1756-PM020.
 TEST(Controller, testMultipleServicePacketExample) {
     Controller controller;

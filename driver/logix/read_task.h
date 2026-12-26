@@ -1,0 +1,286 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "client/cpp/logix/controller/types.gen.h"
+#include "client/cpp/logix/json.gen.h"
+#include "client/cpp/synnax.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/convert.h"
+#include "x/cpp/telem/frame.h"
+#include "x/cpp/telem/telem.h"
+
+#include "driver/common/common.h"
+#include "driver/common/read_task.h"
+#include "driver/common/status.h"
+#include "driver/logix/address/address.h"
+#include "driver/logix/connection/batch.h"
+#include "driver/logix/connection/connection.h"
+#include "driver/logix/errors/errors.h"
+#include "driver/logix/locator.h"
+#include "driver/logix/problems.h"
+#include "driver/logix/tags/reader.h"
+#include "driver/logix/value/value.h"
+#include "driver/task/task.h"
+
+namespace driver::logix {
+/// @brief a tag that a task reads into a channel.
+struct InputChan {
+    /// @brief the name of the tag as the user typed it.
+    std::string tag;
+    address::Address address;
+    synnax::channel::Channel ch;
+};
+
+struct ReadTaskConfig : common::BaseReadTaskConfig {
+    synnax::logix::controller::Key controller;
+    /// @brief whether a bad value of a float channel writes NaN. Otherwise, a bad value
+    /// skips the read for every stored channel.
+    bool nan_fill_enabled = false;
+    std::vector<InputChan> channels;
+    /// @brief the number of samples to read on each iteration.
+    std::size_t samples_per_chan = 0;
+
+    ReadTaskConfig(
+        const std::shared_ptr<synnax::Synnax> &client,
+        x::json::Parser &parser
+    ):
+        common::BaseReadTaskConfig(parser),
+        nan_fill_enabled(parser.field<bool>("nan_fill_enabled", false)),
+        samples_per_chan(this->chan_samples_per_read()) {
+        const auto device = parser.field<std::optional<synnax::logix::controller::Key>>(
+            "device"
+        );
+        if (!device.has_value()) parser.field_err("device", "this field is required");
+        std::set<synnax::channel::Key> claimed;
+        std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
+        parser.iter("channels", [&](x::json::Parser &cp) {
+            const auto channel = synnax::logix::ReadChannel::parse(cp);
+            if (channel.disabled) return;
+            auto [address, err] = address::parse(channel.tag);
+            if (err) cp.field_err("tag", err.data());
+            if (channel.channel == 0)
+                cp.field_err("channel", "channel must be specified");
+            else if (!claimed.insert(channel.channel).second)
+                cp.field_err("channel", "another channel in the task reads into it");
+            bindings.emplace_back(cp, channel.channel);
+            this->channels.push_back({channel.tag, std::move(address), {}});
+        });
+        if (this->channels.empty())
+            parser.field_err("channels", "task must have at least one enabled channel");
+        if (!parser.ok()) return;
+        check_read_size(parser, this->samples_per_chan, this->channels.size());
+        this->controller = *device;
+        if (const auto err = Locator(client, this->controller).locate().second)
+            parser.field_err("device", common::config_err_description(err));
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(bindings.size());
+        for (const auto &[_, key]: bindings)
+            keys.push_back(key);
+        auto [retrieved, err] = client->channels.retrieve(keys);
+        if (err) {
+            parser.field_err("channels", "failed to retrieve channels: " + err.data());
+            return;
+        }
+        for (std::size_t i = 0; i < retrieved.size(); i++) {
+            if (const auto &dt = retrieved[i].data_type; !value::is_channel_type(dt))
+                bindings[i].first.field_err(
+                    "channel",
+                    "must be a numeric channel, not a " + dt.name() + " channel"
+                );
+            this->channels[i].ch = std::move(retrieved[i]);
+        }
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> sy_channels() const {
+        std::vector<synnax::channel::Channel> chs;
+        chs.reserve(this->channels.size());
+        for (const auto &ch: this->channels)
+            chs.push_back(ch.ch);
+        return chs;
+    }
+
+    static std::pair<ReadTaskConfig, x::errors::Error> parse(
+        const std::shared_ptr<synnax::Synnax> &client,
+        const synnax::task::Task &task
+    ) {
+        auto parser = x::json::Parser(task.config);
+        ReadTaskConfig cfg(client, parser);
+        return {std::move(cfg), parser.error()};
+    }
+};
+
+/// @brief reads the tags of a task from one controller at the sample rate.
+class ReadTaskSource final : public common::Source {
+    const ReadTaskConfig cfg;
+    Locator locator;
+    const std::vector<connection::Group> groups;
+    /// @brief outlives reader, whose requests count in it.
+    connection::Batch batch;
+    /// @brief where reader looks for the controller.
+    connection::Config config;
+    std::unique_ptr<tags::Reader> reader;
+    /// @brief whether the last read lost the controller, which can have moved.
+    bool lost = false;
+    x::loop::Timer timer;
+    /// @brief the samples of each channel in the current read.
+    std::vector<x::telem::Series> samples;
+    /// @brief the time of each sample of the timed channels in the current read.
+    std::vector<x::telem::Timestamp> stamps;
+
+    /// @brief points the reader at the address of the controller in the Core.
+    x::errors::Error locate() {
+        auto [found, err] = this->locator.locate();
+        if (err) return err;
+        if (this->reader != nullptr && found == this->config) return x::errors::NIL;
+        std::vector<address::Address> addresses;
+        addresses.reserve(this->cfg.channels.size());
+        for (const auto &ch: this->cfg.channels)
+            addresses.push_back(ch.address);
+        this->reader = std::make_unique<tags::Reader>(
+            addresses,
+            found,
+            this->batch,
+            this->groups
+        );
+        this->config = std::move(found);
+        return x::errors::NIL;
+    }
+
+    /// @brief reads every tag once and adds a sample to each channel. Skips every
+    /// stored channel when one of them has a bad value.
+    x::errors::Error sample(Problems &problems) {
+        if (this->lost)
+            if (auto err = this->locate()) return err;
+        const auto start = x::telem::Timestamp::now();
+        const auto err = this->reader->read();
+        this->lost = err.matches(errors::TEMPORARY_ERROR);
+        if (err) return err;
+        const auto time = x::telem::Timestamp::midpoint(
+            start,
+            x::telem::Timestamp::now()
+        );
+        const auto &readings = this->reader->results();
+        std::vector<std::optional<x::telem::SampleValue>> values(readings.size());
+        bool skipped = false;
+        for (std::size_t i = 0; i < readings.size(); i++) {
+            const auto &[tag, _, ch] = this->cfg.channels[i];
+            auto [value, problem] = readings[i];
+            if (!problem) {
+                std::tie(value, problem) = x::telem::convert(value, ch.data_type);
+                if (problem)
+                    problem = x::errors::Error(
+                        problem,
+                        "its value does not fit in a " + ch.data_type.name() +
+                            " channel"
+                    );
+            }
+            if (!problem) {
+                values[i] = value;
+                continue;
+            }
+            problems.add(ch.name, tag, problem);
+            if (this->cfg.nan_fill_enabled && (ch.data_type == x::telem::FLOAT32_T ||
+                                               ch.data_type == x::telem::FLOAT64_T))
+                values[i] = ch.data_type.cast(std::numeric_limits<double>::quiet_NaN());
+            else if (!ch.is_virtual)
+                skipped = true;
+        }
+        for (std::size_t i = 0; i < values.size(); i++)
+            if (values[i].has_value() &&
+                (this->cfg.channels[i].ch.is_virtual || !skipped))
+                this->samples[i].write(*values[i]);
+        if (!skipped) this->stamps.push_back(time);
+        return x::errors::NIL;
+    }
+
+public:
+    /// @param groups the connections that the task may open.
+    ReadTaskSource(
+        std::shared_ptr<synnax::Synnax> client,
+        ReadTaskConfig cfg,
+        std::vector<connection::Group> groups
+    ):
+        cfg(std::move(cfg)),
+        locator(std::move(client), this->cfg.controller),
+        groups(std::move(groups)),
+        timer(this->cfg.sample_rate) {
+        this->samples.reserve(this->cfg.channels.size());
+        for (const auto &ch: this->cfg.channels)
+            this->samples.emplace_back(ch.ch.data_type, this->cfg.samples_per_chan);
+    }
+
+    [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
+        return common::one_group_writer_config(
+            this->cfg.sy_channels(),
+            common::data_saving_writer_mode(this->cfg.data_saving_disabled)
+        );
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
+        return this->cfg.sy_channels();
+    }
+
+    /// @brief retrieves the controller again, so a new address takes effect. A
+    /// controller that is off does not stop the start.
+    x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
+        this->batch.resume();
+        this->lost = false;
+        this->locator.forget();
+        this->timer = x::loop::Timer(this->cfg.sample_rate);
+        return this->locate();
+    }
+
+    void interrupt() override { this->batch.interrupt(); }
+
+    x::errors::Error stop() override {
+        this->reader.reset();
+        return x::errors::NIL;
+    }
+
+    common::ReadResult
+    read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override {
+        common::ReadResult res;
+        for (auto &s: this->samples)
+            s.clear();
+        this->stamps.clear();
+        Problems problems;
+        for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
+            if (res.error = this->sample(problems); res.error) break;
+            this->timer.wait(breaker);
+        }
+        fr.clear();
+        const auto timed = std::ranges::any_of(this->cfg.channels, [](const auto &ch) {
+            return !ch.ch.is_virtual;
+        });
+        for (std::size_t i = 0; i < this->samples.size(); i++)
+            if (!this->samples[i].empty())
+                fr.emplace(this->cfg.channels[i].ch.key, this->samples[i].deep_copy());
+        if (timed && !this->stamps.empty())
+            fr.emplace_time(0, x::telem::Series(this->stamps));
+        res.warning = problems.warning("Received bad values");
+        return res;
+    }
+};
+}

@@ -101,6 +101,8 @@ struct Config {
     std::uint16_t max_connection_size = 4002;
     /// @brief the most connections that the controller holds at once.
     std::size_t max_connections = 32;
+    /// @brief the name of the product that the controller says it is.
+    std::string product = "1756-L83E/B";
 };
 
 /// @brief plays a Logix controller on the loopback interface: EtherNet/IP sessions, CIP
@@ -311,6 +313,8 @@ private:
     [[nodiscard]] std::optional<Target> find(const Path &path);
     [[nodiscard]] Bytes
     dispatch(std::span<const std::uint8_t> request, std::size_t limit);
+    /// @brief answers a request for the product name and revision.
+    [[nodiscard]] Bytes identity() const;
     [[nodiscard]] Bytes multiple(Reader &body, std::size_t limit);
     [[nodiscard]] static Bytes read_tag(
         std::uint8_t service,

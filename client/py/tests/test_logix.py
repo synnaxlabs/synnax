@@ -222,6 +222,27 @@ class TestLogixBindings:
             b.key: "Start",
         }
 
+    def test_fills_in_the_data_types(
+        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
+    ) -> None:
+        """Should store the data type of each Synnax channel in the task."""
+        a, b = (create_stored(client, t) for t in ("int32", "uint8"))
+        read = sy.logix.ReadTask(
+            device=logix_controller,
+            channels=[
+                sy.logix.ReadChannel(tag="Count", channel=a.key),
+                sy.logix.ReadChannel(tag="Level", data_type="float64"),
+            ],
+        )
+        write = sy.logix.WriteTask(
+            device=logix_controller,
+            channels=[sy.logix.WriteChannel(tag="Start", cmd_channel=b.key)],
+        )
+        for task in (read, write):
+            task.write_bindings(client._transport.unary)
+        assert [c.data_type for c in read.config.channels] == ["int32", "float64"]
+        assert [c.data_type for c in write.config.channels] == ["uint8"]
+
     def test_skips_unset_channels(
         self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
     ) -> None:

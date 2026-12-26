@@ -1,0 +1,212 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/testutil/testutil.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/logix/connection/connection.h"
+#include "driver/logix/scan_task.h"
+#include "driver/logix/testutil/controller.h"
+#include "driver/logix/testutil/record.h"
+#include "driver/outbox/testutil/testutil.h"
+
+namespace driver::logix {
+namespace ctl = ::synnax::logix::controller;
+
+/// @brief a simulated controller, and a scanner without a Core.
+class LogixScanTest : public testing::Test {
+protected:
+    testutil::Controller controller;
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+    synnax::task::Task task{.key = x::uuid::create(), .name = "Allen-Bradley Scanner"};
+    Scanner scanner{this->ctx, this->task, std::make_shared<connection::Groups>()};
+
+    void SetUp() override { this->controller.start(); }
+
+    /// @returns a record of a controller on this computer.
+    static ctl::Controller local(const std::uint16_t port) {
+        ctl::Controller record;
+        record.key = x::uuid::create();
+        record.rack = 12;
+        record.name = "simulated";
+        record.address = {.host = "127.0.0.1", .port = port};
+        return record;
+    }
+
+    /// @returns the answer to a connection test with args.
+    synnax::task::Status test_connection(const x::json::json &args) {
+        synnax::task::Command cmd{
+            .task = this->task.key,
+            .type = TEST_CONNECTION_CMD_TYPE,
+            .key = "test",
+            .args = args,
+        };
+        EXPECT_TRUE(this->scanner.exec(cmd, this->task, this->ctx));
+        const auto statuses = this->ctx->snapshot();
+        EXPECT_EQ(statuses.size(), 1);
+        return statuses.empty() ? synnax::task::Status{} : statuses.back();
+    }
+
+    /// @returns the arguments of a connection test of the simulated controller.
+    [[nodiscard]] x::json::json args(const std::string &path = "1,0") const {
+        return {
+            {"address", {{"host", "127.0.0.1"}, {"port", this->controller.port()}}},
+            {"path", path},
+        };
+    }
+};
+
+/// @brief it should report a controller that answers, on one connection that stays
+/// open.
+TEST_F(LogixScanTest, Connected) {
+    const auto record = local(this->controller.port());
+    for (int i = 0; i < 3; i++) {
+        const auto statuses = this->scanner.check({record});
+        ASSERT_EQ(statuses.size(), 1);
+        EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+        EXPECT_EQ(statuses[0].name, "simulated");
+        EXPECT_EQ(statuses[0].message, "Controller connected");
+        EXPECT_EQ(statuses[0].details.rack, 12);
+        EXPECT_EQ(statuses[0].details.controller, record.key);
+        EXPECT_TRUE(statuses[0].details.connected);
+        EXPECT_EQ(statuses[0].owner, ctl::resource_id(record.key));
+    }
+    EXPECT_EQ(this->controller.accepted(), 1);
+}
+
+/// @brief it should report a controller that is off without hiding one that answers,
+/// and report it as connected once it is on.
+TEST_F(LogixScanTest, Off) {
+    testutil::Controller off;
+    off.start();
+    const std::vector records{local(off.port()), local(this->controller.port())};
+    off.stop();
+    auto statuses = this->scanner.check(records);
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(statuses[0].message, "Failed to reach controller");
+    EXPECT_EQ(
+        statuses[0].description,
+        "No answer from 127.0.0.1:" + std::to_string(off.port()) +
+            ". Check that the controller is on, that the Driver can reach it, and that "
+            "it has a free connection."
+    );
+    EXPECT_FALSE(statuses[0].details.connected);
+    EXPECT_TRUE(statuses[1].details.connected);
+    off.start();
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->scanner.check(records)[0].details.connected,
+        std::chrono::seconds(20),
+        std::chrono::milliseconds(10)
+    );
+}
+
+/// @brief it should report a path that leads to no controller.
+TEST_F(LogixScanTest, BadPath) {
+    auto record = local(this->controller.port());
+    record.path = "1,7";
+    const auto statuses = this->scanner.check({record});
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].message, "Failed to reach controller");
+    EXPECT_TRUE(statuses[0].description.contains("no controller at path 1,7"));
+}
+
+/// @brief it should report an address that the Driver cannot use.
+TEST_F(LogixScanTest, BadHost) {
+    auto record = local(this->controller.port());
+    record.address.host = "::1";
+    const auto statuses = this->scanner.check({record});
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_FALSE(statuses[0].details.connected);
+    EXPECT_EQ(statuses[0].description, "\"::1\" is not a host name or an IPv4 address");
+}
+
+/// @brief it should close the connection to a controller that left the rack.
+TEST_F(LogixScanTest, Removed) {
+    static_cast<void>(this->scanner.check({local(this->controller.port())}));
+    EXPECT_EQ(this->controller.connections(), 1);
+    EXPECT_TRUE(this->scanner.check({}).empty());
+    ASSERT_EVENTUALLY_EQ(this->controller.connections(), 0);
+}
+
+/// @brief it should answer a connection test with the product of the controller, and
+/// close its connection.
+TEST_F(LogixScanTest, TestConnection) {
+    const auto status = this->test_connection(this->args());
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Connected to device");
+    EXPECT_EQ(status.description, "1756-L83E/B, revision 33.011.");
+    EXPECT_EQ(status.details.cmd, "test");
+    ASSERT_EVENTUALLY_EQ(this->controller.connections(), 0);
+}
+
+/// @brief it should fail a connection test with the reason.
+TEST_F(LogixScanTest, TestConnectionFails) {
+    const auto status = this->test_connection(this->args("1,7"));
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to device");
+    EXPECT_TRUE(status.description.contains("no controller at path 1,7"));
+}
+
+/// @brief it should fail a connection test without an address.
+TEST_F(LogixScanTest, TestConnectionInvalid) {
+    const auto status = this->test_connection({{"path", "1,0"}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
+}
+
+/// @brief it should leave a command that it does not know to the scan task.
+TEST_F(LogixScanTest, UnknownCommand) {
+    synnax::task::Command cmd{.task = this->task.key, .type = "unknown"};
+    EXPECT_FALSE(this->scanner.exec(cmd, this->task, this->ctx));
+}
+
+/// @brief it should save the status of each controller on its rack, and of no other.
+TEST_F(LogixScanTest, SavesStatuses) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("logix_scan_rack"));
+    const auto other_rack = ASSERT_NIL_P(client->racks.create("logix_scan_other"));
+    const auto record = ASSERT_NIL_P(
+        testutil::create_record(*client, rack.key, this->controller)
+    );
+    const auto other = ASSERT_NIL_P(
+        testutil::create_record(*client, other_rack.key, this->controller)
+    );
+    const auto core_ctx = std::make_shared<task::MockContext>(
+        client,
+        ::driver::outbox::testutil::open(client->statuses)
+    );
+    this->task.rack = rack.key;
+    Scanner live(core_ctx, this->task, std::make_shared<connection::Groups>());
+    ASSERT_NIL(live.scan({}));
+    const auto message = [&](const ctl::Key &key) {
+        const auto stored = client->logix.controllers.retrieve(
+            key,
+            {.include_status = true}
+        );
+        EXPECT_NIL(stored.second);
+        return stored.first.status.value_or(ctl::Status{}).message;
+    };
+    EXPECT_EQ(message(record.key), "Controller connected");
+    EXPECT_EQ(message(other.key), "Waiting for the Driver");
+}
+}

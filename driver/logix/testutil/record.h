@@ -1,0 +1,38 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <string>
+#include <utility>
+
+#include "client/cpp/logix/controller/types.gen.h"
+#include "client/cpp/rack/types.gen.h"
+#include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
+
+#include "driver/logix/testutil/controller.h"
+
+namespace driver::logix::testutil {
+/// @brief creates the record of a simulated controller in the Core.
+inline std::pair<synnax::logix::controller::Controller, x::errors::Error> create_record(
+    const synnax::Synnax &client,
+    const synnax::rack::Key rack,
+    const Controller &controller,
+    const std::string &path = "1,0"
+) {
+    synnax::logix::controller::Controller record;
+    record.rack = rack;
+    record.name = "simulated";
+    record.address = {.host = "127.0.0.1", .port = controller.port()};
+    record.path = path;
+    const auto err = client.logix.controllers.create(record);
+    return {std::move(record), err};
+}
+}

@@ -19,6 +19,20 @@ cc_library(
     deps = ["@asio//:asio_no_openssl"],
 )
 
+cc_library(
+    name = "record",
+    testonly = True,
+    hdrs = ["record.h"],
+    visibility = ["//driver/logix:__subpackages__"],
+    deps = [
+        ":testutil",
+        "//client/cpp:synnax",
+        "//client/cpp/logix/controller",
+        "//client/cpp/rack",
+        "//x/cpp/errors",
+    ],
+)
+
 cc_test(
     name = "controller_test",
     srcs = ["controller_test.cpp"],

@@ -76,13 +76,15 @@ class ReadTask(
 
     @override
     def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the read channels of the task to their tags on the controller.
+        """Binds the read channels of the task to their tags on the controller, and
+        gives each one the data type of its Synnax channel.
 
         :raises ValidationError: If the task has no controller.
         """
         if self.config.device is None:
             raise ValidationError("Select a controller for the task")
         bindings.write(client, self.config.device, reads=self.config.channels)
+        bindings.fill_data_types(client, reads=self.config.channels)
 
 
 class WriteTask(
@@ -123,10 +125,12 @@ class WriteTask(
 
     @override
     def write_bindings(self, client: UnaryClient) -> None:
-        """Binds the command channels of the task to their tags on the controller.
+        """Binds the command channels of the task to their tags on the controller, and
+        gives each one the data type of its Synnax channel.
 
         :raises ValidationError: If the task has no controller.
         """
         if self.config.device is None:
             raise ValidationError("Select a controller for the task")
         bindings.write(client, self.config.device, writes=self.config.channels)
+        bindings.fill_data_types(client, writes=self.config.channels)

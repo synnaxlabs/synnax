@@ -37,12 +37,14 @@ constexpr std::uint16_t CONNECTED_ADDRESS_ITEM = 0xA1;
 constexpr std::uint16_t CONNECTED_DATA_ITEM = 0xB1;
 constexpr std::uint16_t UNCONNECTED_DATA_ITEM = 0xB2;
 
+constexpr std::uint8_t GET_ATTRIBUTES_ALL = 0x01;
 constexpr std::uint8_t FORWARD_CLOSE = 0x4E;
 constexpr std::uint8_t FORWARD_OPEN = 0x54;
 constexpr std::uint8_t LARGE_FORWARD_OPEN = 0x5B;
 /// @brief the largest connection that the plain Forward Open can ask for.
 constexpr std::size_t MAX_PLAIN_CONNECTION_SIZE = 504;
 
+const Bytes IDENTITY = {0x20, 0x01, 0x24, 0x01};
 const Bytes MESSAGE_ROUTER = {0x20, 0x02, 0x24, 0x01};
 const Bytes CONNECTION_MANAGER = {0x20, 0x06, 0x24, 0x01};
 
@@ -632,6 +634,24 @@ std::optional<Controller::Target> Controller::find(const Path &path) {
     return Target{.tag = &tag, .offset = element * tag.element_size};
 }
 
+Bytes Controller::identity() const {
+    auto out = reply(GET_ATTRIBUTES_ALL, OK);
+    // Rockwell Automation, a programmable logic controller, and a product code.
+    append<std::uint16_t>(out, 0x01);
+    append<std::uint16_t>(out, 0x0E);
+    append<std::uint16_t>(out, 166);
+    // Revision 33.11, the status, and the serial number.
+    out.push_back(33);
+    out.push_back(11);
+    append<std::uint16_t>(out, 0x3160);
+    append<std::uint32_t>(out, 0x01020304);
+    out.push_back(static_cast<std::uint8_t>(this->config.product.size()));
+    for (const char c: this->config.product)
+        out.push_back(static_cast<std::uint8_t>(c));
+    out.push_back(0x03);
+    return out;
+}
+
 Bytes Controller::dispatch(
     const std::span<const std::uint8_t> request,
     const std::size_t limit
@@ -642,6 +662,10 @@ Bytes Controller::dispatch(
     if (in.overran()) return reply(service, NOT_ENOUGH_DATA);
     this->request_counts[static_cast<Service>(service)]++;
 
+    if (std::ranges::equal(path_bytes, IDENTITY)) {
+        if (service != GET_ATTRIBUTES_ALL) return reply(service, SERVICE_NOT_SUPPORTED);
+        return this->identity();
+    }
     if (std::ranges::equal(path_bytes, MESSAGE_ROUTER)) {
         if (service != static_cast<std::uint8_t>(Service::MULTIPLE))
             return reply(service, SERVICE_NOT_SUPPORTED);
