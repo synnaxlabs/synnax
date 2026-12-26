@@ -23,11 +23,11 @@ import (
 )
 
 // Sibling is the place of a record or a group: its name in the group with key Parent,
-// or at the top of a tree when Parent is the zero key. A scope has one Core-wide tree
-// and one for each project, and the device scope has one for each rack. A name at the
-// top of the Core-wide tree is at the top of no project. A namespaced scope keeps each
-// Sibling unique among its records and its groups. Any other scope keeps it unique
-// among its groups, and NewNameIndex keeps it unique among the records of one type.
+// or at the top of a tree when Parent is the zero key. A scope has one global tree and
+// one for each project, and the device scope has one for each rack. A name at the top
+// of the global tree is at the top of no project. A namespaced scope keeps each Sibling
+// unique among its records and its groups. Any other scope keeps it unique among its
+// groups, and NewNameIndex keeps it unique among the records of one type.
 type Sibling struct {
 	// Project is the project whose tree has Name at its top, and the zero key in a
 	// group and at the top of any other tree.
@@ -65,10 +65,10 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 }
 
 // SiblingError returns err as a validation error that names the kind of the holder of
-// the name, and its tier when the clash is between a project and the Core-wide tree,
-// when err is a clash of sibling names. It returns err unchanged otherwise. errors.As
-// finds the gorp.UniqueError of the clash in the error, whose Held is the Sibling of
-// the holder, with its project.
+// the name, and its tier when the clash is between a project and Global, when err is a
+// clash of sibling names. It returns err unchanged otherwise. errors.As finds the
+// gorp.UniqueError of the clash in the error, whose Held is the Sibling of the holder,
+// with its project.
 func SiblingError(err error) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
@@ -88,7 +88,7 @@ func SiblingError(err error) error {
 	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
 		where = " in a project"
 	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
-		where = " in the Core-wide part"
+		where = " in Global"
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
@@ -127,8 +127,8 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 
 // newSiblingIndex returns the index that keeps the names of the groups of scope unique
 // among siblings, compared as stored: the rule of the scope (ServiceConfig.NameRules)
-// puts each name in its stored form. A group sits at the top of the Core-wide tree, of
-// a project, or of a rack, or in a group. The index exempts a group with any other
+// puts each name in its stored form. A group sits at the top of the global tree, of a
+// project, or of a rack, or in a group. The index exempts a group with any other
 // parent, as it has no place among siblings.
 func newSiblingIndex(scope resource.Type) siblingIndex {
 	return gorp.NewOwnedUniqueIndex(

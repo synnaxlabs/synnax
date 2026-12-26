@@ -830,6 +830,18 @@ describe("icd", () => {
       }
     });
 
+    it("should number a taken name with renameIfTaken", async () => {
+      const { name } = await client.icds.create(createNew());
+      const create = client.icds.createRequest(
+        { name, messages: [] },
+        { renameIfTaken: true },
+      );
+      const [{ key }] = create.payload.icds;
+      await client.batch.send([create]);
+      for (const c of [client, createTestClient()])
+        expect((await c.icds.retrieve(key)).name).toBe(`${name} (1)`);
+    });
+
     it("should create and change no ICD when a later dispatch fails", async () => {
       const renamed = `Renamed ${id.create()}`;
       const [held, refused] = await client.icds.create([createNew(), createNew()]);

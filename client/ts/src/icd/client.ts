@@ -200,12 +200,16 @@ export class Client extends query.Retriever<
    * transaction. Its cache write holds the ICDs.
    * @throws {ValidationError} if an ICD has a bad shape.
    */
-  createRequest(icds: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+  createRequest(
+    icds: New | New[],
+    { renameIfTaken }: query.NameOptions = {},
+  ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
     const keys = parsed.map(({ key }) => key);
     const req = this.dispatcher.createRequest("/icd/create", keys, (dispatchKey) => ({
       icds: parsed,
       dispatchKey,
+      renameIfTaken,
     }));
     return {
       ...req,
