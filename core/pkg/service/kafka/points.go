@@ -11,7 +11,8 @@ package kafka
 
 import (
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
@@ -21,7 +22,7 @@ func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, cluster.ResourceID)
 	return lo.FlatMap(c.Topics, func(t ReadTopic, _ int) []config.Point {
 		return lo.FlatMap(t.Records, func(r ReadRecord, _ int) []config.Point {
-			return icd.ReadPoints(
+			return read.Points(
 				config.Point{Device: dev, Address: t.Name, Disabled: r.Disabled},
 				r.Messages...,
 			)
@@ -33,7 +34,7 @@ func readPoints(c *ReadConfig) []config.Point {
 func writePoints(c *WriteConfig) []config.Point {
 	dev := config.DeviceID(c.Device, cluster.ResourceID)
 	return lo.FlatMap(c.Targets, func(t WriteTarget, _ int) []config.Point {
-		return icd.WritePoints(
+		return write.Points(
 			config.Point{Device: dev, Address: t.Topic, Disabled: t.Disabled},
 			t.Message,
 		)

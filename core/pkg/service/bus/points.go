@@ -11,7 +11,8 @@ package bus
 
 import (
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
@@ -19,7 +20,7 @@ import (
 // readPoints returns device for each channel that entries write.
 func readPoints(device resource.ID, entries []ReadEntry) []config.Point {
 	return lo.FlatMap(entries, func(e ReadEntry, _ int) []config.Point {
-		return icd.ReadPoints(
+		return read.Points(
 			config.Point{Device: device, Disabled: e.Disabled},
 			e.Messages...,
 		)
@@ -29,7 +30,7 @@ func readPoints(device resource.ID, entries []ReadEntry) []config.Point {
 // writePoints returns device for each channel that targets send.
 func writePoints(device resource.ID, targets []WriteTarget) []config.Point {
 	return lo.FlatMap(targets, func(t WriteTarget, _ int) []config.Point {
-		return icd.WritePoints(
+		return write.Points(
 			config.Point{Device: device, Disabled: t.Disabled},
 			t.Message,
 		)

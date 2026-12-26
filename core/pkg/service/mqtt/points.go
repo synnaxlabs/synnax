@@ -13,7 +13,8 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
@@ -30,7 +31,7 @@ func readPoints(c *ReadConfig) []config.Point {
 	return lo.FlatMap(c.Entries, func(e ReadEntry, _ int) []config.Point {
 		switch v := e.Variant.(type) {
 		case PlainReadEntry:
-			return icd.ReadPoints(
+			return read.Points(
 				config.Point{Device: dev, Address: v.Topic, Disabled: v.Disabled},
 				v.Messages...,
 			)
@@ -53,7 +54,7 @@ func writePoints(c *WriteConfig) []config.Point {
 	return lo.FlatMap(c.Targets, func(t WriteTarget, _ int) []config.Point {
 		switch v := t.Variant.(type) {
 		case PlainWriteTarget:
-			return icd.WritePoints(
+			return write.Points(
 				config.Point{Device: dev, Address: v.Topic, Disabled: v.Disabled},
 				v.Message,
 			)

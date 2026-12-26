@@ -12,7 +12,8 @@ package http
 import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
@@ -20,7 +21,7 @@ import (
 func readPoints(c *ReadConfig) []config.Point {
 	dev := config.DeviceID(c.Device, server.ResourceID)
 	return lo.FlatMap(c.Endpoints, func(e ReadEndpoint, _ int) []config.Point {
-		return icd.ReadPoints(
+		return read.Points(
 			config.Point{Device: dev, Disabled: e.Disabled},
 			e.Messages...,
 		)
@@ -34,7 +35,7 @@ func writePoints(c *WriteConfig) []config.Point {
 		if e.Message == nil {
 			return nil
 		}
-		return icd.WritePoints(
+		return write.Points(
 			config.Point{Device: dev, Disabled: e.Disabled},
 			*e.Message,
 		)
