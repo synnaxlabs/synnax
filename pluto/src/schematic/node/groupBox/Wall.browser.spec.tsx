@@ -416,7 +416,6 @@ describe("Container face", () => {
   const AT: xy.XY = { x: 40, y: 30 };
   const PARENTS = new Map();
   const REGISTRY = { ...diagram.REGISTRY, ...backdrop.REGISTRY };
-  const NOOP_VIEWPORT = (): void => {};
 
   interface Faced {
     container: HTMLElement;
@@ -491,8 +490,6 @@ describe("Container face", () => {
                         onSelectionChange={NOOP}
                         editable={false}
                         onEditableChange={NOOP}
-                        viewport={{ position: xy.ZERO, zoom: 1 }}
-                        onViewportChange={NOOP_VIEWPORT}
                         viewportMode="zoom"
                         onViewportModeChange={NOOP}
                         dragHandle=".pluto-drag-handle"

@@ -377,28 +377,10 @@ describe("Schematic Slice", () => {
     });
   });
 
-  describe("viewport", () => {
-    it("should merge the viewport over the existing one", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(
-        Schematic.setViewport({
-          key: KEY,
-          viewport: { position: { x: 10, y: 20 }, zoom: 3 },
-        }),
-      );
-      const { viewport } = read(Schematic.useGet);
-      expect(viewport.position).toEqual({ x: 10, y: 20 });
-      expect(viewport.zoom).toBe(3);
-      expect(viewport.mode).toBe(Schematic.ZERO_STATE.viewport.mode);
-    });
-
-    it("should set the viewport mode without touching position or zoom", () => {
-      store.dispatch(Schematic.create({ key: KEY }));
-      store.dispatch(Schematic.setViewportMode({ key: KEY, mode: "pan" }));
-      const { viewport } = read(Schematic.useGet);
-      expect(viewport.mode).toBe("pan");
-      expect(viewport.position).toEqual(Schematic.ZERO_STATE.viewport.position);
-    });
+  it("should set the viewport mode", () => {
+    store.dispatch(Schematic.create({ key: KEY }));
+    store.dispatch(Schematic.setViewportMode({ key: KEY, mode: "pan" }));
+    expect(read(Schematic.useGet).viewport).toEqual({ mode: "pan" });
   });
 
   describe("remove", () => {
@@ -487,7 +469,7 @@ describe("Schematic Slice", () => {
       expect(zero.control.status).toBe("released");
       expect(zero.legend.visible).toBe(true);
       expect(zero.toolbar.selectedTab).toBe("symbols");
-      expect(zero.viewport.zoom).toBe(1);
+      expect(zero.viewport.mode).toBe("select");
       expect(zero.editable).toBe(true);
       expect(zero.tooltipsDisabled).toBe(false);
       expect(zero.lens).toBe("all");
@@ -617,10 +599,14 @@ describe("sliceStateZ", () => {
       },
       editable: false,
       tooltipsDisabled: true,
-      viewport: { position: { x: 5, y: 10 }, zoom: 2, mode: "select" },
+      viewport: { mode: "pan" },
     };
-    // The slice no longer has this key, so the parse drops it and keeps the rest.
-    const s1 = { ...stored, fitViewOnResize: true };
+    // The slice no longer has these keys, so the parse drops them and keeps the rest.
+    const s1 = {
+      ...stored,
+      fitViewOnResize: true,
+      viewport: { ...stored.viewport, position: { x: 5, y: 10 }, zoom: 2 },
+    };
     const parsed = Schematic.sliceStateZ.parse({ windows: { main: { s1 } } });
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({

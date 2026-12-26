@@ -18,17 +18,13 @@ import {
   Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
 
-const viewportZ = z.object({
-  position: xy.xyZ.default({ x: 0, y: 0 }),
-  zoom: z.number().default(1),
-  mode: Viewport.modeZ.default("select"),
-});
-export interface Viewport extends z.infer<typeof viewportZ> {}
+// A schematic fits its contents each time it shows, so the session keeps no view of it.
+const viewportZ = z.object({ mode: Viewport.modeZ.default("select") });
 
 const legendStateZ = z.object({
   visible: z.boolean().default(true),
@@ -224,10 +220,6 @@ export interface SetLayersPayload extends KeyedPayload {
   layers: LayersState;
 }
 
-export interface SetViewportPayload extends KeyedPayload {
-  viewport: Diagram.Viewport;
-}
-
 export interface SetViewportModePayload extends KeyedPayload {
   mode: Viewport.Mode;
 }
@@ -359,11 +351,6 @@ export const { actions, reducer } = createSlice({
         state.layers = layers;
       },
     ),
-    setViewport: withSelectedState<SetViewportPayload, SliceState>(
-      (state, { payload: { viewport } }) => {
-        state.viewport = { ...state.viewport, ...viewport };
-      },
-    ),
     setViewportMode: withSelectedState<SetViewportModePayload, SliceState>(
       (state, { payload: { mode } }) => {
         state.viewport.mode = mode;
@@ -406,7 +393,6 @@ export const {
   setLens,
   setSnap,
   setLayers,
-  setViewport,
   setViewportMode,
   remove,
   copyProperties,
@@ -449,7 +435,6 @@ export const MIDDLEWARE = [
     setLens,
     setSnap,
     setLayers,
-    setViewport,
     setViewportMode,
   ]),
 ];

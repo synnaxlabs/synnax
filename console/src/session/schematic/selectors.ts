@@ -14,6 +14,7 @@ import {
   type Diagram,
   type Properties,
   Schematic,
+  type Viewport,
 } from "@synnaxlabs/pluto";
 import type { control, record } from "@synnaxlabs/x";
 import { useSelector, useStore } from "react-redux";
@@ -28,7 +29,6 @@ import {
   type StoreState,
   type ToolbarState,
   type ToolbarTab,
-  type Viewport,
   ZERO_STATE,
 } from "@/session/schematic/slice";
 import { Window } from "@/session/window";
@@ -162,10 +162,10 @@ const selectLayers = (params: KeyedSelectorParams): LayersState =>
 
 export const useSelectLayers = createSelector(selectLayers);
 
-export const selectViewport = (params: KeyedSelectorParams): Viewport =>
-  selectState(params).viewport;
+export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
+  selectState(params).viewport.mode;
 
-export const useSelectViewport = createSelector(selectViewport);
+export const useSelectViewportMode = createSelector(selectViewportMode);
 
 export interface UseSelectEditableReturn {
   isCurrentlyEditable: boolean;

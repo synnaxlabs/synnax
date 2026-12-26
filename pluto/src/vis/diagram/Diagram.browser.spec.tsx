@@ -27,6 +27,7 @@ import {
   SmoothStepEdge,
   useReactFlow,
   useReactFlowStoreApi,
+  type Viewport as RFViewport,
 } from "@xyflow/react";
 import {
   type CSSProperties,
@@ -43,6 +44,7 @@ import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { View } from "@/vis/diagram/view";
 import { Legend } from "@/vis/legend";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
@@ -61,14 +63,13 @@ const NODES: Diagram.Node[] = [
   { key: "a", position: { x: 0, y: 0 } },
   { key: "b", position: { x: 200, y: 0 } },
 ];
-const VIEWPORT: Diagram.Viewport = { position: { x: 0, y: 0 }, zoom: 1 };
 const noop = () => {};
 
 interface HarnessProps {
   children?: ReactNode;
   themeKey?: string;
   onSelectionChange: (selected: string[]) => void;
-  onViewportChange: (viewport: Diagram.Viewport) => void;
+  onViewportChange: (viewport: RFViewport) => void;
   editable?: boolean;
   onPaste?: () => void;
   onCopy?: () => void;
@@ -79,7 +80,19 @@ interface HarnessProps {
   onSnapChange?: (state: Diagram.snap.State) => void;
   onMove?: (moves: Diagram.Move[]) => void;
   diagramRef?: Ref<HTMLDivElement>;
+  visible?: boolean;
 }
+
+interface ViewProbeProps {
+  onChange: (viewport: RFViewport) => void;
+}
+
+// Reports each view of the diagram. It subscribes after the diagram, so the diagram has
+// taken a view when the probe reports it.
+const ViewProbe = ({ onChange }: ViewProbeProps): null => {
+  View.useOnChange(onChange);
+  return null;
+};
 
 // The diagram fills its parent, so the parent gives it a size.
 const SIZE: CSSProperties = { width: 1000, height: 500 };
@@ -101,6 +114,7 @@ const Harness = ({
   onSnapChange,
   onMove = noop,
   diagramRef,
+  visible = true,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(initialSnap);
@@ -134,8 +148,6 @@ const Harness = ({
                 onCopy={onCopy}
                 onCut={onCut}
                 onDelete={onDelete}
-                viewport={VIEWPORT}
-                onViewportChange={onViewportChange}
                 viewportMode={viewportMode}
                 onViewportModeChange={noop}
                 gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
@@ -144,10 +156,11 @@ const Harness = ({
                 isJunction={() => false}
                 snap={snap}
                 onSnapChange={handleSnapChange}
-                visible
+                visible={visible}
               >
                 {children}
               </Diagram.Diagram>
+              <ViewProbe onChange={onViewportChange} />
             </Diagram.Provider>
           </div>
         </Tooltip.Config>
@@ -155,6 +168,8 @@ const Harness = ({
     </Theming.Provider>
   );
 };
+
+type Overrides = Pick<HarnessProps, "editable" | "visible">;
 
 const renderDiagram = async (
   children?: ReactNode,
@@ -174,8 +189,8 @@ const renderDiagram = async (
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
-  const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
-  const harness = (overrides: Pick<HarnessProps, "editable"> = {}): ReactElement => (
+  const onViewportChange = vi.fn<(viewport: RFViewport) => void>();
+  const harness = (overrides: Overrides = {}): ReactElement => (
     <Harness
       onSelectionChange={onSelectionChange}
       onViewportChange={onViewportChange}
@@ -187,8 +202,7 @@ const renderDiagram = async (
   );
   const result = render(harness(), { registry: diagram.REGISTRY, render: true });
   await waitFor(() => expect(node("b")).not.toBeNull());
-  const rerender = (overrides: Pick<HarnessProps, "editable">): void =>
-    result.rerender(harness(overrides));
+  const rerender = (overrides: Overrides): void => result.rerender(harness(overrides));
   return { onSelectionChange, onViewportChange, rerender };
 };
 
@@ -240,11 +254,11 @@ const Slide = (): ReactElement => {
 
 // The diagram fits its view once React Flow measures the nodes.
 const waitForFit = async (
-  onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+  onViewportChange: ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>,
 ): Promise<void> =>
   await waitFor(() =>
     expect(onViewportChange).toHaveBeenCalledWith(
-      expect.not.objectContaining({ position: VIEWPORT.position }),
+      expect.not.objectContaining({ x: 0, y: 0 }),
     ),
   );
 
@@ -414,7 +428,7 @@ describe("Diagram", () => {
 
   describe("zoom", () => {
     const zoomOf = (
-      onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
+      onViewportChange: ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>,
     ): number | undefined => onViewportChange.mock.lastCall?.[0].zoom;
 
     const renderFocused = async (children?: ReactNode) => {
@@ -807,6 +821,27 @@ describe("Diagram", () => {
       expect(onViewportChange).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])(
+      "should fit again each time it shows (editable: %s)",
+      async (editable) => {
+        const { onViewportChange, rerender } = await renderDiagram(<Pan />, {
+          editable,
+        });
+        await waitForFit(onViewportChange);
+        const fitted = onViewportChange.mock.lastCall?.[0];
+        fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+        await waitFor(() =>
+          expect(onViewportChange).toHaveBeenLastCalledWith(
+            expect.objectContaining({ zoom: ZOOMS.Pan }),
+          ),
+        );
+        rerender({ editable, visible: false });
+        await waitFor(() => expect(node("b")).toBeNull());
+        rerender({ editable, visible: true });
+        await waitFor(() => expect(onViewportChange).toHaveBeenLastCalledWith(fitted));
+      },
+    );
+
     it("should fit again after the fit button ends a view that a person set", async () => {
       const { onViewportChange } = await renderDiagram(
         <>
@@ -939,7 +974,7 @@ describe("Diagram", () => {
         const { right } = container().getBoundingClientRect();
         expect(right - node("b").getBoundingClientRect().right).toBeCloseTo(24, 3);
       });
-      expect(onViewportChange.mock.lastCall?.[0].position.y).toBe(40);
+      expect(onViewportChange.mock.lastCall?.[0].y).toBe(40);
     });
 
     it("should keep the view when editing ends at the size of the fit", async () => {
@@ -954,7 +989,7 @@ describe("Diagram", () => {
   describe("zoom reset", () => {
     // The spec waits for the fit, then pans away from it.
     const panAway = async (): Promise<
-      ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>
+      ReturnType<typeof vi.fn<(viewport: RFViewport) => void>>
     > => {
       const { onViewportChange } = await renderDiagram(<Pan />);
       await waitForFit(onViewportChange);

@@ -49,7 +49,7 @@ const customState: Schematic.State = {
   editable: true,
   tooltipsDisabled: true,
   lens: "active",
-  viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
+  viewport: { mode: "pan" },
   snap: { disabled: true, mode: "handles" },
   layers: { hidden: true, width: 320 },
 };
@@ -143,7 +143,7 @@ describe("schematic selector hooks", () => {
     ["the lens", Schematic.useSelectLens, "active"],
     ["the snap state", Schematic.useSelectSnap, customState.snap],
     ["the layers panel state", Schematic.useSelectLayers, customState.layers],
-    ["the viewport", Schematic.useSelectViewport, customState.viewport],
+    ["the viewport mode", Schematic.useSelectViewportMode, customState.viewport.mode],
   ])("should return %s", (_, useSelect, expected) => {
     const { result } = renderHook(() => useSelect(), {
       wrapper: wrapperFor(store(), KEY),

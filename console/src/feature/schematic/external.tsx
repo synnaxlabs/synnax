@@ -61,9 +61,7 @@ const TAB = {
   gestures: ({ state, client, key }) =>
     Diagram.describeGestures({
       gestures:
-        Viewport.DEFAULT_GESTURES[
-          Session.Schematic.selectViewport({ state, key }).mode
-        ],
+        Viewport.DEFAULT_GESTURES[Session.Schematic.selectViewportMode({ state, key })],
       editable:
         Session.Schematic.selectEditable({ state, key }) &&
         Access.updateGranted({ client, id: schematic.resourceID(key) }),

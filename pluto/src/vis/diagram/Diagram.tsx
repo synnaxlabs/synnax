@@ -253,8 +253,6 @@ export interface DiagramProps
   onSelectionChange?: (selected: string[]) => void;
   editable: boolean;
   onEditableChange: (v: boolean) => void;
-  onViewportChange: (vp: diagram.Viewport) => void;
-  viewport: diagram.Viewport;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -328,9 +326,7 @@ export const Diagram = ({
   onSelectionChange,
   onEditableChange,
   editable,
-  viewport,
   gestures = BaseViewport.ZOOM_GESTURES,
-  onViewportChange,
   visible,
   className,
   dragHandle,
@@ -357,9 +353,9 @@ export const Diagram = ({
     type: diagram.Diagram.TYPE,
     schema: diagram.diagramStateZ,
     initialState: {
-      position: viewport.position,
+      position: xy.ZERO,
       region: box.ZERO,
-      zoom: viewport.zoom,
+      zoom: 1,
       visible,
     },
   });
@@ -398,18 +394,11 @@ export const Diagram = ({
 
   const flowRef = useRef<HTMLDivElement>(null);
   const writeZoom = useWriteZoom(flowRef);
-  const viewportRef = useRef<RFViewport | null>(null);
-  const handleViewportChange = (vp: RFViewport): void => {
-    if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
-    // Before the dedupe: a remounted React Flow reports an unchanged viewport on a
-    // new element.
-    writeZoom(vp.zoom, isFitted(vp));
-    const prev = viewportRef.current;
-    if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
-      return;
-    viewportRef.current = vp;
-    setState((prev) => ({ ...prev, position: vp, zoom: vp.zoom }));
-    onViewportChange(diagram.translateViewportBackward(vp));
+  const handleViewportChange = (viewport: RFViewport): void => {
+    const { x, y, zoom } = viewport;
+    if (isNaN(x) || isNaN(y) || isNaN(zoom)) return;
+    writeZoom(zoom, isFitted(viewport));
+    setState((prev) => ({ ...prev, position: { x, y }, zoom }));
   };
   View.useOnChange(handleViewportChange);
 
@@ -576,8 +565,6 @@ export const Diagram = ({
     setResizePosition,
   };
 
-  const defaultViewport = diagram.translateViewportForward(viewport);
-
   const handleMouseMove = (e: ReactMouseEvent<HTMLDivElement>): void => {
     cursorRef.current = xy.construct(e.nativeEvent);
     onMouseMove?.(e);
@@ -670,7 +657,6 @@ export const Diagram = ({
               onConnect={handleConnect}
               edgesReconnectable={false}
               connectionLineComponent={NoLine}
-              defaultViewport={defaultViewport}
               elevateEdgesOnSelect
               minZoom={diagram.MIN_ZOOM}
               maxZoom={diagram.MAX_ZOOM}

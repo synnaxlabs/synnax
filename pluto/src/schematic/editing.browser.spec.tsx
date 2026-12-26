@@ -653,11 +653,6 @@ const renderSchematic = async (
     const [keys, setKeys] = useState(selected);
     const [edit, setEdit] = useState(editable);
     const [snapState, setSnapState] = useState(snap);
-    // The schematic places a drop by the viewport it last reported.
-    const [viewport, setViewport] = useState<Schematic.SchematicProps["viewport"]>({
-      position: xy.ZERO,
-      zoom: 1,
-    });
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
     > = (next, options) => {
@@ -680,8 +675,6 @@ const renderSchematic = async (
             <Schematic.Schematic
               editable={edit}
               visible
-              viewport={viewport}
-              onViewportChange={setViewport}
               onEditableChange={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}

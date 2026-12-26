@@ -13,7 +13,7 @@ import "@xyflow/react/dist/base.css";
 import { type project, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { deep, scheduler, uuid, xy } from "@synnaxlabs/x";
+import { deep, scheduler, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -278,8 +278,6 @@ describe("Schematic places", () => {
               <Schematic.Schematic
                 editable
                 visible
-                viewport={{ position: xy.ZERO, zoom: 1 }}
-                onViewportChange={() => {}}
                 onEditableChange={() => {}}
                 viewportMode="zoom"
                 onViewportModeChange={() => {}}

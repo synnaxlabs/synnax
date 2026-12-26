@@ -11,12 +11,6 @@ import { id, type location, xy } from "@synnaxlabs/x";
 import type * as rf from "@xyflow/react";
 import * as z from "zod";
 
-export const viewportZ = z.object({
-  position: xy.xyZ,
-  zoom: z.number(),
-});
-export type Viewport = z.infer<typeof viewportZ>;
-
 export const handleZ = z.object({
   node: z.string(),
   param: z.string(),
@@ -104,16 +98,6 @@ export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
   a.targetHandle === b.targetHandle &&
   a.selected === b.selected &&
   a.selectable === b.selectable;
-
-export const translateViewportForward = (viewport: Viewport): rf.Viewport => ({
-  ...viewport.position,
-  zoom: viewport.zoom,
-});
-
-export const translateViewportBackward = (viewport: rf.Viewport): Viewport => ({
-  position: xy.construct(viewport),
-  zoom: viewport.zoom,
-});
 
 /** Move is the new position of a node. */
 export interface Move {

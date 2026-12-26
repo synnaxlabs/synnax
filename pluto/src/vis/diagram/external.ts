@@ -26,4 +26,3 @@ export type EdgeEndpoint = diagram.EdgeEndpoint;
 export type Handle = diagram.Handle;
 export type Move = diagram.Move;
 export type Node = diagram.Node;
-export type Viewport = diagram.Viewport;
