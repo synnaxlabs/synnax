@@ -57,7 +57,7 @@ func (u *Transport) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type TransportType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
@@ -66,7 +66,7 @@ func (u *Transport) DecodeMsgpack(dec *msgpack.Decoder) error {
 	case TLSTransportType:
 		var v TLSTransport
 		v.SetDefaults()
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -124,7 +124,7 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Mechanism AuthType `msgpack:"mechanism"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Mechanism {
@@ -132,19 +132,19 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = NoneAuth{}
 	case PlainAuthType:
 		var v PlainAuth
-		if err = msgpack.Unmarshal(raw, &v.Credentials); err != nil {
+		if err := msgpack.Unmarshal(raw, &v.Credentials); err != nil {
 			return err
 		}
 		u.Variant = v
 	case ScramSha256AuthType:
 		var v ScramSha256Auth
-		if err = msgpack.Unmarshal(raw, &v.Credentials); err != nil {
+		if err := msgpack.Unmarshal(raw, &v.Credentials); err != nil {
 			return err
 		}
 		u.Variant = v
 	case ScramSha512AuthType:
 		var v ScramSha512Auth
-		if err = msgpack.Unmarshal(raw, &v.Credentials); err != nil {
+		if err := msgpack.Unmarshal(raw, &v.Credentials); err != nil {
 			return err
 		}
 		u.Variant = v

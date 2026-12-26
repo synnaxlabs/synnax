@@ -62,7 +62,7 @@ var _ = Describe("Channel limit count", func() {
 			}
 			Expect(create(ctx, &virtual)).To(Succeed())
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
+				ControlSubject: control.Subject{Name: "holder"},
 				Keys:           channel.Keys{virtual.Key()},
 				Start:          telem.SecondTS,
 			}))

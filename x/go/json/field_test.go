@@ -110,6 +110,9 @@ var _ = Describe("Field", func() {
 			Entry("a float", xjson.Field{DataType: telem.Float64T}, `1.5`, sample(1.5)),
 			Entry("a float32", xjson.Field{DataType: telem.Float32T}, `0.25`,
 				sample[float32](0.25)),
+			Entry("a number past the largest float32 that rounds to it",
+				xjson.Field{DataType: telem.Float32T}, `3.4028235e38`,
+				sample[float32](math.MaxFloat32)),
 			Entry("an int64 past the precision of a float",
 				xjson.Field{DataType: telem.Int64T}, `9007199254740993`,
 				sample[int64](9007199254740993)),
@@ -362,6 +365,9 @@ var _ = Describe("Field", func() {
 				`18446744073709551616`, "is out of range for uint64"),
 			Entry("a float past a float32", xjson.Field{DataType: telem.Float32T},
 				`1e39`, "1e39 overflows float32"),
+			Entry("a float halfway past the largest float32",
+				xjson.Field{DataType: telem.Float32T}, `3.4028235677973366e38`,
+				"3.4028235677973366e38 overflows float32"),
 			Entry("a quoted decimal past the smallest exponent",
 				xjson.Field{DataType: telem.Float64T}, `"1e-1048577"`,
 				`invalid number "1e-1048577"`),
@@ -511,6 +517,9 @@ var _ = Describe("Field", func() {
 			Entry("a float64", xjson.Field{DataType: telem.Float64T}, 0.1, sample(0.1)),
 			Entry("a float32", xjson.Field{DataType: telem.Float32T}, 0.25,
 				sample[float32](0.25)),
+			Entry("a float past the largest float32 that rounds to it",
+				xjson.Field{DataType: telem.Float32T}, 3.4028235e38,
+				sample[float32](math.MaxFloat32)),
 			Entry("a whole float into an integer", xjson.Field{DataType: telem.Int16T},
 				-3.0, sample[int16](-3)),
 			Entry("a whole float in an integer range",
@@ -836,7 +845,7 @@ var _ = Describe("Field", func() {
 			e := MustSucceed(xjson.NewEncoder(xjson.Field{DataType: telem.Uint64T}))
 			n, ok := MustSucceed2(e.Number(sample[uint64](math.MaxUint64)))
 			Expect(ok).To(BeTrue())
-			Expect(MustBeOk(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
+			Expect(MustBeOK(n.Uint64())).To(Equal(uint64(math.MaxUint64)))
 		})
 
 		It("Should return no number for a sample that matches an enum", func() {

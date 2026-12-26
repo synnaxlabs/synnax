@@ -201,7 +201,7 @@ var _ = Describe("Late data", func() {
 			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
 			Expect(progressOf(ctx)).To(HaveField(
 				"Details.Positions",
-				HaveExactElements(sift.Position{Index: ch.Key(), Time: at(12) + 1}),
+				HaveExactElements(sift.Position{Channel: ch.Key(), Time: at(12) + 1}),
 			))
 		})
 

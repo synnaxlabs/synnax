@@ -54,17 +54,20 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		if err = project.ValidateGroup(
+		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeLog,
 		); err != nil {
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = nil, nil
+		if err := s.table.MoveTargets(ctx, tx, &l, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &l); err != nil {
 			return resource.ID{}, err
 		}
 		l.Group, l.Project = opts.Group, &proj
-		if err = s.NewWriter(tx).Create(ctx, &l); err != nil {
+		if err := s.NewWriter(tx).Create(ctx, &l); err != nil {
 			return resource.ID{}, err
 		}
 		return l.ResourceID(), nil

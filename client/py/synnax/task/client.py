@@ -49,7 +49,7 @@ from synnax.task.types_gen import (
     resource_id,
 )
 from synnax.telem import CrudeTimeSpan, TimeSpan
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter, timer as timer_
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -60,16 +60,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 _RETRIEVE_ENDPOINT = "/task/retrieve"
@@ -609,7 +599,7 @@ class Client:
             rack_action,
             actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
         ]
-        req = _DispatchRequest(key=pld.key, actions=actions)
+        req = DispatchRequest[Key, actions_gen.Action](key=pld.key, actions=actions)
         self._client.send("/task/dispatch", req, Empty)
         task.set_internal(self.retrieve(key=pld.key))
         return task
@@ -687,7 +677,7 @@ class Client:
             return None
 
     def delete(self, keys: Key | Sequence[Key]) -> None:
-        req = _DeleteRequest(keys=[keys] if isinstance(keys, UUID) else list(keys))
+        req = DeleteRequest[Key](keys=[keys] if isinstance(keys, UUID) else list(keys))
         self._client.send("/task/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -710,7 +700,9 @@ class Client:
         :raises NotFoundError: If no task has the key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/task/dispatch", req, Empty)
 
     @overload

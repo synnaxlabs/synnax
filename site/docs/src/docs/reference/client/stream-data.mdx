@@ -155,7 +155,7 @@ The async streamer has the same options as the normal one. Await each call:
 frame = await streamer.read(timeout=5)
 if frame is None:
     print("No data in 5 seconds")
-await streamer.update_channels(["temperature", "pressure"])
+await streamer.update(["temperature", "pressure"])
 ```
 
 Both Python streamers detect a lost connection through the
@@ -194,7 +194,7 @@ channels:
   <Fragment slot="python">
 
 ```python
-streamer.update_channels(["temperature", "pressure"])
+streamer.update(["temperature", "pressure"])
 ```
 
   </Fragment>

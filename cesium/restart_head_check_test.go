@@ -193,7 +193,7 @@ var _ = Describe("Check: a crash in an open that logs its Restart in the next lo
 		fill := func(fs xfs.FS) {
 			GinkgoHelper()
 			b := MustSucceed(xfs.ReadFile(fs, log.Name(1)))
-			id := MustBeOk(log.HeaderDB(b))
+			id := MustBeOK(log.HeaderDB(b))
 			var last log.Frame
 			at := int64(log.FramesStart)
 			for off := log.NextMagic(b, 0, at); off >= 0; off = log.NextMagic(b, 0, at) {

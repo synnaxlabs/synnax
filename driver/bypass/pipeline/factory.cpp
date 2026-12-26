@@ -115,7 +115,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
 
 std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(
     const std::shared_ptr<task::Context> &ctx,
-    const x::control::Subject &subject
+    const std::string &name
 ) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxStreamerFactory>(
         ctx->client
@@ -124,15 +124,13 @@ std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(
         VLOG(1) << "[bypass] no bus available, using direct Core streamer";
         return factory;
     }
-    auto sub = subject;
-    if (ctx->rack_key() != 0 && sub.group == 0) sub.group = ctx->rack_key();
     VLOG(1) << "[bypass] wrapping streamer factory with bus subscription, subject="
-            << sub.name << ", group=" << sub.group;
+            << name << ", group=" << ctx->rack_key();
     return std::make_shared<StreamerFactory>(
         factory,
         ctx->bus(),
-        sub,
-        x::breaker::default_config("bypass.streamer." + sub.name)
+        x::control::WriterSubject{.name = name, .group = ctx->rack_key()},
+        x::breaker::default_config("bypass.streamer." + name)
     );
 }
 }

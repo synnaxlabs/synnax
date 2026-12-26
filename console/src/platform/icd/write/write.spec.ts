@@ -427,6 +427,70 @@ describe("ICD.Write.configureChannels", () => {
     },
   );
 
+  describe("whole message", () => {
+    /** @returns the key of a channel whose name no command channel of a field takes. */
+    const createWhole = async (dataType = "float64") =>
+      (
+        await client.channels.create({
+          name: uniqueName("renamed"),
+          dataType,
+          virtual: true,
+        })
+      ).key;
+
+    it("should give the only field with a channel the channel of its message, and drop the entry", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole();
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).toEqual([onChannel(x, whole)]);
+      expect(record).toEqual({ [`T#${x.key}`]: whole });
+    });
+
+    it("should drop the entry when a field already has its channel", async () => {
+      const { x, y, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole();
+      write.message.bindings = [onChannel(x, whole), onChannel(y)];
+      const record: Record<string, channel.Key> = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).toContainEqual(onChannel(x, whole));
+      expect(record[`T#${x.key}`]).toBe(whole);
+      expect(record).not.toHaveProperty(["T#"]);
+    });
+
+    it("should create a channel for each field when two fields have one", async () => {
+      const { x, y, write } = await createWrite(uniqueName("pump"), "T");
+      write.message.bindings = [onChannel(x), onChannel(y)];
+      const whole = await createWhole();
+      const record: Record<string, channel.Key> = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).not.toContainEqual(onChannel(x, whole));
+      expect(write.message.bindings).not.toContainEqual(onChannel(y, whole));
+      expect(record["T#"]).toBe(whole);
+      expect(Object.keys(record)).toHaveLength(3);
+    });
+
+    it("should create a channel when the channel of the message cannot carry the field", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const whole = await createWhole("string");
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], []);
+      expect(write.message.bindings).not.toEqual([onChannel(x, whole)]);
+      expect(record["T#"]).toBe(whole);
+    });
+
+    it("should not take the channel of a message that another task binds", async () => {
+      const { x, write } = await createWrite(uniqueName("pump"), "T");
+      const other = await createWrite(uniqueName("valve"), "U");
+      const whole = await createWhole();
+      other.write.message.bindings = [onChannel(other.x, whole)];
+      const record = { "T#": whole };
+      await ICD.Write.configureChannels(client, record, [write], [other.write]);
+      expect(write.message.bindings).not.toEqual([onChannel(x, whole)]);
+      expect(record["T#"]).toBe(whole);
+    });
+  });
+
   it("should not take the channel of another write at its address", async () => {
     const prefix = uniqueName("pump");
     const valve = await createWrite(prefix, "T");

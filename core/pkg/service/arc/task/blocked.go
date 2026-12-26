@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	xcontrol "github.com/synnaxlabs/x/control"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
@@ -29,8 +30,8 @@ import (
 // blocked tracks the written channels of a task that other writers control. Safe for
 // concurrent use.
 type blocked struct {
-	// subject is the key of the writer of the task.
-	subject string
+	// source is the task, as the subject of its writer names it.
+	source xcontrol.Reference
 	// keys holds the written channels in key order.
 	keys channel.Keys
 	// names holds the name of each written channel.
@@ -54,10 +55,10 @@ type blocked struct {
 }
 
 // newBlocked returns a tracker of the channels that deps writes, for the writer whose
-// subject has the key subject. Seed it with seed.
-func newBlocked(subject string, deps runtime.Dependencies) *blocked {
+// subject has source. Seed it with seed.
+func newBlocked(source xcontrol.Reference, deps runtime.Dependencies) *blocked {
 	b := &blocked{
-		subject:     subject,
+		source:      source,
 		keys:        slices.Sorted(maps.Keys(deps.Writes)),
 		names:       make(map[channel.Key]string, len(deps.Writes)),
 		shared:      make(set.Set[channel.Key]),
@@ -86,7 +87,7 @@ func (t *impl) openBlocked(
 	authorities []xcontrol.Authority,
 	closers *xio.MultiCloser,
 ) (*blocked, error) {
-	b := newBlocked(t.task.Key.String(), deps)
+	b := newBlocked(*framer.SubjectReference(t.task.ResourceID()), deps)
 	b.setAuthorities(keys, authorities)
 	*closers = append(
 		*closers,
@@ -164,7 +165,7 @@ func (b *blocked) setAuthorities(keys channel.Keys, authorities []xcontrol.Autho
 // of the gate of the writer: on a shared channel, a write goes through at the authority
 // of the holder or above. Requires mu.
 func (b *blocked) blocks(key channel.Key, h control.State) bool {
-	if h.Subject.Key == b.subject {
+	if h.Subject.Source != nil && *h.Subject.Source == b.source {
 		return false
 	}
 	return !b.shared.Contains(key) || h.Authority > b.authorities[key]
@@ -182,7 +183,11 @@ func (b *blocked) refresh() {
 			next = append(next, h)
 		}
 	}
-	if slices.Equal(next, b.channels) {
+	same := func(a, b control.State) bool {
+		return a.Resource == b.Resource && a.Authority == b.Authority &&
+			a.Subject.Key == b.Subject.Key && a.Subject.Name == b.Subject.Name
+	}
+	if slices.EqualFunc(next, b.channels, same) {
 		return
 	}
 	b.channels = next
@@ -228,14 +233,15 @@ func (b *blocked) warning() driver.Warning {
 	}
 	var (
 		holders  []control.Subject
-		channels = make(map[control.Subject][]string)
+		channels = make(map[string][]string)
 	)
 	for _, s := range b.channels {
-		if _, ok := channels[s.Subject]; !ok {
+		key := s.Subject.Key
+		if _, ok := channels[key]; !ok {
 			holders = append(holders, s.Subject)
 		}
-		channels[s.Subject] = append(
-			channels[s.Subject],
+		channels[key] = append(
+			channels[key],
 			b.names[s.Resource]+"["+strconv.Itoa(int(s.Authority))+"]",
 		)
 	}
@@ -243,7 +249,7 @@ func (b *blocked) warning() driver.Warning {
 	for _, h := range holders {
 		sentences = append(
 			sentences,
-			h.Name+" controls "+strings.Join(channels[h], ", ")+".",
+			h.Name+" controls "+strings.Join(channels[h.Key], ", ")+".",
 		)
 	}
 	sentences = append(

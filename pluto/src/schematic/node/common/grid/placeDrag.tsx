@@ -111,6 +111,8 @@ interface Drawn {
 
 interface Drag {
   itemKey: string;
+  /** sides are the items as the places arrange them, the held one included. */
+  sides: Places.Sides;
   zoom: number;
   /** origin is where the item sat when the drag started. */
   origin: box.Box;
@@ -141,6 +143,8 @@ export interface UsePlaceDragReturn<I extends Places.Placeable> {
   hints?: HintsProps;
   /** held is the key of the item that a person drags. */
   held?: string;
+  /** offset is how far a held item that is on no side sits from its place. */
+  offset: xy.XY;
   startDrag: (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 }
 
@@ -227,8 +231,16 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     setPreview(null);
   };
 
-  const placesOf = ({ itemKey }: Drag, side: Places.Side): schematic.Places =>
+  const placesOf = ({ itemKey, sides }: Drag, side: Places.Side): schematic.Places =>
     Places.drop(places, frame, sides, itemKey, side);
+
+  // A floating item is on no side, so it takes a place as an item that does not float.
+  const sidesWith = (itemKey: string): Places.Sides<I> => {
+    const settled = items.map((i) =>
+      i.itemKey === itemKey ? { ...i, floating: false } : i,
+    );
+    return Places.arrange(settled, places, frame, allowCenter);
+  };
 
   const start = Cursor.useDrag({
     onStart: (loc, _, e) => {
@@ -255,12 +267,14 @@ export const usePlaceDrag = <I extends Places.Placeable>({
         },
       );
       const listeners = new AbortController();
+      const all = sidesWith(itemKey);
       const d: Drag = {
         itemKey,
+        sides: all,
         zoom,
         origin: boxOf(el),
         spots: Places.spots(
-          sides,
+          all,
           itemKey,
           { box: drawing, foot },
           sizes,
@@ -330,5 +344,11 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   let shown = sides;
   if (preview != null) shown = Places.arrange(items, preview, frame, allowCenter);
   else if (drawn != null) shown = shift(sides, drawn.itemKey, drawn.offset);
-  return { sides: shown, hints: drawn?.hints, held: drawn?.itemKey, startDrag };
+  return {
+    sides: shown,
+    hints: drawn?.hints,
+    held: drawn?.itemKey,
+    offset: drawn?.offset ?? xy.ZERO,
+    startDrag,
+  };
 };

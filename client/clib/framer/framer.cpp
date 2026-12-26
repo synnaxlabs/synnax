@@ -14,7 +14,6 @@
 
 #include "client/clib/framer/framer.h"
 #include "client/clib/internal.h"
-#include "x/cpp/uuid/uuid.h"
 
 using namespace synnax::clib;
 
@@ -229,7 +228,6 @@ int32_t synnax_writer_open(
         return validation_err(err, "null client, options, or out_writer");
     try {
         synnax::framer::WriterConfig wc = options->config;
-        wc.subject.key = x::uuid::create().to_string();
         auto [writer, w_err] = client->client.telem.open_writer(wc);
         if (!w_err.ok()) {
             set_err(err, CODE_ERROR, w_err.type(), w_err.data());

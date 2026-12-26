@@ -192,20 +192,18 @@ jobs:
         working-directory: integration
         run: uv run python -c "from examples.kafka_sim import install; install()"
 
-      - name: Prepare apt (Ubuntu)
+      - name: Install the packages that Chromium needs (Ubuntu)
         if: runner.os == 'Linux'
-        run: |
-          .github/scripts/apt_lock_timeout.sh
-          .github/scripts/apt_drop_microsoft.sh
+        working-directory: integration
+        run: >-
+          ../.github/scripts/apt_install.sh --playwright uv run playwright install-deps
+          chromium
 
       # The Console cases use only Chromium. On Windows, --with-deps adds the Media
       # Foundation feature that only WebKit needs, which takes 3 minutes.
       - name: Install Playwright
         working-directory: integration
-        run: >-
-          ${{ runner.os == 'Linux' && '../.github/scripts/apt_lock_retry.sh' || '' }} uv
-          run playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }}
-          chromium
+        run: uv run playwright install chromium
 
       - name: Start resource sampler (Windows)
         id: sampler-win

@@ -52,6 +52,8 @@ type testDB struct {
 	virtual map[channel.Key]channel.Channel
 	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
+	// full is what the writers read as the state of the disk.
+	full atomic.Bool
 }
 
 // storageConfig is the configuration of a Cesium writer before control moved to the
@@ -146,6 +148,20 @@ func openTestDBOn(
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
+	db := newTestDBOn(ctx, fsys, r, extra...)
+	DeferCloseContext(db.DB)
+	StartRun(db.Run)
+	return db
+}
+
+// newTestDBOn opens a test DB that the caller runs and closes.
+func newTestDBOn(
+	ctx context.Context,
+	fsys fs.FS,
+	r *testRelay,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
 	// The DB takes the identity of the files in fsys, as the Core keeps it.
 	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
 	opts := append(
@@ -157,22 +173,21 @@ func openTestDBOn(
 		},
 		extra...,
 	)
-	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
-	StartRun(db.Run)
+	db := MustSucceed(cesium.Open(ctx, "", opts...))
 	db.SetRecordedClocks(nil)
-	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
+	tdb := &testDB{
+		DB:      db,
+		writes:  r.Stream,
+		virtual: make(map[channel.Key]channel.Channel),
+	}
+	tdb.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:           db,
 		Writes:       r,
 		RelayStopped: r.stopped,
 		Clock:        xtime.Real,
+		DiskFull:     tdb.full.Load,
 	}))
-	tdb := &testDB{
-		DB:      db,
-		svc:     svc,
-		writes:  r.Stream,
-		virtual: make(map[channel.Key]channel.Channel),
-	}
-	svc.SetChannelResolver(tdb)
+	tdb.svc.SetChannelResolver(tdb)
 	return tdb
 }
 
@@ -231,22 +246,14 @@ func (db *testDB) CreateChannel(
 				key,
 			)
 		}
-		index := channel.Key(ch.Index)
-		if ch.IsIndex {
-			index = key
-		}
 		records := db.stored
 		if ch.Virtual {
 			records = db.virtual
 		}
 		records[key] = channel.Channel{
-			Leaseholder: key.Lease(),
-			LocalKey:    key.LocalKey(),
-			LocalIndex:  index.LocalKey(),
-			IsIndex:     ch.IsIndex,
-			Virtual:     ch.Virtual,
-			DataType:    ch.DataType,
-			Concurrency: xcontrol.Concurrency(ch.Concurrency),
+			RawKey:   key,
+			Virtual:  ch.Virtual,
+			DataType: ch.DataType,
 		}
 	}
 	return nil
@@ -600,7 +607,7 @@ func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 // their keys.
 func createData(ctx context.Context, host testutil.Node, names ...string) channel.Keys {
 	GinkgoHelper()
-	return channel.KeysFromChannels(MustSucceed(host.CreateChannels(
+	return testutil.ChannelKeys(MustSucceed(host.CreateChannels(
 		ctx,
 		lo.Map(names, func(name string, _ int) channel.Channel {
 			return channel.Channel{Name: name, DataType: telem.Int64T}

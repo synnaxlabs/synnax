@@ -41,6 +41,7 @@ import {
   type ReadShape,
 } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
+import { timesWithData } from "@/framer/timesWithData";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
 
@@ -123,7 +124,6 @@ export class Client {
       channels,
       this.cfg.retrieveChannels,
       this.cfg.stream,
-      this.reader.readClock,
       opts,
     );
   }
@@ -144,12 +144,7 @@ export class Client {
    * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
-    return await openStreamer(
-      this.cfg.retrieveChannels,
-      this.cfg.stream,
-      config,
-      this.reader.readClock,
-    );
+    return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
   }
 
   /**
@@ -174,14 +169,14 @@ export class Client {
 
   async write(
     start: CrudeTimeStamp,
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     data: CrudeSamples,
     opts?: WriteChannelOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Key[] | channel.Name[],
+    channels: (channel.Lookup | channel.Payload)[],
     data: CrudeSamples[],
     opts?: WriteOptions,
   ): Promise<void>;
@@ -216,6 +211,8 @@ export class Client {
    * the `time` option is given for a write of more than one channel, or if `time` in
    * the data is the time of no channel in the write, or if a property of a record
    * reads as a key and is also the name of a top-level channel with another key.
+   * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
+   * later.
    */
   async write(
     start: CrudeTimeStamp,
@@ -323,7 +320,8 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -345,7 +343,8 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
+   * @throws {AccessDeniedError} if the caller may not read a channel, or an input of a
+   * calculated channel.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
@@ -385,6 +384,28 @@ export class Client {
     return fr;
   }
 
+  /**
+   * Reads when a channel holds stored samples, and none of the samples. A new time
+   * range starts where the storage of the channel was interrupted: a new writer opened,
+   * a device went offline, or a delete took samples. A pause inside one recording does
+   * not start one.
+   *
+   * @param tr - the time range to look in.
+   * @param channel - the channel, by key or by name.
+   * @returns the time ranges in time order, cut to tr, with none that overlap or touch.
+   * It is empty when the channel stores nothing in tr.
+   * @throws {NotFoundError} if the channel does not exist.
+   * @throws {AccessDeniedError} if the caller may not read the channel.
+   * @throws {ValidationError} if the channel is calculated, since it stores no samples.
+   */
+  async timesWithData(
+    tr: CrudeTimeRange,
+    channel: channel.Key | channel.Name,
+  ): Promise<TimeRange[]> {
+    const { unary, retrieveChannels } = this.cfg;
+    return await timesWithData(unary, retrieveChannels, tr, channel);
+  }
+
   private async readLatestNFrame(
     channels: channel.Params,
     n: number,
@@ -397,7 +418,8 @@ export class Client {
 
   /**
    * Deletes every sample in the time range from the given channels. Deletion is
-   * permanent.
+   * permanent. In a video channel, a delete keeps the frames that the first frame after
+   * the time range needs, back to its keyframe.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
     const lookups = channel.lookups(channels);

@@ -67,16 +67,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 
 	createFolder, createChannel := r.createFolder, r.createChannel
 	deleteShown, shown, groupOf := r.deleteShown, r.shown, r.groupOf
-	createUser := func(
-		ctx SpecContext,
-		actions []access.Action,
-		objects ...resource.ID,
-	) user.User {
-		GinkgoHelper()
-		u := CreateUser(ctx, db, layer)
-		Grant(ctx, db, layer, u, actions, objects...)
-		return u
-	}
+	createUser := r.createUserWith
 	moveChannels := func(g group.Group, keys ...channel.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
 			Channels: keys,

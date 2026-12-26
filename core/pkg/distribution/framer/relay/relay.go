@@ -239,7 +239,6 @@ func (r *Relay) connectToDelta(
 		responses:       make(chan Response, r.cfg.StreamerBufferSize),
 		missed:          make(chan struct{}, 1),
 		accepts:         s.accepts,
-		onDrop:          s.dropped,
 		missedRequested: s.missedRequested,
 		addr: address.Newf(
 			"%s_%s",

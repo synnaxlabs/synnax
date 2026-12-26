@@ -46,6 +46,7 @@ cc_library(
         "//driver/task",
         "//x/cpp/json",
         "//x/cpp/json:convert",
+        "//x/cpp/json:read",
         "//x/cpp/loop",
         "//x/cpp/payload",
         "//x/cpp/strings",

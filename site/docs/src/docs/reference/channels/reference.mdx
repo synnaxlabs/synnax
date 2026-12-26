@@ -46,27 +46,8 @@ return.
   The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
   pass a [type name](#data-types) at creation. When you [change the
   type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
-  keep their type. An index always has type `timestamp`. You cannot set the type of a
-  calculated channel directly. Synnax infers it from the expression. A derivative gives
-  `float64`.
-</Field.Item>
-
-<Field.Item
-  label="Is index"
-  field={{ py: "is_index", ts: "isIndex" }}
-  type="boolean"
-  default="false"
-  changeable={false}
->
-  `true` for an [index channel](/reference/channels#index-channels).
-</Field.Item>
-
-<Field.Item label="Index" field="index" type="number" changeable={false}>
-  The key of the index channel that holds the timestamps of this channel. The index must
-  exist before you create the data channel. Leave it unset for a data channel that keeps
-  its own timestamps, and for index and virtual channels. A calculated channel has no
-  index. Its samples have the timestamps of its [primary
-  input](/reference/channels/calculated#primary-input).
+  keep their type. You cannot set the type of a calculated channel directly. Synnax
+  infers it from the expression. A derivative gives `float64`.
 </Field.Item>
 
 <Field.Item
@@ -195,10 +176,9 @@ the values of one calculated channel.
 | `string`    | Variable | `str`    | UTF-8 text.                                                         |
 | `json`      | Variable | `str`    | A JSON value.                                                       |
 | `bytes`     | Variable | None     | Raw bytes. Arc automations and calculated channels cannot use them. |
-| `video`     | Variable | None     | One H.264 or H.265 video frame. Only for virtual channels.          |
+| `video`     | Variable | None     | One H.264 or H.265 video frame.                                     |
 
-All data types can be virtual, and all but `video` can be stored. Only `timestamp` can
-be the data type of an index channel.
+A channel of any data type can store its samples or be virtual.
 
 <Divider.Divider x />
 
@@ -260,35 +240,6 @@ such as `next`. For example, `'PT-01'`.
 
 </Problem.List>
 
-### Indexes
-
-<Problem.List>
-
-<Problem.Item
-  message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
->
-  <Problem.Cause>
-    You set an index on a virtual channel or marked it as an index.
-  </Problem.Cause>
-  <Problem.Fix>
-    Leave the index unset and clear the index flag. A calculated channel has no index.
-  </Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"index: channel <key> does not exist"}>
-  <Problem.Cause>The index does not exist.</Problem.Cause>
-  <Problem.Fix>Create the index channel first.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={'index: channel "<name>": not an index'}>
-  <Problem.Cause>
-    The index setting points to a channel that is not an index channel.
-  </Problem.Cause>
-  <Problem.Fix>Set the index to an index channel.</Problem.Fix>
-</Problem.Item>
-
-</Problem.List>
-
 ### Calculated channels
 
 <Problem.List>
@@ -310,14 +261,6 @@ such as `next`. For example, `'PT-01'`.
 <Problem.List>
 
 <Problem.Item
-  id="index-in-use"
-  message={"cannot delete channel <index> because channel <data> uses it as its index"}
->
-  <Problem.Cause>Data channels use this index.</Problem.Cause>
-  <Problem.Fix>Delete them first, or in the same call.</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item
   id="task-uses-channel"
   message={"cannot delete channel <name> because task <task> uses it"}
 >
@@ -328,8 +271,10 @@ such as `next`. For example, `'PT-01'`.
 </Problem.Item>
 
 <Problem.Item message={"there are <n> unclosed writers/iterators accessing it"}>
-  <Problem.Cause>A task or a script has the channel open.</Problem.Cause>
-  <Problem.Fix>Stop the task or the script, then delete the channel.</Problem.Fix>
+  <Problem.Cause>A task or a script writes to the channel.</Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script that writes to the channel, then delete the channel.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

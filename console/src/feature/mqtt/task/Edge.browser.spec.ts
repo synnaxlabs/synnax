@@ -376,7 +376,6 @@ describe("MQTT Edge form", () => {
       );
       expect(cmd.name).toBe(cmdName);
       expect(cmd.dataType.toString()).toBe("float32");
-      expect(cmd.index).toBe(0);
     });
 
     it("should create a virtual command channel for a string tag", async () => {

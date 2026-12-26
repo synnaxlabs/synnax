@@ -29,6 +29,8 @@ export const buttonMethodsZ = {
 
 interface InternalState {
   sink: telem.BooleanSink;
+  /** The sink that a momentary press holds at true, until the press ends. */
+  held?: telem.BooleanSink;
 }
 
 export class Button
@@ -49,17 +51,28 @@ export class Button
 
   onMouseDown(): void {
     const { mode } = this.state;
-    if (mode === "momentary") this.internal.sink.set(true);
-    else if (mode === "pulse") this.internal.sink.set(true, false);
+    const { sink } = this.internal;
+    if (mode === "momentary") {
+      this.internal.held = sink;
+      sink.set(true);
+    } else if (mode === "pulse") sink.set(true, false);
   }
 
   onMouseUp(): void {
+    if (this.internal.held != null) return this.endHold();
     const { mode } = this.state;
     if (mode === "fire") this.internal.sink.set(true);
     else if (mode === "momentary") this.internal.sink.set(false);
   }
 
+  private endHold(): void {
+    this.internal.held?.set(false);
+    this.internal.held = undefined;
+  }
+
   override afterDelete(): void {
+    // A deleted button gets no mouse up.
+    this.endHold();
     this.internal.sink.cleanup?.();
   }
 }

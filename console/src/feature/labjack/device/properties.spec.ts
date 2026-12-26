@@ -222,11 +222,11 @@ describe("LabJack.Device properties with typed devices", async () => {
         ),
     );
 
-  it("should create a channel with no index", async () => {
+  it("should create a stored channel", async () => {
     const name = uniqueName("labjack_port");
     const [{ key }] = await createPort("", name);
     const ch = await client.channels.retrieve(key);
-    expect([ch.isIndex, ch.index, ch.virtual]).toEqual([false, 0, false]);
+    expect(ch.virtual).toBe(false);
   });
 
   it("should take back a channel that has the default name", async () => {

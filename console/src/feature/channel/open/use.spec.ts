@@ -49,7 +49,6 @@ describe("Open.viewOf", () => {
     const calculated = {
       virtual: true,
       calculated: true,
-      isIndex: false,
       dataType: DataType.FLOAT32,
     };
     expect(Open.viewOf(calculated)).toBe("plot");
@@ -59,7 +58,6 @@ describe("Open.viewOf", () => {
     const unwritten = {
       virtual: true,
       calculated: false,
-      isIndex: false,
       dataType: DataType.FLOAT32,
     };
     expect(Open.viewOf(unwritten)).toBe("log");

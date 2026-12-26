@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -29,15 +28,14 @@ var _ = Describe("Synchronizer", func() {
 		"before it answers the last", func(ctx SpecContext) {
 		host := testutil.NewNode(ctx)
 		data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:        "sync_data",
-			DataType:    telem.Int64T,
-			Leaseholder: 1,
+			Name:     "sync_data",
+			DataType: telem.Int64T,
 		}}))[0]
 		free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:        "sync_free",
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
-			DataType:    telem.Int64T,
+			Name:     "sync_free",
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+			DataType: telem.Int64T,
 		}}))[0]
 		stream, clocks := MustSucceed2(
 			host.Framer.NewTimedStreamWriter(ctx, writer.Config{
@@ -81,15 +79,14 @@ var _ = Describe("Synchronizer", func() {
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
 			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:        "late_data",
-				DataType:    telem.Int64T,
-				Leaseholder: 1,
+				Name:     "late_data",
+				DataType: telem.Int64T,
 			}}))[0]
 			free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:        "late_free",
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				DataType:    telem.Int64T,
+				Name:     "late_free",
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				DataType: telem.Int64T,
 			}}))[0]
 			stream, clocks := MustSucceed2(host.Framer.NewTimedStreamWriter(
 				ctx,

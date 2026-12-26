@@ -82,16 +82,6 @@ struct InputChan {
         if (this->synnax_key == 0)
             parser.field_err("channel", "channel must be specified");
     }
-
-    // synnax_key is const.
-    InputChan(InputChan &&other) noexcept:
-        node(std::move(other.node)),
-        synnax_key(other.synnax_key),
-        ch(std::move(other.ch)) {}
-
-    InputChan(const InputChan &) = delete;
-    InputChan &operator=(const InputChan &) = delete;
-    InputChan &operator=(InputChan &&) = delete;
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
@@ -112,15 +102,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the name of the time node in warnings: its node name, else its node id.
     std::string time_name;
 
-    ReadTaskConfig(ReadTaskConfig &&other) noexcept:
-        common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
-        sampling(other.sampling),
-        nan_fill_enabled(other.nan_fill_enabled),
-        channels(std::move(other.channels)),
-        samples_per_chan(other.samples_per_chan),
-        time(std::move(other.time)),
-        time_name(std::move(other.time_name)) {}
+    ReadTaskConfig(ReadTaskConfig &&) noexcept = default;
 
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 

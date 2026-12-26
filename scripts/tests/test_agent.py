@@ -1883,6 +1883,7 @@ class TestHeldWorkflows:
             ),
             ("", "mkdir -p .github/scripts; echo x > .github/scripts/gh.py", HUMAN),
             ("", "mkdir -p .github/agents; echo x > .github/agents/setup.sh", HUMAN),
+            ("", "mkdir -p infra/agent-cli; echo x > infra/agent-cli/a.json", HUMAN),
             ("", "mkdir -p scripts/agent; echo x > scripts/agent/agent.py", HUMAN),
             ("", "mkdir -p .github/scripts; echo x > '.github/scripts/café.py'", HUMAN),
             (".github/scripts/gh.py", "git mv .github/scripts/gh.py gh.py", HUMAN),

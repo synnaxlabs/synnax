@@ -14,9 +14,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,6 +37,34 @@ var _ = Describe("NewServer", func() {
 		Expect(s.Key).To(Equal(key))
 		Expect(layer.Modbus.Servers.NewRetrieve().
 			Where(server.MatchKeys(s.Key)).
+			Exists(ctx, node.DB)).To(BeTrue())
+	})
+})
+
+var _ = Describe("NewReadTask", func() {
+	It("Should return a task that the task writer stores", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		ch := channel.Channel{
+			Name:     "coil",
+			DataType: telem.Uint8T,
+			Virtual:  true,
+		}
+		s := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		var t task.Task
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &s); err != nil {
+				return err
+			}
+			t = modbustestutil.NewReadTask(s.Key, ch.Key())
+			return layer.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		Expect(t.Type).To(Equal("modbus_read"))
+		Expect(layer.Task.NewRetrieve().
+			Where(task.MatchKeys(t.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 })

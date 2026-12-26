@@ -175,7 +175,6 @@ func (t *streamTask) newEngine(
 		Conn:               conn,
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
-		Flow:               t.task.Name,
 		TimeRange:          telem.TimeRange{Start: start, End: telem.TimeStampMax},
 		Since:              since,
 		Fills:              t.progress.fills,

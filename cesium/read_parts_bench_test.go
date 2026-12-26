@@ -255,28 +255,27 @@ func waitUntil(b *testing.B, name string, done func() (bool, error)) {
 	}
 }
 
-// runPartsDB opens the pointer log on fs with the identity that fs holds, waits until
-// its switch timer is on clock, and returns a function to stop it.
+// runPartsDB opens the pointer log on fs with extra and the identity that fs holds,
+// waits until its switch timer is on clock, and returns a function to stop it.
 func runPartsDB(
 	b *testing.B,
 	ctx context.Context,
 	fs xfs.FS,
 	clock *timetestutil.Clock,
 	partSize telem.Size,
+	extra ...cesium.Option,
 ) (*cesium.DB, func()) {
 	b.Helper()
 	id, _, err := cesium.RootIdentity(fs)
 	if err != nil {
 		b.Fatal(err)
 	}
-	db, err := cesium.Open(
-		ctx,
-		"",
+	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithIdentity(id),
 		cesium.WithClock(clock),
 		cesium.WithPartSize(partSize),
-	)
+	}, extra...)...)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -374,6 +374,15 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		Expect(s.HealthCheck.Path).To(BeEmpty())
 		Expect(s.HealthCheck.Headers).To(BeEmpty())
+		var all []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Message", "Changed server in the update"),
+			HaveField(
+				"Description",
+				ContainSubstring("the server has the default one now"),
+			),
+		)))
 	})
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
@@ -417,12 +426,9 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].ContextMap()).To(HaveKeyWithValue("reason", reason))
 		},
-		Entry("user info", "me:hunter2@10.0.0.5", "location has user info"),
-		Entry("a query", "10.0.0.5/a?token=hunter2", "location has a query"),
-		Entry("a fragment", "10.0.0.5/a#hunter2", "location has a fragment"),
 		Entry(
 			"user info in a URL that does not parse",
-			"me:hunter2@10.0.0.5/%zz",
+			"me:hunter2@10.0.0.5/\x01",
 			"location is not a valid URL",
 		),
 		Entry(
@@ -448,8 +454,6 @@ var _ = Describe("DeviceMigration", func() {
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
-		Entry("a location with user info", "me@10.0.0.5", map[string]any{}),
-		Entry("a location with a query", "10.0.0.5/a?b=c", map[string]any{}),
 		Entry("a bad port", "10.0.0.5:99999", map[string]any{}),
 		Entry("undecodable properties", "10.0.0.5", map[string]any{
 			"timeout_ms": "fast",
@@ -458,15 +462,116 @@ var _ = Describe("DeviceMigration", func() {
 			"version": 1,
 			"auth":    map[string]any{"type": "oauth"},
 		}),
-		Entry("an invalid user name", "10.0.0.5", map[string]any{
+	)
+
+	DescribeTable("Should move the login of a location and send the same header",
+		func(ctx SpecContext, location, name, password string, props map[string]any) {
+			dev := create(ctx, "http", location, props)
+			run(ctx)
+			s := MustSucceed(retrieve(ctx, dev))
+			Expect(s.Address.Host).To(Equal(net.Host("10.0.0.5")))
+			basic, ok := s.Auth.Variant.(auth.BasicAuth)
+			Expect(ok).To(BeTrue())
+			Expect(basic.Username).To(Equal(name))
+			key := *basic.Password
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, key))[key])).
+				To(Equal(password))
+		},
+		Entry("user info", "me:p%40w@10.0.0.5", "me", "p@w", map[string]any{}),
+		Entry("user info beside an empty API key", "me:pw@10.0.0.5", "me", "pw",
+			map[string]any{"version": 1, "auth": map[string]any{
+				"type": "api_key", "send_as": "header", "header": "X-Key",
+			}},
+		),
+		Entry("a user name with a colon", "10.0.0.5", "a", "b:pw", map[string]any{
 			"version": 1,
 			"auth": map[string]any{
-				"type":     "basic",
-				"username": "a:b",
-				"password": "pw",
+				"type": "basic", "username": "a:b", "password": "pw",
+			},
+		}),
+		Entry("user info beside a login", "me:x@10.0.0.5", "you", "pw", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type": "basic", "username": "you", "password": "pw",
 			},
 		}),
 	)
+
+	DescribeTable("Should keep the API key of a server over the parts of its location",
+		func(ctx SpecContext, props map[string]any) {
+			dev := create(ctx, "http", "me:hunter2@10.0.0.5?key=hunter3&area=1", props)
+			dev.Name = uuid.New().String()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+			})).To(Succeed())
+			run(ctx)
+			s := MustSucceed(retrieve(ctx, dev))
+			k, ok := s.Auth.Variant.(auth.APIKeyQueryParamAuth)
+			Expect(ok).To(BeTrue())
+			Expect(k.Parameter).To(Equal("key"))
+			Expect(string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])).
+				To(Equal("own"))
+			Expect(s.HealthCheck.QueryParams).
+				To(Equal([]xhttp.QueryParam{{Parameter: "area", Value: "1"}}))
+			var all []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).
+				To(Succeed())
+			Expect(all).To(ContainElement(And(
+				HaveField("Name", dev.Name),
+				HaveField("Message", "Changed server in the update"),
+				HaveField("Description", And(
+					ContainSubstring(
+						"the user name and the password of the host are left",
+					),
+					ContainSubstring("The API key has the name `key`"),
+					Not(ContainSubstring("hunter")),
+				)),
+			)))
+		},
+		Entry("in the v1 shape", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type": "api_key", "send_as": "query_param",
+				"parameter": "key", "key": "own",
+			},
+		}),
+		Entry("in the v0 shape", map[string]any{
+			"query_params": map[string]any{"key": "own"},
+		}),
+	)
+
+	It("Should report each limit that took the nearest value", func(ctx SpecContext) {
+		dev := create(ctx, "http", "me:hunter2@10.0.0.5", map[string]any{
+			"timeout_ms":              7_200_000,
+			"max_concurrent_requests": 500,
+		})
+		dev.Name = uuid.New().String()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		var all []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().Entries(&all).Exec(ctx, db)).To(Succeed())
+		Expect(all).To(ContainElement(And(
+			HaveField("Name", dev.Name),
+			HaveField("Description", And(
+				ContainSubstring(
+					"`timeout_ms` 7200000 was out of range and is now 3600000",
+				),
+				ContainSubstring(
+					"`max_concurrent_requests` 500 was out of range and is now 64",
+				),
+				ContainSubstring("are now the basic auth of the server"),
+				Not(ContainSubstring("hunter2")),
+			)),
+		)))
+	})
+
+	It("Should leave out the fragment of a location", func(ctx SpecContext) {
+		dev := create(ctx, "http", "10.0.0.5/a#part", map[string]any{})
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).BasePath).To(Equal("/a"))
+	})
 
 	It("Should move each device once", func(ctx SpecContext) {
 		dev := create(ctx, "HTTP", "10.0.0.5", map[string]any{

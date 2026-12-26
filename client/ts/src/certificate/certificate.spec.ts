@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { certificate } from "@/certificate";
 import { NotFoundError, PathError, ValidationError } from "@/index";
@@ -277,9 +277,7 @@ describe("Certificate", () => {
             rack: other.key,
           },
         ]);
-        await vi.waitFor(() =>
-          expect(expectLive(list.getCached()).records).toEqual([added]),
-        );
+        await expect.poll(() => expectLive(list.getCached()).records).toEqual([added]);
       } finally {
         off();
       }
@@ -344,11 +342,9 @@ describe("Certificate", () => {
             rack: r.key,
           },
         ]);
-        await vi.waitFor(() =>
-          expect(
-            new Set(expectLive(list.getCached()).records.map((c) => c.key)),
-          ).toEqual(new Set([key[0], key[2]])),
-        );
+        await expect
+          .poll(() => new Set(expectLive(list.getCached()).records.map((c) => c.key)))
+          .toEqual(new Set([key[0], key[2]]));
       } finally {
         off();
       }

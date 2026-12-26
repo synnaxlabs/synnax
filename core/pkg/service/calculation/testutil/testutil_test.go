@@ -12,7 +12,6 @@ package testutil_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -72,13 +71,10 @@ var _ = Describe("Creator", Ordered, func() {
 					To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
-				Expect(out.Leaseholder).To(Equal(node.KeyFree))
-				var stored channel.Channel
+				Expect(out.Key().Free()).To(BeTrue())
 				Expect(creator.Channel.NewRetrieve().
 					Where(channel.MatchKeys(out.Key())).
-					Entry(&stored).
-					Exec(ctx, creator.DB)).To(Succeed())
-				Expect(stored.Index()).To(BeZero())
+					Exists(ctx, creator.DB)).To(BeTrue())
 			},
 		)
 		It(

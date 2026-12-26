@@ -115,7 +115,7 @@ func newIndexes() indexes {
 		portsAnalogInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_input",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
@@ -184,31 +184,6 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v26 := e.Ports.Variant.(type) {
-				case T4Ports:
-					for k27, v28 := range v26.AnalogInput {
-						if v28 == t {
-							delete(v26.AnalogInput, k27)
-						}
-					}
-					e.Ports.Variant = v26
-				case T7Ports:
-					for k29, v30 := range v26.AnalogInput {
-						if v30 == t {
-							delete(v26.AnalogInput, k29)
-						}
-					}
-					e.Ports.Variant = v26
-				case T8Ports:
-					for k31, v32 := range v26.AnalogInput {
-						if v32 == t {
-							delete(v26.AnalogInput, k31)
-						}
-					}
-					e.Ports.Variant = v26
-				}
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -247,7 +222,7 @@ func newIndexes() indexes {
 		portsAnalogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_output.command",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Device) []channel.Key {
@@ -323,38 +298,6 @@ func newIndexes() indexes {
 					e.Ports.Variant = v9
 				}
 			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v25 := e.Ports.Variant.(type) {
-				case T4Ports:
-					maps.DeleteFunc(v25.AnalogOutput, func(_ AnalogOutputPort, v26 channel.CommandStatePair) bool {
-						if v26.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v25
-				}
-				switch v27 := e.Ports.Variant.(type) {
-				case T7Ports:
-					maps.DeleteFunc(v27.AnalogOutput, func(_ AnalogOutputPort, v28 channel.CommandStatePair) bool {
-						if v28.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v27
-				}
-				switch v29 := e.Ports.Variant.(type) {
-				case T8Ports:
-					maps.DeleteFunc(v29.AnalogOutput, func(_ AnalogOutputPort, v30 channel.CommandStatePair) bool {
-						if v30.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v29
-				}
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -393,7 +336,7 @@ func newIndexes() indexes {
 		portsAnalogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.analog_output.state",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
@@ -471,38 +414,6 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v26 := e.Ports.Variant.(type) {
-				case T4Ports:
-					maps.DeleteFunc(v26.AnalogOutput, func(_ AnalogOutputPort, v27 channel.CommandStatePair) bool {
-						if v27.State != nil && *v27.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v26
-				}
-				switch v28 := e.Ports.Variant.(type) {
-				case T7Ports:
-					maps.DeleteFunc(v28.AnalogOutput, func(_ AnalogOutputPort, v29 channel.CommandStatePair) bool {
-						if v29.State != nil && *v29.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v28
-				}
-				switch v30 := e.Ports.Variant.(type) {
-				case T8Ports:
-					maps.DeleteFunc(v30.AnalogOutput, func(_ AnalogOutputPort, v31 channel.CommandStatePair) bool {
-						if v31.State != nil && *v31.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v30
-				}
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -547,7 +458,7 @@ func newIndexes() indexes {
 		portsDigitalInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_input",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
@@ -616,31 +527,6 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v26 := e.Ports.Variant.(type) {
-				case T4Ports:
-					for k27, v28 := range v26.DigitalInput {
-						if v28 == t {
-							delete(v26.DigitalInput, k27)
-						}
-					}
-					e.Ports.Variant = v26
-				case T7Ports:
-					for k29, v30 := range v26.DigitalInput {
-						if v30 == t {
-							delete(v26.DigitalInput, k29)
-						}
-					}
-					e.Ports.Variant = v26
-				case T8Ports:
-					for k31, v32 := range v26.DigitalInput {
-						if v32 == t {
-							delete(v26.DigitalInput, k31)
-						}
-					}
-					e.Ports.Variant = v26
-				}
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -679,7 +565,7 @@ func newIndexes() indexes {
 		portsDigitalOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_output.command",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      1, // direction read
 			Targets: func(e *Device) []channel.Key {
@@ -755,38 +641,6 @@ func newIndexes() indexes {
 					e.Ports.Variant = v9
 				}
 			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v25 := e.Ports.Variant.(type) {
-				case T4Ports:
-					maps.DeleteFunc(v25.DigitalOutput, func(_ T4DigitalPort, v26 channel.CommandStatePair) bool {
-						if v26.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v25
-				}
-				switch v27 := e.Ports.Variant.(type) {
-				case T7Ports:
-					maps.DeleteFunc(v27.DigitalOutput, func(_ T7DigitalPort, v28 channel.CommandStatePair) bool {
-						if v28.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v27
-				}
-				switch v29 := e.Ports.Variant.(type) {
-				case T8Ports:
-					maps.DeleteFunc(v29.DigitalOutput, func(_ T8DigitalPort, v30 channel.CommandStatePair) bool {
-						if v30.Command == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v29
-				}
-			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -825,7 +679,7 @@ func newIndexes() indexes {
 		portsDigitalOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, channel.Key]{
 			Name:     "ports.digital_output.state",
 			Table:    "channel",
-			OnDelete: gorp.Restrict,
+			OnDelete: gorp.Detach,
 			Kind:     gorp.Use,
 			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
@@ -901,38 +755,6 @@ func newIndexes() indexes {
 						v5.DigitalOutput[k11] = v10
 					}
 					e.Ports.Variant = v5
-				}
-			},
-			Drop: func(e *Device, t channel.Key) {
-				switch v26 := e.Ports.Variant.(type) {
-				case T4Ports:
-					maps.DeleteFunc(v26.DigitalOutput, func(_ T4DigitalPort, v27 channel.CommandStatePair) bool {
-						if v27.State != nil && *v27.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v26
-				}
-				switch v28 := e.Ports.Variant.(type) {
-				case T7Ports:
-					maps.DeleteFunc(v28.DigitalOutput, func(_ T7DigitalPort, v29 channel.CommandStatePair) bool {
-						if v29.State != nil && *v29.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v28
-				}
-				switch v30 := e.Ports.Variant.(type) {
-				case T8Ports:
-					maps.DeleteFunc(v30.DigitalOutput, func(_ T8DigitalPort, v31 channel.CommandStatePair) bool {
-						if v31.State != nil && *v31.State == t {
-							return true
-						}
-						return false
-					})
-					e.Ports.Variant = v30
 				}
 			},
 			Retarget: func(

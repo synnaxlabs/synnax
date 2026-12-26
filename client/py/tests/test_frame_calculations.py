@@ -203,6 +203,31 @@ class TestCalculatedChannelStreaming:
                         alignment_hwm = ser.alignment
                     assert np.array_equal(frame[calc_channel.key], value)
 
+    def test_stream_timestamps_once_beside_calculation(self, client: sy.Synnax) -> None:
+        """Should stream each sample of a timestamp channel once beside a calculation of
+        it.
+        """
+        times = create_stored(client, sy.DataType.TIMESTAMP)
+        calc = _create_calculated(
+            client, name=random_name(), expression=f"return {times.name}"
+        )
+        start = sy.Timestamp.now()
+        sent = [int(start + i * sy.TimeSpan.SECOND) for i in range(20)]
+        received: dict[int, list[int]] = {times.key: [], calc.key: []}
+        with (
+            client.open_streamer([times.key, calc.key]) as streamer,
+            client.open_writer(start, times.key) as writer,
+        ):
+            for stamp in sent:
+                writer.write({"time": stamp, times.key: stamp})
+            while received[calc.key][-1:] != sent[-1:]:
+                frame = streamer.read(timeout=READ_TIMEOUT)
+                assert frame is not None
+                for key, samples in received.items():
+                    if key in frame:
+                        samples.extend(np.array(frame[key], dtype=np.int64).tolist())
+        assert received == {times.key: sent, calc.key: sent}
+
     @pytest.mark.parametrize(
         "names",
         [

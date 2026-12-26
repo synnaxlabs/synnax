@@ -12,77 +12,62 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, type CrudeTimeSpan, deep, notation, TimeSpan } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import {
+  type color,
+  type CrudeTimeSpan,
+  deep,
+  location,
+  TimeSpan,
+} from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
-import { LinePlot } from "@/lineplot";
-import { Notation } from "@/notation";
 import { Properties } from "@/vis/properties";
+import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
 import { Value } from "@/vis/value";
 
-const path = deep.path<table.ValueCellConfig>();
+const path = deep.path<table.ReadoutCellConfig>();
 const textPath = deep.path<table.TextCellConfig>();
 
-/** The colors a cell paints while one of its colors is absent. */
+/** The colors that a cell paints while one of its colors is absent. */
 export const colorFallbacks = {
-  textColor: (theme: Theming.Theme): color.Color => theme.colors.gray.l11,
-  fillColor: (): color.Color => color.TRANSPARENT,
+  textColor: (t: Theming.Theme, fill?: color.Color): color.Color =>
+    theme.textOn(t, t.colors.gray.l11, fill),
+  controlColor: (t: Theming.Theme): color.Color => t.colors.primary.z,
 };
 
 /** Props for a cell variant's form. */
-export interface FormProps extends Properties.SelectionProps {}
+export interface FormProps extends Properties.SelectionProps {
+  /** The fill behind the content, which the color of automatic text suits. */
+  fill?: color.Color;
+  /** Edits the fill, which the cell holds, not its config. */
+  fillField?: ReactNode;
+  /** Edits the borders, which the cell holds, not its config. */
+  bordersSection?: ReactNode;
+  /** Edits the size of the row and the column that hold the cell. */
+  sizeSection?: ReactNode;
+}
+
+/** The tab with what a cell shares with its row and its column. */
+export const ArrangeContent = ({ children }: PropsWithChildren): ReactElement => (
+  <Tabs.Content itemKey="arrange">
+    <Form.Sections x>{children}</Form.Sections>
+  </Tabs.Content>
+);
 
 const TelemForm = () => {
-  const theme = Theming.use();
-  const { value, onChange } = Form.useField(path);
+  const t = Theming.use();
   return (
     <>
-      <Form.Section title="Source">
-        <Input.Item label="Channel" padHelpText={false}>
-          <Channel.SelectSingle
-            allowNone
-            value={value.channel}
-            query={Value.CHANNEL_QUERY}
-            onChange={(key: channel.Key | null) =>
-              onChange({ ...value, channel: key ?? 0 })
-            }
-          />
-        </Input.Item>
-        <Input.Item label="Averaging window" padHelpText={false}>
-          <Input.Numeric
-            value={value.rollingAverage}
-            bounds={{ lower: 1, upper: 100 }}
-            integer
-            onChange={(rollingAverage) => onChange({ ...value, rollingAverage })}
-          />
-        </Input.Item>
-      </Form.Section>
-      <Form.Section title="Format">
-        <Input.Item label="Notation" padHelpText={false}>
-          <Notation.Select
-            value={value.notation}
-            onChange={(next: notation.Notation) =>
-              onChange({ ...value, notation: next })
-            }
-          />
-        </Input.Item>
-        <Input.Item label="Precision" padHelpText={false}>
-          <Input.Numeric
-            value={value.precision ?? 2}
-            onChange={(precision) => onChange({ ...value, precision })}
-            integer
-            bounds={notation.PRECISION_BOUNDS}
-          />
-        </Input.Item>
-      </Form.Section>
+      <Readout.SourceSections draftName="Readout" />
       <Form.Section title="Staleness">
         <Color.Field
           path={path.stalenessColor}
-          fallback={Staleness.resolveColor(undefined, theme)}
+          fallback={Staleness.resolveColor(undefined, t)}
         />
         <Staleness.TimeoutField />
       </Form.Section>
@@ -147,15 +132,11 @@ const SparklineForm = () => {
       </Form.Section>
       {visible && (
         <Form.Section title="Value">
-          <Value.LocationField path={path.sparkline.valueLocation} />
+          <Value.LocationField path={path.location} fallback={location.CENTER_LEFT} />
         </Form.Section>
       )}
     </>
   );
-};
-
-const NUMERIC_QUERY: Channel.ListQuery = {
-  where: { not: { dataType: { in: LinePlot.UNPLOTTABLE_DATA_TYPES } } },
 };
 
 const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
@@ -175,41 +156,44 @@ const SparklineChannelsField = ({ visible }: { visible: boolean }) => {
           onChange={(keys: channel.Key[]) =>
             onChange(keys.slice(0, Value.MAX_SPARKLINE_CHANNELS))
           }
-          query={NUMERIC_QUERY}
+          query={Value.SPARKLINE_CHANNEL_QUERY}
         />
       )}
     </Form.Field>
   );
 };
 
-export const ValueForm = ({ tab, onTabChange }: FormProps) => {
-  const theme = Theming.use();
-  const resolve = Color.useResolve();
-  const fill = Form.useFieldValue(path.fillColor, { optional: true });
+export const ReadoutForm = ({
+  tab,
+  onTabChange,
+  fill,
+  fillField,
+  bordersSection,
+  sizeSection,
+}: FormProps) => {
+  const t = Theming.use();
+  // Text and the name of an entry have no size, which a redline and a sparkline draw.
+  const isNumber = Readout.useFormKind() === "number";
+  const tabs: Properties.TabKey[] = ["telemetry", "style"];
+  if (isNumber) tabs.push("redline");
+  tabs.push("arrange");
   return (
-    <Properties.Tabs
-      tabs={["telemetry", "style", "redline"]}
-      tab={tab}
-      onTabChange={onTabChange}
-    >
+    <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Form.Sections x>
           <Form.Section title="Appearance">
             <Color.Field
               path={path.textColor}
               label="Text"
-              fallback={colorFallbacks.textColor(theme)}
+              fallback={colorFallbacks.textColor(t, fill)}
             />
-            <Color.Field
-              path={path.fillColor}
-              label="Fill"
-              fallback={colorFallbacks.fillColor()}
-            />
+            {fillField}
             <Form.Field path={path.level} label="Size" padHelpText={false}>
               {(p) => <Select.Text.Level {...p} />}
             </Form.Field>
           </Form.Section>
-          <SparklineForm />
+          {bordersSection}
+          {isNumber && <SparklineForm />}
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
@@ -218,43 +202,52 @@ export const ValueForm = ({ tab, onTabChange }: FormProps) => {
         </Form.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm
-          path={path.redline}
-          background={resolve(fill ?? undefined)}
-        />
+        <Value.RedlineForm path={path.redline} />
       </Tabs.Content>
+      <ArrangeContent>{sizeSection}</ArrangeContent>
     </Properties.Tabs>
   );
 };
 
-export const TextForm = (): ReactElement => {
-  const theme = Theming.use();
+const TEXT_TABS: Properties.TabKey[] = ["style", "arrange"];
+
+export const TextForm = ({
+  tab,
+  onTabChange,
+  fill,
+  fillField,
+  bordersSection,
+  sizeSection,
+}: FormProps): ReactElement => {
+  const t = Theming.use();
   return (
-    <Form.Sections x>
-      <Form.Section title="Text">
-        <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
-        <Form.Field path={textPath.level} label="Size" padHelpText={false}>
-          {(p) => <Select.Text.Level {...p} />}
-        </Form.Field>
-        <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
-          {(p) => <Select.Text.Weight {...p} />}
-        </Form.Field>
-        <Form.Field path={textPath.align} label="Alignment" padHelpText={false}>
-          {(p) => <Select.Flex.Alignment {...p} />}
-        </Form.Field>
-      </Form.Section>
-      <Form.Section title="Appearance">
-        <Color.Field
-          path={textPath.textColor}
-          label="Text"
-          fallback={colorFallbacks.textColor(theme)}
-        />
-        <Color.Field
-          path={textPath.fillColor}
-          label="Fill"
-          fallback={colorFallbacks.fillColor()}
-        />
-      </Form.Section>
-    </Form.Sections>
+    <Properties.Tabs tabs={TEXT_TABS} tab={tab} onTabChange={onTabChange}>
+      <Tabs.Content itemKey="style">
+        <Form.Sections x>
+          <Form.Section title="Text">
+            <Form.TextField path={textPath.value} label="Text" padHelpText={false} />
+            <Form.Field path={textPath.level} label="Size" padHelpText={false}>
+              {(p) => <Select.Text.Level {...p} />}
+            </Form.Field>
+            <Form.Field path={textPath.weight} label="Weight" padHelpText={false}>
+              {(p) => <Select.Text.Weight {...p} />}
+            </Form.Field>
+            <Form.Field path={textPath.align} label="Alignment" padHelpText={false}>
+              {(p) => <Select.Flex.Alignment {...p} />}
+            </Form.Field>
+          </Form.Section>
+          <Form.Section title="Appearance">
+            <Color.Field
+              path={textPath.textColor}
+              label="Text"
+              fallback={colorFallbacks.textColor(t, fill)}
+            />
+            {fillField}
+          </Form.Section>
+          {bordersSection}
+        </Form.Sections>
+      </Tabs.Content>
+      <ArrangeContent>{sizeSection}</ArrangeContent>
+    </Properties.Tabs>
   );
 };

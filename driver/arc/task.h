@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,7 @@
 #include "driver/common/common.h"
 #include "driver/common/last_stored.h"
 #include "driver/common/status.h"
+#include "driver/control/state.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
@@ -253,17 +255,29 @@ class Task final : public task::Task {
     /// @brief the calculator that a swap replaced, which the reload thread destroys
     /// so that the control thread does not.
     std::unique_ptr<Calculator> retired;
-    /// @brief true from a start until the command streamer opens or fails to open.
+    /// @brief true from a start until the runtime starts, or until the start fails or
+    /// a stop ends it.
     bool opening = false;
-    /// @brief the start commands to answer once the command streamer opens.
+    /// @brief the calls of halt() in progress. The pipeline thread and a stop command
+    /// can halt at once. The runtime must not start during one. Requires state_mu.
+    std::size_t halts = 0;
+    /// @brief true if the writer failed to open for the last start. Requires state_mu.
+    bool start_failed = false;
+    /// @brief wakes the control thread when opening or halts changes.
+    std::condition_variable opening_cv;
+    /// @brief the start commands to answer once the runtime starts.
     std::vector<std::string> pending_starts;
     /// @brief the active top-level scopes of the program, or nullopt before its first
     /// cycle in this run. Requires state_mu.
     std::optional<synnax::arc::task::StatusData> scopes;
-    /// @brief guards pending_scopes, pending_blocked, and status_closed.
+    /// @brief guards pending_answer, pending_scopes, pending_blocked, and
+    /// status_closed.
     std::mutex status_mu;
     /// @brief wakes status_thread when a status waits or the task closes.
     std::condition_variable status_cv;
+    /// @brief true from a start of the runtime until status_thread answers the pending
+    /// starts.
+    bool pending_answer = false;
     /// @brief the latest scopes that the runtime reported, until status_thread takes
     /// them.
     std::optional<synnax::arc::task::StatusData> pending_scopes;
@@ -271,8 +285,8 @@ class Task final : public task::Task {
     std::optional<common::Warning> pending_blocked;
     /// @brief true once the task closes, which ends status_thread.
     bool status_closed = false;
-    /// @brief shows the scopes and blocked writes that other threads report, so those
-    /// threads never wait on a status write.
+    /// @brief answers the starts, and shows the scopes and blocked writes that other
+    /// threads report, so those threads never wait on a status write.
     std::thread status_thread;
     /// @brief serializes start and stop commands with the stop of an exit call.
     std::mutex lifecycle_mu;
@@ -386,14 +400,18 @@ class Task final : public task::Task {
         for (const auto &key: this->pending_starts)
             this->state.send_start(key);
         this->pending_starts.clear();
-        this->opening = false;
-        this->send_scopes();
     }
 
-    /// @brief shows the active scopes in the status of a task that runs. Requires
-    /// state_mu.
+    /// @brief answers the pending starts of a runtime that started. Does nothing while
+    /// a start waits for its runtime, or during a halt. Requires state_mu.
+    void answer_started() {
+        if (!this->opening && this->halts == 0) this->answer_pending_starts();
+    }
+
+    /// @brief shows the active scopes in the status of a task that runs, once its
+    /// starts are answered. Requires state_mu.
     void send_scopes() {
-        if (!this->scopes.has_value()) return;
+        if (!this->scopes.has_value() || !this->pending_starts.empty()) return;
         const auto [message, description] = scope_text(*this->scopes);
         this->state.send_running(
             message,
@@ -430,13 +448,21 @@ class Task final : public task::Task {
         std::unique_lock lock(this->status_mu);
         while (true) {
             this->status_cv.wait(lock, [this] {
-                return this->status_closed || this->pending_scopes.has_value() ||
+                return this->status_closed || this->pending_answer ||
+                       this->pending_scopes.has_value() ||
                        this->pending_blocked.has_value();
             });
             if (this->status_closed) return;
+            const auto answer = std::exchange(this->pending_answer, false);
             auto data = std::exchange(this->pending_scopes, std::nullopt);
             auto blocked = std::exchange(this->pending_blocked, std::nullopt);
             lock.unlock();
+            if (answer) {
+                std::lock_guard state_lock(this->state_mu);
+                // A stop and a new start can come before this answer.
+                this->answer_started();
+                this->send_scopes();
+            }
             if (blocked.has_value())
                 this->state.set_background_warning(
                     common::Background::CoreWait,
@@ -493,16 +519,38 @@ class Task final : public task::Task {
         }
 
         void writer_opened() override {
-            if (this->task.blocked != nullptr) this->task.blocked->start();
+            {
+                std::lock_guard lock(this->task.state_mu);
+                if (this->task.halts > 0) return;
+                if (this->task.blocked != nullptr) this->task.blocked->start();
+            }
+            this->task.start_runtime();
+        }
+
+        // An Arc runs through an outage, so it also starts in one.
+        void waiting_for_core(const x::errors::Error &) override {
+            this->task.start_runtime();
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
             bool exiting = false;
+            bool opening = false;
             {
                 std::lock_guard lock(this->task.state_mu);
-                this->task.state.error(err, "Failed to run Arc program");
-                this->task.drained = true;
-                exiting = std::exchange(this->task.exiting, true);
+                opening = this->task.opening;
+                if (opening) {
+                    this->task.state.error(err, "Failed to start task");
+                    this->task.start_failed = true;
+                } else {
+                    this->task.state.error(err, "Failed to run Arc program");
+                    this->task.drained = true;
+                    exiting = std::exchange(this->task.exiting, true);
+                }
+            }
+            if (opening) {
+                // The halt answers the pending starts with err.
+                this->task.halt();
+                return;
             }
             // The source writes no more outputs, so a pending exit stops the task and
             // reports err. This thread cannot take lifecycle_mu, so it must not halt
@@ -529,12 +577,18 @@ class Task final : public task::Task {
         }
 
         // The start status and the runtime wait for the streamer. A client can then
-        // send commands at once, and the program reads its own first writes.
+        // send commands at once, and the program reads its own first writes. The wait
+        // for the writer leaves the first frames in the streamer until the runtime can
+        // take them.
         void opened() override {
-            this->task.start_runtime();
+            this->task.open_writer();
+            {
+                std::unique_lock lock(this->task.state_mu);
+                this->task.opening_cv.wait(lock, [this] {
+                    return !this->task.opening || this->task.halts > 0;
+                });
+            }
             if (this->task.reloader) this->task.reloader->retry();
-            std::lock_guard lock(this->task.state_mu);
-            if (this->task.opening) this->task.answer_pending_starts();
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
@@ -545,6 +599,7 @@ class Task final : public task::Task {
                 return;
             }
             this->task.state.error(err, message);
+            this->task.opening = false;
             this->task.answer_pending_starts();
         }
     };
@@ -941,18 +996,54 @@ class Task final : public task::Task {
         if (past.joinable()) past.join();
     }
 
-    /// @brief starts the runtime and the pipeline that writes its outputs.
-    /// @returns false if the runtime already runs.
-    bool start_runtime() {
-        if (this->runtime->running()) return false;
-        if (this->rt_manager != nullptr)
-            *this->rt_handle = this->rt_manager->allocate(this->rt_config);
-        if (!this->runtime->start()) return false;
-        return !this->acquisition || this->acquisition->start();
+    /// @brief starts the pipeline that writes the outputs of the runtime, which starts
+    /// the runtime once the first open of its writer settles. Starts the runtime at
+    /// once when the program writes no channel. Does nothing unless a start waits.
+    void open_writer() {
+        {
+            std::lock_guard lock(this->state_mu);
+            if (!this->opening || this->halts > 0) return;
+        }
+        if (this->acquisition)
+            this->acquisition->start();
+        else
+            this->start_runtime();
+    }
+
+    /// @brief starts the runtime and has status_thread answer the pending starts, so
+    /// the first outputs do not wait for a status write. Does nothing unless a start
+    /// waits, so a later open of the writer cannot start a stopped runtime.
+    void start_runtime() {
+        {
+            // A halt counts itself under this lock before it closes the outputs, so
+            // the runtime cannot open them again behind it.
+            std::lock_guard lock(this->state_mu);
+            if (!this->opening || this->halts > 0) return;
+            if (this->rt_manager != nullptr)
+                *this->rt_handle = this->rt_manager->allocate(this->rt_config);
+            // The runtime can warn before status_thread answers the starts.
+            this->state.set_running();
+            this->runtime->start();
+            this->opening = false;
+        }
+        this->opening_cv.notify_all();
+        {
+            std::lock_guard lock(this->status_mu);
+            this->pending_answer = true;
+        }
+        this->status_cv.notify_one();
     }
 
     /// @brief stops the pipelines and the runtime, and clears the state of the run.
     bool halt() {
+        {
+            std::lock_guard lock(this->state_mu);
+            // An exit, an error, or a stop can come before status_thread answers.
+            this->answer_started();
+            this->halts++;
+        }
+        // The stop of the control pipeline joins the thread that waits on this.
+        this->opening_cv.notify_all();
         if (this->watch) {
             this->watch->stop();
             this->reloader->stop();
@@ -973,11 +1064,15 @@ class Task final : public task::Task {
         const auto runtime_stopped = this->runtime->stop();
         if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
-        // A start the streamer never answered still needs its reply.
+        // A start that nothing answered still needs its reply.
         for (const auto &key: this->pending_starts)
-            this->state.ack(key, false);
+            if (this->start_failed)
+                this->state.send_start(key);
+            else
+                this->state.ack(key, false);
         this->pending_starts.clear();
         this->opening = false;
+        this->halts--;
         {
             std::lock_guard status_lock(this->status_mu);
             this->pending_scopes.reset();
@@ -1171,11 +1266,11 @@ public:
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
                 ctx,
-                {task_meta.name, task_meta.name}
+                task_meta.name
             );
-        const x::control::Subject subject{
-            .key = task_meta.key.to_string(),
+        const x::control::WriterSubject subject{
             .name = task_meta.name,
+            .source = control::task_source(task_meta.key),
         };
         if (!task->runtime->write_channels.empty()) {
             auto initial_authorities = ::arc::runtime::build_authorities(
@@ -1207,7 +1302,7 @@ public:
                         shared.insert(ch.key);
                 task->blocked = std::make_unique<blocked::Tracker>(
                     states,
-                    subject,
+                    control::local_subject(subject),
                     task->runtime->write_channels,
                     initial_authorities,
                     std::move(shared),
@@ -1311,7 +1406,8 @@ public:
     bool start(const std::string &cmd_key) {
         {
             std::lock_guard lock(this->state_mu);
-            if (this->opening) {
+            // A halt on the pipeline thread answers the starts that come during it.
+            if (this->opening || this->halts > 0 || !this->pending_starts.empty()) {
                 this->pending_starts.push_back(cmd_key);
                 return false;
             }
@@ -1323,10 +1419,9 @@ public:
             this->state.reset();
             this->scopes.reset();
             this->drained = false;
-            if (this->control) {
-                this->opening = true;
-                this->pending_starts = {cmd_key};
-            }
+            this->start_failed = false;
+            this->opening = true;
+            this->pending_starts = {cmd_key};
         }
         this->exit_state->clear();
         if (this->control) {
@@ -1338,6 +1433,7 @@ public:
             if (const auto err = this->calculator.reset()) {
                 std::lock_guard lock(this->state_mu);
                 this->state.error(err, "Failed to load calculations");
+                this->opening = false;
                 this->answer_pending_starts();
                 return false;
             }
@@ -1357,11 +1453,8 @@ public:
             this->opening = false;
             return false;
         }
-        const auto started = this->start_runtime();
-        std::lock_guard lock(this->state_mu);
-        this->state.send_start(cmd_key);
-        this->send_scopes();
-        return started;
+        this->open_writer();
+        return true;
     }
 
     /// @brief stops the task and cancels a pending exit call, whose status then gives

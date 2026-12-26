@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { color, deep, uuid, type xy } from "@synnaxlabs/x";
 import {
   act,
   fireEvent,
@@ -842,6 +842,7 @@ describe("schematic queries", () => {
       variant?: string;
       strokeColor?: schematic.PipeEdgeConfig["strokeColor"];
       segments?: Schematic.Edge.Segmented.connector.Segment[];
+      bends?: xy.XY[];
     }
     const asEdgeCfg = (raw: unknown): EdgeCfg | undefined => raw as EdgeCfg | undefined;
     const setSegments = (segments: Schematic.Edge.Segmented.connector.Segment[]) =>
@@ -962,6 +963,49 @@ describe("schematic queries", () => {
         expect(getNode("n2")?.position).toEqual({ x: 30, y: 15 });
       });
       expect(getEdgeCfg()?.segments).toEqual(SEGMENTS);
+    });
+
+    describe("a batch that reshapes a line and moves its symbols", () => {
+      const BENDS = [
+        { x: 4, y: 0 },
+        { x: 4, y: 10 },
+      ];
+      const setBends = (value: xy.XY[]) =>
+        schematic.set({ path: ["edges", "e1", "config", "bends"], value });
+      const moveBoth = () => [
+        schematic.setNodePosition({ key: "n1", position: { x: 20, y: 5 } }),
+        schematic.setNodePosition({ key: "n2", position: { x: 30, y: 15 } }),
+      ];
+
+      it("should carry the corners of a line that the batch does not reshape", async () => {
+        await dispatch(setBends(BENDS));
+        await dispatch(...moveBoth());
+        await waitFor(() =>
+          expect(getEdgeCfg()?.bends).toEqual([
+            { x: 24, y: 5 },
+            { x: 24, y: 15 },
+          ]),
+        );
+      });
+
+      it("should keep the corners that the batch sets", async () => {
+        await dispatch(setBends(BENDS));
+        const bends = [{ x: 25, y: 5 }];
+        await dispatch(...moveBoth(), setBends(bends));
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 5 }));
+        expect(getEdgeCfg()?.bends).toEqual(bends);
+      });
+
+      it("should keep the segments that the batch clears when one symbol moves", async () => {
+        await dispatch(setSegments(SEGMENTS));
+        await waitFor(() => expect(getEdgeCfg()?.segments).toEqual(SEGMENTS));
+        await dispatch(
+          schematic.setNodePosition({ key: "n1", position: { x: 20, y: 0 } }),
+          setSegments([]),
+        );
+        await waitFor(() => expect(getNode("n1")?.position).toEqual({ x: 20, y: 0 }));
+        expect(getEdgeCfg()?.segments).toEqual([]);
+      });
     });
 
     it("preserves non-segment edge config fields when a connected node moves", async () => {

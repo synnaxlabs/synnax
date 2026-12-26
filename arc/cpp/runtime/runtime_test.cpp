@@ -951,6 +951,75 @@ struct ComputeFixture {
 };
 
 /// @brief it should report a channel once when its samples lose their fraction.
+/// @brief it should warn once of a channel whose samples lost their times.
+TEST(RuntimeSkipTest, ReportsAChannelOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+                    {.key = 2, .data_type = x::telem::INT64_T}
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    const auto on_clock = [](const std::uint64_t alignment) {
+        x::telem::Series series(static_cast<std::int64_t>(alignment));
+        series.alignment = x::telem::Alignment(alignment);
+        series.clock = 7;
+        return series;
+    };
+    ASSERT_TRUE(rt.start());
+    std::uint64_t alignment = 0;
+    for (const auto key: {1U, 1U, 2U}) {
+        ASSERT_NIL(rt.write(x::telem::Frame(key, on_clock(alignment))));
+        x::telem::Frame passed;
+        passed.emplace_time(x::telem::NO_GROUP, on_clock(alignment + 1));
+        ASSERT_NIL(rt.write(std::move(passed)));
+        alignment += 2;
+    }
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    for (const auto &[message, _]: reports)
+        EXPECT_EQ(message, "Skipped samples of a channel");
+    EXPECT_EQ(
+        reports[0].second,
+        "The automation may have left out some samples of valve (1), because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of valve."
+    );
+    EXPECT_EQ(
+        reports[1].second,
+        "The automation may have left out some samples of channel 2, because their "
+        "times did not arrive. The stored data is complete. Check the writer that "
+        "gives the times of channel 2."
+    );
+}
+
 TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
     std::mutex mu;
     std::vector<std::pair<std::string, std::string>> reports;

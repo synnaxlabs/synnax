@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build linux || windows
-
 package service_test
 
 import (
@@ -22,9 +20,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -38,7 +41,7 @@ var _ = Describe("WriteConfig", func() {
 		cmdstart.AddFlags(cmd)
 		Expect(cmd.ParseFlags(args)).To(Succeed())
 		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
-		Expect(service.WriteConfig(path)).To(Succeed())
+		Expect(service.WriteConfig(GinkgoWriter, path)).To(Succeed())
 		settings := make(map[string]any)
 		data := MustSucceed(os.ReadFile(filepath.Clean(path)))
 		Expect(yaml.Unmarshal(data, &settings)).To(Succeed())
@@ -73,6 +76,16 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(HaveKeyWithValue(cmdstart.FlagFIPS, true))
 	})
 
+	It("Should leave out the disk reserve when the operator does not give the flag",
+		func() {
+			Expect(install()).ToNot(HaveKey(cmdstart.FlagDiskReserve))
+		})
+
+	It("Should write a disk reserve that the operator gives", func() {
+		Expect(install("--disk-reserve=1000")).
+			To(HaveKeyWithValue(cmdstart.FlagDiskReserve, 1000))
+	})
+
 	It("Should leave out the service-only settings", func() {
 		viper.Set("auto-start", true)
 		Expect(install()).ToNot(HaveKey("auto-start"))
@@ -87,6 +100,94 @@ var _ = Describe("WriteConfig", func() {
 		}))
 	})
 
+	Describe("--encrypt", func() {
+		// encrypted is what the installers ask for.
+		encrypted := func(args ...string) map[string]any {
+			GinkgoHelper()
+			viper.Set("encrypt", true)
+			return install(args...)
+		}
+
+		BeforeEach(func() {
+			// The default folder can hold the certificates of a real Core.
+			viper.SetDefault(cmdcert.FlagCertsDir, GinkgoT().TempDir())
+		})
+
+		It("Should serve TLS to programs on this computer only", func() {
+			settings := encrypted()
+			Expect(settings).To(And(
+				HaveKeyWithValue(cmdstart.FlagInsecure, false),
+				HaveKeyWithValue("listen", []any{map[string]any{
+					"address":        "localhost:9090",
+					"loopback":       true,
+					"plain-loopback": true,
+					"cert":           map[string]any{"source": "auto"},
+				}}),
+				Not(HaveKey("encrypt")),
+			))
+		})
+
+		It("Should keep the port that the operator gives", func() {
+			Expect(encrypted("--listen=localhost:9191")["listen"]).
+				To(ConsistOf(HaveKeyWithValue("address", "localhost:9191")))
+		})
+
+		It("Should write nothing for a host that is not this computer", func() {
+			cmd := &cobra.Command{}
+			cmdstart.AddFlags(cmd)
+			Expect(cmd.ParseFlags([]string{"--listen=core.example.com:9090"})).
+				To(Succeed())
+			Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+			viper.Set("encrypt", true)
+			Expect(service.WriteConfig(GinkgoWriter, path)).
+				To(MatchError(validate.ErrValidation))
+			Expect(path).ToNot(BeAnExistingFile())
+		})
+
+		DescribeTable("Should write nothing beside one file of a CA pair",
+			func(gone, left string) {
+				certs := GinkgoT().TempDir()
+				Expect(MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					CertsDir: certs,
+					KeySize:  testutil.SmallKeySize,
+				})).CreateCAPair()).To(Succeed())
+				Expect(os.Remove(filepath.Join(certs, gone))).To(Succeed())
+				before := testutil.ReadDir(certs)
+				cmd := &cobra.Command{}
+				cmdstart.AddFlags(cmd)
+				Expect(cmd.ParseFlags([]string{"--certs-dir=" + certs})).To(Succeed())
+				Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+				viper.Set("encrypt", true)
+				Expect(service.WriteConfig(GinkgoWriter, path)).To(And(
+					MatchError(
+						func(err error) bool { return errors.Is(err, cert.ErrInvalid) },
+						"cert.ErrInvalid",
+					),
+					MatchError(ContainSubstring("has "+left+" but not "+gone)),
+				))
+				Expect(path).ToNot(BeAnExistingFile())
+				Expect(testutil.ReadDir(certs)).To(Equal(before))
+			},
+			Entry("the certificate", "ca.key", "ca.crt"),
+			Entry("the key", "ca.crt", "ca.key"),
+		)
+
+		It("Should leave the certificates folder to the Core", func() {
+			certs := filepath.Join(GinkgoT().TempDir(), "certs")
+			encrypted("--certs-dir=" + certs)
+			Expect(certs).ToNot(BeAnExistingFile())
+		})
+
+		It("Should keep a config file that exists, byte for byte", func() {
+			const config = "# Ask Ana before a change.\nlisten:   localhost:9091\n" +
+				"insecure: true\n"
+			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
+			Expect(os.WriteFile(path, []byte(config), 0o600)).To(Succeed())
+			encrypted()
+			Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo(config))
+		})
+	})
+
 	Describe("File system errors", func() {
 		BeforeEach(func() {
 			if runtime.GOOS == "windows" {
@@ -98,7 +199,9 @@ var _ = Describe("WriteConfig", func() {
 			parent := filepath.Join(GinkgoT().TempDir(), "file")
 			Expect(os.WriteFile(parent, nil, 0o600)).To(Succeed())
 			path = filepath.Join(parent, "config.yaml")
-			Expect(service.WriteConfig(path)).To(MatchError(syscall.ENOTDIR))
+			Expect(
+				service.WriteConfig(GinkgoWriter, path),
+			).To(MatchError(syscall.ENOTDIR))
 		})
 
 		It("Should fail when the folder cannot be made", func() {
@@ -106,7 +209,9 @@ var _ = Describe("WriteConfig", func() {
 			Expect(
 				os.Symlink(filepath.Join(GinkgoT().TempDir(), "missing"), dir),
 			).To(Succeed())
-			Expect(service.WriteConfig(filepath.Join(dir, "config.yaml"))).
+			Expect(
+				service.WriteConfig(GinkgoWriter, filepath.Join(dir, "config.yaml")),
+			).
 				To(MatchError(fs.ErrExist))
 		})
 
@@ -114,7 +219,9 @@ var _ = Describe("WriteConfig", func() {
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.Symlink(filepath.Join(GinkgoT().TempDir(), "a", "b"), path)).
 				To(Succeed())
-			Expect(service.WriteConfig(path)).To(MatchError(fs.ErrNotExist))
+			Expect(
+				service.WriteConfig(GinkgoWriter, path),
+			).To(MatchError(fs.ErrNotExist))
 		})
 	})
 })

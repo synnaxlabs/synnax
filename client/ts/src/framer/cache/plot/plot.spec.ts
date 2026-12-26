@@ -21,7 +21,7 @@ import {
   TimeStamp,
   type Window,
 } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -1280,6 +1280,35 @@ describe("Plot", () => {
     }
   });
 
+  it("should draw the other channels when the Core refuses one", async () => {
+    const core = new SyntheticCore({
+      rate: Rate.hz(100),
+      start: START,
+      now: START.add(TimeSpan.minutes(10)),
+      channels: 2,
+    });
+    const [allowed, refused] = core.data.map(({ key }) => key);
+    const { subscribe, close } = createPlot(core, async (tr, keys, reduction) => {
+      if (keys.includes(refused)) throw new AccessDeniedError("no read access");
+      return await core.readTimed(tr, keys, reduction);
+    });
+    const [a, b] = [allowed, refused].map((key) =>
+      subscribe(key, dynamicWindow(TimeSpan.minutes(8)), TILED),
+    );
+    try {
+      await expect.poll(() => a.value().status.variant, POLL).toBe("success");
+      expect(a.value().series.length).toBeGreaterThan(0);
+      await expect
+        .poll(() => b.value().status, POLL)
+        .toMatchObject({
+          variant: "error",
+          description: "You do not have permission to do that. no read access",
+        });
+    } finally {
+      await close();
+    }
+  });
+
   it("should stop reading raw samples after a definitive failure", async () => {
     const core = createCore();
     let reads = 0;
@@ -1720,71 +1749,6 @@ describe("Plot", () => {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
         expect(points.value().series.length).toBeGreaterThan(0);
         expect(points.value().time).toBeUndefined();
-      } finally {
-        await close();
-      }
-    });
-
-    // Refuses the time of each tile that starts before end. The other tiles land last.
-    const refuseBefore =
-      (core: SyntheticCore, end: TimeStamp): cacheReader.Remote =>
-      async (tr, keys, reduction) => {
-        const frame = await core.readTimed(tr, keys, reduction);
-        if (reduction == null) return frame;
-        if (!tr.start.before(end)) await sleep.sleep(TimeSpan.milliseconds(20));
-        else
-          vi.spyOn(frame, "time").mockImplementation(() => {
-            throw new AccessDeniedError("no access to the time");
-          });
-        return frame;
-      };
-
-    it("should give the refusal of any tile's time, whichever lands last", async () => {
-      const core = createCore();
-      const middle = START.add(TimeSpan.minutes(4));
-      const { subscribe, close } = createPlot(core, refuseBefore(core, middle));
-      const points = subscribe(core.data[0].key, staticWindow(home), TILED);
-      try {
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().series.series.length).toBeGreaterThan(1);
-        expect(points.value().timeStatus).toMatchObject({
-          variant: "error",
-          description: expect.stringContaining("no access to the time"),
-        });
-      } finally {
-        await close();
-      }
-    });
-
-    it("should keep the refusal of a tile's time while the stream grows", async () => {
-      const core = createCore();
-      const { store, joins, subscribe, close } = createPlot(
-        core,
-        refuseBefore(core, core.now()),
-      );
-      const { key } = core.data[0];
-      const window = dynamicWindow(TimeSpan.minutes(9));
-      // The index joins first, so the data's buffer starts inside the index's buffer.
-      subscribe(core.index.key, window, TILED);
-      try {
-        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        const points = subscribe(key, window, TILED);
-        await expect.poll(() => joins.joined(key), POLL).toBe(true);
-        core.advance(TimeSpan.milliseconds(100));
-        const servesBuffer = (): boolean =>
-          points.value().series.series.at(-1) === leadingOf(store, key);
-        await expect.poll(servesBuffer, POLL).toBe(true);
-        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        const before = points.value();
-        expect(before.timeStatus?.variant).toBe("error");
-        core.advance(TimeSpan.milliseconds(100));
-        await expect
-          .poll(() => points.value().end?.after(before.end!), POLL)
-          .toBe(true);
-        // The snapshot grew in place, with no rebuild.
-        expect(points.value().series).toBe(before.series);
-        expect(points.value().timeStatus).toBe(before.timeStatus);
       } finally {
         await close();
       }

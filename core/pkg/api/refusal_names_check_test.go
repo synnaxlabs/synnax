@@ -11,6 +11,7 @@ package api_test
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -42,8 +43,8 @@ type writerClient = freightertestutil.ClientStream[
 
 var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 	var (
-		holder  = control.Subject{Key: "holder", Name: "Holder"}
-		refused = control.Subject{Key: "refused", Name: "Refused"}
+		holder  = control.Subject{Name: "Holder"}
+		refused = control.WriterSubject{Name: "Refused"}
 		// data and other are the channels of keys, other the first one.
 		data  channel.Channel
 		other channel.Channel
@@ -74,14 +75,22 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		}))
 	})
 
-	// hold opens a writer of the holder on held from 10s, open until the spec ends.
-	hold := func(ctx SpecContext, held channel.Keys) {
+	// printed is the pattern of a subject in an error: its name, then the key that the
+	// Core made.
+	printed := func(name string) string {
+		return regexp.QuoteMeta("["+name+"]") + "<[0-9a-f-]{36}>"
+	}
+
+	// hold opens a writer of the holder in mode on held from 10s, open until the spec
+	// ends.
+	hold := func(ctx SpecContext, held channel.Keys, mode framer.WriterMode) {
 		GinkgoHelper()
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
 			ControlSubject: holder,
 			Start:          10 * telem.SecondTS,
 			Keys:           held,
 			Authorities:    []control.Authority{200},
+			Mode:           mode,
 		}))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 	}
@@ -111,7 +120,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 
 	DescribeTable("Should name the refused channel of a writer open",
 		func(ctx SpecContext, held func() channel.Keys, named func() channel.Channel) {
-			hold(ctx, held())
+			hold(ctx, held(), framer.WriterModePersistStream)
 			client, done := write(ctx, apiframer.WriterConfig{
 				ControlSubject:    refused,
 				Keys:              keys,
@@ -127,13 +136,13 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			Expect(got).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
 				MatchError(control.ErrHeld),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: %s has no control authority - it is currently held "+
+				MatchError(MatchRegexp(
+					"^channel %q: %s has no control authority - it is currently held "+
 						"by %s",
 					named().Name,
-					refused,
-					holder,
-				))),
+					printed(refused.Name),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
@@ -152,7 +161,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		ctx SpecContext,
 	) {
 		held := channel.Keys{data.Key()}
-		hold(ctx, held)
+		hold(ctx, held, framer.WriterModePersistStream)
 		client, done := write(ctx, apiframer.WriterConfig{
 			ControlSubject: refused,
 			Keys:           held,
@@ -181,10 +190,10 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 				"channel %q: cannot write to time range ",
 				data.Name,
 			))),
-			MatchError(ContainSubstring(fmt.Sprintf(
+			MatchError(MatchRegexp(
 				"because writer %s holds it",
-				holder,
-			))),
+				printed(holder.Name),
+			)),
 		))
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
@@ -192,21 +201,22 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 
 	DescribeTable("Should name the refused channel of a delete over a held range",
 		func(ctx SpecContext, held func() channel.Keys, named func() channel.Channel) {
-			hold(ctx, held())
-			bounds := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
+			hold(ctx, held(), framer.WriterModePersistOnly)
+			start := 10 * telem.SecondTS
 			err := post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
 				Keys:   keys,
-				Bounds: bounds,
+				Bounds: start.Range(13 * telem.SecondTS),
 			}, nil)
 			AddReportEntry("delete refusal", err.Error())
 			Expect(err).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
-				MatchError(HavePrefix(fmt.Sprintf(
-					"channel %q: cannot access time range %s because writer %s holds it",
+				MatchError(MatchRegexp(
+					"^channel %q: cannot access time range %s because writer %s holds it",
 					named().Name,
-					bounds,
-					holder,
-				))),
+					// The holder wrote nothing, so it holds only its start.
+					regexp.QuoteMeta(start.Range(start+1).String()),
+					printed(holder.Name),
+				)),
 			))
 		},
 		Entry(
@@ -220,6 +230,42 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 			func() channel.Channel { return data },
 		),
 	)
+
+	It("Should name the channel of a delete over a recording and newer data", func(
+		ctx SpecContext,
+	) {
+		key := data.Key()
+		// record opens a writer of data and commits a sample at from.
+		record := func(from telem.TimeStamp) *framer.Writer {
+			GinkgoHelper()
+			w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: holder,
+				Start:          from,
+				Keys:           channel.Keys{key},
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[key], key},
+				[]telem.Series{telem.NewSeriesV(from), telem.NewSeriesV[float32](1)},
+			))).To(BeTrue())
+			MustCommit(w)
+			return w
+		}
+		Expect(record(20 * telem.SecondTS).Close()).To(Succeed())
+		DeferClose(record(10 * telem.SecondTS))
+		// The delete takes no sample until the first one of the recording is saved.
+		Eventually(func() error {
+			return post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+				Keys:   channel.Keys{key},
+				Bounds: telem.TimeRangeMax,
+			}, nil)
+		}).Should(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(HavePrefix(fmt.Sprintf("channel %q: ", data.Name))),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"the channel also holds newer data from %v", 20*telem.SecondTS,
+			))),
+		))
+	})
 
 	It("Should refuse a rename to a name that another channel holds", func() {
 		err := post(rootToken, "/api/v1/channel/dispatch", map[string]any{

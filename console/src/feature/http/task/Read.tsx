@@ -450,7 +450,7 @@ const Endpoints: FC<EndpointsProps> = ({
   const { push } = PForm.useFieldList(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const stored = Server.storedOf(device, storedEndpoints(messages, endpoints));
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -469,12 +469,7 @@ const Endpoints: FC<EndpointsProps> = ({
       ep.messages.length === 1
         ? ICD.Stored.channels(held, source, ep.messages[0].message)
         : (ICD.Stored.of(held, source, read)?.channels ?? {});
-    return ICD.Stored.bindingsOf(
-      channels,
-      fields,
-      ICD.writtenChannels(all),
-      storedChannels,
-    );
+    return ICD.Stored.bindingsOf(channels, fields, ICD.writtenChannels(all), dataTypes);
   };
 
   const {

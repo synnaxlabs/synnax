@@ -923,7 +923,7 @@ describe("Read", () => {
     expect(screen.getByRole("option", { name: /0x6070:01/ })).toBeTruthy();
   });
 
-  it("should create data channels with no index, update the slave, and save the task", async () => {
+  it("should create data channels, update the slave, and save the task", async () => {
     const identifier = createIdentifier();
     const namedChannel = uniqueName("ecat_named");
     const second = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
@@ -958,8 +958,6 @@ describe("Read", () => {
     expect(statusChannel.dataType.toString()).toBe("uint16");
     const namedRetrieved = await client.channels.retrieve(named.channel);
     expect(namedRetrieved.name).toBe(namedChannel);
-
-    expect([statusChannel.index, namedRetrieved.index]).toEqual([0, 0]);
 
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([

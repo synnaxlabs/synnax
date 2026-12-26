@@ -415,20 +415,6 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
-<Problem.Cause>
-
-Another module writes to a channel on the index channel of the old state channels of
-this module.
-
-</Problem.Cause>
-<Problem.Fix>
-
-Change the [identifier](/reference/hardware/devices#identifiers) of the module.
-
-</Problem.Fix>
-</Problem.Item>
-
 </Problem.List>
 
 For errors that stop every task on a port, such as `Failed to reach SAFE-OP` or

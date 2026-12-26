@@ -51,10 +51,20 @@ func readoutNode(
 	switch v := old.Variant.(type) {
 	case v13.ValueNodeConfig:
 		labeled, staleness = v.LabeledConfig, v.StalenessConfig
-		n.NumericTelemConfig = v.NumericTelemConfig
+		numeric, err := autoMigrateV13NumericTelemConfigToVisNumericTelemConfig(
+			ctx, v.NumericTelemConfig,
+		)
+		if err != nil {
+			return ReadoutNodeConfig{}, false, err
+		}
+		n.NumericTelemConfig = numeric
 		n.StrokeColor = fixed(v.StrokeColor)
 		n.TextColor = fixed(v.TextColor)
-		n.FillColor = fixed(v.FillColor)
+		// v13 painted the fill of a value with bands only below the lowest one, and a
+		// readout paints its fill behind every value.
+		if len(v.Redline.Bands) == 0 {
+			n.FillColor = fixed(v.FillColor)
+		}
 		redline, err := color.MigrateScale(ctx, v.Redline)
 		if err != nil {
 			return ReadoutNodeConfig{}, false, err
@@ -87,9 +97,7 @@ func readoutNode(
 	if n.LabeledConfig, err = MigrateLabeledConfig(ctx, labeled); err != nil {
 		return ReadoutNodeConfig{}, false, err
 	}
-	if n.StalenessConfig, err = MigrateStalenessConfig(ctx, staleness); err != nil {
-		return ReadoutNodeConfig{}, false, err
-	}
+	n.StalenessTimeout = staleness.StalenessTimeout
 	return n, true, nil
 }
 

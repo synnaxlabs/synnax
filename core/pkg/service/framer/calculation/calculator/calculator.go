@@ -87,6 +87,12 @@ type Calculator struct {
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
+	// status is the last status that Group reported, without the skipped samples.
+	status Status
+	// skips holds each channel with samples that the calculator did not use, once.
+	skips []stlchannels.Skip
+	// savedSkips counts the skips that the last saved status names.
+	savedSkips int
 }
 
 // joinState is what a calculator and its join node tell each other during a step.
@@ -531,25 +537,30 @@ func openGuest(
 ) (*wasm.Module, runtime.Budget, error) {
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	*closers = append(*closers, wasmRT.Close)
-	statefulMod, err := stateful.NewHost(ctx, wasmRT, cs.series, cs.strings)
+	compiled, err := wasmRT.CompileModule(ctx, mod.WASM)
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	if _, err = series.NewHost(ctx, wasmRT, cs.series); err != nil {
-		return nil, runtime.Budget{}, err
-	}
-	stringsMod, err := stlstrings.NewHost(ctx, wasmRT, cs.strings, nil)
+	hostRT := wasm.ImportedOnly(wasmRT, compiled)
+	statefulMod, err := stateful.NewHost(ctx, hostRT, cs.series, cs.strings)
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	if _, err = stlmath.NewHost(ctx, wasmRT); err != nil {
+	if _, err = series.NewHost(ctx, hostRT, cs.series); err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	errorsMod, err := stlerrors.NewHost(ctx, wasmRT, nil)
+	stringsMod, err := stlstrings.NewHost(ctx, hostRT, cs.strings, nil)
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	guest, err := wasmRT.Instantiate(ctx, mod.WASM)
+	if _, err = stlmath.NewHost(ctx, hostRT); err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	errorsMod, err := stlerrors.NewHost(ctx, hostRT, nil)
+	if err != nil {
+		return nil, runtime.Budget{}, err
+	}
+	guest, err := wasmRT.InstantiateModule(ctx, compiled, wazero.NewModuleConfig())
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}

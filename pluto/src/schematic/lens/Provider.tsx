@@ -89,3 +89,21 @@ export const useHover = (): ((key: string | null) => void) => {
   const store = use(Context);
   return (key) => store?.setHovered(key);
 };
+
+/** @returns the lens in effect, a preview included. It is all outside a schematic. */
+export const useKey = (): Key => {
+  const store = use(Context);
+  return useSyncExternalStore(
+    store?.subscribe ?? subscribeNone,
+    () => store?.getLens() ?? "all",
+  );
+};
+
+/** Keeps only the given parts bright, over the lens. Null leaves it to the lens. */
+export const useFocus = (parts: ReadonlySet<string> | null): void => {
+  const store = use(Context);
+  useLayoutEffect(() => {
+    store?.setFocus(parts);
+    return () => store?.setFocus(null);
+  }, [store, parts]);
+};

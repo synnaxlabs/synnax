@@ -338,7 +338,7 @@ export const renderLinkHook = async <H,>(
 
 /**
  * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
- * @throws if the handler opens no modal.
+ * @throws if the handler does not open exactly one modal.
  */
 export const renderLinkedModal = async (
   useLink: () => (params: { client: Client; key: string }) => Promise<void>,
@@ -347,8 +347,8 @@ export const renderLinkedModal = async (
 ): Promise<void> => {
   const { handler, modals } = await renderLinkHook(useLink);
   await handler({ client, key });
+  assert.lengthOf(modals.getState(), 1);
   const [entry] = modals.getState();
-  assertDefined(entry);
   const { wrapper } = await createConsoleWrapper({ client });
   await act(async () => {
     render(
@@ -386,7 +386,12 @@ const createRemoteFactory = (client: Client): telem.Factory => {
   const feed = client.openFeed();
   onTestFinished(async () => await feed.close());
   const { channels } = client;
-  return new telem.RemoteFactory({ feed, channels, now: () => TimeStamp.now() });
+  return new telem.RemoteFactory({
+    feed,
+    channels,
+    timesWithData: async (tr, key) => await client.timesWithData(tr, key),
+    now: () => TimeStamp.now(),
+  });
 };
 
 export interface CreateConsoleWrapperParams {
@@ -526,11 +531,13 @@ export interface StatusHarness {
   store: TestStore;
   /** Changes the connection status the Synnax context reports. */
   setStatus: (status?: connection.Status) => void;
+  /** Changes the client the Synnax context reports, as a change of the Core does. */
+  setClient: (client: Client | null) => void;
 }
 
 /**
  * Renders the UI the way {@link createStatusConsoleWrapper} wraps it, and lets the spec
- * change the status afterwards.
+ * change the status and the client afterwards.
  */
 export const renderWithStatus = async (
   ui: ReactElement,
@@ -538,13 +545,22 @@ export const renderWithStatus = async (
 ): Promise<StatusHarness> => {
   if (client != null) disableActEnvironment();
   const { wrapper, store } = await createConsoleWrapper({ ...args, client: null });
-  const withStatus = (current?: connection.Status): ReactElement => (
-    <Synnax.TestProvider client={client} status={current}>
-      {ui}
-    </Synnax.TestProvider>
+  const current = { client, status };
+  const wrap = (): ReactElement => (
+    <Synnax.TestProvider {...current}>{ui}</Synnax.TestProvider>
   );
-  const { rerender } = render(withStatus(status), { wrapper });
-  return { store, setStatus: (next) => rerender(withStatus(next)) };
+  const { rerender } = render(wrap(), { wrapper });
+  return {
+    store,
+    setStatus: (next) => {
+      current.status = next;
+      rerender(wrap());
+    },
+    setClient: (next) => {
+      current.client = next;
+      rerender(wrap());
+    },
+  };
 };
 
 const SessionSynnaxProvider = ({ children }: PropsWithChildren): ReactElement => {

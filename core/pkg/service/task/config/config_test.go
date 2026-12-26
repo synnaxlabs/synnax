@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -1014,12 +1015,15 @@ var _ = Describe("Service", func() {
 			upgrade   func(*arctask.Config)
 			// migrated holds the old entry that each call of MigrateEntry got.
 			migrated []msgpack.EncodedJSON
-			// imported holds the name that each call of ImportEntry got.
-			imported  []string
+			// imported holds the name that each call of ImportEntry for an older
+			// file got.
+			imported []string
+			// latest holds the name of each call for a file of the latest version.
+			latest    []string
 			importErr error
 		)
 		BeforeEach(func(ctx SpecContext) {
-			migrated, imported, importErr = nil, nil, nil
+			migrated, imported, latest, importErr = nil, nil, nil, nil
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				return errors.New("ran the reconcile hook in Decode")
@@ -1057,8 +1061,14 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Tx,
 						name string,
+						_ imex.ImportOptions,
+						older bool,
 						c *arctask.Config,
 					) error {
+						if !older {
+							latest = append(latest, name)
+							return nil
+						}
 						imported = append(imported, name)
 						c.Performance = arctask.PerformanceLow
 						return importErr
@@ -1090,7 +1100,7 @@ var _ = Describe("Service", func() {
 			Expect(decoded.Normalize(ctx, db)).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceHigh)))
 			Expect(imported).To(BeEmpty())
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceLow)))
 			Expect(imported).To(Equal([]string{"Tank farm"}))
 		})
@@ -1106,7 +1116,7 @@ var _ = Describe("Service", func() {
 				"module": arcKey,
 			}))
 			MustSucceed(older.Normalize(ctx, db))
-			MustSucceed(older.Import(ctx, db, "Tank farm"))
+			MustSucceed(older.Import(ctx, db, "Tank farm", imex.ImportOptions{}))
 			Expect(migrated).To(HaveExactElements(
 				HaveKeyWithValue("arc_key", arcKey),
 				HaveKeyWithValue("arc_key", arcKey),
@@ -1120,17 +1130,18 @@ var _ = Describe("Service", func() {
 			decoded := MustSucceed(decoding.Decode(
 				ctx, arcversions.Latest, msgpack.EncodedJSON{},
 			))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(Equal(MustSucceed(decoded.Normalize(ctx, db))))
 			Expect(migrated).To(BeEmpty())
 			Expect(imported).To(BeEmpty())
+			Expect(latest).To(Equal([]string{"Tank farm"}))
 		})
 
 		It("Should return the error of an import", func(ctx SpecContext) {
 			reconcile = infallible(func(*arctask.Config) {})
 			importErr = errors.New("no import")
 			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				Error().To(MatchError(importErr))
 		})
 
@@ -1253,7 +1264,7 @@ var _ = Describe("Registry", func() {
 		It("Should route each store by its type", func() {
 			reg := MustSucceed(config.NewRegistry(store))
 			Expect(reg.IsZero()).To(BeFalse())
-			Expect(MustBeOk(reg.Store(testType))).To(BeIdenticalTo(store))
+			Expect(MustBeOK(reg.Store(testType))).To(BeIdenticalTo(store))
 			Expect(reg.Types()).To(ConsistOf(testType))
 		})
 
@@ -1317,11 +1328,14 @@ var _ = Describe("With a detach reference", func() {
 			},
 		)
 	}
-	openService := func(ctx SpecContext) *config.Service[arctask.Config, *arctask.Config] {
+	openService := func(
+		ctx SpecContext,
+		cfgs ...config.ServiceConfig[arctask.Config, *arctask.Config],
+	) *config.Service[arctask.Config, *arctask.Config] {
 		GinkgoHelper()
 		return MustOpen(config.OpenService(
 			ctx,
-			config.ServiceConfig[arctask.Config, *arctask.Config]{
+			append([]config.ServiceConfig[arctask.Config, *arctask.Config]{{
 				DB:          ldb,
 				Type:        testType,
 				Ladder:      arcversions.ConfigLadder,
@@ -1331,7 +1345,7 @@ var _ = Describe("With a detach reference", func() {
 				References: []gorp.Reference[uuid.UUID, *arctask.Config]{
 					reference(),
 				},
-			},
+			}}, cfgs...)...,
 		))
 	}
 	createTarget := func(ctx SpecContext) target {
@@ -1371,6 +1385,52 @@ var _ = Describe("With a detach reference", func() {
 		It("Should keep a reference whose target exists", func(ctx SpecContext) {
 			t := createTarget(ctx)
 			Expect(normalize(ctx, t.Key)["arc_key"]).To(Equal(t.Key.String()))
+		})
+
+		It("Should drop a reference with no target after the steps that read it", func(
+			ctx SpecContext,
+		) {
+			var read []uuid.UUID
+			svc := openService(
+				ctx,
+				config.ServiceConfig[arctask.Config, *arctask.Config]{
+					MigrateEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ msgpack.EncodedJSON,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+					ImportEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						_ string,
+						_ imex.ImportOptions,
+						_ bool,
+						c *arctask.Config,
+					) error {
+						read = append(read, c.ArcKey)
+						return nil
+					},
+				},
+			)
+			key := uuid.New()
+			older := func() config.Decoded {
+				GinkgoHelper()
+				return MustSucceed(svc.Decode(
+					ctx,
+					arcversions.ConfigLadder.First-1,
+					msgpack.EncodedJSON{"arc_key": key.String()},
+				))
+			}
+			dropped := HaveKeyWithValue("arc_key", uuid.Nil().String())
+			Expect(older().Normalize(ctx, ldb)).To(dropped)
+			Expect(
+				older().Import(ctx, ldb, "Tank farm", imex.ImportOptions{}),
+			).To(dropped)
+			Expect(read).To(HaveExactElements(key, key, key))
 		})
 	})
 
@@ -1723,13 +1783,13 @@ var _ = Describe("Holders", func() {
 
 	It("Should return the task whose config record a target names", func() {
 		key := uuid.New()
-		id := MustBeOk(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
+		id := MustBeOK(holders.TaskOf(gorp.NewTarget(config.TableName(testType), key)))
 		Expect(id).To(Equal(task.ResourceID(key)))
 	})
 
 	It("Should return the task whose record in a named table a target names", func() {
 		key := uuid.New()
-		Expect(MustBeOk(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
+		Expect(MustBeOK(holders.TaskOf(gorp.NewTarget("arc_drift", key)))).
 			To(Equal(task.ResourceID(key)))
 	})
 

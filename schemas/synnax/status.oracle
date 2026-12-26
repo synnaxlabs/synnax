@@ -85,7 +85,8 @@ Status struct<Details?, V extends Variant = Variant> {
         """
     }
     time        telem.TimeStamp = now {
-        @doc value "is the timestamp when the status was created."
+        @doc value    "is the timestamp when the status was created."
+        @index sorted
     }
     details     Details         {
         @doc value  """

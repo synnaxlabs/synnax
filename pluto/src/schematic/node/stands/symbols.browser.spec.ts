@@ -207,6 +207,54 @@ describe("Test stands", () => {
     },
   );
 
+  describe("spare fuel port of the thruster", () => {
+    // Reports whether a wall crosses the axis of the port anywhere in its neck.
+    const isClosed = async (port: string, held: string[]): Promise<boolean> => {
+      const widths = new Map(held.map((key) => [key, Tube.DEFAULT_WIDTH]));
+      const { handles } = resolveBuiltin("thruster", widths, 1).spec!;
+      const { orientation, position } = handles.find(({ key }) => key === port)!;
+      const container = await draw("thruster", active(1), widths, 1);
+      const svg = await vi.waitUntil(() =>
+        container.querySelector<SVGSVGElement>("svg[viewBox]"),
+      );
+      const { width, height } = svg.viewBox.baseVal;
+      const { e, f } = svg
+        .querySelector<SVGGElement>("g[transform]")!
+        .transform.baseVal.consolidate()!.matrix;
+      const [dx, dy] = INWARD[orientation];
+      const walls = [...svg.querySelectorAll<SVGPathElement>(".pluto-stand__wall")];
+      const steps = Array.from({ length: 13 }, (_, i) => i * 0.25);
+      return steps.some((step) => {
+        const at = new DOMPoint(
+          width * position.x - e + dx * step,
+          height * position.y - f + dy * step,
+        );
+        return walls.some((wall) => wall.isPointInStroke(at));
+      });
+    };
+
+    it.each([
+      { held: ["1", "3"], port: "4", closed: true },
+      { held: ["1", "3"], port: "3", closed: false },
+      { held: ["1", "4"], port: "3", closed: true },
+      { held: ["3", "4"], port: "4", closed: false },
+      { held: ["1"], port: "3", closed: false },
+      { held: ["1"], port: "4", closed: false },
+    ])("should be closed = $closed at $port with lines at $held", async (c) => {
+      expect(await isClosed(c.port, c.held)).toBe(c.closed);
+    });
+
+    it("should keep its handle in place when it closes", () => {
+      const at = (held: string[]) =>
+        resolveBuiltin(
+          "thruster",
+          new Map(held.map((key) => [key, Tube.DEFAULT_WIDTH])),
+          1,
+        ).spec!.handles.find(({ key }) => key === "4")!.position;
+      expect(at(["1", "3"])).toEqual(at(["1", "3", "4"]));
+    });
+  });
+
   it.each(["gas_generator", "thruster", "injector"])(
     "should join the walls of %s without exposed caps at any zoom",
     async (name) => {
@@ -267,11 +315,12 @@ describe("Test stands", () => {
     });
 
     it("should flange an axial fan to the width of its pipe", async () => {
+      const flange = ".pluto--solid:not(.pluto-stand__rest)";
       const heights: number[] = [];
       for (const tube of [6, 20]) {
         const node = await renderOnPipe("axial_fan", tube);
-        await vi.waitUntil(() => node.querySelector(".pluto--solid"));
-        heights.push(height(node, ".pluto--solid"));
+        await vi.waitUntil(() => node.querySelector(flange));
+        heights.push(height(node, flange));
       }
       expect(heights[1] - heights[0]).toBeCloseTo(14, 0);
     });

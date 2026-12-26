@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -31,11 +33,11 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		masters = MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		masters = MustOpen(master.OpenService(ctx, hardware.Config{
 			DB:     env.Node.DB,
 			Status: env.Status,
 		}))
-		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
+		svc = MustOpen(slave.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
 			Signals: env.Provider,
@@ -89,5 +91,20 @@ var _ = Describe("Signals", Ordered, func() {
 				)
 			})
 		})
+	})
+
+	It("Should publish a create when a channel that a slave holds is deleted", func(
+		ctx SpecContext,
+	) {
+		s := create(ctx)
+		svctestutil.ExpectCreateOnChannelDelete(
+			ctx,
+			env,
+			"sy_ethercat_slave_action_set",
+			func(ch channel.Key) *slave.Slave {
+				s.ReadBindings = []slave.ReadBinding{{Index: 0x6000, Channel: ch}}
+				return &s
+			},
+		)
 	})
 })

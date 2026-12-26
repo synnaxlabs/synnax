@@ -38,9 +38,9 @@ import (
 // sample of a channel has another type, every column of the channel takes a group of
 // its own. Each group sets wf_xcolumns to mark its first channel as its time channel.
 // UUID, bytes, and JSON samples become TDMS strings in their text form. A latest or
-// earliest read holds only the newest or oldest rows. A read of a channel with no time,
-// or a read under a limit reduction, fails before the first byte. A read that fails
-// after the first byte truncates the body.
+// earliest read holds only the newest or oldest rows. A read of a channel with no time
+// or of a video channel, or a read under a limit reduction, fails before the first
+// byte. A read that fails after the first byte truncates the body.
 func NewTDMSEncoder() http.Encoder { return tdmsEncoder{} }
 
 type tdmsEncoder struct{}
@@ -55,7 +55,7 @@ func (tdmsEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) err
 	if err != nil {
 		return err
 	}
-	f, err := newTDMSFile(res)
+	f, err := newTDMSFile(ctx, res)
 	if err != nil {
 		return err
 	}
@@ -168,8 +168,8 @@ type tdmsOutput struct {
 	times []byte
 }
 
-func newTDMSFile(res ReadResponse) (*tdmsFile, error) {
-	columns, err := newColumns(res)
+func newTDMSFile(ctx context.Context, res ReadResponse) (*tdmsFile, error) {
+	columns, err := newColumns(ctx, res)
 	if err != nil {
 		return nil, err
 	}
@@ -247,11 +247,10 @@ func (o *tdmsOutput) own(name string) {
 	o.timePath = tdmsPath(name, timeColumn)
 }
 
-// tdmsNames returns the name each of channels takes in the file: its own
-// name, or its name and key when another channel or the time channel shares the name,
-// or when the name is the name of a column of another channel's samples of another
-// type. It returns a validation error when two channels or columns can still take the
-// same name.
+// tdmsNames returns the name each of channels takes in the file: its own name, or its
+// name and key when another channel or the time channel shares the name, or when the
+// name is the name of a column of another channel's samples of another type. It returns
+// a validation error when two channels or columns can still take the same name.
 func tdmsNames(channels []channel.Channel) (map[channel.Key]string, error) {
 	counts := map[string]int{timeColumn: 1}
 	for _, ch := range channels {
@@ -588,9 +587,6 @@ func (f *tdmsFile) next() (*tdmsChannel, int) {
 // commonStamps returns the number of stamps that a and b share from their first on.
 func commonStamps(a, b []telem.TimeStamp) int {
 	n := min(len(a), len(b))
-	if slices.Equal(a[:n], b[:n]) {
-		return n
-	}
 	for i := range n {
 		if a[i] != b[i] {
 			return i

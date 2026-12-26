@@ -115,7 +115,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		GinkgoHelper()
 		v := virtual(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
 		Expect(clockOf(ctx, out)).To(BeZero())
 		return out
 	}
@@ -149,7 +148,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			nil,
 		))
 		Expect(c.Primary).To(BeNil())
-		Expect(next.Index()).To(BeZero())
 		Expect(clockOf(ctx, next)).To(BeZero())
 	})
 
@@ -157,7 +155,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		"its chain of primaries", func(ctx SpecContext) {
 		s := stored(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
 		Expect(clockOf(ctx, out)).To(Equal(compiler.PickedClock))
 		s2 := stored(ctx, unique())
 		c, next := MustSucceed2(calculate(
@@ -167,7 +164,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			new(out.Key()),
 		))
 		Expect(c.Primary).To(HaveValue(Equal(out.Key())))
-		Expect(next.Index()).To(BeZero())
 		Expect(clockOf(ctx, next)).To(Equal(compiler.PickedClock))
 	})
 })

@@ -17,18 +17,20 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // timeStamper adds the time of each group that a frame lacks, and checks the time of
 // each frame. ArrivalTimed stamps a group on arrival: a series spaces its stamps 1ns
 // apart and starts after the last stamp of its group, so the stamps of a group rise
-// across frames. TimeOf takes the stamps of the source, so a frame holds no time. It is
-// not safe for concurrent use.
+// across frames. It is not safe for concurrent use.
 type timeStamper struct {
 	groups []*stampGroup
 	// groupOf maps the clock of each group and each of its channels to the group.
 	groupOf map[cesium.ChannelKey]stampKey
 	kind    stampKind
+	// timeOf is the time_of source of the writer, or zero.
+	timeOf channel.Key
 	// frame counts the frames that stamp scans, so each channel of a group counts once
 	// per frame.
 	frame uint64
@@ -42,8 +44,6 @@ const (
 	stampSupplied stampKind = iota
 	// stampArrival stamps each group of a frame, and fails a frame that holds time.
 	stampArrival
-	// stampTimeOf fails a frame that holds time, and adds nothing.
-	stampTimeOf
 )
 
 type stampKey struct {
@@ -80,12 +80,10 @@ func newTimeStamper(cfg Config, picked PickedClocks) *timeStamper {
 	st := &timeStamper{
 		groupOf: make(map[cesium.ChannelKey]stampKey, len(picked)+1),
 		kind:    stampSupplied,
+		timeOf:  cfg.TimeOf,
 	}
-	switch {
-	case cfg.arrivalTimed():
+	if cfg.arrivalTimed() {
 		st.kind = stampArrival
-	case cfg.TimeOf != 0:
-		st.kind = stampTimeOf
 	}
 	groups := cfg.TimeGroups
 	if len(groups) == 0 {
@@ -176,11 +174,7 @@ func (st *timeStamper) check(fr cesium.Frame, g *stampGroup) (bool, error) {
 	switch st.kind {
 	case stampSupplied:
 		if lacks {
-			return false, channelInvalid(
-				g.firstPresent(fr),
-				`has no time in the write. Add "time", or open the writer with `+
-					`arrival_timed or time_of`,
-			)
+			return false, st.noTimeError(g.firstPresent(fr))
 		}
 		return false, nil
 	case stampArrival:
@@ -191,18 +185,26 @@ func (st *timeStamper) check(fr cesium.Frame, g *stampGroup) (bool, error) {
 			)
 		}
 		return lacks, nil
-	case stampTimeOf:
-		if g.clockAt >= 0 {
-			return false, channelInvalid(
-				g.keys[0],
-				`takes its time from its time_of channel, so a write cannot hold `+
-					`"time"`,
-			)
-		}
-		return false, nil
 	default:
 		panic(errors.Newf("writer: unknown stamp kind %d", st.kind))
 	}
+}
+
+// noTimeError returns the error of a frame that holds samples of key without their
+// time.
+func (st *timeStamper) noTimeError(key channel.Key) error {
+	if st.timeOf == 0 {
+		return channelInvalid(
+			key,
+			`has no time in the write. Add "time", or open the writer with `+
+				`arrival_timed`,
+		)
+	}
+	return channel.Error{Key: key, Err: errors.Wrap(
+		channel.Error{Key: st.timeOf, Err: validate.ErrValidation},
+		`has no time in the write. Add the "time" of each sample, as you read it from `+
+			`the time_of channel`,
+	)}
 }
 
 // next returns the next dataLen stamps of the group, from now or after its last stamp.

@@ -8,16 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { act } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
-import { createChannelTelem } from "@/schematic/node/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
@@ -43,7 +42,6 @@ const REGISTRY = {
   ...stateIndicator.REGISTRY,
   ...stringValue.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const Probe = (): ReactElement => (
@@ -58,7 +56,7 @@ const isFaded = async (
   config: Record<string, unknown>,
 ): Promise<boolean> => {
   const { Node: Symbol } = Node.resolveSpec(variant);
-  const { factory, sources, textSources } = createChannelTelem();
+  const { factory, sources, textSources } = TelemTest.createChannels();
   const Synnax = createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,
@@ -84,17 +82,24 @@ const isFaded = async (
       config={schematic.nodeConfigZ.parse({ variant, ...config })}
     />,
   );
-  // Lets the node connect to its sources before the sample.
-  await act(async () => await sleep.sleep(TimeSpan.milliseconds(100)));
-  await act(async () => {
+  const channels = [config.channel, config.stateChannel].filter(
+    (key): key is channel.Key => typeof key === "number",
+  );
+  await waitFor(() =>
+    channels.forEach((key) =>
+      expect(sources.has(key) || textSources.has(key)).toBe(true),
+    ),
+  );
+  await settleAfter(() => {
     sources.get(STATE)?.setValue(40);
     textSources.get(STATE)?.setValue("Chilldown");
-    await sleep.sleep(TimeSpan.milliseconds(1500));
   });
   return getByTestId("faded").textContent === "true";
 };
 
 describe("Node lens facts", () => {
+  fakeRest();
+
   describe.each<Node.Variant>(["button", "input", "setpoint", "select"])(
     "%s under the controls lens",
     (variant) => {

@@ -90,7 +90,7 @@ var _ = Describe(
 				Start:          seconds(start, start)[0],
 				Sync:           new(true),
 				Authorities:    []control.Authority{10},
-				ControlSubject: control.Subject{Name: name, Key: name},
+				ControlSubject: control.Subject{Name: name},
 			}))
 		}
 		write := func(w *writer.Writer, first, last int, ch channel.Channel) {

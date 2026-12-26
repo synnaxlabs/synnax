@@ -157,7 +157,6 @@ describe("Read", () => {
 
     const coilCh = await client.channels.retrieve(coil.channel);
     expect(coilCh.name).toBe(`${dev.name}_coil_input_0`);
-    expect(coilCh.index).toBe(0);
     const updated = await client.modbus.servers.retrieve({ key: dev.key });
     expect(updated.reads).toContainEqual({
       key: expect.any(String),

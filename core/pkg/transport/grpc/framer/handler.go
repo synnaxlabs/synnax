@@ -88,7 +88,7 @@ func (t frameWriterRequestTranslator) Backward(
 ) (framer.WriterRequest, error) {
 	r := framer.WriterRequest{Command: framer.WriterCommand(msg.Command)}
 	if msg.Config != nil {
-		subj, err := controlpb.SubjectFromPB(msg.Config.ControlSubject)
+		subj, err := controlpb.WriterSubjectFromPB(msg.Config.ControlSubject)
 		if err != nil {
 			return framer.WriterRequest{}, err
 		}
@@ -167,6 +167,8 @@ func (frameWriterResponseTranslator) Forward(
 		Unauthorized: !msg.Authorized,
 		Clocks:       msg.Clocks.Uint32(),
 		Late:         late,
+		Unsaved:      msg.Unsaved,
+		SubjectKey:   msg.SubjectKey,
 	}, nil
 }
 

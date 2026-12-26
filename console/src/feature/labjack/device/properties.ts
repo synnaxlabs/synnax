@@ -19,6 +19,8 @@ import { deep, patch, primitive } from "@synnaxlabs/x";
 import { useRetrieve } from "@/feature/labjack/device/queries";
 import {
   isMux80Port,
+  type Model,
+  MODELS,
   MUX80_ADDRESS_LINES,
   type Properties,
 } from "@/feature/labjack/device/types";
@@ -30,6 +32,7 @@ export interface Target {
   key: labjack.device.Key;
   name: string;
   rack: rack.Key;
+  model: Model;
   configured: boolean;
   properties: Properties;
 }
@@ -171,11 +174,12 @@ export const retrieveTarget = async (
 ): Promise<Target> => {
   if (key == null) throw new NotFoundError("The task has no LabJack device");
   const dev = await client.labjack.devices.retrieve({ key });
-  const { name, rack, identifier } = dev;
+  const { name, rack, model, identifier } = dev;
   return {
     key,
     name,
     rack,
+    model: MODELS[model],
     configured: identifier !== "",
     properties: toProperties(dev),
   };

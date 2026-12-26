@@ -92,6 +92,13 @@ on:
         required: false
         type: boolean
         default: false
+      root_suites:
+        description:
+          The suites, such as ./cmd/update, that run a second time as root on Ubuntu,
+          for specs that skip without root. Separate them with spaces.
+        required: false
+        type: string
+        default: ""
       full_sweep:
         description:
           Whether checks run the full size of each sweep, such as every run key of a
@@ -326,13 +333,14 @@ jobs:
           problem-matchers: true
 
       # The config reports only lines changed since the merge base, which the
-      # complexity linters need until their old findings are split (SY-6110). Every
-      # other linter reports the whole module, so a run still catches a finding on a
-      # line no change touched. Lint compiles the export data of each package, and four
-      # compiles of the Core at once fill the 16 GB of the runner, which then stops.
-      # Lint reads only the export data, so the compiler sends the object code, which is
-      # 98% of each output, to /dev/null. The cache then holds 0.5 GB, not 24 GB, which
-      # a runner with a slow disk unpacks in under a minute, not 25 min.
+      # complexity linters need until the old findings of a module are split (SY-6110).
+      # Every other linter, and each linter in a module with no such findings, reports
+      # the whole module, so a run still catches a finding on a line no change touched.
+      # Lint compiles the export data of each package, and four compiles of the Core at
+      # once fill the 16 GB of the runner, which then stops. Lint reads only the export
+      # data, so the compiler sends the object code, which is 98% of each output, to
+      # /dev/null. The cache then holds 0.5 GB, not 24 GB, which a runner with a slow
+      # disk unpacks in under a minute, not 25 min.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
@@ -341,6 +349,7 @@ jobs:
           GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
+          MODULE: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         # Each shard lints every nth package in path order. Linters that build SSA, such
@@ -364,8 +373,13 @@ jobs:
           packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
-          lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
-          lint --enable-only "$COMPLEXITY" "${packages[@]}"
+          case "$MODULE" in
+            arc/go | cesium | core | oracle)
+              lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+              lint --enable-only "$COMPLEXITY" "${packages[@]}"
+              ;;
+            *) lint --new-from-merge-base= "${packages[@]}" ;;
+          esac
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
@@ -915,6 +929,47 @@ jobs:
             jq -s '[.[][].PreRunStats.SpecsThatWillRun] | add // 0' ginkgo-*.json |
               tr -d '\r' > "$COUNT"
           fi
+          exit "$status"
+        working-directory: ${{ inputs.directory }}
+
+      # sudo runs the binary and not Ginkgo, because root has no Go on its PATH and would
+      # leave its files in the Go caches. Each shard runs the suites that it built.
+      - name: Test as root
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && inputs.root_suites != '' &&
+          steps.build.outputs.suites != '' && env.FILTERED != 'true' }}
+        timeout-minutes: 15
+        shell: bash
+        env:
+          ROOT_SUITES: ${{ inputs.root_suites }}
+          SUITES: ${{ steps.build.outputs.suites }}
+        # A suite with no binary failed to build, which fails the job already. One shard can
+        # hold every listed suite, so their timeouts together fit in that of the step.
+        run: |
+          status=0
+          read -ra roots <<< "$ROOT_SUITES"
+          for suite in "${roots[@]}"; do
+            suite=${suite%/}
+            suite=./${suite#./}
+            if ! compgen -G "$suite/*_test.go" > /dev/null; then
+              echo "::error::root_suites names $suite, which has no tests."
+              status=1
+              continue
+            fi
+            binary=./$(basename "$suite").test
+            [[ " $SUITES " == *" $suite "* && -f $suite/$binary ]] || continue
+            profile=$RUNNER_TEMP/cover-root.out
+            (cd "$suite" && sudo "$binary" --test.timeout=3m \
+              --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
+              --ginkgo.github-output) || status=1
+            if [[ -f $profile ]]; then
+              # Only root can read a profile that root wrote.
+              sudo chmod a+r "$profile"
+              [[ -f cover.out ]] || head -n 1 "$profile" > cover.out
+              tail -n +2 "$profile" >> cover.out
+              sudo rm "$profile"
+            fi
+          done
           exit "$status"
         working-directory: ${{ inputs.directory }}
 

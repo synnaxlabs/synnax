@@ -121,7 +121,7 @@ func (g *groupSizer) samples(
 			}
 		}
 	}
-	if err = iter.Error(); err != nil {
+	if err := iter.Error(); err != nil {
 		return nil, err
 	}
 	maps.Copy(counts, whole)

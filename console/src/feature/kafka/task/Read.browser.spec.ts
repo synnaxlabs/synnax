@@ -5380,7 +5380,7 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should give the old time field a data channel with no index when it reads again", async () => {
+    it("should give the old time field a data channel when it reads again", async () => {
       const sent = { ...createTimeField(), name: "sent_at", pointer: "/sent_at" };
       const logged = { ...createTimeField(), name: "logged_at", pointer: "/logged_at" };
       const temperature = createField("temperature", "float");
@@ -5415,7 +5415,6 @@ describe("Kafka read form", () => {
       );
       await deploy(container, draft.key);
       const read = await retrieveChannel(sent.key);
-      expect([read.isIndex, read.index]).toEqual([false, 0]);
       fireEvent.click(await screen.findByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0].time).toBeUndefined(),
@@ -5841,7 +5840,7 @@ describe("Kafka read form", () => {
       expect((await retrieveBindings(draft.key))[0].channel).toBe(channel);
     });
 
-    it("should create a data channel with no index for a record stamped by Kafka", async () => {
+    it("should create a data channel for a record stamped by Kafka", async () => {
       const temperature = createField("temperature", "float");
       const { container, dev, draft } = await renderRead({ fields: [temperature] });
       const created = await deploy(container, draft.key);
@@ -5850,7 +5849,6 @@ describe("Kafka read form", () => {
       const dataCh = await client.channels.retrieve(binding.channel);
       expect(dataCh.name).toBe(`${dev.name}_oven_temperature`);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
-      expect(dataCh.index).toBe(0);
     });
 
     it("should name and store the channels of each topic apart", async () => {

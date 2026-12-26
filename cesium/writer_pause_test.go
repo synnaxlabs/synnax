@@ -792,15 +792,25 @@ var _ = Describe("Pause moves", func() {
 					Start: next * telem.SecondTS,
 				}))
 				declared := w.Clocks()[0]
-				step(ctx, w, d1, d2, d5)
-				step(ctx, w, d1, d2, d5)
+				// stepAt writes the frame of d1 and d2 at next, and of d5 at the second
+				// at of the source.
+				stepAt := func(at telem.TimeStamp) cesium.Frame {
+					GinkgoHelper()
+					fr := frameAt(declared, next, d1, d2).
+						Append(w.Clocks()[1], telem.NewSeriesSecondsTSV(at)).
+						Append(d5, telem.NewSeriesV(int64(next)))
+					next++
+					return mustWrite(ctx, w, fr)
+				}
+				stepAt(10)
+				stepAt(11)
 				pause(ctx, w, 62, keys(d1), d2)
 				step(ctx, w, d2)
 				mustCommit(ctx, w)
 				// The frame is the 63rd pause of d1. Its sample of d5 moves to the
 				// picked clock, so the plan waits for source to sync the stamps of d5
 				// on idx, and the Write checks the frame again.
-				fr := step(ctx, w, d1, d2, d5)
+				fr := stepAt(12)
 				Expect(syncs.Load()).To(BeEquivalentTo(1))
 				Expect(clockOf(fr, d1)).To(Equal(declared))
 				fr = pause(ctx, w, 1, keys(d1), d2)
@@ -1285,7 +1295,7 @@ var _ = Describe("Pause moves", func() {
 					Expect(all(ctx, d1)).To(Equal([]int64{int64(at)}))
 				})
 
-			It("Should refuse them before they are durable", func(ctx SpecContext) {
+			It("Should leave them before they are durable", func(ctx SpecContext) {
 				w := open(ctx, cesium.WriterConfig{}, d1, d2)
 				step(ctx, w, d1, d2)
 				fr := pause(ctx, w, 64, keys(d1), d2)
@@ -1297,7 +1307,7 @@ var _ = Describe("Pause moves", func() {
 					[]cesium.ChannelKey{d1},
 					nil,
 					telem.NewRangeSeconds(10, int(at)),
-				)).To(MatchError(ContainSubstring("durable")))
+				)).To(Succeed())
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(all(ctx, d1)).To(HaveLen(1 + 64))
 			})

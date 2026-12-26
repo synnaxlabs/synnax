@@ -59,9 +59,7 @@ class MQTTCase(MQTTBrokerCase, ConsoleTaskCase):
             return set()
         keys = {w.channel for w in broker.writes}
         keys.update(c.channel for c in broker.edge_commands)
-        read_keys = [r.channel for r in broker.reads]
-        keys.update(read_keys)
-        keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
+        keys.update(r.channel for r in broker.reads)
         return keys
 
     @staticmethod

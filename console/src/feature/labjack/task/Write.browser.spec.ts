@@ -385,9 +385,7 @@ describe("Write", () => {
       state: aoCh.stateChannel,
     });
     const aoState = await client.channels.retrieve(aoCh.stateChannel);
-    expect([doCmd, doState, aoCmd, aoState].map(({ index }) => index)).toEqual([
-      0, 0, 0, 0,
-    ]);
+    expect(aoState.name).toBe(`${identifier}_DAC0_state`);
   });
 
   it("should honor custom command and state channel names", async () => {
@@ -455,7 +453,7 @@ describe("Write", () => {
     const [original] = first.task.config.channels;
     const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
     await client.tasks.delete(first.draft.key);
-    // The Core refuses to delete a channel that the device holds, so clear it first.
+    // Clear it here too, so the next deploy reads no cached device that holds it.
     await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
       ...deployed.properties,
       DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },

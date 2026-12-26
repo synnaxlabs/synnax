@@ -278,6 +278,28 @@ var _ = Describe("ClockGroups", func() {
 			To(Equal([]channel.Keys{{a}, {b}}))
 	})
 
+	It("Should group by the newest sample of each key, with the keys that have none "+
+		"last", func(ctx SpecContext) {
+		Expect(open(ctx, 10*telem.SecondTS, a, b).Close()).To(Succeed())
+		keys := channel.Keys{c, b, a}
+		Expect(dist.Framer.LatestClockGroups(ctx, keys)).
+			To(Equal([]channel.Keys{{b, a}, {c}}))
+		w1, w2 := open(ctx, 20*telem.SecondTS, a), open(ctx, 20*telem.SecondTS, b)
+		Expect(w1.Close()).To(Succeed())
+		Expect(w2.Close()).To(Succeed())
+		Expect(dist.Framer.LatestClockGroups(ctx, keys)).
+			To(Equal([]channel.Keys{{b}, {a}, {c}}))
+	})
+
+	It("Should return the error of storage for the newest samples", func(
+		ctx SpecContext,
+	) {
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(dist.Framer.LatestClockGroups(ended, channel.Keys{a})).Error().
+			To(MatchError(context.Canceled))
+	})
+
 	It("Should return the error of storage", func(ctx SpecContext) {
 		tr := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.SecondTS}
 		Expect(dist.Framer.ClockGroups(ctx, channel.Keys{a}, tr)).Error().
@@ -301,13 +323,14 @@ var _ = Describe("Read failure", func() {
 				)),
 			),
 		}
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:     "failure",
 			DataType: telem.Int64T,
 		}}))
-		keys := channel.KeysFromChannels(channels)
+		keys := testutil.ChannelKeys(channels)
 		writeClocked(
 			ctx,
 			host,
@@ -452,7 +475,7 @@ func openScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	return scenario{
 		keys:     keys,
 		dist:     dist,

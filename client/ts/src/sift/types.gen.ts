@@ -50,15 +50,9 @@ export interface StreamConfigZ extends StreamConfigZSchema {}
 export const streamConfigZ: StreamConfigZ = streamConfigZSchema;
 export interface StreamConfig extends z.infer<typeof streamConfigZ> {}
 const positionZSchema = z.object({
-  /**
-   * index is the data channel the position belongs to. A position that a v0.62 Core
-   * saved can belong to an index instead.
-   */
-  index: channel.keyZ,
-  /**
-   * time is the time before which Sift confirmed every sample of the channel, or of
-   * each channel on the index.
-   */
+  /** channel is the channel the position belongs to. */
+  channel: channel.keyZ,
+  /** time is the time before which Sift confirmed every sample of the channel. */
   time: telem.timeStampZ,
 });
 type PositionZSchema = typeof positionZSchema;
@@ -66,22 +60,8 @@ export interface PositionZ extends PositionZSchema {}
 /** Position is how far a transfer to Sift has reached on one channel. */
 export const positionZ: PositionZ = positionZSchema;
 export interface Position extends z.infer<typeof positionZ> {}
-const channelPositionZSchema = z.object({
-  /** channel is the data channel the position belongs to. */
-  channel: channel.keyZ,
-  /** time is the time before which Sift confirmed every value of the channel. */
-  time: telem.timeStampZ,
-});
-type ChannelPositionZSchema = typeof channelPositionZSchema;
-export interface ChannelPositionZ extends ChannelPositionZSchema {}
-/** ChannelPosition is how far Sift has confirmed the values of one data channel. */
-export const channelPositionZ: ChannelPositionZ = channelPositionZSchema;
-export interface ChannelPosition extends z.infer<typeof channelPositionZ> {}
 const fillZSchema = z.object({
-  /**
-   * channel is the channel whose data arrived late. An index stands for every channel
-   * of the task on it.
-   */
+  /** channel is the channel whose data arrived late. */
   channel: channel.keyZ,
   /** timeRange is the span of the late data. */
   timeRange: telem.timeRangeZ,
@@ -108,7 +88,10 @@ const uploadDetailsZSchema = z.object({
   channels: channel.keyZ.array().default(() => []),
   /** asset is the name of the Sift asset that receives the data. */
   asset: z.string(),
-  /** positions holds, for each data channel, how far Sift has confirmed the upload. */
+  /**
+   * positions holds, for each channel that the upload sends, how far Sift has confirmed
+   * it.
+   */
   positions: positionZ.array().default(() => []),
   /** samples is the number of values Sift has confirmed. */
   samples: z.int().nonnegative().default(0),
@@ -126,15 +109,13 @@ const streamDetailsZSchema = z.object({
    * it gets no run.
    */
   start: telem.timeStampZ,
-  /** positions holds, for each data channel, how far Sift has confirmed the stream. */
+  /**
+   * positions holds, for each channel that the task sends, how far Sift has confirmed
+   * it.
+   */
   positions: positionZ.array().default(() => []),
   /** runsThrough is the time before which every labeled range that ended has a run. */
   runsThrough: telem.timeStampZ,
-  /**
-   * behind holds each data channel that was written without its index and whose values
-   * Sift has not confirmed. It is empty while every channel arrives with its index.
-   */
-  behind: channelPositionZ.array().default(() => []),
   /**
    * fills holds the late data that Sift has not confirmed. It is empty while no data
    * arrives behind the positions.

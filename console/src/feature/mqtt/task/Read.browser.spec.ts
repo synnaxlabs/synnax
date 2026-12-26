@@ -5857,7 +5857,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Tag is required")).toBeTruthy();
     });
 
-    it("should create a data channel with no index and no channel for the time field", async () => {
+    it("should create a data channel and no channel for the time field", async () => {
       const time = createTimeField();
       const temperature = createField("temperature", "float");
       const { container, dev, draft } = await renderRead({
@@ -5871,7 +5871,6 @@ describe("MQTT read form", () => {
       const name = [`${dev.name}_plant_oven_time`];
       expect(await client.channels.retrieve({ name })).toEqual([]);
       const dataCh = await client.channels.retrieve(channels["/temperature"]);
-      expect(dataCh.index).toBe(0);
       expect(dataCh.dataType.equals(DataType.FLOAT64)).toBe(true);
       expect(dataCh.name).toBe(`${dev.name}_plant_oven_temperature`);
       expect(plainOf(created.config.entries[0]).messages).toEqual([
@@ -5927,7 +5926,7 @@ describe("MQTT read form", () => {
       expect(Object.keys(channels)).toEqual(["/temperature"]);
     });
 
-    it("should create virtual channels with no index for string fields", async () => {
+    it("should create virtual channels for string fields", async () => {
       const mode = createField("mode", "string");
       const { container, dev, draft } = await renderRead({ fields: [mode] });
       await deploy(container, draft.key);
@@ -5948,7 +5947,6 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       const mode = await client.channels.retrieve(channels["/mode"]);
       expect(mode.virtual).toBe(false);
-      expect(mode.index).toBe(0);
       expect(mode.dataType.equals(DataType.STRING)).toBe(true);
     });
 
@@ -5964,7 +5962,6 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       const stored = await client.channels.retrieve(channels["/mode"]);
       expect(stored.virtual).toBe(false);
-      expect(stored.index).toBe(0);
     });
 
     it("should store a streamed string field once its message reads a number", async () => {
@@ -5987,7 +5984,6 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       const stored = await client.channels.retrieve(channels["/mode"]);
       expect(stored.virtual).toBe(false);
-      expect(stored.index).toBe(0);
       const name = `${dev.name}_plant_oven_mode`;
       expect(stored.name).toBe(name);
       expect((await client.channels.retrieve(streamed)).name).toBe(`${name}_2`);
@@ -6084,7 +6080,6 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       const stored = await client.channels.retrieve(channels["/label"]);
       expect(stored.virtual).toBe(false);
-      expect(stored.index).toBe(0);
     });
 
     it("should not fall back to a stored streamed channel once its message reads a number", async () => {
@@ -6112,7 +6107,6 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       const stored = await client.channels.retrieve(channels["/mode"]);
       expect(stored.virtual).toBe(false);
-      expect(stored.index).toBe(0);
       expect((await retrieveBindings(draft.key))[0].channel).toBe(stored.key);
     });
 
@@ -6462,7 +6456,7 @@ describe("MQTT read form", () => {
       expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
     });
 
-    it("should create a data channel with no index for each tag", async () => {
+    it("should create a data channel for each tag", async () => {
       const { container, dev, draft } = await renderRead({
         entries: [
           createTagEntry("zone 1/temperature", { device: "ovenA" }),
@@ -6476,7 +6470,6 @@ describe("MQTT read form", () => {
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);
-      expect([flowCh.index, dataCh.index]).toEqual([0, 0]);
       expect(updated.properties.read).toEqual({
         "spBv1.0/plant/line1/ovenA/zone 1/temperature": {
           channels: { "": deviceTag.channel },

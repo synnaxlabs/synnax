@@ -185,6 +185,7 @@ class TestJudge:
             [comment(2, "Fixed in abc1234.")],
             [comment(2, "It is meant. @sedosaur dismiss")],
             [comment(2, REBUTTAL, kind="Bot", login="dependabot")],
+            [comment(2, REBUTTAL, login="synnax-codex")],
         ],
     )
     def test_should_not_judge_a_thread_without_a_rebuttal(

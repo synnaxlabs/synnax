@@ -57,8 +57,8 @@ var _ = Describe("Check: the end of the domain of a clock that storage picked", 
 		Expect(w.EndDomain(channel.Keys{clock})).To(BeTrue())
 		Expect(w.Write(timed(clock, 20, 5))).To(BeTrue())
 		MustCommit(w)
-		late := control.Subject{Key: "late", Name: "late"}
-		s, picked := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
+		late := control.Subject{Name: "late"}
+		s, opened := MustSucceed2(writers.NewTimedStream(ctx, writer.Config{
 			ControlSubject: late,
 			Keys:           channel.Keys{free.Key()},
 			Start:          12 * telem.SecondTS,
@@ -70,7 +70,7 @@ var _ = Describe("Check: the end of the domain of a clock that storage picked", 
 		s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		in.Inlet() <- writer.Request{
 			Command: writer.CommandWrite,
-			Frame:   timed(picked[free.Key()], 12, 3),
+			Frame:   timed(opened.Clocks[free.Key()], 12, 3),
 		}
 		in.Close()
 		Eventually(out.Outlet()).Should(BeClosed())

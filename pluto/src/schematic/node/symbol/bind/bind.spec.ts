@@ -10,8 +10,9 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import { Telem } from "@/schematic/node/common/telem";
 import { bind } from "@/schematic/node/symbol/bind";
+import { telem } from "@/telem/aether";
+import { Command } from "@/vis/command";
 
 const SPEC: schematic.symbol.Spec = {
   drawing: { type: "svg", markup: "<svg></svg>" },
@@ -164,8 +165,8 @@ describe("bind.commandChannels", () => {
 describe("bind.sinks", () => {
   it("should build a number sink for each channel, by its key", () => {
     expect(bind.sinks([2, 5])).toEqual({
-      2: Telem.numberSink(2),
-      5: Telem.numberSink(5),
+      2: Command.numberSink(2),
+      5: Command.numberSink(5),
     });
   });
 });
@@ -173,8 +174,8 @@ describe("bind.sinks", () => {
 describe("bind.sources", () => {
   it("should build a number source for each channel, by its key", () => {
     expect(bind.sources([1, 2])).toEqual({
-      1: Telem.numberSource(1),
-      2: Telem.numberSource(2),
+      1: telem.streamChannelValue({ channel: 1 }),
+      2: telem.streamChannelValue({ channel: 2 }),
     });
   });
 });

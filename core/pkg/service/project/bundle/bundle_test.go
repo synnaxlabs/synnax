@@ -580,7 +580,7 @@ func importFiles(
 	files zip.Files,
 	filename string,
 ) (project.Project, error) {
-	b, err := svc.Decode(ctx, files, filename, readAll)
+	b, err := svc.Decode(ctx, files, filename, readAll, nil)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -1001,7 +1001,7 @@ var _ = Describe("Decode", func() {
 	DescribeTable("Should reject an invalid bundle",
 		func(ctx SpecContext, files zip.Files, reason string) {
 			Expect(
-				svc.Decode(ctx, files, "Fallback.zip", readAll),
+				svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
 			).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -1040,10 +1040,13 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"manifest.json": []byte(
 			`{"version":2,"type":"project","name":"Future"}`,
 		)}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("project version 2")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("project version 2")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 
 	It("Should stop the decode of its members once the context ends", func(
@@ -1055,7 +1058,7 @@ var _ = Describe("Decode", func() {
 		}
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(svc.Decode(ended, files, "Fallback.zip", readAll)).Error().
+		Expect(svc.Decode(ended, files, "Fallback.zip", readAll, nil)).Error().
 			To(MatchError(context.Canceled))
 		Expect(db.WithTx(ctx, func(gorp.Tx) error { return nil })).To(Succeed())
 	})
@@ -1067,7 +1070,7 @@ var _ = Describe("Decode", func() {
 			"manifest.json": bundleManifest("Broken"),
 			"Bad.json":      []byte("not json"),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().
+		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll, nil)).Error().
 			To(MatchError(ContainSubstring("Bad.json")))
 	})
 
@@ -1077,10 +1080,13 @@ var _ = Describe("Decode", func() {
 		files := zip.Files{"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
 			"k1": {"key": "k1", "type": "log", "name": "Metrics"},
 		})}
-		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(`data for layout "k1" not found`)),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Legacy.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(`data for layout "k1" not found`)),
+			))
 	})
 
 	It("Should reject a member at a version newer than supported", func(
@@ -1092,10 +1098,13 @@ var _ = Describe("Decode", func() {
 				`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
 			),
 		}
-		Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("Metrics.json")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Fallback.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("Metrics.json")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 
 	It("Should reject a legacy member at a version newer than supported", func(
@@ -1107,10 +1116,13 @@ var _ = Describe("Decode", func() {
 			}),
 			"Metrics.json": legacyLogState(map[string]any{"version": 99}),
 		}
-		Expect(svc.Decode(ctx, files, "Legacy.zip", readAll)).Error().To(SatisfyAll(
-			MatchError(ContainSubstring("Metrics.json")),
-			MatchError(ContainSubstring("newer than this Core supports")),
-		))
+		Expect(
+			svc.Decode(ctx, files, "Legacy.zip", readAll, nil),
+		).Error().
+			To(SatisfyAll(
+				MatchError(ContainSubstring("Metrics.json")),
+				MatchError(ContainSubstring("newer than this Core supports")),
+			))
 	})
 })
 

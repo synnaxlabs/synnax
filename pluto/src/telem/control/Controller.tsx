@@ -26,23 +26,41 @@ export interface ControllerProps
 
 export interface ContextValue {
   key: string;
+  /** disabled is true while the controller does not take control. */
+  disabled: boolean;
   needsControlOf: channel.Key[];
   acquire: () => void;
   release: () => void;
+  /** takeChannels takes control of some channels, one step above their holder. */
+  takeChannels: (take: control.Take) => void;
+  /** returnChannels returns control of some channels. */
+  returnChannels: (channels: channel.Key[]) => void;
   status: control.Status;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
     key: "",
+    disabled: true,
     needsControlOf: [],
     acquire: () => {},
     release: () => {},
+    takeChannels: () => {},
+    returnChannels: () => {},
     status: "released",
   },
   displayName: "Control.Context",
 });
 export { useContext };
+
+/**
+ * @returns whether a view needs a way to take or return control: something in it sends
+ * commands, or it still has control.
+ */
+export const useNeeded = (): boolean => {
+  const { needsControlOf, status } = useContext();
+  return needsControlOf.length > 0 || status === "acquired";
+};
 
 export const Controller = ({
   children,
@@ -58,7 +76,7 @@ export const Controller = ({
     methods: control.controllerMethodsZ,
   });
   useEffect(() => {
-    if (status != null) onStatusChange?.(status);
+    onStatusChange?.(status ?? "released");
   }, [status, onStatusChange]);
   useEffect(() => {
     setState((state) => ({ ...state, ...memoProps }));
@@ -67,9 +85,12 @@ export const Controller = ({
   const key = path[path.length - 1];
   const value = {
     key,
+    disabled,
     needsControlOf,
     acquire: methods.acquire,
     release: methods.release,
+    takeChannels: methods.takeChannels,
+    returnChannels: methods.returnChannels,
     status: status ?? "released",
   };
   return (

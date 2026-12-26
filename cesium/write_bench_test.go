@@ -157,20 +157,17 @@ func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 }
 
 // openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
-// in a temporary directory otherwise. The DB runs until the benchmark ends, then
-// closes.
+// in a temporary directory otherwise. A file system in extra takes the place of the
+// one in memory. The DB runs until the benchmark ends, then closes.
 func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	b.Helper()
-	opts := append(
-		[]cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))},
-		extra...,
-	)
+	opts := []cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))}
 	dir := b.TempDir()
 	if mem {
 		dir = ""
 		opts = append(opts, cesium.WithFS(fs.NewMem()))
 	}
-	db, err := cesium.Open(b.Context(), dir, opts...)
+	db, err := cesium.Open(b.Context(), dir, append(opts, extra...)...)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -41,8 +41,8 @@ func (*Service) RequiresLinks() bool { return false }
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
 // be a project. A group must be in the parent project. The key on the wire is discarded
 // so every import mints a new resource. The table clears each channel key the Core
-// never issued, and drops each named color the Core does not hold. An unknown envelope
-// version is a path-scoped validation error.
+// never issued, and drops each named color and enumeration the Core does not hold. An
+// unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -63,6 +63,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		t.Group, t.Project = nil, nil
+		if err = s.table.MoveTargets(ctx, tx, &t, opts.Move); err != nil {
+			return resource.ID{}, err
+		}
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
 		}

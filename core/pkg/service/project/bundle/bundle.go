@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -491,6 +492,8 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	// allows is the imex.ImportOptions.Allows of the import of each member.
+	allows func(access.Action, resource.ID) bool
 }
 
 type legacyMember struct {
@@ -511,17 +514,20 @@ type legacyMember struct {
 // members and resolves every channel path against one snapshot of the DB, which waits
 // for each open transaction and holds off each new one until Decode returns, so a
 // caller runs Decode before its own transaction. Decode stops between members once ctx
-// ends, and returns the error of ctx.
+// ends, and returns the error of ctx. The Import of the bundle takes allows as the
+// imex.ImportOptions.Allows of each member.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
 	file string,
 	readable func(resource.ID) bool,
+	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
 	b, err := s.read(files, file)
 	if err != nil {
 		return Bundle{}, err
 	}
+	b.allows = allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
 	}); err != nil {
@@ -639,6 +645,7 @@ func (s *Service) Import(
 		id, err := m.write(ctx, tx, imex.ImportOptions{
 			Parent: projID,
 			Group:  groups[path.Dir(m.path)],
+			Allows: b.allows,
 		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
@@ -683,7 +690,10 @@ func (s *Service) importLegacy(
 	projID := project.ResourceID(proj.Key)
 	refs := make(map[string]resource.ID, len(b.legacyMembers))
 	for _, m := range b.legacyMembers {
-		id, err := m.write(ctx, tx, imex.ImportOptions{Parent: projID})
+		id, err := m.write(ctx, tx, imex.ImportOptions{
+			Parent: projID,
+			Allows: b.allows,
+		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -57,6 +58,7 @@ import (
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -70,8 +72,17 @@ type CoreConfig struct {
 	// Stderr gets the root password that an in-memory Core generates.
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
-	Stderr   io.Writer
-	insecure *bool
+	Stderr io.Writer
+	// Reporter gets each step of the start, whether the disk is full, and what a stop
+	// interrupts while the Core serves. The caller closes it with the result of Run.
+	//
+	// [OPTIONAL] - Defaults to nil, which reports nothing.
+	Reporter *installation.Reporter
+	// Installation is the service that runs this Core, for its administrators.
+	//
+	// [OPTIONAL] - Defaults to nil, for a Core that does not run as a service.
+	Installation *installation.Service
+	insecure     *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
 	weakPasswordHashes   *bool
@@ -82,7 +93,9 @@ type CoreConfig struct {
 	updateBackupDisabled *bool
 	readsChecked         *bool
 	alamos.Instrumentation
-	dataPath             string
+	dataPath string
+	// serviceConfigPath is the config file of the Core service, or is empty for none.
+	serviceConfigPath    string
 	secretsKeyFile       string
 	secretsDir           string
 	licenseKey           string
@@ -99,6 +112,7 @@ type CoreConfig struct {
 	taskOpTimeout        time.Duration
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
+	diskReserve          *telem.Size
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
 	apiKeyMaxLifetime    time.Duration
@@ -129,19 +143,6 @@ func defaultCoreConfig() CoreConfig {
 
 // driverEnabled reports whether the embedded Driver starts with this Core.
 func (c CoreConfig) driverEnabled() bool { return c.noDriver != nil && !*c.noDriver }
-
-// DriverTrustAnchors returns the PEM certificates the embedded Driver verifies the
-// Core against: the Core CA and the node certificate. It returns nil in insecure mode.
-func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
-	if insecure {
-		return nil, nil
-	}
-	l, err := cert.NewLoader(lc)
-	if err != nil {
-		return nil, err
-	}
-	return l.TrustAnchorsPEM()
-}
 
 func (c CoreConfig) Validate() error {
 	v := validate.New()
@@ -176,6 +177,11 @@ func (c CoreConfig) Validate() error {
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotNil("reads_checked", c.readsChecked)
+	v.Ternary(
+		"disk_reserve",
+		c.diskReserve != nil && *c.diskReserve < 0,
+		"must not be negative",
+	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -227,6 +233,8 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
 		Version:         override.String(c.Version, other.Version),
 		Stderr:          override.Nil(c.Stderr, other.Stderr),
+		Reporter:        override.Nil(c.Reporter, other.Reporter),
+		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -236,6 +244,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		memBacked:       override.Nil(c.memBacked, other.memBacked),
 		listeners:       override.Slice(c.listeners, other.listeners),
 		dataPath:        override.String(c.dataPath, other.dataPath),
+		serviceConfigPath: override.String(
+			c.serviceConfigPath,
+			other.serviceConfigPath,
+		),
 		secretsKey: override.If(
 			c.secretsKey,
 			other.secretsKey,
@@ -264,6 +276,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.updateBackupDisabled,
 		),
 		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
+		diskReserve:  override.Nil(c.diskReserve, other.diskReserve),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
@@ -301,10 +314,11 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const (
-	secretsKeyFilename   = "secrets.key"
-	rootPasswordFilename = "root-password"
-)
+const secretsKeyFilename = "secrets.key"
+
+// RootPasswordFilename is the file in the data folder that gets the password that a new
+// Core makes for the root user.
+const RootPasswordFilename = "root-password"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -395,7 +409,7 @@ func (c *Core) begin(stop context.CancelCauseFunc) error {
 //
 // Run returns nil after Stop, or an error that wraps context.Canceled when the stop
 // interrupted the open of a layer or came before the Core committed an update of its
-// data. Run then puts the data back, and the next start updates it again. A second Run
+// data. The next start then puts the data back and updates it again. A second Run
 // returns an error.
 func (c *Core) Run(ctx context.Context) (err error) {
 	// The components open on runCtx, so that Stop ends a slow start. Their lifetimes
@@ -452,6 +466,14 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
 	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
+	if b.cfg.Reporter != nil {
+		b.lifetimes.Go(serviceLife, "activity", func(ctx context.Context) error {
+			return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
+		}, nil)
+		b.lifetimes.Go(serviceLife, "setup", func(ctx context.Context) error {
+			return b.service.Setup.Watch(ctx, b.cfg.Reporter.Setup)
+		}, nil)
+	}
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
@@ -486,13 +508,16 @@ type boot struct {
 	branches     []server.Branch
 	cacheDir     string
 	workDir      string
-	advertised   net.Address
-	secretsKey   secret.EncryptionKey
+	// addresses are the addresses of the listeners, with the ports that they bound.
+	addresses  []net.Address
+	advertised net.Address
+	secretsKey secret.EncryptionKey
 }
 
 // close closes what b opened, the storage layer last, and returns err with the errors
 // of the stop.
 func (b *boot) close(ctx context.Context, err error) error {
+	b.cfg.Reporter.Stopping()
 	err = errors.Combine(err, b.closer.Close())
 	stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
 	defer cancel()
@@ -500,8 +525,9 @@ func (b *boot) close(ctx context.Context, err error) error {
 	return errors.Combine(b.lifetimes.Stop(stopCtx), err)
 }
 
-// undo puts back the data when the start ended before it committed an update. A storage
-// layer that did not close stays as it is, and the next start undoes the update.
+// undo ends an update that the start did not commit: it puts back the data after a
+// failure, and leaves that to the next start after a stop. A storage layer that did not
+// close stays as it is, and the next start undoes the update.
 func (b *boot) undo(ctx context.Context, err error) error {
 	if b.update == nil ||
 		!b.lifetimes.Closed("storage") ||
@@ -513,12 +539,6 @@ func (b *boot) undo(ctx context.Context, err error) error {
 
 // prepare resolves what the layers need before they open.
 func (b *boot) prepare() (err error) {
-	if *b.cfg.autoCert {
-		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
-			return errors.Wrap(err, "failed to generate auto certs")
-		}
-	}
-
 	b.cfg.L.Zap().
 		Sugar().
 		Infof("\033[34mSynnax version %s starting\033[0m", b.cfg.Version)
@@ -528,6 +548,19 @@ func (b *boot) prepare() (err error) {
 		zap.String("commit", version.Commit()),
 		zap.Time("build", version.Time()),
 	)
+
+	// The first run on a large data folder takes time, so the lines above come first.
+	restrictDataDir(b.cfg)
+	if *b.cfg.autoCert || !*b.cfg.insecure {
+		if err = cmdcert.CheckDir(b.cfg.certFactoryConfig.LoaderConfig); err != nil {
+			return err
+		}
+	}
+	if *b.cfg.autoCert {
+		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
+			return errors.Wrap(err, "failed to generate auto certs")
+		}
+	}
 
 	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
@@ -604,9 +637,13 @@ func (b *boot) openWorkDir() error {
 }
 
 func (b *boot) openStorage(ctx context.Context) (err error) {
+	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
-	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
+	b.faults = fault.New(fault.Config{
+		Instrumentation: b.cfg.Child("fault"),
+		OnDiskFull:      b.cfg.Reporter.DiskFull,
+	})
 	b.clockLease, err = channel.NewClockLease(channel.ClockLeaseConfig{
 		ErrorHandler: b.faults.Handle,
 	})
@@ -620,6 +657,7 @@ func (b *boot) openStorage(ctx context.Context) (err error) {
 		Version:              b.cfg.Version,
 		UpdateBackupDisabled: b.cfg.updateBackupDisabled,
 		ReadsChecked:         b.cfg.readsChecked,
+		DiskReserve:          b.cfg.diskReserve,
 		ErrorHandler:         b.faults.Handle,
 		ClearHandler:         b.faults.Clear,
 		ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
@@ -640,12 +678,12 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 		Instrumentation:  b.cfg.Child("distribution"),
 		AdvertiseAddress: address.Address(advertiseAddress),
 		Storage:          b.storage,
-		ErrorHandler:     b.faults.Handle,
 	})
 	return err
 }
 
 func (b *boot) openService(ctx context.Context) (err error) {
+	b.cfg.Reporter.Step(installation.StepServices)
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
 		Instrumentation: b.cfg.Child("service"),
 		Distribution:    b.distribution,
@@ -658,7 +696,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 		RootPasswordFile: lo.Ternary(
 			*b.cfg.memBacked,
 			"",
-			filepath.Join(b.cfg.dataPath, rootPasswordFilename),
+			filepath.Join(b.cfg.dataPath, RootPasswordFilename),
 		),
 		ReportRootPassword: b.reportRootPassword,
 		FIPS:               new(lo.FromPtr(b.cfg.fips)),
@@ -685,7 +723,7 @@ func (b *boot) openService(ctx context.Context) (err error) {
 func (b *boot) reportRootPassword(password string) error {
 	_, err := fmt.Fprintf(
 		b.cfg.Stderr,
-		"generated root password for %s: %s\n"+
+		installation.GeneratedPassword+" for %s: %s\n"+
 			"The Core keeps its data in memory, so this password is lost when it "+
 			"stops. Use --password to set a fixed password.\n",
 		b.cfg.rootCredentials.Username,
@@ -708,6 +746,19 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	if err := b.openDriver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
+	b.reportAuthority()
+	b.cfg.Reporter.Running(lo.Map(
+		b.addresses,
+		func(a net.Address, i int) installation.Address {
+			return installation.Address{
+				Host:          a.Host,
+				Port:          lo.FromPtr(a.Port),
+				Secure:        !*b.cfg.insecure,
+				Loopback:      b.listeners[i].Loopback,
+				PlainLoopback: b.listeners[i].PlainLoopback,
+			}
+		},
+	))
 	b.announce()
 	close(ready)
 	select {
@@ -715,6 +766,31 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	case <-b.lifetimes.Failed():
 	}
 	return nil
+}
+
+// reportAuthority reports the CA that signs the certificates of the Core, and logs what
+// is wrong with its dates. The Core serves without it, so an error only logs a warning.
+func (b *boot) reportAuthority() {
+	if b.ca == nil {
+		return
+	}
+	cas, err := b.ca.LoadCAs()
+	if err != nil {
+		b.cfg.L.Warn(
+			"failed to read the certificate authority, so the management tool "+
+				"cannot show its code",
+			zap.Error(err),
+		)
+		return
+	}
+	if len(cas) == 0 {
+		return
+	}
+	authority := installation.NewAuthority(cas[0])
+	b.cfg.Reporter.Authority(authority)
+	if warning := authority.Warning(time.Now()); warning != "" {
+		b.cfg.L.Warn(warning)
+	}
 }
 
 // warnRefusals logs what the next release refuses. With FIPS mode from --fips or the
@@ -777,6 +853,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		Distribution:    b.distribution,
 		Errors:          errs,
 		RootUsername:    b.cfg.rootCredentials.Username,
+		Installation:    b.cfg.Installation,
 	})
 	if err != nil {
 		return nil, err
@@ -800,7 +877,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 		return nil, err
 	}
 
-	embeddedConsole, err := console.New(console.Config{Insecure: b.cfg.insecure})
+	embeddedConsole, err := console.New()
 	if err != nil {
 		return nil, err
 	}
@@ -813,6 +890,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 }
 
 func (b *boot) listen() error {
+	b.cfg.Reporter.Step(installation.StepPort)
 	rootServer, err := server.Serve(server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
@@ -824,14 +902,15 @@ func (b *boot) listen() error {
 		return err
 	}
 	b.closer = append(b.closer, rootServer)
-	b.advertised = rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()]
+	b.addresses = rootServer.Addresses()
+	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil
 }
 
 func (b *boot) openDriver(ctx context.Context) error {
-	// The embedded Driver dials the advertised listener, which does not always serve
-	// the node certificate.
-	driverTrustAnchors, err := DriverTrustAnchors(
+	b.cfg.Reporter.Step(installation.StepDriver)
+	connection, err := b.cfg.listeners.DriverConnection(
+		b.advertised,
 		*b.cfg.insecure,
 		b.cfg.certFactoryConfig.LoaderConfig,
 	)
@@ -843,21 +922,21 @@ func (b *boot) openDriver(ctx context.Context) error {
 		ctx,
 		driver.Config{
 			Enabled:  new(!*b.cfg.noDriver),
-			Insecure: b.cfg.insecure,
+			Insecure: &connection.Insecure,
 			License:  b.service.License,
 
 			EnabledIntegrations:  b.cfg.enabledIntegrations,
 			DisabledIntegrations: b.cfg.disabledIntegrations,
 
 			Instrumentation:     b.cfg.Child("driver"),
-			Address:             b.advertised,
+			Address:             connection.Address,
 			RackKey:             b.service.Rack.EmbeddedKey,
 			Keys:                b.service.APIKey,
 			DB:                  b.distribution.DB,
 			KeyDirname:          lo.Ternary(*b.cfg.memBacked, "", b.cfg.dataPath),
 			SecretsDir:          b.cfg.secretsDir,
 			Debug:               b.cfg.debug,
-			TrustAnchorsPEM:     driverTrustAnchors,
+			TrustAnchorsPEM:     connection.TrustAnchorsPEM,
 			ParentDirname:       b.workDir,
 			BinaryDirname:       filepath.Join(b.cacheDir, "driver"),
 			TaskWorkerCount:     b.cfg.taskWorkerCount,

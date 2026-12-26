@@ -89,9 +89,8 @@ var _ = Describe("Write config", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
-		idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-		cmd = createChannel(ctx, telem.Float64T, idx)
-		valves = createChannel(ctx, telem.Float64T, idx)
+		cmd = createChannel(ctx, telem.Float64T)
+		valves = createChannel(ctx, telem.Float64T)
 	})
 
 	It("Should make the task a use that reads each command channel it binds", func(

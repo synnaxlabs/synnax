@@ -109,11 +109,10 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
 });
 
-/** A record type that belongs to a project. */
-export type VisualizationType =
-  "schematic" | "lineplot" | "log" | "table" | "video" | "panel";
+/** A record type that sits in the groups of a project. A panel shows these. */
+export type VisualizationType = "schematic" | "lineplot" | "log" | "table" | "video";
 
-/** A visualization of any type. */
+/** A record of any visualization type. */
 export interface Visualization extends record.KeyedNamed<string>, project.Movable {}
 
 /** The flat where fields that every visualization client takes. */
@@ -143,7 +142,6 @@ export const VISUALIZATIONS: Record<
   log: (client) => client.logs,
   table: (client) => client.tables,
   video: (client) => client.videos,
-  panel: (client) => client.panels,
 };
 
 export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
@@ -172,7 +170,7 @@ export const retrieveSiblings = async (
 ): Promise<Sibling[]> => {
   if (resourceID == null) return [];
   if (!isVisualizationType(resourceID.type))
-    throw new UnexpectedError(`a ${resourceID.type} does not belong to a project`);
+    throw new UnexpectedError(`a ${resourceID.type} is not a visualization`);
   const [source] = await VISUALIZATIONS[resourceID.type](client).retrieve({
     key: [resourceID.key],
   });

@@ -357,6 +357,10 @@ std::vector<stl::channels::Truncation> State::take_truncations() {
     return this->channel->take_truncations();
 }
 
+std::vector<stl::channels::Skip> State::take_skips() {
+    return this->channel->take_skips();
+}
+
 void State::set_reserved(const x::telem::Timestamp last) {
     this->channel->set_reserved(last);
 }

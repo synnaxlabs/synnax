@@ -61,9 +61,9 @@ jobs:
                 .conclusion == "success")')
             if [ -n "$passed" ]; then skip=true; fi
           done
-          # The build takes about 40 minutes and the test job up to 150, and an attempt
+          # The build takes about 40 minutes and the test job up to 160, and an attempt
           # that waited for the one before it can start late.
-          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1045 ]; then
+          if [ "$skip" = false ] && [ "$((10#$(date -u +%H%M)))" -ge 1035 ]; then
             echo "::error::The attempt started too late to end by 14:00 UTC."
             exit 1
           fi
@@ -94,7 +94,7 @@ jobs:
     name: Test (synnax-server-1)
     needs: build
     runs-on: [self-hosted, hitl]
-    timeout-minutes: 150
+    timeout-minutes: 160
     # gh run download reads the build artifacts.
     permissions:
       actions: read
@@ -261,9 +261,9 @@ jobs:
         if: >-
           !cancelled() && steps.core.outcome == 'success' && steps.idle.outcome ==
           'success' && steps.station.outputs.hitl_perf != 'false'
-        timeout-minutes: 12
+        timeout-minutes: 22
         shell: powershell
-        run: .github/scripts/hitl_load_guard.ps1 wait
+        run: .github/scripts/hitl_load_guard.ps1 wait -Seconds 1200
 
       - name: Performance tests
         if: >-

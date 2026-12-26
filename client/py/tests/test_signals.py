@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable
 
+import numpy as np
 import pytest
 
 import synnax as sy
@@ -249,6 +250,28 @@ class TestRegistryDispatch:
             await write_until(fresh_client, a, 2, lambda: len(a_values) > 0)
             await write_until(fresh_client, b, 3, lambda: len(sums) > 0)
         assert sums[-1] == 5
+
+    @pytest.mark.asyncio
+    async def test_empty_series(self, fresh_client: sy.Synnax) -> None:
+        """Should not run a filter on an empty series, and should keep processing."""
+        a = create_channel(fresh_client)
+        values: list[SampleValue] = []
+
+        @fresh_client.signals.on(a.key, filter_f=lambda _: True)
+        def on_a(state: Latest) -> None:
+            values.append(state[a.key])
+
+        async with processing(fresh_client):
+            await write_until(fresh_client, a, 1, lambda: len(values) > 0)
+            with fresh_client.open_writer(sy.Timestamp.now(), a.key) as w:
+                w.write({a.key: [2.0]})
+                w.write({a.key: np.array([], dtype=np.float64)})
+                w.write({a.key: [3.0]})
+            async with asyncio.timeout(TIMEOUT):
+                while values[-1] != 3:
+                    await asyncio.sleep(POLL)
+        assert values[-2:] == [2, 3]
+        assert values.count(2) == 1
 
 
 @pytest.mark.signals

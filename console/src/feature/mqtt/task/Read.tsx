@@ -1051,7 +1051,7 @@ const Entries: FC<EntriesProps> = ({
   const { push } = PForm.useFieldList(root.config.entries);
   const entries = PForm.useFieldValue(root.config.entries);
   const stored = device.properties.read;
-  const { channels: storedChannels, bindDisabled } = ICD.Stored.useChannels(stored);
+  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
   const {
     tree,
@@ -1079,7 +1079,7 @@ const Entries: FC<EntriesProps> = ({
           ? ICD.Stored.channels(stored, storedSource(entry), entry.messages[0].message)
           : (ICD.Stored.of(stored, storedSource(entry), read)?.channels ?? {});
       const written = writtenChannels(ctx.get(root.config.entries).value);
-      return ICD.Stored.bindingsOf(channels, [field], written, storedChannels)[0];
+      return ICD.Stored.bindingsOf(channels, [field], written, dataTypes)[0];
     },
     messageName: (entry, held) =>
       nextMessageName(ctx.get(plainPath(entry)).value, held),
@@ -1154,7 +1154,7 @@ const Entries: FC<EntriesProps> = ({
         ICD.Stored.channels(stored, storedSource(entry), message),
         fields,
         written,
-        storedChannels,
+        dataTypes,
       );
     };
     const { added, held: grown } =

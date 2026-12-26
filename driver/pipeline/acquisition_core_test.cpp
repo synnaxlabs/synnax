@@ -31,13 +31,13 @@ TEST(SynnaxWriter, CommitReportsALackOfControl) {
     cfg.start = start;
     cfg.err_on_unauthorized = false;
     cfg.authorities = {200};
-    cfg.subject = {.key = "high", .name = "high"};
+    cfg.subject = {.name = "high"};
     // ASSERT_NIL_P only records a failure, so the spec stops at a writer that did not
     // open.
     auto high = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
     ASSERT_NE(high, nullptr);
     cfg.authorities = {100};
-    cfg.subject = {.key = "low", .name = "low"};
+    cfg.subject = {.name = "low"};
     auto low = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
     ASSERT_NE(low, nullptr);
     x::telem::Frame fr(1);

@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import { sleep } from "@/sleep";
 import { TimeSpan } from "@/telem";
-import { assertDefined, expectAlways, toString, uniqueName } from "@/testutil";
+import { assertDefined, expectAlways, mustAt, toString, uniqueName } from "@/testutil";
 
 describe("testutil", () => {
   describe("toString", () => {
@@ -210,6 +210,40 @@ describe("testutil", () => {
       expect(() => assertDefined(undefined, "button not found")).toThrow(
         "button not found",
       );
+    });
+  });
+
+  describe("mustAt", () => {
+    it("should return the item at the index", () => {
+      expect(mustAt(["a", "b"], 1)).toBe("b");
+    });
+    it("should count a negative index back from the end", () => {
+      expect(mustAt(["a", "b", "c"], -1)).toBe("c");
+      expect(mustAt(["a", "b", "c"], -3)).toBe("a");
+    });
+    it("should read an array-like value", () => {
+      expect(mustAt(new Float32Array([1, 2]), 0)).toBe(1);
+    });
+    it("should return an item that is falsy", () => {
+      expect(mustAt([0], 0)).toBe(0);
+    });
+    it("should throw when the index is past the end", () => {
+      expect(() => mustAt(["a"], 1)).toThrow("expected an item at index 1, got 1 item");
+      expect(() => mustAt(["a"], -2)).toThrow(
+        "expected an item at index -2, got 1 item",
+      );
+    });
+    it("should throw for an empty array", () => {
+      expect(() => mustAt([], 0)).toThrow("expected an item at index 0, got 0 items");
+    });
+    it("should throw for an index that is not an integer", () => {
+      expect(() => mustAt(["a", "b"], 0.5)).toThrow(
+        "expected an item at index 0.5, got 2 items",
+      );
+    });
+    it("should return the item type without undefined", () => {
+      const items: { key: string }[] = [{ key: "a" }];
+      expectTypeOf(mustAt(items, 0)).toEqualTypeOf<{ key: string }>();
     });
   });
 

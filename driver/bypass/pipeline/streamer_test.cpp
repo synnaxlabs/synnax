@@ -28,7 +28,7 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::bypass::pipeline {
-const x::control::Subject TEST_SUBJECT{"test_writer", "tw-1"};
+const x::control::WriterSubject TEST_SUBJECT{.name = "test_writer"};
 const x::breaker::Config TEST_BREAKER{
     .name = "test_streamer",
     .base_interval = x::telem::MILLISECOND,
@@ -399,7 +399,10 @@ TEST(StreamerTest, ControlPipelineWritesLocalFramesWhileCoreIsUnreachable) {
 
 TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
     auto bus = std::make_shared<Bus>();
-    const x::control::Subject grouped_subject{"grouped_writer", "gw-1", 42};
+    const x::control::WriterSubject grouped_subject{
+        .name = "grouped_writer",
+        .group = 42,
+    };
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(
@@ -417,7 +420,7 @@ TEST(StreamerTest, InjectsExcludeGroupsFromSubjectGroup) {
 
 TEST(StreamerTest, DoesNotInjectExcludeGroupsWhenGroupIsZero) {
     auto bus = std::make_shared<Bus>();
-    const x::control::Subject no_group_subject{"no_group", "ng-1", 0};
+    const x::control::WriterSubject no_group_subject{.name = "no_group"};
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(float_frame(99));
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::StreamerFactory>(

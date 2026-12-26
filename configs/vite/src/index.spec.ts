@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { build } from "vite";
+import { build, type Plugin } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -278,6 +278,24 @@ describe("lib", () => {
       expect(read(root, "index.js")).toContain('export * from "./Count.js";');
     });
 
+    it.each([
+      ["as", "<"],
+      ["as", "<="],
+      ["satisfies", "<"],
+      ["satisfies", "<="],
+    ])("should compile a cast with %s on the left of %s", async (cast, operator) => {
+      const code = await buildBundle({
+        "src/index.ts":
+          'import { useState } from "react";\n' +
+          "export const useBelow = (limit: number, value: number) => {\n" +
+          "  const [offset] = useState(0);\n" +
+          `  return { below: (limit ${cast} number) ${operator} value, offset };\n` +
+          "};\n",
+      });
+      expect(code).toContain(COMPILED);
+      expect(code).toContain(`limit ${operator} value`);
+    });
+
     it("should fail on a hook that the compiler cannot compile", async () => {
       const root = createPackage(
         { ...REACT, "src/index.ts": UNCOMPILABLE },
@@ -403,6 +421,37 @@ describe("lib", () => {
       );
       expect(code).toContain(ARRAY);
       expect(code).not.toContain('from "@synnaxlabs/x";');
+    });
+
+    it("should fail when the chunk has no magic string", async () => {
+      const root = createPackage({
+        ...X_PACKAGE,
+        "src/index.ts":
+          'import { array } from "@synnaxlabs/x";\nexport const f = array.toArray;\n',
+      });
+      const plugins = lib({ name: "pkg" });
+      const plugin = plugins.find(
+        (p): p is Plugin =>
+          typeof p === "object" &&
+          p != null &&
+          "name" in p &&
+          p.name === "vite-plugin-namespace-imports",
+      );
+      const renderChunk = plugin?.renderChunk;
+      if (plugin == null || typeof renderChunk !== "function")
+        throw new Error("expected a renderChunk function");
+      plugin.renderChunk = function (code, chunk, options, { chunks }) {
+        return renderChunk.call(this, code, chunk, options, { chunks });
+      };
+      await expect(
+        build({
+          root,
+          configFile: false,
+          logLevel: "silent",
+          plugins,
+          build: { rolldownOptions: { external: ["@synnaxlabs/x"] } },
+        }),
+      ).rejects.toThrow("Rolldown gave the chunk no magicString");
     });
 
     it("should keep the plain values of a mixed import", async () => {

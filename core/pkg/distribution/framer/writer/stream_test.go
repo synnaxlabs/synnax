@@ -131,8 +131,17 @@ var _ = Describe("Streamed series", func() {
 				},
 			)
 		}
-		values := func(v ...int64) frame.Frame {
-			return frame.NewUnary(data, telem.NewSeriesV(v...))
+		// dataAt returns a frame of w with the samples 1, 2, and 3 of data at 10, 11,
+		// and
+		// 12 seconds.
+		dataAt := func(w *writer.Writer) frame.Frame {
+			GinkgoHelper()
+			return timedFrame(
+				w,
+				[]telem.TimeStamp{10, 11, 12},
+				channel.Keys{data},
+				telem.NewSeriesV[int64](1, 2, 3),
+			)
 		}
 		receive := func(out confluence.Outlet[framer.StreamerResponse]) frame.Frame {
 			GinkgoHelper()
@@ -155,7 +164,7 @@ var _ = Describe("Streamed series", func() {
 			out := stream(ctx, channel.Keys{data})
 			w := openData(ctx)
 			Expect(w.Clocks[data]).To(Equal(clock))
-			Expect(w.Write(values(1, 2, 3))).To(BeTrue())
+			Expect(w.Write(dataAt(w))).To(BeTrue())
 			fr := receive(out)
 			written := fr.Get(data).Series
 			Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
@@ -163,31 +172,6 @@ var _ = Describe("Streamed series", func() {
 			Expect(stamps).To(ConsistOf(secondsAt(10, 11, 12)))
 			Expect(stamps[0].Alignment).To(Equal(written[0].Alignment))
 			Expect(w.Close()).To(Succeed())
-		})
-
-		It("Should stream only the stamped prefix of data ahead of a live writer of "+
-			"the source, whose own frame streams the rest", func(ctx SpecContext) {
-			out := stream(ctx, channel.Keys{source, data})
-			s := openSource(ctx)
-			clock := s.Clocks[source]
-			Expect(s.Write(sourceAt(s, 10, 11, 12))).To(BeTrue())
-			first := receive(out).Get(clock).Series
-			Expect(first).To(ConsistOf(secondsAt(10, 11, 12)))
-			w := openData(ctx)
-			Expect(w.Write(values(1, 2, 3, 4, 5))).To(BeTrue())
-			fr := receive(out)
-			written := fr.Get(data).Series
-			Expect(written).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3, 4, 5)))
-			Expect(written[0].Alignment).To(Equal(first[0].Alignment))
-			repeat := fr.Get(clock).Series
-			Expect(repeat).To(ConsistOf(secondsAt(10, 11, 12)))
-			Expect(repeat[0].Alignment).To(Equal(first[0].Alignment))
-			Expect(s.Write(sourceAt(s, 13, 14))).To(BeTrue())
-			rest := receive(out).Get(clock).Series
-			Expect(rest).To(ConsistOf(secondsAt(13, 14)))
-			Expect(rest[0].Alignment).To(Equal(first[0].Alignment.AddSamples(3)))
-			Expect(w.Close()).To(Succeed())
-			Expect(s.Close()).To(Succeed())
 		})
 
 		// write writes the source at 10, 11, and 12 seconds, then the data on its
@@ -198,7 +182,7 @@ var _ = Describe("Streamed series", func() {
 			DeferCleanup(func() { Expect(s.Close()).To(Succeed()) })
 			Expect(s.Write(sourceAt(s, 10, 11, 12))).To(BeTrue())
 			w := openData(ctx)
-			Expect(w.Write(values(1, 2, 3))).To(BeTrue())
+			Expect(w.Write(dataAt(w))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			return s.Clocks[source]
 		}

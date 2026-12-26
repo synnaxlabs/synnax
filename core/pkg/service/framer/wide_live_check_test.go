@@ -175,14 +175,14 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 					}
 					stored, stamps = append(stored, values...), append(stamps, times...)
 					series := make([]telem.Series, len(keys))
+					clocks := w.Clocks()
 					for i, key := range keys {
-						switch key {
-						case w.Clocks()[in.Key()], w.Clocks()[held.Key()]:
-							series[i] = telem.NewSeries(times)
-						case held.Key():
+						series[i] = telem.NewSeries(values)
+						if key == held.Key() {
 							series[i] = telem.NewSeriesV(100*values[0], 100*values[1])
-						default:
-							series[i] = telem.NewSeries(values)
+						}
+						if key == clocks[in.Key()] || key == clocks[held.Key()] {
+							series[i] = telem.NewSeries(times)
 						}
 					}
 					Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())

@@ -390,7 +390,7 @@ class Cost:
         self.written: sy.TimeStamp | None = None
 
     def channels(self) -> dict[str, sy.DataType]:
-        """Every data channel, all on the QUERY_TIME index."""
+        """Every data channel, all at the times QUERY_TIME."""
         names = [
             *spend_names(net=False),
             *spend_names(net=True),

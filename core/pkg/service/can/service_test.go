@@ -70,7 +70,7 @@ func canID(id uint32, fd bool) *icd.Identifier {
 func withLength(m icd.Message, n uint16) icd.Message {
 	GinkgoHelper()
 	p, ok := m.Payload.Variant.(icd.BinaryPayload)
-	p = MustBeOk(p, ok)
+	p = MustBeOK(p, ok)
 	p.Length = &n
 	m.Payload.Variant = p
 	return m
@@ -81,9 +81,9 @@ func withLength(m icd.Message, n uint16) icd.Message {
 func withStartBit(m icd.Message, bit uint16) icd.Message {
 	GinkgoHelper()
 	p, ok := m.Payload.Variant.(icd.BinaryPayload)
-	p = MustBeOk(p, ok)
+	p = MustBeOK(p, ok)
 	f, ok := p.Fields[0].Variant.(icd.UnsignedBinaryField)
-	f = MustBeOk(f, ok)
+	f = MustBeOK(f, ok)
 	f.StartBit = bit
 	p.Fields = []icd.BinaryField{{Variant: f}}
 	m.Payload.Variant = p
@@ -240,7 +240,7 @@ var _ = Describe("Service", func() {
 			"device": dev,
 			"targets": lo.Map(msgs, func(m icd.Message, i int) any {
 				payload, ok := m.Payload.Variant.(icd.BinaryPayload)
-				value := MustBeOk(payload, ok).Fields[0]
+				value := MustBeOK(payload, ok).Fields[0]
 				return map[string]any{
 					"icd": ic.Key,
 					"message": map[string]any{
@@ -337,8 +337,8 @@ var _ = Describe("Service", func() {
 			e := starting(asking(entry(queries, reply), query), query)
 			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, e)))
 			entries, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
-			saved, ok := MustBeOk(entries, ok)[0].(map[string]any)
-			Expect(MustBeOk(saved, ok)["requests"]).To(HaveLen(1))
+			saved, ok := MustBeOK(entries, ok)[0].(map[string]any)
+			Expect(MustBeOK(saved, ok)["requests"]).To(HaveLen(1))
 			Expect(saved["start_request"]).ToNot(BeNil())
 		})
 
@@ -357,7 +357,7 @@ var _ = Describe("Service", func() {
 			e["messages"] = []any{map[string]any{
 				"message": speed.Key,
 				"bindings": []any{map[string]any{
-					"field":   MustBeOk(p, ok).Fields[0].Base().Key,
+					"field":   MustBeOK(p, ok).Fields[0].Base().Key,
 					"channel": commands[0],
 				}},
 			}}
@@ -453,7 +453,7 @@ var _ = Describe("Service", func() {
 				return map[string]any{
 					"message": m.Key,
 					"bindings": []any{map[string]any{
-						"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
+						"field":   MustBeOK(payload, ok).Fields[0].Base().Key,
 						"channel": commands[i],
 					}},
 				}
@@ -709,7 +709,7 @@ var _ = Describe("Service", func() {
 				targets := func(msgs ...icd.Message) []any {
 					GinkgoHelper()
 					t, ok := writeConfig(classic, engine, msgs...)["targets"].([]any)
-					return MustBeOk(t, ok)
+					return MustBeOK(t, ok)
 				}
 				BeforeEach(func(ctx SpecContext) {
 					key = MustSucceed(tasks.Create(
@@ -722,7 +722,7 @@ var _ = Describe("Service", func() {
 					"Should accept a save that keeps the problem",
 					func(ctx SpecContext) {
 						t, ok := targets(speed)[0].(map[string]any)
-						MustBeOk(t, ok)["period"] = 100 * telem.Millisecond
+						MustBeOK(t, ok)["period"] = 100 * telem.Millisecond
 						MustSucceed2(
 							svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
 						)

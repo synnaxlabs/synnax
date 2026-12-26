@@ -95,10 +95,10 @@ var _ = Describe("JSONClaims", func() {
 		})
 
 		It("Should find the message of a string and of a boolean", func() {
-			Expect(MustBeOk(claims.Text([]byte("status")))).To(Equal(0))
+			Expect(MustBeOK(claims.Text([]byte("status")))).To(Equal(0))
 			_, ok := claims.Text([]byte("event"))
 			Expect(ok).To(BeFalse())
-			Expect(MustBeOk(claims.Boolean(false))).To(Equal(1))
+			Expect(MustBeOK(claims.Boolean(false))).To(Equal(1))
 			_, ok = claims.Boolean(true)
 			Expect(ok).To(BeFalse())
 		})

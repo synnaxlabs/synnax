@@ -40,6 +40,17 @@ describe("View", () => {
       expect(retrieved).toMatchObject({ type: "status", where });
     });
 
+    it("should sort a status view newest first by default", async () => {
+      const client = createTestClient();
+      const [plain, sorted] = await client.views.create([
+        { name: "Plain", type: "status" },
+        { name: "Sorted", type: "status", sort: "name" },
+      ]);
+      const reader = createTestClient();
+      expect(await reader.views.retrieve(plain.key)).toMatchObject({ sort: "newest" });
+      expect(await reader.views.retrieve(sorted.key)).toMatchObject({ sort: "name" });
+    });
+
     it("should reject a where that the Core cannot run", async () => {
       const client = createTestClient();
       await expect(
@@ -202,6 +213,17 @@ describe("View", () => {
         sort: "oldest",
         layout: "timeline",
       });
+    });
+
+    it("should set the sort of a status view", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "view-sort", type: "status" });
+      await client.views.dispatch(v.key, view.set({ path: ["sort"], value: "oldest" }));
+      expect(await client.views.retrieve({ key: v.key })).toMatchObject({
+        sort: "oldest",
+      });
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "status", sort: "oldest" });
     });
   });
 

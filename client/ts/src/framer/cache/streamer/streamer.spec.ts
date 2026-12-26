@@ -1212,7 +1212,6 @@ describe("Multiplexed", () => {
           key: 1,
           name: "time",
           dataType: DataType.TIMESTAMP,
-          isIndex: true,
         }).payload,
       );
 
@@ -1296,7 +1295,6 @@ describe("Multiplexed", () => {
             key,
             name: `time-${key}`,
             dataType: DataType.TIMESTAMP,
-            isIndex: true,
           }).payload,
         ),
       );
@@ -1353,7 +1351,6 @@ describe("Multiplexed", () => {
           key: 2,
           name: "data",
           dataType: DataType.FLOAT32,
-          index: 1,
         }).payload,
       );
       const hooks: cacheStreamer.Hooks[] = [];
@@ -1393,7 +1390,6 @@ describe("Multiplexed", () => {
           key: 2,
           name: "data",
           dataType: DataType.FLOAT32,
-          index: 1,
         }).payload,
       );
       const hooks: cacheStreamer.Hooks[] = [];

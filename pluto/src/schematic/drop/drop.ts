@@ -84,7 +84,7 @@ export type Dropped = Pick<schematic.Node, "name" | "config">;
  * @returns the name and config of each symbol that a drop of the channels makes, in
  * their order. A numeric, string, JSON, or bytes channel makes a readout. A <base>_cmd
  * and a <base>_state channel of one numeric data type make one symbol, at the place of
- * the first of the two: a valve for uint8, else a setpoint. Timestamp and UUID
+ * the first of the two: a valve for uint8, else a setpoint. Timestamp, UUID, and video
  * channels make none. Each symbol takes the name of its channel, and a pair takes its
  * base.
  */

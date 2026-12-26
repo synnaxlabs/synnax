@@ -25,8 +25,11 @@ const BANDS = ["#ff0000", "#00ff00", "#0000ff"];
 const createImage = (
   width: number = WIDTH,
   height: number = HEIGHT,
-): OffscreenCanvas => {
-  const canvas = new OffscreenCanvas(width, height);
+): HTMLCanvasElement => {
+  // WebKit on Windows has no OffscreenCanvas.
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (ctx == null) throw new Error("no 2D canvas");
   BANDS.forEach((band, i) => {
@@ -47,7 +50,7 @@ interface Opened {
 }
 
 interface OpenOptions {
-  image?: OffscreenCanvas;
+  image?: HTMLCanvasElement;
   /** The scale that the crop first shows at. */
   scale?: number;
 }

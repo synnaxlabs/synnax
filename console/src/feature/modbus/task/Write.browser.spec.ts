@@ -119,7 +119,6 @@ describe("Write", () => {
     const coilCmd = await client.channels.retrieve(coil.channel);
     expect(coilCmd.name).toBe(`${dev.name}_coil_output_0_cmd`);
     expect(coilCmd.dataType.toString()).toBe("uint8");
-    expect(coilCmd.index).toBe(0);
 
     const holdingCmd = await client.channels.retrieve(holding.channel);
     expect(holdingCmd.name).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);

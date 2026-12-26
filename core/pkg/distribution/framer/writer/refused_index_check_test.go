@@ -13,36 +13,52 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: a commit whose source lost control", func() {
-	It("Should commit none of the data until its source commits its stamps",
+	It("Should refuse the data until its source commits its stamps",
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
 			keys := createData(ctx, host, "held_source", "held_data")
 			src, data := keys[0], keys[1]
-			open := func(
+			config := func(
 				name string,
 				authority control.Authority,
 				key, timeOf channel.Key,
-			) *writer.Writer {
-				GinkgoHelper()
-				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+				start telem.TimeStamp,
+			) writer.Config {
+				return writer.Config{
 					ControlSubject:   control.Subject{Key: name, Name: name},
 					Keys:             channel.Keys{key},
 					TimeOf:           timeOf,
-					Start:            10 * telem.SecondTS,
+					Start:            start * telem.SecondTS,
 					Authorities:      []control.Authority{authority},
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
-				}))
+				}
+			}
+			open := func(cfg writer.Config) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
+			}
+			// expectNoStart expects an open of data at start to fail, since the source
+			// stores no sample there.
+			expectNoStart := func(start telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(host.Framer.OpenWriter(
+					ctx,
+					config("early", 100, data, src, start),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("sample at the start")),
+				))
 			}
 			// lengths returns the number of stored samples of the source and the data.
 			lengths := func() (source, values int64) {
@@ -58,28 +74,38 @@ var _ = Describe("Check: a commit whose source lost control", func() {
 				Expect(iter.Close()).To(Succeed())
 				return source, values
 			}
-			first := open("first", 100, src, 0)
-			Expect(first.Write(clockedFrame(first, keys[:1], 10, 11, 12, 13))).
+			first := open(config("first", 100, src, 0, 10))
+			seconds := []telem.TimeStamp{10, 11, 12, 13}
+			Expect(first.Write(clockedFrame(first, keys[:1], seconds[:1]...))).
 				To(BeTrue())
-			held := open("held", 100, data, src)
-			Expect(
-				held.Write(frame.NewUnary(data, telem.NewSeriesV[int64](1, 2, 3, 4))),
-			).
-				To(BeTrue())
-			second := open("second", 200, src, 0)
+			// The source wrote its sample at the start, but does not store it yet.
+			expectNoStart(10)
 			_, authorized := MustSucceed2(first.Commit())
-			Expect(authorized).To(BeFalse())
-			_, authorized = MustSucceed2(held.Commit())
 			Expect(authorized).To(BeTrue())
-			// The data waits for its source, so a read finds no sample without its
-			// stamp.
+			Expect(first.Write(clockedFrame(first, keys[:1], seconds[1:]...))).
+				To(BeTrue())
+			second := open(config("second", 200, src, 0, 14))
+			_, authorized = MustSucceed2(first.Commit())
+			Expect(authorized).To(BeFalse())
+			expectNoStart(11)
+			early := open(config("early", 100, data, src, 10))
+			Expect(early.Write(clockedFrame(early, keys[1:], seconds...))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("has no stored sample at")),
+				))
+			Expect(early.Close()).To(MatchError(validate.ErrValidation))
 			source, values := lengths()
-			Expect(source).To(BeZero())
+			Expect(source).To(Equal(int64(1)))
 			Expect(values).To(BeZero())
 			Expect(second.Close()).To(Succeed())
 			_, authorized = MustSucceed2(first.Commit())
 			Expect(authorized).To(BeTrue())
-			Expect(held.Close()).To(Succeed())
+			late := open(config("late", 100, data, src, 10))
+			Expect(late.Write(clockedFrame(late, keys[1:], seconds...))).To(BeTrue())
+			_, authorized = MustSucceed2(late.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(late.Close()).To(Succeed())
 			Expect(first.Close()).To(Succeed())
 			source, values = lengths()
 			Expect(source).To(Equal(int64(4)))

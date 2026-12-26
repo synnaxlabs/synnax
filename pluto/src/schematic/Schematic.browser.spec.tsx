@@ -17,7 +17,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import {
   type FC,
   Fragment,
@@ -44,7 +44,6 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
@@ -136,8 +135,6 @@ const renderSchematic = async (
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
               onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={selected}
@@ -174,7 +171,6 @@ class StubLatestSample extends aether.Leaf<typeof looseZ> {
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  ...controlTest.createRegistry(),
   [StubLatestSample.TYPE]: StubLatestSample,
 };
 
@@ -1296,7 +1292,7 @@ describe("Schematic", () => {
     expect(await utils.findByText("Heater")).toBeDefined();
   });
 
-  it("should keep the tooltip over the stale badge and close it over the chip", async () => {
+  it("should keep the tooltip over the stale badge and close it over the control icon", async () => {
     const [command, state] = await client.channels.create(
       [id.create(), id.create()].map((name) => ({
         name,
@@ -1316,7 +1312,7 @@ describe("Schematic", () => {
           },
         },
       ],
-      { editable: false, registry: STALE_REGISTRY },
+      { editable: false, lens: "controls", registry: STALE_REGISTRY },
     );
     // React Flow hides unmeasured nodes, so role queries cannot see the badge.
     const badge = await waitFor(() => {
@@ -1326,9 +1322,10 @@ describe("Schematic", () => {
     });
     fireEvent.mouseMove(badge);
     await utils.findByText(command.name, undefined, { timeout: 3000 });
-    const slot = utils.container.querySelector<HTMLElement>(".pluto-control-state");
-    if (slot == null) throw new Error("no control slot");
-    fireEvent.mouseMove(within(slot).getAllByRole("button", { hidden: true })[0]);
+    const icon = utils.container.querySelector<HTMLElement>(".pluto-control-icon");
+    if (icon == null) throw new Error("no control icon");
+    fireEvent.mouseMove(icon);
+    fireEvent.pointerOver(icon);
     await waitFor(() => expect(utils.queryByText(command.name)).toBeNull());
   });
 

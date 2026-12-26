@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/oracle/internal/casing"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -332,7 +333,7 @@ func (w *refWalker) walkBelow(
 		kind:     stepField,
 		field:    naming.GetFieldName(f),
 		name:     f.Name,
-		optional: f.Optional && !isSlice,
+		optional: isPointer(f, w.table),
 	}
 	next := append(slices.Clone(steps), fieldStep)
 	switch {
@@ -500,6 +501,12 @@ func declarer(typ resolution.Type, name string, table *resolution.Table) string 
 		}
 	}
 	return typ.QualifiedName
+}
+
+// isPointer reports whether Go holds the field f as a pointer, which can be nil: an
+// optional field of a type that has no nil of its own, such as a fixed-size array.
+func isPointer(f resolution.Field, table *resolution.Table) bool {
+	return f.Optional && !typemap.Nilable(f.Type, table)
 }
 
 func isMapType(ref resolution.TypeRef) bool {

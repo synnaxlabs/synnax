@@ -23,7 +23,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -283,9 +282,8 @@ func createChannels(
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    dt,
-			Leaseholder: host,
+			Name:     UniqueChannelName(),
+			DataType: dt,
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -300,10 +298,10 @@ func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Chan
 	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
 		channels[i] = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    dt,
-			Virtual:     true,
-			Leaseholder: node.KeyFree,
+			Name:     UniqueChannelName(),
+			DataType: dt,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -573,7 +571,7 @@ func storedTimes(ctx context.Context, ch channel.Channel) []telem.TimeStamp {
 		fr := iter.Value()
 		for i, key := range fr.RawKeys() {
 			if key == ch.Key() && !fr.ShouldExcludeRaw(i) {
-				s := MustBeOk(fr.Time(i))
+				s := MustBeOK(fr.Time(i))
 				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
 			}
 		}

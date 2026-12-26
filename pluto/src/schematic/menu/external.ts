@@ -19,6 +19,7 @@ export {
   useContext,
   useOpen,
 } from "@/schematic/menu/context";
+export * from "@/schematic/menu/ControlItems";
 export * from "@/schematic/menu/DeleteItem";
 export * from "@/schematic/menu/GroupItems";
 export * from "@/schematic/menu/HistoryItems";

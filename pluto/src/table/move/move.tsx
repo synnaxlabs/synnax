@@ -180,19 +180,24 @@ export const use = ({
 };
 
 /**
- * Returns how far each row or column slides while a move previews where it lands: the
- * moved ones close up into a block at their landing, and the rest make room.
+ * Returns the indices of count rows or columns in the order that a move gives them: the
+ * moved ones close up into a block at their landing.
  */
-export const shifts = (
-  items: Array<{ size: number }>,
-  { indices, to }: Plan,
-): number[] => {
+export const order = (count: number, { indices, to }: Plan): number[] => {
+  const rest = Array.from({ length: count }, (_, i) => i).filter(
+    (i) => !indices.includes(i),
+  );
+  return [...rest.slice(0, to), ...indices, ...rest.slice(to)];
+};
+
+/**
+ * Returns how far each row or column slides while a move previews where it lands.
+ */
+export const shifts = (items: Array<{ size: number }>, move: Plan): number[] => {
   const sizes = items.map(({ size }) => size);
-  const rest = [...sizes.keys()].filter((i) => !indices.includes(i));
-  const order = [...rest.slice(0, to), ...indices, ...rest.slice(to)];
   const result = new Array<number>(sizes.length);
   let offset = 0;
-  for (const i of order) {
+  for (const i of order(sizes.length, move)) {
     result[i] = offset - offsetOf(sizes, i);
     offset += sizes[i];
   }

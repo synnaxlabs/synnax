@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { id, Series, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { label } from "@/label";
@@ -18,7 +19,13 @@ import { lineplot } from "@/lineplot";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { status } from "@/status";
-import { createTestClient, subscribeSearch, waitForStreamLive } from "@/testutil";
+import {
+  createStreamedCache,
+  createTestClient,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -229,6 +236,33 @@ describe("Resource", () => {
       await waitForStreamLive(client.connection);
       await client.lineplots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.name).toEqual("renamed");
+    });
+
+    it("should show a rename that arrives during the first read", async () => {
+      const target: resource.ID = { type: "range", key: uuid.create() };
+      const named = (name: string) => ({
+        resources: [{ key: resource.idToString(target), id: target, name }],
+      });
+      const { promise: read, resolve: land } = Promise.withResolvers<unknown>();
+      const send = vi.fn().mockReturnValueOnce(read).mockResolvedValue(named("new"));
+      const { cache, push } = createStreamedCache();
+      const resources = new resource.Client({
+        unary: { send, use: vi.fn() },
+        cache,
+        channels: { range: { set: "range_set", delete: "range_delete" } } as Record<
+          resource.Type,
+          resource.Channels | null
+        >,
+      });
+      await cache.ensureStreaming();
+      const live = resources.watch(target);
+      onTestFinished(live.onChange(() => {}));
+      const retrieved = live.retrieve();
+      await expect.poll(() => send.mock.calls.length).toBe(1);
+      await push(new framer.Frame({ range_set: new Series([{ key: target.key }]) }));
+      land(named("old"));
+      await retrieved;
+      await expect.poll(() => expectLive(live.getCached()).name).toBe("new");
     });
   });
 

@@ -301,9 +301,7 @@ describe("Secret", () => {
           { name: "Watched", source: "file", filename: "a", rack: r.key },
           { name: "Unwatched", source: "file", filename: "b", rack: other.key },
         ]);
-        await vi.waitFor(() =>
-          expect(expectLive(list.getCached()).records).toEqual([added]),
-        );
+        await expect.poll(() => expectLive(list.getCached()).records).toEqual([added]);
       } finally {
         off();
       }
@@ -428,9 +426,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
+        await expect
+          .poll(() =>
+            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
+          )
+          .toBe(true);
         release();
         await fetched;
         await client.secrets.create({
@@ -466,9 +466,11 @@ describe("Secret", () => {
         const fetched = list.retrieve();
         await responded;
         await client.certificates.delete(c.key);
-        await vi.waitFor(() =>
-          expectDeleted(client.secrets.watch(privateKey).getCached()),
-        );
+        await expect
+          .poll(() =>
+            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
+          )
+          .toBe(true);
         await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
@@ -643,15 +645,13 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([
-            task.resourceID(t.key),
-          ]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
         await client.tasks.delete(t.key);
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
-        );
+        await expect
+          .poll(() => expectLive(client.secrets.watch(q).getCached()).uses)
+          .toEqual([]);
       } finally {
         off();
       }

@@ -27,3 +27,9 @@ var k atomic.Int64
 func GenerateChannelKey() cesium.ChannelKey {
 	return cesium.ChannelKey(k.Add(1))
 }
+
+// Version returns a state.Config.Version that gives each data type the segment format
+// version v.
+func Version(v uint16) func(dataType uint8) uint16 {
+	return func(uint8) uint16 { return v }
+}

@@ -10,10 +10,15 @@
 import type { destructor } from "@synnaxlabs/x";
 
 import { telem } from "@/telem/aether";
-import type { VideoSource, VideoSourceSpec } from "@/video/aether/telem/types";
+import type {
+  VideoPlayer,
+  VideoPlayerSpec,
+  VideoSource,
+  VideoSourceSpec,
+} from "@/video/aether/telem/types";
 
 export class NoopVideoSource implements VideoSource {
-  static readonly TYPE = "noop-video-source";
+  static readonly TYPE: string = "noop-video-source";
 
   value(): telem.Result<VideoFrame | null> {
     return telem.success(null);
@@ -31,4 +36,35 @@ export const noopVideoSourceSpec: VideoSourceSpec = {
   props: {},
   variant: "source",
   valueType: "video",
+};
+
+/** A player of a view with nothing to play. */
+export class NoopVideoPlayer extends NoopVideoSource implements VideoPlayer {
+  static override readonly TYPE: string = "noop-video-player";
+  readonly recorded = [];
+  readonly position = null;
+  readonly playing = false;
+  readonly seeking = false;
+  readonly speed = 1;
+
+  hold(): void {}
+
+  seek(): void {}
+
+  step(): void {}
+
+  play(): void {}
+
+  pause(): void {}
+
+  setSpeed(): void {}
+
+  live(): void {}
+}
+
+export const noopVideoPlayerSpec: VideoPlayerSpec = {
+  type: NoopVideoPlayer.TYPE,
+  props: {},
+  variant: "source",
+  valueType: "video-player",
 };

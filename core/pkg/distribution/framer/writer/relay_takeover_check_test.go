@@ -38,14 +38,13 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 		) (b *writer.Writer, between func(), take func() *writer.Writer)
 		DescribeTable("Should relay the samples of the old holder, whose write is in "+
 			"flight, before the later samples of the new holder",
-			func(ctx SpecContext, concurrency control.Concurrency, sessions takeover) {
+			func(ctx SpecContext, sessions takeover) {
 				r := newTestRelay(10_000)
 				db := mustOpenRelayDB(ctx, r)
 				data := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-					Key:         data,
-					DataType:    telem.Int64T,
-					Concurrency: cesiumtestutil.Concurrency(concurrency),
+					Key:      data,
+					DataType: telem.Int64T,
 				})).To(Succeed())
 				key := channel.Key(data)
 				open := func(
@@ -116,27 +115,7 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				Expect(alignments).To(HaveLen(3))
 				Expect(alignments[1]).To(BeNumerically(">", alignments[0]))
 			},
-			Entry("when both control a shared channel, and the new holder leads it",
-				control.ConcurrencyShared,
-				takeover(func(
-					open func(string, control.Authority) *writer.Writer,
-					key channel.Key,
-				) (*writer.Writer, func(), func() *writer.Writer) {
-					// At one authority, the session that opened first leads. b takes
-					// the storage of data from above, and keeps it once it is level
-					// with a.
-					a := open("a", 100)
-					b := open("b", 200)
-					return b, func() {
-						Expect(b.SetAuthority(writer.Config{
-							Keys:        channel.Keys{key},
-							Authorities: []control.Authority{100},
-						})).To(Succeed())
-					}, func() *writer.Writer { return a }
-				}),
-			),
 			Entry("when the new holder opens above it during the write",
-				control.ConcurrencyExclusive,
 				takeover(func(
 					open func(string, control.Authority) *writer.Writer,
 					_ channel.Key,
@@ -147,7 +126,6 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				}),
 			),
 			Entry("when the new holder raises its authority during the write",
-				control.ConcurrencyExclusive,
 				takeover(func(
 					open func(string, control.Authority) *writer.Writer,
 					key channel.Key,

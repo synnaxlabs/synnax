@@ -23,7 +23,7 @@ ScanConfig struct extends task.ScanConfig {
     @patch
 }
 
-ReadConfig struct extends task.StartConfig {
+ReadConfig struct extends task.PersistConfig {
     device rtsp_camera.Key? {
         @doc value     "is the key of the RTSP camera to read from, if any."
         @ref kind      use

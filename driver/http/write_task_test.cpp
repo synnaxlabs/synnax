@@ -353,23 +353,48 @@ public:
     }
 };
 
+/// @brief a route that fails the first request with 503, then refuses each request
+/// with 404.
+const testutil::Route RETRY_CLIENT_ERROR{
+    .status_code = 503,
+    .remaining_failures = 1,
+    .recovered_status_code = 404,
+};
+
+/// @brief returns a streamer factory that gives one command of value on channel 1.
+std::shared_ptr<pipeline::StreamerFactory> command_streamer(const double value) {
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(synnax::channel::Key(1), x::telem::Series(value));
+    return pipeline::testutil::simple_streamer_factory({1}, reads);
+}
+
+/// @brief creates a write task on ctx that sends the commands of streamers to sink.
+std::unique_ptr<common::WriteTask> create_write_task(
+    const std::shared_ptr<task::MockContext> &ctx,
+    std::unique_ptr<WriteTaskSink> sink,
+    const std::shared_ptr<pipeline::StreamerFactory> &streamers,
+    const x::breaker::Config &breaker = {.name = "test"}
+) {
+    return std::make_unique<common::WriteTask>(
+        synnax::task::Task{.key = x::uuid::create()},
+        ctx,
+        breaker,
+        std::move(sink),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamers
+    );
+}
+
 /// @brief starts a write task on sink that gets one command of value on channel 1.
 std::unique_ptr<common::WriteTask> start_task(
     std::unique_ptr<WriteTaskSink> sink,
     const double value,
     x::breaker::Breaker &cancel
 ) {
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->emplace_back(synnax::channel::Key(1), x::telem::Series(value));
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto write_task = std::make_unique<common::WriteTask>(
-        task,
+    auto write_task = create_write_task(
         std::make_shared<task::MockContext>(nullptr),
-        x::breaker::Config{.name = "test"},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({1}, reads)
+        command_streamer(value)
     );
     EXPECT_TRUE(write_task->start("start", cancel));
     return write_task;
@@ -433,14 +458,9 @@ TEST(HTTPWriteTask, POSTNumericValue) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
-    auto [sink, processor] = make_sink(cfg, server.base_url());
-
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
-
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 42.5);
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
@@ -487,9 +507,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
     }));
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
@@ -508,8 +526,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
 TEST(HTTPWriteTask, LogsAnswerOfAcceptedCommand) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.5, cancel);
@@ -531,8 +548,7 @@ TEST(HTTPWriteTask, LogsAnswerOfRefusedCommand) {
         .response_body = "bad request",
     }));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
     common::InfoSink log;
     x::breaker::Breaker cancel;
     const auto write_task = start_task(std::move(sink), 42.0, cancel);
@@ -584,9 +600,7 @@ TEST(HTTPWriteTask, FailureLeavesOutQueryAPIKey) {
         100 * x::telem::MILLISECOND,
         {{"api_key", "hunter2"}}
     );
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 42.0);
     const auto description = sink->held_warning().description;
     EXPECT_NE(
         description.find("POST " + server.base_url() + "/api/control: "),
@@ -603,14 +617,9 @@ TEST(HTTPWriteTask, Error5xxResponse) {
     }));
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
-    auto [sink, processor] = make_sink(cfg, server.base_url());
-
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.0}));
-
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 42.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
 }
 
@@ -643,10 +652,7 @@ TEST(HTTPWriteTask, MultipleEndpointsFireIndependently) {
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     // Send command to only the first endpoint.
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{25.0}));
-
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 25.0);
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
@@ -820,9 +826,7 @@ TEST(HTTPWriteTask, OneRequestPerSampleInOrder) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     x::telem::Frame frame;
     frame.emplace(
@@ -852,9 +856,7 @@ TEST(HTTPWriteTask, SequentialSends) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     for (int i = 1; i <= 5; i++) {
         x::telem::Frame frame;
@@ -878,38 +880,21 @@ TEST(HTTPWriteTask, RecoverFromError) {
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
 
-    auto cfg = single_endpoint_cfg();
-
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     // First write should succeed.
-    x::telem::Frame frame1;
-    frame1.emplace(
-        synnax::channel::Key(1),
-        x::telem::Series(std::vector<double>{10.0})
-    );
-    ASSERT_NIL(sink->write(frame1));
+    send(*sink, 1, 10.0);
 
     // Stop the server to simulate an unreachable error.
     server.stop();
 
-    x::telem::Frame frame2;
-    frame2.emplace(
-        synnax::channel::Key(1),
-        x::telem::Series(std::vector<double>{20.0})
-    );
-    ASSERT_NIL(sink->write(frame2));
+    send(*sink, 1, 20.0);
 
     // Restart the same server on the same port and verify recovery.
     server.clear_requests();
     ASSERT_NIL(server.start());
 
-    x::telem::Frame frame3;
-    frame3.emplace(
-        synnax::channel::Key(1),
-        x::telem::Series(std::vector<double>{30.0})
-    );
-    ASSERT_NIL(sink->write(frame3));
+    send(*sink, 1, 30.0);
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
@@ -957,8 +942,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
     x::breaker::Breaker cancel;
     testutil::Server server(control_server());
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame bad;
@@ -971,21 +955,17 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
     good.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{3.5}));
     reads->push_back(std::move(good));
 
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
     // A breaker wait would outlast the timeout below, so the test fails if the skipped
     // command engages the breaker.
-    common::WriteTask write_task(
-        task,
+    const auto write_task = create_write_task(
         ctx,
-        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({1}, reads)
+        pipeline::testutil::simple_streamer_factory({1}, reads),
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND}
     );
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
@@ -1012,7 +992,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
         std::chrono::milliseconds(10)
     );
     EXPECT_TRUE(ctx->snapshot().back().details.running);
-    ASSERT_TRUE(write_task.stop("stop", true));
+    ASSERT_TRUE(write_task->stop("stop", true));
 }
 
 /// @brief it should skip disabled endpoints and only send to enabled ones.
@@ -1070,10 +1050,7 @@ TEST(HTTPWriteTask, EndpointHeaders) {
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
-
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 42.5);
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
@@ -1101,10 +1078,7 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
-
-    ASSERT_NIL(sink->write(frame));
+    send(*sink, 1, 42.5);
 
     auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
@@ -1237,27 +1211,17 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
         }
     );
 
-    // One command and no later ones, as an Arc sends when a stage starts.
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    reads->push_back(std::move(frame));
-
     x::breaker::Breaker cancel;
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    common::WriteTask write_task(
-        task,
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    // One command and no later ones, as an Arc sends when a stage starts.
+    const auto write_task = create_write_task(
         ctx,
-        x::breaker::Config{.name = "test"},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({1}, reads)
+        command_streamer(1.0)
     );
     common::InfoSink log;
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
@@ -1284,7 +1248,7 @@ TEST(HTTPWriteTask, RetriesCommandAfterTemporaryFailure) {
         std::chrono::milliseconds(10)
     );
     EXPECT_EQ(ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
-    ASSERT_TRUE(write_task.stop("stop", true));
+    ASSERT_TRUE(write_task->stop("stop", true));
 }
 
 /// @brief a newer command for an endpoint should replace the command that waits for a
@@ -1295,8 +1259,7 @@ TEST(HTTPWriteTask, NewerCommandReplacesRetry) {
         .remaining_failures = 1,
     }));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
@@ -1319,8 +1282,7 @@ TEST(HTTPWriteTask, StopDropsWaitingRetry) {
         }
     );
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     EXPECT_EQ(sink->held_warning().message, "Retrying command");
@@ -1371,15 +1333,10 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
 /// @brief a retry that gets a 4xx should show the error, and the next write should
 /// return it, without a send, so that the task stops.
 TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
-    testutil::Server server(control_server({
-        .status_code = 503,
-        .remaining_failures = 1,
-        .recovered_status_code = 404,
-    }));
+    testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(
-        cfg,
+        single_endpoint_cfg(),
         server.base_url(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
@@ -1397,33 +1354,23 @@ TEST(HTTPWriteTask, RetryClientErrorFailsNextWrite) {
 /// @brief it should log a retry that the device refused as a dropped command, and log
 /// the next command, which the task does not send, as not sent.
 TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
-    testutil::Server server(control_server({
-        .status_code = 503,
-        .remaining_failures = 1,
-        .recovered_status_code = 404,
-    }));
+    testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(
-        cfg,
+        single_endpoint_cfg(),
         server.base_url(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
     common::InfoSink log;
     const auto commands = std::make_shared<Commands>();
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    common::WriteTask write_task(
-        task,
+    const auto write_task = create_write_task(
         std::make_shared<task::MockContext>(nullptr),
-        x::breaker::Config{.name = "test"},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
         Commands::factory(commands)
     );
     x::breaker::Breaker cancel;
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
     commands->send(1.0);
     ASSERT_EVENTUALLY_EQ(log.count("dropped a command: "), 1);
     commands->send(2.0);
@@ -1434,15 +1381,10 @@ TEST(HTTPWriteTask, LogsCommandNotSentAfterRetryClientError) {
 /// @brief a flush should return the error of a retry that got a 4xx, so the stop
 /// status shows it.
 TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
-    testutil::Server server(control_server({
-        .status_code = 503,
-        .remaining_failures = 1,
-        .recovered_status_code = 404,
-    }));
+    testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(
-        cfg,
+        single_endpoint_cfg(),
         server.base_url(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
@@ -1462,37 +1404,23 @@ TEST(HTTPWriteTask, FlushReturnsRetryClientError) {
 /// request.
 TEST(HTTPWriteTask, StopShowsRetryClientError) {
     x::breaker::Breaker cancel;
-    testutil::Server server(control_server({
-        .status_code = 503,
-        .remaining_failures = 1,
-        .recovered_status_code = 404,
-    }));
+    testutil::Server server(control_server(RETRY_CLIENT_ERROR));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
     auto [sink, processor] = make_sink(
-        cfg,
+        single_endpoint_cfg(),
         server.base_url(),
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    reads->push_back(std::move(frame));
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    common::WriteTask write_task(
-        task,
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto write_task = create_write_task(
         ctx,
-        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({1}, reads)
+        command_streamer(1.0),
+        x::breaker::Config{.name = "test", .base_interval = 30 * x::telem::SECOND}
     );
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
@@ -1500,7 +1428,7 @@ TEST(HTTPWriteTask, StopShowsRetryClientError) {
         std::chrono::seconds(5),
         std::chrono::milliseconds(1)
     );
-    ASSERT_TRUE(write_task.stop("stop", true));
+    ASSERT_TRUE(write_task->stop("stop", true));
     const auto stopped = ctx->snapshot().back();
     EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
     EXPECT_FALSE(stopped.details.running);
@@ -2053,24 +1981,14 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
         20 * x::telem::MILLISECOND
     );
 
-    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
-    reads->push_back(std::move(frame));
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    common::WriteTask write_task(
-        task,
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto write_task = create_write_task(
         ctx,
-        x::breaker::Config{.name = "test"},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
-        pipeline::testutil::simple_streamer_factory({1}, reads)
+        command_streamer(1.0)
     );
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return ctx->last_status().message; },
@@ -2091,7 +2009,7 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
         "default. With no default, the request waits for a new command of the "
         "field."
     )) << dropped.description;
-    ASSERT_TRUE(write_task.stop("stop", true));
+    ASSERT_TRUE(write_task->stop("stop", true));
 }
 
 /// @brief it should drop a POST command that times out after it reached the device,
@@ -2117,8 +2035,7 @@ TEST(HTTPWriteTask, POSTTimeoutAfterSendIsNotResent) {
 TEST(HTTPWriteTask, POST500IsNotResent) {
     testutil::Server server(control_server({.status_code = 500}));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
@@ -2273,8 +2190,7 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
     for (const int code: {408, 429}) {
         testutil::Server server(control_server({.status_code = code}));
         ASSERT_NIL(server.start());
-        auto cfg = single_endpoint_cfg();
-        auto [sink, processor] = make_sink(cfg, server.base_url());
+        auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
         send(*sink, 1, 1.0);
         EXPECT_EQ(sink->held_warning().message, "Retrying command") << code;
@@ -2286,8 +2202,7 @@ TEST(HTTPWriteTask, POST408And429AreResent) {
 TEST(HTTPWriteTask, POST425IsResent) {
     testutil::Server server(control_server({.status_code = 425}));
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
@@ -2314,8 +2229,7 @@ TEST(HTTPWriteTask, UnsentPOSTIsResent) {
 TEST(HTTPWriteTask, POSTResetAfterSendIsNotResent) {
     testutil::HangupServer server(testutil::Hangup::RESET);
     ASSERT_NIL(server.start());
-    auto cfg = single_endpoint_cfg();
-    auto [sink, processor] = make_sink(cfg, server.base_url());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
 
     send(*sink, 1, 1.0);
     const auto held = sink->held_warning();
@@ -2399,19 +2313,14 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     second.emplace(synnax::channel::Key(2), x::telem::Series(std::vector{5.0}));
     reads->push_back(std::move(second));
 
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    common::WriteTask write_task(
-        task,
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto write_task = create_write_task(
         ctx,
-        x::breaker::Config{.name = "test"},
         std::move(sink),
-        std::make_shared<pipeline::testutil::WriterFactory>(),
         pipeline::testutil::simple_streamer_factory({1, 2}, reads)
     );
-    ASSERT_TRUE(write_task.start("start", cancel));
-    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return ctx->last_status().message; },

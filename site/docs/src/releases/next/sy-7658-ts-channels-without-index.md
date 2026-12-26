@@ -10,7 +10,6 @@ topic: Channels
   create that still passes one of the two fields fails before it reaches the Core. This
   includes a create from a channel you retrieved, such as
   `create({ ...ch.payload, name: "copy" })` or `create(ch)`: pass the fields you need by
-  name. Channels from earlier versions keep working, and `isIndex` and `index` still
-  read their values.
+  name. A channel that you retrieve no longer has `isIndex` and `index`.
 - In a schematic, a drop of a timestamp channel no longer adds a symbol, and the tooltip
   of a time channel no longer shows a clock icon.

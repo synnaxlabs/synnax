@@ -33,7 +33,7 @@ import {
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
-/** Creates a virtual float channel, which no index or data holds. */
+/** Creates a virtual float channel. */
 export const createVirtualChannel = async (client: Synnax): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("ch"),

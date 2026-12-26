@@ -17,11 +17,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -44,16 +43,10 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		rackKey = rackSvc.EmbeddedKey
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
@@ -64,7 +57,7 @@ var _ = Describe("Service", func() {
 			Status:  stat,
 			Group:   groups,
 		}))
-		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -132,9 +125,15 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Channels", func() {
+		empty := func(channel.Key) OmegaMatcher { return BeEmpty() }
 		DescribeTable(
-			"Should keep a channel that a port map holds from being deleted",
-			func(ctx SpecContext, ports func(ch, other channel.Key) device.T7Ports) {
+			"Should take a deleted channel out of the port maps",
+			func(
+				ctx SpecContext,
+				ports func(ch, other channel.Key) device.T7Ports,
+				field string,
+				left func(other channel.Key) OmegaMatcher,
+			) {
 				channels := createChannels(ctx, 2)
 				ch := channels[0]
 				d := device.Device{
@@ -149,8 +148,9 @@ var _ = Describe("Service", func() {
 				Expect(gorp.NewCreate[device.Key, *device.Device]().
 					Entry(&d).
 					Exec(ctx, tx)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-					To(MatchError(validate.ErrValidation))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+				Expect(retrieve(ctx, d.Key).Ports.Variant).
+					To(HaveField(field, left(channels[1])))
 			},
 			Entry("an analog input", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
@@ -158,46 +158,50 @@ var _ = Describe("Service", func() {
 						device.T7AnalogInputPortAin0: ch,
 					},
 				}
-			}),
+			}, "AnalogInput", empty),
 			Entry("a digital input", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
 					DigitalInput: map[device.T7DigitalPort]channel.Key{
 						device.T7DigitalPortDio0: ch,
 					},
 				}
-			}),
+			}, "DigitalInput", empty),
 			Entry("an output command", func(ch, _ channel.Key) device.T7Ports {
 				return device.T7Ports{
 					AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 						device.AnalogOutputPortDac0: {Command: ch},
 					},
 				}
-			}),
+			}, "AnalogOutput", empty),
 			Entry("an output state", func(ch, other channel.Key) device.T7Ports {
 				return device.T7Ports{
 					DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 						device.T7DigitalPortDio0: {Command: other, State: new(ch)},
 					},
 				}
+			}, "DigitalOutput", func(other channel.Key) OmegaMatcher {
+				return Equal(map[device.T7DigitalPort]channel.CommandStatePair{
+					device.T7DigitalPortDio0: {Command: other},
+				})
 			}),
 		)
 	})
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*device.ServiceConfig)) {
-				cfg := device.ServiceConfig{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: db, Status: stat}
 				unset(&cfg)
 				Expect(device.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *device.ServiceConfig) { c.DB = nil }),
-			Entry("status", "status", func(c *device.ServiceConfig) { c.Status = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
+			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := device.ServiceConfig{DB: db}.Override(
-				device.ServiceConfig{Status: stat},
+			cfg := hardware.Config{DB: db}.Override(
+				hardware.Config{Status: stat},
 			)
 			Expect(cfg.DB).To(BeIdenticalTo(db))
 			Expect(cfg.Status).To(BeIdenticalTo(stat))

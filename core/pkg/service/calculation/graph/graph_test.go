@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
@@ -502,10 +501,9 @@ var _ = Describe("Graph", func() {
 						return channelSvc.NewWriter(tx).Create(ctx, &base)
 					})).To(Succeed())
 					untyped := createStoredCalc(ctx, channel.Channel{
-						Name:        "hy_untyped_calc",
-						Leaseholder: node.KeyFree,
-						LocalKey:    9101,
-						Virtual:     true,
+						Name:    "hy_untyped_calc",
+						RawKey:  channel.FreeKey + 9101,
+						Virtual: true,
 					}, "return hy_untyped_base + 1")
 					openGraph(ctx)
 					Expect(
@@ -518,10 +516,9 @@ var _ = Describe("Graph", func() {
 				"Should give an error status to a stored channel that returns no value",
 				func(ctx SpecContext) {
 					untyped := createStoredCalc(ctx, channel.Channel{
-						Name:        "hy_novalue_calc",
-						Leaseholder: node.KeyFree,
-						LocalKey:    9102,
-						Virtual:     true,
+						Name:    "hy_novalue_calc",
+						RawKey:  channel.FreeKey + 9102,
+						Virtual: true,
 					}, "1 + 1")
 					openGraph(ctx)
 					Expect(expectStatus(ctx, untyped.Key()).Description).
@@ -1638,8 +1635,7 @@ var _ = Describe("Graph", func() {
 				}
 				storedTime := func() telem.TimeStamp {
 					GinkgoHelper()
-					s, ok := fetchStatus(ctx, calc.Key())
-					Expect(ok).To(BeTrue())
+					s := MustBeOK(fetchStatus(ctx, calc.Key()))
 					return s.Time
 				}
 
@@ -1745,8 +1741,7 @@ var _ = Describe("Graph", func() {
 					),
 				).To(Succeed())
 
-				s, ok := fetchStatus(ctx, calc.Key())
-				Expect(ok).To(BeTrue())
+				s := MustBeOK(fetchStatus(ctx, calc.Key()))
 				Expect(s.Message).To(Equal("Failed to compile calculation"))
 			},
 		)
@@ -1925,7 +1920,7 @@ var _ = Describe("Graph", func() {
 
 				Expect(g.ClearRuntimeStatus(ctx, calc.Key())).To(Succeed())
 
-				held := MustBeOk(fetchStatus(ctx, calc.Key()))
+				held := MustBeOK(fetchStatus(ctx, calc.Key()))
 				Expect(held.Description).To(Equal(st.Description))
 			},
 		)
@@ -2041,7 +2036,7 @@ var _ = Describe("Graph", func() {
 				open(ctx, "failed_success")
 				report(ctx, status.VariantError)
 				report(ctx, status.VariantSuccess)
-				Expect(MustBeOk(fetchStatus(ctx, calc.Key())).Variant).
+				Expect(MustBeOK(fetchStatus(ctx, calc.Key())).Variant).
 					To(Equal(status.VariantSuccess))
 				Expect(g.Failed(ctx, calc.Key())).To(BeFalse())
 			},

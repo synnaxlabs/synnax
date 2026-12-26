@@ -58,6 +58,18 @@ var _ = Describe("Diff", func() {
 		),
 	)
 
+	DescribeTable("Should not count a node with no edges that does nothing",
+		func(ctx SpecContext, typ string) {
+			a := compile(ctx, "sensor -> valve")
+			b := compile(ctx, "sensor -> valve")
+			b.Nodes = append(b.Nodes, ir.Node{Key: "unwired", Type: typ})
+			Expect(testutil.Diff(NewRoot(channels), a, b)).To(BeEmpty())
+		},
+		Entry("a channel read", "on"),
+		Entry("a constant", "constant"),
+		Entry("a channel write", "write"),
+	)
+
 	DescribeTable("Should name the part of programs that do not run alike",
 		func(ctx SpecContext, a, b, part string) {
 			Expect(testutil.Diff(

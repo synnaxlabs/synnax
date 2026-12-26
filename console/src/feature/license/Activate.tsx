@@ -12,6 +12,7 @@ import "@/feature/license/Activate.css";
 import { ExpiredLicenseError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { License as PLicense, Synnax } from "@synnaxlabs/pluto";
@@ -22,7 +23,6 @@ import { KeyInput } from "@/feature/license/KeyInput";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
-import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 export interface ActivateProps {
@@ -61,7 +61,7 @@ export const Activate = ({ onBack }: ActivateProps): ReactElement => {
     >
       <Flex.Box y align="center" className={CSS.BE("license-activate", "body")}>
         <Flex.Box y align="center" justify="center" gap="huge" full="x" grow>
-          <PlatformShell.Mark />
+          <Logo.Mark />
           <Flex.Box y align="center" gap="small" full="x">
             <Text.Text level="h4" weight={500} color={11}>
               {expired

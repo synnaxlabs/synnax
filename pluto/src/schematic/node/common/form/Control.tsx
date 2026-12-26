@@ -17,12 +17,12 @@ import {
 
 const path = deep.path<{ control: { hidden: boolean } }>();
 
-export const ControlChipField = (
+export const ControlIconField = (
   props: Partial<NegatedSwitchFieldProps>,
 ): ReactElement => (
   <NegatedSwitchField
     path={path.control.hidden}
-    label="Control chip"
+    label="Control icon"
     padHelpText={false}
     {...props}
   />

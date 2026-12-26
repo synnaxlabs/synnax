@@ -11,13 +11,14 @@ package opcua
 
 import (
 	"context"
-	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
@@ -125,8 +126,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 			for _, d := range rows {
+				m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 				if err := m.run(ctx, d); err != nil {
 					return err
 				}
@@ -139,24 +140,24 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	)
 }
 
+// move moves one device. It keeps the secrets and certificates that it creates, so it
+// can delete them when it drops the device.
 type move struct {
 	cfg   ServiceConfig
 	svc   *Service
 	tx    gorp.Tx
 	ins   alamos.Instrumentation
 	nodes map[server.Key]map[slot][]string
+
+	secrets []secret.Key
+	certs   []certificate.Key
 }
 
-func (m move) run(ctx context.Context, d device.Device) error {
+func (m *move) run(ctx context.Context, d device.Device) error {
 	var p legacyProperties
-	b, err := json.Marshal(d.Properties)
-	if err == nil {
-		err = json.Unmarshal(b, &p)
-	}
+	err := device.Decode(d, &p)
 	if err != nil {
-		reason := errors.Wrap(err, "properties do not decode").Error()
-		device.Drop(m.ins, d, reason)
-		return nil
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
 	next := m.server(d, p.Connection)
 	if next.Group, err = device.KeepGroup(
@@ -164,18 +165,20 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	); err != nil {
 		return err
 	}
-	if err := m.credentials(ctx, d, p.Connection, &next); err != nil {
-		return err
+	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
+		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
-	if err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next); err != nil {
+	if err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		if discardErr := m.discard(ctx, next); discardErr != nil {
+		if discardErr := m.discard(ctx); discardErr != nil {
 			return discardErr
 		}
-		device.Drop(m.ins, d, err.Error())
-		return nil
+		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
+	}
+	if err := m.reportTimeouts(ctx, d, p.Connection, next.Connection); err != nil {
+		return err
 	}
 	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
@@ -185,29 +188,17 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	return m.bind(ctx, d, p, next.Key)
 }
 
-// discard deletes the password and certificates that the move stored for next.
-func (m move) discard(ctx context.Context, next server.Server) error {
-	if auth, ok := next.Connection.Auth.Variant.(server.UsernameAuth); ok &&
-		auth.Password != nil {
-		if err := m.cfg.Secret.NewWriter(m.tx).Delete(ctx, *auth.Password); err != nil {
-			return err
-		}
+// discard deletes the password and certificates that the move of a device stored.
+func (m *move) discard(ctx context.Context) error {
+	if err := m.cfg.Certificate.NewWriter(m.tx).Delete(ctx, m.certs...); err != nil {
+		return err
 	}
-	return withChannel(&next.Connection.Security, func(c *server.SecuredChannel) error {
-		var keys []uuid.UUID
-		if pinned, ok := c.ServerTrust.Variant.(server.PinnedTrust); ok {
-			keys = append(keys, pinned.Certificate)
-		}
-		if c.ClientCertificate != nil {
-			keys = append(keys, *c.ClientCertificate)
-		}
-		return m.cfg.Certificate.NewWriter(m.tx).Delete(ctx, keys...)
-	})
+	return m.cfg.Secret.NewWriter(m.tx).Delete(ctx, m.secrets...)
 }
 
 // server converts the legacy device d with connection c into a server with a
 // placeholder key in place of each credential that credentials stores.
-func (m move) server(d device.Device, c legacyConnection) server.Server {
+func (m *move) server(d device.Device, c legacyConnection) server.Server {
 	next := server.Server{
 		Key:  device.TypedKey(d.Key),
 		Rack: d.Rack,
@@ -219,13 +210,13 @@ func (m move) server(d device.Device, c legacyConnection) server.Server {
 	if !strings.Contains(conn.Endpoint, "://") {
 		conn.Endpoint = "opc.tcp://" + conn.Endpoint
 	}
-	m.timeouts(d, c, conn)
+	timeouts(c, conn)
 	m.auth(d, c, conn)
 	m.security(d, c, conn)
 	return next
 }
 
-func (m move) timeouts(d device.Device, c legacyConnection, conn *server.Connection) {
+func timeouts(c legacyConnection, conn *server.Connection) {
 	conn.ClientTimeout = timeout(
 		c.ClientTimeoutMs,
 		conn.ClientTimeout,
@@ -243,16 +234,64 @@ func (m move) timeouts(d device.Device, c legacyConnection, conn *server.Connect
 	)
 	if conn.ClientTimeout >= conn.SessionTimeout {
 		conn.ClientTimeout = conn.SessionTimeout - telem.Millisecond
-		m.ins.L.Warn(
-			"shortened the client timeout of an OPC UA device to below its session "+
-				"timeout",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 }
 
-func (m move) auth(d device.Device, c legacyConnection, conn *server.Connection) {
+// reportTimeouts reports each timeout of c, or the default of one that c does not set,
+// that took another value in conn, because a server does not accept it.
+func (m *move) reportTimeouts(
+	ctx context.Context,
+	d device.Device,
+	c legacyConnection,
+	conn server.Connection,
+) error {
+	var (
+		changes []string
+		def     server.Connection
+	)
+	def.SetDefaults()
+	for _, t := range []struct {
+		name      string
+		ms        int64
+		def, next telem.TimeSpan
+	}{
+		{"client_timeout_ms", c.ClientTimeoutMs, def.ClientTimeout, conn.ClientTimeout},
+		{
+			"secure_channel_lifetime_ms",
+			c.SecureChannelLifetimeMs,
+			def.SecureChannelLifetime,
+			conn.SecureChannelLifetime,
+		},
+		{
+			"session_timeout_ms",
+			c.SessionTimeoutMs,
+			def.SessionTimeout,
+			conn.SessionTimeout,
+		},
+	} {
+		// A device with no value had the default.
+		if t.ms <= 0 {
+			t.ms = int64(t.def / telem.Millisecond)
+		}
+		if next := int64(t.next / telem.Millisecond); t.ms != next {
+			changes = append(
+				changes,
+				fmt.Sprintf("`%s` %d is now %d", t.name, t.ms, next),
+			)
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return device.Report(
+		ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(
+			"A server does not accept these values, so each took the nearest one: %s.",
+			strings.Join(changes, ", "),
+		),
+	)
+}
+
+func (m *move) auth(d device.Device, c legacyConnection, conn *server.Connection) {
 	switch {
 	case strings.TrimSpace(c.Username) != "":
 		auth := server.UsernameAuth{Username: c.Username}
@@ -269,7 +308,7 @@ func (m move) auth(d device.Device, c legacyConnection, conn *server.Connection)
 	}
 }
 
-func (m move) security(d device.Device, c legacyConnection, conn *server.Connection) {
+func (m *move) security(d device.Device, c legacyConnection, conn *server.Connection) {
 	mode, policy := c.SecurityMode, c.SecurityPolicy
 	if mode == "" || mode == "None" {
 		if policy == "" || policy == "None" {
@@ -318,7 +357,7 @@ func timeout(ms int64, def, lowest telem.TimeSpan) telem.TimeSpan {
 // credentials stores the password and certificates of the legacy device d with
 // connection c, and puts their keys in place of the placeholders of next. A server
 // certificate that does not parse is cleared, so next trusts the first certificate.
-func (m move) credentials(
+func (m *move) credentials(
 	ctx context.Context,
 	d device.Device,
 	c legacyConnection,
@@ -333,6 +372,7 @@ func (m move) credentials(
 			Create(ctx, &s, []byte(c.Password)); err != nil {
 			return errors.Wrapf(err, "password of device %s", d.Key)
 		}
+		m.secrets = append(m.secrets, s.Base().Key)
 		auth.Password = new(s.Base().Key)
 		conn.Auth.Variant = auth
 	}
@@ -362,7 +402,7 @@ func withChannel(
 	return nil
 }
 
-func (m move) certificates(
+func (m *move) certificates(
 	ctx context.Context,
 	d device.Device,
 	c legacyConnection,
@@ -376,9 +416,9 @@ func (m move) certificates(
 		}
 		channel.ServerTrust.Variant = server.FirstUseTrust{}
 		if key != "" {
-			channel.ServerTrust.Variant = server.PinnedTrust{
-				Certificate: uuid.MustParse(key),
-			}
+			pinned := uuid.MustParse(key)
+			m.certs = append(m.certs, pinned)
+			channel.ServerTrust.Variant = server.PinnedTrust{Certificate: pinned}
 		}
 	}
 	if channel.ClientCertificate == nil {
@@ -395,6 +435,8 @@ func (m move) certificates(
 	if err != nil {
 		return err
 	}
-	channel.ClientCertificate = new(uuid.MustParse(key))
+	client := uuid.MustParse(key)
+	m.certs = append(m.certs, client)
+	channel.ClientCertificate = new(client)
 	return nil
 }

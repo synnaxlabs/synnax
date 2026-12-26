@@ -84,10 +84,11 @@ std::string make_unique_channel_name(const std::string &base_name) {
 
 synnax::channel::Channel create_virtual_channel(
     const synnax::Synnax &client,
-    const x::telem::DataType &data_type
+    const x::telem::DataType &data_type,
+    const std::string &name
 ) {
     return ASSERT_NIL_P(
-        client.channels.create(make_unique_channel_name("virtual"), data_type, true)
+        client.channels.create(make_unique_channel_name(name), data_type, true)
     );
 }
 
@@ -109,7 +110,7 @@ synnax::framer::WriterConfig absolute_writer_config(
         .channels = keys,
         .start = start,
         .authorities = std::vector(keys.size(), x::control::AUTHORITY_ABSOLUTE),
-        .subject = x::control::Subject{subject},
+        .subject = x::control::WriterSubject{subject},
     };
 }
 

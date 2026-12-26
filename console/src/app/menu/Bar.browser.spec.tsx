@@ -123,10 +123,27 @@ describe("Menu.Bar", () => {
       "Window",
       "Help",
     ]);
+  });
+
+  it("should fill the Edit menu with the text items that macOS runs", async () => {
+    const { created } = await renderWindow();
     const edit = created().find(
       ({ kind, text }) => kind === "Submenu" && text === "Edit",
     );
-    expect(edit?.items).toContain("Copy");
+    expect(edit?.items).toEqual([
+      "Undo",
+      "Redo",
+      "Separator",
+      "Cut",
+      "Copy",
+      "Paste",
+      "PasteAndMatchStyle",
+      "Delete",
+      "SelectAll",
+      "Separator",
+      "StartDictation",
+      "EmojiAndSymbols",
+    ]);
   });
 
   it("should give macOS the Window and Help menus to fill", async () => {

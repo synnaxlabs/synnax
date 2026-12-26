@@ -36,7 +36,8 @@ class _Loop(ArcLoopCase):
 
 def _flips(*trips_ms: int) -> np.ndarray:
     """Returns flips from 20 ms on, with the given times between them."""
-    return np.cumsum([20, *trips_ms]) * _MS
+    flips: np.ndarray = np.cumsum([20, *trips_ms]) * _MS
+    return flips
 
 
 class TestCheckRoundTrips:

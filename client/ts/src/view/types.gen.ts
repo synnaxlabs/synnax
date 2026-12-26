@@ -51,6 +51,13 @@ type ChannelLayoutZSchema = typeof channelLayoutZSchema;
 export interface ChannelLayoutZ extends ChannelLayoutZSchema {}
 export const channelLayoutZ: ChannelLayoutZ = channelLayoutZSchema;
 export type ChannelLayout = z.infer<typeof channelLayoutZ>;
+
+export const STATUS_SORTS = ["newest", "oldest", "name"] as const;
+const statusSortZSchema = z.enum(STATUS_SORTS);
+type StatusSortZSchema = typeof statusSortZSchema;
+export interface StatusSortZ extends StatusSortZSchema {}
+export const statusSortZ: StatusSortZ = statusSortZSchema;
+export type StatusSort = z.infer<typeof statusSortZ>;
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -130,6 +137,8 @@ const statusViewZSchema = baseZ.extend({
   type: z.literal("status"),
   /** where selects the statuses the view shows. An absent where shows all. */
   where: status.whereZ.optional(),
+  /** sort is the order of the statuses. */
+  sort: statusSortZ.default("newest"),
 });
 type StatusViewZSchema = typeof statusViewZSchema;
 export interface StatusViewZ extends StatusViewZSchema {}

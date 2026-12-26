@@ -99,6 +99,7 @@ const createTables = (
 
   const kvPairs = cache.createTable<string, kv.Pair>({
     name: "range metadata",
+    revivable: true, // A pair that is deleted and set again keeps its key.
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),
@@ -200,12 +201,12 @@ export class Range {
   }
 
   async write(
-    channel: channel.Key | channel.Name,
+    channel: channel.Lookup | channel.Payload,
     data: CrudeSeries,
     opts?: framer.WriteChannelOptions,
   ): Promise<void>;
   async write(
-    channels: channel.Key[] | channel.Name[],
+    channels: (channel.Lookup | channel.Payload)[],
     data: CrudeSeries[],
     opts?: framer.WriteOptions,
   ): Promise<void>;
@@ -620,14 +621,16 @@ export class Client extends query.Retriever<
   }
 
   private async fetchKV(query: Key): Promise<kv.Pair[]> {
-    const pairs = await this.createKVClient(query).list();
-    const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
-      range: query,
-      key,
-      value,
-    }));
-    result.forEach((p) => this.kvPairs.set(kv.createPairKey(p), p));
-    return result;
+    return await this.kvPairs.track(async (since) => {
+      const pairs = await this.createKVClient(query).list();
+      const result: kv.Pair[] = Object.entries(pairs).map(([key, value]) => ({
+        range: query,
+        key,
+        value,
+      }));
+      result.forEach((p) => this.kvPairs.ingest(kv.createPairKey(p), p, { since }));
+      return result;
+    });
   }
 
   getKV(range: Key): kv.Client {

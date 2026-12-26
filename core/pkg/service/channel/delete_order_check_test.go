@@ -51,7 +51,7 @@ var _ = Describe("Delete order", func() {
 	}
 	open := func(ctx context.Context, key channel.Key) (*framer.Writer, error) {
 		return node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
+			ControlSubject: control.Subject{Name: "waiting"},
 			Keys:           channel.Keys{key},
 			Start:          telem.SecondTS,
 			ArrivalTimed:   new(true),

@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
 import {
@@ -17,6 +18,7 @@ import {
   lookOf,
   OFF,
   ON,
+  parseDrawing,
   PUMP_ENUMERATION,
   type Sides,
   specOf,
@@ -27,6 +29,9 @@ import {
 /** ON_LINE are the parts that sit on a pipe, with a handle where it enters and one
  * where it leaves. */
 const ON_LINE = ["quick_disconnect", "axial_fan"];
+
+/** OPEN_FILL is how strongly a part fills while it lets its medium through. */
+const OPEN_FILL = 0.4;
 
 const INLINE: Sides = [
   ["1", "left"],
@@ -351,6 +356,14 @@ describe("Test stands", () => {
         fill: { type: "entry", state: "active" },
       });
     });
+
+    it("should fill its medium in its state's color, as its casing draws", () => {
+      expect(lookOf(spec, "rest")).toEqual({
+        key: "rest",
+        part: "rest",
+        fill: { type: "entry", state: "active" },
+      });
+    });
   });
 
   describe.each(["turbopump"])("%s", (name) => {
@@ -384,6 +397,17 @@ describe("Test stands", () => {
         when: ON,
         hidden: true,
       });
+    });
+
+    it.each([
+      ["mated", OPEN_FILL],
+      ["demated", Flow.TINT.rest],
+    ])("should fill its %s halves at %d", (state, opacity) => {
+      const drawing = parseDrawing(specOf("quick_disconnect"));
+      const fills = drawing.querySelectorAll(`.pluto-stand__${state} [fill-opacity]`);
+      expect([...fills].map((el) => el.getAttribute("fill-opacity"))).toEqual([
+        `${opacity}`,
+      ]);
     });
   });
 

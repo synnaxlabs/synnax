@@ -67,7 +67,7 @@ var _ = Describe("time.of", func() {
 			return time.of(pressure)
 		}
 		trig -> stamp() -> stamp_out`))
-		fn := MustBeOk(prog.Functions.Find("stamp"))
+		fn := MustBeOK(prog.Functions.Find("stamp"))
 		Expect(fn.Channels.Read).To(HaveKey(uint32(200)))
 	})
 

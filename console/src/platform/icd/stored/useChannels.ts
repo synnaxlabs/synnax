@@ -11,15 +11,11 @@ import { type channel, query } from "@synnaxlabs/client";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 
-import type { Channel } from "@/platform/icd/stored/channels";
 import type { Task } from "@/platform/task";
 
 export interface Channels {
-  /**
-   * Each stored channel that exists, by key. {@link bindingsOf} never binds a field to
-   * an index channel among them.
-   */
-  channels: ReadonlyMap<channel.Key, Channel>;
+  /** The data type of each stored channel that exists, by key. */
+  dataTypes: ReadonlyMap<channel.Key, string>;
   /**
    * True while the channels load. Each control that binds waits for them, as the Core
    * refuses a channel that a field does not convert to.
@@ -38,12 +34,7 @@ export const useChannels = (
     keys.length === 0 ? null : query.keysRequest(keys),
   );
   return {
-    channels: new Map(
-      data?.map(({ key, dataType, isIndex }) => [
-        key,
-        { dataType: dataType.toString(), isIndex },
-      ]),
-    ),
+    dataTypes: new Map(data?.map(({ key, dataType }) => [key, dataType.toString()])),
     bindDisabled: keys.length > 0 && variant !== "success",
   };
 };

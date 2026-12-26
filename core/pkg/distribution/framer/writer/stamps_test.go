@@ -104,6 +104,20 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			},
 		)
 	}
+	// dataAt returns a frame of w with the samples v of data at seconds.
+	dataAt := func(
+		w *writer.Writer,
+		seconds []telem.TimeStamp,
+		v ...int64,
+	) frame.Frame {
+		GinkgoHelper()
+		return timedFrame(
+			w,
+			seconds,
+			channel.Keys{channel.Key(data)},
+			telem.NewSeries(v),
+		)
+	}
 	// idleClockIn opens a session in mode that writes source and auto commits its
 	// stamps from 10 seconds on. Its first write syncs, and its second commits stamps
 	// at 11 and 12 seconds that no sync makes durable within the hour.
@@ -137,10 +151,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 		"clock is idle with stamps that no sync made durable", func(ctx SpecContext) {
 		clock := idleClock(ctx)
 		d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, false)
-		Expect(d.Write(frame.NewUnary(
-			channel.Key(data),
-			telem.NewSeriesV[int64](1, 2),
-		))).To(BeTrue())
+		Expect(d.Write(dataAt(d, []telem.TimeStamp{11, 12}, 1, 2))).To(BeTrue())
 		Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
@@ -154,13 +165,16 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			d      *writer.Writer
 			viewer *writer.Writer
 		)
-		// write writes v to both channels of d, which lacks control of held once viewer
-		// is open.
-		write := func(v ...int64) {
+		// write writes v to both channels of d at seconds. d lacks control of held once
+		// viewer is open.
+		write := func(seconds []telem.TimeStamp, v ...int64) {
 			GinkgoHelper()
-			MustSucceed(d.Write(frame.NewMulti(
+			MustSucceed(d.Write(timedFrame(
+				d,
+				seconds,
 				keys,
-				[]telem.Series{telem.NewSeriesV(v...), telem.NewSeriesV(v...)},
+				telem.NewSeriesV(v...),
+				telem.NewSeriesV(v...),
 			)))
 		}
 		view := func(ctx context.Context) {
@@ -209,10 +223,10 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 
 		It("Should keep the time of a sample that waits for its commit from a session "+
 			"that only persists", func(ctx SpecContext) {
-			write(1)
+			write([]telem.TimeStamp{10}, 1)
 			view(ctx)
 			MustSucceed2(d.Commit())
-			write(2, 3)
+			write([]telem.TimeStamp{11, 20}, 2, 3)
 			MustSucceed2(d.Commit())
 			Expect(db.svc.Open(ctx, backfill())).Error().To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
@@ -231,11 +245,13 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 		It("Should leave the time before the last commit free for a session that only "+
 			"persists when no sample of the channel waits", func(ctx SpecContext) {
 			view(ctx)
-			write(1, 2, 3)
+			write([]telem.TimeStamp{10, 11, 20}, 1, 2, 3)
 			MustSucceed2(d.Commit())
 			b := MustSucceed(db.svc.Open(ctx, backfill()))
-			MustSucceed(b.Write(frame.NewUnary(
-				channel.Key(held),
+			MustSucceed(b.Write(timedFrame(
+				b,
+				[]telem.TimeStamp{10, 11},
+				channel.Keys{channel.Key(held)},
 				telem.NewSeriesV[int64](7, 8),
 			)))
 			MustSucceed2(b.Commit())
@@ -265,10 +281,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			11*telem.SecondTS,
 			false,
 		)
-		Expect(d.Write(frame.NewUnary(
-			channel.Key(data),
-			telem.NewSeriesV[int64](1, 2),
-		))).To(BeTrue())
+		Expect(d.Write(dataAt(d, []telem.TimeStamp{11, 12}, 1, 2))).To(BeTrue())
 		Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
@@ -285,10 +298,7 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			data = db.createStored(ctx, telem.Int64T)
 			clock := idleClockIn(ctx, writer.ModePersistOnly)
 			d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
-			Expect(d.Write(frame.NewUnary(
-				channel.Key(data),
-				telem.NewSeriesV[int64](1, 2),
-			))).To(BeTrue())
+			Expect(d.Write(dataAt(d, []telem.TimeStamp{11, 12}, 1, 2))).To(BeTrue())
 			closed := make(chan error, 1)
 			go func() { closed <- clock.Close() }()
 			Expect(d.Close()).To(Succeed())
@@ -301,15 +311,9 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 		"session that writes the source syncs its stamps", func(ctx SpecContext) {
 		clock := idleClock(ctx)
 		d := open(ctx, []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
-		Expect(d.Write(frame.NewUnary(
-			channel.Key(data),
-			telem.NewSeriesV[int64](1),
-		))).To(BeTrue())
+		Expect(d.Write(dataAt(d, []telem.TimeStamp{11}, 1))).To(BeTrue())
 		Expect(clock.Write(sourceAt(clock, 13))).To(BeTrue())
-		Expect(d.Write(frame.NewUnary(
-			channel.Key(data),
-			telem.NewSeriesV[int64](2, 3),
-		))).To(BeTrue())
+		Expect(d.Write(dataAt(d, []telem.TimeStamp{12, 13}, 2, 3))).To(BeTrue())
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
 		Expect(DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))).
@@ -361,10 +365,9 @@ var _ = Describe("Data at the stored stamps of another channel", func() {
 			go func() {
 				defer GinkgoRecover()
 				for i := range n {
-					if _, err := d.Write(frame.NewUnary(
-						channel.Key(data),
-						telem.NewSeriesV(int64(i)),
-					)); err != nil {
+					if _, err := d.Write(
+						dataAt(d, stamps[i:i+1], int64(i)),
+					); err != nil {
 						written <- err
 						return
 					}

@@ -60,15 +60,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any master, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, testutil.Writes(), masterType, statusType)
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionUpdate},
-			r.ResourceID(),
-		)
+		testutil.GrantWrites(ctx, db, svc, u, masterType, r.ResourceID())
 	}
 	retrieveMaster := func(ctx SpecContext, key master.Key) master.Master {
 		GinkgoHelper()
@@ -87,14 +79,7 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		testutil.Grant(
-			ctx,
-			db,
-			svc,
-			u,
-			[]access.Action{access.ActionRetrieve},
-			masterType,
-		)
+		testutil.GrantRetrieve(ctx, db, svc, u, masterType)
 	}
 	createMaster := func(ctx SpecContext, overrides ...func(*master.Master)) master.Master {
 		GinkgoHelper()

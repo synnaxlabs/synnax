@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
@@ -92,7 +93,12 @@ func grantRoleChange(ctx SpecContext, u user.User, roles ...role.Key) {
 		userSvc,
 		u.Key,
 		[]access.Action{access.ActionUpdate},
-		append([]resource.ID{{Type: resource.TypeUser}}, role.ResourceIDs(roles)...)...,
+		append(
+			[]resource.ID{{Type: resource.TypeUser}},
+			lo.Map(roles, func(k role.Key, _ int) resource.ID {
+				return role.ResourceID(k)
+			})...,
+		)...,
 	))
 }
 

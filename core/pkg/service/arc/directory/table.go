@@ -151,7 +151,7 @@ func (w Writer) Update(
 			if err != nil {
 				return nil, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			*d = next

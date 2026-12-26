@@ -15,6 +15,7 @@ package writer
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -103,32 +105,59 @@ const (
 )
 
 // NewStream opens a StreamWriter for the channels in cfg, driven through confluence
-// inlet requests and outlet responses. It returns an error if cfg is invalid, any
-// channel in cfg.Keys cannot be resolved, or any channel in cfg.Keys is reserved. It is
-// NewTimedStream for a caller that does not write the time of its samples.
+// inlet requests and outlet responses. It returns an error if cfg is invalid, or if any
+// channel in cfg.Keys cannot be resolved, is reserved, or fails
+// channel.Service.CheckOwedTimes. It is NewTimedStream for a caller that does not write
+// the time of its samples.
 func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, error) {
 	w, _, err := s.NewTimedStream(ctx, cfg)
 	return w, err
 }
 
-// NewTimedStream opens a StreamWriter as NewStream does, and also returns the clock
-// that storage picked for each stored channel in cfg.Keys. A frame holds the time of
-// the group of a channel under that clock.
+// Opened holds what an open settled for a writer.
+type Opened struct {
+	// Clocks holds the clock that storage picked for each stored channel of the writer.
+	// A frame holds the time of the group of a channel under that clock.
+	Clocks PickedClocks
+	// SubjectKey is the key of the control subject of the writer.
+	SubjectKey string
+}
+
+// subjectKey returns the key of the control subject of a writer that opens with cfg.
+// The writers of a task that take control share the key of the task, so the Core
+// refuses a second one on a channel and knows a task after it opens its writer again. A
+// writer that only persists works beside the live writer of its task, so it gets a key
+// of its own, as every other writer does.
+func subjectKey(cfg Config) string {
+	src := cfg.ControlSubject.Source
+	if src != nil && src.Type == string(resource.TypeTask) &&
+		cfg.Mode != ModePersistOnly {
+		return src.Key
+	}
+	return uuid.New().String()
+}
+
+// NewTimedStream opens a StreamWriter as NewStream does, and also returns what the open
+// settled. It sets the key of the control subject itself, whatever cfg holds.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfg Config,
-) (StreamWriter, PickedClocks, error) {
+) (StreamWriter, Opened, error) {
+	cfg.ControlSubject.Key = subjectKey(cfg)
 	keys := cfg.Keys.Unique()
 	if s.cfg.Reserved != nil {
 		for _, key := range keys {
 			if s.cfg.Reserved(key) {
-				return nil, nil, errors.Wrapf(
+				return nil, Opened{}, errors.Wrapf(
 					validate.ErrValidation,
 					"channel %d holds changes that only the Core writes",
 					key,
 				)
 			}
 		}
+	}
+	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
+		return nil, Opened{}, err
 	}
 	var channels []channel.Channel
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -137,7 +166,7 @@ func (s *Service) NewTimedStream(
 			Entries(&channels).
 			Exec(ctx, snap)
 	}); err != nil {
-		return nil, nil, err
+		return nil, Opened{}, err
 	}
 	channelMap := make(map[channel.Key]channel.Channel, len(channels))
 	for _, ch := range channels {
@@ -145,7 +174,7 @@ func (s *Service) NewTimedStream(
 	}
 	dist, picked, err := s.cfg.Framer.NewTimedStreamWriter(ctx, cfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, Opened{}, err
 	}
 	pipe := plumber.New()
 	pipe.SetSegment[Request, Request](
@@ -162,19 +191,19 @@ func (s *Service) NewTimedStream(
 	seg := &plumber.Segment[Request, Response]{Pipeline: pipe}
 	lo.Must0(seg.RouteInletTo(validatorAddr))
 	lo.Must0(seg.RouteOutletFrom(distributionAddr))
-	return seg, picked, nil
+	return seg, Opened{Clocks: picked, SubjectKey: cfg.ControlSubject.Key}, nil
 }
 
 // Open opens a buffered Writer for the channels in cfg starting at cfg.Start. The
 // caller must Close the returned Writer to release its control over the written region.
 // It returns an error if cfg is invalid, any channel in cfg.Keys cannot be resolved, or
-// any channel in cfg.Keys is reserved.
+// any channel in cfg.Keys is reserved or fails channel.Service.CheckOwedTimes.
 func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	resolved, err := config.New(writer.DefaultConfig(), cfg)
 	if err != nil {
 		return nil, err
 	}
-	seg, picked, err := s.NewTimedStream(ctx, resolved)
+	seg, opened, err := s.NewTimedStream(ctx, resolved)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +223,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Writer, error) {
 	)
 	return &Writer{
 		cfg:       resolved,
-		picked:    picked,
+		picked:    opened.Clocks,
 		requests:  req,
 		responses: res,
 		shutdown:  signal.NewHardShutdown(sCtx, cancel),

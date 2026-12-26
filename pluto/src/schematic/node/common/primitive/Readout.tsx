@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/node/common/primitive/Readout.css";
+
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { text } from "@synnaxlabs/x";
@@ -53,7 +55,7 @@ export const Readout = ({
   const level = READOUT_LEVELS[size];
   return (
     <div
-      className={CSS.BE("symbol-field", "readout")}
+      className={CSS.B("symbol-readout-tray")}
       style={{ height: readoutHeight(size) }}
     >
       <Text.Text
@@ -61,7 +63,7 @@ export const Readout = ({
         level={level}
         variant="numeric"
         overflow="fade"
-        className={CSS.BE("symbol-field", "readout-value")}
+        className={CSS.BE("symbol-readout-tray", "value")}
       >
         {value}
       </Text.Text>

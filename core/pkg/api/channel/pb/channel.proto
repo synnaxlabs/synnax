@@ -28,7 +28,7 @@ enum OrderField {
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
-  reserved 11;
+  reserved 5, 6, 11;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -39,13 +39,6 @@ message Channel {
   // data_type is the data type of samples stored in this channel (e.g., float64, int32,
   // timestamp).
   string data_type = 4;
-  // is_index is true if this is an index channel. Index channels must have int64 values
-  // (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-  // nanosecond timestamps.
-  bool is_index = 5;
-  // index is the channel used to index this channel's values, associating each value
-  // with a timestamp.
-  uint32 index = 6;
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
   bool virtual = 7;

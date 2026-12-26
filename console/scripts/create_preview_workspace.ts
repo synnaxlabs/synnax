@@ -114,11 +114,13 @@ const createLog = (key: string, name: string, ch: Channels): log.New => ({
 const textCell = (key: string, value: string): table.Cell => ({
   key,
   config: table.textCellConfigZ.parse({ variant: "text", value, align: "start" }),
+  borders: {},
 });
 
 const valueCell = (key: string, channel: channel.Key, units = ""): table.Cell => ({
   key,
-  config: table.valueCellConfigZ.parse({ variant: "value", channel, units }),
+  config: table.readoutCellConfigZ.parse({ variant: "readout", channel, units }),
+  borders: {},
 });
 
 const createTable = (key: string, name: string, ch: Channels): table.New => ({
@@ -460,14 +462,14 @@ const createArcs = async (client: Synnax): Promise<void> => {
   if (state.variant === "error") throw status.toError(state);
 };
 
-// Throwaway credentials for an in-memory preview. The preview comment lists them.
+// The users of an in-memory preview. The preview comment lists them.
 const USERS = [
   { username: "admin", name: "Ada Admin", role: "Owner" },
   { username: "engineer", name: "Eli Engineer", role: "Engineer" },
   { username: "operator", name: "Olga Operator", role: "Operator" },
   { username: "viewer", name: "Vic Viewer", role: "Viewer" },
 ];
-const PASSWORD = "seldon";
+const PASSWORD = process.env.SYNNAX_PASSWORD ?? "seldon";
 
 const createUsers = async (client: Synnax): Promise<void> => {
   const roles = await client.access.roles.retrieve({});

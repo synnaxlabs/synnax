@@ -44,6 +44,16 @@ TEST(Server, AppliesDefaults) {
     ASSERT_FALSE(server.status.has_value());
 }
 
+/// @brief it should parse a null health check response as absent.
+TEST(Server, ParsesNullResponseAsAbsent) {
+    auto j = valid_server();
+    j["health_check"] = {{"response", nullptr}};
+    x::json::Parser parser(j);
+    const auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_FALSE(server.health_check.response.has_value());
+}
+
 /// @brief it should round trip a server through JSON.
 TEST(Server, RoundTrips) {
     x::json::Parser parser(valid_server());

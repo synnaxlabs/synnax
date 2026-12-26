@@ -56,7 +56,7 @@ const foundNodeZ = scannedNodeFieldsZ
 export const browseVariablesResponseZ = z.object({
   channels: z.array(foundNodeZ),
   truncated: z.boolean(),
-  /** Why each object under the folder that failed to browse was skipped. */
+  /** Why variables are missing, for each object that did not list all its nodes. */
   skipped: z.array(z.string()),
 });
 

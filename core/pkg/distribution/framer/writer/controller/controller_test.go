@@ -73,9 +73,13 @@ var _ = Describe("Control", func() {
 				},
 			)
 
-			It("Should report that the subject is a person in the transfer", func() {
+			It("Should report every field of the subject in the transfer", func() {
 				cfg := baseConfig()
-				cfg.Subject = control.Subject{Key: "ana", Name: "Ana", Person: true}
+				cfg.Subject = control.Subject{
+					Key: "ana", Name: "Ana", Group: 3,
+					Source: &control.Reference{Type: "schematic", Key: "1"},
+					Owner:  &control.Reference{Type: "user", Key: "2"},
+				}
 				_, t := MustSucceed2(c.OpenGate(cfg))
 				Expect(t.To.Subject).To(Equal(cfg.Subject))
 			})

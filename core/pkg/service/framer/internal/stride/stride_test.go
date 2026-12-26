@@ -202,6 +202,38 @@ var _ = Describe("Sampler", func() {
 		Expect(kept(fr, doubled)).To(Equal([]int64{0, 2, 4, 6}))
 	})
 
+	It("Should keep the same samples of a channel whose series spans two runs", func() {
+		first := stretch{at: telem.NewAlignment(5, 10), values: []int64{0, 1, 2}}
+		between := stretch{at: telem.NewAlignment(9, 40), values: []int64{3, 4, 5}}
+		back := stretch{at: telem.NewAlignment(5, 13), values: []int64{6, 7, 8}}
+		fr := s.Sample(add(framer.Frame{}, k, own, []stretch{first, between, back}))
+		Expect(kept(fr, k)).To(Equal(every(0, 8)))
+		// The second channel has no sample in the other domain, so one series spans
+		// the end of the first stretch and the start of the one that goes on.
+		fr = s.Sample(add(framer.Frame{}, doubled, own, []stretch{
+			{at: first.at + 1, values: []int64{1, 2, 6, 7}},
+		}))
+		Expect(kept(fr, doubled)).To(Equal([]int64{2, 6}))
+	})
+
+	It("Should keep the same samples of a run that a series goes on into", func() {
+		// The first channel skips the samples from 13 to 19, and the second has them.
+		first := stretch{at: telem.NewAlignment(5, 10), values: []int64{10, 11, 12}}
+		later := stretch{at: telem.NewAlignment(5, 20), values: []int64{20, 21, 22}}
+		fr := s.Sample(add(framer.Frame{}, k, own, []stretch{first, later}))
+		Expect(kept(fr, k)).To(Equal([]int64{10, 12, 21}))
+		all := make([]int64, 15)
+		for i := range all {
+			all[i] = int64(10 + i)
+		}
+		fr = s.Sample(add(framer.Frame{}, doubled, own, []stretch{
+			{at: first.at, values: all},
+		}))
+		Expect(kept(fr, doubled)).To(Equal([]int64{10, 12, 14, 16, 18, 21, 23}))
+		fr = s.Sample(add(framer.Frame{}, k, own, []stretch{later}))
+		Expect(kept(fr, k)).To(Equal([]int64{21}))
+	})
+
 	It("Should count on past a frame that keeps no sample", func() {
 		out := steps(0, 3)
 		Expect(kept(s.Sample(add(framer.Frame{}, k, own, out[:1])), k)).

@@ -40,4 +40,12 @@ var _ = Describe("Test Util Test", func() {
 			Expect(lo.Uniq(keys)).To(HaveLen(1000))
 		})
 	})
+
+	Describe("Version", func() {
+		It("Should give each data type the version", func() {
+			version := testutil.Version(3)
+			Expect(version(0)).To(Equal(uint16(3)))
+			Expect(version(255)).To(Equal(uint16(3)))
+		})
+	})
 })

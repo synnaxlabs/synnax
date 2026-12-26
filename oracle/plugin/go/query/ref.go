@@ -194,10 +194,10 @@ func newResourceTypes(table *resolution.Table) resourceTypes {
 		fields, _ := resolution.RecordFields(typ, table)
 		for _, f := range fields {
 			if plugindomain.HasDomainFromField(f, "key") {
-				if _, ok := rt.byKey[f.Type.Name]; ok {
-					rt.conflicts[f.Type.Name] = name
-				} else {
+				if held, ok := rt.byKey[f.Type.Name]; !ok {
 					rt.byKey[f.Type.Name] = name
+				} else if held != name {
+					rt.conflicts[f.Type.Name] = name
 				}
 				break
 			}

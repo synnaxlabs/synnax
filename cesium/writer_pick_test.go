@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -723,6 +724,87 @@ var _ = Describe("Picked clocks", func() {
 			},
 		)
 
+		DescribeTable("Should share a picked clock with a key that it timed, once its "+
+			"own newer samples are data", func(ctx SpecContext, parts bool) {
+			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+			wroteOn(ctx, idx, seconds(10, 11), d1)
+			clock := writeData(ctx, seconds(20, 21), seconds(120, 121))
+			if parts {
+				// The records then lie in parts, and none in memory.
+				switchTwice(now, taken)
+				restart(ctx)
+			}
+			w := open(ctx, 30, idx, d1)
+			Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, idx, d1},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(30, 31),
+					telem.NewSeriesSecondsTSV(130, 131),
+					telem.NewSeriesV[int64](30, 31),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			check := func() {
+				GinkgoHelper()
+				samples, times := stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{10, 11, 120, 121, 130, 131}))
+				Expect(times).To(Equal([]int64{20, 21, 30, 31}))
+				Expect(values(ctx, telem.TimeRangeMax, d1)).
+					To(Equal([]int64{10, 11, 30, 31}))
+				Expect(values(ctx, telem.NewRangeSeconds(11, 31), d1)).
+					To(Equal([]int64{11, 30}))
+			}
+			check()
+			restart(ctx)
+			check()
+		},
+			Entry("in memory", false),
+			Entry("in parts", true),
+		)
+
+		It(
+			"Should refuse an open with a key that it times while its part cannot be read",
+			func(ctx SpecContext) {
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11))
+				switchTwice(now, taken)
+				// The records of d1 stay in memory, so only those of idx are lost.
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    chTypes,
+					Clock:    idx,
+					Channels: []cesium.ChannelKey{d1},
+					Start:    10 * telem.SecondTS,
+				}))
+				mustWrite(ctx, w, telem.UnaryFrame(d1, telem.NewSeriesV[int64](10, 11)))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				faults := &errorLog{}
+				start(ctx, cesium.WithClock(now), faults.handler())
+				Expect(fs.Rename(partFile, "held")).To(Succeed())
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  chTypes,
+					Groups: []cesium.Group{group(idx, d1)},
+					Start:  20 * telem.SecondTS,
+				})).Error().To(matchTimesAnother("groups.0.keys"))
+				Expect(faults.sent()).To(ContainElement(MatchError(place.ErrCorrupt)))
+				Expect(fs.Rename("held", partFile)).To(Succeed())
+			},
+		)
+
 		It("Should delete a range across the change", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11, 12))
 			writeData(ctx, seconds(20, 21, 22), seconds(120, 121, 122))
@@ -754,8 +836,12 @@ var _ = Describe("Picked clocks", func() {
 					}},
 					Start: 20 * telem.SecondTS,
 				}))
-				mustWrite(ctx, w, telem.UnaryFrame(
-					idx, telem.NewSeriesSecondsTSV(120, 121, 122),
+				mustWrite(ctx, w, telem.MultiFrame(
+					[]cesium.ChannelKey{w.Clocks()[0], idx},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(20, 21, 22),
+						telem.NewSeriesSecondsTSV(120, 121, 122),
+					},
 				))
 				mustCommit(ctx, w)
 				Expect(w.Close(ctx)).To(Succeed())
@@ -811,11 +897,13 @@ var _ = Describe("Picked clocks", func() {
 				}},
 				Start: 22 * telem.SecondTS,
 			}))
-			mustWrite(
-				ctx,
-				w,
-				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(122, 123)),
-			)
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{w.Clocks()[0], idx},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(22, 23),
+					telem.NewSeriesSecondsTSV(122, 123),
+				},
+			))
 			mustCommit(ctx, w)
 			Expect(w.Close(ctx)).To(Succeed())
 			samples, times := stampsOf(ctx, telem.TimeRangeMax)

@@ -55,6 +55,16 @@ std::unique_ptr<MockClient> mock_client(
     return std::make_unique<MockClient>(std::vector(errs.size(), res), std::move(errs));
 }
 
+/// @returns a checker of a 0.54.0 client that checks the Core through client every 30
+/// seconds.
+Checker create_checker(std::unique_ptr<CheckClient> client) {
+    return Checker(
+        std::move(client),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
+}
+
 TEST(TestVersionsCompatible, EqualMinor) {
     EXPECT_TRUE(versions_compatible("0.59.2", "0.59.0"));
     EXPECT_FALSE(versions_compatible("0.59.2", "0.60.0"));
@@ -73,12 +83,7 @@ TEST(TestVersionsCompatible, DevBuild) {
 
 TEST(TestChecker, ConnectedOnValidResponse) {
     auto res = make_response();
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_EQ(s.cluster_key, "test-cluster");
@@ -87,12 +92,7 @@ TEST(TestChecker, ConnectedOnValidResponse) {
 
 TEST(TestChecker, FailedOnError) {
     auto res = make_response();
-    auto mock = mock_client(res, {freighter::UNREACHABLE});
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res, {freighter::UNREACHABLE}));
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::FAILED);
     checker.stop();
@@ -116,26 +116,16 @@ TEST(TestChecker, ClockSkewExceeded) {
 
 TEST(TestChecker, StopHaltsThread) {
     auto res = make_response();
-    auto mock = mock_client(
+    auto checker = create_checker(mock_client(
         res,
         {x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL}
-    );
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    ));
     checker.stop();
 }
 
 TEST(TestChecker, VersionIncompatible) {
     auto res = make_response("test-cluster", "99.0.0");
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_FALSE(s.client_server_compatible);
     checker.stop();
@@ -143,12 +133,7 @@ TEST(TestChecker, VersionIncompatible) {
 
 TEST(TestChecker, VersionCompatible) {
     auto res = make_response("test-cluster", "0.54.1");
-    auto mock = mock_client(res);
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     auto s = checker.state();
     EXPECT_TRUE(s.client_server_compatible);
     checker.stop();
@@ -157,11 +142,8 @@ TEST(TestChecker, VersionCompatible) {
 /// @brief it should clear the error of a failed check once a later check connects.
 TEST(TestChecker, ClearsErrorOnReconnect) {
     auto res = make_response();
-    auto mock = mock_client(res, {freighter::UNREACHABLE, x::errors::NIL});
-    auto checker = Checker(
-        std::move(mock),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
+    auto checker = create_checker(
+        mock_client(res, {freighter::UNREACHABLE, x::errors::NIL})
     );
     ASSERT_EQ(checker.state().status, Status::FAILED);
     const auto s = checker.check();
@@ -330,11 +312,7 @@ public:
 TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     auto client = std::make_unique<InSyncClient>();
     auto *raw = client.get();
-    auto checker = Checker(
-        std::move(client),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(std::move(client));
     State slow;
     std::thread slow_check([&] { slow = checker.check(); });
     raw->wait_second_entered();
@@ -360,11 +338,7 @@ TEST(TestChecker, LogsALastingClockSkewOnce) {
     )
         .Times(1);
     log.StartCapturingLogs();
-    auto checker = Checker(
-        mock_client(res),
-        30 * x::telem::SECOND,
-        std::make_shared<Versions>("0.54.0")
-    );
+    auto checker = create_checker(mock_client(res));
     EXPECT_TRUE(checker.check().clock_skew_exceeded);
     log.StopCapturingLogs();
     checker.stop();

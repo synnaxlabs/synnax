@@ -70,7 +70,7 @@ export class Client {
       name: "license",
       table,
       fetch: async () => {
-        table.ingest(await this.fetch());
+        await table.retrieve([KEY], { refresh: true });
         return [KEY];
       },
       compose: ([{ key: _, ...info }]) => info,

@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -88,16 +87,18 @@ var _ = Describe("Hold check", func() {
 			ControlSubject:   testSubject,
 			EnableAutoCommit: new(false),
 		}))
-		Expect(
-			MustSucceed(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.0, 2.0)))),
-		).
-			To(BeTrue())
+		writeTwo := func(second int, values ...float64) {
+			GinkgoHelper()
+			Expect(MustSucceed(w.Write(timed(
+				w,
+				[]telem.TimeStamp{at(second), at(second + 1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(values...)},
+			)))).To(BeTrue())
+		}
+		writeTwo(1, 1, 2)
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
-		Expect(
-			MustSucceed(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(3.0, 4.0)))),
-		).
-			To(BeTrue())
+		writeTwo(3, 3, 4)
 		if drop {
 			server.Resume()
 		}

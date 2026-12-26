@@ -7,58 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { project, resource, UnexpectedError } from "@synnaxlabs/client";
+import { resource, UnexpectedError } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Project as Base, Synnax } from "@synnaxlabs/pluto";
+import { Project as Base } from "@synnaxlabs/pluto";
 import { map } from "@synnaxlabs/x";
 
-import { ContextMenu } from "@/feature/project/ContextMenu";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
-
-const toResource = Tree.toResource("project");
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  resourceID: project.resourceID,
-  convertKey: String,
-});
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const rename = useRename();
-  return (
-    <ContextMenu
-      keys={props.selection.ids.map(({ key }) => key)}
-      onRename={(record) => rename(toResource(record))}
-    />
-  );
-};
-
-const useOnSelect = (): ((resource: Tree.Resource) => void) => {
-  const client = Synnax.use();
-  const store = Session.useStore();
-  const handleError = Status.useErrorHandler();
-  return (resource) => {
-    if (client == null) return;
-    handleError(
-      async () => {
-        const proj = await client.projects.retrieve(resource.id.key);
-        store.dispatch(Session.Project.select(proj.key));
-      },
-      { message: "Failed to select project", name: resource.name },
-    );
-  };
-};
 
 const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
 
-// Panels are left out: the panel strip lists every one.
-export const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
-
 const children: Tree.Children = ({ client, id }) => [
   Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-  ...LISTED_TYPES.map((type) =>
+  ...Base.VISUALIZATION_TYPES.map((type) =>
     Tree.createSource(
       Base.VISUALIZATIONS[type](client),
       { projects: [id.key], grouped: false },
@@ -86,14 +46,13 @@ const drop: Tree.Drop = async ({ client, destination, items }) => {
   ]);
 };
 
+// No tree shows a project as a row. The toolbar lists its children and takes drops at
+// its root, and Copy in the project menu reads linkable to write a link to it.
 const TreeItem = Tree.createItem({
   linkable: true,
   icon: <Icon.Project />,
   typeName: "Project",
-  useOnSelect,
-  useRename,
   children,
-  ContextMenu: TreeContextMenu,
   // Items already at the top of the project have nowhere to move.
   canDrop: ({ moved, destination }) =>
     moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

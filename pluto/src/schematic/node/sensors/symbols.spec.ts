@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
 import { expectHandlesInBox, lookOf, specOf } from "@/schematic/testutil";
@@ -367,10 +368,15 @@ describe("Sensors", () => {
           "image/svg+xml",
         );
         const wall = svg.querySelector(".pluto-sensor__tube")!;
-        const bore = wall.nextElementSibling!.nextElementSibling!;
+        // The ground, then the medium, in the one pipe's bore and in both tubes.
+        const [bore, medium] = [...svg.querySelectorAll("path")].filter(
+          (el) => el !== wall && el.getAttribute("d") === wall.getAttribute("d"),
+        );
         const width = Math.min(7 * scale, Tube.SMALL);
         expect(Number(wall.getAttribute("stroke-width"))).toBeCloseTo(width);
         expect(Number(bore.getAttribute("stroke-width"))).toBeCloseTo(width / 2);
+        expect(Number(medium.getAttribute("stroke-width"))).toBeCloseTo(width / 2);
+        expect(medium.getAttribute("stroke-opacity")).toBe(`${Flow.TINT.rest}`);
       },
     );
 

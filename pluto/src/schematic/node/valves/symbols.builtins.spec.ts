@@ -67,10 +67,12 @@ describe("Built-in valves whose enumeration entries have colors", () => {
   };
 
   it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
-    "should stroke %s with no source in its color, not its default entry's",
+    "should draw %s with no source in its color, not its default entry's",
     async (name) => {
       const result = paintsOf(name);
-      await waitFor(() => expect(result.current).toEqual([{ stroke: RED }]));
+      // The second paint is the medium at rest.
+      const paints = [{ stroke: RED }, { selectors: [".pluto--solid"], fill: RED }];
+      await waitFor(() => expect(result.current).toEqual(paints));
     },
   );
 

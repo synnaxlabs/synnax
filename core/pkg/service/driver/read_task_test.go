@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distcontrol "github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -277,6 +278,17 @@ var _ = Describe("ReadTask", func() {
 					To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
 			},
 		)
+
+		It("Should control its channels as the task", func(ctx SpecContext) {
+			rt := open(breaker.InfiniteRetries)
+			Expect(rt.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			Eventually(func() ([]distcontrol.State, error) {
+				return node.Control.Retrieve(ctx, dataCh.Key())
+			}).Should(ConsistOf(HaveField("Subject", And(
+				HaveField("Name", t.Name),
+				HaveField("Source", framer.SubjectReference(t.ResourceID())),
+			))))
+		})
 
 		It("Should write a frame that the source returns during a stop",
 			func(ctx SpecContext) {
@@ -604,8 +616,7 @@ var _ = Describe("ReadTask", func() {
 					g.Expect(stat.Message).To(Equal("Failed to run task"))
 					g.Expect(stat.Description).To(Equal(fmt.Sprintf(
 						"channel %s: has no time in the write. Add \"time\", or "+
-							"open the writer with arrival_timed or time_of: "+
-							"validation error",
+							"open the writer with arrival_timed: validation error",
 						name(dataCh),
 					)))
 					g.Expect(stat.Details.Running).To(BeFalse())

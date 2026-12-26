@@ -1237,11 +1237,15 @@ create_time_of_pair(synnax::Synnax &client, const x::telem::Timestamp start) {
     return {data, source};
 }
 
-/// @brief it should open a writer whose time_of is set at a sample of the source.
-TEST(ClibWriter, testTimeOfOpensAtASampleOfItsSource) {
+/// @brief it should write samples at the stored samples of time_of with the timestamps
+/// of the write, as group 0.
+TEST(ClibWriter, testTimeOfWritesAtTheTimesOfItsSource) {
     auto cpp_client = new_test_client();
     const auto start = x::telem::Timestamp::now();
     auto [data, source] = create_time_of_pair(cpp_client, start);
+    auto streamer = ASSERT_NIL_P(cpp_client.telem.open_streamer(
+        synnax::framer::StreamerConfig{std::vector{data.key}}
+    ));
 
     SynnaxError err;
     SynnaxClient *client = open_test_client(&err);
@@ -1255,9 +1259,35 @@ TEST(ClibWriter, testTimeOfOpensAtASampleOfItsSource) {
     SynnaxWriter *writer = nullptr;
     ASSERT_EQ(synnax_writer_open(client, options.get(), &writer, &err), OK)
         << err.message;
-    ASSERT_NE(writer, nullptr);
-    EXPECT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+    const std::vector<int64_t> timestamps{
+        start.nanoseconds(),
+        (start + x::telem::SECOND).nanoseconds(),
+    };
+    const std::vector<float> values{1.5f, 2.5f};
+    const uint32_t channels[] = {data.key};
+    ASSERT_EQ(
+        synnax_writer_write(
+            writer,
+            0,
+            timestamps.data(),
+            channels,
+            1,
+            values.data(),
+            values.size() * sizeof(float),
+            values.size(),
+            "float32",
+            &err
+        ),
+        OK
+    ) << err.message;
+    // A refused write shows here, before the read of the streamer waits for it.
+    ASSERT_EQ(synnax_writer_commit(writer, nullptr, &err), OK) << err.message;
+    std::vector<int64_t> stamps;
+    accumulate_times(streamer, stamps, timestamps.size());
+    EXPECT_EQ(stamps, timestamps);
 
+    ASSERT_EQ(synnax_writer_close(writer, &err), OK) << err.message;
+    ASSERT_NIL(streamer.close());
     synnax_client_close(client);
 }
 

@@ -12,12 +12,14 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -159,6 +161,45 @@ func expectStamps(timed cesium.Frame, key cesium.ChannelKey, clock cesium.Frame)
 	}
 }
 
+// oldPieceSamples is the number of samples in each piece of oldPieces.
+const oldPieceSamples = 3
+
+// oldPieces returns the old layout of ch, an index or a float32 channel, with a pointer
+// for each of pieces, in rising order. Each sample is the second of its stamp, and
+// piece p holds the oldPieceSamples samples from second 1 + p * oldPieceSamples.
+func oldPieces(ch testutil.Channel, pieces []int) oldlayout.Key {
+	var (
+		stamps = make([]telem.TimeStamp, 0, oldPieceSamples*len(pieces))
+		values = make([]float32, 0, oldPieceSamples*len(pieces))
+		ptrs   = make([]oldlayout.Pointer, len(pieces))
+		size   = oldPieceSamples * uint32(ch.DataType.Density())
+	)
+	for i, piece := range pieces {
+		first := 1 + oldPieceSamples*piece
+		for second := first; second < first+oldPieceSamples; second++ {
+			stamps = append(stamps, telem.TimeStamp(second)*telem.SecondTS)
+			values = append(values, float32(second))
+		}
+		ptrs[i] = oldlayout.Pointer{
+			TimeRange: stamps[len(stamps)-oldPieceSamples].
+				Range(stamps[len(stamps)-1] + 1),
+			File:   1,
+			Offset: uint32(i) * size,
+			Size:   size,
+		}
+	}
+	data := telem.NewSeriesV(values...).Data
+	if ch.IsIndex {
+		data = telem.NewSeriesV(stamps...).Data
+	}
+	return oldlayout.Key{
+		Channel:  oldChannel(ch),
+		Counter:  1,
+		Pointers: ptrs,
+		Files:    map[uint16][]byte{1: data},
+	}
+}
+
 // limitTo returns a reduction of each channel to limit points by aggregation.
 func limitTo(limit uint32, aggregation telem.Aggregation) telem.Reduction {
 	return telem.Reduction{Variant: telem.LimitReduction{
@@ -285,6 +326,143 @@ var _ = Describe("Timed read", func() {
 		Entry("in a backward read of the whole span",
 			wholeSpan, true, timedIdx, timedData),
 	)
+
+	DescribeTable("Should give the stamps of each piece once, after the samples, in "+
+		"the order of the pieces that they time", func(
+		ctx SpecContext,
+		span telem.TimeSpan,
+		backward bool,
+	) {
+		const clocks, pieces = 3, 40
+		mem := xfs.NewMem()
+		_, chs := createIndexedChannels(clocks, 3)
+		data := []cesium.ChannelKey{2, 6, 10, 3, 7, 11, 4, 8, 12}
+		samples := 0
+		for i, ch := range chs {
+			clock, nth := i/4, i%4
+			// The second and the third data channel of a clock lack some of its pieces.
+			held := make([]int, 0, pieces)
+			for piece := range pieces {
+				if nth < 2 || piece%nth == 0 {
+					held = append(held, clock+clocks*piece)
+				}
+			}
+			if !ch.IsIndex {
+				samples += oldPieceSamples * len(held)
+			}
+			Expect(oldlayout.Write(mem, oldPieces(ch, held))).To(Succeed())
+		}
+		db, _ := openConverted(ctx, mem)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      data,
+			Timed:         data,
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 70,
+		}))
+		step := iter.Next
+		if backward {
+			step = iter.Prev
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+		} else {
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		}
+		type entry struct {
+			clock  cesium.ChannelKey
+			bounds telem.AlignmentBounds
+			stamps []telem.TimeStamp
+		}
+		most := 0
+		for step(ctx, span) {
+			var got, want []entry
+			for key, s := range iter.Value().Entries() {
+				if !slices.Contains(data, key) {
+					got = append(got, entry{
+						clock:  key,
+						bounds: s.AlignmentBounds(),
+						stamps: s.Unmarshal[telem.TimeStamp](),
+					})
+					continue
+				}
+				Expect(got).To(BeEmpty(), "samples after the stamps")
+				samples -= int(s.Len())
+				if slices.ContainsFunc(want, func(e entry) bool {
+					return e.clock == s.Clock && e.bounds == s.AlignmentBounds()
+				}) {
+					continue
+				}
+				timing := entry{clock: s.Clock, bounds: s.AlignmentBounds()}
+				// Each sample is the second of its stamp.
+				for _, second := range s.Unmarshal[float32]() {
+					timing.stamps = append(
+						timing.stamps,
+						telem.TimeStamp(second)*telem.SecondTS,
+					)
+				}
+				want = append(want, timing)
+			}
+			Expect(got).To(Equal(want))
+			most = max(most, len(got))
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(samples).To(BeZero())
+		Expect(most).To(BeNumerically(">", 2*clocks), "pieces of one clock in a frame")
+	},
+		Entry("in a read of the whole span", wholeSpan, false),
+		Entry("in a backward read of the whole span", wholeSpan, true),
+		Entry("in chunks", cesium.AutoSpan, false),
+		Entry("in backward chunks", cesium.AutoSpan, true),
+	)
+
+	It("Should give the stamps of a group once when two data types of one channel "+
+		"each hold part of it", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		w := func(types map[cesium.ChannelKey]telem.DataType, fr cesium.Frame) {
+			GinkgoHelper()
+			start := fr.Get(timedIdx).Series[0].ValueAt[telem.TimeStamp](0)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
+				Channels: []cesium.ChannelKey{timedIdx, timedData},
+				Clock:    timedIdx,
+				Start:    start,
+			}))
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		keys := []cesium.ChannelKey{timedIdx, timedData}
+		w(
+			map[cesium.ChannelKey]telem.DataType{
+				timedIdx: telem.TimestampT, timedData: telem.Int64T,
+			},
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				telem.NewSeriesV[int64](1, 2, 3, 4),
+			}),
+		)
+		w(
+			map[cesium.ChannelKey]telem.DataType{
+				timedIdx: telem.TimestampT, timedData: telem.Float64T,
+			},
+			telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(5, 6),
+				telem.NewSeriesV[float64](5, 6),
+			}),
+		)
+		fr := readSpan(ctx, db, cesium.IteratorConfig{
+			Channels:  []cesium.ChannelKey{timedData},
+			Timed:     []cesium.ChannelKey{timedData},
+			Reduction: limitTo(2, telem.AggregationAverage),
+		}, false)
+		Expect(fr.Get(timedData).Series).To(HaveLen(2))
+		index := readSpan(ctx, db, cesium.IteratorConfig{
+			Channels:  []cesium.ChannelKey{timedIdx},
+			Reduction: limitTo(2, telem.AggregationAverage),
+		}, false).Get(timedIdx).Series
+		held := fr.Get(timedIdx).Series
+		Expect(held).To(HaveLen(1))
+		Expect(held[0].AlignmentBounds()).To(Equal(index[0].AlignmentBounds()))
+		Expect(held[0].Data).To(Equal(index[0].Data))
+	})
 
 	var db *cesium.DB
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })

@@ -114,7 +114,7 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
     rows: [
       {
         key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+        cells: [{ key: "a", config: { variant: "readout", channel: deleted.key } }],
       },
     ],
   });

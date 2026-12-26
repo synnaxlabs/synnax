@@ -44,11 +44,7 @@ var _ = Describe("PlanDelete checks", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *pdChannel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
+		channels := openPDChannels(ctx, db)
 		copies := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *pdCopy]{
 			DB:   db,
 			Name: "copy",
@@ -93,11 +89,7 @@ var _ = Describe("PlanDelete checks", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *pdChannel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
+		channels := openPDChannels(ctx, db)
 		mirrors := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *pdMirror]{
 			DB:   db,
 			Name: "mirror",

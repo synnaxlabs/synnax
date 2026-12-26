@@ -104,9 +104,9 @@ button on a schematic with a higher authority takes the valves from the automati
 
 ### Always give the authority line a default
 
-`authority (vent_vlv_cmd 100)` without a default leaves the other channels, and the
-index channels, at 255. An operator who takes `vent_vlv_cmd` then loses every write to
-it. Write `authority (100 vent_vlv_cmd 200)` instead. See
+`authority (vent_vlv_cmd 100)` without a default leaves the other channels at 255, and
+an operator cannot take them from the automation. Write
+`authority (100 vent_vlv_cmd 200)` instead. See
 [control authority](/reference/control/authority?client=arc#set-authority).
 
 ### Stop a test before you redeploy

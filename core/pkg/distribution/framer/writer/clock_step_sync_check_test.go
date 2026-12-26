@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -31,13 +32,14 @@ var _ = Describe("Handoff step sync", func() {
 		"Should sync the samples of the last holder at the first write of the next one, "+
 			"also while an earlier commit waits for a sync",
 		func(ctx SpecContext) {
-			tsFS := xfs.NewMem()
+			tsFS := WrapFaultyFS(xfs.NewMem())
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory:  new(true),
 				TSFS:      tsFS,
 				Random:    rand.NewPCG(1, 2),
 				ClockKeys: newClockKeys,
 			}))
+			st.TS.SetRecordedClocks(nil)
 			DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 			DeferCleanup(StartRun(st.Run))
 			host := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -70,12 +72,10 @@ var _ = Describe("Handoff step sync", func() {
 			}
 			stored := func() int64 {
 				GinkgoHelper()
-				image := xfs.NewMem()
-				Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"cesium",
-					cesium.WithFS(image),
+					cesium.WithFS(crashImage(tsFS)),
 					cesium.WithIdentity(st.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)

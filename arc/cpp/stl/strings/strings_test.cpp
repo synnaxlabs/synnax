@@ -719,6 +719,23 @@ TEST(StrModule, FormatStringWithXVerbHexEncodesBytes) {
     EXPECT_EQ(call_format_str(f, static_cast<int32_t>(h_full), "X"), "DEAD");
 }
 
+/// @brief it should apply precision and the # and space flags to %x of a string as
+/// Go's fmt does.
+TEST(StrModule, FormatStringHexFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto h = static_cast<int32_t>(f.state->create("abc"));
+    EXPECT_EQ(call_format_str(f, h, ".2x"), "6162");
+    EXPECT_EQ(call_format_str(f, h, ".0x"), "");
+    EXPECT_EQ(call_format_str(f, h, "5.0x"), "     ");
+    EXPECT_EQ(call_format_str(f, h, "#x"), "0x616263");
+    EXPECT_EQ(call_format_str(f, h, "#X"), "0X616263");
+    EXPECT_EQ(call_format_str(f, h, "#.1x"), "0x61");
+    EXPECT_EQ(call_format_str(f, h, " x"), "61 62 63");
+    EXPECT_EQ(call_format_str(f, h, "# X"), "0X61 0X62 0X63");
+    EXPECT_EQ(call_format_str(f, h, "-# 16x"), "0x61 0x62 0x63  ");
+    EXPECT_EQ(call_format_str(f, 0, "#4x"), "    ");
+}
+
 /// @brief it should pad strings with zeros for the 0 flag as Go's fmt does.
 TEST(StrModule, FormatStringZeroFlagMatchesGoFmtSprintf) {
     StrModuleFixture f;

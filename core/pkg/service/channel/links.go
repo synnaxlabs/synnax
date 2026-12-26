@@ -175,11 +175,13 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
 // as every file of core/v0.62.0 and older holds. A raw key of no live channel in the
 // snapshot that it was made with decodes as 0, or as it is when the importer cannot
-// retrieve it. Each key passed to Drop decodes as 0. A JSON string is always the exact
-// path of a channel, also one of digits only, which it resolves once against that
-// snapshot. A path that matches no channel, or that passes a folder or names a channel
-// that the importer cannot retrieve, decodes as 0, and Err then fails, so an import
-// never shows that a hidden path exists. A LinkReader is not safe for concurrent use.
+// retrieve it or when a RetiredClock has it, since the import of a v0.62 file reads
+// the times of its channels by it. Each key passed to Drop decodes as 0. A JSON string
+// is always the exact path of a channel, also one of digits only, which it resolves
+// once against that snapshot. A path that matches no channel, or that passes a folder
+// or names a channel that the importer cannot retrieve, decodes as 0, and Err then
+// fails, so an import never shows that a hidden path exists. A LinkReader is not safe
+// for concurrent use.
 type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot
@@ -190,8 +192,8 @@ type LinkReader struct {
 	missing  set.Set[string]
 	// raw holds each key other than 0 read as a number.
 	raw set.Set[Key]
-	// zero holds each key of raw that holds no live channel, and each key passed to
-	// Drop. Each reads as 0.
+	// zero holds each key of raw that no live channel and no RetiredClock holds, and
+	// each key passed to Drop. Each reads as 0.
 	zero set.Set[Key]
 }
 
@@ -291,15 +293,21 @@ func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
 	return nil
 }
 
-// zeroDead makes r read key as 0 when no live channel holds it. A key that the subject
-// cannot retrieve stays as it is, so that the write refuses it whether or not a channel
-// holds it.
+// zeroDead makes r read key as 0 when no live channel and no RetiredClock holds it. A
+// key that the subject cannot retrieve stays as it is, so that the write refuses it
+// whether or not a channel holds it.
 func (r *LinkReader) zeroDead(key Key) error {
 	if !r.readable(ResourceID(key)) {
 		return nil
 	}
 	live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)
 	if err != nil || live {
+		return err
+	}
+	retired, err := gorp.NewRetrieve[Key, *RetiredClock]().
+		Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+		Exists(r.ctx, r.snap)
+	if err != nil || retired {
 		return err
 	}
 	r.zero.Add(key)

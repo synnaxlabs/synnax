@@ -206,8 +206,6 @@ Channel::to_proto() const {
     pb.set_name(this->name);
     pb.set_leaseholder(this->leaseholder);
     pb.set_data_type(this->data_type.to_proto());
-    pb.set_is_index(this->is_index);
-    pb.set_index(this->index);
     pb.set_virtual_(this->is_virtual);
     pb.set_builtin(this->builtin);
     {
@@ -231,8 +229,6 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
         cpp.leaseholder = v;
     }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
-    cpp.is_index = pb.is_index();
-    cpp.index = pb.index();
     cpp.is_virtual = pb.virtual_();
     cpp.builtin = pb.builtin();
     {
@@ -289,11 +285,6 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_data_type() = v;
     }
-    if (this->is_index.has_value()) {
-        auto [v, err] = this->is_index->to_proto();
-        if (err) return {{}, err};
-        *pb.mutable_is_index() = v;
-    }
     if (this->builtin.has_value()) {
         auto [v, err] = this->builtin->to_proto();
         if (err) return {{}, err};
@@ -345,11 +336,6 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         auto [v, err] = telem_data_type_set_from_proto(pb.data_type());
         if (err) return {{}, err};
         cpp.data_type = v;
-    }
-    if (pb.has_is_index()) {
-        auto [v, err] = ::x::filter::Bool::from_proto(pb.is_index());
-        if (err) return {{}, err};
-        cpp.is_index = v;
     }
     if (pb.has_builtin()) {
         auto [v, err] = ::x::filter::Bool::from_proto(pb.builtin());

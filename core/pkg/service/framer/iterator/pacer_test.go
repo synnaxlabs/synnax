@@ -245,7 +245,7 @@ var _ = Describe("Pacer", Ordered, func() {
 		var times []telem.Series
 		for i, k := range fr.RawKeys() {
 			if k == key && !fr.ShouldExcludeRaw(i) {
-				times = append(times, MustBeOk(fr.Time(i)))
+				times = append(times, MustBeOK(fr.Time(i)))
 			}
 		}
 		return stamps(times)
@@ -2604,21 +2604,18 @@ var _ = Describe("Pacer", Ordered, func() {
 				index := &channel.Channel{
 					Name:     "shared_time",
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, index)
 				})).To(Succeed())
 				data := []channel.Channel{
 					{
-						Name:       "shared_a",
-						DataType:   telem.Float32T,
-						LocalIndex: index.LocalKey,
+						Name:     "shared_a",
+						DataType: telem.Float32T,
 					},
 					{
-						Name:       "shared_b",
-						DataType:   telem.Float32T,
-						LocalIndex: index.LocalKey,
+						Name:     "shared_b",
+						DataType: telem.Float32T,
 					},
 				}
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {

@@ -27,6 +27,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// partNames returns the names of the parts in fs, which holds one or more.
+func partNames(fs xfs.FS) (names []string) {
+	GinkgoHelper()
+	for _, info := range MustSucceed(fs.List("")) {
+		if strings.HasSuffix(info.Name(), ".part") {
+			names = append(names, info.Name())
+		}
+	}
+	Expect(names).ToNot(BeEmpty())
+	return names
+}
+
 var _ = Describe("ClockGroups", func() {
 	var (
 		db         *cesium.DB
@@ -169,14 +181,7 @@ var _ = Describe("ClockGroups", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			start(ctx)
-			var parts []string
-			for _, info := range MustSucceed(disk.List("")) {
-				if strings.HasSuffix(info.Name(), ".part") {
-					parts = append(parts, info.Name())
-				}
-			}
-			Expect(parts).ToNot(BeEmpty())
-			disk.SetOptions(WithFailReadAt(parts...))
+			disk.SetOptions(WithFailReadAt(partNames(disk)...))
 			Expect(db.ClockGroups(ctx, keys(d1, d3), before)).
 				To(Equal([][]cesium.ChannelKey{{d1, d3}}))
 			Eventually(faults).Should(Receive(SatisfyAll(
@@ -186,6 +191,83 @@ var _ = Describe("ClockGroups", func() {
 			disk.SetOptions()
 			Expect(db.ClockGroups(ctx, keys(d1, d3, d2), before)).
 				To(Equal([][]cesium.ChannelKey{{d1, d2}, {d3}}))
+		})
+	})
+
+	Describe("LatestClockGroups", func() {
+		It("Should group keys by the clock of their newest sample", func(
+			ctx SpecContext,
+		) {
+			w1, w2 := wrote(ctx, 10, d1, d3), wrote(ctx, 10, d2)
+			shut(ctx, w1)
+			// The writer of d1 goes on with the clock of both, so d3 gets another one.
+			w1 = wrote(ctx, 20, d1)
+			w3 := wrote(ctx, 20, d3)
+			Expect(w3.Clocks()).ToNot(Equal(w1.Clocks()))
+			shut(ctx, w1, w2, w3)
+			unknown := GenerateChannelKey()
+			Expect(db.LatestClockGroups(ctx, keys(unknown, d3, d2, d1, d3))).
+				To(Equal([][]cesium.ChannelKey{{d3}, {d2}, {d1}, {unknown}}))
+			Expect(db.LatestClockGroups(ctx, nil)).To(BeEmpty())
+		})
+
+		It(
+			"Should put a key that moved to the source of another key in its group",
+			func(
+				ctx SpecContext,
+			) {
+				shut(ctx, wrote(ctx, 10, d1, d3), wrote(ctx, 10, d2))
+				w1 := wrote(ctx, 20, d1)
+				shut(ctx, wrote(ctx, 20, d2, d3), w1)
+				Expect(db.LatestClockGroups(ctx, keys(d1, d2, d3))).
+					To(Equal([][]cesium.ChannelKey{{d1}, {d2, d3}}))
+			},
+		)
+
+		It("Should put a key with a clock and no sample in the last group", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{Keys: keys(d1)}},
+				Types: map[cesium.ChannelKey]telem.DataType{
+					d1: telem.Int64T,
+				},
+				Start: 10 * telem.SecondTS,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				keys(w.Clocks()[0], d1),
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](1),
+				},
+			))
+			unknown, w2 := GenerateChannelKey(), wrote(ctx, 10, d2)
+			Expect(db.LatestClockGroups(ctx, keys(d1, unknown, d2))).
+				To(Equal([][]cesium.ChannelKey{{d2}, {d1, unknown}}))
+			mustCommit(ctx, w)
+			Expect(db.LatestClockGroups(ctx, keys(d1, unknown, d2))).
+				To(Equal([][]cesium.ChannelKey{{d1}, {d2}, {unknown}}))
+			shut(ctx, w, w2)
+		})
+
+		It("Should find the newest sample in a part, and report a part that it "+
+			"cannot read", func(ctx SpecContext) {
+			shut(ctx, wrote(ctx, 10, d1, d3), wrote(ctx, 10, d2))
+			switchTwice(clock, taken)
+			// The DB keeps the parts that it wrote in memory, and a new one reads them.
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx)
+			disk.SetOptions(WithFailReadAt(partNames(disk)...))
+			Expect(db.LatestClockGroups(ctx, keys(d1, d2))).
+				To(Equal([][]cesium.ChannelKey{{d1, d2}}))
+			Eventually(faults).Should(Receive(SatisfyAll(
+				MatchError(ErrFault),
+				MatchError(ContainSubstring("newest sample of channel")),
+			)))
+			disk.SetOptions()
+			Expect(db.LatestClockGroups(ctx, keys(d1, d2, d3))).
+				To(Equal([][]cesium.ChannelKey{{d1, d3}, {d2}}))
 		})
 	})
 

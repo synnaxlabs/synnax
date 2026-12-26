@@ -15,9 +15,9 @@ import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
   describeNameOrder,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   subscribeSearch,
@@ -209,36 +209,18 @@ describe("HTTP server", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const s = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await other.http.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
-      const local = client.http.servers.watch(s.key);
-      const remote = other.http.servers.watch(s.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.http.servers.dispatch(
-          s.key,
-          http.server.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.http.servers.dispatch(
+            s.key,
+            http.server.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.http.servers.watch(s.key),
+        remote: other.http.servers.watch(s.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {

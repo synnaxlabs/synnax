@@ -19,6 +19,7 @@ import pytest
 import yaml
 from scripts_common import write_stubs
 
+import rerun_ci
 from linear_comment import comment
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
@@ -170,11 +171,20 @@ class TestReviewMergeAuto:
     the step that wakes Agent - Shepherd."""
 
     def run(
-        self, tmp_path: Path, job: str, step: str, gate: str = "echo run", **env: str
+        self,
+        tmp_path: Path,
+        job: str,
+        step: str,
+        gate: str = "echo run",
+        writers: str = "cat > /dev/null; echo '[\"someone\"]'",
+        **env: str,
     ) -> tuple[int, list[str]]:
         """Runs a step and returns its exit code and the scripts and workflows it
-        called."""
-        log = fake_scripts(tmp_path, **{"agent_gate.sh": gate, "gh_api.sh": ""})
+        called, without the lookup of the reviewer."""
+        log = fake_scripts(
+            tmp_path,
+            **{"agent_gate.sh": gate, "gh_api.sh": "", "writers.sh": writers},
+        )
         steps = load("relay.review.yaml")["jobs"][job]["steps"]
         [script] = [s["run"] for s in steps if s["name"] == step]
         done = subprocess.run(
@@ -187,6 +197,8 @@ class TestReviewMergeAuto:
         calls = []
         for line in log.read_text().splitlines():
             name, *args = line.split()
+            if name == "writers.sh":
+                continue
             calls.append(args[0].split("/")[-2] if name == "gh_api.sh" else name)
         return done.returncode, calls
 
@@ -198,7 +210,13 @@ class TestReviewMergeAuto:
         return calls
 
     def wake(
-        self, tmp_path: Path, gate: str, merge: str = "true", body: str = "nit"
+        self,
+        tmp_path: Path,
+        gate: str,
+        merge: str = "true",
+        body: str = "nit",
+        kind: str = "User",
+        **run: str,
     ) -> tuple[int, list[str]]:
         return self.run(
             tmp_path,
@@ -208,6 +226,9 @@ class TestReviewMergeAuto:
             STATE="approved",
             BODY=body,
             MERGE=merge,
+            KIND=kind,
+            REVIEWER="someone",
+            **run,
         )
 
     def test_should_leave_merge_auto_of_an_approval_body_to_the_shepherd_job(
@@ -229,6 +250,23 @@ class TestReviewMergeAuto:
             0,
             ["agent_gate.sh", "agent.shepherd.yaml"],
         )
+
+    def test_should_start_nothing_for_a_reviewer_without_write_access(
+        self, tmp_path: Path
+    ) -> None:
+        assert self.wake(tmp_path, "echo run", writers="echo '[]'") == (0, [])
+
+    def test_should_not_start_the_shepherd_when_the_permission_cannot_be_read(
+        self, tmp_path: Path
+    ) -> None:
+        code, calls = self.wake(tmp_path, "echo run", writers="exit 1")
+        assert code != 0
+        assert calls == ["merge.auto.yaml"]
+
+    def test_should_start_the_shepherd_for_sedosaur(self, tmp_path: Path) -> None:
+        assert self.wake(
+            tmp_path, "echo run", merge="false", kind="Bot", writers="echo '[]'"
+        ) == (0, ["agent_gate.sh", "agent.shepherd.yaml"])
 
     def test_should_start_merge_auto_when_the_shepherd_skips(
         self, tmp_path: Path
@@ -262,9 +300,30 @@ class TestReviewMergeAuto:
         for term in (
             "github.event.action == 'submitted'",
             "github.event.review.state == 'approved'",
-            "github.event.pull_request.user.login == 'synnax-claude-code[bot]'",
+            'contains(fromJSON(\'["synnax-claude-code[bot]", "dependabot[bot]"]\'), '
+            "github.event.pull_request.user.login)",
         ):
             assert term in " ".join(merge.split()), term
+
+
+class TestReviewScripts:
+    """Tests for the scripts that give Agent - Shepherd the review text."""
+
+    def test_should_keep_the_scripts_before_the_pull_request_checkout(self) -> None:
+        names = list(steps())
+        assert names.index("Keep the wrapper") < names.index(
+            "Check out the pull request"
+        )
+        assert (
+            'cp -R .github/scripts "$RUNNER_TEMP/scripts"'
+            in (steps()["Keep the wrapper"]["run"])
+        )
+
+    def test_should_send_the_agent_to_the_kept_scripts(self) -> None:
+        prompt = (WORKFLOWS.parent / "agents" / "shepherd.md").read_text()
+        for script in ("review_threads.sh", "outside_diff.sh"):
+            assert f"$RUNNER_TEMP/scripts/{script}" in prompt
+            assert f".github/scripts/{script}" not in prompt
 
 
 class TestShepherdMergeAuto:
@@ -355,6 +414,44 @@ class TestShepherdMergeAuto:
         runs = [step["run"] for step in job["steps"]]
         assert "check.review.yaml" in runs[0]
         assert job["permissions"] == {"actions": "write"}
+
+
+class TestShepherdRerun:
+    """Tests for the rerun of a failed CI run that Agent - Shepherd run asks for."""
+
+    def test_should_start_a_run_that_waits_for_the_ci_run(self, tmp_path: Path) -> None:
+        """Should hold no turn of the pull request, since the CI run can still be
+        active."""
+        log = tmp_path / "calls"
+        gh = f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n'
+        bin_dir = write_stubs(tmp_path / "bin", {"gh": gh})
+        [step] = load("agent.shepherd.run.yaml")["jobs"]["rerun"]["steps"]
+        subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+                "CI": "51845674000 2",
+                "PR": "7",
+                "REF": "main",
+            },
+            check=True,
+        )
+        args = log.read_text().splitlines()
+        workflow = "actions/workflows/agent.rerun.yaml/dispatches"
+        assert f"repos/synnaxlabs/synnax/{workflow}" in args
+        inputs = {a for a in args if a.startswith("inputs[")}
+        assert inputs == {
+            "inputs[pr]=7",
+            "inputs[run]=51845674000",
+            "inputs[attempt]=2",
+        }
+        known = load("agent.rerun.yaml")[True]["workflow_dispatch"]["inputs"]
+        assert set(known) == {"pr", "run", "attempt"}
+
+    def test_should_give_the_wait_time_to_end_by_itself(self) -> None:
+        job = load("agent.rerun.yaml")["jobs"]["rerun"]
+        assert job["timeout-minutes"] * 60 > rerun_ci.POLL * rerun_ci.POLLS
 
 
 class TestReviewGateOfBodies:

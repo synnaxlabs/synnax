@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -59,9 +60,6 @@ type session struct {
 	// releaseStored releases the hold of the session on its stored channels against a
 	// delete.
 	releaseStored func()
-	// onDropped gets the samples that the session drops at a close after its client is
-	// gone.
-	onDropped func(error)
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
@@ -107,6 +105,13 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// diskFull is ServiceConfig.DiskFull.
+	diskFull func() bool
+	// openLive opens the own writer of each handle of a session with a shared writer.
+	// The writes of the session go to them, and store nothing, while the disk is full.
+	// live is true when the running write went to them.
+	openLive func(context.Context) error
+	live     bool
 	// relayed closes once the running write relays. It is nil until the write stores
 	// samples through a group member, and marked holds those members.
 	relayed *chan struct{}
@@ -141,7 +146,6 @@ func (s *Service) newSession(
 		aligner:         leased.aligner,
 		release:         leased.release,
 		releaseStored:   releaseStored,
-		onDropped:       s.cfg.ErrorHandler,
 		lacks:           g.lacks,
 		stamper:         stamper,
 		timeOf:          cfg.TimeOf,
@@ -157,6 +161,10 @@ func (s *Service) newSession(
 		skipsLate:       *cfg.SkipsLate,
 		sync:            *cfg.Sync,
 	}
+	live := cfg
+	live.Mode = ModeStreamOnly
+	ses.diskFull = s.cfg.DiskFull
+	ses.openLive = func(ctx context.Context) error { return s.openOwn(ctx, live, ws) }
 	if cfg.Mode.stream() {
 		ses.commands = s.controls.openCommands(ws)
 	}
@@ -184,9 +192,7 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 // Cesium writers, and releases its holds on the groups and on the stored channels. The
 // shared writer closes under the locks of the groups, so the other sessions on them
 // wait on the persist of the close. It returns the first error of the session or of its
-// Cesium writers, and otherwise cause. When flowCtx ended, the client is gone and gets
-// no error, so close also passes the samples that the Cesium writers dropped to
-// onDropped.
+// Cesium writers, and otherwise cause.
 func (s *session) close(flowCtx context.Context, cause error) error {
 	ctx := context.WithoutCancel(flowCtx)
 	unlock := lockEntries(s.ws)
@@ -201,9 +207,6 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 		s.release()
 	}
 	err = errors.Join(err, closeOwn(ctx, s.ws))
-	if flowCtx.Err() != nil {
-		s.reportDropped(err)
-	}
 	err = errors.Combine(s.err, timeOfError(s.timeOf, err))
 	// The holds outlast closeOwn, so a time_of writer that syncs the stamps of a source
 	// meanwhile finds these writers and waits for their close.
@@ -213,24 +216,6 @@ func (s *session) close(flowCtx context.Context, cause error) error {
 		return err
 	}
 	return cause
-}
-
-// reportDropped passes each cesium.ErrSamplesDropped member of err to onDropped, in
-// one join.
-func (s *session) reportDropped(err error) {
-	members := errors.UnwrapMulti(err)
-	if members == nil {
-		members = []error{err}
-	}
-	var dropped []error
-	for _, member := range members {
-		if errors.Is(member, cesium.ErrSamplesDropped) {
-			dropped = append(dropped, member)
-		}
-	}
-	if len(dropped) > 0 {
-		s.onDropped(errors.Join(dropped...))
-	}
 }
 
 func (s *session) exec(
@@ -300,11 +285,11 @@ func (s *session) write(
 			return false, err
 		}
 	}
-	in := st.RawKeys()
 	st, refused, err := s.writeClocks(ctx, st)
 	if err != nil {
 		return false, s.fail(err)
 	}
+	s.unsaved = s.unsaved || (s.live && !st.Empty())
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each group waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {
@@ -318,7 +303,7 @@ func (s *session) write(
 		}
 		refused = refused || commitRefused
 	}
-	if err = s.relay(ctx, in, st, leased); err != nil {
+	if err = s.relay(ctx, st, leased); err != nil {
 		return false, err
 	}
 	// Readers need the commit, not the sync, so the sync stays off the relay path.
@@ -339,8 +324,11 @@ func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
+	if err := s.checkDisk(ctx); err != nil {
+		return st, false, err
+	}
 	write := s.writeClock
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		write = s.writeShared
 	}
 	clear(s.pieces)
@@ -366,6 +354,31 @@ func (s *session) writeClocks(
 		refused = refused || clockRefused
 	}
 	return s.clocks.join(st), refused, nil
+}
+
+// checkDisk sets live for the running write. It returns storage.ErrDiskFull when the
+// disk is full and the session cannot go on without storage. The first write that finds
+// the disk full ends the domains of the session, so a later writer can fill the time
+// that was not saved.
+func (s *session) checkDisk(ctx context.Context) error {
+	if s.mode == ModeStreamOnly {
+		return nil
+	}
+	full := s.diskFull()
+	if full && (!s.mode.stream() || s.timeOf != 0) {
+		return storage.ErrDiskFull
+	}
+	if !full || s.live {
+		s.live = full
+		return nil
+	}
+	if err := s.openLive(ctx); err != nil {
+		return err
+	}
+	// The session controlled each uncommitted sample when it wrote it, so none is held.
+	_, err := s.w.EndDomain(ctx, nil)
+	s.live = err == nil
+	return err
 }
 
 // writeFitting writes in, the series of one group, with write. When a sample of in is
@@ -479,6 +492,15 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	if s.w != nil {
+		// The own writers hold the samples that the session streamed on a full disk.
+		for _, w := range s.ws {
+			if w.own == nil {
+				continue
+			}
+			if _, _, err := w.Commit(ctx, s.lacks); err != nil {
+				return 0, false, s.fail(err)
+			}
+		}
 		return s.commitShared(ctx)
 	}
 	var (
@@ -506,7 +528,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // so a transfer after the write does not refuse samples that the write was let to
 // store. It returns true when the commit skipped a channel. It does not sync.
 func (s *session) commitWrite(ctx context.Context) (bool, error) {
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		s.readLockEntries()
 		_, refused, err := s.w.Commit(ctx, s.skipLacked)
 		s.readUnlockEntries()
@@ -596,12 +618,11 @@ func (s *session) maybeSync(ctx context.Context) error {
 	return nil
 }
 
-// relay sends written, the frame that the Cesium writers returned for a write of the
-// keys in, and leased to the relay as one frame when the writer streams. A session that
-// skips late samples leaves the old commands of written out.
+// relay sends written, the frame that the Cesium writers returned for a write, and
+// leased to the relay as one frame when the writer streams. A session that skips late
+// samples leaves the old commands of written out.
 func (s *session) relay(
 	ctx context.Context,
-	in []cesium.ChannelKey,
 	written cesium.Frame,
 	leased frame.Frame,
 ) error {
@@ -619,7 +640,7 @@ func (s *session) relay(
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
 		Frame:   fr,
 		Group:   s.group,
-		Repeats: s.repeats(in, written),
+		Repeats: s.repeats(written),
 	})
 }
 
@@ -654,14 +675,18 @@ func (s *session) endRelay() {
 	s.relayed, s.marked = nil, s.marked[:0]
 }
 
-// repeats returns the clocks of the session that written, the frame that the Cesium
-// writers returned for a write of the keys in, holds samples of and in does not: the
-// stamps that a time_of writer takes from its source.
-func (s *session) repeats(in []cesium.ChannelKey, written cesium.Frame) channel.Keys {
+// repeats returns the clocks that written, the frame that the Cesium writers returned
+// for a write, holds stamps of, when the session has a time_of source: the writer of
+// the source streams those stamps in a frame of its own.
+func (s *session) repeats(written cesium.Frame) channel.Keys {
+	if s.timeOf == 0 {
+		return nil
+	}
 	var keys channel.Keys
-	for _, c := range s.ws {
-		if !slices.Contains(in, c.clock) && holdsSamples(written, c.clock) {
-			keys = append(keys, channel.Key(c.clock))
+	for key, series := range written.Entries() {
+		if clock := channel.Key(key); series.Clock == key && series.Len() > 0 &&
+			!keys.Contains(clock) {
+			keys = append(keys, clock)
 		}
 	}
 	return keys

@@ -32,8 +32,6 @@ const FAILED: channel.Payload = {
   name: "failed",
   leaseholder: 1,
   dataType: DataType.FLOAT32,
-  isIndex: false,
-  index: 0,
   virtual: true,
   builtin: false,
   concurrency: control.Concurrency.exclusive,
@@ -97,6 +95,7 @@ const createFake = async () => {
     writer: new channel.Writer(unary),
     cache,
     batch: batches,
+    node: () => 1,
     groups: new group.Client({
       unary,
       cache,

@@ -99,9 +99,7 @@
     padding-left: 2.5rem;
 
     /* The close button reaches the window's edge, so a throw to the corner closes. */
-    &:has(.console-window__buttons) {
-        padding-right: 0;
-    }
+    --pluto-window-buttons-reach-right: 1rem;
 }
 
 .console-nav__drawer {

@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -200,21 +201,83 @@ var _ = Describe("Update", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 	})
 
-	It("Should put the data back without a failure on a stop", func(ctx SpecContext) {
-		l := startUpdate(ctx, dir, "0.60.0")
-		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
-		stopped, cancel := context.WithCancel(ctx)
-		cancel()
-		Expect(l.Update.Undo(stopped, context.Canceled)).
-			To(MatchError(context.Canceled))
-		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
-		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
-		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateNotStarted))
-		l = openLayer(ctx, dir, "0.59.0")
-		Expect(readValue(l)).To(Equal("before"))
-		Expect(l.Close(ctx)).To(Succeed())
-		Expect(startUpdate(ctx, dir, "0.60.0").Close(ctx)).To(Succeed())
+	Describe("Stop on request", func() {
+		marker := func() string {
+			GinkgoHelper()
+			return string(MustSucceed(fs.ReadFile(os.DirFS(dir), updateMarkerFile)))
+		}
+		// stopUpdate starts an update to 0.60.0 that a stop ends before the commit.
+		stopUpdate := func(ctx context.Context) {
+			GinkgoHelper()
+			l := startUpdate(ctx, dir, "0.60.0")
+			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			stopped, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(l.Update.Undo(stopped, context.Canceled)).
+				To(MatchError(context.Canceled))
+		}
+
+		It("Should leave the undo to the next start, which updates again", func(
+			ctx SpecContext,
+		) {
+			stopUpdate(ctx)
+			Expect(marker()).To(Equal(onlyBackup(dir) + "\n0.60.0\nstopped"))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdatePending))
+			l := startUpdate(ctx, dir, "0.60.0")
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Update.From).To(Equal("0.59.0"))
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
+			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
+		})
+
+		It("Should put the data back at a start of the old version", func(
+			ctx SpecContext,
+		) {
+			stopUpdate(ctx)
+			l := openLayer(ctx, dir, "0.59.0")
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
+			Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
+		})
+
+		It("Should update again after a Core before 0.63.0 undid the update", func(
+			ctx SpecContext,
+		) {
+			stopUpdate(ctx)
+			MustSucceed(newBackups(dir).Undo())
+			// Such a Core takes all that follows the first line as the version.
+			writeFile(filepath.Join(dir, failedUpdateFile), "0.60.0\nstopped")
+			l := startUpdate(ctx, dir, "0.60.0")
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+
+		It("Should keep a commit that follows the stop", func(ctx SpecContext) {
+			startCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			l := startUpdate(startCtx, dir, "0.60.0")
+			stop()
+			Eventually(marker).Should(HaveSuffix("\nstopped"))
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
+			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
+		})
+
+		It("Should record no stop once the Layer closed", func(ctx SpecContext) {
+			startCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			l := startUpdate(startCtx, dir, "0.60.0")
+			Expect(l.Close(ctx)).To(Succeed())
+			stop()
+			Consistently(marker, 50*time.Millisecond).
+				Should(Equal(onlyBackup(dir) + "\n0.60.0"))
+		})
 	})
 
 	It("Should refuse the failed version without a backup", func(ctx SpecContext) {

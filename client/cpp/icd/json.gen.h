@@ -206,7 +206,8 @@ inline ICD ICD::parse(x::json::Parser parser) {
             "messages",
             std::vector<Message>{}
         ),
-        .framing = parser.has("framing")
+        .framing = parser.has("framing") &&
+                           !parser.field<x::json::json>("framing").is_null()
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
@@ -783,7 +784,8 @@ inline TimestampJSONField TimestampJSONField::parse(x::json::Parser parser) {
     TimestampJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
     result.time_format = parser.field<std::string>("time_format");
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<TimestampDefault>(
                               parse_timestamp_default(parser.child("default"))
                           )
@@ -823,7 +825,8 @@ inline x::json::json JSONJSONField::to_json() const {
 inline UUIDJSONField UUIDJSONField::parse(x::json::Parser parser) {
     UUIDJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.default_ = parser.has("default")
+    result.default_ = parser.has("default") &&
+                              !parser.field<x::json::json>("default").is_null()
                         ? std::optional<UUIDDefault>(
                               parse_uuid_default(parser.child("default"))
                           )
@@ -962,7 +965,8 @@ inline x::json::json PresentJSONMatch::to_json() const {
 inline BinaryPayload BinaryPayload::parse(x::json::Parser parser) {
     BinaryPayload result;
     result.length = parser.field<std::optional<std::uint16_t>>("length");
-    result.identifier = parser.has("identifier")
+    result.identifier = parser.has("identifier") &&
+                                !parser.field<x::json::json>("identifier").is_null()
                           ? std::optional<Identifier>(
                                 parse_identifier(parser.child("identifier"))
                             )
@@ -1028,7 +1032,8 @@ inline x::json::json TextPayload::to_json() const {
 
 inline JSONPayload JSONPayload::parse(x::json::Parser parser) {
     JSONPayload result;
-    result.match = parser.has("match")
+    result.match = parser.has("match") &&
+                           !parser.field<x::json::json>("match").is_null()
                      ? std::optional<JSONMatch>(parse_json_match(parser.child("match")))
                      : std::nullopt;
     result.fields = [&] {

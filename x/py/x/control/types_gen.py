@@ -24,24 +24,56 @@ class Concurrency(IntEnum):
     shared = 1
 
 
-class Subject(BaseModel):
-    """Is an entity that can hold control authority over a resource. Typically
-    represents a user, process, or service.
+class Reference(BaseModel):
+    """Names a record that a subject points at, by its type and key.
 
     Attributes:
-        key: Is a unique identifier for the subject.
+        type: Is the type of the record, such as task or user.
+        key: Is the key of the record.
+    """
+
+    type: str = Field(min_length=1)
+    key: str = Field(min_length=1)
+
+
+class Subject(BaseModel):
+    """Is an entity that can hold control authority over a resource.
+
+    Attributes:
+        key: Identifies the subject. The Core makes it when a writer opens, and it only
+            tells subjects apart.
         name: Is a human-readable name for the subject.
         group: Is an optional identifier shared by subjects from the same logical group
             (e.g., all writers from the same Driver rack).
-        person: Is true when a person commands through the subject, such as an operator
-            on a schematic. False means an automation, such as an Arc program or a
-            script.
+        source: Is what opened the writer, such as a schematic or a task, as the writer
+            tells it. A script has none.
+        owner: Is the user or rack that logged in to open the writer. The Core fills it
+            in, and leaves it out for a writer of its own.
     """
 
     key: str = Field(min_length=1)
     name: str = Field(min_length=1)
     group: int = Field(default=0, ge=0, le=4294967295)
-    person: bool = False
+    source: Reference | None = None
+    owner: Reference | None = None
+
+
+class WriterSubject(BaseModel):
+    """Is what a writer tells about its control subject when it opens. The Core adds the
+    key and the owner.
+
+    Attributes:
+        name: Is a human-readable name for the subject. When it is empty, the Core names
+            the subject after the login that opens the writer.
+        group: Is an optional identifier shared by subjects from the same logical group
+            (e.g., all writers from the same Driver rack).
+        source: Is what opens the writer, such as a schematic or a task. A script has
+            none. The Core lets one writer of a task control a channel at a time.
+    """
+
+    name: str = ""
+    group: int = Field(default=0, ge=0, le=4294967295)
+    source: Reference | None = None
 
 
 class State[R](BaseModel):
@@ -67,7 +99,7 @@ class Transfer[R](BaseModel):
     resource is uncontrolled after the transfer.
 
     If both From and To are nil, no transfer occurred. If both From and To are not nil,
-    and From.Subject != To.Subject, a transfer occurred.
+    and their subject keys or authorities differ, a transfer occurred.
 
     Attributes:
         from_: Is the previous authority holder. Null on initial acquire.

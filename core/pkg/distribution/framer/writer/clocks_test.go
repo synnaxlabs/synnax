@@ -369,8 +369,10 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			cfg.TimeOf = clockA[0]
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			Expect(w.Write(frame.NewUnary(
-				clockA[1],
+			Expect(w.Write(timedFrame(
+				w,
+				[]telem.TimeStamp{10, 11, 20, 21},
+				clockA[1:2],
 				telem.NewSeriesV[int64](1, 2, 3, 4),
 			))).To(BeTrue())
 			out := relayed(ctx)
