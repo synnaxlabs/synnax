@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -87,8 +88,8 @@ var _ = Describe("Cause", func() {
 		),
 		Entry(
 			"a full disk that also refuses the data",
-			errors.Mark(diskFull, storage.ErrRefused),
-			installation.DiskFullCause{BaseCause: base(diskFull.Error())},
+			errors.Mark(ErrDiskFull, storage.ErrRefused),
+			installation.DiskFullCause{BaseCause: base(ErrDiskFull.Error())},
 		),
 		Entry(
 			"refused data",
