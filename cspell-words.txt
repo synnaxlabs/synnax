@@ -263,6 +263,7 @@ emptypb
 endable
 endgroup
 enumerationv
+enumerationversions
 errgroup
 errmatch
 errort

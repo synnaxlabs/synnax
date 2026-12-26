@@ -37,11 +37,11 @@ var _ = Describe("ImEx", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		projs := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		svc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		proj = project.Project{Name: "Fridge"}
-		Expect(projs.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
+		Expect(projects.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
 	})
 	retrieve := func(ctx SpecContext, id resource.ID) enumeration.Enumeration {
 		GinkgoHelper()

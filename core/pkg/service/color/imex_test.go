@@ -32,22 +32,22 @@ import (
 
 var _ = Describe("ImEx", func() {
 	var (
-		db     *gorp.DB
-		groups *group.Service
-		projs  *project.Service
-		svc    *color.Service
-		tx     gorp.Tx
-		proj   project.Project
+		db       *gorp.DB
+		groups   *group.Service
+		projects *project.Service
+		svc      *color.Service
+		tx       gorp.Tx
+		proj     project.Project
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		groups = channeltestutil.OpenGroups(ctx, db)
-		projs = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		svc = MustOpen(color.OpenService(ctx, color.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		proj = project.Project{Name: "Fridge"}
-		Expect(projs.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
+		Expect(projects.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
 	})
 	retrieve := func(ctx SpecContext, id resource.ID) color.Named {
 		GinkgoHelper()
