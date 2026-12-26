@@ -293,11 +293,9 @@ export const Browser = <N extends BrowserNode>({
   let content: ReactElement;
   if (failure != null)
     content = (
-      <Status.Summary
-        center
-        status={failure}
-        className={CSS.BE("device-browser", "failure")}
-      />
+      <Flex.Box center className={CSS.BE("device-browser", "failure")}>
+        <Status.Summary center status={failure} />
+      </Flex.Box>
     );
   else if (loading)
     content = (
