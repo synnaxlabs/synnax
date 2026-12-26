@@ -207,16 +207,16 @@ ApplyRequest struct {
 }
 
 ImportPlanParams struct {
-    filename string                     {
+    filename        string                     {
         @doc value """
             is the name of the file, which names the imported record when the file holds
             no name.
         """
     }
-    parent   resource.ID?               {
+    parent          resource.ID?               {
         @doc value "is the record to create the imported record under."
     }
-    group    group.Key?                 {
+    group           group.Key?                 {
         @doc value "is the group to put the imported record in."
     }
     rename_if_taken bool = false {
@@ -225,7 +225,7 @@ ImportPlanParams struct {
             when its name is taken. Without it, a taken name fails the import.
         """
     }
-    picks    map<string, impact.Effect> {
+    picks           map<string, impact.Effect> {
         @doc value        """
             maps the text form of the record of an entry to the pick for it.
         """

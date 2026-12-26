@@ -28,9 +28,9 @@ Role struct {
             is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
         """
         @filter
-        @index sorted
+        @index exempt      internal
         @index sibling
-        @index exempt  internal
+        @index sorted
         @search
         @validate required
     }

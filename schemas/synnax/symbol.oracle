@@ -420,9 +420,9 @@ Symbol struct {
         @key
     }
     name    string         {
-        @doc value    "is a human-readable name for the symbol."
-        @index sorted
+        @doc value     "is a human-readable name for the symbol."
         @index sibling group project
+        @index sorted
         @search
     }
     data    Spec           {

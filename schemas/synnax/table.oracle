@@ -176,8 +176,8 @@ Table struct {
     }
     name      string       {
         @doc value         "is a human-readable name for the table."
+        @index sibling     group project
         @index sorted
-        @index sibling group project
         @patch
         @search
         @validate required

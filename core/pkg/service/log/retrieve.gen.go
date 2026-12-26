@@ -43,6 +43,7 @@ type indexes struct {
 	project          *gorp.KeyReference[Key, *Log, project.Key]
 	channelsColorKey *gorp.KeyReference[Key, *Log, color.Key]
 	search           *gorp.SearchIndex[Key, *Log]
+	sibling          *gorp.UniqueIndex[Key, *Log, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -196,6 +197,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Log records.
+func siblingOf(e *Log) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Log],
+) group.NamedTable[Key, *Log] {
+	return group.NamedTable[Key, *Log]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Log, name string) { e.Name = name },
 	}
 }
 
@@ -205,6 +232,7 @@ func (i indexes) all() []gorp.Index[Key, *Log] {
 	return []gorp.Index[Key, *Log]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

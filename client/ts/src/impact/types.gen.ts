@@ -74,6 +74,11 @@ const importPlanParamsZSchema = z.object({
   parent: resource.idZ.optional(),
   /** group is the group to put the imported record in. */
   group: group.keyZ.optional(),
+  /**
+   * renameIfTaken gives the imported record the first free number, such as "Overview
+   * (1)", when its name is taken. Without it, a taken name fails the import.
+   */
+  renameIfTaken: z.boolean().default(false),
   /** picks maps the text form of the record of an entry to the pick for it. */
   picks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
 });

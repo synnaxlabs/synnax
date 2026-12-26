@@ -238,8 +238,8 @@ LinePlot struct {
     }
     name     string       {
         @doc value         "is a human-readable name for the line plot."
+        @index sibling     group project
         @index sorted
-        @index sibling group project
         @search
         @validate required
     }

@@ -29,9 +29,9 @@ Named struct {
         @key
     }
     name     string       {
-        @doc value    "is the name of the color."
-        @index sorted
+        @doc value     "is the name of the color."
         @index sibling group project
+        @index sorted
         @patch
         @search
     }
