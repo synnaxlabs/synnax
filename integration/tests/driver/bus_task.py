@@ -97,7 +97,7 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
             ).key
             for name in READING
         ]
-        ic = self.client.icds.create(self.icd(self.device_name))
+        ic = self.client.icds.create(self.icd(self.device_name), rename_if_taken=True)
         self.track_test_icds([ic])
         message = ic.messages[0]
         fields = {f.name: f.key for f in message.payload.fields}
@@ -170,7 +170,7 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
             data_type=sy.DataType.FLOAT64,
         ).key
         self._channels = [cmd]
-        ic = self.client.icds.create(self.icd(self.device_name))
+        ic = self.client.icds.create(self.icd(self.device_name), rename_if_taken=True)
         self.track_test_icds([ic])
         message = ic.messages[0]
         field = message.payload.fields[0]

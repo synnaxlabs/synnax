@@ -1003,13 +1003,13 @@ class TestModbusBindings:
         client.access.policies.create(
             [
                 sy.Policy(
-                    name="own",
+                    name=f"own {random_name()}",
                     objects=[own.resource_id],
                     actions=["retrieve"],
                     role=role.key,
                 ),
                 sy.Policy(
-                    name="server",
+                    name=f"server {random_name()}",
                     objects=[sy.modbus.server.resource_id(modbus_server)],
                     actions=["retrieve", "update"],
                     role=role.key,

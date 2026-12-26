@@ -465,7 +465,7 @@ class TestClient:
         """Should retrieve only the schematics the project owns."""
         a = client.schematics.create(name="Child A", project=project.key)
         b = client.schematics.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         client.schematics.create(name="Other", project=other.key)
         retrieved = client.schematics.retrieve(projects=[project.key])
         assert {s.key for s in retrieved} == {a.key, b.key}

@@ -60,7 +60,7 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
     client.access.policies.create(
         sy.Policy(
-            name="command",
+            name=f"command_{random_name()}",
             objects=[
                 *(ch.resource_id for ch in channels),
                 *(sy.resource.ID(type="framer", key=str(ch.key)) for ch in channels),
@@ -72,7 +72,7 @@ def _commanding_client(client: sy.Synnax) -> sy.Synnax:
     # A streamer drops each status that its subject cannot retrieve.
     client.access.policies.create(
         sy.Policy(
-            name="statuses",
+            name=f"statuses {uuid4()}",
             objects=[sy.status.TYPE_RESOURCE_ID],
             actions=["retrieve"],
             role=role.key,

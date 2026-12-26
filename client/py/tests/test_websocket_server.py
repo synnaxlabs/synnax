@@ -87,7 +87,7 @@ class TestServerClient:
 
     def test_create_connection(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the transport, path, query, login, and headers of a server."""
-        token = client.secrets.create(name="Feed token", value="abc").key
+        token = client.secrets.create(name=f"Feed token {uuid4()}", value="abc").key
         server = new_websocket_server(rack)
         server.transport = sy.tls.PlaintextTransport()
         server.path = "/stream"

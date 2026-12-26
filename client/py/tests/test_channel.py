@@ -876,7 +876,7 @@ class TestChannelRetrieveAccess:
         role = client.access.roles.create(sy.Role(name=f"retrieve_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="retrieve",
+                name=f"retrieve_{random_name()}",
                 objects=[ch.resource_id],
                 actions=["retrieve"],
                 role=role.key,

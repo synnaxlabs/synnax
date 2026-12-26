@@ -21,7 +21,9 @@ from x.strings import random_name
 def _create_environment(
     client: sy.Synnax, rack: sy.Rack
 ) -> sy.sift.environment.Environment:
-    api_key = client.secrets.create(name="Sift API key", value="key").key
+    api_key = client.secrets.create(
+        name=f"Sift API key {random_name()}", value="key"
+    ).key
     return client.sift.environments.create(
         sy.sift.environment.Environment(
             rack=rack.key,

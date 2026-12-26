@@ -202,7 +202,7 @@ class TestColorClient:
         """Should create a named color in a project and retrieve it by that project."""
         project = client.projects.create(name=str(uuid4()))
         named = client.colors.create(
-            name="Helium", light="#0000FF", project=project.key
+            name=f"Helium {uuid4()}", light="#0000FF", project=project.key
         )
         assert named.project == project.key
         assert client.colors.retrieve(projects=project.key) == [named]
