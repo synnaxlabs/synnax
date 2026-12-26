@@ -126,7 +126,9 @@ type keyEntry struct {
 
 // last returns a stamp that no visible sample of c comes after, in the segments of c or
 // in a part, or telem.TimeStampMin when c holds no sample.
-func (c *keyEntry) last() telem.TimeStamp { return max(c.visSpan.last, c.next.PartedLast) }
+func (c *keyEntry) last() telem.TimeStamp {
+	return max(c.visSpan.last, c.next.PartedLast)
+}
 
 // kill adds k to the kills of c.
 func (c *keyEntry) kill(k Kill) { c.next.Kills = append(c.next.Kills, k) }
@@ -286,7 +288,8 @@ func (c *keyEntry) refreshTags(segments map[uint64]*segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.next.sealed = nil, nil
-	c.next.order, c.next.clocks, c.next.variable = c.orderOf(), c.clocksOf(), c.holdsVariable()
+	c.next.order, c.next.clocks = c.orderOf(), c.clocksOf()
+	c.next.variable = c.holdsVariable()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.next.sealed = append(c.next.sealed, s.vis)
