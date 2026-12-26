@@ -34,7 +34,7 @@ import {
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
@@ -6948,6 +6948,45 @@ describe("Schematic editing", () => {
         expect(box.area(box.intersection(icon(), b))).toBe(0);
         expect(box.area(box.intersection(icon(), a))).toBe(0);
       });
+    });
+  });
+
+  describe("size on screen", () => {
+    const NODES = [
+      valve("a", { x: 100, y: 100 }),
+      junction("j", { x: 300, y: 118 }),
+      valve("b", { x: 500, y: 100 }),
+      { key: "l", position: { x: 100, y: 300 }, config: { variant: "line" as const } },
+    ];
+    const EDGES = [
+      pipe("aj", ["a", "2"], ["j", "1"]),
+      pipe("jb", ["j", "2"], ["b", "1"]),
+    ];
+
+    it.each([
+      ["tee", [], `.react-flow__node[data-id="j"] .${CSS.B("tee")}`],
+      ["selected pipe's end", ["aj"], `.${CSS.BE("diagram-edge", "end")}`],
+      ["selected line's end", ["l"], `.${CSS.BE("line", "end")}`],
+    ])("should hold for a %s on each step of a zoom", async (_, selected, part) => {
+      await renderSchematic(NODES, EDGES, selected);
+      const width = (): number => query(part).getBoundingClientRect().width;
+      const before = width();
+      await zoomOut({ x: 700, y: 450 }, 20);
+      expect(width()).toBeCloseTo(before);
+      await zoomOut({ x: 700, y: 450 }, 20);
+      expect(width()).toBeCloseTo(before);
+    });
+
+    it("should hold for the ports of the symbol under the pointer", async () => {
+      await renderSchematic(NODES, EDGES);
+      const symbol = query('.react-flow__node[data-id="b"]');
+      await userEvent.hover(symbol);
+      await zoomOut(center(symbol), 20);
+      const dot = getComputedStyle(
+        query('.react-flow__handle[data-nodeid="b"]'),
+        "::after",
+      );
+      expect(Number(dot.scale) * new DOMMatrix(viewOf()).a).toBeCloseTo(1);
     });
   });
 

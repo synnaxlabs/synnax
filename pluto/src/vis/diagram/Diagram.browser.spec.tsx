@@ -217,6 +217,15 @@ const Pan = (): ReactElement => {
   );
 };
 
+const Slide = (): ReactElement => {
+  const { getViewport, setViewport } = useReactFlow();
+  const slide = (): void => {
+    const { x, y, zoom } = getViewport();
+    void setViewport({ x: x + 40, y, zoom });
+  };
+  return <button onClick={slide}>Slide</button>;
+};
+
 // The diagram fits its view once React Flow measures the nodes.
 const waitForFit = async (
   onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
@@ -614,16 +623,45 @@ describe("Diagram", () => {
       expect(event.defaultPrevented).toBe(true);
     });
 
+    const handleScale = (el: HTMLElement): string =>
+      getComputedStyle(el).getPropertyValue("--pluto-diagram-handle-scale");
+
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
-      const onViewportChange = await renderFocused();
-      const scale = (): string =>
-        flowRoot().style.getPropertyValue("--pluto-diagram-handle-scale");
+      await renderFocused();
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
-      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
-      expect(scale()).toBe("2");
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("2"));
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
-      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
-      expect(scale()).toBe("0.5");
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+    });
+
+    it("should give a live part each step of a zoom and the rest the last one", async () => {
+      const onViewportChange = await renderFocused(
+        <div data-testid="live" className={Diagram.LIVE_ZOOM_CLASS} />,
+      );
+      const live = screen.getByTestId("live");
+      const steps: string[][] = [];
+      onViewportChange.mockImplementation(() =>
+        steps.push([handleScale(live), handleScale(handle("a"))]),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      expect(steps).toEqual([
+        ["2", "1"],
+        ["0.5", "1"],
+      ]);
+      expect(handleScale(live)).toBe("0.5");
+      expect(live.getAttribute("style")).toBe("");
+    });
+
+    it("should leave the style of the diagram alone on a pan", async () => {
+      const onViewportChange = await renderFocused(<Slide />);
+      const styles = new MutationObserver(() => {});
+      styles.observe(flowRoot(), { attributeFilter: ["style"] });
+      onViewportChange.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Slide" }));
+      await waitFor(() => expect(onViewportChange).toHaveBeenCalledOnce());
+      expect(styles.takeRecords()).toEqual([]);
     });
   });
 
