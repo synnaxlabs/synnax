@@ -28,7 +28,7 @@ import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
 
-/** Gives its frames, then waits for its close, or ends at once when ends is set. */
+/** Gives its frames, then ends once it closes. */
 class FakeStream implements framer.Streamer {
   declare [Symbol.dispose]: () => void;
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -41,11 +41,9 @@ class FakeStream implements framer.Streamer {
   reading = false;
   private readonly closed = Promise.withResolvers<void>();
   private readonly frames: framer.Frame[];
-  private readonly ends: boolean;
 
-  constructor(frames: framer.Frame[] = [], ends: boolean = false) {
+  constructor(frames: framer.Frame[] = []) {
     this.frames = [...frames];
-    this.ends = ends;
   }
 
   update = vi.fn<framer.Streamer["update"]>(async () => {});
@@ -61,7 +59,7 @@ class FakeStream implements framer.Streamer {
     this.reading = true;
     const value = this.frames.shift();
     if (value != null) return { done: false, value };
-    if (!this.ends) await this.closed.promise;
+    await this.closed.promise;
     return { done: true, value: undefined };
   }
 
@@ -80,22 +78,23 @@ interface Setup extends Partial<cacheStreamer.MultiplexedProps> {
 }
 
 /** Creates a streamer that closes at the end of an await using block. */
-const createStreamer = ({ streams = [new FakeStream()], ...props }: Setup = {}) => {
-  const { store = new cacheStore.Store() } = props;
-  const { joins = new join.Joins(store) } = props;
+const createStreamer = ({
+  streams = [new FakeStream()],
+  store = new cacheStore.Store(),
+  joins = new join.Joins(store),
+  openStreamer: open = async () => {
+    const stream = streams.shift();
+    if (stream == null) throw new Error("no streams left");
+    return stream;
+  },
+  ...props
+}: Setup = {}) => {
   const instrumentation = new alamos.Instrumentation({
     key: "test",
     logger: new alamos.Logger({ filters: [alamos.logThresholdFilter("error")] }),
   });
   const logged = vi.spyOn(instrumentation.L, "error").mockImplementation(() => {});
   const hooks: cacheStreamer.Hooks[] = [];
-  const open: cacheStreamer.HardenedOpener =
-    props.openStreamer ??
-    (async () => {
-      const stream = streams.shift();
-      if (stream == null) throw new Error("no streams left");
-      return stream;
-    });
   const openStreamer = vi.fn<cacheStreamer.HardenedOpener>(async (config, h) => {
     hooks.push(h);
     return await open(config, h);
@@ -103,10 +102,10 @@ const createStreamer = ({ streams = [new FakeStream()], ...props }: Setup = {}) 
   const streamer = new cacheStreamer.Multiplexed({
     store,
     joins,
+    openStreamer,
     onWait: () => {},
     instrumentation,
     ...props,
-    openStreamer,
   });
   return {
     streamer,
@@ -143,18 +142,15 @@ describe("Multiplexed", () => {
 
   describe("delivery", () => {
     it("should pass each frame of the stream to the handler", async () => {
-      await using h = createStreamer({
-        streams: [new FakeStream([1, 2, 3].map(frameOf))],
-      });
+      const frames = [1, 2, 3].map(frameOf);
+      await using h = createStreamer({ streams: [new FakeStream(frames)] });
       const handler = vi.fn();
       const sub = h.demand([1], handler);
       expect(sub.status(1).variant).toEqual("loading");
       await pass(200);
-      expect(handler.mock.calls.map(([grouped]) => [...grouped.keys()])).toEqual([
-        [1],
-        [1],
-        [1],
-      ]);
+      expect(handler.mock.calls.map(([grouped]) => grouped)).toEqual(
+        frames.map(({ series }) => new Map([[1, series]])),
+      );
       expect(sub.status(1).variant).toEqual("success");
     });
 
@@ -213,10 +209,12 @@ describe("Multiplexed", () => {
     );
 
     it("should give the refusal of the only key to its status and its wait", async () => {
-      await using h = createStreamer(createRefusing(BAD));
+      const { openStreamer } = createRefusing(BAD);
+      await using h = createStreamer({ openStreamer });
       const sub = h.demand([BAD]);
-      const wait = expect(h.streamer.waitAcked([BAD])).rejects;
-      const refused = wait.toThrow(`channel ${BAD} not found`);
+      const refused = expect(h.streamer.waitAcked([BAD])).rejects.toThrow(
+        `channel ${BAD} not found`,
+      );
       await pass(200);
       await refused;
       expect(sub.status(BAD).variant).toEqual("error");
@@ -407,13 +405,14 @@ describe("Multiplexed", () => {
     });
 
     it("should run the drop handlers and open a new stream when the stream ends", async () => {
-      const next = new FakeStream();
-      await using h = createStreamer({
-        streams: [new FakeStream([frameOf(1)], true), next],
-      });
+      const [ending, next] = [new FakeStream([frameOf(1)]), new FakeStream()];
+      await using h = createStreamer({ streams: [ending, next] });
       const sub = h.demand([1]);
       const onDrop = vi.fn();
       sub.onDrop(onDrop);
+      await pass(200);
+      expect(onDrop).not.toHaveBeenCalled();
+      ending.close();
       await pass(1000);
       expect(onDrop).toHaveBeenCalledTimes(1);
       expect(next.reading).toBe(true);
@@ -515,6 +514,30 @@ describe("Multiplexed", () => {
       expect(waited).toHaveBeenCalled();
     });
 
+    it("should wait for the update that adds the time of an untimed key", async () => {
+      const stream = new FakeStream();
+      const { promise: acked, resolve: ack } = Promise.withResolvers<void>();
+      stream.update.mockReturnValue(acked);
+      await using h = createStreamer({ streams: [stream] });
+      h.demand([1], undefined, { untimed: true });
+      await pass(200);
+      expect(h.openStreamer.mock.calls[0][0].untimedKeys).toEqual([1]);
+      await h.streamer.waitAcked([1]);
+      h.demand([1]);
+      await pass(200);
+      expect(stream.update).toHaveBeenCalledExactlyOnceWith([1], {
+        waitForAck: true,
+        untimedKeys: [],
+      });
+      const waited = vi.fn();
+      void h.streamer.waitAcked([1]).then(waited);
+      await pass(10);
+      expect(waited).not.toHaveBeenCalled();
+      ack();
+      await pass(10);
+      expect(waited).toHaveBeenCalled();
+    });
+
     it("should wait for the reopen after a drop", async () => {
       await using h = createStreamer();
       h.demand([1]);
@@ -577,7 +600,7 @@ describe("Multiplexed", () => {
      */
     const openBlocks = async (
       clocks: Record<channel.Key, channel.Key> = { 1: 1 },
-      { ends, ...setup }: Setup & { ends?: boolean } = {},
+      setup: Setup = {},
     ) => {
       const store = new cacheStore.Store();
       const joins = new join.Joins(store);
@@ -589,21 +612,26 @@ describe("Multiplexed", () => {
           new channel.Channel({ key, name: `${key}`, dataType }).payload,
         );
       });
-      new Set(Object.values(clocks)).forEach((k) => joins.landed(k, joins.waiting(k)));
       const frame = new framer.Frame(
         keys,
         keys.map((key) => createTimes(clocks[key])),
       );
+      new Set(Object.values(clocks)).forEach((clock) => {
+        joins.landed(clock, joins.waiting(clock));
+        addTime(frame, createTimes(clock));
+      });
+      const stream = new FakeStream([frame]);
       const h = createStreamer({
         store,
         joins,
-        streams: [new FakeStream([frame], ends), new FakeStream()],
+        streams: [stream],
         ...setup,
       });
       const subs = keys.map((key) => h.demand([key]));
       await pass(200);
       return {
         ...h,
+        stream,
         subs,
         invalidate: vi.spyOn(joins, "invalidate"),
         restart: vi.spyOn(store, "restartSignals"),
@@ -613,7 +641,7 @@ describe("Multiplexed", () => {
       };
     };
 
-    it("should hold a channel streamed on another clock than its join's", async () => {
+    it("should write a channel streamed on another clock than its join's", async () => {
       const store = new cacheStore.Store();
       const joins = new join.Joins(store);
       joins.join(2, 1);
@@ -667,19 +695,39 @@ describe("Multiplexed", () => {
       expect(block.fetched.flatMap((s) => Array.from(s))).toEqual(TIMES);
     });
 
-    it("should close them when the stream drops", async () => {
+    it("should close every block when the stream drops", async () => {
       await using h = await openBlocks();
       expect(h.store.open(1)).not.toBeNull();
       h.hooks[0].onDrop(LOST);
       expect(h.store.open(1)).toBeNull();
     });
 
-    it("should close them when the stream ends", async () => {
-      await using h = await openBlocks({ 1: 1 }, { ends: true });
-      await pass(800);
+    it("should close every block when the stream ends", async () => {
+      await using h = await openBlocks();
+      expect(h.store.open(1)).not.toBeNull();
+      h.stream.close();
+      await pass(0);
+      // The next open fails. One that succeeds drops every block, open or not.
       expect(h.openStreamer).toHaveBeenCalledTimes(2);
       expect(h.store.open(1)).toBeNull();
       expect(h.store.raw(1, 0).buffer).toBeNull();
+    });
+
+    it("should outdate every block once the stream opens again after a drop", async () => {
+      await using h = await openBlocks();
+      h.hooks[0].onDrop(LOST);
+      expect(h.invalidate).not.toHaveBeenCalled();
+      h.hooks[0].onReopen();
+      expect(h.invalidate.mock.calls).toEqual([[]]);
+    });
+
+    it("should outdate every block once a new stream replaces one that ended", async () => {
+      await using h = await openBlocks();
+      h.openStreamer.mockResolvedValueOnce(new FakeStream());
+      h.stream.close();
+      await pass(1000);
+      expect(h.openStreamer).toHaveBeenCalledTimes(2);
+      expect(h.invalidate.mock.calls).toEqual([[]]);
     });
 
     describe("missed samples", () => {
@@ -761,7 +809,7 @@ describe("Multiplexed", () => {
 
       it("should outdate from the open block on when a marker lacks one range of its index", async () => {
         await using h = await openBlocks({ 1: 1, 2: 1 });
-        const range = h.fromOpen(1);
+        const ranges = [h.fromOpen(1), h.fromOpen(2)];
         h.hooks[0].onMissed(
           new Map([
             [1, LOST_RANGE],
@@ -769,7 +817,10 @@ describe("Multiplexed", () => {
           ]),
         );
         await pass(10);
-        expect(h.invalidate.mock.calls[0]).toEqual([1, range, true]);
+        expect(h.invalidate.mock.calls).toEqual([
+          [1, ranges[0], true],
+          [2, ranges[1], true],
+        ]);
       });
 
       it("should wake the joins once every range of a marker applies", async () => {
