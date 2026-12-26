@@ -97,7 +97,7 @@ class ChannelUnaryClient:
         if "or" in where:
             refs.extend(next(iter(w.values()))["eq"] for w in where["or"])
         elif "and" in where:
-            refs.extend(where["and"][0]["name"]["in"])
+            refs.extend(where["and"][0]["path"]["in"])
         else:
             refs.extend(where["key"]["in"])
         self.requests.append(refs)
