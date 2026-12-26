@@ -613,7 +613,7 @@ TEST_F(ActivationPathTest, StartsTheStepAgainAfterAReset) {
     const auto &second = mock("second_node");
     const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
     tick(*s);
-    s->reset();
+    (*s).reset();
     tick(*s);
     EXPECT_EQ(second.next_called, 2);
 }

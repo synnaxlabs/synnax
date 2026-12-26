@@ -215,7 +215,7 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
         s->next(tick(i * x::telem::MICROSECOND));
     EXPECT_EQ(once.reset_called, 2) << "main activated twice";
     EXPECT_EQ(once.next_called, 1) << "a once node never re-fires";
-    s->reset();
+    (*s).reset();
     s->next(tick(4 * x::telem::MICROSECOND));
     EXPECT_EQ(once.next_called, 2);
 }
