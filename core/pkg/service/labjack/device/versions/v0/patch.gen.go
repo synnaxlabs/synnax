@@ -35,6 +35,8 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return d.Ports.Patch(c)
 	case "group":
 		return patch.OptionalValue(&d.Group, c.Next())
+	case "project":
+		return patch.OptionalValue(&d.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

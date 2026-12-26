@@ -246,7 +246,7 @@ const PaintControl = ({ drawingColor }: PaintControlProps): ReactElement => {
     value?.type === "entry"
       ? values.states.find((s) => s.key === value.state)
       : undefined,
-    Spec.stateValues(at),
+    Spec.readingsAt(at),
   );
   return (
     <Paint

@@ -206,109 +206,80 @@ describe("Vessel symbols", () => {
      * of the corner's height, when the corner spans half the width. */
     const HEAD = 1 - Math.sqrt(0.75);
 
+    const renderNode = async (
+      input: Node.Input<"tank"> | Node.Input<"box">,
+      selected: boolean,
+    ): Promise<Element> => {
+      const { variant } = input;
+      const config = Node.createConfig({ dimensions: SIZE, ...input });
+      const Symbol = Node.resolveSpec(variant).Node;
+      const nodeTypes: NodeTypes = {
+        [variant]: ({ id }) => (
+          <Symbol
+            nodeKey={id}
+            selected={false}
+            config={config}
+            name=""
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
+        ),
+      };
+      const nodes: RFNode[] = [
+        { id: variant, type: variant, position: SYMBOL_POSITION, data: {}, selected },
+      ];
+      const { container } = await renderThemed(
+        <SynnaxWrapper>
+          <div style={{ width: 800, height: 800 }}>
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <ReactFlow
+                  className={CSS.B("schematic")}
+                  nodes={nodes}
+                  nodeTypes={nodeTypes}
+                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+                />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </SynnaxWrapper>,
+      );
+      await vi.waitFor(() =>
+        expect(container.querySelector(`.${CSS.BE("handle", "8")}`)).not.toBeNull(),
+      );
+      return container;
+    };
+
     const renderTank = async (
       radius: xy.XY,
       input: Omit<Node.Input<"tank">, "variant"> = {},
       selected = false,
-    ): Promise<Element> => {
-      const Tank = Node.REGISTRY.tank.Node;
-      const config = Node.createConfig({
-        variant: "tank",
-        dimensions: SIZE,
-        borderRadius: border.constructRadius(radius),
-        ...input,
-      });
-      const nodeTypes: NodeTypes = {
-        tank: ({ id }) => (
-          <Tank
-            nodeKey={id}
-            selected={false}
-            config={config}
-            name=""
-            onNameChange={NOOP}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const nodes: RFNode[] = [
-        { id: "tank", type: "tank", position: SYMBOL_POSITION, data: {}, selected },
-      ];
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 800, height: 800 }}>
-            <Haul.Provider>
-              <ReactFlowProvider>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={nodes}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </ReactFlowProvider>
-            </Haul.Provider>
-          </div>
-        </SynnaxWrapper>,
+    ): Promise<Element> =>
+      await renderNode(
+        { variant: "tank", borderRadius: border.constructRadius(radius), ...input },
+        selected,
       );
-      await vi.waitFor(() =>
-        expect(container.querySelector(`.${CSS.BE("handle", "6")}`)).not.toBeNull(),
-      );
-      return container;
-    };
 
     const renderBox = async (
-      input: Omit<Node.Input<"box">, "variant">,
-    ): Promise<Element> => {
-      const Box = Node.REGISTRY.box.Node;
-      const config = Node.createConfig({ variant: "box", dimensions: SIZE, ...input });
-      const nodeTypes: NodeTypes = {
-        box: ({ id }) => (
-          <Box
-            nodeKey={id}
-            selected={false}
-            config={config}
-            name=""
-            onNameChange={NOOP}
-            onConfigChange={NOOP}
-          />
-        ),
-      };
-      const nodes: RFNode[] = [
-        { id: "box", type: "box", position: SYMBOL_POSITION, data: {} },
-      ];
-      const { container } = await renderThemed(
-        <SynnaxWrapper>
-          <div style={{ width: 800, height: 800 }}>
-            <Haul.Provider>
-              <ReactFlowProvider>
-                <ReactFlow
-                  className={CSS.B("schematic")}
-                  nodes={nodes}
-                  nodeTypes={nodeTypes}
-                  defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-                />
-              </ReactFlowProvider>
-            </Haul.Provider>
-          </div>
-        </SynnaxWrapper>,
-      );
-      await vi.waitFor(() =>
-        expect(container.querySelector(`.${CSS.BE("tank", "ring")}`)).not.toBeNull(),
-      );
-      return container;
-    };
+      input: Omit<Node.Input<"box">, "variant"> = {},
+      selected = false,
+    ): Promise<Element> => await renderNode({ variant: "box", ...input }, selected);
 
     /** ringOf returns a symbol's wall ring, hit tested on its fill alone, once React
      * Flow has measured the node and shows it to hit testing. */
-    const ringOf = async (container: Element): Promise<[HTMLElement, Element]> => {
-      const tank = container.querySelector<HTMLElement>(`.${CSS.B("tank")}`);
+    const ringOf = async (
+      container: Element,
+      variant: "tank" | "box" = "tank",
+    ): Promise<[HTMLElement, Element]> => {
+      const symbol = container.querySelector<HTMLElement>(`.${CSS.B(variant)}`);
       const ring = container.querySelector<SVGPathElement>(
-        `.${CSS.BE("tank", "ring")}`,
+        `.${CSS.BE(variant, "ring")}`,
       );
       const node = container.querySelector(".react-flow__node");
-      if (tank == null || ring == null || node == null) throw new Error("no wall");
+      if (symbol == null || ring == null || node == null) throw new Error("no wall");
       ring.style.pointerEvents = "visibleFill";
       await vi.waitFor(() => expect(getComputedStyle(node).visibility).toBe("visible"));
-      return [tank, ring];
+      return [symbol, ring];
     };
 
     it("should tint its outline over its fill while selected", async () => {
@@ -350,9 +321,18 @@ describe("Vessel symbols", () => {
       expect(getComputedStyle(tint).fill).toBe("none");
     });
 
+    it("should tint a selected box within its outline, not with a box shadow", async () => {
+      const container = await renderBox({}, true);
+      const [box] = await ringOf(container, "box");
+      const tint = container.querySelector(`.${CSS.BE("box", "tint")}`);
+      if (tint == null) throw new Error("no tint");
+      expect(getComputedStyle(box).boxShadow).toBe("none");
+      expect(getComputedStyle(tint).fill).toBe(resolve("var(--pluto-primary-z-20)"));
+    });
+
     it("should keep the outer corners of a box round under a wide stroke", async () => {
       const container = await renderBox({ strokeWidth: 10, borderRadius: 3 });
-      const [box, ring] = await ringOf(container);
+      const [box, ring] = await ringOf(container, "box");
       const { x, y } = box.getBoundingClientRect();
       expect(document.elementsFromPoint(x + 0.4, y + 0.4)).not.toContain(ring);
       expect(document.elementsFromPoint(x + 5, y + 0.5)).toContain(ring);
@@ -364,6 +344,16 @@ describe("Vessel symbols", () => {
       if (el == null) throw new Error(`no handle ${id}`);
       return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
     };
+
+    it("should give a box one handle in the middle of each side", async () => {
+      const container = await renderBox();
+      const [x, y] = [100 / SIZE.width, 100 / SIZE.height];
+      expect(nozzle(container, "1")).toEqual({ x: 50, y });
+      expect(nozzle(container, "4")).toEqual({ x: 50, y: 100 - y });
+      expect(nozzle(container, "7")).toEqual({ x, y: 50 });
+      expect(nozzle(container, "8")).toEqual({ x: 100 - x, y: 50 });
+      expect(container.querySelectorAll(".react-flow__handle")).toHaveLength(4);
+    });
 
     it.each([
       ["on the default head", { x: 50, y: 10 }, 10 * HEAD],
@@ -869,13 +859,18 @@ describe("Vessel symbols", () => {
     const gap = (path: SVGPathElement, p: DOMPoint): number => {
       const ctm = path.getScreenCTM();
       if (ctm == null) throw new Error("no screen transform");
-      const length = path.getTotalLength();
-      let best = Infinity;
-      for (let i = 0; i <= 4000; i++) {
-        const q = path.getPointAtLength((length * i) / 4000).matrixTransform(ctm);
-        best = Math.min(best, Math.hypot(q.x - p.x, q.y - p.y));
-      }
-      return best;
+      const at = p.matrixTransform(ctm.inverse());
+      const off = (length: number): number => {
+        const { x, y } = path.getPointAtLength(length);
+        return Math.hypot(x - at.x, y - at.y) * Math.hypot(ctm.a, ctm.b);
+      };
+      const step = path.getTotalLength() / 200;
+      const near = Array.from({ length: 201 }, (_, i) => off(i * step));
+      let center = near.indexOf(Math.min(...near)) * step;
+      for (let span = step / 2; span > 0.01; span /= 2)
+        for (const next of [center - span, center + span])
+          if (off(next) < off(center)) center = next;
+      return off(center);
     };
 
     it.each([

@@ -14,10 +14,14 @@ package color
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/color/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -85,6 +89,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Name:            tableName,
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
+		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
@@ -117,4 +122,29 @@ func (s *Service) NewRetrieve() Retrieve {
 // NewWriter opens a Writer that changes named colors in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+}
+
+// MoveGroups moves the named colors in groups into the project top, or out of any
+// project when top is nil, in tx, after those groups move under top. It returns an
+// error wrapping validate.ErrValidation when top is not a project, or when it is one
+// and a group holds a built-in color.
+func (s *Service) MoveGroups(
+	ctx context.Context,
+	tx gorp.Tx,
+	groups []group.Key,
+	top *resource.ID,
+) error {
+	var moved []Named
+	if err := s.NewRetrieve().
+		Where(MatchGroups(groups...)).
+		Entries(&moved).
+		Exec(ctx, tx); err != nil || len(moved) == 0 {
+		return err
+	}
+	p, err := project.TopParentProject(top, resource.TypeColor)
+	if err != nil {
+		return err
+	}
+	keys := lo.Map(moved, func(n Named, _ int) Key { return n.Key })
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }

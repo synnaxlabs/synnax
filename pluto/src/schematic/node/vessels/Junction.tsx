@@ -20,10 +20,7 @@ import { Route } from "@/schematic/edge/common/route";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { BUILTINS, TEE_BODIES } from "@/schematic/node/vessels/symbols";
-
-/** JUNCTIONS are the built-in symbols where lines meet at the center. */
-export const JUNCTIONS: ReadonlySet<string> = new Set(Object.keys(BUILTINS));
+import { DEFINITIONS } from "@/schematic/node/vessels/symbols";
 
 /** JUNCTION_SIZE is the width and height of a junction's box at scale 1. A junction
  * placed half of it up and left of a point centers on the point. */
@@ -43,8 +40,7 @@ export const Junction = ({
   config: { spec, orientation, scale },
 }: JunctionProps): ReactElement | null => {
   const loose = Handle.useHeld(useNodeId()).size === 0;
-  const drawing =
-    spec.type === "builtin" ? BUILTINS[spec.name as keyof typeof BUILTINS] : undefined;
+  const drawing = spec.type === "builtin" ? DEFINITIONS[spec.name]?.spec : undefined;
   if (drawing == null) return null;
   return (
     <Primitive.Div
@@ -76,16 +72,16 @@ export const JunctionPreview = ({
 }: Pick<schematic.SymbolNodeConfig, "orientation" | "scale" | "ends"> & {
   name: string;
 }): ReactElement => {
-  const { handles } = BUILTINS[name as keyof typeof BUILTINS];
+  const { spec, junction } = DEFINITIONS[name];
   const body: Lines.Body = {
     key: name,
     box: box.construct(xy.ZERO, { width: JUNCTION_SIZE, height: JUNCTION_SIZE }),
     routing: "center",
     keepouts: [],
-    arms: handles.map((h) => Handle.smart(h.orientation, orientation)),
-    fitting: TEE_BODIES.get(name) ?? ends,
+    arms: spec.handles.map((h) => Handle.smart(h.orientation, orientation)),
+    fitting: junction?.body ?? ends,
   };
-  const lines = Lines.layout({
+  const { lines } = Lines.layout({
     bodies: new Map([[name, body]]),
     pipes: [],
     cache: Route.createCache(),
@@ -93,7 +89,7 @@ export const JunctionPreview = ({
   const size = JUNCTION_SIZE * scale;
   return (
     <svg viewBox={`0 0 ${JUNCTION_SIZE} ${JUNCTION_SIZE}`} width={size} height={size}>
-      <Lines.Paths lines={lines} drawOf={() => "tube"} />
+      <Lines.Paths lines={lines} />
     </svg>
   );
 };

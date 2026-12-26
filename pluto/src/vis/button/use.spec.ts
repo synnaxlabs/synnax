@@ -18,8 +18,8 @@ import { button } from "@/vis/button/aether";
 
 describe("Button.use", () => {
   const mount = async (mode: Button.Mode) => {
-    const sink = telemTest.sink<boolean>();
-    const spec = telemTest.booleanSinkSpec(sink);
+    const sink = telemTest.sink<number>();
+    const spec = telemTest.numberSinkSpec(sink);
     let open = true;
     const guard: Control.Parts.Guard =
       (send) =>
@@ -50,7 +50,7 @@ describe("Button.use", () => {
     expect(sent()).toEqual([]);
     setOpen(true);
     await call("onClick");
-    expect(sent()).toEqual([true]);
+    expect(sent()).toEqual([1]);
   });
 
   it("should release a press that went out, also when the guard stops commands", async () => {
@@ -58,7 +58,7 @@ describe("Button.use", () => {
     await call("onMouseDown");
     setOpen(false);
     await call("onMouseUp");
-    expect(sent()).toEqual([true, false]);
+    expect(sent()).toEqual([1, 0]);
   });
 
   it("should not release a press that did not go out", async () => {

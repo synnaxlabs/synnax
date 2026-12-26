@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 )
@@ -28,9 +29,10 @@ const tableName = "task"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Task, string]
-	rack   *gorp.KeyReference[Key, *Task, rack.Key]
-	search *gorp.SearchIndex[Key, *Task]
+	name    *gorp.SortedIndex[Key, *Task, string]
+	rack    *gorp.KeyReference[Key, *Task, rack.Key]
+	project *gorp.KeyReference[Key, *Task, project.Key]
+	search  *gorp.SearchIndex[Key, *Task]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -67,6 +69,31 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Task, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Task) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Task](
 			"search",
 			func(e *Task) []string {
@@ -90,6 +117,7 @@ func (i indexes) all() []gorp.Index[Key, *Task] {
 func (i indexes) references() []gorp.Reference[Key, *Task] {
 	return []gorp.Reference[Key, *Task]{
 		i.rack,
+		i.project,
 	}
 }
 

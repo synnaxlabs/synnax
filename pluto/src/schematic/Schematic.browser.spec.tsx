@@ -121,6 +121,7 @@ const renderSchematic = async (
     additionalRegistry: { ...diagram.REGISTRY, ...registry },
     renderContext: canvasTest.record(),
     telemFactories: [],
+    controlled: true,
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
@@ -135,8 +136,6 @@ const renderSchematic = async (
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
               onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={selected}

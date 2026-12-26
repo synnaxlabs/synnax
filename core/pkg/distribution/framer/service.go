@@ -27,6 +27,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+type (
+	// DeletePreview is what a delete takes and frees.
+	DeletePreview = cesium.DeletePreview
+	// DiskUsage is the disk space that the samples of channels use.
+	DiskUsage = cesium.DiskUsage
+	// Usage is the disk space of samples.
+	Usage = cesium.Usage
+)
+
 // Service is the distribution layer interface for reading, writing, and streaming
 // telemetry frames through Synnax. The service provides access to three APIs: writers
 // for writing data, iterators for reading historical data, and streamers for consuming
@@ -244,14 +253,39 @@ func (s *Service) OnControlUpdate(
 	return s.writer.OnControlUpdate(handler)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels. It fails with
-// control.ErrUnauthorized, naming the writer, when a writer holds part of tr.
+// DeleteTimeRange deletes a time range in the specified channels. It keeps the newest
+// saved sample of a channel that a writer records, and the writer goes on. It fails
+// with control.ErrUnauthorized, naming the writer, when a persist only writer holds
+// part of tr, and with validate.ErrValidation, naming the channel, when tr holds both
+// samples that a writer records and stored samples that are newer than them.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
 	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
+}
+
+// PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
+// and frees, and how much of it lies in each of inside. It reads no sample, so the
+// sizes are estimates. It deletes nothing and never makes a write wait.
+func (s *Service) PreviewDelete(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges, inside []telem.TimeRange,
+) (DeletePreview, error) {
+	return s.deleter.PreviewDelete(ctx, keys, timeRanges, inside)
+}
+
+// DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
+// when there is none, by the estimate of cesium.DB.DiskUsage. A channel with no stored
+// data uses nothing.
+func (s *Service) DiskUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (DiskUsage, error) {
+	return s.cfg.TS.DiskUsage(ctx, keys.Uint32(), timeRanges...)
 }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer

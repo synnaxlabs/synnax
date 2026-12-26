@@ -253,6 +253,25 @@ cpp_grpc_library(
 )
 
 proto_library(
+    name = "logix_controller_proto",
+    srcs = ["logix/controller/controller.proto"],
+    deps = [
+        "//core/pkg/api/logix/controller:controller_proto",
+        "//core/pkg/service/logix/controller:controller_proto",
+    ],
+)
+
+cpp_grpc_library(
+    name = "logix_controller_grpc",
+    output_mode = "NO_PREFIX",
+    protos = [":logix_controller_proto"],
+    deps = [
+        "//core/pkg/api/logix/controller:controller_grpc",
+        "//core/pkg/service/logix/controller:controller_grpc",
+    ],
+)
+
+proto_library(
     name = "modbus_server_proto",
     srcs = ["modbus/server/server.proto"],
     deps = [
@@ -523,6 +542,7 @@ cc_library(
         ":http_server_grpc",
         ":icd_grpc",
         ":labjack_device_grpc",
+        ":logix_controller_grpc",
         ":modbus_server_grpc",
         ":ni_chassis_grpc",
         ":ni_device_grpc",

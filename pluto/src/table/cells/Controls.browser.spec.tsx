@@ -13,6 +13,7 @@ import { type channel, DataType, type Synnax, type table } from "@synnaxlabs/cli
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
+import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, id, scale, scheduler, TimeSpan, xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,12 +71,22 @@ interface Options {
   held?: Held[];
   width?: number;
   editable?: boolean;
+  fill?: color.Color;
+  borderRadius?: number;
   client?: Synnax | null;
 }
 
 const setup = async (
   config: Partial<Control> & Pick<Control, "variant">,
-  { values, held = [], width = 240, editable = false, client = null }: Options = {},
+  {
+    values,
+    held = [],
+    width = 240,
+    editable = false,
+    fill,
+    borderRadius,
+    client = null,
+  }: Options = {},
 ) => {
   const onSelect = vi.fn();
   const control = createControl();
@@ -118,6 +129,8 @@ const setup = async (
                     {...schema.parse({ commandChannel: COMMAND, ...config })}
                     cellKey="c1"
                     box={box.construct(0, 0, width, 36)}
+                    fill={fill}
+                    borderRadius={borderRadius}
                     selected={false}
                     editable={editable}
                     onSelect={onSelect}
@@ -250,7 +263,7 @@ describe("Cell.Switch", () => {
       const cell = box.construct(s.find(".pluto-table__cell"));
       expect(box.center(control).x).toBeCloseTo(box.center(cell).x, 0);
       expect(box.right(badge)).toBeLessThan(box.left(control));
-      expect(box.left(badge)).toBeGreaterThan(box.left(cell));
+      expect(box.topLeft(badge)).toEqual(box.topLeft(cell));
     },
   );
 
@@ -357,6 +370,17 @@ describe("Cell.Setpoint", () => {
     expect(input.value).toBe("80");
   });
 
+  it("should show a badge in the corner while its state is stale", async () => {
+    const s = await setup({
+      ...SETPOINT,
+      stalenessTimeout: TimeSpan.SECOND.nanoseconds,
+    });
+    await s.receive(STATE, 68);
+    const badge = await s.findByRole("img", { name: "Stale" }, { timeout: 5000 });
+    expect(box.topLeft(badge)).toEqual(box.topLeft(s.find(".pluto-table__cell")));
+    expect(s.number()).toBe("68.00");
+  });
+
   it("should send a typed number once, on Set", async () => {
     const s = await setup(SETPOINT, { values: { [COMMAND]: 70 } });
     const input = s.getByRole<HTMLInputElement>("textbox");
@@ -431,6 +455,13 @@ describe("Cell.Setpoint", () => {
     expect(await rendersOf(123456)).toBeGreaterThan(0);
   });
 
+  it("should show dashes until the device reports a state", async () => {
+    const s = await setup(SETPOINT);
+    await expect.poll(s.number).toBe("--");
+    await s.receive(STATE, 68);
+    await expect.poll(s.number).toBe("68.00");
+  });
+
   it("should leave out the state and the units in a narrow cell", async () => {
     const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
     expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
@@ -485,7 +516,7 @@ describe("Cell.Select", () => {
     expect(s.queryByText("Set")).toBeNull();
   });
 
-  it("should show a state with no name as its number, and no state as blank", async () => {
+  it("should show a state with no name as its number, and no state as dashes", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
     const s = await setup(
@@ -496,15 +527,30 @@ describe("Cell.Select", () => {
       name: s.find(".pluto-table__control-state").textContent,
       number: s.number(),
     });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
     await s.receive(stateChannel, 1);
     await expect.poll(state).toEqual({ name: "Slow", number: undefined });
     await s.receive(stateChannel, 7);
     await expect.poll(state).toEqual({ name: "", number: "7.00" });
     await s.receive(stateChannel, NaN);
-    await expect.poll(state).toEqual({ name: "", number: undefined });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
   });
 
-  it("should show a stale state in the staleness color alone", async () => {
+  it("should show the dashes in the quiet color of its fill", async () => {
+    const [stateChannel] = await createChannels(1);
+    const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
+    const fill = color.construct("#1a1a1a");
+    const s = await setup(
+      { variant: "select", stateChannel, enumeration: key },
+      { client, fill },
+    );
+    const dashes = getComputedStyle(await s.findByText("--"));
+    expect(color.construct(dashes.color)).toEqual(
+      theme.mutedTextOn(theme.themeZ.parse(theme.SYNNAX_LIGHT), fill),
+    );
+  });
+
+  it("should keep the color of a stale state, with a badge in the corner", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
     const s = await setup(
@@ -518,15 +564,33 @@ describe("Cell.Select", () => {
       { client },
     );
     await s.receive(stateChannel, 1);
-    const name = getComputedStyle(await s.findByText("Slow"));
-    await expect
-      .poll(() => name.color, { timeout: 5000 })
-      .toBe(resolve("var(--pluto-warning-m1)"));
-    expect(name.opacity).toBe("1");
+    const { color, opacity } = getComputedStyle(await s.findByText("Slow"));
+    const live = { color, opacity };
+    const badge = await s.findByRole("img", { name: "Stale" }, { timeout: 5000 });
+    expect(getComputedStyle(s.getByText("Slow"))).toMatchObject(live);
+    expect(box.topLeft(badge)).toEqual(box.topLeft(s.find(".pluto-table__cell")));
   });
 });
 
 describe("control cells", () => {
+  it.each(["switch", "setpoint"] as const)(
+    "should round the stale badge of a %s with the corner of its cell",
+    async (variant) => {
+      const s = await setup(
+        {
+          variant,
+          stateChannel: STATE,
+          stalenessTimeout: TimeSpan.SECOND.nanoseconds,
+        },
+        { borderRadius: 4 },
+      );
+      await s.receive(STATE, 1);
+      await s.findByRole("img", { name: "Stale" }, { timeout: 5000 });
+      const { borderTopLeftRadius } = getComputedStyle(s.find(".pluto-table__stale"));
+      expect(borderTopLeftRadius).toBe("4px");
+    },
+  );
+
   const press = async (s: Awaited<ReturnType<typeof setup>>, variant: string) => {
     if (variant !== "setpoint") {
       const role = variant === "switch" ? "checkbox" : "button";

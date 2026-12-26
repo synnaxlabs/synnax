@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Project table for references. Pass it as
@@ -153,6 +154,25 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Project] {
 		return gorp.MatchKeys[Key, *Project](keys...)
+	}
+}
+
+// MatchNames returns a filter for
+// projects whose Name matches any of the
+// provided values.
+func MatchNames(vals ...string) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Project] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
+		want := set.New(vals...)
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Project) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 

@@ -16,6 +16,7 @@ import { graph } from "@/arc/graph";
 import { program } from "@/arc/program";
 import { text } from "@/arc/text";
 import { channel } from "@/channel";
+import { project } from "@/project";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
@@ -143,6 +144,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   directories?: string[];
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -152,6 +154,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     name: filter.stringZ.optional(),
     /** directories matches the Arcs in any of the given directories. */
     directories: zod.nullToUndefined(z.uuid().array()),
+    /** projects matches the Arcs in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -187,6 +191,8 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /** project is the project that holds the Arc. Absent when the Arc is global. */
+  project: project.keyZ.optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

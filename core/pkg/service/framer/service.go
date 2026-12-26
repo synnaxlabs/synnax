@@ -14,6 +14,7 @@ package framer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -56,6 +57,7 @@ type (
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
 	HistoryChange           = framer.HistoryChange
+	Usage                   = framer.Usage
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -284,18 +286,64 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
-// DeleteTimeRange deletes all samples stored for the given channels within tr. It
-// returns an error if a channel is currently under the control of a writer over tr, and
-// it fails as channel.Service.CheckOwedTimes does.
+// DeleteTimeRange deletes all samples stored for the given channels within tr and
+// outside each of keep, except the newest saved sample of a channel that a writer
+// records. It returns an error if a persist only writer holds part of the time to
+// delete, and one that wraps validate.ErrValidation if that time holds both samples
+// that a writer records and stored samples that are newer than them. It also fails as
+// channel.Service.CheckOwedTimes does.
+//
+// It deletes the times between keep one by one, from the newest to the oldest, and
+// stops at the first that fails. The same call again deletes the rest.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
+	keep ...telem.TimeRange,
 ) error {
 	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
 		return err
 	}
-	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+	for _, part := range slices.Backward(deleted(tr, keep)) {
+		if err := s.cfg.Framer.DeleteTimeRange(ctx, keys, part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep
+// takes and frees, and how much of it lies in each of inside. It reads no sample, so
+// the sizes are estimates. It deletes nothing and never makes a write wait.
+func (s *Service) PreviewDelete(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+	keep, inside []telem.TimeRange,
+) (framer.DeletePreview, error) {
+	return s.cfg.Framer.PreviewDelete(ctx, keys, deleted(tr, keep), inside)
+}
+
+// deleted returns the times that a delete of tr takes when it keeps each of keep, in
+// order.
+func deleted(tr telem.TimeRange, keep []telem.TimeRange) []telem.TimeRange {
+	// Storage refuses a tr that is not valid, so it must get it.
+	if len(keep) == 0 || !tr.Valid() {
+		return []telem.TimeRange{tr}
+	}
+	return telem.SubtractTimeRanges([]telem.TimeRange{tr}, keep)
+}
+
+// DiskUsage returns the disk space of the samples of keys in timeRanges, or at any time
+// when there is none. It reads no sample, so it estimates the size of a time range that
+// starts or ends inside a stretch of samples. A channel with no stored data uses
+// nothing.
+func (s *Service) DiskUsage(
+	ctx context.Context,
+	keys channel.Keys,
+	timeRanges ...telem.TimeRange,
+) (framer.DiskUsage, error) {
+	return s.cfg.Framer.DiskUsage(ctx, keys, timeRanges...)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored

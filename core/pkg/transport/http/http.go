@@ -41,12 +41,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -268,6 +270,36 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/license/deactivate",
 		),
+		// INSTALLATION
+		InstallationRetrieve: unary[installation.RetrieveRequest, installation.RetrieveResponse](
+			router,
+			"/api/v1/installation/retrieve",
+		),
+		InstallationRetrieveLog: unary[installation.RetrieveLogRequest, installation.RetrieveLogResponse](
+			router,
+			"/api/v1/installation/log/retrieve",
+		),
+		InstallationSupportFile: unary[installation.SupportFileRequest, installation.SupportFileResponse](
+			router,
+			"/api/v1/installation/support-file",
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
+		),
+		InstallationRestart: unary[installation.RestartRequest, struct{}](
+			router,
+			"/api/v1/installation/restart",
+		),
+		InstallationUpdate: unary[installation.UpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update",
+		),
+		InstallationResumeUpdate: unary[installation.ResumeUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/resume",
+		),
+		InstallationCancelUpdate: unary[installation.CancelUpdateRequest, struct{}](
+			router,
+			"/api/v1/installation/update/cancel",
+		),
 
 		// FRAME
 		FrameWriter: stream[framer.WriterRequest, framer.WriterResponse](
@@ -288,6 +320,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		FrameDelete: unary[framer.DeleteRequest, struct{}](
 			router,
 			"/api/v1/frame/delete",
+		),
+		// This is no field of a delete request: an older Core ignores a field that it
+		// does not know, and would delete the samples in the ranges.
+		FrameDeleteOutsideRanges: unary[framer.DeleteRequest, struct{}](
+			router,
+			"/api/v1/frame/delete/outside-ranges",
+		),
+		FrameDeletePreview: unary[framer.PreviewDeleteRequest, framer.DeletePreview](
+			router,
+			"/api/v1/frame/delete/preview",
+		),
+		FrameDiskUsage: unary[framer.DiskUsageRequest, framer.DiskUsage](
+			router,
+			"/api/v1/frame/disk-usage",
+		),
+		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
+			router,
+			"/api/v1/frame/times-with-data",
 		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,
@@ -776,6 +826,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
 			router,
 			"/api/v1/kafka/cluster/delete",
+		),
+
+		// LOGIX CONTROLLER
+		LogixControllerCreate: unary[
+			logixcontroller.CreateRequest,
+			logixcontroller.CreateResponse,
+		](router, "/api/v1/logix/controller/create"),
+		LogixControllerRetrieve: unary[
+			logixcontroller.RetrieveRequest,
+			logixcontroller.RetrieveResponse,
+		](router, "/api/v1/logix/controller/retrieve"),
+		LogixControllerDispatch: unary[logixcontroller.DispatchRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/dispatch",
+		),
+		LogixControllerDelete: unary[logixcontroller.DeleteRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/delete",
 		),
 
 		// MODBUS SERVER

@@ -205,7 +205,7 @@ const ENTRIES: Array<[string, Entry]> = [
   ]),
   ...symbolEntries(Box.spec, schematic.boxNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
-    ["fill", "fillColor", tankFill, tankFill],
+    ["fill", "fillColor", svgFill, svgFill],
   ]),
   ...symbolEntries(Cylinder.spec, schematic.cylinderNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
@@ -241,7 +241,6 @@ const ENTRIES: Array<[string, Entry]> = [
       render: (strokeColor) => (
         <svg>
           <Lines.Drawing
-            drawOf={() => "tube"}
             lines={[
               {
                 key: "e1",
@@ -251,11 +250,10 @@ const ENTRIES: Array<[string, Entry]> = [
                 ],
                 bridges: [],
                 gaps: [],
-                variant: "pipe",
+                draw: "tube",
                 strokeWidth: 2,
                 width: Lines.tubeWidth(2),
                 color: strokeColor,
-                tubular: true,
                 labels: [],
               },
             ]}
@@ -274,6 +272,7 @@ describe("Schematic named colors", () => {
       client,
       additionalRegistry: REGISTRY,
       telemFactories: [new telemTest.TestFactory()],
+      controlled: true,
     });
   });
 

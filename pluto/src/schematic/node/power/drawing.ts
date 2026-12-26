@@ -19,8 +19,6 @@ type Point = Sketch.Point;
 const WIRE = 2;
 /** TINT is how strongly a window, a face, and a winding tint in their medium. */
 const TINT = 0.22;
-/** CHARGE is how strongly a battery's charge fills it, as a liquid tints a vessel. */
-const CHARGE = 0.3;
 
 /** EDGE is the edge of a window cut into the steel. */
 const EDGE = "var(--pluto-gray-l4)";
@@ -45,7 +43,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const { round: n, dot, polyline, xy, part, front: F, create: sketch } = Sketch;
+const { round: n, dot, polyline, xy, front: F, create: sketch, marked } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -77,10 +75,6 @@ type CapOptions = Pick<Sketch.StrokeOptions, "cap">;
 /** mark strokes d, w wide, in the color of its device's state. */
 const mark = (d: string, w: number, { cap }: CapOptions = {}): string =>
   Sketch.stroke(d, Sketch.COLOR, w, { cap, className: MARK });
-
-/** show wraps body in a group of the class, which shows only in one state. */
-const show = (className: string, body: string): string =>
-  Sketch.group(` class="${className}"`, body);
 
 /** box is a steel case w by h centered on (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
@@ -245,7 +239,7 @@ const battery = (): Sketch.Sketch => {
       d,
       Sketch.COLOR,
       `${Custom.SOLID} ${CHARGED}`,
-      ` fill-opacity="${CHARGE}"`,
+      ` fill-opacity="${Sketch.LIQUID}"`,
     ) +
     ink(`M${-w / 2} ${-h / 2}V${h / 2}`, 1.2, { cap: "butt", className: FRONT }) +
     ink(seams, 1, { cap: "butt", extra: ' opacity="0.5"' }) +
@@ -361,7 +355,7 @@ const knobs = (x: number, at: Array<[y: number, deg: number]>): string => {
   const r = 3.6;
   const pointers = at
     .map(([y, deg]) => {
-      const a = (deg * Math.PI) / 180;
+      const a = Sketch.rad(deg);
       const along = (d: number): Point => [x + Math.cos(a) * d, y + Math.sin(a) * d];
       return `M${xy(along(0.8))}L${xy(along(r - 1))}`;
     })
@@ -392,9 +386,11 @@ const supply = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
 
-/** eload draws an electronic load: an instrument with the variable resistor on its
- * display, and a fan for the heat it sinks. Power enters on the left. */
-const eload = (): Sketch.Sketch => {
+/**
+ * electronicLoad draws an electronic load: an instrument with the variable resistor on
+ * its display, and a fan for the heat it sinks. Power enters on the left.
+ */
+const electronicLoad = (): Sketch.Sketch => {
   const [w, h] = [56, 30];
   const shapes =
     F(box(0, 0, w, h)) +
@@ -420,8 +416,8 @@ const inverter = (): Sketch.Sketch => {
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
 
-/** dcdc draws a DC-DC converter: a low brick with the converter of DC to DC. */
-const dcdc = (): Sketch.Sketch => {
+/** dcConverter draws a DC-DC converter: a low brick with the converter of DC to DC. */
+const dcConverter = (): Sketch.Sketch => {
   const [w, h] = [44, 28];
   const shapes =
     F(box(0, 0, w, h)) +
@@ -492,15 +488,15 @@ const QUALIFIERS = {
 const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
   const { w, h, hinge, jaw, open } = SWITCH;
   const [pw, ph] = SWITCH.pane;
-  const a = (-open * Math.PI) / 180;
+  const a = Sketch.rad(-open);
   const tip: Point = [hinge + (jaw - hinge) * Math.cos(a), (jaw - hinge) * Math.sin(a)];
   const q: Qualifier = QUALIFIERS[qualifier];
   return (
     F(box(0, 0, w, h)) +
     pane(0, 0, pw, ph) +
     conductor(`M${-reach} 0H${hinge}`) +
-    show(ON, conductor(`M${hinge} 0H${reach}`)) +
-    show(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
+    marked(ON, conductor(`M${hinge} 0H${reach}`)) +
+    marked(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
     mark(q.d(jaw), q.w)
   );
 };
@@ -527,7 +523,7 @@ const contactor = (): Sketch.Sketch => {
       extra: ' stroke-dasharray="2 1.6"',
     }) +
     path(coil, Sketch.GROUND, Sketch.REST, 1.4) +
-    show(
+    marked(
       ON,
       `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" ` +
         `stroke="${Sketch.KEY}" stroke-width="1.4" stroke-linejoin="round" />`,
@@ -819,29 +815,22 @@ const imd = (): Sketch.Sketch => {
   );
 };
 
-/**
- * Behavior names what a device shows: a state of the switch enumeration that it
- * reports, the same state with the commands and click of a switch, the charge it
- * holds, or nothing.
- */
-type Behavior = "report" | "switch" | "charge" | "still";
-
 /** Kind draws a device and names the parts that show only while it is on or off. */
 interface Kind {
   draw: () => Sketch.Sketch;
-  behavior: Behavior;
+  behavior: Sketch.Behavior;
   on?: string;
   off?: string;
 }
 
 const KINDS = {
-  battery: { draw: battery, behavior: "charge" },
+  battery: { draw: battery, behavior: "reading" },
   bms: { draw: bms, behavior: "report" },
   cycler: { draw: cycler, behavior: "report" },
   supply: { draw: supply, behavior: "report" },
-  eload: { draw: eload, behavior: "report" },
+  electronicLoad: { draw: electronicLoad, behavior: "report" },
   inverter: { draw: inverter, behavior: "report" },
-  dcdc: { draw: dcdc, behavior: "report" },
+  dcConverter: { draw: dcConverter, behavior: "report" },
   bank: { draw: bank, behavior: "report" },
   contactor: { draw: contactor, behavior: "switch", on: "Closed", off: "Open" },
   breaker: {
@@ -866,107 +855,34 @@ const KINDS = {
 /** KindName names a kind of power device. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
-/** VALUE is the key of the number state that holds a battery's state of charge. */
-const VALUE = "value";
-
-const CHARGE_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /**
- * looksOf returns the parts and looks of a device whose drawing is shapes, width wide.
- * A conductor takes the node's color, and the marks in a window take the color of the
- * state. While on, the window tints in that color and a fan is lit. What shows only
- * while on hides while off, and the other way round. A battery's charge fills from the
+ * rolesOf returns the roles of a device of kind, laid out in a box. A conductor takes
+ * the node's color, and the marks in a window take the color of the state. While on,
+ * the window tints in that color and a fan is lit. A battery's charge fills from the
  * left to its value, and the line along its front moves with it.
  */
-const looksOf = (
-  shapes: string,
-  width: number,
-  { on = "On", off = "Off" }: Pick<Kind, "on" | "off">,
-): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
-  const parts: schematic.symbol.Part[] = [];
-  const looks: schematic.symbol.Look[] = [];
-  const has = (className: string): boolean => shapes.includes(className);
-  if (has(CONDUCTOR)) {
-    parts.push(part("conductor", "Conductor", CONDUCTOR));
-    looks.push({ key: "conductor", part: "conductor", stroke: Custom.NODE });
-  }
-  if (has(Custom.SOLID)) {
-    parts.push(part("solid", "Solid", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
-  }
-  if (has(MARK)) {
-    parts.push(part("mark", "Mark", MARK));
-    looks.push({ key: "mark", part: "mark", stroke: Custom.ENTRY });
-  }
-  if (has(SIGN)) {
-    parts.push(part("sign", "Sign", SIGN));
-    looks.push({ key: "sign", part: "sign", fill: Custom.ENTRY });
-  }
-  if (has(GLOW)) {
-    parts.push(part("glow", "Glow", GLOW));
-    looks.push({ key: "glow", part: "glow", when: when(1), fill: Custom.ENTRY });
-  }
-  if (has(FAN)) {
-    parts.push(part("fan", "Fan", FAN));
-    looks.push({ key: "fan", part: "fan", when: when(1), stroke: Custom.LIT });
-  }
-  if (has(ON)) {
-    parts.push(part("on", on, ON));
-    looks.push({ key: "on", part: "on", when: when(0), hidden: true });
-  }
-  if (has(OFF)) {
-    parts.push(part("off", off, OFF));
-    looks.push({ key: "off", part: "off", when: when(1), hidden: true });
-  }
-  if (has(CHARGED)) {
-    parts.push(part("charge", "Charge", CHARGED), part("front", "Front", FRONT));
-    looks.push(
-      {
-        key: "charge",
-        part: "charge",
-        motion: { type: "level", state: VALUE, side: "left" },
-      },
-      {
-        key: "front",
-        part: "front",
-        motion: {
-          type: "move",
-          state: VALUE,
-          from: { x: 0, y: 0 },
-          to: { x: n((BATTERY.w / width) * 1e4) / 1e4, y: 0 },
-        },
-      },
-    );
-  }
-  return { parts, looks };
-};
-
-/** BEHAVIORS give each behavior its states, commands, and clicks. */
-const BEHAVIORS: Record<
-  Behavior,
-  Pick<Sketch.BuiltinParams, "family" | "states" | "interactions">
-> = {
-  report: { family: "contact" },
-  switch: { family: "switch" },
-  charge: { states: CHARGE_STATES, interactions: [] },
-  still: {},
-};
+const rolesOf = (
+  { on = "On", off = "Off" }: Kind,
+  laid: Sketch.Layout,
+): Sketch.Role[] => [
+  [CONDUCTOR, "conductor", "Conductor", { stroke: Custom.NODE }],
+  [Custom.SOLID, "solid", "Solid", { fill: Custom.NODE }],
+  [MARK, "mark", "Mark", { stroke: Custom.ENTRY }],
+  [SIGN, "sign", "Sign", { fill: Custom.ENTRY }],
+  [GLOW, "glow", "Glow", { when: Custom.whenActive(1), fill: Custom.ENTRY }],
+  [FAN, "fan", "Fan", Sketch.LIT_WHILE_ON],
+  [ON, "on", on, Sketch.SHOWN_WHILE_ON],
+  [OFF, "off", off, Sketch.SHOWN_WHILE_OFF],
+  [CHARGED, "charge", "Charge", { motion: Sketch.LEVEL }],
+  [FRONT, "front", "Front", { motion: Sketch.move([0, 0], [BATTERY.w, 0], laid) }],
+];
 
 /** draw returns the spec of a power device of kind, which keeps one size. */
 export const draw = (kind: KindName): schematic.symbol.Spec => {
   const k: Kind = KINDS[kind];
   const laid = Sketch.layout(k.draw());
   return Sketch.createBuiltin(laid, {
-    ...BEHAVIORS[k.behavior],
-    ...looksOf(laid.svg, laid.width, k),
+    ...Sketch.BEHAVIORS[k.behavior],
+    ...Sketch.looksOf(laid.svg, rolesOf(k, laid)),
   });
 };

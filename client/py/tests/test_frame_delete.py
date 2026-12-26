@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Literal
 
 import numpy as np
@@ -15,9 +17,15 @@ import pytest
 
 import synnax as sy
 from alamos import NOOP
+from freighter import URL, HTTPStatusError
+from synnax.exceptions import create_registry
 from synnax.framer import Deleter
+from synnax.transport import Transport
 from tests.channel import create_stored
+from x.strings import random_name
 from x.telem import seconds_linspace
+
+SECOND = sy.TimeSpan.SECOND
 
 
 @pytest.mark.framer
@@ -81,8 +89,11 @@ class TestDeleter:
     def test_delete_with_writer(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
+        """Should refuse a delete of the time that a persist only writer holds"""
         ch = stored_channel
-        with client.open_writer(sy.Timestamp(1 * sy.TimeSpan.SECOND), ch.key):
+        with client.open_writer(
+            sy.Timestamp(1 * sy.TimeSpan.SECOND), ch.key, mode="persist"
+        ):
             with pytest.raises(sy.UnauthorizedError):
                 client.delete(
                     [ch.key],
@@ -92,6 +103,124 @@ class TestDeleter:
                         )
                     ),
                 )
+
+    def test_delete_while_recording(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should delete all but the newest saved sample of a channel that a writer
+        records, and let the writer go on"""
+        ch = stored_channel
+
+        def delete() -> list[float] | None:
+            client.delete([ch.key], sy.TimeRange.MAX)
+            left = ch.read(sy.TimeRange.MAX).to_numpy().tolist()
+            return left if len(left) == 1 else None
+
+        with client.open_writer(1 * sy.TimeSpan.SECOND, ch) as w:
+            stamps = seconds_linspace(1, count=5)
+            w.write(pd.DataFrame({"time": stamps, ch.key: np.arange(5.0)}))
+            w.commit()
+            assert sy.poll(delete, timeout=10, interval=0.05) == [4.0]
+            stamps = seconds_linspace(6, count=1)
+            w.write(pd.DataFrame({"time": stamps, ch.key: [5.0]}))
+            w.commit()
+
+        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [4.0, 5.0]
+
+    def test_keep_ranges(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should keep the samples in ranges, and preview what the delete takes"""
+        ch = stored_channel
+        start = sy.Timestamp.now()
+        ch.write(start, np.arange(10.0), time=[start + i * SECOND for i in range(10)])
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=sy.TimeRange(start + 4 * SECOND, start + 6 * SECOND),
+        )
+        tr = sy.TimeRange(start, start + 8 * SECOND)
+
+        # Ranges of other tests can hold the same time, so this names only its own.
+        preview = client.preview_delete(ch, tr)
+        (loss,) = (r for r in preview.ranges if r.key == rng.key)
+        assert loss.name == rng.name
+        assert 0 < loss.size <= preview.in_ranges <= preview.size
+        assert preview.hidden_ranges == 0
+        kept = client.preview_delete([ch.name], tr, keep_ranges=True)
+        assert kept.ranges == []
+        assert kept.in_ranges == 0
+        assert kept.size < preview.size
+        assert ch.read(sy.TimeRange.MAX).to_numpy().size == 10
+
+        client.delete(ch, tr, keep_ranges=True)
+        assert {4.0, 5.0, 8.0, 9.0} <= set(ch.read(sy.TimeRange.MAX).to_numpy())
+        client.delete(ch, tr)
+        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [8.0, 9.0]
+
+    def test_keep_ranges_older_core(self) -> None:
+        """Should fail, and delete nothing, on a Core that cannot keep ranges"""
+        deletes = 0
+
+        class OlderCore(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                nonlocal deletes
+                self.rfile.read(int(self.headers["Content-Length"]))
+                known = self.path.rstrip("/").endswith("/frame/delete")
+                deletes += known
+                self.send_response(200 if known else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+        server = HTTPServer(("localhost", 0), OlderCore)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        try:
+            unary = Transport(
+                url=URL(host="localhost", port=server.server_address[1]),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                secure=False,
+            ).unary
+            deleter = Deleter(client=unary, instrumentation=NOOP)
+            with pytest.raises(HTTPStatusError, match="404"):
+                deleter.delete(1, sy.TimeRange.MAX, keep_ranges=True)
+            assert deletes == 0
+            deleter.delete(1, sy.TimeRange.MAX)
+            assert deletes == 1
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+@pytest.mark.framer
+class TestDiskUsage:
+    def test_channels(self, client: sy.Synnax) -> None:
+        """Should return the usage of each channel, named by its key or its name, and
+        the size in each time range"""
+        written, empty = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
+        written.write(0, np.arange(10.0), time=seconds_linspace(1, count=10))
+        usage = client.disk_usage(
+            [empty.key, written.name],
+            [sy.TimeRange(0, 100 * SECOND), (200 * SECOND, 300 * SECOND)],
+        )
+        assert [ch.key for ch in usage.channels] == [written.key, empty.key]
+        first, second = usage.channels
+        assert first.size >= 80
+        assert first.deleted == 0
+        assert first.stored is not None
+        assert first.stored.start == sy.Timestamp(1 * SECOND)
+        assert second.size == 0
+        assert second.stored is None
+        assert usage.time_ranges == [first.size + usage.clocks.size, 0]
+        assert usage.unread == []
+
+    def test_every_channel(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should return the usage of every channel by default, and of none for an
+        empty list"""
+        keys = [ch.key for ch in client.disk_usage().channels]
+        assert stored_channel.key in keys
+        none = client.disk_usage([], [sy.TimeRange.MAX])
+        assert none.channels == []
+        assert none.time_ranges == [0]
 
 
 @pytest.mark.framer

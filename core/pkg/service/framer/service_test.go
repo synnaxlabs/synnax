@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -44,6 +45,25 @@ var _ = Describe("Service", func() {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		return ch
+	}
+
+	// stored returns the saved samples of ch.
+	stored := func(ctx SpecContext, ch channel.Channel) []float32 {
+		GinkgoHelper()
+		iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		defer func() { Expect(iter.Close()).To(Succeed()) }()
+		var samples []float32
+		for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
+			for _, s := range iter.Value().Get(ch.Key()).Series {
+				for i := range int(s.Len()) {
+					samples = append(samples, s.ValueAt[float32](i))
+				}
+			}
+		}
+		return samples
 	}
 
 	// write writes a sample to ch at each of three seconds from first on, and returns
@@ -587,6 +607,119 @@ var _ = Describe("Service", func() {
 			}))
 			Expect(iter.SeekFirst()).To(BeFalse())
 			Expect(iter.Close()).To(Succeed())
+		})
+
+		DescribeTable("Should keep the samples in the times to keep, and preview the "+
+			"others",
+			func(ctx SpecContext, keep []telem.TimeRange, left []float32) {
+				ch := createStored(ctx)
+				keys := channel.Keys{ch.Key()}
+				write(ctx, ch, 1)
+				write(ctx, ch, 4)
+				tr := telem.NewRangeSeconds(1, 6)
+				all := []telem.TimeRange{telem.TimeRangeMax}
+				whole := MustSucceed(framerSvc.PreviewDelete(
+					ctx, keys, telem.TimeRangeMax, nil, nil,
+				)).Size
+				preview := MustSucceed(
+					framerSvc.PreviewDelete(ctx, keys, tr, keep, all),
+				)
+				Expect(preview.Inside).To(Equal([]telem.Size{preview.Size}))
+				Expect(framerSvc.DeleteTimeRange(ctx, keys, tr, keep...)).To(Succeed())
+				Expect(stored(ctx, ch)).To(Equal(left))
+				after := MustSucceed(framerSvc.PreviewDelete(
+					ctx, keys, telem.TimeRangeMax, nil, nil,
+				)).Size
+				Expect(preview.Size).To(BeNumerically("~", whole-after, 60))
+			},
+			Entry("with none", nil, []float32{3}),
+			Entry("in the middle",
+				[]telem.TimeRange{telem.NewRangeSeconds(2, 5)}, []float32{2, 3, 1, 3}),
+			Entry(
+				"over both ends",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(5, 9),
+					telem.NewRangeSeconds(0, 2),
+				},
+				[]float32{1, 2, 3},
+			),
+			Entry(
+				"that overlap",
+				[]telem.TimeRange{
+					telem.NewRangeSeconds(2, 4),
+					telem.NewRangeSeconds(3, 5),
+				},
+				[]float32{2, 3, 1, 3},
+			),
+			Entry("that cover all of it",
+				[]telem.TimeRange{telem.NewRangeSeconds(0, 9)},
+				[]float32{1, 2, 3, 1, 2, 3}),
+		)
+
+		It("Should delete nothing older when a recording refuses the newest part", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx)
+			keys := channel.Keys{ch.Key()}
+			write(ctx, ch, 1)
+			write(ctx, ch, 20)
+			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Start:          10 * telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[float32](4, 5, 6),
+				},
+			))).To(BeTrue())
+			MustCommit(w)
+			keep := telem.NewRangeSeconds(5, 6)
+			Expect(framerSvc.DeleteTimeRange(ctx, keys, telem.TimeRangeMax, keep)).
+				To(MatchError(validate.ErrValidation))
+			Expect(stored(ctx, ch)).To(ContainElements(float32(1), float32(2)))
+		})
+
+		It("Should refuse a time range that ends before it starts", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx)
+			keys := channel.Keys{ch.Key()}
+			tr, keep := telem.NewRangeSeconds(5, 1), telem.NewRangeSeconds(2, 3)
+			Expect(framerSvc.DeleteTimeRange(ctx, keys, tr, keep)).
+				To(MatchError(validate.ErrValidation))
+			Expect(framerSvc.PreviewDelete(
+				ctx, keys, tr, []telem.TimeRange{keep}, nil,
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("DiskUsage", func() {
+		It("Should return the disk space of each channel and time range", func(
+			ctx SpecContext,
+		) {
+			ch, empty := createStored(ctx), createStored(ctx)
+			write(ctx, ch, 1)
+			usage := MustSucceed(framerSvc.DiskUsage(
+				ctx, channel.Keys{ch.Key(), empty.Key()},
+			))
+			all := usage.Channels[uint32(ch.Key())]
+			Expect(all.Size).To(BeNumerically(">=", 3*telem.Float32T.Density()))
+			Expect(all.Stored).To(Equal(
+				telem.SecondTS.Range(3*telem.SecondTS + 1),
+			))
+			Expect(usage.Channels[uint32(empty.Key())]).To(BeZero())
+			Expect(usage.Clocks.Size).To(BeNumerically(">", 0))
+			usage = MustSucceed(framerSvc.DiskUsage(
+				ctx,
+				channel.Keys{ch.Key()},
+				telem.NewRangeSeconds(0, 9), telem.NewRangeSeconds(8, 9),
+			))
+			Expect(usage.TimeRanges).To(Equal(
+				[]telem.Size{all.Size + usage.Clocks.Size, 0},
+			))
 		})
 	})
 })

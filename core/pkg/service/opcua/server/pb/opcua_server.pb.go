@@ -1947,7 +1947,7 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xa1\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xa7\x03\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -1963,7 +1963,8 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
 	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"C\n" +
+	"\x06_groupJ\x04\b\n" +
+	"\x10\v\"C\n" +
 	"\tWhereList\x126\n" +
 	"\x06values\x18\x01 \x03(\v2\x1e.service.opcua_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1980,7 +1981,7 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2$.service.opcua_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xd9\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xdf\x03\n" +
 	"\x05Where\x124\n" +
 	"\x03and\x18\x01 \x01(\v2\".service.opcua_server.pb.WhereListR\x03and\x122\n" +
 	"\x02or\x18\x02 \x01(\v2\".service.opcua_server.pb.WhereListR\x02or\x125\n" +
@@ -1995,7 +1996,8 @@ const file_core_pkg_service_opcua_server_pb_opcua_server_proto_rawDesc = "" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_grouped\"\x16\n" +
+	"\b_groupedJ\x04\b\t\x10\n" +
+	"\"\x16\n" +
 	"\x14AuthAnonymousPayload\"_\n" +
 	"\x13AuthUsernamePayload\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +

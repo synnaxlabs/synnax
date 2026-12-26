@@ -20,6 +20,8 @@ func (vv *Video) Patch(c patch.Cursor) error {
 		return patch.Value(&vv.Name, c.Next())
 	case "channel":
 		return patch.OptionalValue(&vv.Channel, c.Next())
+	case "range":
+		return patch.OptionalValue(&vv.Range, c.Next())
 	case "group":
 		return patch.OptionalValue(&vv.Group, c.Next())
 	case "project":

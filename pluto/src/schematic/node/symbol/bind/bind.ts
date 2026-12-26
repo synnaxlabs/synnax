@@ -12,7 +12,7 @@ import { unique } from "@synnaxlabs/x";
 
 import type { Custom } from "@/schematic/node/common/custom";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 import type { symbolNode } from "@/vis/symbolNode/aether";
 
 /**
@@ -47,7 +47,8 @@ export const defaulted = (
 ): Set<string> =>
   new Set(bindings.flatMap(({ key, default: d }) => (d == null ? [] : [key])));
 
-type Sourced = Pick<schematic.StateBinding, "key" | "source">;
+/** Sourced is the source of one state of a symbol. */
+export type Sourced = Pick<schematic.StateBinding, "key" | "source">;
 
 /** @returns whether a binding gives its state a value: a local value, or a channel. */
 export const sourced = ({ source }: Pick<schematic.StateBinding, "source">): boolean =>
@@ -102,7 +103,9 @@ export const commandChannels = (
 
 /** @returns a number sink for each channel in channels, by its key. */
 export const sinks = (channels: channel.Key[]): Record<string, telem.NumberSinkSpec> =>
-  Object.fromEntries(channels.map((key) => [key, Command.numberSink(key)]));
+  Object.fromEntries(
+    channels.map((key) => [key, control.setChannelValue({ channel: key })]),
+  );
 
 /** @returns a number source for each channel in channels, by its key. */
 export const sources = (
@@ -119,75 +122,46 @@ const reading = (
 ): symbolNode.Reading | undefined =>
   key != null && Object.hasOwn(readings, key) ? readings[key] : undefined;
 
-const stateReading = (
-  readings: Record<string, symbolNode.Reading>,
-  source: schematic.StateBinding["source"],
-): symbolNode.Reading | undefined =>
-  reading(readings, source?.type === "channel" ? source.key : undefined);
-
 /**
- * @returns the value of each bound state that has a source: the reading of its
- * channel, or its local value. A state whose channel has no data reads as NaN, and a
- * state with no source has no value. Both read their default.
+ * @returns the reading of each bound state that has a source, by its key: that of its
+ * channel, or its local value. A state whose channel has no data reads NaN.
  */
-export const values = (
+export const read = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
-): Map<string, number> => {
-  const out = new Map<string, number>();
+): Custom.Readings => {
+  const out = new Map<string, Custom.Reading>();
   for (const { key, source } of bindings)
-    if (source?.type === "local") out.set(key, source.value);
-    else if (source?.type === "channel" && source.key != null)
-      out.set(key, stateReading(readings, source)?.value ?? NaN);
-  return out;
-};
-
-/**
- * @returns the reading of each bound state that has a source, by its key. A state whose
- * channel has no data reads as NaN.
- */
-export const stateReadings = (
-  bindings: Sourced[],
-  readings: Record<string, symbolNode.Reading>,
-): Record<string, Custom.Reading> => {
-  const out: Record<string, Custom.Reading> = {};
-  for (const { key, source } of bindings)
-    if (source?.type === "local") out[key] = { value: source.value };
+    if (source?.type === "local") out.set(key, { value: source.value });
     else if (source?.type === "channel" && source.key != null) {
-      const r = stateReading(readings, source);
-      out[key] = { value: r?.value ?? NaN, stale: r?.stale };
+      const r = reading(readings, source.key);
+      out.set(key, { value: r?.value ?? NaN, stale: r?.stale });
     }
   return out;
 };
 
-/** @returns whether a bound state reads a stale channel. */
-export const stale = (
-  bindings: Sourced[],
-  readings: Record<string, symbolNode.Reading>,
-): boolean =>
-  bindings.some(({ source }) => stateReading(readings, source)?.stale === true);
+/** @returns whether a state reads a stale channel. */
+export const stale = (readings: Custom.Readings): boolean =>
+  Array.from(readings.values()).some((r) => r.stale === true);
+
+/** @returns whether a state reads a channel that has no data. */
+export const missing = (readings: Custom.Readings): boolean =>
+  Array.from(readings.values()).some(({ value }) => Number.isNaN(value));
 
 /**
- * @returns the key of each state that reads a channel that has no data yet, or whose
- * newest value is NaN.
+ * @returns the newest value on the command channel of each state, by the key of that
+ * channel. A channel with no value is not in it.
  */
-export const missing = (
+export const commanded = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
-): Set<string> =>
-  new Set(
-    bindings.flatMap(({ key, source }) =>
-      source?.type === "channel" &&
-      source.key != null &&
-      stateReading(readings, source)?.value == null
-        ? [key]
-        : [],
-    ),
-  );
-
-/** @returns the newest value on each channel in channels, or null, by its key. */
-export const reported = (
-  channels: channel.Key[],
-  readings: Record<string, symbolNode.Reading>,
-): Record<string, number | null> =>
-  Object.fromEntries(channels.map((ch) => [ch, reading(readings, ch)?.value ?? null]));
+): Record<string, number> => {
+  const out: Record<string, number> = {};
+  for (const { source } of bindings) {
+    if (source?.type !== "channel" || source.command == null) continue;
+    const { command } = source;
+    const v = reading(readings, command)?.value;
+    if (v != null) out[command] = v;
+  }
+  return out;
+};
