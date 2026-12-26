@@ -63,12 +63,14 @@ std::pair<connection::Identity, x::errors::Error> identify(connection::Client &c
 Scanner::Scanner(
     std::shared_ptr<task::Context> ctx,
     synnax::task::Task task,
-    std::shared_ptr<connection::Groups> groups
+    std::shared_ptr<connection::Groups> groups,
+    const std::chrono::milliseconds browse_timeout
 ):
     ctx(std::move(ctx)),
     task(std::move(task)),
     groups(std::move(groups)),
-    check_groups(this->groups->take(1)) {}
+    check_groups(this->groups->take(1)),
+    browse_timeout(browse_timeout) {}
 
 common::ScannerConfig Scanner::config() const {
     return {.log_prefix = LOG_PREFIX};
@@ -222,7 +224,17 @@ std::pair<browse::Listing, x::errors::Error> Scanner::list(
         return {{}, err};
     const auto handle = structure.has_value() ? client.open_members(*structure)
                                               : client.open_tags();
-    if (const auto err = client.wait(BROWSE_TIMEOUT)) return {{}, err};
+    if (const auto err = client.wait(this->browse_timeout)) {
+        if (!err.matches(errors::UNREACHABLE)) return {{}, err};
+        return {
+            {},
+            x::errors::Error(
+                errors::UNREACHABLE,
+                "The controller answered, but it did not send the whole list in time. "
+                "Browse again when the controller is less busy."
+            )
+        };
+    }
     if (const auto err = handle->error()) {
         if (!err.matches(errors::REFUSED) || !structure.has_value()) return {{}, err};
         return {

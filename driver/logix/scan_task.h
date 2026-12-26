@@ -67,6 +67,7 @@ class Scanner final : public common::Scanner {
     /// @brief the connection of each check. Controllers can share one group, because
     /// each address has its own connections.
     std::vector<connection::Group> check_groups;
+    std::chrono::milliseconds browse_timeout;
     /// @brief outlives checks, whose requests count in it.
     connection::Batch batch;
     std::unordered_map<std::string, std::unique_ptr<Check>> checks;
@@ -83,10 +84,13 @@ class Scanner final : public common::Scanner {
 
 public:
     /// @param groups gives the scanner its connections.
+    /// @param browse_timeout the longest time that a controller may take to send a
+    /// list.
     Scanner(
         std::shared_ptr<task::Context> ctx,
         synnax::task::Task task,
-        std::shared_ptr<connection::Groups> groups
+        std::shared_ptr<connection::Groups> groups,
+        std::chrono::milliseconds browse_timeout = BROWSE_TIMEOUT
     );
 
     [[nodiscard]] common::ScannerConfig config() const override;

@@ -198,7 +198,7 @@ std::pair<std::vector<std::uint8_t>, x::errors::Error>
 encode(const Type type, const x::telem::SampleValue &v) {
     if (type == Type::BOOL) {
         const auto [on, err] = to_bit(v);
-        return {{on ? BOOL_TRUE : std::uint8_t{0}}, err};
+        return {std::vector<std::uint8_t>{on ? BOOL_TRUE : std::uint8_t{0}}, err};
     }
     const auto &[name, size, data_type, _] = info(type);
     std::vector<std::uint8_t> bytes(size);
