@@ -778,7 +778,7 @@ func (p *printer) breaksParenList(
 	case parenContextDefault, parenContextImport:
 		return false
 	default:
-		return false
+		panic(fmt.Sprintf("unknown paren context %d", ctx))
 	}
 }
 
