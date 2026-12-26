@@ -758,8 +758,14 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, made)).To(Succeed())
 		},
 		Entry("an empty password, by the Core",
-			func() string { return "" }, "password: required",
+			func() string { return "" }, "password: must be at least 15 characters",
 			SpecTimeout(time.Minute)),
+		Entry(
+			"a short password, by the Core",
+			func() string { return "short" },
+			"password: must be at least 15 characters",
+			SpecTimeout(time.Minute),
+		),
 		Entry("the password that the Core made",
 			func() string { return made }, "Choose a password that is not the one",
 			SpecTimeout(time.Minute)),

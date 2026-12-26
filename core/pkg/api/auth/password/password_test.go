@@ -244,6 +244,26 @@ var _ = Describe("Set", func() {
 		})).Error().To(MatchError(auth.ErrInvalidCredentials))
 		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
 	})
+	It("Should refuse a short new password of the caller", func(ctx SpecContext) {
+		Expect(set(ctx, bobToken, apipassword.SetRequest{
+			Password:        "short",
+			CurrentPassword: "the-old-password",
+		})).Error().
+			To(MatchError(ContainSubstring("password: must be at least 15 characters")))
+		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
+	DescribeTable("Should refuse another user's new password outside the limits",
+		func(ctx SpecContext, password, limit string) {
+			Expect(set(ctx, rootToken, apipassword.SetRequest{
+				Subject:  bob.ResourceID(),
+				Password: password,
+			})).Error().To(MatchError(ContainSubstring("password: must be " + limit)))
+			logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+		},
+		Entry("empty", "", "at least 15 characters"),
+		Entry("short", "short", "at least 15 characters"),
+		Entry("long", strings.Repeat("a", 257), "at most 256 characters"),
+	)
 	It("Should refuse the caller's own password without the current one", func(
 		ctx SpecContext,
 	) {
@@ -340,11 +360,6 @@ var _ = Describe("Set", func() {
 			Subject:  u.ResourceID(),
 			Password: "the-new-password",
 		})).Error().To(MatchError(query.ErrNotFound))
-	})
-	It("Should reject an empty password", func(ctx SpecContext) {
-		Expect(set(ctx, rootToken, apipassword.SetRequest{
-			Subject: bob.ResourceID(),
-		})).Error().To(MatchError(ContainSubstring("password: required")))
 	})
 })
 
@@ -487,12 +502,18 @@ var _ = Describe("Create", func() {
 			Username: "ghost", Password: "synnax-password",
 		})).Error().To(MatchError(query.ErrNotFound))
 	})
-	It("Should reject an empty password", func(ctx SpecContext) {
-		Expect(create(ctx, rootToken, apipassword.CreateRequest{
-			Subject:  nopass.ResourceID(),
-			Username: nopass.Name,
-		})).Error().To(MatchError(ContainSubstring("password: required")))
-	})
+	DescribeTable("Should refuse a password outside the limits",
+		func(ctx SpecContext, password, limit string) {
+			Expect(create(ctx, rootToken, apipassword.CreateRequest{
+				Subject:  nopass.ResourceID(),
+				Username: nopass.Name,
+				Password: password,
+			})).Error().To(MatchError(ContainSubstring("password: must be " + limit)))
+		},
+		Entry("empty", "", "at least 15 characters"),
+		Entry("short", "short", "at least 15 characters"),
+		Entry("long", strings.Repeat("a", 257), "at most 256 characters"),
+	)
 	It("Should reject an empty username", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),

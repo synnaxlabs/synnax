@@ -28,7 +28,8 @@ import (
 // and reports whether that write replaced a stored password. An empty creds.Password
 // keeps the stored password, and then
 // ProvisionRoot returns query.ErrNotFound when no password holds creds.Username. It
-// runs in one transaction and returns a validation error when creds.Username is empty.
+// runs in one transaction and returns a validation error when creds.Username is empty,
+// or when creds.Password must be written and is not a valid new password.
 func ProvisionRoot(
 	ctx context.Context,
 	users *Service,
@@ -43,7 +44,7 @@ func ProvisionRoot(
 	var hash password.Hash
 	if changed {
 		if hash, err = passwords.Hash(creds.Password); err != nil {
-			return User{}, false, err
+			return User{}, false, errors.Wrap(err, "set the password of the root user")
 		}
 	}
 	var root User

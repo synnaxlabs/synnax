@@ -118,9 +118,9 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().String(
 		FlagPassword,
 		"",
-		"Password for the admin user. Without it, a new Core writes a random "+
-			"password to "+RootPasswordFilename+" in the data directory, or prints "+
-			"it to standard error with --mem",
+		"Password for the admin user, with 15 to 256 characters. Without it, a "+
+			"new Core writes a random password to "+RootPasswordFilename+" in the "+
+			"data directory, or prints it to standard error with --mem",
 	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,

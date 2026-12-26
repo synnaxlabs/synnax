@@ -48,6 +48,7 @@ import { Certificate } from "@/feature/auth/Certificate";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
+import { Password } from "@/platform/credential/password";
 import { CSS } from "@/platform/css";
 import { Trust } from "@/platform/trust";
 import { Session } from "@/session";
@@ -490,6 +491,13 @@ export const Login = (): ReactElement => {
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
+    const problem = inviteRevealed
+      ? Password.findProblem(credentials.password)
+      : undefined;
+    if (problem != null) {
+      methods.setStatus(path.password, { variant: "error", message: problem });
+      return;
+    }
     setLeft(false);
     if (inviteRevealed) {
       redeemWithPassword(coreToConnect, trimmedInvite, credentials);
@@ -524,6 +532,8 @@ export const Login = (): ReactElement => {
   };
 
   const handleCancelInvite = (): void => {
+    // a login accepts a password that an invite refuses
+    methods.clearStatuses();
     setRedeemRefusal(null);
     endProviderLogin();
     setInviteRevealed(false);
@@ -658,6 +668,7 @@ export const Login = (): ReactElement => {
                         />
                         <Form.TextField
                           path={path.password}
+                          helpText={inviteRevealed ? Password.RULE : undefined}
                           required={false}
                           inputProps={PASSWORD_INPUT_PROPS}
                         />

@@ -881,13 +881,27 @@ class TestPasswords:
                 "the-new-password", subject=sy.user.resource_id(user.key)
             )
 
-    def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
-        """Should refuse an empty password."""
-        user = create_user(
-            fresh_client, str(uuid4()), "the-old-password", empty_role.key
-        )
-        with pytest.raises(sy.ValidationError, match="password: required"):
-            fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
+    @pytest.mark.parametrize(
+        ("password", "limit"),
+        [
+            ("", "at least 15 characters"),
+            ("fourteen chars", "at least 15 characters"),
+            ("a" * 257, "at most 256 characters"),
+        ],
+    )
+    def test_outside_limits(
+        self, fresh_client: sy.Synnax, password: str, limit: str
+    ) -> None:
+        """Should refuse a password outside the limits and never show it."""
+        passwords = fresh_client.auth.passwords
+        with pytest.raises(ValidationError, match=limit) as set_error:
+            passwords.set(password, current_password="p")
+        with pytest.raises(ValidationError, match=limit) as create_error:
+            passwords.create(str(uuid4()), password)
+        for e in (set_error, create_error):
+            assert password == "" or password not in str(e.value)
+        # a refused password must not become the one that the client logs in with
+        fresh_client.auth.sessions.retrieve()
 
     def test_set_own_while_another_request_runs(
         self,

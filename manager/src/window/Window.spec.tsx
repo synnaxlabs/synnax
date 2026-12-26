@@ -508,6 +508,17 @@ describe("Window", () => {
       expect(screen.getByLabelText("New password")).toBeTruthy();
     });
 
+    it("should not send a password that the Core refuses for its length", () => {
+      const { change } = renderWindow(left);
+      expect(screen.getByText("Use 15 to 256 characters")).toBeTruthy();
+      const field = screen.getByLabelText("New password");
+      ["a".repeat(14), "a".repeat(257)].forEach((value) => {
+        fireEvent.change(field, { target: { value } });
+        fireEvent.click(button(/^Finish setup/));
+      });
+      expect(change).not.toHaveBeenCalled();
+    });
+
     it("should send the password beside the change", () => {
       const { change } = renderWindow(left);
       fireEvent.click(button(/^Finish setup/));
