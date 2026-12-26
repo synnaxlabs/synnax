@@ -98,7 +98,7 @@ type relayWriter struct {
 
 func (w *relayWriter) write(i int, at time.Time) error {
 	fr := frame.NewMulti(
-		channel.Keys{w.Clocks[w.key], w.key},
+		channel.Keys{w.Clocks()[w.key], w.key},
 		[]telem.Series{
 			telem.NewSeriesV(telem.NewTimeStamp(at)),
 			telem.NewSeriesV(int64(i)),
