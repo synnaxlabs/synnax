@@ -867,6 +867,48 @@ describe("Tree.Tree", () => {
       expect(props.selection.parentID).toEqual(rootID);
     });
 
+    it("should keep a deeper item in the top of a selection that spans parents", async () => {
+      const root = await client.groups.create({
+        scope: "channel",
+        name: uniqueName("root"),
+      });
+      const rootID = group.resourceID(root.key);
+      const loose = await client.groups.create({
+        parent: rootID,
+        name: uniqueName("loose"),
+      });
+      const folder = await client.groups.create({
+        parent: rootID,
+        name: uniqueName("folder"),
+      });
+      const nested = await client.groups.create({
+        parent: group.resourceID(folder.key),
+        name: uniqueName("nested"),
+      });
+      const menuSpy = vi.fn();
+      const TreeContextMenu = (props: Tree.ContextMenuProps): ReactElement => {
+        menuSpy(props);
+        return <span>group service menu</span>;
+      };
+      const items: Tree.Items = {
+        group: createGroupItem({ ContextMenu: TreeContextMenu }),
+      };
+      await renderLiveTree({ client, root: rootID, items });
+      await screen.findByText(folder.name);
+      expandTreeRow(folder.name);
+      const nestedRow = await findTreeRow(nested.name);
+      fireEvent.click(getTreeRow(loose.name));
+      fireEvent.click(nestedRow, { ctrlKey: true });
+      fireEvent.contextMenu(nestedRow);
+      await screen.findByText("group service menu");
+      const [props] = menuSpy.mock.lastCall as [Tree.ContextMenuProps];
+      // Deeper does not mean contained: nested is selected in its own right.
+      expect(props.selection.top.map(({ key }) => key).toSorted()).toEqual(
+        [loose.key, nested.key].toSorted(),
+      );
+      expect(props.selection.parentID).toBeNull();
+    });
+
     it("should drop a deleted resource from the selection backing the menu", async () => {
       const parent = await client.groups.create({
         scope: "channel",
