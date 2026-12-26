@@ -462,6 +462,24 @@ var _ = Describe("A delete of many time ranges", func() {
 			Expect(changed()).To(HaveLen(inEntry))
 		})
 
+		It("Should report what an entry took before the next one ends", func(
+			ctx SpecContext,
+		) {
+			hold.hold(marker(times[0]))
+			DeferCleanup(hold.unhold)
+			deleted := make(chan error, 1)
+			go func() {
+				deleted <- r.db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{r.fast}, nil, times...,
+				)
+			}()
+			Eventually(hold.waiting).Should(Receive())
+			Expect(changed()).To(HaveLen(inEntry))
+			hold.unhold()
+			Eventually(deleted).Should(Receive(Succeed()))
+			Expect(changed()).To(HaveLen(len(times)))
+		})
+
 		It("Should stop after an entry once the context ends", func(ctx SpecContext) {
 			left := outside(all(ctx), times[older:])[1]
 			hold.hold(marker(times[len(times)-1]))
