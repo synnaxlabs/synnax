@@ -255,15 +255,13 @@ describe("Uses", () => {
       dev.key,
       labjack.device.set({ path: ["ports", "digital_input"], value: { DIO2: ch.key } }),
     );
-    await expect
-      .poll(cachedUses)
-      .toEqual([
-        {
-          id: { type: "labjack_device", key: dev.key },
-          direction: "write",
-          points: [],
-        },
-      ]);
+    await expect.poll(cachedUses).toEqual([
+      {
+        id: { type: "labjack_device", key: dev.key },
+        direction: "write",
+        points: [],
+      },
+    ]);
   });
 
   describe("the points of a task", () => {

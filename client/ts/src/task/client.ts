@@ -491,7 +491,8 @@ export class Client extends query.Retriever<
           const changed = changes.filter(({ actions: acts }) =>
             acts.some((action) => actions.changesField(action, CONFIG_FIELDS)),
           );
-          if (changed.length > 0) onConfigChange(new Set(changed.map(({ key }) => key)));
+          if (changed.length > 0)
+            onConfigChange(new Set(changed.map(({ key }) => key)));
         },
       });
     cache.listen({
