@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type opcua, status, type Synnax as Client } from "@synnaxlabs/client";
+import type { opcua, Synnax as Client } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
 import { useState } from "react";
@@ -16,16 +16,11 @@ import { Details } from "@/feature/opcua/device/Details";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
 import { HaulPreview, resolveIcon } from "@/feature/opcua/device/HaulPreview";
 import {
-  BROWSE_COMMAND_TYPE,
-  browseResponseZ,
   nodeIdentity,
   type ScannedNode,
+  toScannedNode,
 } from "@/feature/opcua/device/scan";
-import {
-  type ScanTarget,
-  sendScanCommand,
-  targetArgs,
-} from "@/feature/opcua/device/scanCommand";
+import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
@@ -70,21 +65,19 @@ export const Browser = ({ target }: BrowserProps) => {
     client: Client,
     parent?: ScannedNode,
   ): Promise<Device.BrowseResult<ScannedNode>> => {
-    const res = await sendScanCommand(client, target.rack, {
-      type: BROWSE_COMMAND_TYPE,
-      args: {
-        ...targetArgs(target),
-        node_id: parent?.nodeId ?? "",
-        field: parent?.field ?? "",
-      },
+    const {
+      nodes: found,
+      truncated,
+      warning,
+    } = await client.opcua.servers.browse(target, {
+      nodeId: parent?.nodeId,
+      field: parent?.field,
     });
-    if (res.variant === "error") throw status.toError(res);
-    const { channels, truncated } = browseResponseZ.parse(res.details?.data);
     // A member's name carries its structure's name, so channels made from members of
     // different structures do not collide.
     // A server lists a node once for each reference to it, so a node can repeat.
     const nodes = unique.by(
-      channels.map((node) => ({
+      found.map(toScannedNode).map((node) => ({
         ...node,
         name:
           parent == null || node.field === ""
@@ -94,12 +87,7 @@ export const Browser = ({ target }: BrowserProps) => {
       })),
       ({ key }) => key,
     );
-    // The warning says why the children leave out the members of the node's structure.
-    return {
-      nodes,
-      truncatedAt: truncated ? nodes.length : undefined,
-      warning: res.variant === "warning" ? res.description : undefined,
-    };
+    return { nodes, truncatedAt: truncated ? nodes.length : undefined, warning };
   };
   const handleSearchEnter = (query: string) => {
     // A string identifier can end with spaces, so only the start is trimmed.

@@ -83,7 +83,7 @@ describe("Browser structures", () => {
     const { scan, device: dev } = await createScannedDevice(client);
     const browse = async (channels: OPCUA.Device.ScannedNode[]) =>
       await answerNextCommand(client, scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels },
       });
     const { wrapper } = await createConsoleWrapper({ client });
@@ -122,7 +122,7 @@ describe("Browser structures", () => {
     const { wrapper } = await createConsoleWrapper({ client });
     // A server lists a node once for each hierarchical reference to it.
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [MOTOR, MOTOR] },
     });
     render(
@@ -169,7 +169,7 @@ const renderBrowser = async () => {
   const client = createTestClient();
   const { scan, device: dev } = await createScannedDevice(client);
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels: [TANK, PUMP] },
   });
   const { wrapper } = await createConsoleWrapper({ client });
@@ -200,7 +200,7 @@ describe("Browser search", () => {
     const { client, scan } = await renderBrowser();
     const valve = variable("Valve");
     const opened = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [valve] },
     });
     fireEvent.click(screen.getByText("TankPressure"));
@@ -212,7 +212,7 @@ describe("Browser search", () => {
       target: { value: "valve" },
     });
     const children = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [variable("Position")] },
     });
     fireEvent.click(await screen.findByText("Valve"));
@@ -488,7 +488,7 @@ describe("Browser details", () => {
   it("should mark a node whose browse fails and keep the rest of the tree", async () => {
     const { client, scan } = await renderBrowser();
     const browse = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       variant: "error",
       message: "Failed to browse nodes",
       description: "The server returned BadUserAccessDenied.",
@@ -502,7 +502,7 @@ describe("Browser details", () => {
   it("should show the children of a node whose members do not list, and mark it", async () => {
     const { client, scan } = await renderBrowser();
     const browse = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       variant: "warning",
       message: "Failed to list structure members",
       description:
@@ -521,7 +521,7 @@ describe("Browser limits", () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [TANK, PUMP], truncated: true },
     });
     const { wrapper } = await createConsoleWrapper({ client });
@@ -548,7 +548,7 @@ describe("Browser limits", () => {
       ]),
     );
     const child = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [variable("TankLevel")], truncated: false },
     });
     fireEvent.click(screen.getByText("TankPressure"));
@@ -561,7 +561,7 @@ describe("Browser limits", () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
     const root = await answerNextCommand(client, scan, {
-      type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+      type: "browse",
       data: { channels: [TANK, TANK, PUMP], truncated: true },
     });
     const { wrapper } = await createConsoleWrapper({ client });
@@ -589,7 +589,7 @@ describe("Browser shared nodes", () => {
     const { client, scan, container } = await renderBrowser();
     const expand = async (name: string, index: number, channels: string[]) => {
       const browse = await answerNextCommand(client, scan, {
-        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        type: "browse",
         data: { channels: channels.map(variable) },
       });
       await waitFor(() =>

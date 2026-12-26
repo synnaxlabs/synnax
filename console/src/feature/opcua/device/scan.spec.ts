@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -36,19 +37,27 @@ describe("OPC UA Scan Task Types", () => {
 });
 
 describe("Scanned Nodes", () => {
-  it("should default a scanned node's key to its node ID", () => {
-    const result = OPCUA.Device.browseResponseZ.parse({
-      channels: [
-        {
-          dataType: "float32",
-          isArray: false,
-          name: "Node A",
-          nodeClass: "Variable",
-          nodeId: "ns=2;s=A",
-        },
-      ],
+  it("should key a browsed node by its node ID and name its data type", () => {
+    const node = OPCUA.Device.toScannedNode({
+      dataType: DataType.FLOAT32,
+      isArray: false,
+      name: "Node A",
+      nodeClass: "Variable",
+      nodeId: "ns=2;s=A",
+      field: "",
     });
-    expect(result).toMatchObject({ channels: [{ key: "ns=2;s=A", field: "" }] });
+    expect(node).toMatchObject({ key: "ns=2;s=A", dataType: "float32", field: "" });
+  });
+
+  it("should give a browsed node with no data type an empty data type", () => {
+    const node = OPCUA.Device.toScannedNode({
+      isArray: false,
+      name: "Folder",
+      nodeClass: "Object",
+      nodeId: "ns=2;s=F",
+      field: "",
+    });
+    expect(node.dataType).toBe("");
   });
 });
 

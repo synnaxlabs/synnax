@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan } from "@synnaxlabs/x";
+
 import { createOf, reduceAll } from "@/opcua/server/actions";
 import {
   type Action,
@@ -14,6 +16,14 @@ import {
   dispatchResZ,
   scopedActionZ,
 } from "@/opcua/server/actions.gen";
+import {
+  BROWSE_COMMAND_TYPE,
+  type BrowseParams,
+  type BrowseResult,
+  browseResultZ,
+  SCAN_TYPE,
+  scanSchemas,
+} from "@/opcua/server/browse";
 import {
   type Key,
   keyZ,
@@ -34,7 +44,10 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/opcua/server/where.gen";
+import type { rack } from "@/rack";
+import { status } from "@/status";
 import { statused } from "@/statused";
+import type { task } from "@/task";
 import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_opcua_server_set";
@@ -47,7 +60,9 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-export interface ClientConfig extends statused.Config {}
+export interface ClientConfig extends statused.Config {
+  tasks: task.Client;
+}
 
 /**
  * Client creates, retrieves, dispatches to, and deletes OPC UA servers.
@@ -64,6 +79,8 @@ export class Client extends statused.GroupedClient<
   New,
   "servers"
 > {
+  private readonly tasks: task.Client;
+
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "opcua_server",
@@ -82,5 +99,39 @@ export class Client extends statused.GroupedClient<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.tasks = cfg.tasks;
+  }
+
+  /**
+   * Lists the children of a node through the OPC UA scan task of the rack of the
+   * server.
+   * @param server - The server, or its key.
+   * @throws {NotFoundError} if the server does not exist, or if its rack has no OPC UA
+   * scan task.
+   * @throws the message and description of the reply when the Driver cannot browse the
+   * node.
+   * @throws once the timeout passes, or when the Driver of the rack stops.
+   */
+  async browse(
+    server: Key | { key: Key; rack: rack.Key },
+    { nodeId = "", field = "", timeout = TimeSpan.seconds(10) }: BrowseParams = {},
+  ): Promise<BrowseResult> {
+    const { key, rack } =
+      typeof server === "string" ? await this.retrieve(server) : server;
+    const scan = await this.tasks.retrieve({
+      type: SCAN_TYPE,
+      rack,
+      one: true,
+      schemas: scanSchemas,
+    });
+    const reply = await scan.executeCommandSync({
+      type: BROWSE_COMMAND_TYPE,
+      args: { device: key, node_id: nodeId, field },
+      timeout,
+    });
+    if (reply.variant === "error") throw status.toError(reply);
+    const result: BrowseResult = browseResultZ.parse(reply.details.data);
+    if (reply.variant === "warning") result.warning = reply.description;
+    return result;
   }
 }

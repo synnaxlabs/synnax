@@ -41,7 +41,7 @@ const renderBrowser = async (
     connection,
   });
   const root = await answerNextCommand(client, scan, {
-    type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+    type: "browse",
     data: { channels },
   });
   const { wrapper } = await createConsoleWrapper({ client });
