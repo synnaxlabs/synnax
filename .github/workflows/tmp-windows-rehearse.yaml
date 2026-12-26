@@ -58,7 +58,7 @@ jobs:
           $changes = Compare-Object (Get-Content before.txt) (Get-Content after.txt)
           $changes | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
           sc.exe start SynnaxCore | Out-Null; Start-Sleep 20
-          $core = Invoke-RestMethod http://localhost:9090/api/v1/connectivity/check -Method Post -Body "{}" -ContentType application/json
+          $core = Invoke-RestMethod http://localhost:9090/api/v1/connectivity/check -Method Post -Body "{}" -ContentType application/json -TimeoutSec 20
           "the old Core answers: $($core.node_version)"
           if ($changes -or $core.node_version -ne "0.62.1") { exit 1 }
       - if: always()

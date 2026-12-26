@@ -347,7 +347,7 @@ try {
     Save-Computer
     if (-not (Get-PortHolder)) {
         $blocker = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList (
-            "-NoProfile -Command `$l = [Net.Sockets.TcpListener]::Create(9090); `$l.Start(); Start-Sleep 86400")
+            "-NoProfile -Command `$l = [Net.Sockets.TcpListener]::Create(9090); `$l.Start(); Wait-Process -Id $PID")
         Start-Sleep -Seconds 3
     }
     $holder = Get-PortHolder
