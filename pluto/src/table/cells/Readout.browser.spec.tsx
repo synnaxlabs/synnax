@@ -267,12 +267,16 @@ describe("Cell.Readout kinds", () => {
       });
     });
 
-    it("should show the units only after a number arrives", async () => {
+    it("should show dashes and the units until a number arrives", async () => {
       const channel = await createChannel();
       const s = await setup({ channel, units: "psi" });
-      expect(s.page()).toBe("");
+      await expectShown(s, { number: "--", page: "psi" });
       await s.send(12);
       await expectShown(s, { number: "12.00", page: "psi" });
+    });
+
+    it("should show dashes with no channel", async () => {
+      await expectShown(await setup({}), { number: "--" });
     });
 
     it("should not render the page for a new sample of the same width", async () => {
@@ -309,11 +313,11 @@ describe("Cell.Readout kinds", () => {
       expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
-    it("should hide the units of a deleted channel", async () => {
+    it("should hide the dashes and the units of a deleted channel", async () => {
       const channel = await createChannel();
       await client.channels.delete(channel);
       const s = await setup({ channel, units: "psi" });
-      await expect.poll(s.page).toBe("Deleted channel");
+      await expectShown(s, { number: "", page: "Deleted channel" });
     });
   });
 
@@ -323,6 +327,11 @@ describe("Cell.Readout kinds", () => {
       const s = await setup({ channel, units: "psi" });
       await s.sendText("Chilldown");
       await expectShown(s, { text: "Chilldown" });
+    });
+
+    it("should show dashes until text arrives", async () => {
+      const s = await setup({ channel: await createChannel(DataType.STRING) });
+      await expectShown(s, { text: "--" });
     });
 
     it("should show text when the cell has an enumeration", async () => {
@@ -361,6 +370,15 @@ describe("Cell.Readout kinds", () => {
       await s.send(0);
       await expectShown(s, { page: "Closed" });
       expect(s.state().backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    });
+
+    it("should show dashes until a sample arrives", async () => {
+      const s = await setup({
+        channel: await createChannel(DataType.UINT8),
+        enumeration: await createNames(createEntry("Open", 1)),
+        units: "psi",
+      });
+      await expectShown(s, { page: "--" });
     });
 
     it("should show the number of a sample that has no name", async () => {

@@ -11,7 +11,6 @@ import "@/table/Table.css";
 
 import type { table } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
@@ -95,8 +94,8 @@ Columns.displayName = "Indicator.Columns";
 
 /** A drag of the edge of a row or column. */
 export interface Resize {
-  /** Shows a new size. */
-  show: (size: number) => void;
+  /** Shows how far the drag went, in px. */
+  show: (by: number) => void;
   /** Stores the last size shown. */
   commit: () => void;
   /** Goes back to the size from before the drag. */
@@ -138,18 +137,14 @@ export const Item = ({
   onMovePress,
   shift = 0,
 }: ItemProps): ReactElement => {
-  const valueRef = useSyncedRef(value);
-  const dragRef = useRef<{ from: number; resize: Resize } | null>(null);
+  const resizeRef = useRef<Resize | null>(null);
   const onDragStart = Cursor.useDrag({
     onStart: () => {
-      dragRef.current = { from: valueRef.current, resize: onResizeStart(itemKey) };
+      resizeRef.current = onResizeStart(itemKey);
     },
-    onMove: (b: box.Box) => {
-      const drag = dragRef.current;
-      drag?.resize.show(drag.from + box.dim(b, dir, true));
-    },
-    onEnd: () => dragRef.current?.resize.commit(),
-    onCancel: () => dragRef.current?.resize.cancel(),
+    onMove: (b: box.Box) => resizeRef.current?.show(box.dim(b, dir, true)),
+    onEnd: () => resizeRef.current?.commit(),
+    onCancel: () => resizeRef.current?.cancel(),
   });
   const dim = direction.dimension(dir);
   const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };

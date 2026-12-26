@@ -166,6 +166,10 @@ const useColors = ({
   };
 };
 
+// The text of a deleted channel takes the place of the dashes.
+const placeholderOf = (deleted: boolean): string | undefined =>
+  deleted ? undefined : BaseReadout.PLACEHOLDER;
+
 const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const {
     cellKey,
@@ -195,7 +199,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
   const showUnits = units !== "" && !sparkline.visible;
   const {
     stale,
-    received,
+    groupWidth,
     width: unitsLeft,
   } = Value.use({
     ...colors,
@@ -225,6 +229,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     clip: true,
     borderRadius,
     footer: hasRedline ? footerOf(bottomInset) : 0,
+    placeholder: placeholderOf(deleted),
   });
   return (
     <Frame
@@ -243,7 +248,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         ) : undefined
       }
     >
-      {showUnits && received && !loading && !deleted && (
+      {showUnits && groupWidth != null && !loading && !deleted && (
         <Text.Text
           level={text.downLevel(level)}
           weight={400}
@@ -259,7 +264,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
 };
 
 const TextReadout = (props: KindProps): ReactElement => {
-  const { cellKey, channel, level, box: b, stalenessTimeout } = props;
+  const { cellKey, channel, level, box: b, stalenessTimeout, deleted } = props;
   const colors = useColors(props);
   const { stale } = StringValue.use({
     ...colors,
@@ -272,6 +277,7 @@ const TextReadout = (props: KindProps): ReactElement => {
     telem: telem.streamChannelStringValue({ channel }),
     level,
     stalenessTimeout,
+    placeholder: placeholderOf(deleted),
   });
   return <Frame {...props} deletedColor={stale ? colors.stalenessColor : undefined} />;
 };
@@ -297,7 +303,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
   } = props;
   const resolve = Color.useResolve();
   const colors = useColors(props);
-  const { states, entry, unnamed, stale } = BaseReadout.useEntry({
+  const { states, ready, entry, unnamed, stale } = BaseReadout.useEntry({
     aetherKey: `${cellKey}-state`,
     loading,
     channel,
@@ -330,6 +336,9 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           {Options.optionName(entry)}
         </Text.Text>
       )}
+      {ready && entry == null && !unnamed && !deleted && (
+        <BaseReadout.Placeholder level={level} />
+      )}
       {unnamed && (
         <Unnamed
           {...colors}
@@ -343,6 +352,7 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
           stalenessTimeout={stalenessTimeout}
           clip
           footer={hasBar ? footerOf(bottomInset) : 0}
+          placeholder={placeholderOf(deleted)}
         />
       )}
     </Frame>

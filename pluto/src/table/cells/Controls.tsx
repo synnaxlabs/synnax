@@ -327,6 +327,7 @@ const NumberState = ({
     level,
     location: location.CENTER,
     clip: true,
+    placeholder: Readout.PLACEHOLDER,
   });
   return <State box={b} />;
 };
@@ -372,7 +373,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
 const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
   const t = Theming.use();
-  const { entry, unnamed, stale } = Readout.useEntry({
+  const { ready, entry, unnamed, stale } = Readout.useEntry({
     aetherKey: `${cellKey}-option`,
     loading: false,
     channel: stateChannel,
@@ -382,6 +383,7 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
   if (unnamed) return <NumberState {...props} level="h5" />;
   return (
     <State box={b}>
+      {ready && entry == null && <Readout.Placeholder level="h5" />}
       {entry != null && (
         <Text.Text
           level="h5"

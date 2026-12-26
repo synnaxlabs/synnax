@@ -402,6 +402,13 @@ describe("Cell.Setpoint", () => {
     expect(await rendersOf(123456)).toBeGreaterThan(0);
   });
 
+  it("should show dashes until the device reports a state", async () => {
+    const s = await setup(SETPOINT);
+    await expect.poll(s.number).toBe("--");
+    await s.receive(STATE, 68);
+    await expect.poll(s.number).toBe("68.00");
+  });
+
   it("should leave out the state and the units in a narrow cell", async () => {
     const wide = await setup(SETPOINT, { width: Cell.MIN_WIDTHS.setpoint });
     expect(wide.container.querySelector(".pluto-table__control-state")).not.toBeNull();
@@ -456,7 +463,7 @@ describe("Cell.Select", () => {
     expect(s.queryByText("Set")).toBeNull();
   });
 
-  it("should show a state with no name as its number, and no state as blank", async () => {
+  it("should show a state with no name as its number, and no state as dashes", async () => {
     const [stateChannel, commandChannel] = await createChannels(2);
     const { key } = await createEnumeration(client, [createEntry("Slow", 1)]);
     const s = await setup(
@@ -467,12 +474,13 @@ describe("Cell.Select", () => {
       name: s.find(".pluto-table__control-state").textContent,
       number: s.number(),
     });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
     await s.receive(stateChannel, 1);
     await expect.poll(state).toEqual({ name: "Slow", number: undefined });
     await s.receive(stateChannel, 7);
     await expect.poll(state).toEqual({ name: "", number: "7.00" });
     await s.receive(stateChannel, NaN);
-    await expect.poll(state).toEqual({ name: "", number: undefined });
+    await expect.poll(state).toEqual({ name: "--", number: undefined });
   });
 
   it("should show a stale state in the staleness color alone", async () => {

@@ -348,7 +348,8 @@
   stale value fades it to 40%. The name and the units stay level with a number until
   they would touch the bar. A visible sparkline hides the units, because the number then
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
-  entry shows as its number.
+  entry shows as its number. With no data it shows the dashes of a readout, and so does
+  the state beside a setpoint or a select.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
