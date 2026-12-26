@@ -113,12 +113,9 @@ func (c *Cache) loadSegments(
 		); err != nil {
 			return nil, nil, err
 		}
-		if i == 0 {
-			continue
-		}
-		// The identities rise in each key, and the pointer records in the part.
-		_, first := slices.BinarySearch(l.firsts, uint32(lo)+uint32(i))
-		if starts[i] < starts[i-1] || !first && segs[i].ID <= segs[i-1].ID {
+		// The pointer records rise in the part, and the identities in each key.
+		if i > 0 && (starts[i] < starts[i-1] ||
+			segs[i].ID <= segs[i-1].ID && !l.startsKey(lo+uint64(i))) {
 			return nil, nil, partFormat.corrupt(
 				"segment %d after segment %d is out of order in part %d",
 				segs[i].ID,
@@ -128,6 +125,12 @@ func (c *Cache) loadSegments(
 		}
 	}
 	return segs[:end-lo], starts, nil
+}
+
+// startsKey reports whether segment record i is the first one of its key.
+func (l *partLayout) startsKey(i uint64) bool {
+	_, ok := slices.BinarySearch(l.firsts, uint32(i))
+	return ok
 }
 
 // loadPointers reads the pointers of segs, segment records of the part of l that follow
