@@ -32,13 +32,15 @@ type (
 	WriterRequest  = framer.WriterRequest
 	WriterResponse = framer.WriterResponse
 
-	IteratorRequest  = framer.IteratorRequest
-	IteratorResponse = framer.IteratorResponse
-	StreamerRequest  = framer.StreamerRequest
-	StreamerResponse = framer.StreamerResponse
-	DeleteRequest    = framer.DeleteRequest
-	ReadRequest      = framer.ReadRequest
-	ReadResponse     = framer.ReadResponse
+	IteratorRequest    = framer.IteratorRequest
+	IteratorResponse   = framer.IteratorResponse
+	StreamerRequest    = framer.StreamerRequest
+	StreamerResponse   = framer.StreamerResponse
+	DeleteRequest      = framer.DeleteRequest
+	TimeRangesRequest  = framer.TimeRangesRequest
+	TimeRangesResponse = framer.TimeRangesResponse
+	ReadRequest        = framer.ReadRequest
+	ReadResponse       = framer.ReadResponse
 )
 
 const (
