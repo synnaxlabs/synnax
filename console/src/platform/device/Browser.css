@@ -21,6 +21,10 @@
     font-size: 5rem;
 }
 
+.console-device-browser__failure {
+    padding: 2rem;
+}
+
 .console-device-browser__empty {
     padding: 2rem;
     text-align: center;

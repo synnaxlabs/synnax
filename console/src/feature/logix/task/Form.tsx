@@ -29,8 +29,8 @@ import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
 const COLUMNS: List.Column[] = [
-  { name: "Tag", width: "minmax(40rem, 1.5fr)", field: true },
-  { name: "Data type", width: "24rem", field: true },
+  { name: "Tag", width: "minmax(32rem, 1.2fr)", field: true },
+  { name: "Data type", width: "20rem", field: true },
 ];
 
 interface FieldProps {
@@ -92,7 +92,7 @@ const EMPTY_PREVIEW = <Empty.Action message="No channels in task" />;
 
 const NOUNS = { device: "controller", found: "tag", source: "item" };
 
-const NAMING_NOTE = "Each new channel takes the name of its tag.";
+const NAMING_NOTE = "The name of each new channel comes from its tag.";
 
 const canDrop = ({ items }: Haul.DraggingState): boolean =>
   items.some(Controller.isHaulItem);
