@@ -1254,8 +1254,8 @@ var _ = Describe("Service", func() {
 			marked := MustOpen(config.OpenService(
 				ctx,
 				config.ServiceConfig[arctask.Config, *arctask.Config]{
-					DB:            db,
-					Type:          "omit_test",
+					DB:            DeferClose(gorp.Wrap(memkv.New())),
+					Type:          testType,
 					Ladder:        ladder,
 					SetEntryKey:   (*arctask.Config).SetKey,
 					PatchEntry:    (*arctask.Config).Patch,
