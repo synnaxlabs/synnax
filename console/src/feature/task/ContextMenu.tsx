@@ -13,6 +13,7 @@ import { arc, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Task } from "@synnaxlabs/pluto";
+import { binary } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { DataSaving } from "@/feature/task/dataSaving";
@@ -27,6 +28,7 @@ import { Framer } from "@/platform/framer";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
+import { Tree } from "@/platform/tree";
 
 /** An item of the task menu that a surface can replace with its own. */
 export type MenuItemKey = "edit" | "plot";
@@ -50,6 +52,11 @@ const hasDataSaving = (
   config != null && typeof config === "object" && "dataSavingDisabled" in config;
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
+
+const toResource = Tree.toResource("task");
+
+const retrieve: Tree.Retrieve = async (client, key) =>
+  (await client.tasks.retrieve({ key })).payload;
 
 const isArcItem = (key: MenuItemKey): key is PlatformArc.MenuItemKey => key === "edit";
 
@@ -223,6 +230,21 @@ const TaskMenu = ({
               handleLink({ name: single.name, resourceID: task.resourceID(single.key) })
             }
           />
+          <Tree.CopyJSONContextMenuItem
+            resource={toResource(single)}
+            retrieve={retrieve}
+          />
+          <Menu.CopyItem
+            itemKey="copyConfig"
+            text={() => binary.JSON_CODEC.encodeString(single.config)}
+            successMessage={{
+              message: "Copied JSON configuration to clipboard",
+              name: single.name,
+            }}
+          >
+            <Icon.JSON />
+            Copy configuration as JSON
+          </Menu.CopyItem>
         </>
       )}
       {extraMenuItems}
