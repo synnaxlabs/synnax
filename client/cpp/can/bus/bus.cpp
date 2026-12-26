@@ -13,7 +13,6 @@
 
 #include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/proto.gen.h"
-#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 
 #include "core/pkg/api/can/bus/pb/can_bus.pb.h"
@@ -48,12 +47,13 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Bus>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/can/bus/retrieve",
-        RetrieveRequest::from(where, options)
-    );
-    return {std::move(res.buses), err};
+    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->retrieve_client->send("/can/bus/retrieve", req);
+    if (err) return {{}, err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {{}, decode_err};
+    return {std::move(decoded.buses), x::errors::NIL};
 }
 
 std::pair<Bus, x::errors::Error> Client::retrieve(

@@ -10,7 +10,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/common/common.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/enumeration/proto.gen.h"
 #include "client/cpp/errors/errors.h"
@@ -40,11 +39,12 @@ Client::retrieve(const std::vector<Key> &keys) const {
 
 std::pair<std::vector<Enumeration>, x::errors::Error>
 Client::retrieve(const Where &where) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/enumeration/retrieve",
-        RetrieveRequest::from(where)
-    );
-    return {std::move(res.enumerations), err};
+    auto [req, req_err] = RetrieveRequest::from(where).to_proto();
+    if (req_err) return {std::vector<Enumeration>(), req_err};
+    auto [res, err] = this->retrieve_client->send("/enumeration/retrieve", req);
+    if (err) return {std::vector<Enumeration>(), err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {std::vector<Enumeration>(), decode_err};
+    return {std::move(decoded.enumerations), x::errors::NIL};
 }
 }

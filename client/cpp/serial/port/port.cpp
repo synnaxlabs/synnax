@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/proto.gen.h"
@@ -48,12 +47,13 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Port>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/serial/port/retrieve",
-        RetrieveRequest::from(where, options)
-    );
-    return {std::move(res.ports), err};
+    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->retrieve_client->send("/serial/port/retrieve", req);
+    if (err) return {{}, err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {{}, decode_err};
+    return {std::move(decoded.ports), x::errors::NIL};
 }
 
 std::pair<Port, x::errors::Error> Client::retrieve(

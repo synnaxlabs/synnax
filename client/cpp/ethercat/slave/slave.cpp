@@ -33,11 +33,7 @@ Client::Client(
 
 x::errors::Error Client::create(std::vector<Slave> &slaves) const {
     grpc::ethercat_slave::CreateRequest req;
-    for (const auto &s: slaves) {
-        auto [pb, err] = s.to_proto();
-        if (err) return err;
-        *req.add_slaves() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_slaves(), slaves)) return err;
     auto [res, err] = this->create_client->send("/ethercat/slave/create", req);
     if (err) return err;
     return common::set_keys("slave", slaves, res.slaves());
@@ -57,12 +53,13 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Slave>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/ethercat/slave/retrieve",
-        RetrieveRequest::from(where, options)
-    );
-    return {std::move(res.slaves), err};
+    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->retrieve_client->send("/ethercat/slave/retrieve", req);
+    if (err) return {{}, err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {{}, decode_err};
+    return {std::move(decoded.slaves), x::errors::NIL};
 }
 
 std::pair<Slave, x::errors::Error> Client::retrieve(

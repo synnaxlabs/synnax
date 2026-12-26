@@ -33,11 +33,8 @@ Client::Client(
 
 x::errors::Error Client::create(std::vector<Device> &devices) const {
     grpc::labjack_device::CreateRequest req;
-    for (const auto &dev: devices) {
-        auto [pb, err] = dev.to_proto();
-        if (err) return err;
-        *req.add_devices() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_devices(), devices))
+        return err;
     auto [res, err] = this->create_client->send("/labjack/device/create", req);
     if (err) return err;
     return common::set_keys("device", devices, res.devices());
@@ -57,12 +54,13 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Device>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/labjack/device/retrieve",
-        RetrieveRequest::from(where, options)
-    );
-    return {std::move(res.devices), err};
+    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->retrieve_client->send("/labjack/device/retrieve", req);
+    if (err) return {{}, err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {{}, decode_err};
+    return {std::move(decoded.devices), x::errors::NIL};
 }
 
 std::pair<Device, x::errors::Error> Client::retrieve(

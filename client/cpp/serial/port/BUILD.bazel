@@ -23,7 +23,6 @@ cc_library(
     implementation_deps = ["//core/pkg/transport/grpc:serial_port_grpc"],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/rack:key",
         "//client/cpp/resource",

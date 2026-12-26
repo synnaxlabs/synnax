@@ -13,6 +13,7 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/channel/proto.gen.h"
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
@@ -52,11 +53,8 @@ std::pair<Channel, x::errors::Error> Client::create(
 x::errors::Error Client::create(std::vector<Channel> &channels) const {
     auto req = grpc::channel::CreateRequest();
     req.mutable_channels()->Reserve(static_cast<int>(channels.size()));
-    for (const auto &ch: channels) {
-        auto [pb, pb_err] = ch.to_proto();
-        if (pb_err) return pb_err;
-        *req.add_channels() = pb;
-    }
+    if (const auto err = common::add_protos(*req.mutable_channels(), channels))
+        return err;
     auto [res, exc] = create_client->send("/channel/create", req);
     if (exc) return exc;
     for (auto i = 0; i < res.channels_size(); i++) {

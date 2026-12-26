@@ -41,11 +41,8 @@ Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
 
 x::errors::Error Client::create(std::vector<Chassis> &chassis) const {
     grpc::ni_chassis::CreateRequest req;
-    for (const auto &dev: chassis) {
-        auto [pb, err] = dev.to_proto();
-        if (err) return err;
-        *req.add_chassis() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_chassis(), chassis))
+        return err;
     auto [res, err] = this->create_client->send("/ni/chassis/create", req);
     if (err) return err;
     return common::set_keys("chassis", chassis, res.chassis());
@@ -65,12 +62,13 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Chassis>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [res, err] = common::send<RetrieveResponse>(
-        *this->retrieve_client,
-        "/ni/chassis/retrieve",
-        RetrieveRequest::from(where, options)
-    );
-    return {std::move(res.chassis), err};
+    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
+    if (req_err) return {{}, req_err};
+    auto [res, err] = this->retrieve_client->send("/ni/chassis/retrieve", req);
+    if (err) return {{}, err};
+    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
+    if (decode_err) return {{}, decode_err};
+    return {std::move(decoded.chassis), x::errors::NIL};
 }
 
 std::pair<Chassis, x::errors::Error> Client::retrieve(

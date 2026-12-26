@@ -20,16 +20,15 @@
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::common {
-/// @brief encodes the request to Protobuf, sends it to the target through the client,
-/// and decodes the response.
-template<typename Response, typename Client, typename Request>
-std::pair<Response, x::errors::Error>
-send(Client &client, const std::string &target, const Request &request) {
-    auto [req, req_err] = request.to_proto();
-    if (req_err) return {Response{}, req_err};
-    auto [res, err] = client.send(target, req);
-    if (err) return {Response{}, err};
-    return Response::from_proto(res);
+/// @brief encodes each record to Protobuf and adds it to the repeated field.
+template<typename Field, typename Record>
+x::errors::Error add_protos(Field &field, const std::vector<Record> &records) {
+    for (const auto &record: records) {
+        auto [pb, err] = record.to_proto();
+        if (err) return err;
+        *field.Add() = std::move(pb);
+    }
+    return x::errors::NIL;
 }
 
 /// @brief encodes each action to JSON and adds it to the actions of the request.

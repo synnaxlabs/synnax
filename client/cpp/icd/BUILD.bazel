@@ -25,7 +25,6 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/enumeration",
-        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/resource",
         "//core/pkg/api/icd:icd_grpc",
