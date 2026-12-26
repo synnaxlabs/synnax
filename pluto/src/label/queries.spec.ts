@@ -128,11 +128,12 @@ describe("queries", () => {
 
   describe("useCreateForm", () => {
     it("should create a new label", async () => {
+      const name = `label-${id.create()}`;
       const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
         wrapper,
       });
       act(() => {
-        result.current.form.set(path.name, "newFormLabel");
+        result.current.form.set(path.name, ` ${name} `);
         result.current.form.set(path.color, {
           type: "fixed",
           value: color.construct("#FF00FF"),
@@ -143,11 +144,44 @@ describe("queries", () => {
       const { key } = result.current.form.value();
       assert(key != null);
       const stored = await client.labels.retrieve(key);
-      expect(stored.name).toEqual("newFormLabel");
+      expect(stored.name).toEqual(name);
       expect(stored.color).toEqual({
         type: "fixed",
         value: color.construct("#FF00FF"),
       });
+    });
+
+    it("should refuse a name that another label has in any case", async () => {
+      const existing = await client.labels.create({
+        name: `label-${id.create()}`,
+        color: { type: "fixed", value: "#FF00FF" },
+      });
+      const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(path.name, existing.name.toUpperCase());
+      });
+      await act(async () => {
+        expect(await result.current.saveAsync()).toBe(false);
+      });
+      const labels = await client.labels.retrieve({
+        where: { name: { eq: existing.name, caseInsensitive: true } },
+      });
+      expect(labels.map(({ key }) => key)).toEqual([existing.key]);
+    });
+
+    it("should refuse a name of only spaces", async () => {
+      const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(path.name, "  ");
+      });
+      expect(result.current.form.validate()).toBe(false);
+      expect(result.current.form.get(path.name).status.message).toBe(
+        "Name is required",
+      );
     });
 
     it("should start from a blank name and a color that reads on both themes", () => {

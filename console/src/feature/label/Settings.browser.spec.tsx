@@ -24,6 +24,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Label } from "@/feature/label";
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
@@ -122,6 +123,32 @@ describe("Label.Settings", () => {
     await waitFor(() =>
       expect(screen.getByPlaceholderText("Label name")).toHaveProperty("value", ""),
     );
+  });
+
+  it("should show an error for a name that another label has in any case", async () => {
+    const existing = await createLabel();
+    await renderLabels();
+    await clickAndSettle("Create label");
+    const field = await screen.findByPlaceholderText("Label name");
+    fireEvent.change(field, { target: { value: existing.name.toUpperCase() } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+    await act(async () => await userEvent.hover(field));
+    expect(
+      await screen.findByText(`A label named "${existing.name}" already exists`),
+    ).toBeTruthy();
+    const name = createTestLabelName(client);
+    fireEvent.change(field, { target: { value: name } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    await screen.findByText(name);
+    const labels = await client.labels.retrieve({
+      where: { name: { eq: existing.name, caseInsensitive: true } },
+    });
+    expect(labels.map(({ key }) => key)).toEqual([existing.key]);
   });
 
   it("should list a new label first until the page closes", async () => {

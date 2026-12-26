@@ -166,11 +166,21 @@ interface CreateFormProps {
 
 const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   const { close, creating, created } = Collection.useCreate();
-  const { updateAsync, variant } = Enumeration.useCreate();
-  const handleError = Status.useErrorHandler();
   const [name, setName] = useState("");
+  // Held with its name, so an answer for an earlier name never marks a later one.
+  const [refused, setRefused] = useState<{ name: string; message: string }>();
+  const trimmed = name.trim();
+  const error = refused?.name === trimmed ? refused.message : undefined;
+  const { updateAsync, variant } = Enumeration.useCreate({
+    beforeUpdate: async ({ client, data }) => {
+      const message = await Enumeration.checkNewName(client, data.name);
+      if (message == null) return true;
+      setRefused({ name: data.name, message });
+      return false;
+    },
+  });
+  const handleError = Status.useErrorHandler();
   const handleSave = (): void => {
-    const trimmed = name.trim();
     if (trimmed === "" || variant === "loading") return;
     const key = uuid.create();
     creating(key);
@@ -193,15 +203,22 @@ const CreateForm = ({ onCreated }: CreateFormProps): ReactElement => {
   return (
     <Collection.CreateFrame>
       <Flex.Box x align="center" gap="medium">
-        <Input.Text
-          value={name}
-          onChange={setName}
-          placeholder="Enumeration name"
-          aria-label="Enumeration name"
-          autoFocus
-          grow
-          onKeyDown={onKeyDown}
-        />
+        <Input.Item
+          showLabel={false}
+          showHelpText={false}
+          helpText={error}
+          status={error == null ? undefined : "error"}
+        >
+          <Input.Text
+            value={name}
+            onChange={setName}
+            placeholder="Enumeration name"
+            aria-label="Enumeration name"
+            autoFocus
+            grow
+            onKeyDown={onKeyDown}
+          />
+        </Input.Item>
         <Collection.CreateActions onSave={handleSave} status={variant} />
       </Flex.Box>
     </Collection.CreateFrame>

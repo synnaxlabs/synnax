@@ -194,6 +194,25 @@ describe("Label.Select", () => {
     expect(onChange.mock.calls[0][0]).toEqual([existing.key, created.key]);
   });
 
+  it("should refuse a taken name in the create modal", async () => {
+    const existing = await createTestLabel(client);
+    const onChange = vi.fn();
+    await renderSelect(<Label.SelectMultiple value={[]} onChange={onChange} />);
+    const name = createTestLabelName(client);
+    await openAndSearch(name);
+    fireEvent.click(await screen.findByText(`Create label "${name}"`));
+    fireEvent.change(await screen.findByPlaceholderText("Label name"), {
+      target: { value: existing.name.toUpperCase() },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(
+      await screen.findByText(`A label named "${existing.name}" already exists`),
+    ).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should hide the create option while the search matches a label name in any case", async () => {
     const existing = await createTestLabel(client, {
       name: uniqueName("label"),
