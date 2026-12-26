@@ -309,7 +309,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale badge. Default 5 s.        |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
@@ -320,7 +320,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
-If that sample is older than the timeout, the cell shows the stale color at once.
+If that sample is older than the timeout, the cell shows the stale badge at once.
 
 ### Control cells
 
@@ -379,7 +379,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A readout cell shows the stale color
+### A cell shows a clock in its corner
 
 <Problem.Body>
 <Problem.Cause>

@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A tab in the corner of the cell, clear of its content: it takes no room, so a reading
+   holds its place when it goes stale. */
+.pluto-table__stale {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    overflow: hidden;
+    border-top-left-radius: inherit;
+    pointer-events: none;
+
+    /* The solid background keeps the clock readable on any fill. */
+    & > .pluto-stale-badge {
+        height: 2rem;
+        min-width: 2rem;
+        padding: 0;
+        border-radius: 0 0 0.5rem;
+        background: linear-gradient(
+                var(--pluto-warning-z-15),
+                var(--pluto-warning-z-15)
+            )
+            var(--pluto-gray-l0);
+    }
+
+    & .pluto-stale-badge__icon {
+        width: 1.6667rem;
+        height: 1.6667rem;
+    }
+}

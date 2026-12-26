@@ -30,6 +30,7 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
 import type { CellProps } from "@/table/cells/Cells";
+import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
 import { Button as BaseButton } from "@/vis/button";
@@ -37,7 +38,6 @@ import { Command } from "@/vis/command";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
-import { Staleness } from "@/vis/staleness";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
 
@@ -252,11 +252,7 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   const style: CSSProperties = { [COLOR]: tint };
   return (
     <Frame {...props} variant="switch" deleted={deleted} controlRef={setAnchor}>
-      {stale && (
-        <div className={CSS.BE("table", "stale")}>
-          <Staleness.Badge />
-        </div>
-      )}
+      {stale && <StaleBadge />}
       <Input.Switch
         aria-label={CONTROL_NAMES.switch}
         value={state === ON}
@@ -290,13 +286,16 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   );
 };
 
-interface StateProps extends PropsWithChildren, Pick<CellProps, "box"> {}
+interface StateProps extends PropsWithChildren, Pick<CellProps, "box"> {
+  stale: boolean;
+}
 
-const State = ({ box: b, children }: StateProps): ReactElement => {
+const State = ({ box: b, stale, children }: StateProps): ReactElement => {
   const style = { width: box.width(stateBox(b)) };
   return (
     <div className={CSS.BE("table", "control-state")} style={style}>
       {children}
+      {stale && <StaleBadge />}
     </div>
   );
 };
@@ -316,20 +315,18 @@ const NumberState = ({
   stalenessTimeout,
   level,
 }: NumberStateProps): ReactElement => {
-  const t = Theming.use();
-  Value.use({
+  const { stale } = Value.use({
     aetherKey: stateKey(cellKey),
     box: stateBox(b),
     telem: Value.stringSource({ channel: stateChannel }),
     fill,
-    stalenessColor: Staleness.resolveColor(undefined, t),
     stalenessTimeout,
     level,
     location: location.CENTER,
     clip: true,
     placeholder: Readout.PLACEHOLDER,
   });
-  return <State box={b} />;
+  return <State box={b} stale={stale} />;
 };
 
 /**
@@ -382,17 +379,13 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
   });
   if (unnamed) return <NumberState {...props} level="h5" />;
   return (
-    <State box={b}>
+    <State box={b} stale={stale}>
       {ready && entry == null && <Readout.Placeholder level="h5" fill={fill} />}
       {entry != null && (
         <Text.Text
           level="h5"
           overflow="fade"
-          color={
-            stale
-              ? Staleness.resolveColor(undefined, t)
-              : theme.textOn(t, t.colors.gray.l11, fill)
-          }
+          color={theme.textOn(t, t.colors.gray.l11, fill)}
         >
           {Options.optionName(entry)}
         </Text.Text>

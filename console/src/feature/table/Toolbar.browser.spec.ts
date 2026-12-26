@@ -667,31 +667,6 @@ describe("table/Toolbar", () => {
     });
   });
 
-  it("stores a multi-cell staleness color", async () => {
-    const { key } = await renderTable(TabToolbar, {
-      table: {
-        name: uniqueName("table"),
-        ...createCellRow({ a: { variant: "readout" }, b: { variant: "readout" } }),
-      },
-      preloadedState: (key) =>
-        createPreloadedState(key, {
-          selectedCells: ["a", "b"],
-          propertiesTab: "telemetry",
-        }),
-    });
-    await screen.findByText("Staleness");
-    fireEvent.change(getHexInput("Color"), { target: { value: "0000ff" } });
-    await waitFor(async () => {
-      const t = await client.tables.retrieve(key);
-      expect(
-        ["a", "b"].map((k) => {
-          const c = configOf(t, k);
-          return c?.variant === "readout" ? hexOf(c.stalenessColor) : undefined;
-        }),
-      ).toEqual(["#0000ff", "#0000ff"]);
-    });
-  });
-
   it("tells how many cells a section edits, and that their values differ", async () => {
     await renderTable(TabToolbar, {
       table: {

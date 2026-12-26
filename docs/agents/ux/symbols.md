@@ -350,6 +350,11 @@
   has no fixed place beside them. A cell has no unknown badge: a sample that matches no
   entry shows as its number. With no data it shows the dashes of a readout, and so does
   the state beside a setpoint or a select.
+- A table cell shows the stale badge as a 12 px tab in its top left corner, on a solid
+  background, and the text keeps its color and place. It is smaller than the badge of a
+  symbol and stays inside the cell, because the cell beside it is another value. A cell
+  with a deleted channel shows only that text. Rejected: a staleness color, because it
+  looks the same as a color that a person picks or a redline.
 - Each band has a Normal toggle, off by default. A band with a color that is not marked
   normal marks its values as off nominal. A table has no toggle, because nothing there
   reads it.
