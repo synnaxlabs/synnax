@@ -36,6 +36,7 @@ import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND, SELECT_ALL_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
+import { useFit } from "@/table/fit";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
 import { addCols, addRows, type InsertOptions } from "@/table/insert";
@@ -186,6 +187,7 @@ export const Table = ({
   });
 
   const getCurrent = useGetCurrent({ key });
+  const fit = useFit({ key });
 
   const addRow = (options: InsertOptions) => {
     const current = getCurrent();
@@ -372,13 +374,22 @@ export const Table = ({
       dispatch({ key, actions: scale(sizes, rowKey, size).map(table.resizeRow) });
   };
 
+  // An edge of a selected column acts on every selected column.
+  const colsOfEdge = (colKey: string): string[] => {
+    const { current: columns } = columnsRef;
+    const selected = fullySelectedCols(rowsRef.current, columns, selectedRef.current);
+    return selected.includes(colKey) ? selected : [colKey];
+  };
   const handleColResizeStart = (colKey: string) => {
-    const start = columnsRef.current;
-    const selected = fullySelectedCols(rowsRef.current, start, selectedRef.current);
-    const group = selected.includes(colKey) ? selected : [colKey];
-    const sizes = start.filter(({ key }) => group.includes(key));
+    const group = colsOfEdge(colKey);
+    const sizes = columnsRef.current.filter(({ key }) => group.includes(key));
     return (size: number) =>
       dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
+  };
+
+  const handleColFit = (colKey: string): void => {
+    const actions = fit(colsOfEdge(colKey));
+    if (actions.length > 0) dispatch({ key, actions });
   };
 
   const tableStyle = { width: totalCol, height: totalRow };
@@ -499,6 +510,7 @@ export const Table = ({
                         onSelect={handleColSelect}
                         onSelectAll={selection.selectAll}
                         onResizeStart={handleColResizeStart}
+                        onFit={handleColFit}
                         onMovePress={editable ? colMove.press : undefined}
                         shifts={colShifts}
                       />

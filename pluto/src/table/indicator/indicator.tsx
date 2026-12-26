@@ -37,7 +37,10 @@ export const getCellColumn = (index: number): string => {
   return label;
 };
 
-export interface ColumnsProps extends Pick<ItemProps, "onMovePress" | "onResizeStart"> {
+export interface ColumnsProps extends Pick<
+  ItemProps,
+  "onMovePress" | "onResizeStart" | "onFit"
+> {
   columns: table.Column[];
   rows: RowLayout[];
   selected: string[];
@@ -56,6 +59,7 @@ export const Columns = ({
   onSelect,
   onSelectAll,
   onResizeStart,
+  onFit,
   onMovePress,
   shifts,
 }: ColumnsProps): ReactElement => {
@@ -91,6 +95,7 @@ export const Columns = ({
           selected={selectedCols.has(i)}
           editable={editable}
           onResizeStart={onResizeStart}
+          onFit={onFit}
           onSelect={onSelect}
           onMovePress={onMovePress}
           shift={shifts?.[i]}
@@ -114,6 +119,8 @@ export interface ItemProps {
    * @returns the function that takes each new size of that row or column.
    */
   onResizeStart: (key: string) => (size: number) => void;
+  /** Handles a double click on the edge, which fits the size to the content. */
+  onFit?: (key: string) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   /**
    * Handles a press on the label, which moves the row or column once the pointer
@@ -132,6 +139,7 @@ export const Item = ({
   editable,
   selected = false,
   onResizeStart,
+  onFit,
   onSelect,
   onMovePress,
   shift = 0,
@@ -183,6 +191,7 @@ export const Item = ({
           className={Cursor.DRAG_CLASS}
           onClick={stopPropagation}
           onPointerDown={onDragStart}
+          onDoubleClick={() => onFit?.(itemKey)}
         />
       )}
     </td>
