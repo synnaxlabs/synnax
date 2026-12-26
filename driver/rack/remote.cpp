@@ -115,9 +115,9 @@ x::errors::Error Config::enroll() {
             create_err,
             "User " + this->connection.username +
                 " cannot create an API key for rack " + std::to_string(res.first.key) +
-                ". Run synnax-driver login as a user that can create racks, or "
-                "create an API key for the rack in the Console and set it as "
-                "api_key in the Driver configuration."
+                ". Run synnax-driver login as a user that can create and update "
+                "racks, or create an API key for the rack in the Console and set it "
+                "as api_key in the Driver configuration."
         );
     }
     this->rack = res.first;

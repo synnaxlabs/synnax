@@ -37,12 +37,22 @@ const renderCreateRackGate = async (grants: Grants) => {
 };
 
 describe("Device Commands", () => {
-  it("should offer Create rack to a subject who may create racks but not read devices", async () => {
+  it("should offer Create rack to a subject who may create and update racks but not read devices", async () => {
+    const { result } = await renderCreateRackGate({
+      retrieve: [rack.TYPE_RESOURCE_ID],
+      create: [rack.TYPE_RESOURCE_ID],
+      update: [rack.TYPE_RESOURCE_ID],
+    });
+    await waitFor(() => expect(result.current.visible).toBe(true));
+  });
+
+  it("should withhold Create rack from a subject who may not update racks", async () => {
     const { result } = await renderCreateRackGate({
       retrieve: [rack.TYPE_RESOURCE_ID],
       create: [rack.TYPE_RESOURCE_ID],
     });
-    await waitFor(() => expect(result.current.visible).toBe(true));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.visible).toBe(false);
   });
 
   it("should withhold Create rack from a subject who cannot create racks", async () => {

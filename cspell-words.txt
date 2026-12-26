@@ -6,6 +6,7 @@ addf
 addopts
 advapi
 advfirewall
+adyen
 aexpression
 affordances
 airtd
@@ -110,6 +111,7 @@ bluenviron
 bonilla
 bootout
 bootstrapper
+brandur
 bsdtar
 bubblewrap
 bufbuild
@@ -390,6 +392,7 @@ hotspot
 hotspots
 hresult
 htmls
+httpapi
 httprequest
 httptestutil
 httpv
@@ -437,6 +440,7 @@ kfake
 kilosecond
 kiloseconds
 kolkata
+kratos
 kvaser
 kvfs
 labjack

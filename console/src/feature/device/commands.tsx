@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 
@@ -55,5 +54,5 @@ export const CREATE_RACK_COMMAND = Command.create({
   name: "Create Driver",
   icon: <PRack.CreateIcon />,
   useOnSelect: Rack.useCreateModal,
-  useVisible: () => Access.useCreateGranted(rack.TYPE_RESOURCE_ID),
+  useVisible: Rack.useCreateGranted,
 });

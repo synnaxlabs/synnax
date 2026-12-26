@@ -165,9 +165,9 @@ first piece of a FIPS mode for the whole Core.
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
 record by its key and compares the hash. The key is shown once, never expires, and acts
 as its subject with no permissions of its own. A subject creates its own keys. A key for
-a rack takes the permission to create racks, which Engineer holds. A key for a user
-takes a permission only Owner holds, because the holder can then act as that user. The
-Console shows whether a key is in use by listing its live sessions.
+a rack takes create and update on the rack, which Engineer holds. A key for a user takes
+create and update on the user, which only Owner holds, because the holder can then act
+as that user. The Console shows whether a key is in use by listing its live sessions.
 
 **OIDC links.** `provider` is the `name` of an entry in `oidc-providers`, a string
 because providers are site configuration. `account` is the `sub` claim, the permanent

@@ -52,6 +52,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:                db,
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
+		Credentials:       apiauth.CredentialTables(),
 		Owned: append(
 			apipanel.OwnedTables(),
 			apicertificate.OwnedTables()...,

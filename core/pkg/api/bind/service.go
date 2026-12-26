@@ -44,6 +44,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Held []string
+	// Credentials names the tables of Held whose records let a caller log in as the
+	// holder, such as API keys. A new one needs update on its holder as well as create,
+	// or nothing when the holder makes it.
+	Credentials []string
 	// Owned names the tables of the records that a user or rack can own through a use
 	// link to it, such as draft panels and file certificates. A change to a record that
 	// the subject owns before and after it needs nothing on the record itself. Placing
@@ -91,6 +95,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Held = override.Slice(c.Held, other.Held)
+	c.Credentials = override.Slice(c.Credentials, other.Credentials)
 	c.Owned = override.Slice(c.Owned, other.Owned)
 	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
