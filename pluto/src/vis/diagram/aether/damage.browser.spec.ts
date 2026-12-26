@@ -137,13 +137,13 @@ const maxChannelDiff = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
 
 const valueChild = (
   key: string,
-  source: telemTest.TestSource<string>,
+  source: telemTest.TestSource<number>,
   b: box.Box,
   extra: record.Unknown = {},
 ): Child => ({
   key,
   type: value.Value.TYPE,
-  state: { box: b, level: "h2", telem: telemTest.stringSourceSpec(source), ...extra },
+  state: { box: b, level: "h2", telem: telemTest.numberSourceSpec(source), ...extra },
 });
 
 interface Alone {
@@ -164,19 +164,19 @@ const ALONE: Alone[] = [
   {
     name: "a value",
     child: () =>
-      valueChild("value", telemTest.source("-12.5"), box.construct(20, 16, 120, 40)),
+      valueChild("value", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
   },
   {
     name: "a value wider than its box",
     child: () =>
-      valueChild("value", telemTest.source("-123456.75"), NARROW, {
+      valueChild("value", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
       }),
   },
   {
     name: "a clipped value",
     child: () =>
-      valueChild("value", telemTest.source("-123456.75"), NARROW, {
+      valueChild("value", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
         clip: true,
       }),
@@ -202,7 +202,7 @@ const ALONE: Alone[] = [
         box: box.construct(20, 16, 100, 100),
         units: "psi",
         color: color.construct("#3b84e5"),
-        telem: telemTest.stringSourceSpec(telemTest.source("42")),
+        telem: telemTest.numberSourceSpec(telemTest.source(42)),
       },
     }),
   },
@@ -278,17 +278,17 @@ describe("Diagram damage", () => {
 
   VIEWS.forEach(({ dpr, zoom, pan }) => {
     it(`should leave what a full draw leaves when a value shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
-      const children = (changed: telemTest.TestSource<string>): Child[] => [
+      const children = (changed: telemTest.TestSource<number>): Child[] => [
         valueChild("changed", changed, CHANGED),
-        valueChild("neighbor", telemTest.source("88"), NEIGHBOR),
+        valueChild("neighbor", telemTest.source(88), NEIGHBOR),
       ];
-      const changed = telemTest.source("-1000");
+      const changed = telemTest.source(-1000);
       const redrawn = mount(dpr, zoom, pan, children(changed));
       await frames();
       expect(inked(pixels(redrawn.surface))).toBeGreaterThan(100);
-      changed.setValue("1");
+      changed.setValue(1);
       await frames();
-      const fresh = mount(dpr, zoom, pan, children(telemTest.source("1")));
+      const fresh = mount(dpr, zoom, pan, children(telemTest.source(1)));
       await frames();
       const actual = pixels(redrawn.surface);
       const expected = pixels(fresh.surface);

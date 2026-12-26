@@ -19,6 +19,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -320,6 +321,13 @@ describe("Kafka cluster", async () => {
         key,
         id: kafka.cluster.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a cluster into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.kafka.clusters, key });
     });
   });
 });

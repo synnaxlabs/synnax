@@ -1,0 +1,28 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Keeps the same space on both sides once the controls fill the tile. */
+.console-video-controls {
+    max-width: calc(100% - 4rem);
+}
+
+/* Holds the longest speed, so the buttons beside it stay in place. */
+.console-video-controls__speed {
+    min-width: 6rem;
+    justify-content: center;
+}
+
+/* A narrow tile keeps the time, Live, and pause. */
+@container pluto-video (width < 480px) {
+    .console-video-controls__wide {
+        display: none;
+    }
+}

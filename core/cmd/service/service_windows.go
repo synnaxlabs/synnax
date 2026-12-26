@@ -16,14 +16,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/firewall"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -175,8 +175,20 @@ func Run() error {
 			}
 			return errors.Combine(err, toolErr)
 		},
-		GoBack: findGoBack,
-		Resume: resumeUpdate,
+		GoBack:   findGoBack,
+		Resume:   resumeUpdate,
+		Describe: describeStatus,
+		Restart:  restartFromCore,
+		Updater: updaterForClients(
+			func(to string, whenIdle bool) (uint32, error) {
+				args, err := launch.UpdateArgs(to, whenIdle)
+				if err != nil {
+					return 0, err
+				}
+				return detach(args...)
+			},
+			func() (uint32, error) { return detach(launch.ResumeArgs(false)...) },
+		),
 	}})
 }
 
@@ -188,27 +200,43 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	}
 	return goback.Find(
 		ctx,
-		installation.Installation{Binary: binary}.Old(),
-		data,
+		installation.Installation{Binary: binary, Data: data},
 		func(version string) bool { return !manager.InVersion(version) },
 	)
 }
 
-// resumeUpdate starts the update that waits in a process of its own, because the update
-// stops the Core.
 func resumeUpdate(context.Context) error {
+	_, err := detach(launch.ResumeArgs(true)...)
+	return err
+}
+
+// detach starts the installed Core with args in a process of its own, because an update
+// stops this one. It returns the ID of that process.
+func detach(args ...string) (uint32, error) {
 	binary, err := core().Binary()
+	if err != nil {
+		return 0, err
+	}
+	return scm.Detach(binary, args...)
+}
+
+// restartFromCore restarts the service from the process of the Core, which ends before
+// the restart does. So a process of its own does it.
+func restartFromCore() error {
+	// The service can log on as another account.
+	if err := requireAdministrator(); err != nil {
+		return errors.Wrap(err, "the account of the Core service cannot restart it")
+	}
+	// The new process refuses too, but the client then gets no error.
+	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(binary, "update", "resume", "--when-idle")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
-	}
-	if err = cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
+	_, err = scm.Detach(exe, "service", "restart")
+	return err
 }
 
 // tool returns the management tool beside the binary of the service.
@@ -238,6 +266,27 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 		AnswerTool(change, func(c *cobra.Command, args []string, _ io.Reader) error {
 			return execute(c, args)
 		})
+	}
+}
+
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = " With on, Windows Firewall lets them in."
+
+// firewallRules returns the rules that let other computers reach the program binary.
+// The uninstaller removes them by their names when Windows cannot start the program.
+func firewallRules(binary string) firewall.Rules {
+	return firewall.Rules{Name: "Synnax Core", Program: binary}
+}
+
+// firewallSetter returns the function that adds the firewall rules of the Core, or
+// removes them, as setting.Config calls it.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return func(ctx context.Context, open bool) (func() error, error) {
+		binary, err := core().Binary()
+		if err != nil {
+			return nil, err
+		}
+		return firewallRules(binary).Set(ctx, open)
 	}
 }
 
@@ -312,6 +361,7 @@ func uninstall(ctx context.Context, out io.Writer) error {
 		out,
 		installation.Installation{Binary: binary},
 		installation.StateDir(),
+		firewallRules(binary).Close,
 		manager.System(filepath.Dir(binary)),
 	)
 }
@@ -362,7 +412,7 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigPath: ConfigPath()}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State
@@ -371,7 +421,7 @@ func status() (StatusInfo, error) {
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
 		return StatusInfo{}, err
 	}
-	if err := info.readFiles(installation.StateDir()); err != nil {
+	if err := info.readState(installation.StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

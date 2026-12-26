@@ -12,6 +12,7 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -219,6 +220,7 @@ export type Where = {
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -238,6 +240,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     arcs: zod.nullToUndefined(z.uuid().array()),
     /** icds matches the tasks that use any of the ICDs with the given keys. */
     icds: zod.nullToUndefined(z.uuid().array()),
+    /** projects matches the tasks in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -307,6 +311,7 @@ export const payloadZ = <
     configHash: z.string().default(""),
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
+    project: zod.nullToUndefined(project.keyZ),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
@@ -317,6 +322,7 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   configHash: string;
   internal: boolean;
   status?: Status<S["statusData"]>;
+  project?: project.Key;
 }
 
 const persistConfigZSchema = startConfigZ.extend({

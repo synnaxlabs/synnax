@@ -18,12 +18,13 @@ import {
   type Order,
   type Where,
 } from "@/arc/directory/types.gen";
+import { project } from "@/project";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Directory, Where, "parents" | "nested">;
+export type Lines = filter.Lines<Directory, Where, "parents" | "nested" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Directory,
@@ -61,6 +62,8 @@ const inputsShape = {
    * false.
    */
   nested: z.boolean().exactOptional(),
+  /** projects matches the directories in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -93,11 +96,20 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...options,
     })
     .transform((input) =>
-      filter.split(input, ["and", "or", "not", "key", "name", "parents", "nested"]),
+      filter.split(input, [
+        "and",
+        "or",
+        "not",
+        "key",
+        "name",
+        "parents",
+        "nested",
+        "projects",
+      ]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "parent"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "parent", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Directory): Cursor => ({ key: record.key }),

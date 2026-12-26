@@ -12,6 +12,7 @@
 import { filter, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -36,6 +37,11 @@ const directoryZSchema = z.object({
   name: z.string().min(1, "Name is required"),
   /** parent is the directory that holds this directory. The root has none. */
   parent: keyZ.optional(),
+  /**
+   * project is the project that holds the directory. Absent when the directory is
+   * Core-wide.
+   */
+  project: project.keyZ.optional(),
 });
 type DirectoryZSchema = typeof directoryZSchema;
 export interface DirectoryZ extends DirectoryZSchema {}
@@ -52,6 +58,7 @@ export type Where = {
   name?: filter.String;
   parents?: Key[];
   nested?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -66,6 +73,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * false.
      */
     nested: z.boolean().optional(),
+    /** projects matches the directories in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );

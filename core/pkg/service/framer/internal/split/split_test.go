@@ -272,6 +272,7 @@ var _ = Describe("Layers", func() {
 
 	It("Should allocate in proportion to the series", func() {
 		allocated := func(n int) uint64 {
+			GinkgoHelper()
 			fr := framer.Frame{}
 			for i := range n {
 				// The numbers have gaps, so each sample is a series.

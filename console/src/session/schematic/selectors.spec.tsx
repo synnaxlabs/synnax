@@ -47,7 +47,6 @@ const customState: Schematic.State = {
     propertiesTab: "style",
   },
   editable: true,
-  fitViewOnResize: true,
   tooltipsDisabled: true,
   lens: "active",
   viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
@@ -199,13 +198,6 @@ describe("schematic selector hooks", () => {
       wrapper: wrapperFor(store(), KEY),
     });
     expect(result.current).toBe(false);
-  });
-
-  it("should return the fit view on resize flag", () => {
-    const { result } = renderHook(() => Schematic.useSelectFitViewOnResize(), {
-      wrapper: wrapperFor(store(), KEY),
-    });
-    expect(result.current).toBe(true);
   });
 
   it("should return the tooltips disabled flag", () => {

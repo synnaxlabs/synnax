@@ -17,6 +17,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
+	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v5"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -31,6 +32,8 @@ type Video struct {
 	Name string `json:"name" msgpack:"name"`
 	// Channel is the channel whose video the view shows, if any.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	// Range is the range that the view opens at. Absent opens at live video.
+	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
 	// Group is the group the video view sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the video view.
