@@ -156,21 +156,22 @@ func (l Listener) checkIPv6Loopback(
 	return nil
 }
 
-// localAddresses returns the addresses of this computer at which another program can
-// accept the connections of this computer to l, although l binds its port.
-//
-// A Listener with Loopback set has none, because its bind finds such a program. The
-// name of this computer on a network, and an IP address that a router has for it, have
-// none, because another computer can answer them.
+// localAddresses returns the addresses at which programs on this computer connect to l,
+// and at which another program can already accept them. There are none for the name of
+// this computer on a network, or for an IP address that a router has for it, because
+// another computer can answer there.
 func (l Listener) localAddresses() ([]string, error) {
-	if l.Loopback || *l.Address.Port == 0 {
+	if *l.Address.Port == 0 {
 		return nil, nil
 	}
-	if l.includesLoopback() {
-		return []string{
+	if l.Loopback || l.includesLoopback() {
+		addresses := []string{
 			xnet.HostPort(xnet.Address{Host: loopbackHost, Port: l.Address.Port}, 0),
-			ipv6LoopbackAddress(int(*l.Address.Port)),
-		}, nil
+		}
+		if !l.Loopback || l.bindsIPv6Loopback() {
+			addresses = append(addresses, ipv6LoopbackAddress(int(*l.Address.Port)))
+		}
+		return addresses, nil
 	}
 	ip, err := netip.ParseAddr(l.Address.Host)
 	if err != nil {
@@ -199,9 +200,10 @@ const sharesPorts = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
 // keptAddresses returns the localAddresses of l where the Core binds them beside the
 // port of l on every interface, so no other program can take the connections of this
-// computer. There are none where the system refuses such a program itself.
+// computer. There are none for a Listener with Loopback set, which binds only these
+// addresses, and none where the system refuses such a program itself.
 func (l Listener) keptAddresses() ([]string, error) {
-	if !sharesPorts {
+	if !sharesPorts || l.Loopback {
 		return nil, nil
 	}
 	return l.localAddresses()
@@ -209,8 +211,9 @@ func (l Listener) keptAddresses() ([]string, error) {
 
 // findTaken returns, for each of listeners, whether another program already accepts the
 // connections of this computer to it. It finds the program that holds the port on every
-// IPv4 or IPv6 interface, which macOS and Windows let the Core bind beside it. The bind
-// of the keptAddresses finds only a program on the same address.
+// IPv4 or IPv6 interface, which macOS and Windows let the Core bind beside it. The Core
+// would then take the connections of that program. A bind finds only a program on the
+// same address.
 //
 // Call it before the Core binds a port, or the program that it finds is the Core.
 func findTaken(ctx context.Context, listeners ...Listener) ([]bool, error) {

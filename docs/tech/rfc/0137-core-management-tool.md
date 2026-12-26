@@ -467,7 +467,10 @@ restarts the Core.
   127.0.0.1 while the Core holds it on every interface. That program then gets the
   connections of this computer, without TLS. So on both, the Core also binds 127.0.0.1
   and ::1 itself, before it binds every interface, and does not start when another
-  program holds one of them. Linux refuses such a second bind by itself.
+  program holds one of them. A Core that serves only this computer does not start either
+  while a program holds the port on every interface, such as an old Core that a person
+  started by hand: it would take the connections of that program, and the data would
+  seem to be gone. Linux refuses such a second bind by itself.
 - **The first setup** (§5.3) sends two passwords. On a Core with TLS, the command
   accepts only the CA of that Core, which it reads from the certificate folder, before
   it sends anything. A person who installs the service with `--insecure` gives that

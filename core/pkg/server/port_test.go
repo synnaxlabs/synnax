@@ -92,8 +92,9 @@ var _ = Describe("Listener", func() {
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			listener := server.Listener{
-				Address:  xnet.Address{Host: host, Port: new(uint16(addr.Port))},
-				Loopback: loopback,
+				Address:       xnet.Address{Host: host, Port: new(uint16(addr.Port))},
+				Loopback:      loopback,
+				PlainLoopback: loopback,
 			}
 			inUse := MustBeOK(
 				errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
@@ -143,6 +144,22 @@ var _ = Describe("Listener", func() {
 			"on every IPv4 interface, for a listener on every IPv6 interface",
 			"::", false, "tcp4", "0.0.0.0:0",
 		),
+		Entry(
+			"on every interface, for a listener with Loopback set",
+			"localhost", true, "tcp", ":0",
+		),
+		Entry(
+			"on every IPv4 interface, for a listener with Loopback set",
+			"localhost", true, "tcp4", "0.0.0.0:0",
+		),
+		Entry(
+			"on every IPv6 interface, for a listener with Loopback set",
+			"localhost", true, "tcp6", "[::]:0",
+		),
+		Entry(
+			"on every interface, for a listener on the IPv4 loopback interface only",
+			"127.0.0.1", true, "tcp", ":0",
+		),
 	)
 
 	It(
@@ -177,11 +194,13 @@ var _ = Describe("Listener", func() {
 			errors.AsType[*server.PortInUseError](listener.CheckPort(ctx)),
 		)
 		Expect(inUse.Port).To(Equal(port))
+		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
+			To(Equal("listen"))
 		Expect(server.Serve(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{listener},
 		})).Error().To(MatchError(
-			HavePrefix("port %d is in use by another program", port),
+			HavePrefix("port %d is in use by another program: ", port),
 		))
 	}
 
@@ -235,15 +254,17 @@ var _ = Describe("Listener", func() {
 	)
 
 	DescribeTable(
-		"Should serve on every interface again right after a stop",
-		func(host string) {
+		"Should serve again right after a stop",
+		func(host string, loopback bool) {
 			serve := func(port uint16) *server.Server {
 				GinkgoHelper()
 				return MustSucceed(server.Serve(server.Config{
 					Security: server.SecurityConfig{Insecure: new(true)},
-					Listeners: []server.Listener{
-						{Address: xnet.Address{Host: host, Port: &port}},
-					},
+					Listeners: []server.Listener{{
+						Address:       xnet.Address{Host: host, Port: &port},
+						Loopback:      loopback,
+						PlainLoopback: loopback,
+					}},
 				}))
 			}
 			first := serve(freePort())
@@ -253,8 +274,10 @@ var _ = Describe("Listener", func() {
 			Expect(first.Close()).To(Succeed())
 			Expect(serve(*address.Port).Close()).To(Succeed())
 		},
-		Entry("on every IPv4 interface", "0.0.0.0"),
-		Entry("on every IPv6 interface", "::"),
+		Entry("on every IPv4 interface", "0.0.0.0", false),
+		Entry("on every IPv6 interface", "::", false),
+		Entry("on both loopback interfaces", "localhost", true),
+		Entry("on the IPv4 loopback interface", "127.0.0.1", true),
 	)
 
 	DescribeTable(
@@ -311,21 +334,21 @@ var _ = Describe("Listener", func() {
 	})
 
 	It("Should serve IPv4 on a fixed port of a computer with no IPv6", func() {
+		port := freePort()
 		MustOpen(server.Serve(server.Config{
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{{
-				Address:  xnet.Address{Host: "localhost", Port: new(uint16(9090))},
+				Address:  xnet.Address{Host: "localhost", Port: &port},
 				Loopback: true,
 			}},
 			Listen: func(
 				ctx context.Context,
 				network, address string,
 			) (net.Listener, error) {
-				if address == "[::1]:9090" {
+				if strings.HasPrefix(address, "[::1]:") {
 					return nil, syscall.EADDRNOTAVAIL
 				}
-				// Another program can hold port 9090.
-				return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+				return (&net.ListenConfig{}).Listen(ctx, network, address)
 			},
 		}))
 	})
@@ -377,12 +400,9 @@ var _ = Describe("PortInUseError", func() {
 		Expect(inUse.Program).ToNot(BeEmpty())
 		self := filepath.Base(MustSucceed(os.Executable()))
 		Expect(self).To(HavePrefix(inUse.Program))
-		Expect(err).To(MatchError(And(
-			ContainSubstring("port %d is in use by %s: ", port, inUse.Program),
-			ContainSubstring("bind"),
-		)))
-		Expect(MustBeOK(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
-			To(Equal("listen"))
+		Expect(err).To(MatchError(
+			HavePrefix("port %d is in use by %s", port, inUse.Program),
+		))
 	})
 
 	It("Should say that the program is not known when it has no name", func() {
