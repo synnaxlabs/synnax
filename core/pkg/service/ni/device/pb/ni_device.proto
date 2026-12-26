@@ -91,6 +91,7 @@ enum CIChannelType {
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 message Device {
+  reserved 18;
   // key uniquely identifies the device.
   string key = 1;
   // rack is the key of the rack the device is connected to.
@@ -163,6 +164,7 @@ message GroupKeyList {
 
 // Where is a filter that selects NI devices.
 message Where {
+  reserved 15;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

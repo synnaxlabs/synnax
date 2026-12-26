@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -43,27 +42,10 @@ var _ = Describe("Uses", func() {
 		u = CreateUser(ctx, db, layer)
 		ch = createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		proj := project.Project{Name: "Uses"}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = ch.Key()
-		sch = schematic.Schematic{
-			Name:    "pid",
-			Project: &proj.Key,
-			Nodes: []schematic.Node{{
-				Key:    "value",
-				Config: schematic.NodeConfig{Variant: value},
-			}},
-		}
+		sch = createSchematic(ctx, ch.Key())
 		tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
-				return err
-			}
-			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-				return err
-			}
-			if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -221,14 +203,7 @@ var _ = Describe("Built-in channels", func() {
 	) {
 		u := CreateUser(ctx, db, layer)
 		GrantRetrieve(ctx, db, layer, u, resource.ID{Type: resource.TypeChannel})
-		plain := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.JSONT,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &plain)
-		})).To(Succeed())
+		plain := createChannel(ctx, telem.JSONT)
 		chs := retrieveBuiltin(ctx, u)
 		keys := make([]channel.Key, 0, len(chs))
 		for _, ch := range chs {
