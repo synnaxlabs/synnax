@@ -70,11 +70,11 @@ var _ = Describe("The free parts of a clock delete", func() {
 			[]telem.TimeRange{{Start: 0, End: 35}, {Start: 36, End: 100}},
 		),
 		Entry(
-			"from its start to the end of time for a writer that writes the clock",
+			"from the newest sample before its start for a writer that writes the clock",
 			[]state.WriterKey{clock, data},
 			false,
 			false,
-			[]telem.TimeRange{{Start: 0, End: 35}},
+			[]telem.TimeRange{{Start: 0, End: 30}},
 		),
 		Entry(
 			"but not for an idle writer",

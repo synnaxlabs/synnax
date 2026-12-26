@@ -22,8 +22,8 @@ const customState: Table.State = {
   editable: false,
   selectedCells: ["a", "b"],
   lastSelected: "b",
-  hideIndicators: true,
-  centered: true,
+  indicatorsVisible: true,
+  position: "top_left",
   propertiesTab: "style",
   controlStatus: "acquired",
 };
@@ -74,18 +74,18 @@ describe("table selector hooks", () => {
     expect(result.current).toBe(false);
   });
 
-  it("should return the hide indicators flag", () => {
-    const { result } = renderHook(() => Table.useSelectHideIndicators(), {
+  it("should return whether the indicators are visible", () => {
+    const { result } = renderHook(() => Table.useSelectIndicatorsVisible(), {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
     expect(result.current).toBe(true);
   });
 
-  it("should return the centered flag", () => {
-    const { result } = renderHook(() => Table.useSelectCentered(), {
+  it("should return the position", () => {
+    const { result } = renderHook(() => Table.useSelectPosition(), {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("top_left");
   });
 
   it("should return the properties tab", () => {
@@ -122,7 +122,7 @@ describe("table selector stability under dispatch", () => {
     });
     const first = result.current;
     act(() => {
-      s.dispatch(Table.setHideIndicators({ key: KEY, hideIndicators: false }));
+      s.dispatch(Table.setIndicatorsVisible({ key: KEY, indicatorsVisible: false }));
     });
     expect(result.current).toBe(first);
   });

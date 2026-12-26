@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { framer, panel, project, table } from "@synnaxlabs/client";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/feature/table";
@@ -25,6 +25,8 @@ import {
   inPointer,
   POINTER_REGISTRY,
 } from "@/platform/vis/testutil";
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
 import { createTestClientWithGrants, type Grants } from "@/testutil";
 
 const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
@@ -35,6 +37,43 @@ const EDIT: Grants = {
   retrieve: [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID, table.TYPE_RESOURCE_ID],
   update: [table.TYPE_RESOURCE_ID],
 };
+
+describe("Table view menu", () => {
+  const renderView = async () => {
+    const { key, store } = await renderTable(inPointer(Content), {
+      table: createCellGrid(),
+      preloadedState: (key) => createPreloadedState(key, { editable: false }),
+      additionalRegistry: {
+        ...POINTER_REGISTRY,
+        ...createControlRegistry(),
+        ...STUB_REGISTRY,
+      },
+    });
+    const choose = async (item: string): Promise<void> => {
+      fireEvent.contextMenu(await screen.findByText("Cell A"));
+      fireEvent.click(await screen.findByText(item));
+    };
+    const state = () => documentIn(store.getState()[Session.Table.SLICE_NAME], key);
+    return { choose, state };
+  };
+
+  it("shows and hides the indicators", async () => {
+    const { choose } = await renderView();
+    await choose("Show indicators");
+    // "A" is the letter of the first column.
+    expect(await screen.findByText("A")).toBeDefined();
+    await choose("Hide indicators");
+    await waitFor(() => expect(screen.queryByText("A")).toBeNull());
+  });
+
+  it("moves the table to the top left and back to the center", async () => {
+    const { choose, state } = await renderView();
+    await choose("Align table to top left");
+    await waitFor(() => expect(state()?.position).toBe("top_left"));
+    await choose("Center table");
+    await waitFor(() => expect(state()?.position).toBe("center"));
+  });
+});
 
 describe("Table control menu", () => {
   const openMenu = async (grants: Grants): Promise<void> => {

@@ -595,10 +595,11 @@ await writer.write({
 
 <Field.Item name="start" id="python-start" type="Timestamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer with `time_of` needs a start,
-  and it must be the time of a stored sample of that channel.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `time_of` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
@@ -706,10 +707,11 @@ await writer.write({
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer with `timeOf` needs a start,
-  and it must be the time of a stored sample of that channel.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `timeOf` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
 <Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
