@@ -10,7 +10,7 @@
 import type { enumeration, schematic } from "@synnaxlabs/client";
 import { color, type location } from "@synnaxlabs/x";
 
-import type { Reading } from "@/schematic/node/common/custom/motion";
+import type { Readings } from "@/schematic/node/common/custom/state";
 import { Primitive } from "@/schematic/node/common/primitive";
 
 /** ACTIVE is the key of the enumeration state of a family. */
@@ -262,10 +262,7 @@ export interface Cycle {
   /** Seconds over which the speed approaches its target. */
   ease: number;
   /** Turns per second, or undefined to hold the current position. */
-  speed: (
-    spec: schematic.symbol.Spec,
-    readings: Record<string, Reading>,
-  ) => number | undefined;
+  speed: (spec: schematic.symbol.Spec, readings: Readings) => number | undefined;
   mount: (drawing: SVGGElement) => {
     draw: (turns: number) => void;
     restore: () => void;

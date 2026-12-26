@@ -11,44 +11,35 @@ import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { Grid } from "@/schematic/node/common/grid";
-import { Label } from "@/schematic/node/common/label";
+import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Cylinder } from "@/schematic/node/vessels/cylinder/Primitive";
 
-export const Symbol = ({
-  nodeKey,
-  name,
-  onNameChange,
-  onConfigChange,
-  selected,
-  config: { label, places, orientation = "left", fillColor, strokeColor, dimensions },
-}: NodeProps<schematic.CylinderNodeConfig>): ReactElement => {
+export const Symbol = (
+  props: NodeProps<schematic.CylinderNodeConfig>,
+): ReactElement => {
+  const {
+    onConfigChange,
+    config: { orientation = "left", fillColor, strokeColor, dimensions },
+  } = props;
   const resolve = Color.useResolve();
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      places={places}
-      onPlacesChange={onConfigChange}
-      orientation={orientation}
-      onRotate={onConfigChange}
-      resizeValue={dimensions}
-      onResize={(dimensions) => onConfigChange({ dimensions })}
+    <Shell.Shell
+      {...props}
+      grid={{
+        orientation,
+        onRotate: onConfigChange,
+        resizeValue: dimensions,
+        onResize: (dimensions) => onConfigChange({ dimensions }),
+      }}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-      />
       <Cylinder
         orientation={orientation}
         strokeColor={resolve(strokeColor)}
         dimensions={dimensions}
         fillColor={resolve(fillColor)}
       />
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
 

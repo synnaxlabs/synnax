@@ -12,7 +12,6 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
-import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
@@ -21,17 +20,15 @@ import { Lens } from "@/schematic/lens";
 import { definitionOf, minimumScale, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
-import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
-import { Indicator } from "@/schematic/node/common/indicator";
-import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { Readout } from "@/schematic/node/symbol/Readout";
+import { Readout, type ReadoutProps } from "@/schematic/node/symbol/Readout";
 import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
@@ -41,7 +38,7 @@ import {
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
 import { Tooltip } from "@/schematic/tooltip";
-import { SymbolNode } from "@/vis/symbolNode";
+import { Options } from "@/vis/options";
 
 type Config = schematic.SymbolNodeConfig;
 
@@ -92,10 +89,9 @@ interface DrawnProps
   extends
     Resolved,
     Pick<Config, "color" | "orientation" | "mirrored" | "scale" | "motionDisabled"> {
-  value: Custom.StateValues;
   /** defaulted holds the keys of the states whose node sets their default. */
   defaulted: ReadonlySet<string>;
-  readings?: Record<string, Custom.Reading>;
+  readings: Custom.Readings;
   onClick?: () => void;
   partClicks?: Record<string, () => void>;
   onClickDelay?: Config["onClickDelay"];
@@ -119,7 +115,6 @@ const Drawn = ({
   mirrored,
   scale,
   motionDisabled,
-  value,
   defaulted,
   readings,
   onClick,
@@ -130,7 +125,7 @@ const Drawn = ({
   still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, value, { nodeColor, builtin, defaulted });
+  const paints = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(
@@ -206,6 +201,25 @@ const readoutOf = (
   };
 };
 
+type Names = Pick<ReadoutProps, "name" | "names">;
+
+const NO_NAMES: Names = { name: null };
+
+// useNames returns the name that a readout shows for what its state found, and the
+// names that size it. The name is blank with no data and while the enumeration loads.
+// It is a hook so that the compiler caches the result, as useBound does.
+const useNames = (
+  readout: ReadoutOf | undefined,
+  entries: ReadonlyMap<string, Custom.Found>,
+): Names => {
+  if (readout?.state.type !== "enumeration") return NO_NAMES;
+  const { entry, enumeration } = entries.get(readout.state.key) ?? {};
+  return {
+    name: entry == null ? (entry === null ? null : "") : Options.optionName(entry),
+    names: enumeration?.entries.map(Options.optionName) ?? [],
+  };
+};
+
 // MOVES is the least part of its range that a position leaves its lower bound by before
 // the symbol is active, so a noisy sensor never makes it so.
 const MOVES = 0.02;
@@ -218,10 +232,11 @@ const MOVES = 0.02;
 const isActive = (
   { states, commands }: schematic.symbol.Spec,
   drawing: schematic.symbol.Spec,
-  { value, missing }: Pick<Reads, "value" | "missing">,
+  readings: Custom.Readings,
 ): boolean =>
   states.some((state) => {
-    if (!value.has(state.key) || missing.has(state.key)) return false;
+    const value = readings.get(state.key)?.value;
+    if (value == null || Number.isNaN(value)) return false;
     const v = Custom.matched(state, value);
     if (state.type === "enumeration") {
       const own = drawing.states.find(({ key }) => key === state.key);
@@ -243,15 +258,6 @@ const isReading = (
     return source?.type === "channel" && source.key != null;
   });
 
-interface Reads {
-  /** value holds the value of each state that has one, by its key. */
-  value: ReadonlyMap<string, number>;
-  /** missing holds the key of each state whose channel has no data. */
-  missing: ReadonlySet<string>;
-  /** commanded holds the newest value on the command channel of each state. */
-  commanded: ReadonlyMap<string, number>;
-}
-
 interface ClickActions {
   send: (s: Sendable) => void;
   ask: (r: Request) => void;
@@ -265,7 +271,7 @@ const resolveClick = (
   symbol: schematic.symbol.Spec | undefined,
   spec: schematic.symbol.Spec | undefined,
   { disabled, states, commands }: Pick<Config, "disabled" | "states" | "commands">,
-  { value, missing, commanded }: Reads,
+  { readings, commanded }: Pick<bind.UseReturn, "readings" | "commanded">,
   { send, ask }: ClickActions,
 ): (() => void) | undefined => {
   if (symbol == null || spec == null || interaction == null || disabled)
@@ -294,28 +300,20 @@ const resolveClick = (
   return () => {
     // Command values, also the newest one on the command channel, pass through the
     // symbol's match, and the state value through the node's.
+    const value = readings.get(state.key)?.value;
     const current = Custom.matched(state, value);
     const sent = commanded.get(state.key);
     const known =
-      !missing.has(state.key) &&
-      (sent == null || Custom.matched(own, sent) === current);
+      !Number.isNaN(value) && (sent == null || Custom.matched(own, sent) === current);
     if (known && current === Custom.matched(own, a.value)) send(b);
     else if (known && current === Custom.matched(own, b.value)) send(a);
     else ask({ type: "choose", options: [a, b] });
   };
 };
 
-export const Node = ({
-  nodeKey,
-  name,
-  onNameChange,
-  config,
-  selected,
-  onConfigChange,
-}: NodeProps<Config>): ReactElement => {
+export const Node = (props: NodeProps<Config>): ReactElement => {
+  const { nodeKey, name, onConfigChange, config } = props;
   const {
-    label,
-    places,
     orientation,
     mirrored,
     scale,
@@ -344,15 +342,12 @@ export const Node = ({
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
   const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  const { readings, set } = SymbolNode.use({
+  const { readings, commanded, deleted, set } = bind.use({
     aetherKey: nodeKey,
-    sources: bind.sources(bind.channels(states)),
-    sinks: bind.sinks(commandChannels),
+    states,
+    commands: commandChannels,
     stalenessTimeout,
   });
-  const deleted = Channel.useAnyDeleted([...bind.channels(states), ...commandChannels]);
-  const value = bind.values(states, readings);
-  const missing = bind.missing(states, readings);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
@@ -366,7 +361,7 @@ export const Node = ({
         ),
       });
   };
-  const reads = { value, missing, commanded: bind.commanded(states, readings) };
+  const reads = { readings, commanded };
   const actions = {
     send,
     ask: (r: Request) => {
@@ -394,56 +389,52 @@ export const Node = ({
     const click = clickOf(interaction);
     if (click != null) partClicks[interaction.part] = click;
   }
-  const { unmatched, abnormal } = Custom.useMatch(bound.spec, value);
-  const staleIndicated = bind.stale(states, readings);
-  const unknown = missing.size > 0 || unmatched;
+  const entries = Custom.useEntries(bound.spec, readings);
+  const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
+  const staleIndicated = bind.stale(readings);
+  const unknown = bind.missing(readings) || found.some(({ entry }) => entry === null);
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
       resolved.spec != null &&
-      isActive(bound.spec, resolved.spec, { value, missing }),
+      isActive(bound.spec, resolved.spec, readings),
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
-    offNominal: abnormal,
+    offNominal: found.some(({ entry }) => entry?.abnormal === true),
     lost: taken || deleted || staleIndicated || unknown,
   });
-  const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
+  const names = useNames(readout, entries);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = minimumScale(config);
   const inside = definitionOf(config.spec)?.labelInside === true;
   return (
-    <Grid.Grid
-      editable={selected}
-      nodeKey={nodeKey}
-      orientation={orientation}
-      mirrored={mirrored}
-      onRotate={onConfigChange}
-      places={places}
-      onPlacesChange={onConfigChange}
-      place={place}
-      minHeight={
-        minimum == null || placed == null
-          ? undefined
-          : (placed.frame.height * minimum) / size
-      }
-      allowCenter={inside}
-      {...(scalable(config, fitted) ? scaleResize : {})}
+    <Shell.Shell
+      {...props}
+      grid={{
+        orientation,
+        mirrored,
+        onRotate: onConfigChange,
+        place,
+        minHeight:
+          minimum == null || placed == null
+            ? undefined
+            : (placed.frame.height * minimum) / size,
+        allowCenter: inside,
+        ...(scalable(config, fitted) ? scaleResize : {}),
+      }}
+      labelLocation={inside ? "center" : "top"}
+      stale={staleIndicated}
+      unknown={unknown}
+      deleted={deleted}
     >
-      <Label.Label
-        config={label}
-        name={name}
-        onChange={onConfigChange}
-        onNameChange={onNameChange}
-        location={inside ? "center" : "top"}
-      />
       {readout != null && (
         <Readout
           nodeKey={nodeKey}
           orientation={orientation}
           channel={readout.channel}
-          name={readout.state.type === "enumeration" ? entryName : null}
-          names={readout.state.type === "enumeration" ? names : undefined}
+          name={names.name}
+          names={names.names}
           units={readout.units}
           range={readout.state.type === "number" ? readout.state.bounds : undefined}
           precision={readout.precision}
@@ -457,8 +448,6 @@ export const Node = ({
         channels={controlled}
         deleted={deleted}
       />
-      <Indicator.Corner stale={staleIndicated} unknown={unknown} />
-      {deleted && <Deleted.Item />}
       <Drawn
         {...bound}
         color={color}
@@ -466,9 +455,8 @@ export const Node = ({
         mirrored={mirrored}
         scale={scale}
         motionDisabled={motionDisabled}
-        value={value}
         defaulted={bind.defaulted(states)}
-        readings={bind.stateReadings(states, readings)}
+        readings={readings}
         onClick={onClick}
         partClicks={deleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
@@ -491,11 +479,9 @@ export const Node = ({
           />
         )}
       </Dialog.Frame>
-    </Grid.Grid>
+    </Shell.Shell>
   );
 };
-
-const NO_VALUES: Custom.StateValues = new Map();
 
 export const Preview = (config: PreviewProps<Config>): ReactElement =>
   config.spec.type === "builtin" && definitionOf(config.spec)?.junction != null ? (
@@ -521,7 +507,7 @@ const DrawingPreview = (config: PreviewProps<Config>): ReactElement => {
       scale={scale}
       motionDisabled={motionDisabled}
       still
-      value={NO_VALUES}
+      readings={Custom.NO_READINGS}
       defaulted={bind.defaulted(states)}
     />
   );

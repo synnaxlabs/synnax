@@ -275,6 +275,12 @@ describe("stringValue.StringValue", () => {
       expect(lastFillStyle(recorder)).toBe(color.hex(THEME.colors.gray.l9));
     });
 
+    it("should draw the placeholder in the quiet color of a dark fill", () => {
+      const fill = color.construct("#1a1a1a");
+      const { recorder } = setup({ value: "", state: { placeholder: "--", fill } });
+      expect(lastFillStyle(recorder)).toBe(color.hex(theme.mutedTextOn(THEME, fill)));
+    });
+
     it("should draw the value in its own color once the source sends one", () => {
       const { source, recorder } = setup({ value: "", state: { placeholder: "--" } });
       recorder.clear();

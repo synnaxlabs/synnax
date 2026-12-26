@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { definitionOf } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
@@ -463,7 +464,10 @@ describe("Schematic.Node.BUILTINS", () => {
       );
       const { result } = renderHook(
         () =>
-          Custom.usePaints({ ...spec, states }, value, { builtin: true, nodeColor }),
+          Custom.usePaints({ ...spec, states }, createReadings(spec, value), {
+            builtin: true,
+            nodeColor,
+          }),
         { wrapper },
       );
       await waitFor(() => expect(result.current).toEqual(paints));
@@ -598,7 +602,7 @@ describe("Schematic.Node.BUILTINS", () => {
 
       const paintsOf = async (
         name: string,
-        value: Custom.StateValues,
+        value: number | ReadonlyMap<string, number>,
         nodeColor?: color.Color,
         defaulted?: ReadonlySet<string>,
       ) => {
@@ -606,7 +610,7 @@ describe("Schematic.Node.BUILTINS", () => {
         if (spec == null) throw new Error(`expected a spec for ${name}`);
         const { result } = renderHook(
           () => ({
-            paints: Custom.usePaints(spec, value, {
+            paints: Custom.usePaints(spec, createReadings(spec, value), {
               builtin: true,
               nodeColor,
               defaulted,

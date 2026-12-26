@@ -39,7 +39,7 @@ export interface Props<V extends number | string> {
   /** Runs for each sample that looks different, before it draws. */
   onChange?: () => void;
   /** Runs for each sample that looks the same, which does not draw. */
-  onRepeat?: () => void;
+  onRepeat?: (value: V) => void;
 }
 
 /**
@@ -53,6 +53,8 @@ export class Live<V extends number | string, S extends State = State> {
   readonly source: telem.Source<V>;
   readonly fade: fade.Fade;
   private readonly staleness: staleness.Registration;
+  // The registration can outlive this Live, so it asks through the newest requestor.
+  private readonly requestor: { current: render.Requestor };
   private readonly stopListening: destructor.Destructor;
 
   /**
@@ -70,13 +72,15 @@ export class Live<V extends number | string, S extends State = State> {
     this.renderCtx = render.Context.use(ctx);
     this.theme = theming.use(ctx);
     this.requestRender = render.useRequestor(ctx, leaf.key);
+    this.requestor = prev?.requestor ?? { current: this.requestRender };
+    this.requestor.current = this.requestRender;
     this.source = telem.useSource<V>(ctx, source, prev?.source);
     this.staleness = staleness.useStateRegistration(
       ctx,
       prev?.staleness,
       leaf,
       this.source,
-      () => this.requestRender("data"),
+      () => this.requestor.current("data"),
     );
     prev?.stopListening();
     let last: { look: number | string; deleted: boolean } | undefined;
@@ -85,7 +89,7 @@ export class Live<V extends number | string, S extends State = State> {
       const { data, status } = this.source.value();
       const next = { look: look(data), deleted: status === telem.DELETED_STATUS };
       if (Object.is(next.look, last?.look) && next.deleted === last?.deleted) {
-        onRepeat?.();
+        onRepeat?.(data);
         return;
       }
       last = next;

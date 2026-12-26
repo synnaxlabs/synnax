@@ -22,10 +22,11 @@ import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
 import { type Cycle, paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
-import { moves, type Reading } from "@/schematic/node/common/custom/motion";
+import { moves } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
 import type { Paint } from "@/schematic/node/common/custom/paint";
 import { useRender } from "@/schematic/node/common/custom/render";
+import { NO_READINGS, type Readings } from "@/schematic/node/common/custom/state";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
@@ -47,11 +48,8 @@ export interface DrawingProps extends Primitive.OrientableProps {
   builtin?: boolean;
   /** paints are the paints of the spec's looks, from usePaints. */
   paints?: Paint[];
-  /**
-   * readings holds the reading of each state of the spec by key. Copy it on change.
-   * A state with no reading reads as a state with no source.
-   */
-  readings?: Record<string, Reading>;
+  /** readings are what the states of the spec read. Copy them on change. */
+  readings?: Readings;
   /**
    * motionDisabled stops spin, flow, and blink, and makes level, rotate, and move jump
    * to each new fraction.
@@ -209,7 +207,6 @@ export const bodyInFrame = ({
   };
 };
 
-const NO_READINGS: Record<string, Reading> = {};
 const NO_CLICKS: Record<string, () => void> = {};
 
 // A reading copies the spec. Memoize the measurement by markup alone.

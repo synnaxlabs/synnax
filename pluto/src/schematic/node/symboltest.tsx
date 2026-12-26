@@ -16,6 +16,7 @@ import { vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { resolveBuiltin } from "@/schematic/node/symbol/resolve";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -99,13 +100,11 @@ interface DrawnProps {
 const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
   const { spec, cycle } = resolveBuiltin(name, tubes, scale);
   if (spec == null) throw new Error(`${name} is not a built-in`);
-  const paints = Node.Custom.usePaints(spec, values, {
+  const readings = createReadings(spec, values);
+  const paints = Node.Custom.usePaints(spec, readings, {
     builtin: true,
     nodeColor: MEDIUM,
   });
-  const readings = Object.fromEntries(
-    [...values].map(([key, value]) => [key, { value }]),
-  );
   return (
     <Node.Custom.MotionProvider>
       <Node.Primitive.Div>

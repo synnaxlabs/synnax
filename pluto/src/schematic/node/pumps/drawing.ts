@@ -757,8 +757,8 @@ const measured = (spec: schematic.symbol.Spec, value?: number): number => {
 const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   ease: 0.6,
   speed: (spec, readings) => {
-    const active = readings[Custom.ACTIVE];
-    const rate = readings[Flow.RATE.key];
+    const active = readings.get(Custom.ACTIVE);
+    const rate = readings.get(Flow.RATE.key);
     if (
       active?.stale ||
       rate?.stale ||

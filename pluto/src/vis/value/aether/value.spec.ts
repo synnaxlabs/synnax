@@ -554,6 +554,17 @@ describe("value/aether/Value", () => {
       expect(styles).not.toContain(color.hex(THEME.colors.gray.l11));
     });
 
+    it("should draw the placeholder in the quiet color of a dark fill", () => {
+      const fill = color.construct("#1a1a1a");
+      const { recorder, draw } = setup({
+        value: NaN,
+        state: { placeholder: "--", fill },
+      });
+      recorder.clear();
+      draw();
+      expect(fillStyles(recorder)).toContain(color.hex(theme.mutedTextOn(THEME, fill)));
+    });
+
     it("should draw the value in its own color once the source sends one", () => {
       const { source, recorder, draw } = setup({
         value: NaN,
@@ -736,6 +747,17 @@ describe("value/aether/Value", () => {
       }
       expect(recorder.loopCalls).toEqual([]);
       expect(set(1.5).point).toBe(point);
+    });
+
+    it("should let the place of a number go while only NaN arrives", () => {
+      const { frame, set, source } = show(100);
+      frame();
+      set(NaN);
+      for (let i = 0; i < 12; i++) {
+        vi.advanceTimersByTime(1_000);
+        source.setValue(NaN);
+      }
+      expect(set(1.5).x).toBe(show(1.5).frame().x);
     });
 
     it("should ask for a frame to center again when no more numbers arrive", () => {

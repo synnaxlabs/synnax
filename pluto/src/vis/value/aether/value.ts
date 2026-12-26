@@ -80,8 +80,8 @@ const valueState = live.stateZ.extend({
   // borderRadius rounds the clip region, in px. Set it when the host has rounded
   // corners, so a sparkline does not square them off.
   borderRadius: border.crudeRadiusZ.optional(),
-  // placeholder shows in the theme's rest gray while the value is empty. It draws from
-  // the number atlas, so it holds only the characters that a number can.
+  // placeholder shows in the quiet color of the fill while the value is empty. It draws
+  // from the number atlas, so it holds only the characters that a number can.
   placeholder: z.string().default(""),
   // group draws the number and its units as one group in the middle of the box, with
   // the decimal point held still. It takes the place of minWidth and the x of location.
@@ -257,7 +257,9 @@ export class Value
       source: this.state.telem,
       // A set width can cut the decimals of a number, which then rounds from its value.
       look: (v) => (this.state.group?.width == null ? this.format(v) : v),
-      onRepeat: () => {
+      onRepeat: (v) => {
+        // No number shows, so the room that the last one took expires.
+        if (Number.isNaN(v)) return;
         const now = TimeStamp.now();
         i.recentWhole.renew(now);
         i.recentExponent.renew(now);
@@ -310,6 +312,10 @@ export class Value
   private get textColor(): color.Color {
     const { stale, stalenessColor } = this.state;
     return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
+  }
+
+  private get placeholderColor(): color.Color {
+    return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
 
   private pickTextColor(): color.Color {
@@ -473,7 +479,7 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: empty ? theme.colors.gray.l9 : this.textColor,
+      color: empty ? this.placeholderColor : this.textColor,
       clip,
       sparkline: plot ?? null,
       width,

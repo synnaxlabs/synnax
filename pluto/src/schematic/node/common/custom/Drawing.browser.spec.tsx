@@ -19,6 +19,7 @@ import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
+import { createReadings } from "@/schematic/node/common/custom/testutil";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Toggle } from "@/schematic/node/common/toggle";
 import { srgb } from "@/schematic/testutil";
@@ -56,7 +57,7 @@ const SPEC: schematic.symbol.Spec = {
 };
 
 const Painted = (): ReactElement => (
-  <Custom.Drawing spec={SPEC} paints={Custom.usePaints(SPEC, 0)} />
+  <Custom.Drawing spec={SPEC} paints={Custom.usePaints(SPEC, Custom.NO_READINGS)} />
 );
 
 const Wrapper = createSynnaxWrapper({ client: null });
@@ -145,7 +146,10 @@ interface ActiveProps {
 }
 
 const ActiveDrawing = ({ value }: ActiveProps): ReactElement => (
-  <Custom.Drawing spec={ACTIVE_SPEC} paints={Custom.usePaints(ACTIVE_SPEC, value)} />
+  <Custom.Drawing
+    spec={ACTIVE_SPEC}
+    paints={Custom.usePaints(ACTIVE_SPEC, createReadings(ACTIVE_SPEC, value))}
+  />
 );
 
 const Active = (props: ActiveProps): ReactElement => (

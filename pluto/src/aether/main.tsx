@@ -13,7 +13,7 @@ import {
   useSyncExternalStoreWithSelector,
   useUniqueKey,
 } from "@synnaxlabs/lyra/hooks";
-import { type CrudeTimeSpan, deep, type destructor, type record } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, deep, type destructor, record } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -228,16 +228,21 @@ export interface UseUnidirectionalReturn<
   methods: aether.CallersFromSchema<Methods>;
 }
 
-/** Calls push with the props after each render that changes them, compared with
- * `deep.equal`. The mounting render calls nothing: the create message carries them. */
-const usePush = <Props,>(props: Props, push: (props: Props) => void): void => {
+/** Calls push with the props, and those before them, after each render that changes
+ * them, compared with `deep.equal`. The mounting render calls nothing: the create
+ * message carries them. */
+const usePush = <Props,>(
+  props: Props,
+  push: (props: Props, prev: Props) => void,
+): void => {
   const sent = useRef(props);
   // In an effect rather than in render: a render React discards must not push state to
   // the worker. The store buffers to a microtask either way, so nothing lands later.
   useLayoutEffect(() => {
-    if (deep.equal(sent.current, props)) return;
+    const prev = sent.current;
+    if (deep.equal(prev, props)) return;
     sent.current = props;
-    push(props);
+    push(props, prev);
   });
 };
 
@@ -255,7 +260,7 @@ export const useUnidirectional = <
     ...rest,
     initialState: state,
   });
-  usePush(state, setState);
+  usePush(state, (next) => setState(next));
   return { path, methods };
 };
 
@@ -267,7 +272,8 @@ export interface UseControlledProps<
   UseLifecycleProps<StateSchema, Methods>,
   "type" | "schema" | "aetherKey" | "methods"
 > {
-  /** The fields of the state that the caller owns. */
+  /** The fields of the state that the caller owns. One that a later render leaves out
+   * goes back to its default. */
   props: z.input<StateSchema>;
   /** Picks what the worker reports from the state. */
   select: (state: z.infer<StateSchema>) => Reported;
@@ -299,7 +305,10 @@ export const useControlled = <
     StateSchema,
     Methods
   >({ ...rest, initialState: props });
-  usePush(props, (next) => setState((state) => ({ ...state, ...next })));
+  usePush(props, (next, prev) => {
+    const cleared = record.map(prev, () => undefined);
+    setState((state) => ({ ...state, ...cleared, ...next }));
+  });
   const reported = useSyncExternalStoreWithSelector(
     subscribe,
     getSnapshot,
