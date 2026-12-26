@@ -37,6 +37,7 @@ export const CellMenu = (): ReactElement => {
       <Table.Menu.InsertItems />
       <Menu.Divider />
       <ArrangeItems />
+      <Table.Menu.EditTextItem />
       <ChangeVariantItem />
       <Table.Menu.SelectSameTypeItem />
       <Menu.Divider />

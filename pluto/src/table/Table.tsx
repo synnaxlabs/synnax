@@ -11,6 +11,7 @@ import "@/table/Table.css";
 
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { xy } from "@synnaxlabs/x";
 import { type ComponentPropsWithRef, type ReactElement, useRef, useState } from "react";
@@ -24,12 +25,15 @@ import type { ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
+  CLEAR_SELECTION_COMMAND,
+  EDIT_TEXT_COMMAND,
   ERASE_COMMAND,
   SELECT_ALL_COMMAND,
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
+import { SCROLL_CLASS } from "@/table/drag";
 import { Drop } from "@/table/drop";
-import { useEdits } from "@/table/edits";
+import { useCanEditText, useEdits } from "@/table/edits";
 import { Fill } from "@/table/fill";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
@@ -55,6 +59,19 @@ import { useSurface, type UseSurfaceProps } from "@/table/surface";
 // useSizes is a hook because the compiler caches a hook's result, which keeps the rows
 // from rendering on each change of the selection.
 const useSizes = (rows: Sized[], columns: Sized[]): Sizes => sizesOf({ rows, columns });
+
+interface EditTextHandlerProps extends Pick<Shortcut.HandlerProps, "onRun"> {
+  selected: string[];
+}
+
+// Apart from the table, so a change of a config does not render the table.
+const EditTextHandler = ({
+  selected,
+  onRun,
+}: EditTextHandlerProps): ReactElement | null => {
+  if (!useCanEditText(selected)) return null;
+  return <Shortcut.Handler command={EDIT_TEXT_COMMAND} onRun={onRun} />;
+};
 
 export interface TableProps
   extends
@@ -242,6 +259,7 @@ export const Table = ({
       cells: overTable ? cells : [],
       selectAll: selection.selectAll,
       selectVariant,
+      editText,
       cut,
       copy,
       paste,
@@ -258,6 +276,7 @@ export const Table = ({
 
   const tableHasFocus = (): boolean =>
     tableElRef.current?.contains(document.activeElement) === true;
+  const editText = (): void => Text.edit(Cell.textID(selected[0]), tableElRef.current);
 
   // A method call would make the whole move object, new on each render, a dependency.
   const { consumeMoved: consumeRowMoved } = moves.rows;
@@ -292,11 +311,18 @@ export const Table = ({
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
           <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
           <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selection.selectAll} />
+          {selected.length > 0 && (
+            <Shortcut.Handler
+              command={CLEAR_SELECTION_COMMAND}
+              onRun={() => selection.select([])}
+            />
+          )}
           {/* These keys act only from the table, so Delete elsewhere in the tab cannot
           wipe cells. */}
           {selected.length > 0 && (
             <Shortcut.Area active keysActive={tableHasFocus}>
               <Shortcut.Handler command={ERASE_COMMAND} onRun={() => erase(selected)} />
+              <EditTextHandler selected={selected} onRun={editText} />
               <Shortcut.Handler command={BOLD_COMMAND} onRun={toggleBold} />
               <Shortcut.Handler
                 command={SELECT_VARIANT_COMMAND}
@@ -308,7 +334,7 @@ export const Table = ({
         </>
       )}
       <div
-        className={CSS.BE("table-surface", "scroll")}
+        className={SCROLL_CLASS}
         onScroll={onScroll}
         onPointerDownCapture={handlePress}
         onClick={handleBlankClick}
@@ -336,7 +362,7 @@ export const Table = ({
               onClick={selection.onClick}
               onContextMenu={selection.onClick}
               onPointerDown={selection.onPointerDown}
-              onKeyDown={selection.onKeyDown}
+              onKeyDownCapture={selection.onKeyDownCapture}
               tabIndex={-1}
             >
               <tbody>

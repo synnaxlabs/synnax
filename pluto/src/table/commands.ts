@@ -10,6 +10,12 @@
 /** Erases the selected cells of a table. */
 export const ERASE_COMMAND = "table_erase_cells";
 
+/** Edits the text of the selected cell in place. */
+export const EDIT_TEXT_COMMAND = "table_edit_text";
+
+/** Clears the selection of a table. */
+export const CLEAR_SELECTION_COMMAND = "table_clear_selection";
+
 /** Selects every cell of a table. */
 export const SELECT_ALL_COMMAND = "table_select_all";
 

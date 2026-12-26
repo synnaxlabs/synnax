@@ -14,8 +14,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { box, DataType, id } from "@synnaxlabs/x";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { box, DataType, type dimensions, id } from "@synnaxlabs/x";
+import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,8 @@ const client = createTestClient();
 
 const BINDINGS = {
   [Table.BOLD_COMMAND]: ["Mod+B"],
+  [Table.EDIT_TEXT_COMMAND]: ["Enter", "F2"],
+  [Table.CLEAR_SELECTION_COMMAND]: ["Escape"],
   [Table.SELECT_VARIANT_COMMAND]: ["Mod+Alt+A"],
 };
 
@@ -75,6 +77,8 @@ interface SetupOptions extends Partial<Table.TableProps> {
   channel?: channel.Key;
   /** Takes the place of the readout in b1. Its channels then hold no value. */
   b1?: Table.Cell.Config;
+  /** The size of the tab. A small one shows only a part of the table. */
+  view?: dimensions.Dimensions;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
@@ -85,6 +89,7 @@ const setup = async ({
   items = READOUT,
   channel = 0,
   b1,
+  view = { width: 600, height: 400 },
   ...props
 }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
@@ -159,7 +164,7 @@ const setup = async ({
         <Haul.Provider>
           <Suspense>
             <Source items={items} />
-            <div style={{ width: 600, height: 400 }}>
+            <div style={view}>
               <Table.Suspended tableKey={key}>
                 <Editor />
               </Table.Suspended>
@@ -302,6 +307,97 @@ describe("Table editing", () => {
       await expect.poll(async () => await weights(stored)).toEqual([400, 400]);
     });
 
+    const textOf = async (
+      stored: (cell: string) => Promise<table.Cell>,
+      cell: string,
+    ): Promise<string | null> => {
+      const { config } = await stored(cell);
+      return config.variant === "text" ? config.value : null;
+    };
+    const editing = (): Element | null =>
+      document.querySelector('.pluto-table [contenteditable="true"]');
+
+    it.each(["Enter", "F2"])("should edit the selected text on %s", async (key) => {
+      const { stored, onSelectionChange } = await setup();
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard(`{${key}}`);
+      await expect.poll(editing).not.toBeNull();
+      expect(cellOf("a1").contains(editing())).toBe(true);
+      await userEvent.keyboard("new{Enter}");
+      await expect.poll(async () => await textOf(stored, "a1")).toBe("new");
+      expect(editing()).toBeNull();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a2"]);
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(editing).not.toBeNull();
+      await userEvent.keyboard("next{Shift>}{Enter}{/Shift}");
+      await expect.poll(async () => await textOf(stored, "a2")).toBe("next");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a1"]);
+    });
+
+    it("should go down from the text under edit, one cell with any modifier", async () => {
+      const { onSelectionChange } = await setup();
+      await clickInPage(cellOf("a1"));
+      // The last cell that a click acted on is not the selected one.
+      fireEvent.click(cellOf("a3"), { ctrlKey: true });
+      fireEvent.click(cellOf("a3"), { ctrlKey: true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a1"]);
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(editing).not.toBeNull();
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+      expect(editing()).toBeNull();
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a2"]);
+    });
+
+    it.each([{ isComposing: true }, { keyCode: 229 }])(
+      "should leave an Enter to the input method that takes it (%o)",
+      async (init) => {
+        const { onSelectionChange } = await setup();
+        await clickInPage(cellOf("a1"));
+        await userEvent.keyboard("{Enter}");
+        await expect.poll(editing).not.toBeNull();
+        onSelectionChange.mockClear();
+        fireEvent.keyDown(editing() as Element, { key: "Enter", ...init });
+        expect(editing()).not.toBeNull();
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should edit only a lone text cell", async () => {
+      await setup();
+      await clickInPage(cellOf("b1"));
+      await userEvent.keyboard("{Enter}");
+      fireEvent.click(cellOf("a1"));
+      fireEvent.click(cellOf("a2"), { shiftKey: true });
+      await userEvent.keyboard("{Enter}");
+      await expectAlways(() => expect(editing()).toBeNull());
+    });
+
+    it("should clear the selection on Escape, but not from a text under edit", async () => {
+      const { stored, onSelectionChange } = await setup();
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(editing).not.toBeNull();
+      onSelectionChange.mockClear();
+      await userEvent.keyboard("new{Escape}");
+      await expect.poll(editing).toBeNull();
+      expect(await textOf(stored, "a1")).toBe("text 1");
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      await userEvent.keyboard("{Escape}");
+      expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it.each(["Control", "Meta"])(
+      "should go to the edge of the table with %s and an arrow key",
+      async (mod) => {
+        const { onSelectionChange } = await setup();
+        await clickInPage(cellOf("a1"));
+        await userEvent.keyboard(`{${mod}>}{ArrowDown}{/${mod}}`);
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
+        await userEvent.keyboard(`{${mod}>}{Shift>}{ArrowUp}{/Shift}{/${mod}}`);
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a1", "a2", "a3"]);
+      },
+    );
+
     it("should leave a readout as it is", async () => {
       const { stored } = await setup();
       const before = await stored("b1");
@@ -311,6 +407,103 @@ describe("Table editing", () => {
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
       expect(await stored("b1")).toEqual(before);
+    });
+  });
+
+  describe("in a view smaller than the table", () => {
+    const view = { width: 180, height: 100 };
+    const scroller = (): Element => get(".pluto-table-surface__scroll");
+    const isInView = (cell: string): boolean =>
+      box.contains(box.construct(scroller()), box.construct(cellOf(cell)));
+
+    it("should scroll to the cell that a key selects, and back to the start", async () => {
+      await setup({ view });
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
+      await expect.poll(() => isInView("b3")).toBe(true);
+      await userEvent.keyboard("{Control>}{ArrowUp}{ArrowLeft}{/Control}");
+      await expect.poll(() => isInView("a1")).toBe(true);
+      expect(scroller().scrollTop).toBe(0);
+      expect(scroller().scrollLeft).toBe(0);
+    });
+
+    it.each([
+      ["a drag over cells", () => cellOf("a1"), ["a1", "a2", "a3"]],
+      ["the fill handle", () => get(".pluto-table-frame__fill-handle"), null],
+      ["a row on the move", () => get("#resizer-y-r1 .pluto-table__label"), null],
+    ])("should scroll while %s waits at the edge", async (_, target, selected) => {
+      const { onSelectionChange } = await setup({ view, start: ["a1"] });
+      const el = target();
+      const { x, y } = box.center(box.construct(el));
+      const { bottom } = scroller().getBoundingClientRect();
+      const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: x };
+      fireEvent.pointerDown(el, { ...pointer, clientY: y });
+      fireEvent.pointerMove(window, { ...pointer, clientY: y + 10 });
+      fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 4 });
+      const { scrollHeight, clientHeight } = scroller();
+      await expect
+        .poll(() => scroller().scrollTop)
+        .toBeGreaterThanOrEqual(scrollHeight - clientHeight - 1);
+      if (selected != null)
+        expect(onSelectionChange).toHaveBeenLastCalledWith(selected);
+      fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 4 });
+      scroller().scrollTop = 0;
+      await expectAlways(() => expect(scroller().scrollTop).toBe(0));
+    });
+
+    it("should scroll by less than a pixel a frame when just past the edge", async () => {
+      await setup({ view });
+      const el = cellOf("a1");
+      const { x, y } = box.center(box.construct(el));
+      const { bottom } = scroller().getBoundingClientRect();
+      const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: x };
+      fireEvent.pointerDown(el, { ...pointer, clientY: y });
+      fireEvent.pointerMove(window, { ...pointer, clientY: y + 10 });
+      fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 22 });
+      await expect.poll(() => scroller().scrollTop).toBeGreaterThan(5);
+      fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 22 });
+    });
+
+    it("should scroll every way, and stop on Escape", async () => {
+      await setup({ view });
+      const el = cellOf("a1");
+      const { x, y } = box.center(box.construct(el));
+      const { left, right, top, bottom } = scroller().getBoundingClientRect();
+      const at = (clientX: number, clientY: number) => ({
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+        clientX,
+        clientY,
+      });
+      const position = () => [scroller().scrollLeft, scroller().scrollTop];
+      fireEvent.pointerDown(el, at(x, y));
+      fireEvent.pointerMove(window, at(right - 4, bottom - 4));
+      await expect.poll(() => isInView("b3")).toBe(true);
+      fireEvent.pointerMove(window, at(left + 4, top + 4));
+      await expect.poll(position).toEqual([0, 0]);
+      fireEvent.pointerMove(window, at(right - 4, bottom - 4));
+      await expect.poll(() => isInView("b3")).toBe(true);
+      await userEvent.keyboard("{Escape}");
+      scroller().scrollTo(0, 0);
+      await expectAlways(() => expect(position()).toEqual([0, 0]));
+    });
+  });
+
+  describe("a drag over cells", () => {
+    it("should end on Escape and keep the cells that it selected", async () => {
+      const { onSelectionChange } = await setup();
+      const at = (cell: string) => {
+        const { x, y } = box.center(box.construct(cellOf(cell)));
+        return { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y };
+      };
+      fireEvent.pointerDown(cellOf("a1"), at("a1"));
+      fireEvent.pointerMove(window, at("a2"));
+      await expect.poll(() => onSelectionChange.mock.lastCall).toEqual([["a1", "a2"]]);
+      await userEvent.keyboard("{Escape}");
+      fireEvent.pointerMove(window, at("b3"));
+      fireEvent.pointerUp(window, at("b3"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["a1", "a2"]);
     });
   });
 

@@ -20,13 +20,26 @@ The control cells of a table are in `symbols.md`.
   proportion, from their sizes at the start of the drag. Together they grow as far as
   the pointer moves, so ten columns do not grow ten times as fast as one.
 - Escape cancels a drag that resizes or moves rows or columns. The table goes back to
-  how it was, and the selection stays.
+  how it was, and the selection stays. It ends a drag over cells, and the cells that the
+  drag selected stay selected.
 - A column that fits its content has room for a wide number in the format of each
   readout, so a new value never needs a new width.
 - Several cells use the tabs of the schematic, with **Arrange** first. A field shows
   **Mixed** when the stored values differ. Text that is **Auto** in every cell shows
   **Auto**, even where the fills give it different colors.
 - A touch drag scrolls the table, and a mouse drag across cells selects them.
+- A drag that selects, fills, or moves a row or column scrolls the table while the
+  pointer waits at the edge of the view.
+
+## Keys
+
+These keys work while a person edits the table.
+
+- The arrow keys move the selection, and Shift extends it. With Cmd, or Ctrl on Windows,
+  they go to the edge of the table. The cell that a key selects scrolls into view.
+- Enter or F2 edits the text of the selected cell. In the text, Enter commits and goes
+  down, Shift+Enter goes up, Tab goes right, and Escape brings the old text back.
+- Escape clears the selection, as on a schematic.
 
 ## Cell types and the menu
 

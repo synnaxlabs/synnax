@@ -326,6 +326,20 @@ describe("Editable", () => {
     });
   });
 
+  it.each([
+    ["Enter", { isComposing: true }],
+    ["Enter", { keyCode: 229 }],
+    ["Escape", { isComposing: true }],
+  ])("should go on when an input method takes %s (%o)", (key, init) => {
+    const onChange = vi.fn();
+    const { text } = renderEditing(onChange);
+    text.innerText = "World";
+    fireEvent.keyDown(text, { key, ...init });
+    expect(text.getAttribute("contenteditable")).toBe("true");
+    expect(text.innerText).toBe("World");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   describe("focus", () => {
     const renderWithList = () => {
       const c = render(
