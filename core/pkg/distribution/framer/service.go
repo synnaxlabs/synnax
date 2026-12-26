@@ -265,9 +265,8 @@ func (s *Service) DeleteTimeRange(
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
-// and
-// frees, and how much of it lies in each of inside. It reads no sample, so the sizes
-// are estimates. It deletes nothing and never makes a write wait.
+// and frees, and how much of it lies in each of inside. It reads no sample, so the
+// sizes are estimates. It deletes nothing and never makes a write wait.
 func (s *Service) PreviewDelete(
 	ctx context.Context,
 	keys channel.Keys,

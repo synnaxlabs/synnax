@@ -107,8 +107,7 @@ func (s *Service) DeleteTimeRange(
 }
 
 // PreviewDelete returns what a DeleteTimeRange of keys over each of timeRanges takes
-// and
-// frees, and how much of it lies in each of inside, by the estimate of
+// and frees, and how much of it lies in each of inside, by the estimate of
 // cesium.DB.PreviewDelete. It deletes nothing and never makes a write wait.
 func (s *Service) PreviewDelete(
 	ctx context.Context,

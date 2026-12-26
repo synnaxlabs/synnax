@@ -291,8 +291,7 @@ func (s *Service) NewStreamer(
 // outside each of keep, except the newest saved sample of a channel that a writer
 // records. It returns an error if a persist only writer holds part of the time to
 // delete, and one that wraps validate.ErrValidation if that time holds both samples
-// that
-// a writer records and stored samples that are newer than them. It also fails as
+// that a writer records and stored samples that are newer than them. It also fails as
 // channel.Service.CheckOwedTimes does.
 //
 // It deletes the times between keep one by one, from the newest to the oldest, and
@@ -316,8 +315,7 @@ func (s *Service) DeleteTimeRange(
 
 // PreviewDelete returns what a DeleteTimeRange of keys over tr that keeps each of keep
 // takes and frees, and how much of it lies in each of inside. It reads no sample, so
-// the
-// sizes are estimates. It deletes nothing and never makes a write wait.
+// the sizes are estimates. It deletes nothing and never makes a write wait.
 func (s *Service) PreviewDelete(
 	ctx context.Context,
 	keys channel.Keys,

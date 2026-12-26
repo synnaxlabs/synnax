@@ -119,8 +119,7 @@ type LayerConfig struct {
 	TSFS xfs.FS
 	// Clock is the clock that the time-series engine and the watches of the free space
 	// and of the size of the telemetry read the time from. It also times the messages
-	// of
-	// a conversion and an undo.
+	// of a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -468,11 +467,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 }
 
 // Run runs the time-series engine, the Gorp DB, and the watches of the free space and
-// of
-// the size of the telemetry until ctx ends or one of them fails, then waits for all to
-// stop and returns the first error. Writes to the engine, its streamers, and the
-// opening of Gorp tables with
-// indexes or references need Run to run. Call Run once.
+// of the size of the telemetry until ctx ends or one of them fails, then waits for all
+// to stop and returns the first error. Writes to the engine, its streamers, and the
+// opening of Gorp tables with indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
