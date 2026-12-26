@@ -12,27 +12,20 @@ package framer_test
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
-	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -42,11 +35,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
@@ -70,10 +59,7 @@ var _ = Describe("Framer", func() {
 	Describe("Open acks", func() {
 		var data channel.Channel
 		BeforeEach(func(ctx SpecContext) {
-			data = channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
+			data = createStored(ctx, telem.Float32T)
 		})
 
 		It("Should release an iterator whose open ack fails", func(ctx SpecContext) {
@@ -111,29 +97,6 @@ var _ = Describe("Framer", func() {
 		})
 	})
 
-	createVirtual := func(ctx SpecContext) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	createStored := func(
-		ctx SpecContext,
-		dataType telem.DataType,
-	) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: dataType}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
 	// writeStored writes series to ch, one sample each second from start on, and
 	// returns the clock of the samples.
 	writeStored := func(
@@ -205,7 +168,7 @@ var _ = Describe("Framer", func() {
 		It(
 			"Should deny a calculated channel whose input the subject cannot read",
 			func(ctx SpecContext) {
-				calc := createCalculated(ctx, createVirtual(ctx))
+				calc := createCalculated(ctx, createVirtual(ctx, telem.Float32T))
 				u := calcReader(ctx, calc)
 				client, server := freightertestutil.NewStreams[
 					apiframer.IteratorRequest,
@@ -229,7 +192,7 @@ var _ = Describe("Framer", func() {
 			"Should deny a calculation that only its record holds and whose input the "+
 				"subject cannot read",
 			func(ctx SpecContext) {
-				input, output := createVirtual(ctx), createVirtual(ctx)
+				input, output := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					c := calculation.Calculation{
 						Output:     output.Key(),
@@ -698,7 +661,7 @@ var _ = Describe("Framer", func() {
 			) {
 				u := createUserGranted(
 					ctx,
-					svcframer.ResourceIDs(channel.Keys{createVirtual(ctx).Key()})...,
+					svcframer.ResourceIDs(channel.Keys{createVirtual(ctx, telem.Float32T).Key()})...,
 				)
 				Expect(apiSvc.Read(
 					subjectCtx(ctx, u.ResourceID()),
@@ -812,14 +775,7 @@ var _ = Describe("Framer", func() {
 		It("Should open a writer on a channel that holds no changes", func(
 			ctx SpecContext,
 		) {
-			c := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
+			c := createVirtual(ctx, telem.Float32T)
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
@@ -839,14 +795,7 @@ var _ = Describe("Framer", func() {
 		// subject that holds control of its channel.
 		holder := func(ctx SpecContext, session auth.Session) control.Subject {
 			GinkgoHelper()
-			c := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &c)
-			})).To(Succeed())
+			c := createVirtual(ctx, telem.Float32T)
 			client, server := newStreams(ctx)
 			done := make(chan error, 1)
 			go func() { done <- apiSvc.Write(sessionCtx(ctx, session), server) }()
@@ -951,14 +900,7 @@ var _ = Describe("Framer", func() {
 		DescribeTable(
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
-				c := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float32T,
-					Virtual:  virtual,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).Create(ctx, &c)
-				})).To(Succeed())
+				c := createChannel(ctx, channel.Channel{DataType: telem.Float32T, Virtual: virtual})
 				name := c.Name + " writer"
 				entry := HaveField("Variant", And(
 					BeAssignableToTypeOf(installation.WriterActivity{}),
@@ -1081,21 +1023,9 @@ var _ = Describe("Framer", func() {
 		// newValidating opens a service that encodes validation errors for the client.
 		newValidating := func() *apiframer.Service {
 			GinkgoHelper()
-			return MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				Namer:       namer,
-				DB:          db,
-				Framer:      framerSvc,
-				Channel:     channelSvc,
-				Calculation: svc.Calculation,
-				RBAC:        rbacSvc,
-				Errors:      errors.NewCodec(validate.ErrorProvider()),
-				User:        userSvc,
-				APIKey:      svc.APIKey,
-				Password:    svc.Password,
-				Rack:        svc.Rack,
-				Task:        svc.Task,
-				Activity:    svc.Activity,
-			}))
+			return openService(svc, db, apiframer.ServiceConfig{
+				Errors: errors.NewCodec(validate.ErrorProvider()),
+			})
 		}
 
 		It("Should send the error of a write to the client as a validation error", func(
@@ -1242,18 +1172,10 @@ var _ = Describe("Framer", func() {
 			) {
 				data := createStored(ctx, telem.Float32T)
 				keys := channel.Keys{data.Key()}
-				u := MustSucceed(rbactestutil.CreateUser(
-					ctx, db, rbacSvc, userSvc,
-					user.User{Name: "api-framer-" + uuid.New().String()},
-				))
-				MustSucceed(rbactestutil.Grant(
-					ctx, db, rbacSvc, userSvc, u.Key,
-					actions,
-					append(
-						svcframer.ResourceIDs(keys),
-						channel.ResourceIDsFromKeys(keys)...,
-					)...,
-				))
+				u := createUserWith(ctx, actions, append(
+					svcframer.ResourceIDs(keys),
+					channel.ResourceIDsFromKeys(keys)...,
+				)...)
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				subject := subjectCtx(ctx, u.ResourceID())
@@ -1335,27 +1257,9 @@ var _ = Describe("Framer", func() {
 						nodeDB = node.DB
 						l = MustOpenContext(layer.Open(ctx, node))
 						StartRun(l.Framer.Run)
-						api = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-							Namer: MustSucceed(apichannel.NewNamer(
-								apichannel.NamerConfig{
-									DB:      nodeDB,
-									Channel: l.Channel,
-									RBAC:    l.RBAC,
-								},
-							)),
-							DB:          nodeDB,
-							Framer:      l.Framer,
-							Channel:     l.Channel,
-							Calculation: l.Calculation,
-							RBAC:        l.RBAC,
-							Errors:      errors.NewCodec(auth.ErrorProvider()),
-							User:        l.User,
-							APIKey:      l.APIKey,
-							Password:    l.Password,
-							Rack:        l.Rack,
-							Task:        l.Task,
-							Activity:    l.Activity,
-						}))
+						api = openService(l, nodeDB, apiframer.ServiceConfig{
+							Errors: errors.NewCodec(auth.ErrorProvider()),
+						})
 						data = channel.Channel{
 							Name:     UniqueChannelName(),
 							DataType: telem.Int64T,
@@ -1530,22 +1434,8 @@ var _ = Describe("Framer", func() {
 			"Should store the samples of a writer that stamps on arrival, for a subject "+
 				"that may create only its channel",
 			func(ctx SpecContext) {
-				data := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float32T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).Create(ctx, &data)
-				})).To(Succeed())
-				u := MustSucceed(rbactestutil.CreateUser(
-					ctx, db, rbacSvc, userSvc,
-					user.User{Name: "api-framer-" + uuid.New().String()},
-				))
-				MustSucceed(rbactestutil.Grant(
-					ctx, db, rbacSvc, userSvc, u.Key,
-					[]access.Action{access.ActionCreate},
-					svcframer.ResourceIDs(channel.Keys{data.Key()})...,
-				))
+				data := createStored(ctx, telem.Float32T)
+				u := createUserWith(ctx, []access.Action{access.ActionCreate}, svcframer.ResourceIDs(channel.Keys{data.Key()})...)
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() {
@@ -1699,37 +1589,10 @@ var _ = Describe("Framer", func() {
 		// BeforeEach.
 		open := func(ctx SpecContext) {
 			GinkgoHelper()
-			records = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.JSONT,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &records)
-			})).To(Succeed())
-			other = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
+			records = createVirtual(ctx, telem.JSONT)
+			other = createVirtual(ctx, telem.Float32T)
 			keys := channel.Keys{records.Key(), other.Key()}
-			svc := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				Namer:       namer,
-				DB:          db,
-				Framer:      framerSvc,
-				Channel:     channelSvc,
-				Calculation: svc.Calculation,
-				RBAC:        rbacSvc,
-				Errors:      errors.NewCodec(),
-				User:        userSvc,
-				APIKey:      svc.APIKey,
-				Password:    svc.Password,
-				Rack:        svc.Rack,
-				Task:        svc.Task,
-				Activity:    svc.Activity,
+			svc := openService(svc, db, apiframer.ServiceConfig{
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
@@ -1739,7 +1602,7 @@ var _ = Describe("Framer", func() {
 						return resource.ParseID(id)
 					}},
 				},
-			}))
+			})
 			u := createUserGranted(
 				ctx,
 				append(svcframer.ResourceIDs(keys), readable)...,
@@ -1845,7 +1708,7 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should deny a calculated channel whose input the subject cannot read",
 				func(ctx SpecContext) {
-					calc := createCalculated(ctx, createVirtual(ctx))
+					calc := createCalculated(ctx, createVirtual(ctx, telem.Float32T))
 					u := calcReader(ctx, calc)
 					_, done := stream(
 						subjectCtx(ctx, u.ResourceID()),
@@ -1859,7 +1722,7 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should end the stream on a later request for an unreadable channel",
 				func(ctx SpecContext) {
-					readable, secret := createVirtual(ctx), createVirtual(ctx)
+					readable, secret := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
 					streamer, done := stream(
 						readerCtx(ctx, readable),
 						channel.Keys{readable.Key()},
@@ -1878,7 +1741,7 @@ var _ = Describe("Framer", func() {
 			It(
 				"Should apply a later request that adds a channel the subject can read",
 				func(ctx SpecContext) {
-					first, second := createVirtual(ctx), createVirtual(ctx)
+					first, second := createVirtual(ctx, telem.Float32T), createVirtual(ctx, telem.Float32T)
 					streamer, _ := stream(
 						readerCtx(ctx, first, second),
 						channel.Keys{first.Key()},
@@ -1988,20 +1851,9 @@ var _ = Describe("Framer", func() {
 			ch channel.Channel,
 		) (frame.Frame, channel.Key) {
 			GinkgoHelper()
-			client, server := freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](ctx)
-			done := make(chan error, 1)
-			go func() { done <- apiSvc.Stream(ctx, server) }()
-			DeferCleanup(func() {
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-			})
-			Expect(client.Send(apiframer.StreamerRequest{
+			client := openStream(ctx, apiframer.StreamerRequest{
 				Keys: channel.Keys{ch.Key()},
-			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			})
 			clock := write(spec, 10*telem.SecondTS)
 			return MustSucceed(client.Receive()).Frame, clock
 		}
@@ -2207,22 +2059,11 @@ var _ = Describe("Framer", func() {
 		It("Should stream the time of a channel that a key update adds", func(
 			ctx SpecContext,
 		) {
-			other := createVirtual(ctx)
+			other := createVirtual(ctx, telem.Float32T)
 			sCtx := readerCtx(ctx, other, data)
-			client, server := freightertestutil.NewStreams[
-				apiframer.StreamerRequest,
-				apiframer.StreamerResponse,
-			](sCtx)
-			done := make(chan error, 1)
-			go func() { done <- apiSvc.Stream(sCtx, server) }()
-			DeferCleanup(func() {
-				Expect(client.CloseSend()).To(Succeed())
-				Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
-			})
-			Expect(client.Send(apiframer.StreamerRequest{
+			client := openStream(sCtx, apiframer.StreamerRequest{
 				Keys: channel.Keys{other.Key()},
-			})).To(Succeed())
-			Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+			})
 			Expect(client.Send(apiframer.StreamerRequest{
 				Keys:         channel.Keys{other.Key(), data.Key()},
 				AckRequested: true,

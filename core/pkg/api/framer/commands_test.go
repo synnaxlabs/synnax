@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,14 +61,7 @@ var _ = Describe("Task commands", func() {
 		objects ...resource.ID,
 	) resource.ID {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
-			Name: "api-framer-" + uuid.New().String(),
-		}))
-		MustSucceed(rbactestutil.Grant(
-			ctx, db, rbacSvc, userSvc, u.Key,
-			access.AllActions,
-			resource.ID{Type: resource.TypeFramer},
-		))
+		u := createUserWith(ctx, access.AllActions, resource.ID{Type: resource.TypeFramer})
 		if len(objects) > 0 {
 			MustSucceed(rbactestutil.Grant(
 				ctx, db, rbacSvc, userSvc, u.Key,

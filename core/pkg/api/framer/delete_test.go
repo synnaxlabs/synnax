@@ -10,19 +10,15 @@
 package framer_test
 
 import (
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -32,10 +28,7 @@ var _ = Describe("Delete by keys and names", func() {
 	// whether it still holds data.
 	written := func(ctx SpecContext) (channel.Channel, func() bool) {
 		GinkgoHelper()
-		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := createStored(ctx, telem.Float32T)
 		keys := channel.Keys{ch.Key()}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
 			Start:          telem.SecondTS,
@@ -104,18 +97,7 @@ var _ = Describe("Delete by keys and names", func() {
 	It("Should delete by name the data that the subject can delete but not retrieve",
 		func(ctx SpecContext) {
 			ch, hasData := written(ctx)
-			u := MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
-			MustSucceed(rbactestutil.Grant(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				u.Key,
-				[]access.Action{access.ActionDelete},
-				svcframer.ResourceIDs(channel.Keys{ch.Key()})...,
-			))
+			u := createUserWith(ctx, []access.Action{access.ActionDelete}, svcframer.ResourceIDs(channel.Keys{ch.Key()})...)
 			Expect(apiSvc.Delete(
 				subjectCtx(ctx, u.ResourceID()),
 				db,

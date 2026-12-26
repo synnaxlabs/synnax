@@ -59,7 +59,6 @@ const rootUsername = "api-framer-suite-root"
 
 var (
 	apiSvc     *apiframer.Service
-	namer      *apichannel.Namer
 	framerSvc  *svcframer.Service
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
@@ -116,32 +115,46 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
-	namer = MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-		DB:      db,
-		Channel: svc.Channel,
-		RBAC:    svc.RBAC,
-	}))
-	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:       namer,
-		DB:          db,
-		Framer:      svc.Framer,
-		Channel:     svc.Channel,
-		Calculation: svc.Calculation,
-		RBAC:        svc.RBAC,
-		Records:     svc.Signals.Records(),
-		Errors:      errors.NewCodec(),
-		User:        svc.User,
-		APIKey:      svc.APIKey,
-		Password:    svc.Password,
-		Rack:        svc.Rack,
-		Task:        svc.Task,
-		Activity:    svc.Activity,
-	}))
+	apiSvc = openService(svc, db, apiframer.ServiceConfig{
+		Records: svc.Signals.Records(),
+	})
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
 		Entry(&root).
 		Exec(ctx, db)).To(Succeed())
 })
+
+// openService returns the frame API on l, whose records db holds. Each of overrides
+// replaces the fields that it sets.
+func openService(
+	l *service.Layer,
+	db *gorp.DB,
+	overrides ...apiframer.ServiceConfig,
+) *apiframer.Service {
+	GinkgoHelper()
+	base := apiframer.ServiceConfig{
+		Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+			DB:      db,
+			Channel: l.Channel,
+			RBAC:    l.RBAC,
+		})),
+		DB:          db,
+		Framer:      l.Framer,
+		Channel:     l.Channel,
+		Calculation: l.Calculation,
+		RBAC:        l.RBAC,
+		Errors:      errors.NewCodec(),
+		User:        l.User,
+		APIKey:      l.APIKey,
+		Password:    l.Password,
+		Rack:        l.Rack,
+		Task:        l.Task,
+		Activity:    l.Activity,
+	}
+	return MustSucceed(apiframer.NewService(
+		append([]apiframer.ServiceConfig{base}, overrides...)...,
+	))
+}
 
 // rootCtx returns a context with the suite's root user installed as the request
 // subject. The root user holds the Owner role, so every access check passes.
@@ -163,17 +176,50 @@ func sessionCtx(ctx SpecContext, session auth.Session) freighter.Context {
 	return fCtx
 }
 
-// createUserGranted creates a user that may retrieve the objects.
-func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
+// createChannel creates ch, with a new name when it has none, and returns it.
+func createChannel(ctx SpecContext, ch channel.Channel) channel.Channel {
+	GinkgoHelper()
+	if ch.Name == "" {
+		ch.Name = UniqueChannelName()
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
+
+// createStored creates a channel of data type dt whose samples the Core stores.
+func createStored(ctx SpecContext, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	return createChannel(ctx, channel.Channel{DataType: dt})
+}
+
+// createVirtual creates a virtual channel of data type dt.
+func createVirtual(ctx SpecContext, dt telem.DataType) channel.Channel {
+	GinkgoHelper()
+	return createChannel(ctx, channel.Channel{DataType: dt, Virtual: true})
+}
+
+// createUserWith creates a user that may do actions on the objects.
+func createUserWith(
+	ctx SpecContext,
+	actions []access.Action,
+	objects ...resource.ID,
+) user.User {
 	GinkgoHelper()
 	u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
 		Name: "api-framer-" + uuid.New().String(),
 	}))
-	actions := []access.Action{access.ActionRetrieve}
 	MustSucceed(
 		rbactestutil.Grant(ctx, db, rbacSvc, userSvc, u.Key, actions, objects...),
 	)
 	return u
+}
+
+// createUserGranted creates a user that may retrieve the objects.
+func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
+	GinkgoHelper()
+	return createUserWith(ctx, []access.Action{access.ActionRetrieve}, objects...)
 }
 
 var testSubject = control.Subject{Name: "test_writer"}
