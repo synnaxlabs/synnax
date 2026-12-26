@@ -32,7 +32,7 @@ interface SortInfo {
 }
 
 const SORTS: Record<Sort, SortInfo> = {
-  severity: { name: "Severity", icon: <Icon.Status /> },
+  severity: { name: "Severity", icon: <Icon.Warning /> },
   newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
   oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
   name: { name: "Name", icon: <Icon.Text /> },
