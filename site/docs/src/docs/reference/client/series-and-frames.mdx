@@ -376,7 +376,8 @@ const first: number = numbers.at(0, true);
 ```
 
 `as` takes `"number"`, `"bigint"`, `"string"`, or `"boolean"`. For `"number"`,
-`"bigint"`, and `"boolean"`, it throws when the data type does not match:
+`"bigint"`, and `"boolean"`, it throws when the data type does not match. For
+`"string"`, it throws on a `bytes` or `video` series:
 
 ```
 cannot convert series of type string to number
