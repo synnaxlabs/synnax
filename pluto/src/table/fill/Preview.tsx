@@ -7,14 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Text } from "@synnaxlabs/lyra/text";
-import { math, type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
-import { CSS } from "@/css";
 import { type Extent, planOf, sourcesOf } from "@/table/fill/plan";
 import { byName } from "@/table/fill/useFill";
+import { Preview as Base } from "@/table/preview";
 import { useCurrent } from "@/table/queries";
 
 export interface PreviewProps {
@@ -53,34 +52,12 @@ export const Preview = ({
   });
   if (held == null || plan == null) return null;
   const { grown, cells } = plan;
-  const columns = grown.columns.map(({ size }) => size);
-  const rows = grown.rows.map(({ size }) => size);
   return (
-    <div className={CSS.B("table-preview")} style={{ left: origin.x, top: origin.y }}>
-      {cells.map(({ x, y, labels }) => (
-        <div
-          key={`${x}-${y}`}
-          className={CSS.BE("table-preview", "cell")}
-          style={{
-            left: math.sum(columns.slice(0, x)),
-            top: math.sum(rows.slice(0, y)),
-            width: columns[x],
-            height: rows[y],
-          }}
-        >
-          {labels.map(({ text, empty }, i) => (
-            <Text.Text
-              key={i}
-              level="small"
-              color={10}
-              status={empty ? "warning" : undefined}
-              overflow="nowrap"
-            >
-              {text}
-            </Text.Text>
-          ))}
-        </div>
-      ))}
-    </div>
+    <Base.Cells
+      cells={cells}
+      rowSizes={grown.rows.map(({ size }) => size)}
+      colSizes={grown.columns.map(({ size }) => size)}
+      origin={origin}
+    />
   );
 };

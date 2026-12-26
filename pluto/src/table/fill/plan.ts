@@ -15,7 +15,8 @@ import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { namesAfter, textAfter } from "@/table/fill/series";
 import { formatOf, setCellFill } from "@/table/format";
-import { addCols, addRows } from "@/table/insert";
+import { addCols, addRows, clearCopy } from "@/table/insert";
+import type { Preview } from "@/table/preview";
 import { type Block, blockOf, layoutOf } from "@/table/queries";
 
 /** How far a fill goes past the selected block. */
@@ -25,17 +26,11 @@ export interface Extent {
   count: number;
 }
 
-/** What the preview of a fill writes in a cell. */
-export interface Label {
-  text: string;
-  /** Whether the cell stays without this channel. */
-  empty: boolean;
-}
-
 /** A cell that a fill changes. */
 export interface PlannedCell extends xy.XY {
   key: string;
-  labels: Label[];
+  /** The names and texts that the cell gets. */
+  labels: Preview.Label[];
 }
 
 /** What a fill does to a table. */
@@ -125,7 +120,7 @@ const addLike = (
   const actions: table.Action[] = [];
   let current = t;
   for (const like of likes) {
-    const added = add(current, { like });
+    const added = add(current, { like, clear: clearCopy });
     actions.push(...added);
     current = table.reduceAll(current, added).next;
   }
@@ -219,19 +214,19 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
     for (const { to, from, cycle } of steps) {
       const position = at(lane, start[dir] + to);
       const source = line[from];
-      const labels: Label[] = [];
+      const labels: Preview.Label[] = [];
       let config = Cell.mapChannels(source.config, (key, slot) => {
         const channel = sources.get(key);
         if (channel == null) return key;
         const fits = namesAfter(slots.get(slot) ?? [], from, cycle);
         if (fits.length === 1 && fits[0] === channel.name) {
-          labels.push({ text: channel.name, empty: false });
+          labels.push({ text: channel.name });
           return key;
         }
         const found = find(fits, channel);
         if (found == null) return 0;
         if (found.length === 1) {
-          labels.push({ text: found[0].name, empty: false });
+          labels.push({ text: found[0].name });
           return found[0].key;
         }
         const text = found.length === 0 ? "No channel" : `${found.length} channels fit`;
@@ -241,7 +236,7 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
       });
       const text = textAfter(texts, from, cycle);
       if (texts[from] != null) config = Cell.setText(config, text);
-      if (labels.length === 0 && text !== "") labels.push({ text, empty: false });
+      if (labels.length === 0 && text !== "") labels.push({ text });
 
       const { x, y } = position;
       const target = grown.rows[y].cells[x];

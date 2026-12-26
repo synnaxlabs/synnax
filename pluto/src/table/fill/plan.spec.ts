@@ -306,12 +306,15 @@ describe("a fill of a table", () => {
       ]);
     });
 
-    it("should leave the other cells of a new row without content", () => {
-      const t = tableOf([[text("Heater 1"), readout(HT_1)]]);
-      expect(shown(fill(t, ["b1"], 1))).toEqual([
-        ["Heater 1", "ht_1"],
-        ["", "ht_2"],
+    it("should leave the other cells of a new row without content or units", () => {
+      const t = tableOf([[text("Heater 1"), readout(HT_1), readout(HT_3)]]);
+      const plan = fill(t, ["b1"], 1);
+      expect(shown(plan)).toEqual([
+        ["Heater 1", "ht_1", "ht_3"],
+        ["", "ht_2", "none"],
       ]);
+      const [, second, third] = plan.next.rows[1].cells.map(({ config }) => config);
+      expect([second, third]).toMatchObject([{ units: "degC" }, { units: "" }]);
     });
 
     it("should add columns", () => {

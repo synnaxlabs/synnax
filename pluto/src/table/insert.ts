@@ -27,6 +27,13 @@ export interface InsertOptions {
   clear?: (config: Cell.Config) => Cell.Config;
 }
 
+/**
+ * @returns the config of a new cell that gets a channel. It takes the look of the cell
+ * beside it, but not the settings that describe the channel of that cell.
+ */
+export const clearCopy = (config: Cell.Config): Cell.Config =>
+  Cell.clearChannelFacts(Cell.clearContent(config));
+
 const copyCell = (
   { config, fillColor, borders }: table.Cell,
   sides: location.Outer[],
