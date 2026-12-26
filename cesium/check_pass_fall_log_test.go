@@ -955,6 +955,28 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 	)
 
 	It(
+		"Should report no cut when a delete takes the samples of the clock before the cut",
+		func(ctx SpecContext) {
+			stamps := []int64{10, 20, 30, 25, 40}
+			_, _, logs, _ := changeDuringPass(
+				ctx,
+				false,
+				[]oldlayout.Key{
+					fallenKey(1, 1, stamps, [2]int{0, 5}),
+					fallenKey(2, 1, stamps, [2]int{0, 5}),
+				},
+				func(db *cesium.DB) {
+					keys := []cesium.ChannelKey{1, 2}
+					Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRangeMax)).
+						To(Succeed())
+				},
+			)
+			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
+			Expect(counted(logs, riseCut)()).To(BeZero())
+		},
+	)
+
+	It(
 		"Should keep the new samples of a key on a second clock when the pass cuts its "+
 			"first clock at the same times",
 		func(ctx SpecContext) {
