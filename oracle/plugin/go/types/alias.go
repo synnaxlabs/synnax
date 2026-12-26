@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -64,9 +65,19 @@ type aliasDecl struct {
 type aliasConst struct{ Name, Type, Target, Doc string }
 
 type aliasData struct {
+	*imports.Manager
 	Package string
-	Import  string
 	Types   []aliasDecl
+}
+
+// SingleImport returns the path of the file's only import, which renders without an
+// import block, or "" when the file has more than one.
+func (d aliasData) SingleImport() string {
+	nonStd := d.NonStdImports()
+	if len(d.StdImports()) > 0 || len(nonStd) != 1 || nonStd[0].NeedsAlias() {
+		return ""
+	}
+	return nonStd[0].Path
 }
 
 // newAliasTemplateData returns the template data that resolves types for the alias file
@@ -118,10 +129,8 @@ func (g *aliasFileGenerator) GenerateFile(
 		importPath = versionedPath
 	}
 	prefix := naming.DerivePackageName(importPath)
-	ad := &aliasData{
-		Package: emitPkg,
-		Import:  resolveGoImportPath(importPath, ctx.RepoRoot),
-	}
+	ad := &aliasData{Manager: data.Manager, Package: emitPkg}
+	ad.AddExternal(resolveGoImportPath(importPath, ctx.RepoRoot))
 
 	for _, d := range orderDecls(
 		ctx.Table, nil, ctx.TypeDefs, ctx.Enums, ctx.Structs, ctx.Unions,
@@ -145,6 +154,11 @@ func (g *aliasFileGenerator) GenerateFile(
 	// file would leave an unused import.
 	if len(ad.Types) == 0 {
 		return "", nil
+	}
+	if conflicts := ad.Conflicts(); len(conflicts) > 0 {
+		return "", errors.Newf(
+			"unresolvable import alias conflicts in %s: %v", ctx.OutputPath, conflicts,
+		)
 	}
 	var buf bytes.Buffer
 	if err := aliasTemplate.Execute(&buf, ad); err != nil {
@@ -299,7 +313,7 @@ var aliasTemplate = template.Must(template.New("go-alias").
 
 package {{.Package}}
 
-import "{{.Import}}"
+{{with .SingleImport}}import "{{.}}"{{else}}` + imports.Block + `{{end}}
 {{range .Types}}
 {{- if .Doc}}
 {{formatDoc .Name .Doc}}

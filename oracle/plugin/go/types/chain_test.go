@@ -1101,6 +1101,52 @@ Doc struct {
 	})
 })
 
+var _ = Describe("Versioned type with a constraint from another schema", func() {
+	It("Should import the constraint's package in each alias file", func() {
+		const livePath = "schemas/synnax/doc.oracle"
+		const imp = `
+import "schemas/synnax/size"
+`
+		const doc = `
+Doc struct<T extends size.Size> {
+	key uuid @key
+	value T
+}
+`
+		resp := chainGenerate(
+			gotypes.New(gotypes.DefaultOptions()),
+			map[string]string{
+				"schemas/synnax/size.oracle": `
+@go output "core/size"
+
+Size enum {
+	small = "small"
+	large = "large"
+}
+`,
+				"schemas/synnax/versions/doc/v0.oracle": imp + doc,
+				livePath: imp + `
+@go output "core/doc"
+` + doc,
+			},
+			livePath,
+			"doc",
+		)
+		for _, path := range []string{
+			"core/doc/types.gen.go",
+			"core/doc/versions/types.gen.go",
+		} {
+			Expect(generatedFile(resp, path)).To(
+				ContainSubstring(`"github.com/synnaxlabs/synnax/core/size"`),
+				path,
+			)
+		}
+		Expect(generatedFile(resp, "core/doc/types.gen.go")).To(
+			ContainSubstring("type Doc[T size.Size] = versions.Doc[T]"),
+		)
+	})
+})
+
 var _ = Describe("Frozen enum that the live file omits", func() {
 	generate := func(v0, v1, live string) *plugin.Response {
 		GinkgoHelper()
