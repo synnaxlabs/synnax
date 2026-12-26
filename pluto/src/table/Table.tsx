@@ -264,6 +264,7 @@ export const Table = ({
       onRemoveRow={removeRow}
       onRemoveCol={removeCol}
       onEraseCells={eraseSelected}
+      onSelectAll={selection.selectAll}
       extra={extraMenuItems}
     />
   );

@@ -67,10 +67,12 @@
 
     /* A drag across cells selects the cells, not their text. */
     &.lyra--editable .pluto-table__cell {
+        -webkit-user-select: none;
         user-select: none;
     }
 
     &.lyra--editable .pluto-table__cell [contenteditable="true"] {
+        -webkit-user-select: text;
         user-select: text;
     }
 

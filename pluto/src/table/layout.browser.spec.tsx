@@ -285,7 +285,7 @@ describe("Table layout", () => {
     const LONG = "Oxidizer tank pressure, upstream";
     const LABEL = "Open the main vent valve";
 
-    /** Renders one column for each config, all 50 px wide, with the text below under it. */
+    /** Renders a 50 px column for each config, with the text `below` under it. */
     const renderNarrow = async (
       configs: table.CellConfig[],
       { below = "a", selected }: { below?: string; selected?: string[] } = {},
