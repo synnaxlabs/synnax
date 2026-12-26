@@ -1101,38 +1101,47 @@ describe("Auth login", () => {
       "a wrong password",
       new InvalidCredentialsError("invalid credentials"),
       "Incorrect username or password.",
+      "error",
     ],
     [
       "an ended session",
       new SessionEndedError("session ended"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an invalid token",
       new InvalidTokenError("invalid token"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an expired token",
       new ExpiredTokenError("expired token"),
       "Your session ended. Log in again.",
+      "warning",
     ],
     [
       "an unknown auth error",
       new AuthError("authentication service unavailable"),
       "authentication service unavailable",
+      "error",
     ],
-  ])("should explain %s under the Log in button", async (_, error, message) => {
-    const container = await renderRejected(error);
-    const note = getBySelector(container, ERROR);
-    expect(note.textContent).toBe(message);
-    expect(note.classList).not.toContain(GHOST);
-    // an invite code control may sit between them on a Core that accepts passwords
-    const button = screen.getByRole("button", { name: /Log in/ });
-    expect(
-      button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
+  ])(
+    "should explain %s under the Log in button",
+    async (_, error, message, variant) => {
+      const container = await renderRejected(error);
+      const note = getBySelector(container, ERROR);
+      expect(note.textContent).toBe(message);
+      expect(note.classList).toContain(`lyra--${variant}`);
+      expect(note.classList).not.toContain(GHOST);
+      // an invite code control may sit between them on a Core that accepts passwords
+      const button = screen.getByRole("button", { name: /Log in/ });
+      expect(
+        button.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   it("should explain a rejected provider login on a passwordless Core", async () => {
     const core = await serveAuth(["oidc"], [PROVIDER]);

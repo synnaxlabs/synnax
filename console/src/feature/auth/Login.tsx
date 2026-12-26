@@ -71,19 +71,28 @@ const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
   size: "large",
 };
 
-/** Says why the Core refused a login, or undefined when no login failed. */
-const errorMessage = (status: connection.Status): string | undefined => {
+interface Notice {
+  variant: "error" | "warning";
+  message: string;
+}
+
+/**
+ * Says why the Core refused a login, or undefined when no login failed. An ended
+ * session is a warning, as no attempt of the user failed.
+ */
+const noticeOf = (status: connection.Status): Notice | undefined => {
   if (status.variant !== "error" || status.details.reason !== "auth") return undefined;
   const { error } = status.details;
   if (error == null || MissingCredentialsError.matches(error)) return undefined;
-  if (InvalidCredentialsError.matches(error)) return "Incorrect username or password.";
+  if (InvalidCredentialsError.matches(error))
+    return { variant: "error", message: "Incorrect username or password." };
   if (
     InvalidTokenError.matches(error) ||
     ExpiredTokenError.matches(error) ||
     SessionEndedError.matches(error)
   )
-    return "Your session ended. Log in again.";
-  return error.message;
+    return { variant: "warning", message: "Your session ended. Log in again." };
+  return { variant: "error", message: error.message };
 };
 
 const fromCore = (error: unknown): boolean =>
@@ -309,7 +318,12 @@ export const Login = (): ReactElement => {
     pending: providersPending,
     retry: retryProviders,
   } = Core.useProviders(target, oidcAccepted);
-  const loginMessage = redeemRefusal ?? (left ? undefined : errorMessage(status));
+  const loginNotice: Notice | undefined =
+    redeemRefusal != null
+      ? { variant: "error", message: redeemRefusal }
+      : left
+        ? undefined
+        : noticeOf(status);
   const passwordFormRef = useRef<HTMLFormElement>(null);
   const providersRef = useRef<HTMLDivElement>(null);
   // a retry that succeeds unmounts the focused Try again button
@@ -331,7 +345,7 @@ export const Login = (): ReactElement => {
   }, [providersPending, providersError]);
   // with no password form, no login can start until the providers load
   const providersFailure =
-    providersError != null && (loginMessage == null || !passwordAccepted) ? (
+    providersError != null && (loginNotice == null || !passwordAccepted) ? (
       <ProvidersFailure
         error={providersError}
         pending={providersPending}
@@ -339,7 +353,7 @@ export const Login = (): ReactElement => {
       />
     ) : undefined;
   const providersFailed = providersFailure != null;
-  const message = providersFailed ? undefined : loginMessage;
+  const notice = providersFailed ? undefined : loginNotice;
   const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
@@ -543,20 +557,20 @@ export const Login = (): ReactElement => {
     setStep("cores");
   };
 
-  const errorNote = (
+  const note = (
     <Note.Note
-      variant="error"
+      variant={proxyReason != null ? "error" : (notice?.variant ?? "error")}
       full="x"
       className={CSS.cls(
         CSS.BE("login", "error"),
-        message == null && proxyReason == null && CSS.M("ghost"),
+        notice == null && proxyReason == null && CSS.M("ghost"),
       )}
     >
       <Text.Text level="small" flow>
         {proxyReason != null ? (
           <Core.ProxyReason parts={proxyReason} />
         ) : (
-          (message ?? "\u00a0")
+          (notice?.message ?? "\u00a0")
         )}
       </Text.Text>
     </Note.Note>
@@ -591,11 +605,11 @@ export const Login = (): ReactElement => {
               align="center"
               justify="center"
               grow
-              gap="huge"
+              gap="medium"
               className={CSS.BE("login", "content")}
             >
-              <Flex.Box y align="center" gap="medium" full="x">
-                <Logo.Mark />
+              <Flex.Box y align="center" gap="small" full="x">
+                <Logo.Mark className={CSS.BE("login", "mark")} />
                 {target != null && (
                   <Flex.Box y align="center" gap="tiny" full="x">
                     <Text.Text level="h5" weight={500} color={11} overflow="fade">
@@ -610,9 +624,9 @@ export const Login = (): ReactElement => {
               {reached != null && untrusted ? (
                 <Certificate core={reached} {...certificateRead} />
               ) : (
-                <Flex.Box y align="center" gap="medium" full="x">
+                <Flex.Box y align="center" gap="small" full="x">
                   {inviteShown && (
-                    <Input.Item label="Invite code" full="x" padHelpText>
+                    <Input.Item label="Invite code" full="x">
                       {linked == null ? (
                         <Input.Text
                           value={inviteCode}
@@ -748,7 +762,7 @@ export const Login = (): ReactElement => {
                   )}
                   {passwordAccepted && providersFailure != null
                     ? providersFailure
-                    : errorNote}
+                    : note}
                 </Flex.Box>
               )}
             </Flex.Box>
