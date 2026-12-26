@@ -26,7 +26,7 @@ const AUTHORITY: installation.Authority = {
 export const PRETEND_ENCRYPTED: Partial<installation.State> = {
   addresses: [
     {
-      host: "test-cell-2",
+      host: "localhost",
       port: 9090,
       secure: true,
       loopback: true,
@@ -40,7 +40,8 @@ export const PRETEND_ENCRYPTED: Partial<installation.State> = {
 export const PRETEND_SHARED: Partial<installation.State> = {
   addresses: [
     {
-      host: "test-cell-2",
+      host: "localhost",
+      networkHost: "test-cell-2",
       port: 9090,
       secure: true,
       loopback: false,
@@ -153,13 +154,14 @@ export const pretendSnapshot = (
   state: {
     version: "0.63.0",
     phase: "running",
-    step: "driver",
+    step: "serve",
     process: 412,
     started: ago(TimeSpan.hours(27)),
     updated: TimeStamp.now(),
     addresses: [
       {
-        host: "test-cell-2",
+        host: "localhost",
+        networkHost: "test-cell-2",
         port: 9090,
         secure: false,
         loopback: false,
