@@ -14,9 +14,11 @@ import {
   DataType,
   framer,
   group,
+  PathError,
   project,
   type Synnax,
   user,
+  ValidationError,
 } from "@synnaxlabs/client";
 import {
   builtinsFetches,
@@ -33,7 +35,7 @@ import {
 import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -723,6 +725,147 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).expression).toEqual(
         `return ${source.name} * 3`,
       );
+    });
+
+    it("should create a calculation with the primary input of the form", async () => {
+      const first = await createSource();
+      const second = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(
+          cpath.expression,
+          `return ${first.name} + ${second.name}`,
+        );
+        result.current.form.set(cpath.primary, second.key);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { calculation: calcKey } = result.current.form.value();
+      if (calcKey == null) throw new Error("the form holds no calculation key");
+      expect((await storedOf(calcKey)).primary).toEqual(second.key);
+    });
+
+    it("should load and save the primary input of a calculation", async () => {
+      const first = await createSource();
+      const second = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: first.key,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      expect(result.current.form.value().primary).toEqual(first.key);
+      expect(result.current.form.value().reads).toEqual([first.key, second.key]);
+      act(() => result.current.form.set(cpath.primary, second.key));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).primary).toEqual(second.key);
+    });
+
+    it("should remove the primary input when the form clears it", async () => {
+      const first = await createSource();
+      const second = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: second.key,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      expect(result.current.form.value().primary).toEqual(second.key);
+      act(() => result.current.form.set(cpath.primary, 0));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
+    });
+
+    it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
+      const source = await createSource();
+      const other = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.primary, other.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { calculation: calcKey, primary } = result.current.form.value();
+      if (calcKey == null) throw new Error("the form holds no calculation key");
+      expect((await storedOf(calcKey)).primary).toBeUndefined();
+      expect(primary).toEqual(other.key);
+    });
+
+    it("should refuse to create a calculation with a primary input it does not read", async () => {
+      const source = await createSource();
+      const other = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.primary, other.key);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.variant).toEqual("error");
+      // The error names the path in the form, not in the request.
+      expect(result.current.status.description).toMatch(/^primary: /);
+      const { status } = result.current;
+      if (status.variant !== "error") throw new Error("expected an error status");
+      const { cause } = status.details.error;
+      expect(PathError.matchExact(cause)).toBe(true);
+      expect((cause as PathError).path.slice(0, 1)).toEqual(["calculations"]);
+    });
+
+    it("should report a refused create with no field path as the refusal", async () => {
+      const local = createTestClient();
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      // The Core names no field when it denies an input.
+      const refusal = new ValidationError("the calculation reads itself");
+      vi.spyOn(local.calculations, "create").mockRejectedValueOnce(
+        new PathError(["calculations", "0"], refusal),
+      );
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper: localWrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 2");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      const { status } = result.current;
+      if (status.variant !== "error") throw new Error("expected an error status");
+      expect(status.description).toMatch(/^the calculation reads itself/);
+      expect(status.details.error.message).toEqual(refusal.message);
+      expect(PathError.matchExact(status.details.error.cause)).toBe(true);
+    });
+
+    it("should refuse a primary input that the expression does not read", async () => {
+      const source = await createSource();
+      const other = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.primary, other.key));
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.variant).toEqual("error");
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
     it("should save new operations of a calculated channel and leave its name", async () => {

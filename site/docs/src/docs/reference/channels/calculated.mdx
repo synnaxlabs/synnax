@@ -422,13 +422,23 @@ When you want an output at each sample of one input and at no other time, name t
 input as the primary input. For example, name it to sample a fast pressure at the times
 of a slow weight.
 
-Pass the channel key as `primary` when you create the calculation. To change the primary
-input later, dispatch a `set` action to the calculation. To go back to the times that
-Synnax sets, dispatch a `remove` action for `primary`.
+In code, pass the channel key as `primary` when you create the calculation. To change
+the primary input later, dispatch a `set` action to the calculation. To go back to the
+times that Synnax sets, dispatch a `remove` action for `primary`.
 
-<Client.Tabs
-  unavailable={{ console: "The Console has no field for the primary input." }}
->
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. [Create](#create-a-calculated-channel) or [edit](#edit-a-calculated-channel) a
+   calculated channel.
+2. Under **Primary input**, select the channel. The list shows only the channels that
+   the expression reads.
+3. Click **Create** or **Save**.
+
+To go back to the times that Synnax sets, select **Auto**.
+
+  </Fragment>
 
   <Fragment slot="python">
 
