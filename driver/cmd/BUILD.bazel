@@ -16,6 +16,7 @@ cc_library(
         "clear.cpp",
         "exec.cpp",
         "login.cpp",
+        "openssl.cpp",
         "service.cpp",
         "start.cpp",
         "version.cpp",
@@ -46,6 +47,17 @@ cc_library(
         "//x/cpp/shutdown",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:globals",
+        "@openssl//:fipsinstall",
+    ],
+)
+
+cc_test(
+    name = "openssl_test",
+    size = "small",
+    srcs = ["openssl_test.cpp"],
+    deps = [
+        ":cmd",
+        "@googletest//:gtest_main",
     ],
 )
 

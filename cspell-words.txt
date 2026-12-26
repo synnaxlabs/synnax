@@ -295,6 +295,8 @@ fhttp
 fhttptestutil
 fieldtest
 findstr
+fipsinstall
+fipsmodule
 flatnonzero
 flowmeters
 fmock

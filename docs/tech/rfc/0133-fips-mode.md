@@ -195,14 +195,26 @@ does not start the Driver there.
 The shipped module is one library file, built from the 3.5.9 source as its security
 policy says, and then frozen. The rest of OpenSSL still gets updates. The policy
 requires `openssl fipsinstall` on each computer, which checks the module and writes
-`fipsmodule.cnf`:
+`fipsmodule.cnf`.
 
-- **Embedded Driver**: The Core extracts the module and the setup tool beside the Driver
-  and runs the setup. Several Cores can share the folder, so file names hold a hash of
-  the module, and each file is written under a temporary name and renamed, as
-  `extractBinary` does (`core/pkg/driver/driver.go:1089`). The setup runs again when the
-  checksum does not match. The cleanup of old binaries treats the files as one set.
+Users download one file for the Driver, so the Driver holds both the module and the
+setup command, and no setup tool ships as a file. The setup command is OpenSSL's own
+code for `openssl fipsinstall`, unchanged and linked into the Driver as the hidden
+command `driver openssl fipsinstall`. It adds about 0.1 MB. It always ends its process,
+so the Driver runs it as a second process, with absolute paths and with `OPENSSL_CONF`
+set to an empty file.
+
+- **Unpacking**: In FIPS mode, the Driver writes the module to disk and runs the setup.
+  Several Drivers can share the folder, so file names hold a hash of the module, and
+  each file is written under a temporary name and renamed, as `extractBinary` does
+  (`core/pkg/driver/driver.go:1106`). The setup runs again when the checksum does not
+  match. The cleanup of old binaries treats the files as one set.
 - **Standalone Driver**: `install_service` runs the setup (`driver/daemon/daemon.h`).
+- **Open question for an assessor**: The policy names the `openssl` program. It does not
+  say whether another program with the same code may run the setup, or whether that code
+  may be newer than the module (3.5.10 for the 3.5.9 module today). An assessor must
+  confirm both. If another program may not, the Driver embeds the `openssl` program,
+  unpacks it beside the module, and runs that.
 
 The Driver ignores system OpenSSL settings, and exits when the module is missing or
 fails its self-test.
@@ -225,11 +237,11 @@ which does not run in FIPS mode.
   works. The Console bundles the module and the setup tool, and runs the setup into its
   app data folder when the checksum does not match. The proxy starts before the
   single-instance check (`console/src-tauri/src/main.rs:45`), so two Console processes
-  can run the setup at once: as in the embedded Driver, file names hold a hash of the
-  module, and each file is written under a temporary name and renamed. Like the Driver,
-  the Console links its own OpenSSL 3.5 statically (the `vendored` feature of
-  `openssl-sys`), loads the provider from its app data folder, and ignores system
-  OpenSSL settings, so a system OpenSSL 3.0 or Red Hat's module never takes its place.
+  can run the setup at once: as in the Driver, file names hold a hash of the module, and
+  each file is written under a temporary name and renamed. Like the Driver, the Console
+  links its own OpenSSL 3.5 statically (the `vendored` feature of `openssl-sys`), loads
+  the provider from its app data folder, and ignores system OpenSSL settings, so a
+  system OpenSSL 3.0 or Red Hat's module never takes its place.
 - **Webview crypto**: The login challenge and its random values
   (`console/src/platform/core/oidc.ts:28`) move to a Rust command in both modes. The
   desktop Console keeps tokens in the system keychain, so it has no other WebCrypto use.
@@ -269,7 +281,7 @@ cryptography of the user's browser, Python, or Node, which we do not choose.
   validated module", because NIST does not let a product call itself validated.
 
 No assessor has seen this design. The second start in §2.1, the overlay in §2.3, the
-setup that the Core runs in §2.7, and the Console's proxy and setup in §2.8 need that
+setup that the Driver runs in §2.7, and the Console's proxy and setup in §2.8 need that
 review.
 
 ### 2.10 Warnings
