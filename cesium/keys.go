@@ -37,6 +37,10 @@ type keys struct {
 	// failed holds the failed removal of each deleted key until a later delete of the
 	// key asks for its removal again.
 	failed map[ChannelKey]error
+	// again holds each key of deleting that a Delete asked for after its Drop, before
+	// its directory went. When a removal left the directory, removalEnded then asks Run
+	// to try it again.
+	again set.Set[ChannelKey]
 	// held holds each deleted key that the last removal pass left for other keys to go
 	// first, such as a clock that the segments of deleted channels still use.
 	held set.Set[ChannelKey]
@@ -59,6 +63,7 @@ func newKeys() keys {
 		torn:     set.New[ChannelKey](),
 		deleting: set.New[ChannelKey](),
 		skipped:  set.New[ChannelKey](),
+		again:    set.New[ChannelKey](),
 		failed:   make(map[ChannelKey]error),
 		removed:  make(chan struct{}),
 	}
@@ -117,12 +122,35 @@ func (k *keys) hold(pending set.Set[ChannelKey]) {
 	k.signal()
 }
 
+// askAgain records each key of asked whose delete Run has not finished and whose
+// directory has not gone after its Drop. The caller holds the lock of the keys.
+func (e *engine) askAgain(asked []ChannelKey) {
+	for _, key := range asked {
+		if e.keys.deleting.Contains(key) && e.dropping(key) {
+			e.keys.again.Add(key)
+		}
+	}
+}
+
 // removalEnded ends the removal of key. err is its failure, or the end of Run when
 // stopped is true. dropped is true once the Drop of key is durable. The key is then
-// torn when err left its files.
-func (k *keys) removalEnded(key ChannelKey, dropped, stopped bool, err error) {
+// torn when err left its files. Before Run gets here, the executor can fail to remove
+// the directory, and a Delete can ask for the key again. removalEnded then returns true
+// and does not end the removal, and Run must call dropDir again.
+func (e *engine) removalEnded(
+	key ChannelKey,
+	dropped, stopped bool,
+	err error,
+) (again bool) {
+	k := &e.keys
 	k.Lock()
 	defer k.Unlock()
+	if k.again.Contains(key) {
+		k.again.Remove(key)
+		if _, left := e.droppingKeys(); dropped && err == nil && left.Contains(key) {
+			return true
+		}
+	}
 	if dropped {
 		k.deleting.Remove(key)
 		if err != nil && !errors.Is(err, errUnsynced) {
@@ -135,6 +163,7 @@ func (k *keys) removalEnded(key ChannelKey, dropped, stopped bool, err error) {
 		k.failed[key] = err
 	}
 	k.signal()
+	return false
 }
 
 // end wakes each waitRemoved once the engine stopped, as no removal follows.
