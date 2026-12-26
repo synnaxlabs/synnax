@@ -74,6 +74,14 @@ func (r *segmentRoom) give(name string) {
 	delete(r.sizes, name)
 }
 
+// gave reports whether the room has the space of the removed file name back.
+func (r *segmentRoom) gave(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, holds := r.sizes[name]
+	return !holds
+}
+
 // segmentRoomFS fails each write of a segment file past its room with ErrDiskFull. The
 // removal of a file gives its space back.
 type segmentRoomFS struct {
@@ -229,13 +237,13 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		"before the pass ends", func(ctx SpecContext) {
 		write(ctx, large, 1, 4*block)
 		write(ctx, small, 8*block, 3*block)
-		// The copy of large fits once the file of small is gone. The removal of that
-		// file starts before the copy, which it would wait for otherwise.
-		room.set(10_000, file(small), func() {
+		// The copy of large fits once the room has the space of small back. The removal
+		// of that file starts before the copy, which it would wait for otherwise.
+		held := file(small)
+		room.set(10_000, held, func() {
 			defer GinkgoRecover()
 			release()
-			Eventually(func() map[string]int64 { return files(small) }).
-				Should(BeEmpty())
+			Eventually(func() bool { return room.gave(held) }).Should(BeTrue())
 		})
 		remove(ctx, 8*block, 11*block, small)
 		Eventually(room.removing).Should(BeClosed())
