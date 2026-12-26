@@ -654,14 +654,25 @@ describe("Diagram", () => {
       expect(live.getAttribute("style")).toBe("");
     });
 
-    it("should leave the style of the diagram alone on a pan", async () => {
-      const onViewportChange = await renderFocused(<Slide />);
-      const styles = new MutationObserver(() => {});
-      styles.observe(flowRoot(), { attributeFilter: ["style"] });
+    it("should write no zoom on a pan", async () => {
+      const onViewportChange = await renderFocused(
+        <>
+          <Slide />
+          <div data-testid="live" className={Diagram.LIVE_ZOOM_CLASS} />
+        </>,
+      );
+      const live = screen.getByTestId("live");
+      // The zoom that the diagram opens at settles first.
+      await waitFor(() => expect(live.getAttribute("style")).toBe(""));
+      const onWrite = vi.fn();
+      const styles = new MutationObserver(onWrite);
+      onTestFinished(() => styles.disconnect());
+      for (const el of [flowRoot(), live])
+        styles.observe(el, { attributeFilter: ["style"] });
       onViewportChange.mockClear();
       fireEvent.click(screen.getByRole("button", { name: "Slide" }));
       await waitFor(() => expect(onViewportChange).toHaveBeenCalledOnce());
-      expect(styles.takeRecords()).toEqual([]);
+      expect(onWrite).not.toHaveBeenCalled();
     });
   });
 

@@ -6951,6 +6951,62 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("layers", () => {
+    it("should draw the lines on their own layer in WebKit alone", async () => {
+      await renderSchematic([valve("a", { x: 100, y: 100 })]);
+      const webkit = window.CSS.supports("font: -apple-system-body");
+      expect(getComputedStyle(query(`.${CSS.B("lines")}`)).willChange).toBe(
+        webkit ? "transform" : "auto",
+      );
+    });
+
+    it.each([
+      ["stands still", []],
+      [
+        "moves",
+        [{ key: "spin", part: "fan", motion: { type: "spin" as const, rate: 1 } }],
+      ],
+    ])("should show a label on a drawing that %s", async (_, looks) => {
+      const symbol = await client.schematics.symbols.create({
+        name: `fan_${uuid.create()}`,
+        data: {
+          drawing: {
+            type: "svg",
+            markup:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#ff0000"/><rect class="fan" x="45" y="80" width="10" height="10"/></svg>',
+          },
+          parts: [{ key: "fan", name: "Fan", selectors: [".fan"] }],
+          handles: [{ key: "1", position: { x: 0, y: 0.5 }, orientation: "left" }],
+          states: [],
+          commands: [],
+          looks,
+          interactions: [],
+          scale: 1,
+          strokeScaled: false,
+          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
+        },
+      });
+      const node: NewNode = {
+        key: "f",
+        name: "\u2588\u2588\u2588",
+        position: { x: 100, y: 100 },
+        config: {
+          variant: "symbol",
+          spec: { type: "custom", key: symbol.key },
+          places: {
+            items: [{ item: "label", side: "top", nudge: { x: 0, y: 50 } }],
+            sides: [],
+          },
+        },
+      };
+      await renderSchematic([node], [], [], { editable: false });
+      const label = query(`.${CSS.BE("symbol", "label")}`);
+      const at = center(label);
+      const [[red]] = await pixels([at]);
+      expect(red).toBeLessThan(100);
+    });
+  });
+
   describe("size on screen", () => {
     const NODES = [
       valve("a", { x: 100, y: 100 }),
@@ -6962,6 +7018,13 @@ describe("Schematic editing", () => {
       pipe("aj", ["a", "2"], ["j", "1"]),
       pipe("jb", ["j", "2"], ["b", "1"]),
     ];
+
+    /** dotOf returns the scale on screen of a port of the node. */
+    const dotOf = (node: string): number => {
+      const handle = query(`.react-flow__handle[data-nodeid="${node}"]`);
+      const { scale } = getComputedStyle(handle, "::after");
+      return Number(scale) * new DOMMatrix(viewOf()).a;
+    };
 
     it.each([
       ["tee", [], `.react-flow__node[data-id="j"] .${CSS.B("tee")}`],
@@ -6982,11 +7045,43 @@ describe("Schematic editing", () => {
       const symbol = query('.react-flow__node[data-id="b"]');
       await userEvent.hover(symbol);
       await zoomOut(center(symbol), 20);
-      const dot = getComputedStyle(
-        query('.react-flow__handle[data-nodeid="b"]'),
-        "::after",
+      expect(dotOf("b")).toBeCloseTo(1);
+    });
+
+    it("should hold for a snap guide during a drag", async () => {
+      await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        [],
+        { snap: { disabled: false, mode: "partner" } },
       );
-      expect(Number(dot.scale) * new DOMMatrix(viewOf()).a).toBeCloseTo(1);
+      const from = body("b");
+      const lead = { x: 0, y: 6 };
+      const to = xy.translate(from, lead, {
+        x: 0,
+        y: port("a", "2").y - port("b", "1").y,
+      });
+      await step("pointerdown", from, 1);
+      await step("pointermove", xy.translate(from, lead), 1);
+      await glide(xy.translate(from, lead), to, 1);
+      await zoomOut({ x: 700, y: 450 }, 20);
+      const guide = getComputedStyle(query(".pluto-diagram__snap-guide--x"));
+      expect(Number(guide.getPropertyValue("--pluto-diagram-zoom"))).toBeCloseTo(
+        new DOMMatrix(viewOf()).a,
+      );
+      await step("pointerup", to, 0);
+    });
+
+    it("should hold for every free port while a person draws a pipe", async () => {
+      await renderSchematic(NODES, EDGES);
+      const from = port("a", "1");
+      const to = xy.translate(from, { x: 0, y: -60 });
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      query(`.${CSS.BM("lines", "connecting")}`);
+      await zoomOut(to, 20);
+      expect(dotOf("b")).toBeCloseTo(1);
+      await step("pointerup", to, 0);
     });
   });
 

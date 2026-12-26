@@ -67,6 +67,16 @@ describe("line motion", () => {
     expect(Number(offsets[0])).toBeLessThan(0);
     expect(offsets).toEqual([offsets[0], offsets[0]]);
   });
+  it("should draw packets with no offset from the pattern before them", () => {
+    const m = new Flow.Motion(),
+      t = createTrack();
+    m.update(t, sample, false);
+    m.step(0);
+    m.step(100);
+    expect(t.marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(true);
+    m.update({ ...t, pattern: Flow.DATA }, sample, false);
+    expect(t.marks.firstElementChild?.hasAttribute("stroke-dashoffset")).toBe(false);
+  });
   it("should discard motion when the line loses data", () => {
     const m = new Flow.Motion(),
       t = createTrack();

@@ -138,6 +138,9 @@ export class Motion {
       this.velocity = target;
       this.alpha = target === 0 ? 0 : 1;
       this.last = undefined;
+      // Packets move by their dashes, so they take no offset from an earlier pattern.
+      for (const layer of track.marks.children)
+        layer.removeAttribute("stroke-dashoffset");
     }
     this.target = target;
     this.sample = sample;

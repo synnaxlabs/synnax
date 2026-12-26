@@ -703,7 +703,7 @@ describe("Custom.Drawing layer", () => {
     part: "main",
     motion: { type: "spin", rate: 1 },
   };
-  // Only WebKit on a Mac has this font, and only WebKit gains from the layer.
+  // Only WebKit on Apple systems has this font, and only WebKit gains from the layer.
   const LAYER = window.CSS.supports("font: -apple-system-body") ? "transform" : "auto";
 
   it.each([

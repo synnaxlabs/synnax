@@ -83,6 +83,16 @@
     .pluto-symbol__drawing--moving {
         will-change: transform;
     }
+
+    /* The layer would paint over a label or a readout that sits on the drawing. */
+    .pluto-schematic:not(.lyra--editable)
+        .pluto-grid__item:has(
+            ~ .pluto-drag-handle
+                > .pluto-symbol-primitive
+                > .pluto-symbol__drawing--moving
+        ) {
+        z-index: 1;
+    }
 }
 
 /* A flipped drawing turns its text back, so the text stays readable. Each text sits in
