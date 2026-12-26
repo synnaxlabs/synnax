@@ -102,6 +102,16 @@ export const useRetrieveGranted = (id: resource.ID | resource.ID[]): boolean =>
 export const useUpdateGranted = (id: resource.ID | resource.ID[]): boolean =>
   useGranted({ objects: id, action: "update" });
 
+/**
+ * @returns true once the user is known to lack update access. Unlike a false
+ * {@link useUpdateGranted}, it stays false while the grant loads.
+ */
+export const useUpdateDenied = (id: resource.ID | resource.ID[]): boolean => {
+  const { data, variant } = useResultGranted({ objects: id, action: "update" });
+  if (data == null) return variant !== "loading";
+  return !data;
+};
+
 export const useDeleteGranted = (id: resource.ID | resource.ID[]): boolean =>
   useGranted({ objects: id, action: "delete" });
 

@@ -361,6 +361,52 @@ describe("Access Queries", () => {
     });
   });
 
+  describe("useUpdateDenied", () => {
+    // The client has not logged in at the first render, so the grant is still loading.
+    const recordRenders = (
+      userClient: Synnax,
+    ): { granted: boolean; denied: boolean }[] => {
+      const seen: { granted: boolean; denied: boolean }[] = [];
+      renderHook(
+        () => {
+          const granted = Access.useUpdateGranted(ranger.TYPE_RESOURCE_ID);
+          const denied = Access.useUpdateDenied(ranger.TYPE_RESOURCE_ID);
+          seen.push({ granted, denied });
+        },
+        { wrapper: createSynnaxWrapper({ client: userClient }) },
+      );
+      return seen;
+    };
+
+    const createLoggedOutClient = async (actions: access.Action[]): Promise<Synnax> => {
+      const username = id.create();
+      const role = await client.access.roles.create({
+        name: id.create(),
+        description: "test",
+      });
+      await client.access.policies.create({
+        role: role.key,
+        name: id.create(),
+        objects: [ranger.TYPE_RESOURCE_ID, ...baseObjects],
+        actions,
+      });
+      await createTestUser(client, { role: role.key, username, name: "test test" });
+      return createTestClient({ username, password: "test" });
+    };
+
+    it("should return true only after the grant loads as a denial", async () => {
+      const seen = recordRenders(await createLoggedOutClient(["retrieve"]));
+      expect(seen[0].denied).toBe(false);
+      await waitFor(() => expect(seen.at(-1)?.denied).toBe(true));
+    });
+
+    it("should never return true for a user who can update", async () => {
+      const seen = recordRenders(await createLoggedOutClient(["retrieve", "update"]));
+      await waitFor(() => expect(seen.at(-1)?.granted).toBe(true));
+      expect(seen.some(({ denied }) => denied)).toBe(false);
+    });
+  });
+
   describe("useUpdatable", () => {
     it("should keep only the resources the user can update, as the grants change", async () => {
       const username = id.create();

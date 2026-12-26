@@ -17,7 +17,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
+import { Access, Panel as PlutoPanel, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Symbol } from "@/feature/schematic/symbol";
@@ -45,17 +45,14 @@ const NotEditableContent = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
   const controlState = Session.Schematic.useSelectControlStatus();
-  const { canEdit } = Session.Schematic.useSelectEditable();
   const name = Schematic.useName();
   return (
     <Empty.Action
       message={`${name} is not editable`}
       action={
-        canEdit
-          ? controlState === "acquired"
-            ? "Release control and enable editing"
-            : "Enable editing"
-          : undefined
+        controlState === "acquired"
+          ? "Release control and enable editing"
+          : "Enable editing"
       }
       onClick={() => {
         dispatch(Session.Schematic.setEditable({ key, editable: true }));
@@ -70,6 +67,7 @@ const Internal = (): ReactElement => {
   const activeTab = Session.Schematic.useSelectActiveToolbarTab();
   const name = Schematic.useName();
   const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
+  const updateDenied = Access.useUpdateDenied(schematic.resourceID(key));
   const selected = Session.Schematic.useSelectSelected();
   const changeable = useChangeableSymbols(selected);
   // Another client can edit the configs while the confirm asks, so it reads them again.
@@ -118,9 +116,9 @@ const Internal = (): ReactElement => {
     );
   };
   return (
-    <Base.Content>
+    <Base.Content compact={updateDenied}>
       <Tabs.Frame value={activeTab} onChange={handleTabSelect} grow>
-        <Base.Header>
+        <Base.Header bordered={!updateDenied}>
           <Flex.Box
             x
             align="center"
@@ -163,6 +161,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
           <Flex.Box x align="center" empty>
+            {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
             <Flex.Box
               x
               gap="small"
@@ -206,9 +205,11 @@ const Internal = (): ReactElement => {
             </Tabs.Content>
           </>
         ) : (
-          <Tabs.Content>
-            <NotEditableContent />
-          </Tabs.Content>
+          canEdit && (
+            <Tabs.Content>
+              <NotEditableContent />
+            </Tabs.Content>
+          )
         )}
       </Tabs.Frame>
     </Base.Content>

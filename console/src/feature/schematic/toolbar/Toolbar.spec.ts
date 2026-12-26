@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { RoleClients } from "@synnaxlabs/client/testutil";
 import { Schematic } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -40,6 +41,17 @@ await preloadTab();
 
 describe("Toolbar", () => {
   describe("when the schematic is not editable", () => {
+    it("should show a viewer only the header, with no invitation to edit", async () => {
+      const name = uniqueName("toolbar");
+      await renderSchematic(TabToolbar, {
+        schematic: { name },
+        as: await new RoleClients(client).get("Viewer"),
+      });
+      const header = await screen.findByRole("banner");
+      expect(await within(header).findByText(`${name} is not editable`)).toBeTruthy();
+      expect(screen.queryByText("Enable editing")).toBeNull();
+    });
+
     it("prompts to enable editing and flips the editable state on click", async () => {
       const name = uniqueName("toolbar");
       const { key, store } = await renderSchematic(TabToolbar, {

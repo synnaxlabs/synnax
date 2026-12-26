@@ -57,6 +57,7 @@ const Internal = (): ReactElement => {
   const name = Table.useName();
   const editable = Session.Table.useSelectEditable();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
+  const updateDenied = Access.useUpdateDenied(table.resourceID(key));
   const canEdit = hasUpdatePermission && editable;
   const selectedCellKeys = Session.Table.useSelectSelectedCellKeys();
   const cellsByKey = Table.useCells({ cellKeys: selectedCellKeys });
@@ -78,9 +79,9 @@ const Internal = (): ReactElement => {
     );
   };
   return (
-    <Base.Content>
+    <Base.Content compact={updateDenied}>
       <Tabs.Frame value={tab} onChange={handleTabChange} grow>
-        <Base.Header>
+        <Base.Header bordered={!updateDenied}>
           <Flex.Box x align="center">
             <Breadcrumb.Breadcrumb>
               <Base.TitleSegment>
@@ -109,6 +110,7 @@ const Internal = (): ReactElement => {
             )}
           </Flex.Box>
           <Flex.Box x align="center" empty>
+            {updateDenied && <Base.Message>{name} is not editable</Base.Message>}
             <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
               <Export.ToolbarButton id={table.resourceID(key)} />
               <Core.CopyLinkToolbarButton
@@ -144,9 +146,11 @@ const Internal = (): ReactElement => {
             </Tabs.Content>
           </>
         ) : (
-          <Tabs.Content>
-            <NotEditableContent name={name} />
-          </Tabs.Content>
+          hasUpdatePermission && (
+            <Tabs.Content>
+              <NotEditableContent name={name} />
+            </Tabs.Content>
+          )
         )}
       </Tabs.Frame>
     </Base.Content>
@@ -211,13 +215,11 @@ interface NotEditableContentProps {
 const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => {
   const key = Table.useKey();
   const dispatch = Session.useDispatch();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const isAcquired = Session.Table.useSelectControlIsAcquired();
-  const action = isAcquired ? "Release control and enable editing" : "Enable editing";
   return (
     <Empty.Action
       message={`${name} is not editable`}
-      action={hasUpdatePermission ? action : undefined}
+      action={isAcquired ? "Release control and enable editing" : "Enable editing"}
       onClick={() => dispatch(Session.Table.setEditable({ key, editable: true }))}
     />
   );

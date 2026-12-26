@@ -12,7 +12,6 @@ import "@/feature/arc/editor/toolbar/text/Toolbar.css";
 import { arc } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
@@ -27,8 +26,8 @@ export const Toolbar = (): ReactElement => {
   const name = Arc.useName({ key });
   const TypeIcon = PlatformArc.TYPE_ICONS[Arc.useType()];
   return (
-    <Base.Content>
-      <Base.Header>
+    <Base.Content compact>
+      <Base.Header bordered={false}>
         <Breadcrumb.Breadcrumb level="h5">
           <Base.TitleSegment>
             <TypeIcon />
@@ -45,9 +44,6 @@ export const Toolbar = (): ReactElement => {
           <Core.CopyLinkToolbarButton name={name} resourceID={arc.resourceID(key)} />
         </Flex.Box>
       </Base.Header>
-      <Flex.Box center>
-        <Text.Text status="disabled">No content</Text.Text>
-      </Flex.Box>
     </Base.Content>
   );
 };
