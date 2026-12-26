@@ -9,13 +9,14 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { box, deep, xy } from "@synnaxlabs/x";
+import { type box, deep } from "@synnaxlabs/x";
 import { type RefObject, useEffect, useState } from "react";
 
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
 import { useFill } from "@/table/fill/useFill";
 import { type Block, blockOf, type RowLayout } from "@/table/layout";
+import { pointIn, sizesOf } from "@/table/sizing";
 
 export interface UseProps {
   rows: RowLayout[];
@@ -83,16 +84,8 @@ export const use = ({
     onMove: (_: box.Box, e: PointerEvent) => {
       const { rows, columns, block } = stateRef.current;
       if (extentRef.current == null || ref.current == null || block == null) return;
-      const corner = box.topLeft(box.construct(ref.current));
-      const pointer = xy.translate(xy.construct(e), {
-        x: -corner.x - inset,
-        y: -corner.y - inset,
-      });
-      const sizes = {
-        x: columns.map(({ size }) => size),
-        y: rows.map(({ size }) => size),
-      };
-      const next = extentAt(sizes, block, pointer);
+      const pointer = pointIn(ref.current, inset, e);
+      const next = extentAt(sizesOf({ rows, columns }), block, pointer);
       if (!deep.equal(extentRef.current, next)) setExtent(next);
     },
     onEnd: () => {

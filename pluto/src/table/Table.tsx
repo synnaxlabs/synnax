@@ -14,7 +14,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, math, xy } from "@synnaxlabs/x";
+import { box, type direction, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
   type ReactElement,
@@ -45,7 +45,7 @@ import { Fill } from "@/table/fill";
 import { useFit } from "@/table/fit";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
-import { addCols, addRows, type InsertOptions } from "@/table/insert";
+import { insert, type InsertOptions } from "@/table/insert";
 import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
@@ -63,7 +63,7 @@ import {
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
-import { grow, type Sized } from "@/table/sizing";
+import { grow, type Sized, type Sizes, sizesOf } from "@/table/sizing";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
@@ -100,7 +100,7 @@ const centerOffset = (space: number, cells: number, indicatorSize: number): numb
 
 // useSizes is a hook because the compiler caches a hook's result, which keeps the rows
 // from rendering on each change of the selection.
-const useSizes = (items: Sized[]): number[] => items.map(({ size }) => size);
+const useSizes = (rows: Sized[], columns: Sized[]): Sizes => sizesOf({ rows, columns });
 
 // arrange returns the items in the order that a move in progress gives them.
 const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
@@ -179,7 +179,7 @@ export const Table = ({
   const { dispatch, beginTransaction } = useDispatch();
   const formats = useFormats({ key });
   const gridlines = useGridlines({ key });
-  const { sizes } = Theming.use();
+  const { base, border } = Theming.use().sizes;
   const drawsGrid = gridlines === "always" || (gridlines === "editing" && editable);
   const strokes = Borders.construct(formats, {
     gridlines: drawsGrid,
@@ -188,34 +188,20 @@ export const Table = ({
   const bottomInsets = Borders.bottomInsets(strokes);
   const corners = Borders.corners(strokes, {
     indicators: showIndicators,
-    radius: sizes.border.radius.small * sizes.base,
+    radius: border.radius.small * base,
   });
 
   const getCurrent = useGetCurrent({ key });
   const fit = useFit({ key });
   const setChanged = useSetChanged({ key });
 
-  const addRow = (options: InsertOptions) => {
+  const add = (dir: direction.Direction, options: InsertOptions) => {
     const current = getCurrent();
-    if (current != null) dispatch({ key, actions: addRows(current, options) });
+    if (current != null) dispatch({ key, actions: insert(current, dir, options) });
   };
-  const addCol = (options: InsertOptions) => {
-    const current = getCurrent();
-    if (current != null) dispatch({ key, actions: addCols(current, options) });
-  };
-  const removeRow = (keys: string[]) => {
-    if (keys.length === 0) return;
-    dispatch({
-      key,
-      actions: keys.map((rowKey) => table.removeRow({ key: rowKey })),
-    });
-  };
-  const removeCol = (keys: string[]) => {
-    if (keys.length === 0) return;
-    dispatch({
-      key,
-      actions: keys.map((colKey) => table.removeCol({ key: colKey })),
-    });
+  const remove = (dir: direction.Direction, keys: string[]) => {
+    const action = dir === "y" ? table.removeRow : table.removeCol;
+    dispatch({ key, actions: keys.map((key) => action({ key })) });
   };
   const eraseCells = (cells: string[]) => {
     if (cells.length === 0) return;
@@ -308,10 +294,8 @@ export const Table = ({
       copy,
       paste,
       erase: () => eraseCells(cells),
-      addRows: addRow,
-      addColumns: addCol,
-      removeRows: removeRow,
-      removeColumns: removeCol,
+      insert: add,
+      remove,
     };
     return (
       <LyraMenu.Menu gap="small">
@@ -406,18 +390,18 @@ export const Table = ({
   const consumeRowMoved = rowMove.consumeMoved;
   const consumeColMoved = colMove.consumeMoved;
 
-  const rowSizes = useSizes(rows);
-  const totalRow = math.sum(rowSizes);
-  const colSizes = useSizes(columns);
-  const totalCol = math.sum(colSizes);
+  const sizes = useSizes(rows, columns);
+  const total = { width: math.sum(sizes.x), height: math.sum(sizes.y) };
   const rowShifts = rowMove.move == null ? undefined : Move.shifts(rows, rowMove.move);
   const colShifts =
     colMove.move == null ? undefined : Move.shifts(columns, colMove.move);
   // The lines take the order that a move previews, as its cells do.
   const { move: movedRows } = rowMove;
   const { move: movedCols } = colMove;
-  const drawnRows = arrange(rowSizes, movedRows);
-  const drawnCols = arrange(colSizes, movedCols);
+  const drawnSizes = {
+    x: arrange(sizes.x, movedCols),
+    y: arrange(sizes.y, movedRows),
+  };
   const drawnFormats = arrangeCells(arrange(formats, movedRows), movedCols);
   // An object shared with the lines above would render every row again.
   const drawnStrokes = Borders.construct(drawnFormats, {
@@ -486,13 +470,11 @@ export const Table = ({
 
   const handleColFit = (colKey: string): void => fit(colsOfEdge(colKey));
 
-  const tableStyle = { width: totalCol, height: totalRow };
-
   // One offset feeds the frame's translate and the canvas.
   const liveOffset = centered
     ? {
-        x: centerOffset(width, totalCol, indicatorSize),
-        y: centerOffset(height, totalRow, indicatorSize),
+        x: centerOffset(width, total.width, indicatorSize),
+        y: centerOffset(height, total.height, indicatorSize),
       }
     : xy.ZERO;
   // A live offset would slide a dragged edge out from under the cursor.
@@ -586,7 +568,7 @@ export const Table = ({
             <table
               ref={tableElRef}
               className={CSS.cls(CSS.B("table"), contextMenu.className)}
-              style={tableStyle}
+              style={total}
               onCopy={onCopy}
               onCut={onCut}
               onPaste={editable ? onPaste : undefined}
@@ -647,8 +629,7 @@ export const Table = ({
           <Borders.Overlay
             strokes={drawnStrokes}
             corners={corners}
-            columns={drawnCols}
-            rows={drawnRows}
+            sizes={drawnSizes}
             inset={indicatorSize}
           />
           {selected.length > 0 && (
@@ -656,16 +637,14 @@ export const Table = ({
               className={CSS.BM("table-borders", "selection")}
               strokes={Borders.outline(drawnFormats, selected)}
               corners={corners}
-              columns={drawnCols}
-              rows={drawnRows}
+              sizes={drawnSizes}
               inset={indicatorSize}
             />
           )}
           {fill.block != null && movedRows == null && movedCols == null && (
             <Fill.Handle
               block={fill.block}
-              rowSizes={rowSizes}
-              colSizes={colSizes}
+              sizes={sizes}
               inset={indicatorSize}
               onPointerDown={fill.press}
             />
@@ -674,8 +653,7 @@ export const Table = ({
             <Drop.Overlay
               rows={rows}
               targets={drop.targets}
-              rowSizes={rowSizes}
-              colSizes={colSizes}
+              sizes={sizes}
               corners={corners}
               inset={indicatorSize}
             />
@@ -684,18 +662,18 @@ export const Table = ({
             <Move.Overlay
               direction="y"
               move={rowMove.move}
-              sizes={rowSizes}
+              sizes={sizes.y}
               shifts={rowShifts}
-              span={totalCol}
+              span={total.width}
             />
           )}
           {colMove.move != null && colShifts != null && (
             <Move.Overlay
               direction="x"
               move={colMove.move}
-              sizes={colSizes}
+              sizes={sizes.x}
               shifts={colShifts}
-              span={totalRow}
+              span={total.height}
             />
           )}
           {editable && (
@@ -703,12 +681,12 @@ export const Table = ({
               <AddCountControl
                 className={CSS.BE("table-frame", "add-col")}
                 resourceName="column"
-                onAdd={(count) => addCol({ count })}
+                onAdd={(count) => add("x", { count })}
               />
               <AddCountControl
                 className={CSS.BE("table-frame", "add-row")}
                 resourceName="row"
-                onAdd={(count) => addRow({ count })}
+                onAdd={(count) => add("y", { count })}
               />
             </>
           )}

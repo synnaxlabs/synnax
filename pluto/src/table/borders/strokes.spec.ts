@@ -47,7 +47,7 @@ const createRows = (
 
 const ON = { gridlines: true, indicators: false };
 const OFF = { gridlines: false, indicators: false };
-const SIZES: Borders.Sizes = { columns: [100, 50], rows: [40, 30] };
+const SIZES = { x: [100, 50], y: [40, 30] };
 const SQUARE: Borders.Corners = {
   topLeft: 0,
   topRight: 0,

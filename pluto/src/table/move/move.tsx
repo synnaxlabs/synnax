@@ -9,7 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { box, type direction, math, xy } from "@synnaxlabs/x";
+import { type box, type direction, math, xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -22,7 +22,7 @@ import {
 import { CSS } from "@/css";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
-import { offsetOf } from "@/table/sizing";
+import { offsetOf, pointIn, type Sized } from "@/table/sizing";
 
 /** A move of rows or columns in progress. */
 export interface Plan {
@@ -32,17 +32,11 @@ export interface Plan {
   to: number;
 }
 
-/** A row or column that a move can carry. */
-export interface Item {
-  key: string;
-  size: number;
-}
-
 export interface UseProps {
   /** x moves columns, y moves rows. */
   direction: direction.Direction;
   /** The rows or columns in display order. */
-  items: Item[];
+  items: Sized[];
   /** Keys of the selected rows or columns. A press on one moves them all. */
   selected: string[];
   /** The table element. Rows and columns start one indicator in from its corner. */
@@ -70,11 +64,11 @@ interface Held {
   to: number;
 }
 
-const indicesOf = (items: Item[], keys: string[]): number[] =>
+const indicesOf = (items: Sized[], keys: string[]): number[] =>
   items.flatMap((item, i) => (keys.includes(item.key) ? [i] : []));
 
 // resolve returns where the held items sit in items, or null when none are left.
-const resolve = (items: Item[], { keys, to }: Held): Plan | null => {
+const resolve = (items: Sized[], { keys, to }: Held): Plan | null => {
   const indices = indicesOf(items, keys);
   if (indices.length === 0) return null;
   return { indices, to: Math.min(to, items.length - indices.length) };
@@ -93,12 +87,6 @@ const landing = (sizes: number[], indices: number[], pos: number): number => {
   }
   return to;
 };
-
-// originOf returns where the cells of the table el start along dir. Callers measure on
-// every event, so a scroll during the drag keeps the edges in place. The pressed
-// indicator slides with the preview, so it is no fixed reference.
-const originOf = (el: HTMLElement, dir: direction.Direction): number =>
-  box.topLeft(box.construct(el))[dir] + Indicator.SIZE;
 
 /**
  * Drives moving rows or columns by dragging an indicator. A press on a selected row or
@@ -141,7 +129,7 @@ export const use = ({
       const indices = indicesOf(items, keys);
       const before = indices.filter((i) => i < pressed);
       const edge = offsetOf(sizes, pressed) - math.sum(before.map((i) => sizes[i]));
-      grabRef.current = start[dir] - originOf(ref.current, dir) - edge;
+      grabRef.current = pointIn(ref.current, Indicator.SIZE, start)[dir] - edge;
       heldRef.current = { keys, to: landing(sizes, indices, edge) };
       setHeld(heldRef.current);
       Cursor.setGlobalStyle("grabbing");
@@ -152,7 +140,7 @@ export const use = ({
       const items = itemsRef.current;
       const move = resolve(items, current);
       if (move == null) return;
-      const pos = xy.construct(e)[dir] - originOf(ref.current, dir) - grabRef.current;
+      const pos = pointIn(ref.current, Indicator.SIZE, e)[dir] - grabRef.current;
       const sizes = items.map((item) => item.size);
       const to = landing(sizes, move.indices, pos);
       if (to === current.to) return;

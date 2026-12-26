@@ -18,9 +18,6 @@ import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
 
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
-
 const RESOURCE_NAME = "table";
 const PLURAL_RESOURCE_NAME = "tables";
 
@@ -202,13 +199,7 @@ const createDefaultLayout = (): Pick<table.New, "rows" | "columns"> => {
     { key: id.create(), config },
     { key: id.create(), config },
   ];
-  return {
-    rows: [
-      { size: BASE_ROW_SIZE, cells: cells() },
-      { size: BASE_ROW_SIZE, cells: cells() },
-    ],
-    columns: [{ size: BASE_COL_SIZE }, { size: BASE_COL_SIZE }],
-  };
+  return { rows: [{ cells: cells() }, { cells: cells() }], columns: [{}, {}] };
 };
 
 const { useUpdate: useCreateBase } = Flux.createUpdate<CreateParams, table.Table>({
