@@ -94,11 +94,11 @@ Columns.displayName = "Indicator.Columns";
 
 /** A drag of the edge of a row or column. */
 export interface Resize {
-  /** Shows how far the drag went, in px. */
+  /** Shows the sizes after a drag of this distance, in px. */
   show: (by: number) => void;
-  /** Stores the last size shown. */
+  /** Stores the last sizes shown. */
   commit: () => void;
-  /** Goes back to the size from before the drag. */
+  /** Goes back to the sizes from before the drag. */
   cancel: () => void;
 }
 
