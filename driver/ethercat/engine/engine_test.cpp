@@ -3013,6 +3013,26 @@ TEST_F(EngineCommandAgeTest, SlaveThatReturnsLateDoesNotGetAnOldCommand) {
     EXPECT_EQ(this->sent(0), 8);
 }
 
+/// @brief it should age each command of a transaction from the arrival time given with
+/// it.
+TEST_F(EngineCommandAgeTest, CommandDropsFiveSecondsAfterItsArrival) {
+    const auto writer = this->open_writer();
+    this->wait_until_taken();
+    this->master->set_slave_lost(0, true);
+    this->lose_second();
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const auto tx = writer->open_tx();
+        ASSERT_NIL(tx.write(0, int16_t{8}, now));
+        ASSERT_NIL(tx.write(1, int16_t{9}, now - std::chrono::seconds(3)));
+    }
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 9);
+    this->jump(x::telem::SECOND * 2);
+    ASSERT_EVENTUALLY_EQ(this->sent(1), 0);
+    EXPECT_EQ(this->sent(0), 8);
+    EXPECT_EQ(writer->dropped(), std::vector<size_t>{1});
+}
+
 /// @brief it should send a command to a slave that returns within 5 s.
 TEST_F(EngineCommandAgeTest, SlaveThatReturnsInTimeGetsTheCommand) {
     const auto writer = this->open_writer();

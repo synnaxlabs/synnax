@@ -362,7 +362,10 @@ The icon shows the state of the Core:
   restart of the computer, until an administrator starts it.
 - **Change the port** -> when another program uses the port of the Core, open Synnax
   Core and click **Use another port**. It needs an administrator.
-
+- **Read the log** -> open Synnax Core and click **Log**. It opens a copy of the recent
+  log. It needs an administrator.
+- **Save a support file** -> open Synnax Core and click **Save support file**. See
+  [Get help with a problem](#get-help-with-a-problem).
 - **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
   the version, and select **Uninstall the Core…**. It needs an administrator. On
   Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
@@ -440,6 +443,53 @@ The Core keeps this status in a folder that each user of the computer can read:
 `C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
 holds the names of tasks and clients, and the username of a first setup that is left,
 but no telemetry and no password.
+
+<Divider.Divider x />
+
+## See the Core in the Console
+
+For a Core that runs as a service on Linux, Windows, or macOS, the Console has a
+**Core** page in **Settings**. It shows the state of the Core, its address, its version,
+the last backup, the free disk space, and the recent log. When the disk is full, it says
+that data is not being saved, and which folder is on that disk. Only a user with the
+Owner role sees the page.
+
+On Linux, journald keeps the log, and the user of the service cannot read it. So the
+page shows only what the Core logged since its last start, up to 1 MB. For an older log,
+such as after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the
+page reads that file instead.
+
+To restart the Core from there, click **Restart**. The Console lists what the restart
+interrupts, and which tasks do not start again by themselves. The Core refuses the
+restart when the operating system would not start it again:
+
+- **Linux** -> the unit has a `Restart=` setting other than `always` or `on-failure`.
+- **Windows** -> someone disabled the service, or it logs on as an account that is not
+  an administrator.
+
+A Core that starts from a terminal or in a container has no such page.
+
+<Divider.Divider x />
+
+## Get help with a problem
+
+A support file is one `.zip` file with what helps to find a problem of the Core: its
+version, the state of the service, the last 10 MB of the log, the crash log, the backups
+that updates made, the free disk space, and the config file. Save it in one of these
+ways:
+
+- **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
+  Linux, this file holds only the same log as the page. After a crash, use the terminal.
+- **Synnax Core tool** -> click **Save support file**. This also works when the Core
+  cannot start.
+- **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`
+  on Linux and macOS.
+
+The file holds no password, license key, or other secret from the config file, and not
+the password that a new Core made. It shows only the settings that the Core knows are
+safe, and `<removed>` in place of the others. The log can still name channels, tasks,
+users, and computers, and it holds the errors that the Driver gets from your devices. So
+read the file before you give it to someone. Synnax sends it nowhere.
 
 <Divider.Divider x />
 

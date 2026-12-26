@@ -142,9 +142,10 @@ class Client:
         """Opens a new writer on the given channels.
 
         :param start: Sets where the time range that the writer claims begins. The claim
-        keeps late data and deletes of other callers out. With no start, the writer
-        claims no time until its first write, in every mode. A writer fails to open when
-        stored data on any of its channels holds start.
+        keeps late data of other callers out, and that of a writer that only persists
+        also keeps their deletes out. With no start, the writer claims no time until its
+        first write, in every mode. A writer fails to open when stored data on any of
+        its channels holds start.
         :param channels: The channels to write to. This can be a single channel name, a
         list of channel names, a single channel key, or a list of channel keys.
         :param authorities: The control authority to set for each channel on the writer.
@@ -290,7 +291,8 @@ class Client:
         :param channels: A list of channel keys to iterator over.
         :param tr: A time range to iterate over.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -339,7 +341,8 @@ class Client:
             name, a list of channel names, a single channel key, or a list of channel
             keys.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -595,7 +598,8 @@ class Client:
 
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
-        :param n: The maximum number of samples to read from each channel.
+        :param n: The maximum number of samples to read from each channel. A read of
+            all channels over 256 MiB fails.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """

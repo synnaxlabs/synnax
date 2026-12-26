@@ -363,6 +363,16 @@ class Table(ConsolePage):
         )
         self.ctx_menu.click_option(label)
 
+    def show_indicators(self) -> None:
+        """Show the row and column indicators while editing is off."""
+        self.ctx_menu.action(self._get_cell(0, 0), "Show indicators")
+        self.expect_indicators(visible=True)
+
+    def expect_indicators(self, *, visible: bool) -> None:
+        """Wait until the row and column indicators show or hide."""
+        for direction in ("x", "y"):
+            expect(self._get_indicator(direction, 0)).to_be_visible(visible=visible)
+
     def _drag_by(self, handle: Locator, dx: float, dy: float, name: str) -> None:
         """Press the center of handle, move the pointer by (dx, dy), and release."""
         box = handle.bounding_box()

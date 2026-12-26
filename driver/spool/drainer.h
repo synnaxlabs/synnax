@@ -122,8 +122,8 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
 /// stores in part, it sends the samples that the Core lacks, with one writer for the
 /// channels of a time group that lack the same ones. It sends each set of consecutive
 /// other frames through one writer. When the Core refuses the commit of such a set, or
-/// a commit for another reason, it sends those frames one at a time, and drops and
-/// counts the ones with samples that the Core refuses. When the Core deleted some
+/// a commit for another reason, it sends those frames in smaller groups, and drops and
+/// counts the ones with samples that the Core refuses alone. When the Core deleted some
 /// channels of a segment, it sends the other channels, and drops and counts the samples
 /// of the deleted ones. It deletes and counts a segment of another cluster, and sets
 /// aside a segment that fails its checks.
@@ -174,19 +174,34 @@ class Drainer {
         Reader &reader,
         std::uint64_t &pruned
     );
-    /// @brief sends each frame of frames from from to to through its own writer, and
-    /// after an overlap only the samples that the Core lacks. Drops and counts the
-    /// frames with samples that the Core refuses, and commits the read offset after
-    /// each frame. removed holds the samples of deleted channels that the drain already
-    /// removed from each frame.
-    x::errors::Error flush_each(
+    /// @brief sends the frames of frames from from to to in groups, each through its
+    /// own writer, and commits the read offset after each group. When the Core refuses
+    /// a group, it halves the group until it finds the refused frame, which
+    /// finish_alone takes. The groups then grow again from one frame. removed holds the
+    /// samples of deleted channels that the drain already removed from each frame.
+    /// @param refused true when the Core already refused these frames in one group.
+    x::errors::Error flush_groups(
         Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
         Reader &reader,
         std::vector<std::uint64_t> &removed,
         std::size_t from,
-        std::size_t to
+        std::size_t to,
+        bool refused
+    );
+    /// @brief finishes frame i, which the Core refused alone for err, or which has no
+    /// timestamp when err is nil. After an overlap, it sends only the samples that the
+    /// Core lacks. Drops and counts the frame when the Core refuses a sample of it, and
+    /// commits the read offset after it.
+    x::errors::Error finish_alone(
+        const Header &header,
+        std::vector<x::telem::Frame> &frames,
+        const std::vector<std::uint64_t> &ends,
+        Reader &reader,
+        std::vector<std::uint64_t> &removed,
+        std::size_t i,
+        const x::errors::Error &err
     );
     /// @brief sends the samples of frames from from to to that the Core lacks. Adds the
     /// samples of deleted channels that it removes to removed.
@@ -203,8 +218,8 @@ class Drainer {
     ) const;
     /// @brief sends frames after the Core refused them for err. After an overlap, it
     /// skips the samples that the Core stores, and sends each set of consecutive frames
-    /// that the Core holds no part of through one writer. Else, it sends the frames one
-    /// at a time.
+    /// that the Core holds no part of through one writer. Else, it sends the frames in
+    /// smaller groups.
     x::errors::Error flush_refused(
         Header &header,
         std::vector<x::telem::Frame> &frames,

@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { type TimeStamp, url } from "@synnaxlabs/x";
 
 import { startSentence, toSentence } from "@/core/sentence";
-import { type Condition, isSetupLeft, type Snapshot } from "@/core/snapshot";
+import {
+  type Condition,
+  isDiskFull,
+  isSetupLeft,
+  type Snapshot,
+} from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
 export const formatAddress = ({ host, port }: installation.Address): string =>
@@ -216,8 +221,16 @@ const describeTitle = ({ condition, update }: Snapshot): string => {
 };
 
 /** @returns the words that every surface of the tool shows for the snapshot. */
-export const describe = (snapshot: Snapshot): Description => ({
-  variant: VARIANTS[snapshot.condition],
-  title: describeTitle(snapshot),
-  ...describeReason(snapshot),
-});
+export const describe = (snapshot: Snapshot): Description => {
+  const { condition, state } = snapshot;
+  if (state != null && isDiskFull(snapshot)) {
+    const { message, detail } = installation.describeDiskFull(state);
+    // The panel shows the detail instead of a reason, because it says what to do.
+    return { variant: "error", title: message, reason: "", detail };
+  }
+  return {
+    variant: VARIANTS[condition],
+    title: describeTitle(snapshot),
+    ...describeReason(snapshot),
+  };
+};

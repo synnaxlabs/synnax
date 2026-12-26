@@ -1,0 +1,69 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-core-log {
+    position: relative;
+    display: flex;
+}
+
+/* Lines carry the inline padding, so a tinted line spans the whole box. */
+.console-core-log__lines {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 0;
+    padding: 2rem 0;
+    overflow: auto;
+    border: var(--pluto-border);
+    border-radius: var(--pluto-border-radius);
+    background: var(--pluto-gray-l1);
+    font-family: var(--pluto-code-font-family);
+    font-size: var(--pluto-small-size);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* A wrapped line hangs its rest under the start of the line, past a 2ch indent. */
+.console-core-log__line {
+    display: block;
+    padding-inline: calc(2rem + 2ch) 2rem;
+    text-indent: -2ch;
+}
+
+.console-core-log__time,
+.console-core-log__logger,
+.console-core-log__line--debug {
+    color: var(--pluto-gray-l9);
+}
+
+.console-core-log__line--warn {
+    background: color-mix(in srgb, var(--pluto-warning-z) 10%, transparent);
+
+    .console-core-log__level {
+        color: var(--pluto-warning-text);
+    }
+}
+
+.console-core-log__line--error {
+    background: color-mix(in srgb, var(--pluto-error-z) 10%, transparent);
+
+    .console-core-log__level {
+        color: var(--pluto-error-text);
+    }
+}
+
+.console-core-log__latest {
+    position: absolute;
+    right: 2rem;
+    bottom: 2rem;
+}

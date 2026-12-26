@@ -10,6 +10,7 @@
 package instrumentation_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -35,6 +36,19 @@ var _ = Describe("Configure", func() {
 		ins.L.Info("entry")
 		Expect(closeLog()).To(Succeed())
 		Expect(MustSucceed(os.ReadDir(dir))).To(BeEmpty())
+	})
+
+	It("Should give each copy the entries of the log file", func() {
+		path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+		viper.Set(instrumentation.FlagLogFilePath, path)
+		var first, second bytes.Buffer
+		ins, closeLog := MustSucceed2(instrumentation.Configure(&first, &second))
+		ins.L.Info("entry")
+		Expect(closeLog()).To(Succeed())
+		log := MustSucceed(os.ReadFile(filepath.Clean(path)))
+		Expect(log).To(ContainSubstring(`"msg":"entry"`))
+		Expect(first.Bytes()).To(Equal(log))
+		Expect(second.Bytes()).To(Equal(log))
 	})
 
 	It("Should close the log file when the caller calls closeLog", func() {

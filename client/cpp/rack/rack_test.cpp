@@ -286,4 +286,13 @@ TEST(RackTests, testRackKeyNodeHighBits) {
     const Key key = static_cast<Key>(0xFFFF) << 16;
     ASSERT_EQ(rack_key_node(key), 0xFFFF);
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(RackTests, testDispatchRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.racks.dispatch(1, {set({.path = {"name"}, .value = "\xFF"})}),
+        x::errors::VALIDATION
+    );
+}
 }
