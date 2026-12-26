@@ -27,6 +27,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
@@ -147,18 +148,15 @@ TEST(StreamerStream, RetrievesChannelsOnlyOnSetChannels) {
 /// @brief it should return the error that the stream ends with after the frames in
 /// flight at close, and no error when it ends with EOF.
 TEST(StreamerStream, CloseReturnsErrorAfterInFlightFrames) {
-    const std::vector<std::pair<x::errors::Error, x::errors::Error>> cases = {
-        {x::errors::VALIDATION, x::errors::VALIDATION},
-        {freighter::ERR_EOF, x::errors::NIL},
-    };
-    for (const auto &[status, want]: cases) {
-        SCOPED_TRACE(status.message());
+    const auto close_with = [](const x::errors::Error &status) {
         const auto script = script_of({Response(), Response()});
         script->status = status;
         const auto client = scripted_client(script);
         const auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{}));
-        ASSERT_EQ(streamer.close(), want);
-    }
+        return streamer.close();
+    };
+    ASSERT_OCCURRED_AS(close_with(x::errors::VALIDATION), x::errors::VALIDATION);
+    ASSERT_NIL(close_with(freighter::ERR_EOF));
 }
 
 /// @brief it should call on_missed for a missed marker and return an empty frame.
@@ -249,8 +247,8 @@ TEST(StreamerStream, ReadAddsVersionsToAFrameThatDoesNotDecode) {
 /// and keep the time of a clock that it does not name.
 TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
     x::telem::Frame fr(2);
-    fr.emplace(1, samples(1, 0));
-    fr.emplace(9, stamps(1, 0));
+    fr.emplace(1, samples(0, 5, 1));
+    fr.emplace(9, stamps(0, 5, 1));
     const auto client = scripted_client(script_of({proto_frame(fr)}));
     auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
     const auto frame = ASSERT_NIL_P(streamer.read());
@@ -258,7 +256,7 @@ TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
     ASSERT_NE(frame.times, nullptr);
     ASSERT_EQ(frame.times->size(), 1);
     EXPECT_EQ(frame.times->at(0).series.clock, 9);
-    EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 100);
+    EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 5);
 }
 
 /// @brief it should give no sample for stamps that match no sample, and give the

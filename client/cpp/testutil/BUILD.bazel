@@ -24,6 +24,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//core/pkg/transport/grpc:channel_grpc",
         "//freighter/cpp/testutil",
         "//x/cpp/env",
         "//x/cpp/errors",

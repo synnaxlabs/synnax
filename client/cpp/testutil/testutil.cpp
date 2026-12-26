@@ -16,11 +16,14 @@
 
 #include "httplib.h"
 
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/transport.h"
 #include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
+
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
 
 synnax::Config test_client_config() {
     x::env::Parser env("SYNNAX_TEST");

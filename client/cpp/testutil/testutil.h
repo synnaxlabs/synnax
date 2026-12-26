@@ -76,7 +76,8 @@ synnax::channel::Channel create_stored_channel(
 using ChannelRetrieve = freighter::testutil::
     UnaryClient<grpc::channel::RetrieveRequest, ::api::channel::pb::RetrieveResponse>;
 
-/// @returns a transport that answers each of its first calls retrieves with channels.
+/// @returns a transport that answers as many retrieves as calls says, each with
+/// channels, and throws on the next one.
 std::shared_ptr<ChannelRetrieve> channel_retrieve(
     const std::vector<synnax::channel::Channel> &channels,
     std::size_t calls = 1

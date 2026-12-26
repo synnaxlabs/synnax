@@ -338,18 +338,22 @@ TEST(WriterStream, WaitLeavesFinishingToClose) {
 
 /// @brief it should end a wait when the Core sends an error response, and return that
 /// error from a later write, which the Core refuses without a response, and from close,
-/// without finishing the stream.
+/// with or without that write, without finishing the stream.
 TEST(WriterStream, WaitEndsOnAnErrorResponse) {
-    auto stream = std::make_unique<WatchedStream>();
-    auto *watched = stream.get();
-    const auto client = writer_client(std::move(stream));
-    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
-    std::thread waiter([&writer] { writer.wait(); });
-    watched->respond(x::errors::VALIDATION);
-    waiter.join();
-    ASSERT_OCCURRED_AS(writer.write(x::telem::Frame{}), x::errors::VALIDATION);
-    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
-    ASSERT_EQ(watched->finishes, 0);
+    for (const bool writes: {true, false}) {
+        SCOPED_TRACE(writes);
+        auto stream = std::make_unique<WatchedStream>();
+        auto *watched = stream.get();
+        const auto client = writer_client(std::move(stream));
+        auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+        std::thread waiter([&writer] { writer.wait(); });
+        watched->respond(x::errors::VALIDATION);
+        waiter.join();
+        if (writes)
+            ASSERT_OCCURRED_AS(writer.write(x::telem::Frame{}), x::errors::VALIDATION);
+        ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+        ASSERT_EQ(watched->finishes, 0);
+    }
 }
 
 /// @brief it should return the response to an acked set_authority, not the response

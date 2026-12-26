@@ -8,11 +8,16 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -146,6 +151,12 @@ TEST(CodecTests, RoundTrips) {
         {FLOAT32_T},
         frame_of({65537}, series(std::vector(100000, 3.14159f), 42, tr))
     );
+    assert_round_trip(
+        "a type that is not the type of the key",
+        {65537},
+        {FLOAT32_T},
+        frame_of({65537}, series<std::int32_t>({1, 2, 3}))
+    );
     assert_round_trip("one boolean", {1}, {BOOLEAN_T}, frame_of({1}, booleans({1})));
     assert_round_trip(
         "a full byte of booleans",
@@ -176,10 +187,11 @@ TEST(CodecTests, RoundTrips) {
 /// update_decode_only, whatever the order and repeats of its keys, and throw on an
 /// encode while that state is the newest.
 TEST(CodecTests, UpdateDecodeOnly) {
+    const x::telem::TimeRange tr{x::telem::Timestamp(1000), x::telem::Timestamp(2000)};
     const auto frame = frame_of(
         {65537, 65538},
-        series<double>({1.5, 2.5}),
-        series<std::int32_t>({7, 8})
+        series<double>({1.5, 2.5}, 10, tr),
+        series<std::int32_t>({7, 8}, 10, tr)
     );
     Codec encoder({65537, 65538}, {x::telem::FLOAT64_T, x::telem::INT32_T});
     Codec decoder;
@@ -446,6 +458,8 @@ TEST(CodecTests, KeyNamedTwiceCountsOnce) {
 /// @brief it should label an int64 series on a timestamp key, and a timestamp series on
 /// an int64 key, with the type of the key and no override.
 TEST(CodecTests, TimestampAndInt64NeedNoOverride) {
+    // A double cannot hold this stamp, and its bytes are 01000000A0CCAC18.
+    static constexpr std::int64_t stamp = 1778020940471336961;
     const auto check = [](const x::telem::DataType &type,
                           x::telem::Series &&sent,
                           const std::string &code) {
@@ -455,13 +469,14 @@ TEST(CodecTests, TimestampAndInt64NeedNoOverride) {
         ASSERT_NIL(codec.encode(x::telem::Frame(1, std::move(sent)), encoded));
         ASSERT_EQ(
             encoded,
-            from_hex("BF 01000000 01 " + code + " 01000000 0700000000000000")
+            from_hex("BF 01000000 01 " + code + " 01000000 01000000A0CCAC18")
         );
         const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
         ASSERT_EQ(decoded.series->at(0).data_type(), type);
+        ASSERT_EQ(decoded.at<std::int64_t>(1, 0), stamp);
     };
-    check(x::telem::TIMESTAMP_T, x::telem::Series(std::vector<int64_t>{7}), "0B");
-    check(x::telem::INT64_T, x::telem::Series(x::telem::Timestamp(7)), "08");
+    check(x::telem::TIMESTAMP_T, x::telem::Series(std::vector{stamp}), "0B");
+    check(x::telem::INT64_T, x::telem::Series(x::telem::Timestamp(stamp)), "08");
 }
 
 /// @brief it should commit nothing when a frame fails to encode.
