@@ -101,7 +101,7 @@ Function ServiceOptionsPage
     ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
-    ${NSD_CreateLabel} 0 78u 100% 48u "If checked, Synnax will run in the background as a Windows Service. The service can be managed via 'synnax service' commands (install, uninstall, start, stop, status) or the Windows Services console (services.msc)."
+    ${NSD_CreateLabel} 0 78u 100% 48u "As a service, Synnax works in the background and comes with the Synnax Core window, where you start, stop, and update it. You find the window in the Start menu and at the right end of the taskbar."
 
     nsDialogs::Show
 FunctionEnd
