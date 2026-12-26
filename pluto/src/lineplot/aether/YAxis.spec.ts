@@ -561,6 +561,32 @@ describe("YAxis", () => {
         upper: 3,
       });
     });
+
+    const MANUAL = { lower: 200, upper: 200 };
+    const past = (axis: Record<string, unknown>) =>
+      mount({ axis: { bounds: MANUAL, ...axis } }).axis.bounds(
+        false,
+        across(bounds.INFINITE),
+      );
+
+    it("should start at a manual lower bound above the data", () => {
+      expect(past({ manualBounds: { lower: true } })).toEqual({
+        lower: 200,
+        upper: 299,
+      });
+    });
+
+    it("should end at a manual upper bound below the data", () => {
+      expect(
+        past({ bounds: { lower: -50, upper: -50 }, manualBounds: { upper: true } }),
+      ).toEqual({ lower: -149, upper: -50 });
+    });
+
+    it("should keep a span when a manual bound equals the far end of the data", () => {
+      expect(
+        past({ bounds: { lower: 100, upper: 100 }, manualBounds: { lower: true } }),
+      ).toEqual({ lower: 100, upper: 199 });
+    });
   });
 
   describe("xBounds", () => {
@@ -656,6 +682,16 @@ describe("XAxis", () => {
         y2: [{ x: { lower: 5, upper: 50 } }],
       });
       expect(x.bounds(false)).toEqual({ lower: 0, upper: 50 });
+    });
+
+    it("should keep the span of the data from a manual bound past it", () => {
+      const lines = { y1: [{ x: { lower: 0, upper: 10 } }] };
+      const later = { lower: 50, upper: 50 };
+      const lower = { bounds: later, manualBounds: { lower: true } };
+      expect(mount(lines, lower).bounds(false)).toEqual({ lower: 50, upper: 60 });
+      const earlier = { lower: -50, upper: -50 };
+      const upper = { bounds: earlier, manualBounds: { upper: true } };
+      expect(mount(lines, upper).bounds(false)).toEqual({ lower: -60, upper: -50 });
     });
 
     it("should end every rolling line at the newest edge across y axes", () => {

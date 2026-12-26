@@ -14,7 +14,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
 import type { closedBounds, text } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -82,36 +82,59 @@ const setAutoEdge = (
   return { bounds, manualBounds: nextManual };
 };
 
+const EDGES: Edge[] = ["lower", "upper"];
+
+const LABELS: Record<Edge, string> = { lower: "Lower bound", upper: "Upper bound" };
+
+const REFUSALS: Record<Edge, string> = {
+  lower: "Lower bound must be below the upper bound",
+  upper: "Upper bound must be above the lower bound",
+};
+
 interface BoundInputProps {
+  edge: Edge;
   value: number;
   manual: boolean;
+  /** Whether the last value typed in the field was refused. */
+  refused: boolean;
   onChange: (value: number) => void;
   onAuto: () => void;
 }
 
 // An auto bound lives only in the plot, so the field shows no number while auto.
 const BoundInput = ({
+  edge,
   value,
   manual,
+  refused,
   onChange,
   onAuto,
 }: BoundInputProps): ReactElement => (
-  <Input.Numeric
-    value={manual ? value : undefined}
-    placeholder="Enter a value to override"
-    endContent={manual ? undefined : <Input.AutoBadge />}
-    onChange={onChange}
-    onClear={onAuto}
-    resetValue={0}
-    dragScale={AXES_BOUNDS_DRAG_SCALE}
+  <Input.Item
+    label={LABELS[edge]}
+    grow
+    status={refused ? "error" : undefined}
+    helpText={refused ? REFUSALS[edge] : undefined}
+    showHelpText={false}
   >
-    {manual && <Input.AutoButton onClick={onAuto} />}
-  </Input.Numeric>
+    <Input.Numeric
+      value={manual ? value : undefined}
+      placeholder="Enter a value to override"
+      endContent={manual ? undefined : <Input.AutoBadge />}
+      onChange={onChange}
+      onClear={onAuto}
+      resetValue={0}
+      dragScale={AXES_BOUNDS_DRAG_SCALE}
+    >
+      {manual && <Input.AutoButton onClick={onAuto} />}
+    </Input.Numeric>
+  </Input.Item>
 );
 
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const [refused, setRefused] = useState<Edge | null>(null);
 
   const handleLabelChange: Input.Control<string>["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabel({ key: axisKey, label: value }));
@@ -120,8 +143,8 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
     (edge: Edge): Input.Control<number>["onChange"] =>
     (value) => {
       const bounds = setManualEdge(axis, edge, value);
-      // A manual edge that passes the other manual edge is refused.
-      if (bounds == null) return;
+      if (bounds == null) return setRefused(edge);
+      setRefused(null);
       dispatch(
         lineplot.setAxisBounds({
           key: axisKey,
@@ -131,8 +154,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
       );
     };
 
-  const handleAutoBoundEnable = (edge: Edge) => (): void =>
+  const handleAutoBoundEnable = (edge: Edge) => (): void => {
+    setRefused(null);
     dispatch(lineplot.setAxisBounds({ key: axisKey, ...setAutoEdge(axis, edge) }));
+  };
 
   const handleLabelDirectionChange: Input.Control<"x" | "y">["onChange"] = (value) =>
     dispatch(lineplot.setAxisLabelDirection({ key: axisKey, labelDirection: value }));
@@ -146,22 +171,17 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
   return (
     <Flex.Box y className={CSS.BE("line-plot", "toolbar", "axes")} gap="small">
       <Flex.Box x>
-        <Input.Item label="Lower bound" y grow>
+        {EDGES.map((edge) => (
           <BoundInput
-            value={axis.bounds?.lower ?? 0}
-            manual={axis.manualBounds.lower}
-            onChange={handleBoundChange("lower")}
-            onAuto={handleAutoBoundEnable("lower")}
+            key={edge}
+            edge={edge}
+            value={axis.bounds?.[edge] ?? 0}
+            manual={axis.manualBounds[edge]}
+            refused={refused === edge}
+            onChange={handleBoundChange(edge)}
+            onAuto={handleAutoBoundEnable(edge)}
           />
-        </Input.Item>
-        <Input.Item label="Upper bound" grow>
-          <BoundInput
-            value={axis.bounds?.upper ?? 0}
-            manual={axis.manualBounds.upper}
-            onChange={handleBoundChange("upper")}
-            onAuto={handleAutoBoundEnable("upper")}
-          />
-        </Input.Item>
+        ))}
         <Input.Item label="Tick spacing" grow>
           <Input.Numeric
             resetValue={75}
