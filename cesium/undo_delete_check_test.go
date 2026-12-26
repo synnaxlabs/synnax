@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"math/rand/v2"
 	"path"
-	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,74 +25,30 @@ import (
 
 var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 	keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
-	// undone returns the names of the undone files in the directory of each key.
-	undone := func(fs xfs.FS) map[string][]string {
-		GinkgoHelper()
-		out := map[string][]string{}
-		for _, key := range keys {
-			dir := channelKeyToPath(key)
-			for _, name := range entryNames(fs, dir) {
-				if strings.HasSuffix(name, ".undone") {
-					out[dir] = append(out[dir], name)
-				}
-			}
-			Expect(out[dir]).ToNot(BeEmpty(), dir)
-		}
-		return out
-	}
-	// convert removes the metadata files of the old layout in fs, and writes the
-	// channels again on the pointer log from start seconds.
-	convert := func(
-		ctx SpecContext,
-		fs xfs.FS,
-		src rand.Source,
-		start telem.TimeStamp,
-	) {
-		GinkgoHelper()
-		putBack := takeOldMeta(fs)
-		db := openDBOnFS(ctx, fs, cesium.WithRandom(src))
-		stop := StartRun(db.Run)
-		writeSamples(ctx, db, start, keys...)
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		putBack()
-	}
-	// setUp writes the channels on the old layout, converts them to the pointer log,
-	// and undoes the conversion. It returns the disk, after a crash that keeps every
-	// change, and the names of the undone files in the directory of each key.
-	setUp := func(ctx SpecContext) (*fault.FS, map[string][]string) {
-		GinkgoHelper()
-		disk := MustSucceed(fault.New(fault.Config{}))
-		fs, backup := MustSucceed(disk.Sub("db")), xfs.NewMem()
-		writeOldRoot(fs)
-		backUpMeta(fs, backup)
-		convert(ctx, fs, rand.NewPCG(1, 2), 10)
-		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-		files := undone(fs)
-		// A crash that keeps every change makes the setup durable, so a later crash
-		// loses only what the delete did not make durable.
-		disk = MustSucceed(disk.Crash(fault.CrashConfig{
-			DataSurvivalRate:  1,
-			EntrySurvivalRate: 1,
-		}))
-		return disk, files
-	}
-
 	It(
 		"Should keep the files of an earlier undo at a delete on the pointer log, and "+
 			"keep the channels deleted and free to create again after a power loss "+
 			"once the delete is done",
 		func(ctx SpecContext) {
-			disk, files := setUp(ctx)
-			fs := MustSucceed(disk.Sub("db"))
-			kept := map[string][]byte{}
-			for dir, names := range files {
-				for _, name := range names {
-					file := path.Join(dir, name)
-					kept[file] = MustSucceed(xfs.ReadFile(fs, file))
+			disk := MustSucceed(fault.New(fault.Config{}))
+			fs, backup := MustSucceed(disk.Sub("db")), xfs.NewMem()
+			writeOldSamples(fs)
+			backUpMeta(fs, backup)
+			convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			kept := undoneIn(fs)
+			// files holds the names of the kept files in the directory of each key.
+			files := map[string][]string{}
+			for file := range kept {
+				dir, name := path.Split(file)
+				if dir != "" {
+					files[path.Clean(dir)] = append(files[path.Clean(dir)], name)
 				}
 			}
-			convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			Expect(files).To(HaveLen(len(keys)))
+			convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+			// A crash that keeps every change makes the setup durable, so a later crash
+			// loses only what the delete did not make durable.
 			disk = MustSucceed(disk.Crash(fault.CrashConfig{
 				DataSurvivalRate:  1,
 				EntrySurvivalRate: 1,
@@ -125,9 +80,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"))
-			for file, data := range kept {
-				Expect(xfs.ReadFile(image, file)).To(Equal(data), file)
-			}
+			expectFiles(image, kept)
 			db = open(image)
 			for dir, names := range files {
 				Expect(entryNames(image, dir)).To(ConsistOf(names), dir)
@@ -147,6 +100,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			Expect(values).To(Equal([]float64{1, 2, 3}))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			expectFiles(image, kept)
 			mu.Lock()
 			defer mu.Unlock()
 			Expect(reported).To(BeEmpty())

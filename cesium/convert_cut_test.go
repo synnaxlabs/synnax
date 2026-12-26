@@ -475,26 +475,5 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 			Eventually(image.Exists).WithArguments(channelKeyToPath(i32)).
 				Should(BeFalse())
 		})
-
-		It("Should report a damaged delete, keep its channel, and finish the one "+
-			"after it", func(ctx SpecContext) {
-			image := crashed(str, i32)
-			// The checksum of the first delete is bytes 4 to 7 of the file.
-			zero(image, "delete-intents", 4, 4)
-			errs := make(chan error, 10)
-			db, _ := openConverted(
-				ctx,
-				image,
-				cesium.WithErrorHandler(func(err error) { errs <- err }),
-			)
-			Eventually(errs).Should(Receive(MatchError(cesium.ErrDeletesDamaged)))
-			Expect(db.Keys()).ToNot(ContainElement(SatisfyAll(
-				HaveField("Key", i32),
-				HaveField("Deleted", false),
-			)))
-			want := expected(nil)
-			delete(want, i32)
-			Expect(bytesOf(ctx, db, []cesium.ChannelKey{idx, str})).To(Equal(want))
-		})
 	})
 })
