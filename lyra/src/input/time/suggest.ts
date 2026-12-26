@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
-import { readDates } from "@/input/time/dates";
+import { readDates, readShortUnit } from "@/input/time/dates";
 import {
   type Anchors,
   parseTimeSpan,
@@ -240,9 +240,13 @@ export const suggestTimeStamps = (
 
   const phrase = expandAbbreviations(trimmed).toLowerCase();
   const doc = language(phrase);
-  const dates = readDates(doc, now);
+  const shortUnit = readShortUnit(phrase, now);
+  const dates = shortUnit == null ? readDates(doc, now) : [shortUnit];
   for (const { start, end, calendar } of dates) {
     if (start == null) continue;
+    // An end field most likely wants the end of a span such as `next hour`.
+    if (!calendar && bound === "end" && end != null && !end.equals(start))
+      out.push(stamp(end, `end of ${phrase}`));
     out.push(stamp(start, calendar ? `start of ${phrase}` : phrase));
     if (calendar && bound === "end" && end != null && !end.equals(start))
       out.push(stamp(end.sub(TimeSpan.MILLISECOND), `end of ${phrase}`));
@@ -375,6 +379,8 @@ const readPhrase = (
   language: Language,
   now: TimeStamp,
 ): TimeRange | null => {
+  const shortUnit = readShortUnit(text, now);
+  if (shortUnit != null) return new TimeRange(shortUnit.start, shortUnit.end);
   const doc = language(expandAbbreviations(text).toLowerCase());
   // Words outside the phrase, such as `test` in `monday test`, name a range instead.
   if (doc.dates().text() !== doc.text()) return null;

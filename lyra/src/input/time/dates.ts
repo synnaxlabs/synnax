@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import type { Language } from "@/input/time/suggest";
 
@@ -124,4 +124,56 @@ export const readDates = (doc: ReturnType<Language>, now: TimeStamp): PhraseDate
     else if (calendar) out.end = instantOf(end, endWall + 1, timezone);
     return out;
   });
+};
+
+const SHORT_UNITS: Record<string, TimeSpan> = {
+  hour: TimeSpan.HOUR,
+  hr: TimeSpan.HOUR,
+  minute: TimeSpan.MINUTE,
+  min: TimeSpan.MINUTE,
+  second: TimeSpan.SECOND,
+  sec: TimeSpan.SECOND,
+};
+
+const SHORT_UNIT_RE =
+  /^(?:(?:since|in|within)\s+)?(?:the\s+)?(?:(start|beginning|end)\s+of\s+)?(?:the\s+)?(last|past|this past|previous|next|this|current)\s+(hour|hr|minute|min|second|sec)$/i;
+
+// The start of the local clock unit that holds `now`. The fields of a Date cannot tell
+// the two passes of a repeated hour apart, so this rounds the instant itself.
+const startOfUnit = (now: TimeStamp, unit: TimeSpan): TimeStamp => {
+  const date = now.date();
+  const ms = date.getTime();
+  const wall = ms - date.getTimezoneOffset() * MINUTE_MS;
+  const size = Number(unit.milliseconds);
+  return new TimeStamp(new Date(ms - (((wall % size) + size) % size)));
+};
+
+/** A phrase date with both ends. */
+export interface ShortUnitDate extends PhraseDate {
+  start: TimeStamp;
+  end: TimeStamp;
+}
+
+/**
+ * Reads one hour, minute, or second named from now, or its start or end. The parser
+ * takes these from the clock of the machine in {@link PARSER_ZONE}, not from now.
+ * `last hour` is the hour before now and `next hour` the hour after it, as
+ * `last 2 hours` and `next 2 hours` count from now. `this hour` is the hour of the
+ * clock.
+ * @returns the date, or null for any other text.
+ */
+export const readShortUnit = (text: string, now: TimeStamp): ShortUnitDate | null => {
+  const match = SHORT_UNIT_RE.exec(text.trim());
+  if (match == null) return null;
+  const edge = match[1]?.toLowerCase();
+  const which = match[2].toLowerCase();
+  const unit = SHORT_UNITS[match[3].toLowerCase()];
+  const calendar = which === "this" || which === "current";
+  let start = now;
+  if (calendar) start = startOfUnit(now, unit);
+  else if (which !== "next") start = now.sub(unit);
+  const end = start.add(unit);
+  if (edge == null) return { start, end, calendar };
+  const instant = edge === "end" ? end : start;
+  return { start: instant, end: instant, calendar: false };
 };
