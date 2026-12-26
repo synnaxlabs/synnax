@@ -15,7 +15,8 @@ import { Project } from "@/session/project";
 export const SLICE_NAME = "link";
 
 /**
- * Transient deep-link progress. A pending link belongs to the launch that received it.
+ * Transient progress of deep links, and of a record that waits on a change of project. A
+ * pending link belongs to the launch that received it.
  */
 export interface SliceState {
   /** Whether a received link waits on a project selection before it can open. */
