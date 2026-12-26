@@ -383,6 +383,7 @@ func (c cutover) moveDevice(
 	}
 	c.moved.Add(next.Key)
 	c.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if err := legacy.ReportPorts(ctx, c.tx, c.statuses, d, unknown); err != nil {
 		return err
 	}

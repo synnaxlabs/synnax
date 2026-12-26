@@ -234,7 +234,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 	m.renames.Add(mst.ResourceID(), name, mst.Name)
 	keys := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
-		moved, err := m.slave(ctx, mst.Key, r)
+		moved, err := m.slave(ctx, n, mst.Key, r)
 		if err != nil {
 			return err
 		}
@@ -242,11 +242,6 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			continue
 		}
 		keys = append(keys, device.TypedKey(r.Key))
-		if n.name == noNetwork {
-			if err := m.reportNoNetwork(ctx, r); err != nil {
-				return err
-			}
-		}
 	}
 	return m.svc.Masters.NewWriter(m.tx).Apply(
 		ctx,
@@ -259,7 +254,11 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 }
 
 // reportNoNetwork reports that r has no network interface, and how its tasks get one.
-func (m move) reportNoNetwork(ctx context.Context, r legacyRow) error {
+// It does nothing when n has one.
+func (m move) reportNoNetwork(ctx context.Context, n network, r legacyRow) error {
+	if n.name != noNetwork {
+		return nil
+	}
 	next := "Then select the found device in each task, because this one has no " +
 		"serial number to match."
 	if r.props.Serial > 0 && r.props.VendorID != 0 && r.props.ProductCode != 0 {
@@ -298,9 +297,14 @@ func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
 	)
 }
 
-// slave moves r into the slave table under the master with key mst. It returns false
-// when it drops r.
-func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
+// slave moves r of the network n into the slave table under the master with key mst. It
+// returns false when it drops r.
+func (m move) slave(
+	ctx context.Context,
+	n network,
+	mst master.Key,
+	r legacyRow,
+) (bool, error) {
 	p := r.props
 	next := slave.Slave{
 		Key:         device.TypedKey(r.Key),
@@ -337,6 +341,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		return false, m.drop(ctx, r.Device, err.Error())
 	}
 	m.renames.Add(next.ResourceID(), r.Name, next.Name)
+	r.Name = next.Name
+	if err := m.reportNoNetwork(ctx, n, r); err != nil {
+		return false, err
+	}
 	if err := m.reportEntries(ctx, r, left); err != nil {
 		return false, err
 	}

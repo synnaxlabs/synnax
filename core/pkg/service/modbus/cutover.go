@@ -172,6 +172,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, reason)
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(changes) > 0 {
 		if err := device.Report(
 			ctx, m.tx, m.cfg.Status, d, "Changed limits in the update", fmt.Sprintf(

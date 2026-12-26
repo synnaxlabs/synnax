@@ -256,6 +256,28 @@ var _ = Describe("Cutover", func() {
 		))
 	})
 
+	It("Should number the masters of two racks that have one interface", func(
+		ctx SpecContext,
+	) {
+		other := rack.Rack{Name: "Other"}
+		create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := racks.NewWriter(tx).Create(ctx, &other); err != nil {
+				return err
+			}
+			d.Rack = other.Key
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
+		})).To(Succeed())
+		Expect(masters(ctx, open(ctx))).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Rack", racks.EmbeddedKey),
+				HaveField("Name", "eth0"),
+			),
+			SatisfyAll(HaveField("Rack", other.Key), HaveField("Name", "eth0 (1)")),
+		))
+	})
+
 	It("Should move the flags of a slave", func(ctx SpecContext) {
 		off := create(ctx, "ethercat", map[string]any{
 			"network":     "eth0",
@@ -486,8 +508,11 @@ var _ = Describe("Cutover", func() {
 			})
 			svc := open(ctx)
 			s := slaveOf(ctx, svc, d)
-			Expect(s.Name).To(Equal(d.Name))
-			Expect(slaveOf(ctx, svc, onNetwork).Master).ToNot(Equal(s.Master))
+			Expect(s.Name).To(Equal(d.Name + " (1)"))
+			Expect(slaveOf(ctx, svc, onNetwork)).To(SatisfyAll(
+				HaveField("Name", onNetwork.Name),
+				HaveField("Master", Not(Equal(s.Master))),
+			))
 			var mst master.Master
 			Expect(svc.Masters.NewRetrieve().
 				Where(master.MatchKeys(s.Master)).
@@ -502,7 +527,7 @@ var _ = Describe("Cutover", func() {
 			Expect(lo.Filter(all, func(s status.Status[any], _ int) bool {
 				return s.Message == "No network interface"
 			})).To(HaveExactElements(And(
-				HaveField("Name", d.Name),
+				HaveField("Name", s.Name),
 				HaveField("Owner", BeNil()),
 				HaveField("Description", ContainSubstring(next)),
 			)))

@@ -271,6 +271,7 @@ func (m *move) run(ctx context.Context) error {
 		return m.discard(ctx, err)
 	}
 	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
 	if err := m.reportClientCertificate(ctx, p, next); err != nil {
 		return err
 	}

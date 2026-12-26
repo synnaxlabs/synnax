@@ -204,6 +204,7 @@ func (s *Service) move(
 		return err
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err

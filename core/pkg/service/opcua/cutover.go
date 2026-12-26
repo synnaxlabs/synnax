@@ -184,6 +184,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 		return device.Drop(ctx, m.tx, m.ins, m.cfg.Status, d, err.Error())
 	}
 	m.renames.Add(next.ResourceID(), d.Name, next.Name)
+	d.Name = next.Name
 	if err := m.reportTimeouts(ctx, d, p.Connection, next.Connection); err != nil {
 		return err
 	}

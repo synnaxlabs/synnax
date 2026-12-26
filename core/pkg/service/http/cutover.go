@@ -237,6 +237,7 @@ func (m *move) run(ctx context.Context) error {
 		return m.dropDevice(ctx, err)
 	}
 	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
 	moved, err := m.moveQuery(ctx, icds, loc.query)
 	if err != nil {
 		return err

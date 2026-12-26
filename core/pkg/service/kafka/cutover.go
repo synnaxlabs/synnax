@@ -168,6 +168,7 @@ func (m *move) run(ctx context.Context) error {
 		return m.dropDevice(ctx, err)
 	}
 	m.renames.Add(next.ResourceID(), m.d.Name, next.Name)
+	m.d.Name = next.Name
 	if len(left) > 0 {
 		if err = device.Report(
 			ctx, m.tx, m.svc.cfg.Status, m.d, "Removed brokers in the update",
