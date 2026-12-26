@@ -86,8 +86,7 @@ func openAuthBench(b *testing.B) (*auth.Service, string) {
 }
 
 // createBenchCredentials gives subject the password "synnax-password" with the username
-// "bench",
-// and returns a new API key of subject.
+// "bench", and returns a new API key of subject.
 func createBenchCredentials(
 	b *testing.B,
 	db *gorp.DB,
