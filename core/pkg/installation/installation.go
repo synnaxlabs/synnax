@@ -47,9 +47,8 @@ func (i Installation) OldVersion(ctx context.Context) (string, error) {
 }
 
 // OldFor returns OldVersion when that binary is the Core of a backup with version v,
-// and
-// an empty string otherwise. For a backup of storage.UnknownVersion, that is a binary
-// older than the installed one.
+// and an empty string otherwise. For a backup of storage.UnknownVersion, that is a
+// binary older than the installed one.
 func (i Installation) OldFor(ctx context.Context, v string) (string, error) {
 	if i.Binary == "" {
 		return "", nil
