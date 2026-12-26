@@ -53,14 +53,10 @@ func On(ops ...Op) Match {
 // Changes is a Match for each call that can change what the disk holds or what a crash
 // keeps: each one but a ReadAt and an open that neither creates nor truncates.
 func Changes(c *Call) bool {
-	switch c.Op {
-	case OpReadAt:
-		return false
-	case OpOpen:
+	if c.Op == OpOpen {
 		return c.Flag&(os.O_CREATE|os.O_TRUNC) != 0
-	default:
-		return true
 	}
+	return c.Op != OpReadAt
 }
 
 // Do decides what a call does. next does the call and returns its error. A Do that
