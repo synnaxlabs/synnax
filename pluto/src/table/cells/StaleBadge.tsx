@@ -14,7 +14,10 @@ import type { ReactElement } from "react";
 import { CSS } from "@/css";
 import { Staleness } from "@/vis/staleness";
 
-/** Shows in the top left corner of a cell that its reading is stale. */
+/**
+ * Shows in the top left corner of a cell that its reading is stale. It goes directly in
+ * the content of the cell, so it takes the rounded corner of the cell.
+ */
 export const StaleBadge = (): ReactElement => (
   <div className={CSS.BE("table", "stale")}>
     <Staleness.Badge />

@@ -31,10 +31,10 @@
                 var(--pluto-warning-z-15)
             )
             var(--pluto-gray-l0);
-    }
 
-    & .pluto-stale-badge__icon {
-        width: 1.6667rem;
-        height: 1.6667rem;
+        & .pluto-stale-badge__icon {
+            width: 1.6667rem;
+            height: 1.6667rem;
+        }
     }
 }

@@ -72,6 +72,7 @@ interface Options {
   width?: number;
   editable?: boolean;
   fill?: color.Color;
+  borderRadius?: number;
   client?: Synnax | null;
 }
 
@@ -83,6 +84,7 @@ const setup = async (
     width = 240,
     editable = false,
     fill,
+    borderRadius,
     client = null,
   }: Options = {},
 ) => {
@@ -128,6 +130,7 @@ const setup = async (
                     cellKey="c1"
                     box={box.construct(0, 0, width, 36)}
                     fill={fill}
+                    borderRadius={borderRadius}
                     selected={false}
                     editable={editable}
                     onSelect={onSelect}
@@ -541,6 +544,24 @@ describe("Cell.Select", () => {
 });
 
 describe("control cells", () => {
+  it.each(["switch", "setpoint"] as const)(
+    "should round the stale badge of a %s with the corner of its cell",
+    async (variant) => {
+      const s = await setup(
+        {
+          variant,
+          stateChannel: STATE,
+          stalenessTimeout: TimeSpan.SECOND.nanoseconds,
+        },
+        { borderRadius: 4 },
+      );
+      await s.receive(STATE, 1);
+      await s.findByRole("img", { name: "Stale" }, { timeout: 5000 });
+      const { borderTopLeftRadius } = getComputedStyle(s.find(".pluto-table__stale"));
+      expect(borderTopLeftRadius).toBe("4px");
+    },
+  );
+
   const press = async (s: Awaited<ReturnType<typeof setup>>, variant: string) => {
     if (variant !== "setpoint") {
       const role = variant === "switch" ? "checkbox" : "button";

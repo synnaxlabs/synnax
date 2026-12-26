@@ -126,6 +126,7 @@ interface FrameProps
     > {
   variant: Variant;
   deleted: boolean;
+  stale?: boolean;
   /** What the cell shows before its control. */
   state?: ReactNode;
   controlRef?: (el: HTMLDivElement | null) => void;
@@ -143,6 +144,7 @@ const Frame = ({
   editable,
   onSelect,
   deleted,
+  stale = false,
   state,
   controlRef,
   children,
@@ -171,6 +173,7 @@ const Frame = ({
         >
           {children}
         </div>
+        {stale && <StaleBadge />}
       </>
     )}
     <Control.Parts.Icon
@@ -251,8 +254,13 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   const tint = color.rgbaString(resolve(props.fillColor));
   const style: CSSProperties = { [COLOR]: tint };
   return (
-    <Frame {...props} variant="switch" deleted={deleted} controlRef={setAnchor}>
-      {stale && <StaleBadge />}
+    <Frame
+      {...props}
+      variant="switch"
+      deleted={deleted}
+      stale={stale}
+      controlRef={setAnchor}
+    >
       <Input.Switch
         aria-label={CONTROL_NAMES.switch}
         value={state === ON}
@@ -293,10 +301,12 @@ interface StateProps extends PropsWithChildren, Pick<CellProps, "box"> {
 const State = ({ box: b, stale, children }: StateProps): ReactElement => {
   const style = { width: box.width(stateBox(b)) };
   return (
-    <div className={CSS.BE("table", "control-state")} style={style}>
-      {children}
+    <>
+      <div className={CSS.BE("table", "control-state")} style={style}>
+        {children}
+      </div>
       {stale && <StaleBadge />}
-    </div>
+    </>
   );
 };
 

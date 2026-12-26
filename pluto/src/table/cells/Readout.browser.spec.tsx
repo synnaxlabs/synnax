@@ -152,7 +152,11 @@ describe("Cell.Readout kinds", () => {
   // canvas, and name returns what the page shows.
   const setup = async (
     config: Partial<table.ReadoutCellConfig>,
-    { cell = CELL, fill }: { cell?: box.Box; fill?: color.Color } = {},
+    {
+      cell = CELL,
+      fill,
+      borderRadius,
+    }: { cell?: box.Box; fill?: color.Color; borderRadius?: number } = {},
   ) => {
     let number = (): string | undefined => undefined;
     let numberColor = (): color.Color | undefined => undefined;
@@ -202,6 +206,7 @@ describe("Cell.Readout kinds", () => {
                   cellKey="c1"
                   box={cell}
                   fill={fill}
+                  borderRadius={borderRadius}
                   selected={false}
                   editable={false}
                   onSelect={vi.fn()}
@@ -506,10 +511,14 @@ describe("Cell.Readout kinds", () => {
     it("should show the badge in the corner, above the text of a small cell", async () => {
       const cell = box.construct(xy.ZERO, 72, 36);
       const channel = await createChannel();
-      const s = await setup({ channel, ...STALE }, { cell });
+      const s = await setup({ channel, ...STALE }, { cell, borderRadius: 4 });
       await s.send(1);
       const badge = box.construct(await waitForBadge(s));
+      const clock = box.construct(s.find(".pluto-stale-badge__icon"));
+      const { borderTopLeftRadius } = getComputedStyle(s.find(".pluto-table__stale"));
       expect(box.topLeft(badge)).toEqual(box.topLeft(s.find("td")));
+      expect(borderTopLeftRadius).toBe("4px");
+      expect(box.height(clock)).toBeLessThan(box.height(badge));
       const digits = THEME.typography.h5.size * THEME.sizes.base * 0.73;
       expect(box.height(badge)).toBeLessThan((box.height(cell) - digits) / 2);
     });
