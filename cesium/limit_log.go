@@ -31,7 +31,7 @@ type limiter struct {
 	clock xtime.Clock
 	rate  float64
 	mu    sync.Mutex
-	// next is when the reads counted so far fit the rate.
+	// next is when the work counted so far fits the rate.
 	next time.Time
 }
 
@@ -52,7 +52,7 @@ func (l *limiter) reserve(n int64) time.Time {
 }
 
 // errStopped is the error of a wait of a pacer whose owner closed.
-var errStopped = errors.New("background reads stopped")
+var errStopped = errors.New("background work stopped")
 
 // pacer paces the work of one background owner by a limiter that the owners share.
 // Its waits stop once stop closes.
