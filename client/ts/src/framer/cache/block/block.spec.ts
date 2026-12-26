@@ -104,6 +104,24 @@ describe("block", () => {
         timeRange: new TimeRange(0n, span.mult(3).valueOf()),
       });
 
+    it("should put each series of a read in the raw block of its own run", () => {
+      const edge = Number(span.milliseconds);
+      const reads = [
+        [0, 1, 2],
+        [edge, edge + 1, edge + 2],
+      ].map((ms) => createIndex(500n, ...ms));
+      const values = reads.map((t, i) =>
+        createValues(
+          500n,
+          [1, 2, 3].map((v) => v + 6 * i),
+          t.timeRange,
+        ),
+      );
+      const parts = cacheBlock.split(values, reads);
+      expect(parts.get(0)?.series.flatMap((s) => Array.from(s))).toEqual([1, 2, 3]);
+      expect(parts.get(1)?.series.flatMap((s) => Array.from(s))).toEqual([7, 8, 9]);
+    });
+
     it("should split series at block edges and keep their Core alignments", () => {
       const edge = Number(span.milliseconds);
       const ts = createIndex(500n, 1, edge - 1, edge, 2 * edge + 1);

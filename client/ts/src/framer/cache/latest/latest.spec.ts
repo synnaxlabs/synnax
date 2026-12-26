@@ -579,6 +579,42 @@ describe("Latest", () => {
     });
   });
 
+  it("should keep every sample over turns of a stored and a stream-only writer", async () => {
+    const core = createCore();
+    await using h = createLatest(core);
+    const key = core.data[0].key;
+    const latest = h.open(100);
+    await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+    // The writer that stores streams in the stretch after the read, and the stream-only
+    // writer in the stretch after that.
+    const stored = block.domainOf(latest.value().series.series[0].alignment) + 1n;
+    const streamOnly = stored + 1n;
+    const from = core.now();
+    const turns: [bigint, number][] = [
+      [stored, 0],
+      [streamOnly, 0],
+      [stored, 10],
+      [streamOnly, 10],
+      [stored, 20],
+    ];
+    turns.forEach(([domain, offset], i) =>
+      core.stream(
+        new framer.Frame(
+          key,
+          new Series({
+            data: new Float32Array(10).fill(i + 1),
+            dataType: DataType.FLOAT32,
+            timeRange: from.add(TimeSpan.seconds(i)).spanRange(TimeSpan.SECOND),
+            alignment: (domain << 32n) + BigInt(offset),
+          }),
+        ),
+      ),
+    );
+    await expect
+      .poll(() => Array.from(latest.value().series, Number).slice(-50), POLL)
+      .toEqual([1, 2, 3, 4, 5].flatMap((v) => Array<number>(10).fill(v)));
+  });
+
   describe("a channel the Core stores nothing of", () => {
     const write = (alignment: bigint, stamp: TimeStamp): Series =>
       new Series({
@@ -721,12 +757,17 @@ describe("Latest", () => {
       time!.series.forEach((t, i) => expect(t).toBe(series.series[i]));
     });
 
-    // Streams a write of one sample of the virtual channel at alignment, stamped at
-    // START plus the seconds.
-    const writeAt = (core: SyntheticCore, alignment: bigint, seconds: number): void =>
+    // Streams a write of one sample of the channel at alignment, stamped at START plus
+    // the seconds.
+    const writeAt = (
+      core: SyntheticCore,
+      alignment: bigint,
+      seconds: number,
+      key = core.virtual!.key,
+    ): void =>
       core.stream(
         new framer.Frame(
-          core.virtual!.key,
+          key,
           new Series({
             data: new Float32Array([1]),
             dataType: DataType.FLOAT32,
@@ -738,17 +779,43 @@ describe("Latest", () => {
     const stampAt = (seconds: number): TimeStamp =>
       START.add(TimeSpan.seconds(seconds));
 
-    it("should time a channel with no index by the stamps of its writes", async () => {
+    // The Core streams such a channel with clock 0 and no time, and refuses a read of a
+    // calculation over virtual channels.
+    it.each(["virtual", "calculated"] as const)(
+      "should time a %s channel with no clock by the stamps of its writes",
+      async (kind) => {
+        const core = createCore(true);
+        await using h = createLatest(core, () => {
+          throw new UnsupportedError("no history");
+        });
+        const { key } = core[kind]!;
+        const latest = h.open(2, undefined, key);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, 10n, 0, key);
+        writeAt(core, 11n, 1, key);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        expect(Array.from(latest.value().time ?? [])).toEqual(
+          [0, 1].map((i) => stampAt(i).valueOf()),
+        );
+        expect(latest.timeAt(11n)).toEqual(stampAt(1));
+      },
+    );
+
+    it("should give a held snapshot the time of each sample it grows by", async () => {
       const core = createCore(true);
       await using h = createLatest(core);
       const key = core.virtual!.key;
-      const latest = h.open(2, undefined, key);
+      const latest = h.open(10, undefined, key);
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
       await expect.poll(() => core.streams(key), POLL).toBe(true);
-      writeAt(core, 10n, 0);
-      writeAt(core, 11n, 1);
+      [0, 1].forEach((i) => writeAt(core, BigInt(i), i));
       await expect.poll(() => latest.value().series.length, POLL).toBe(2);
-      const { time } = latest.value();
-      expect(Array.from(time!)).toEqual([stampAt(0).valueOf(), stampAt(1).valueOf()]);
+      const held = latest.value();
+      await expect.poll(() => held.time?.length, POLL).toBe(2);
+      [2, 3, 4].forEach((i) => writeAt(core, BigInt(i), i));
+      await expect.poll(() => latest.value().series.length, POLL).toBe(5);
+      expect(held.series.length).toBe(5);
+      expect(held.time?.length).toBe(5);
     });
 
     it("should time each held sample after more writes than its count", async () => {

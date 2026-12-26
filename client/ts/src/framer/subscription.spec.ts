@@ -557,6 +557,25 @@ describe("Feed.subscribe", () => {
       },
     );
 
+    // A calculation's samples keep the numbers of its stream only in such a read.
+    it("should ask for the newest samples as one stretch first", async () => {
+      const core = createCore();
+      const asked: (boolean | undefined)[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readLatest: async (keys, count, tr, contiguous) => {
+          asked.push(contiguous);
+          return await core.readLatestTimed(keys, count, tr);
+        },
+      });
+      const { key } = core.data[0];
+      await loaded(
+        feed.subscribe({ keys: [key], limit: { variant: "latest", count: 5 } }),
+        key,
+      );
+      expect(asked[0]).toBe(true);
+    });
+
     it("should read the tiles of the other channels together when one fails", async () => {
       const core = createCore({ channels: 3 });
       const [a, bad, b] = core.data.map(({ key }) => key);
