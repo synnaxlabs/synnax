@@ -26,6 +26,8 @@ const TEXT_ROOM = 3;
 const NAME_ROOM = 2;
 const BUTTON_ROOM = 15;
 const UNITS_GAP = 1;
+// The decimals of a readout that sets none.
+const DEFAULT_PRECISION = 2;
 const UNITS_WEIGHT = 400;
 // The room for a sparkline beside its number, in px.
 const SPARKLINE_ROOM = 120;
@@ -68,7 +70,8 @@ const readoutWidth = (
   base: number,
   measure: Measure,
 ): number => {
-  const { level, precision, notation: form, units, sparkline } = config;
+  const { level, notation: form, units, sparkline } = config;
+  const { precision = DEFAULT_PRECISION } = config;
   const name = nameWidth(key);
   if (name != null) return name + NAME_ROOM * base;
   const digits = { level, tabular: true };

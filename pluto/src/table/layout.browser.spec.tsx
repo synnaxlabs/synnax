@@ -365,7 +365,6 @@ describe("Table layout", () => {
         table.cellConfigZ.parse({
           variant: "readout",
           units,
-          precision: 2,
           level: "p",
         });
       await renderNarrow([readout(""), readout("degC")]);
