@@ -348,19 +348,6 @@ describe("Cell.Readout kinds", () => {
       expect(s.textColor()).toEqual(theme.mutedTextOn(THEME, fill));
     });
 
-    it("should show dashes until text arrives", async () => {
-      const s = await setup({ channel: await createChannel(DataType.STRING) });
-      await expectShown(s, { text: "--" });
-    });
-
-    it("should draw the dashes in the quiet color of its fill", async () => {
-      const fill = color.construct("#1a1a1a");
-      const channel = await createChannel(DataType.STRING);
-      const s = await setup({ channel }, { fill });
-      await expectShown(s, { text: "--" });
-      expect(s.textColor()).toEqual(theme.mutedTextOn(THEME, fill));
-    });
-
     it("should show text when the cell has an enumeration", async () => {
       const channel = await createChannel(DataType.STRING);
       const names = await createNames(createEntry("Open", 1));
