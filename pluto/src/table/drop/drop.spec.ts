@@ -239,6 +239,12 @@ describe("a drop of channels on a table", () => {
       ]);
     });
 
+    it("should add a column to a table that has only rows", () => {
+      const bare = { ...tableOf([[TEXT], [TEXT]]), columns: [] };
+      const t = { ...bare, rows: bare.rows.map((row) => ({ ...row, cells: [] })) };
+      expect(shown(drop(t, [PRESSURE], null))).toEqual([["readout 1"], [""]]);
+    });
+
     it("should fill a table with no cells", () => {
       const none = { ...tableOf([[TEXT]]), rows: [], columns: [] };
       expect(shown(drop(none, [PRESSURE, FLOW], null))).toEqual([
