@@ -515,7 +515,7 @@ export const Table = ({
     pressedRef.current = target;
   };
   const handleBlankClick = ({ target, currentTarget }: React.MouseEvent) => {
-    if (target !== currentTarget || target !== pressedRef.current) return;
+    if (!editable || target !== currentTarget || target !== pressedRef.current) return;
     lastSelectedRef.current = null;
     if (selected.length > 0) onSelectionChange?.([]);
   };

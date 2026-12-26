@@ -8,5 +8,5 @@ section: minor
   the corner, click **Align table to top left**. The update sets every table to the new
   look once, so make either choice again if you want it back. See
   [show the table without editing controls](/reference/visualize/tables#show-the-table-without-editing-controls).
-- A click on the blank space round a table clears the selection.
+- A click on the empty space around a table clears the selection.
 - A centered table no longer flashes in the top left corner when its tab opens.

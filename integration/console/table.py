@@ -365,7 +365,7 @@ class Table(ConsolePage):
 
     def show_indicators(self) -> None:
         """Show the row and column indicators while editing is off."""
-        self.ctx_menu.open_on(self._get_cell(0, 0)).click_option("Show indicators")
+        self.ctx_menu.action(self._get_cell(0, 0), "Show indicators")
         self.expect_indicators(visible=True)
 
     def expect_indicators(self, *, visible: bool) -> None:

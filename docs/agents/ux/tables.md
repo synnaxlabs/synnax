@@ -11,5 +11,5 @@ The control cells of a table are in `symbols.md`.
 - The cells alone set the center, so they stay still when the letters and numbers show
   or hide. The table also holds its place while a drag changes the size of a row or
   column.
-- A click on the blank space round the table clears the selection, as on a schematic.
+- A click on the empty space around the table clears the selection, as on a schematic.
 - The buttons that add rows and columns are outlined.
