@@ -73,6 +73,7 @@ export const useCanvasBox = <E extends HTMLElement>(
   const [offset, setOffset] = useState<box.Box>(box.ZERO);
   const disconnectRef = useRef<(() => void) | null>(null);
   const updateRef = useRef<(() => void) | null>(null);
+  const layoutRef = useRef(layout);
   const ref = (el: E | null): void => {
     disconnectRef.current?.();
     disconnectRef.current = null;
@@ -93,6 +94,12 @@ export const useCanvasBox = <E extends HTMLElement>(
     updateRef.current = update;
     disconnectRef.current = () => observer.disconnect();
   };
-  useLayoutEffect(() => updateRef.current?.(), [layout]);
+  useLayoutEffect(() => {
+    // The observer reports the first box once every symbol has drawn. A read here would
+    // lay the page out once per symbol.
+    if (layoutRef.current === layout) return;
+    layoutRef.current = layout;
+    updateRef.current?.();
+  }, [layout]);
   return { ref, box: box.translate(offset, position) };
 };
