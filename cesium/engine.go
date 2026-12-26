@@ -212,7 +212,7 @@ func openEngine(
 	}
 	limit := newLimiter(o.clock, o.gcCfg.Rate)
 	e.check = newChecker(e, o.L, limit, o.gcCfg.TryInterval, history)
-	e.compact = newCompactor(e, limit)
+	e.compact = newCompactor(e, limit, o)
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -293,6 +293,8 @@ func stateConfig(o *options) state.Config {
 		Executor:   o.steps,
 		Bounds:     state.Bounds{Length: int64(o.fileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
+
+		Version0Rewritable: o.version0Room != nil,
 	}
 }
 
@@ -603,11 +605,12 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, and signals the compactor for a record
-// that may make a candidate. A refusal fails the state, whose later calls return the
-// error, so the hook only hands it to the error handler. Once the stop of run starts,
-// the state stops before the log and run returns its error, so the hooks of the log
-// hand no error of the state to the error handler.
+// durable hands a durable entry to the state, tells the compactor which records of old
+// data files changed, and signals it for a record that may make a candidate. A refusal
+// fails the state, whose later calls return the error, so the hook only hands it to the
+// error handler. Once the stop of run starts, the state stops before the log and run
+// returns its error, so the hooks of the log hand no error of the state to the error
+// handler.
 func (e *engine) durable(sequence uint64, records []log.Record) {
 	if err := e.state.Durable(sequence, records); err != nil &&
 		!e.appends.closingStarted() {
@@ -615,12 +618,26 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 			errors.Wrapf(err, "state refused the durable log entry %d", sequence),
 		)
 	}
+	rewrites := false
 	for _, r := range records {
-		switch r.(type) {
-		case *log.Tombstone, *log.Seal:
-			e.compact.signal()
-			return
+		switch r := r.(type) {
+		case *log.Tombstone:
+			rewrites = true
+			e.compact.changed(r.Key, telem.TimeRange{
+				Start: telem.TimeStamp(r.Start),
+				End:   telem.TimeStamp(r.End),
+			})
+		case *log.Seal:
+			rewrites = true
+		case *log.Check:
+			at := telem.TimeStamp(r.At)
+			e.compact.changed(r.Key, at.SpanRange(1))
+		case *log.Drop:
+			e.compact.changed(r.Key, telem.TimeRangeMax)
 		}
+	}
+	if rewrites {
+		e.compact.signal()
 	}
 }
 
@@ -875,8 +892,9 @@ func (e *engine) runCheck(ctx context.Context) {
 	}
 }
 
-// orphanPass runs the orphan pass on the executor and returns the targets of the
-// check pass. It reports a failed pass to the error handler.
+// orphanPass runs the orphan pass on the executor, gives the compactor the old data
+// files that it can take, and returns the targets of the check pass. It reports a
+// failed pass to the error handler.
 func (e *engine) orphanPass() []target {
 	var targets []target
 	orphaned := make(chan error, 1)
@@ -885,6 +903,7 @@ func (e *engine) orphanPass() []target {
 			if t, ok := targetOf(key, seg); ok {
 				targets = append(targets, t)
 			}
+			e.compact.addOld(key, seg)
 		})
 	})
 	if err := <-orphaned; err != nil {
@@ -894,6 +913,7 @@ func (e *engine) orphanPass() []target {
 		), ErrCleanFailed))
 	}
 	e.orphanHead = nil
+	e.compact.startOld()
 	return targets
 }
 
@@ -919,9 +939,10 @@ func (e *engine) serve(ctx context.Context, removeDeleted func(context.Context))
 }
 
 // replay applies the records of one recovered entry to the state, and keeps stored
-// current. It skips an entry of Checks whose part records it cannot read, and sends the
-// error to the error handler: their segments stay unchecked, and a later pass checks
-// them.
+// current. It sends the error of a part that it cannot read to the error handler for
+// two kinds of entry. It skips an entry of Checks: their segments stay unchecked, and a
+// later pass checks them. For an entry with a Replace, it takes the copy, and ends the
+// record of the old segment in the part.
 func (e *engine) replay(sequence uint64, records []log.Record) error {
 	for _, r := range records {
 		switch r := r.(type) {
@@ -933,11 +954,28 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		e.links.replay(r)
 	}
 	err := e.state.Replay(sequence, records)
-	if !errors.Is(err, ErrPartReadFailed) ||
-		slices.ContainsFunc(records, func(r log.Record) bool {
-			_, ok := r.(*log.Check)
-			return !ok
-		}) {
+	if !errors.Is(err, ErrPartReadFailed) {
+		return err
+	}
+	checks, replaces := true, false
+	for _, r := range records {
+		if _, ok := r.(*log.Check); !ok {
+			checks = false
+		}
+		if r, ok := r.(*log.Replace); ok {
+			e.state.Gone(r.Old)
+			replaces = true
+		}
+	}
+	if replaces {
+		e.errorHandler(errors.Wrapf(
+			err,
+			"the replay of entry %d ended the record of a copied segment unread",
+			sequence,
+		))
+		return e.state.Replay(sequence, records)
+	}
+	if !checks {
 		return err
 	}
 	e.errorHandler(errors.Wrapf(
@@ -1014,8 +1052,16 @@ func (e *engine) orphans(
 		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
 	}
 	files := make(map[oldFile]int)
-	// olds names the old data files of live segments.
-	olds := set.New[string]()
+	// olds names the old data files of segments: true for a live segment, and false for
+	// dead ones alone, whose unlink the replay asked for.
+	olds := make(map[string]bool)
+	e.cover.Lock()
+	for _, d := range e.cover.dead {
+		if d.File != 0 {
+			olds[names.Data(d.Key, 0, d.File)] = false
+		}
+	}
+	e.cover.Unlock()
 	name := func(key ChannelKey, seg state.Segment) {
 		each(key, seg)
 		if seg.Checked {
@@ -1023,7 +1069,7 @@ func (e *engine) orphans(
 		}
 		if seg.File != 0 {
 			files[oldFile{key: key, n: seg.File}]++
-			olds.Add(names.Data(key, seg.ID, seg.File))
+			olds[names.Data(key, seg.ID, seg.File)] = true
 			return
 		}
 		keep(key, seg)
@@ -1069,7 +1115,7 @@ func (e *engine) sweepDirs(
 	unread set.Set[ChannelKey],
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds map[string]bool,
 ) (detached, copies []string, err error) {
 	infos, err := e.fs.List("")
 	if err != nil {
@@ -1212,7 +1258,9 @@ func mayHold(p state.Part, ch *state.Channel) bool {
 // that named does not name, and each check file of a segment that checked does not
 // hold. It cuts each other segment file to the size that named gives its identity.
 // stored is true when the head or a part holds a segment of key, and olds holds the old
-// data files that a live segment names. The conversion skipped the directory of any
+// data files that a segment names, true for a live one. With WithVersion0Rewritable, it
+// logs each other old data file, which no later open removes. The conversion skipped
+// the directory of any
 // other key, or found no sample in it, so the pass changes no leftover there, and only
 // the open that converts logs them. It returns copies with the copies of old truncates
 // in the directory added.
@@ -1221,7 +1269,7 @@ func (e *engine) orphansOf(
 	stored bool,
 	named map[uint64]int64,
 	checked set.Set[uint64],
-	olds set.Set[string],
+	olds map[string]bool,
 	copies []string,
 ) ([]string, error) {
 	dir := names.Dir(key)
@@ -1242,6 +1290,15 @@ func (e *engine) orphansOf(
 			}
 		}
 		if !names.IsSegmentOrCheck(name) {
+			_, old := names.ParseNumber(info.Name(), ".domain")
+			_, uses := olds[name]
+			if old && !uses && stored && !e.converted && e.compact.olds.room != nil {
+				e.L.Warn(
+					"an old data file that no record names stays on the disk",
+					zap.String("file", name),
+					zap.Int64("size", info.Size()),
+				)
+			}
 			continue
 		}
 		id, ok := names.ParseNumber(info.Name(), ".chk")
@@ -1306,10 +1363,10 @@ func (e *engine) removeCopies(copies []string) error {
 func (e *engine) oldCompaction(
 	name string,
 	infos []xfs.FileInfo,
-	olds set.Set[string],
+	olds map[string]bool,
 ) bool {
 	old, temp := strings.CutSuffix(name, convert.TempSuffix)
-	read := temp && olds.Contains(old) &&
+	read := temp && olds[old] &&
 		!slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
 			return info.Name() == path.Base(old)
 		})
@@ -1414,8 +1471,20 @@ func (e *engine) readCommitted(
 	key ChannelKey,
 	seg state.Segment,
 ) (segment.Committed, error) {
+	if !e.readsChecked {
+		return e.committed(key, seg), nil
+	}
+	return e.checkedCommitted(key, seg)
+}
+
+// checkedCommitted returns the committed part of seg, a segment of key, with the
+// checksums of a version 0 segment whose checks are on.
+func (e *engine) checkedCommitted(
+	key ChannelKey,
+	seg state.Segment,
+) (segment.Committed, error) {
 	com := e.committed(key, seg)
-	if !seg.Checked || !e.readsChecked {
+	if !seg.Checked {
 		return com, nil
 	}
 	checks, err := e.readHandles(key, seg.ID, seg.File).
