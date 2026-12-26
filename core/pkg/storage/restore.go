@@ -266,6 +266,30 @@ func (b *Backups) undoRestoresOldLayout() (bool, error) {
 	return b.holdsOldLayout(name)
 }
 
+// needOldFiles reports whether a Restore or an Undo can go back to the old layout,
+// which
+// reads the old time-series files: a backup holds that layout, or a Core that does not
+// convert those files recorded the version of the data.
+func (b *Backups) needOldFiles() (bool, error) {
+	recorded, err := b.readVersion()
+	if err != nil {
+		return false, err
+	}
+	if converts(recorded) {
+		return true, nil
+	}
+	backups, err := b.List()
+	if err != nil {
+		return false, err
+	}
+	for _, backup := range backups {
+		if held, err := b.holdsOldLayout(backup.Name); err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
 // holdsOldLayout reports whether the named backup holds the Cesium metadata of the old
 // layout.
 func (b *Backups) holdsOldLayout(name string) (bool, error) {

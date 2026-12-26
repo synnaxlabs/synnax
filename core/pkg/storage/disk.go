@@ -132,6 +132,33 @@ type disk struct {
 	lowDays int
 }
 
+// diskReserve returns the free space of a disk with usage at which saving stops.
+func diskReserve(cfg LayerConfig, usage vfs.DiskUsage) uint64 {
+	if cfg.DiskReserve != nil {
+		return uint64(*cfg.DiskReserve)
+	}
+	return min(maxDiskReserve, usage.TotalBytes/diskReserveShare)
+}
+
+// copyRoom returns the space of the disk that holds dir that a copy of old telemetry
+// may use: the free space above twice the reserve, so that what a recording saves
+// during the
+// copy does not bring the disk to the reserve. It returns 0 when the read of the free
+// space fails.
+func copyRoom(cfg LayerConfig, fs vfs.FS, dir string) telem.Size {
+	usage, err := fs.GetDiskUsage(dir)
+	if err != nil {
+		cfg.L.Warn("cannot read the free space of the disk, so old time-series files "+
+			"wait for their copy", zap.Error(err))
+		return 0
+	}
+	kept := 2 * diskReserve(cfg, usage)
+	if usage.AvailBytes <= kept {
+		return 0
+	}
+	return telem.Size(usage.AvailBytes - kept)
+}
+
 // openDisk returns a watch of the disk that holds dir, after its first reading. It
 // returns nil when the reserve is zero, and for a file system that has no disk.
 func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
@@ -149,13 +176,10 @@ func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
 		fs:      fs,
 		dir:     dir,
 		clock:   cmp.Or(cfg.Clock, xtime.Real),
-		reserve: min(maxDiskReserve, usage.TotalBytes/diskReserveShare),
+		reserve: diskReserve(cfg, usage),
 		onError: cfg.ErrorHandler,
 		onClear: cfg.ClearHandler,
 		lowDays: -1,
-	}
-	if cfg.DiskReserve != nil {
-		d.reserve = uint64(*cfg.DiskReserve)
 	}
 	if d.onError == nil {
 		d.onError = func(err error) { d.ins.L.Error("storage fault", zap.Error(err)) }
