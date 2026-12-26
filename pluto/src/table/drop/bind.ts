@@ -49,7 +49,7 @@ const bind = (config: Cell.Config, entry: Channel.DropEntry): Cell.Config | null
  * one channel. For a command and its state it becomes a switch when they are uint8,
  * else a setpoint.
  */
-export const fill = (
+export const bindEntry = (
   config: Cell.Config,
   entry: Channel.DropEntry,
 ): { config: Cell.Config; lost: string[] } => {

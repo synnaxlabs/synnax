@@ -12,9 +12,10 @@ import type { xy } from "@synnaxlabs/x";
 
 import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
-import { fill, variantOf } from "@/table/drop/fill";
-import { addCols, addRows, clearCopy } from "@/table/insert";
+import { bindEntry, variantOf } from "@/table/drop/bind";
+import { type Growth, growTo } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
+import { type Need, widen } from "@/table/sizing";
 
 /** A cell that a drop changes. */
 export interface PlannedCell extends xy.XY {
@@ -26,10 +27,7 @@ export interface PlannedCell extends xy.XY {
 }
 
 /** What a drop does to a table. */
-export interface Plan {
-  actions: table.Action[];
-  /** The table with the new rows, columns, and widths, before any cell is filled. */
-  grown: table.Table;
+export interface Plan extends Growth {
   cells: PlannedCell[];
 }
 
@@ -85,13 +83,11 @@ export const planOf = (
   options: PlanOptions,
 ): Plan => {
   const { x: startX, y, right } = startOf(t, entries.length, options);
-  const newRows = (right ? y + 1 : y + entries.length) - t.rows.length;
-  const newCols = right ? startX + entries.length - t.columns.length : 0;
-  const added = [
-    ...(newRows > 0 ? addRows(t, { count: newRows, clear: clearCopy }) : []),
-    ...(newCols > 0 ? addCols(t, { count: newCols, clear: clearCopy }) : []),
-  ];
-  const grown = table.reduceAll(t, added).next;
+  const { actions: added, grown } = growTo(
+    t,
+    right ? y + 1 : y + entries.length,
+    right ? startX + entries.length : 0,
+  );
   const { rows, columns } = grown;
 
   // Whether the first cell of a row takes the name of the channel beside it.
@@ -103,7 +99,7 @@ export const planOf = (
   const x = startX === 0 && entries.length > 0 && takesName(rows[y]) ? 1 : startX;
 
   const cells: PlannedCell[] = [];
-  const widths = new Map<number, number>();
+  const needs: Need[] = [];
   const changes: table.Action[] = [];
   const set = (
     at: xy.XY,
@@ -114,7 +110,7 @@ export const planOf = (
     const { key } = rows[at.y].cells[at.x];
     changes.push(table.setCell({ cell: { key, config } }));
     cells.push({ ...at, key, label, lost });
-    if (width > (widths.get(at.x) ?? columns[at.x].size)) widths.set(at.x, width);
+    needs.push({ x: at.x, width });
   };
   entries.forEach((entry, i) => {
     const at = right ? { x: x + i, y } : { x, y: y + i };
@@ -122,7 +118,7 @@ export const planOf = (
     const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
     const { config: old } = row.cells[at.x];
     const base = isNew ? Cell.changeConfig(old, variantOf(entry)) : old;
-    const { config, lost } = fill(base, entry);
+    const { config, lost } = bindEntry(base, entry);
     const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
@@ -137,15 +133,10 @@ export const planOf = (
       lost: [],
     });
   });
-  widths.forEach((size, x) =>
-    changes.push(table.resizeCol({ key: columns[x].key, size })),
-  );
+  const resizes = widen(columns, needs);
   return {
-    actions: [...added, ...changes],
-    grown: {
-      ...grown,
-      columns: columns.map((col, x) => ({ ...col, size: widths.get(x) ?? col.size })),
-    },
+    actions: [...added, ...changes, ...resizes],
+    grown: table.reduceAll(grown, resizes).next,
     cells,
   };
 };

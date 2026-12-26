@@ -24,7 +24,6 @@ export type ToolbarTab = z.infer<typeof toolbarTabZ>;
 const stateZ = z.object({
   editable: z.boolean().default(true),
   selectedCells: z.array(z.string()).default([]),
-  lastSelected: z.string().nullable().default(null),
   /** Whether the column letters and row numbers show outside edit mode. */
   indicatorsVisible: z.boolean().default(false),
   /** Where the table sits in its tab. */
@@ -71,7 +70,6 @@ export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetSelectedCellsPayload extends KeyedPayload {
   cells: string[];
-  anchor?: string | null;
 }
 
 export interface SetEditablePayload extends KeyedPayload {
@@ -107,11 +105,6 @@ export interface CopyPropertiesPayload {
 }
 
 // Without a selection, Properties holds the settings of the whole table, so it stays.
-const clearSelection = (state: State): void => {
-  state.selectedCells = [];
-  state.lastSelected = null;
-};
-
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
 
@@ -123,14 +116,13 @@ export const { actions, reducer } = createSlice({
     setSelectedCells: withSelectedState<SetSelectedCellsPayload, SliceState>(
       (state, { payload }) => {
         state.selectedCells = payload.cells;
-        if (payload.anchor !== undefined) state.lastSelected = payload.anchor;
         state.toolbarTab = payload.cells.length > 0 ? "properties" : "cells";
       },
     ),
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
       (state, { payload: { editable } }) => {
         state.editable = editable ?? !state.editable;
-        if (!state.editable) clearSelection(state);
+        if (!state.editable) state.selectedCells = [];
       },
     ),
     setIndicatorsVisible: withSelectedState<SetIndicatorsVisiblePayload, SliceState>(
@@ -157,7 +149,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload: { status } }) => {
         state.controlStatus = status;
         if (status !== "acquired") return;
-        clearSelection(state);
+        state.selectedCells = [];
         state.editable = false;
       },
     ),
@@ -188,7 +180,7 @@ export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
 
 const purgeState = (state: State): State => {
   state.controlStatus = "released";
-  clearSelection(state);
+  state.selectedCells = [];
   return state;
 };
 

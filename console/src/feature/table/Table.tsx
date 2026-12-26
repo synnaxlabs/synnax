@@ -39,9 +39,7 @@ const Internal: Panel.Content = () => {
   const handleError = Status.useErrorHandler();
 
   const handleSelectionChange = (cells: string[]) =>
-    dispatch(
-      Session.Table.setSelectedCells({ key, cells, anchor: cells.at(-1) ?? null }),
-    );
+    dispatch(Session.Table.setSelectedCells({ key, cells }));
 
   const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
     dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
@@ -86,7 +84,7 @@ const TableControls = (): ReactElement => {
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
       >
-        {centered ? <Icon.Align.BoxCenter /> : <Icon.Align.BoxTopLeft />}
+        {centered ? <Icon.Align.BoxTopLeft /> : <Icon.Align.BoxCenter />}
       </Button.Toggle>
       {!editing && (
         <Button.Toggle

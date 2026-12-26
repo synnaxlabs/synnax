@@ -9,9 +9,9 @@
 
 export { Borders } from "@/table/borders";
 export * from "@/table/cells";
+export { type ConfirmLosses, type Loss, useChangeVariant } from "@/table/change";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
-export type { Drop } from "@/table/drop";
 export { useFit } from "@/table/fit";
 export {
   type CellFormat,

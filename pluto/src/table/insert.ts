@@ -66,6 +66,12 @@ const takeLines = (
     return setCellLine(row, cell, side);
   });
 
+/** The actions that add rows and columns to a table, and the table after them. */
+export interface Growth {
+  actions: table.Action[];
+  grown: table.Table;
+}
+
 /**
  * @returns the actions that add rows. Each takes the types, the fills, and the left and
  * right lines of the row it is like, so a line under a header does not repeat. A row
@@ -158,4 +164,24 @@ export const addCols = (
       }),
     ),
   ];
+};
+
+/**
+ * @returns what gives a table at least a number of rows and columns. The new ones go at
+ * the end and take the look of the last ones, for cells that get a channel.
+ */
+export const growTo = (t: table.Table, rows: number, columns: number): Growth => {
+  const addedRows =
+    rows > t.rows.length
+      ? addRows(t, { count: rows - t.rows.length, clear: clearCopy })
+      : [];
+  const taller = table.reduceAll(t, addedRows).next;
+  const addedCols =
+    columns > t.columns.length
+      ? addCols(taller, { count: columns - t.columns.length, clear: clearCopy })
+      : [];
+  return {
+    actions: [...addedRows, ...addedCols],
+    grown: table.reduceAll(taller, addedCols).next,
+  };
 };

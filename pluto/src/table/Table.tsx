@@ -32,6 +32,7 @@ import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import type { ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
@@ -172,7 +173,7 @@ export interface TableProps
    * Asks before a drop of channels in edit mode removes content from cells. Without it,
    * the table takes no channels.
    */
-  confirmLosses?: Drop.ConfirmLosses;
+  confirmLosses?: ConfirmLosses;
 }
 
 export const Table = ({
