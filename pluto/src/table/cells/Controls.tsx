@@ -43,8 +43,8 @@ import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
 
-/** @returns the key of the element that follows the state channel of a control. */
-export const stateKey = (cellKey: string): string => `${cellKey}-state`;
+// stateKey returns the key of the element that follows the state channel of a control.
+const stateKey = (cellKey: string): string => `${cellKey}-state`;
 
 /** The name of each control cell. */
 export const CONTROL_NAMES = {

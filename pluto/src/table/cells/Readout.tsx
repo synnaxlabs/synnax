@@ -39,9 +39,6 @@ interface KindProps
     VariantProps<ReadoutConfig>,
     Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
 
-/** @returns the key of the canvas element that draws the redline of a readout. */
-export const redlineKey = (cellKey: string): string => `${cellKey}-redline`;
-
 const STATE = CSS.variable("table-state");
 const BAR_ROOM = CSS.variable("table-bar-room");
 
@@ -210,7 +207,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
       bar={
         hasRedline ? (
           <BandStrip.BandStrip
-            aetherKey={redlineKey(cellKey)}
+            aetherKey={`${cellKey}-redline`}
             box={barBox(b, bottomInset)}
             source={source}
             scale={redline}

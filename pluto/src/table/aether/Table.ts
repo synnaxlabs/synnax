@@ -15,13 +15,13 @@ import { status } from "@/status/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
-const laneZ = z.object({ key: z.string(), size: z.number() });
+const sizedZ = z.object({ key: z.string(), size: z.number() });
 
 export const tableStateZ = z.object({
   region: box.box,
   /** The columns and rows in order, with their sizes in px. */
-  columns: laneZ.array().default([]),
-  rows: laneZ.array().default([]),
+  columns: sizedZ.array().default([]),
+  rows: sizedZ.array().default([]),
   /** Where the first cell starts in the region before the table scrolls. */
   offset: xy.xyZ.default(xy.ZERO),
   scroll: xy.xyZ.default(xy.ZERO),
@@ -31,23 +31,24 @@ export const tableStateZ = z.object({
   hidden: z.array(z.string()).default([]),
 });
 
-/** What the table gives each cell to lay out. */
-interface LayoutContext extends render.LayoutContext {
+/** What a cell gives each of its parts to lay out. */
+interface PartLayoutContext extends render.LayoutContext {
   viewportScale: scale.XY;
 }
 
+/** What the table gives each cell to lay out. */
 interface CellLayoutContext extends render.LayoutContext {
   /** @returns where a cell is on the canvas, or null for a cell that does not show. */
   areaOf: (cell: Cell) => box.Box | null;
 }
 
-type Part = render.Element<LayoutContext, render.BoxedLayout | null, unknown> & {
+type Part = render.Element<PartLayoutContext, render.BoxedLayout | null, unknown> & {
   /** The text style that the draw of the part sets, if it sets one. */
   textStyle?: () => draw2d.TextStyle;
 };
 
 const isPart = render.isElement<
-  LayoutContext,
+  PartLayoutContext,
   aether.Component,
   render.BoxedLayout | null
 >;
@@ -86,7 +87,7 @@ export class Cell
   override afterUpdate(ctx: aether.Context): void {
     this.internal.renderCtx = render.Context.use(ctx);
     const request = render.useRequestor(ctx, this.key);
-    render.control(ctx, (reason, priority) => request(reason, priority));
+    render.control(ctx, request);
     request("layout");
   }
 
@@ -132,10 +133,10 @@ interface Span {
   size: number;
 }
 
-const spansOf = (lanes: z.infer<typeof laneZ>[]): Map<string, Span> => {
+const spansOf = (items: z.infer<typeof sizedZ>[]): Map<string, Span> => {
   let start = 0;
   return new Map(
-    lanes.map(({ key, size }) => {
+    items.map(({ key, size }) => {
       const span = { start, size };
       start += size;
       return [key, span];
