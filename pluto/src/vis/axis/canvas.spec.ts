@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type location, scale, xy } from "@synnaxlabs/x";
+import { box, direction, type location, scale, xy } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { axis } from "@/vis/axis";
@@ -123,6 +123,48 @@ describe("axis/canvas", () => {
         });
       }),
     );
+  });
+
+  describe("tick spacing", () => {
+    const TYPES: axis.TickType[] = ["linear", "time", "relative"];
+    // One second in nanoseconds, from a time that is not zero.
+    const SECOND = scale.Transform.scale<number>(0, 1).scale(1e18, 1e18 + 1e9);
+
+    const tickCount = (
+      loc: location.Outer,
+      type: axis.TickType,
+      tickSpacing: number,
+    ): number => {
+      const props = { ...state(loc), type, tickSpacing };
+      const canvas = axis.newCanvas(loc, canvasTest.record().context, props);
+      const decimalToDataScale = type === "time" ? SECOND : PROPS.decimalToDataScale;
+      return canvas.layout({ ...PROPS, decimalToDataScale }).ticks.length;
+    };
+
+    LOCATIONS.forEach((loc) =>
+      TYPES.forEach((type) =>
+        it(`should draw a ${loc} ${type} axis no denser than its least spacing`, () => {
+          const densest = tickCount(
+            loc,
+            type,
+            axis.MIN_TICK_SPACING[direction.swap(loc)],
+          );
+          expect(densest).toBeGreaterThan(1);
+          [0, -5, 0.001, 1].forEach((spacing) =>
+            expect(tickCount(loc, type, spacing)).toEqual(densest),
+          );
+        }),
+      ),
+    );
+
+    it("should hold the spacing of a new state to the least", () => {
+      const props = { ...state("left"), tickSpacing: 75 };
+      const canvas = axis.newCanvas("left", canvasTest.record().context, props);
+      canvas.setState({ ...props, tickSpacing: 0 });
+      expect(canvas.layout(PROPS).ticks.length).toEqual(
+        tickCount("left", "linear", axis.MIN_TICK_SPACING.y),
+      );
+    });
   });
 
   describe("breaks", () => {
