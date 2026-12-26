@@ -412,7 +412,7 @@ describe("table/Toolbar", () => {
 
     it("draws round the selected cells, and clears on the next press", async () => {
       const { bordersOf } = await renderBorders(["a", "b"]);
-      fireEvent.click(button("Outside"));
+      fireEvent.click(button("Border outside"));
       await waitFor(async () => {
         expect(await bordersOf("a")).toEqual({
           top: SOLID,
@@ -425,10 +425,10 @@ describe("table/Toolbar", () => {
           right: SOLID,
         });
       });
-      await waitFor(() => expect(button("Outside").ariaPressed).toBe("true"));
-      expect(button("Top").ariaPressed).toBe("true");
-      expect(button("Between columns").ariaPressed).toBe("false");
-      fireEvent.click(button("Outside"));
+      await waitFor(() => expect(button("Border outside").ariaPressed).toBe("true"));
+      expect(button("Border top").ariaPressed).toBe("true");
+      expect(button("Border between columns").ariaPressed).toBe("false");
+      fireEvent.click(button("Border outside"));
       await waitFor(async () => {
         expect(await bordersOf("a")).toEqual({});
         expect(await bordersOf("b")).toEqual({});
@@ -437,9 +437,9 @@ describe("table/Toolbar", () => {
 
     it("hides every line with None, and gives the gridlines back", async () => {
       const { bordersOf } = await renderBorders(["a"]);
-      fireEvent.click(button("Top"));
-      await waitFor(() => expect(button("Top").ariaPressed).toBe("true"));
-      fireEvent.click(button("None"));
+      fireEvent.click(button("Border top"));
+      await waitFor(() => expect(button("Border top").ariaPressed).toBe("true"));
+      fireEvent.click(button("Border none"));
       const none = { ...SOLID, style: "none" };
       await waitFor(async () =>
         expect(await bordersOf("a")).toEqual({
@@ -449,22 +449,22 @@ describe("table/Toolbar", () => {
           left: none,
         }),
       );
-      await waitFor(() => expect(button("None").ariaPressed).toBe("true"));
-      expect(button("Top").ariaPressed).toBe("false");
-      fireEvent.click(button("None"));
+      await waitFor(() => expect(button("Border none").ariaPressed).toBe("true"));
+      expect(button("Border top").ariaPressed).toBe("false");
+      fireEvent.click(button("Border none"));
       await waitFor(async () => expect(await bordersOf("a")).toEqual({}));
     });
 
     it("offers the inner lines only for cells that have them", async () => {
       await renderBorders(["a", "b"]);
-      expect(button("Between columns").ariaDisabled).toBeNull();
-      expect(button("Between rows").ariaDisabled).toBe("true");
+      expect(button("Border between columns").ariaDisabled).toBeNull();
+      expect(button("Border between rows").ariaDisabled).toBe("true");
     });
 
     it("changes the lines that are there, and draws the next like them", async () => {
       const { bordersOf } = await renderBorders(["a"]);
-      fireEvent.click(button("Top"));
-      await waitFor(() => expect(button("Top").ariaPressed).toBe("true"));
+      fireEvent.click(button("Border top"));
+      await waitFor(() => expect(button("Border top").ariaPressed).toBe("true"));
       const width = screen.getByLabelText<HTMLInputElement>("Border width");
       fireEvent.change(width, { target: { value: "20" } });
       fireEvent.blur(width);
@@ -477,7 +477,7 @@ describe("table/Toolbar", () => {
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Dotted" }).ariaPressed).toBe("true"),
       );
-      fireEvent.click(button("Left"));
+      fireEvent.click(button("Border left"));
       await waitFor(async () =>
         expect(await bordersOf("a")).toEqual({ top: dotted, left: dotted }),
       );
@@ -486,7 +486,7 @@ describe("table/Toolbar", () => {
     it("draws the first line in the style picked before it", async () => {
       const { bordersOf } = await renderBorders(["a"]);
       fireEvent.click(screen.getByRole("button", { name: "Dashed" }));
-      fireEvent.click(button("Bottom"));
+      fireEvent.click(button("Border bottom"));
       await waitFor(async () =>
         expect(await bordersOf("a")).toEqual({ bottom: { ...SOLID, style: "dashed" } }),
       );

@@ -105,7 +105,7 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
           <Button.Toggle
             value={none}
             tooltip="None"
-            aria-label="None"
+            aria-label="Border none"
             onChange={() => set("all", none ? undefined : NO_LINE)}
           >
             <Icon.Border.None />
@@ -121,7 +121,7 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
                     value={on === true}
                     disabled={on == null}
                     tooltip={on == null ? hint : name}
-                    aria-label={name}
+                    aria-label={`Border ${name.toLowerCase()}`}
                     onChange={() => set(group, on === true ? undefined : line)}
                   >
                     <Icon />
