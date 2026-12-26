@@ -134,11 +134,14 @@ func (s *Service) deletable(
 	if err != nil {
 		return nil, err
 	}
-	return keys, s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
+	if err = s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
 		Objects: framer.ResourceIDs(keys),
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return keys, nil
 }
 
 // rangesIn returns each range that overlaps tr, in the order of their starts.
