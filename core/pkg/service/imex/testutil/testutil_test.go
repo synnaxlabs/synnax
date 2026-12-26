@@ -20,13 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	svcresource "github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-type resource struct {
+type body struct {
 	Name  string `json:"name"`
 	Field string `json:"field"`
 }
@@ -37,21 +37,21 @@ var _ = Describe("LoadEnvelope", func() {
 		Expect(env.Version).To(Equal(imex.Version(1)))
 		Expect(env.Type).To(Equal("test"))
 		Expect(env.Name).To(Equal("fixture"))
-		Expect(MustSucceed(env.Decode[resource]())).
-			To(Equal(resource{Name: "fixture", Field: "value"}))
+		Expect(MustSucceed(env.Decode[body]())).
+			To(Equal(body{Name: "fixture", Field: "value"}))
 	})
 })
 
 var _ = Describe("WireRoundTrip", func() {
 	It("Should preserve headers and bind a codec so the envelope decodes", func() {
 		env := imex.Envelope{Version: 1, Type: "test", Name: "roundtrip"}
-		r := resource{Name: "roundtrip", Field: "value"}
+		r := body{Name: "roundtrip", Field: "value"}
 		Expect(env.Encode(r)).To(Succeed())
 		out := WireRoundTrip(env)
 		Expect(out.Version).To(Equal(imex.Version(1)))
 		Expect(out.Type).To(Equal("test"))
 		Expect(out.Name).To(Equal("roundtrip"))
-		Expect(MustSucceed(out.Decode[resource]())).To(Equal(r))
+		Expect(MustSucceed(out.Decode[body]())).To(Equal(r))
 	})
 })
 
@@ -74,7 +74,7 @@ var _ = Describe("LoadBundle", func() {
 
 // records holds the name of each record under its ID. It imports envelopes of version 1
 // under a project parent.
-type records map[svcresource.ID]string
+type records map[resource.ID]string
 
 var _ imex.ImportExporter = records{}
 
@@ -86,15 +86,15 @@ func (r records) Decode(_ context.Context, env imex.Envelope) (imex.Write, error
 		_ context.Context,
 		_ gorp.Tx,
 		opts imex.ImportOptions,
-	) (svcresource.ID, error) {
+	) (resource.ID, error) {
 		if _, err := project.KeyFromResourceID(opts.Parent); err != nil {
-			return svcresource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		id := svcresource.ID{Type: "test", Key: uuid.New().String()}
+		id := resource.ID{Type: "test", Key: uuid.New().String()}
 		if opts.Record != nil {
 			id = *opts.Record
 			if _, ok := r[id]; !ok {
-				return svcresource.ID{}, query.ErrNotFound
+				return resource.ID{}, query.ErrNotFound
 			}
 		}
 		r[id] = env.Name
@@ -105,12 +105,12 @@ func (r records) Decode(_ context.Context, env imex.Envelope) (imex.Write, error
 func (r records) Export(
 	_ context.Context,
 	_ gorp.Snapshot,
-	id svcresource.ID,
+	id resource.ID,
 ) (imex.Envelope, error) {
 	return imex.Envelope{Version: 1, Type: "test", Name: r[id]}, nil
 }
 
-func (records) Type() svcresource.Type { return "test" }
+func (records) Type() resource.Type { return "test" }
 
 func (records) Match(map[string]any) bool { return false }
 
