@@ -72,7 +72,7 @@ func moves() svctestutil.Moves[video.Key, *video.Video, video.Action, video.Writ
 				Exec(ctx, snap)
 			return lo.ToSlicePtr(es), err
 		},
-		OnAction:      svc.Actions().OnChange,
+		OnAction:      svc.OnAction,
 		MoveGroups:    svc.MoveGroups,
 		RemoveGroup:   removeGroup,
 		RemoveProject: video.NewRemoveAction(video.RemovePayload{Key: "project"}),

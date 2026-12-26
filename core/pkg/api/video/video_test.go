@@ -115,7 +115,7 @@ var _ = Describe("Create", func() {
 	) {
 		u := newCreator(ctx)
 		rec := &Recorder[video.Key, video.Action]{}
-		DeferCleanup(svc.Video.Actions().OnChange(rec.Record))
+		DeferCleanup(svc.Video.OnAction(rec.Record))
 		res := MustSucceed(create(AuthedCtx(ctx, u), apivideo.CreateRequest{
 			Videos:      []video.Video{{Name: "broadcast", Project: &proj.Key}},
 			DispatchKey: "dk-create",
@@ -447,7 +447,7 @@ var _ = Describe("Dispatch of a move", func() {
 			u.ResourceID(),
 			append(objects, target.ResourceID())...,
 		)
-		DeferCleanup(svc.Video.Actions().OnChange(rec.Record))
+		DeferCleanup(svc.Video.OnAction(rec.Record))
 		return dispatch(AuthedCtx(ctx, u), apivideo.DispatchRequest{
 			Key:         target.Key,
 			DispatchKey: "dk-move",
