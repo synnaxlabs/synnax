@@ -457,6 +457,82 @@ describe("Table layout", () => {
       expect(width("c0")).toBe(300);
     });
 
+    // The Console draws cells in a worker with its own client, so the page can hold
+    // none of the channels and enumerations that they show.
+    describe("before the page loads what a readout shows", () => {
+      const FitButton = (): ReactElement => {
+        const fit = Table.useFit();
+        return (
+          <Button.Button onClick={() => fit(["shown", "text"])}>Fit</Button.Button>
+        );
+      };
+
+      /**
+       * Fits the column of a readout and one of text with no cell on the page.
+       * @returns a function that reads the two sizes from the Core.
+       */
+      const fitUnseen = async (config: table.CellConfig, size: number) => {
+        const project = await client.projects.create({ name: id.create() });
+        const { key } = await client.tables.create({
+          project: project.key,
+          name: "fit",
+          rows: [
+            {
+              size: 40,
+              cells: [
+                { key: "a", config },
+                { key: "b", config: TEXT },
+              ],
+            },
+          ],
+          columns: ["shown", "text"].map((key) => ({ key, size })),
+        });
+        const Synnax = await createAsyncSynnaxWrapper({ client: createTestClient() });
+        await renderThemed(
+          <Synnax>
+            <Suspense>
+              <Table.Suspended tableKey={key}>
+                <FitButton />
+              </Table.Suspended>
+            </Suspense>
+          </Synnax>,
+        );
+        await userEvent.click(page.getByRole("button", { name: "Fit" }));
+        return async () =>
+          (await client.tables.retrieve({ key })).columns.map(({ size }) => size);
+      };
+
+      it("should leave room for the longest state name", async () => {
+        const name = "Waiting for the purge to end and the tank to vent";
+        const { key } = await createEnumeration(client, [createEntry(name, 0)]);
+        const config = table.cellConfigZ.parse({
+          variant: "readout",
+          enumeration: key,
+          level: "p",
+        });
+        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const longest = measure(name, {
+          fontFamily: typography.family,
+          fontSize: `${typography.p.size * sizes.base}px`,
+        });
+        const fitted = await fitUnseen(config, 50);
+        await expect.poll(async () => (await fitted())[1]).toBeGreaterThan(50);
+        expect((await fitted())[0]).toBeGreaterThan(longest);
+      });
+
+      it("should not make the column of a text channel narrower", async () => {
+        const channel = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.STRING,
+          virtual: true,
+        });
+        const readout = { variant: "readout", channel: channel.key };
+        const fitted = await fitUnseen(table.cellConfigZ.parse(readout), 600);
+        await expect.poll(async () => (await fitted())[1]).toBeLessThan(600);
+        expect((await fitted())[0]).toBe(600);
+      });
+    });
+
     it("should keep the size of a column with no content", async () => {
       const empty = table.cellConfigZ.parse({ variant: "text", value: "" });
       await renderNarrow([empty, TEXT], { below: "" });
