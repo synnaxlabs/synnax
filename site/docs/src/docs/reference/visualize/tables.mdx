@@ -54,8 +54,22 @@ one beside it. Its cells have no text and no channel.
 
 Right-click a cell to select **Add row above**, **Add row below**, **Add column left**,
 **Add column right**, or to delete its row or column. While editing is on, an indicator
-shows above each column, with its letter, and beside each row, with its number. To
-resize a row or a column, drag the edge of its indicator.
+shows above each column, with its letter, and beside each row, with its number.
+
+<Divider.Divider x />
+
+## Resize rows and columns
+
+- Drag the edge of an indicator to resize its row or column. When several rows or
+  columns are selected, they all resize in proportion.
+- Double-click the edge of a column's indicator to fit the column to its content. When
+  several columns are selected, each one fits its own content.
+- To set exact sizes, select the cells, open the **Arrange** tab, and enter a **Column
+  width** or a **Row height**. The tab also has buttons that fit the columns to their
+  content, and that make the columns or the rows equal.
+
+A column that fits a readout has room for a number such as -8888.88 in the format of the
+cell, so it does not change width with each new value.
 
 <Divider.Divider x />
 
@@ -148,17 +162,20 @@ and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
 
 ## Edit several cells
 
-- Hold **Shift** and click to select a block of cells.
+- Drag across cells to select a block of cells. You can also hold **Shift** and click a
+  cell or press an arrow key.
 - Hold **Ctrl** (**Cmd** on macOS) and click to add a cell to the selection or remove
   it.
-- Click a row or column indicator to select the whole row or column. Click the corner
-  indicator to select every cell.
+- Click a row or column indicator to select the whole row or column. To select every
+  cell, click the corner indicator or press **Ctrl+A** (**Cmd+A** on macOS).
 - Click the empty space around the table to clear the selection.
 
-With several cells selected, a change applies to all of them. The **Colors** group sets
-**Text** and **Fill** colors. The **Selection** swatches list each color in use; change
-a swatch to recolor every text, fill, and border that uses it. **Staleness** and
-**Number format** apply only to readout cells.
+With several cells selected, a change applies to all of them. A field shows **Mixed**
+when the cells differ. When a group applies to only some of the cells, a note such as "2
+of 5" tells how many. The **Colors** group sets **Text** and **Fill** colors. The
+**Selection** swatches list each color in use; change a swatch to recolor every text,
+fill, and border that uses it. **Staleness** and **Number format** apply only to readout
+cells.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
 the settings of the cells, not their values. The table grows to fit the paste.
@@ -187,10 +204,13 @@ this Console window.
 Press **V** or double-click the table to open the component toolbar. The header shows
 the type of the selected cell, with **Change** to switch it.
 
-Every cell has these fields. Except in a text cell, they are on the **Style** tab.
+Every cell has these fields. The sizes are on the **Arrange** tab, and the others are on
+the **Style** tab.
 
 | Field        | Description                                                                |
 | ------------ | -------------------------------------------------------------------------- |
+| Column width | The width of the column, at least 32 px.                                   |
+| Row height   | The height of the row, at least 32 px.                                     |
 | Fill         | The color behind the cell. **Auto** shows no fill.                         |
 | Border sides | The edges that have a line. **None** hides the gridlines too.              |
 | Border type  | **Solid**, **Dashed**, or **Dotted**.                                      |
@@ -259,6 +279,8 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 | Shortcut             | Action                    |
 | -------------------- | ------------------------- |
 | Tab, arrow keys      | Move the selection.       |
+| Shift+arrow keys     | Extend the selection.     |
+| Ctrl+A               | Select every cell.        |
 | Ctrl+C, Ctrl+V       | Copy and paste cells.     |
 | Ctrl+Z, Ctrl+Shift+Z | Undo and redo.            |
 | Delete, Backspace    | Erase the selected cells. |
