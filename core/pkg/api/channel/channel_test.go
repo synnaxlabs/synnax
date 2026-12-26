@@ -1477,6 +1477,28 @@ var _ = Describe("Service", func() {
 					},
 				),
 				Entry(
+					"by a name beside an or of lookups",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Or: []channel.Where{
+								{Name: &filter.String{Eq: new(prefix + "_none")}},
+							},
+						}
+					},
+				),
+				Entry(
+					"by a name beside an or with a branch that is not a lookup",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Or: []channel.Where{
+								{Name: &filter.String{StartsWith: new(prefix)}},
+							},
+						}
+					},
+				),
+				Entry(
 					"by a key in a branch of an or that also names another channel",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{Or: []channel.Where{{

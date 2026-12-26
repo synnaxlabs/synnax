@@ -434,9 +434,8 @@ func (s *Service) retrieve(
 	if err != nil {
 		return nil, err
 	}
-	// Clients name channels by name or path as they do by key, so each match of an
-	// exact
-	// line needs retrieve. Named holds the keys of the top level.
+	// Clients name channels by name or path as they do by key, so each match of a
+	// lookup needs retrieve. Named holds the keys of the top level.
 	unkeyed := lo.FromPtr(req.Where)
 	unkeyed.Key = nil
 	lookups, _ := lookupsOf(unkeyed)

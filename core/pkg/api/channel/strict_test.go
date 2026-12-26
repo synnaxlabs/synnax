@@ -349,6 +349,18 @@ var _ = Describe("Strict retrieve", func() {
 			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
 			Name: &filter.String{In: []string{"y"}},
 		}),
+		Entry("an or beside a key", channel.Where{
+			Or:  []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Key: &filter.Set[channel.Key]{Eq: new(channel.Key(1))},
+		}),
+		Entry("an or beside a path", channel.Where{
+			Or:   []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			Path: &filter.Set[string]{Eq: new("y")},
+		}),
+		Entry("an or beside a data type", channel.Where{
+			Or:       []channel.Where{{Name: &filter.String{In: []string{"x"}}}},
+			DataType: &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}},
+		}),
 	)
 
 	DescribeTable("Should refuse each other field of a where and of its lookup filters",
