@@ -137,6 +137,46 @@ func (c core) files(
 	return MustSucceed(tree.Files(types...))
 }
 
+// stored returns each stored record of sharedTypes, with the fields that no file holds.
+func (c core) stored(ctx SpecContext) map[resource.Type]any {
+	GinkgoHelper()
+	var (
+		colors       []color.Named
+		enumerations []enumeration.Enumeration
+		labels       []label.Label
+		symbols      []symbol.Symbol
+		icds         []icd.ICD
+		secrets      []secret.Secret
+		certificates []certificate.Certificate
+		roles        []role.Role
+		policies     []policy.Policy
+	)
+	Expect(c.Color.NewRetrieve().Entries(&colors).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.Enumeration.NewRetrieve().Entries(&enumerations).Exec(ctx, c.db)).
+		To(Succeed())
+	Expect(c.Label.NewRetrieve().Entries(&labels).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.Schematic.Symbol.NewRetrieve().Entries(&symbols).Exec(ctx, c.db)).
+		To(Succeed())
+	Expect(c.ICD.NewRetrieve().Entries(&icds).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.Certificate.NewRetrieve().Entries(&certificates).Exec(ctx, c.db)).
+		To(Succeed())
+	Expect(c.RBAC.Role.NewRetrieve().Entries(&roles).Exec(ctx, c.db)).To(Succeed())
+	Expect(c.RBAC.Policy.NewRetrieve().Entries(&policies).Exec(ctx, c.db)).
+		To(Succeed())
+	return map[resource.Type]any{
+		resource.TypeColor:           colors,
+		resource.TypeEnumeration:     enumerations,
+		resource.TypeLabel:           labels,
+		resource.TypeSchematicSymbol: symbols,
+		resource.TypeICD:             icds,
+		resource.TypeSecret:          secrets,
+		resource.TypeCertificate:     certificates,
+		resource.TypeRole:            roles,
+		resource.TypePolicy:          policies,
+	}
+}
+
 // paths returns the paths of files.
 func paths(files []session.TreeFile) []string {
 	return lo.Map(files, func(f session.TreeFile, _ int) string { return f.Path })
@@ -280,13 +320,13 @@ var _ = Describe("Tree", func() {
 		trip := c.createColor(ctx, "Trip", &alarms.Key, &proj.Key)
 		c.createColor(ctx, "Warm", &alarms.Key, &proj.Key)
 		pair := []enumeration.Enumeration{
-			{Name: "Valve", Entries: []enumeration.Entry{{
+			{Name: "Vent", Entries: []enumeration.Entry{{
 				Key:   "open",
 				Value: 1,
 				Name:  "Open",
 				Color: &color.Ref{Variant: color.NamedRef{Key: open.Key}},
 			}}},
-			{Name: "Pump", Project: &proj.Key, Entries: []enumeration.Entry{{
+			{Name: "Chiller", Project: &proj.Key, Entries: []enumeration.Entry{{
 				Key:   "trip",
 				Value: 2,
 				Name:  "Tripped",
@@ -311,7 +351,7 @@ var _ = Describe("Tree", func() {
 					Group: &valves.Key,
 					Data: symbol.Spec{
 						Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{
-							SVG: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+							Markup: `<svg xmlns="http://www.w3.org/2000/svg"/>`,
 						}},
 						States: []symbol.State{{Variant: symbol.EnumerationState{
 							Key:         "active",
@@ -391,7 +431,13 @@ var _ = Describe("Tree", func() {
 			"colors/series/folder.json",
 			"colors/status a_b/colors.json",
 			"colors/status a_b/folder.json",
+			"enumerations/light.json",
+			"enumerations/line contents.json",
+			"enumerations/normally open valve.json",
+			"enumerations/pump.json",
+			"enumerations/switch.json",
 			"enumerations/valve.json",
+			"enumerations/vent.json",
 			"labels/critical.json",
 			"policies/edit pumps.json",
 			"roles/shift lead.json",
@@ -406,7 +452,7 @@ var _ = Describe("Tree", func() {
 			To(Equal([]string{
 				"projects/fridge/colors/alarms/colors.json",
 				"projects/fridge/colors/alarms/folder.json",
-				"projects/fridge/enumerations/pump.json",
+				"projects/fridge/enumerations/chiller.json",
 				"projects/fridge/icds/pump controller.json",
 			}))
 	})
@@ -426,21 +472,21 @@ var _ = Describe("Tree", func() {
 			"version":2,"type":"policy","name":"Edit pumps","role":"Shift lead",
 			"objects":[
 				{"type":"label","key":""},
-				{"type":"enumeration","key":"Valve"},
-				{"type":"enumeration","project":"Fridge","key":"Pump"},
+				{"type":"enumeration","key":"Vent"},
+				{"type":"enumeration","project":"Fridge","key":"Chiller"},
 				{"type":"project","key":"Fridge"}
 			],
 			"actions":["retrieve"]
 		}`))
 		Expect(wide["symbols/valves/ball valve.json"]).
-			To(ContainSubstring(`"enumeration":"Valve"`))
+			To(ContainSubstring(`"enumeration":"Vent"`))
 		Expect(wide["certificates/plant.json"]).
 			To(ContainSubstring(`"private_key":"Plant private key"`))
 		Expect(own["projects/fridge/icds/pump controller.json"]).To(SatisfyAll(
-			ContainSubstring(`"states":{"enumeration":"Pump"`),
+			ContainSubstring(`"states":{"enumeration":"Chiller"`),
 			Not(ContainSubstring("enumerations")),
 		))
-		Expect(own["projects/fridge/enumerations/pump.json"]).
+		Expect(own["projects/fridge/enumerations/chiller.json"]).
 			To(ContainSubstring(`"key":"Alarms.Trip"`))
 		for at, text := range lo.Assign(wide, own) {
 			Expect(text).ToNot(ContainSubstring("PRIVATE KEY"), at)
@@ -482,17 +528,16 @@ var _ = Describe("Tree", func() {
 	) {
 		proj := c.createProject(ctx, "Fridge")
 		fill(ctx, proj)
-		before := c.files(ctx, resource.ID{}, nil, sharedTypes...)
+		before := c.stored(ctx)
 		for _, typ := range sharedTypes {
-			c.apply(ctx, c.files(ctx, resource.ID{}, nil, typ), resource.ID{}, typ)
+			for _, owner := range []resource.ID{{}, proj.ResourceID()} {
+				c.apply(ctx, c.files(ctx, owner, nil, typ), owner, typ)
+			}
 		}
-		after := c.files(ctx, resource.ID{}, nil, sharedTypes...)
-		Expect(texts(after)).To(Equal(texts(before)))
-		Expect(lo.Map(after, func(f session.TreeFile, _ int) []resource.ID {
-			return f.Records
-		})).To(Equal(lo.Map(before, func(f session.TreeFile, _ int) []resource.ID {
-			return f.Records
-		})))
+		after := c.stored(ctx)
+		for typ, records := range before {
+			Expect(after[typ]).To(Equal(records), string(typ))
+		}
 	})
 
 	It("Should find a built-in color that a person renamed", func(ctx SpecContext) {
@@ -599,6 +644,21 @@ var _ = Describe("Tree", func() {
 		)
 		Expect(tree.Files(resource.TypeColor)).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should refuse a built-in that the Core does not ship", func(ctx SpecContext) {
+		Expect(session.PlanImport(
+			ctx, c.ImEx, c.Channel, c.Resource, c.db, session.File{
+				Text: `{"version":1,"type":"enumeration","name":"Gate",` +
+					`"builtin":"Gate","entries":[]}`,
+				Tree: true,
+			}, impact.PlanOptions{},
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				`builtin: this Core has no built-in enumeration "Gate"`,
+			)),
+		))
 	})
 
 	DescribeTable("Should refuse an object of a policy file",

@@ -37,6 +37,10 @@ type records struct {
 	// project is the project of the files, or the zero ID for the files of the Core.
 	project resource.ID
 	types   map[resource.Type][]record
+	// byID holds each record of types.
+	byID map[resource.ID]record
+	// byPlace holds each record of types that a path may name.
+	byPlace map[place][]record
 	folders map[resource.ID]resource.Placed
 	// listed are the types of folder that folders holds.
 	listed set.Set[resource.Type]
@@ -59,6 +63,8 @@ func newRecords(
 		readable:  readable,
 		project:   project,
 		types:     make(map[resource.Type][]record),
+		byID:      make(map[resource.ID]record),
+		byPlace:   make(map[place][]record),
 		folders:   make(map[resource.ID]resource.Placed),
 		listed:    make(set.Set[resource.Type]),
 	}
@@ -73,6 +79,14 @@ type record struct {
 	folders []resource.Resource
 	// readable reports whether a path may name the record.
 	readable bool
+}
+
+// place is a path to the records of one type in a project, or outside every project
+// for the zero ID.
+type place struct {
+	typ     resource.Type
+	project resource.ID
+	path    string
 }
 
 // folder returns the folder that holds the record, or the zero ID for none.
@@ -123,28 +137,32 @@ func (r *records) at(
 // named returns the records of type t that path names in a file of the project: each
 // one at path in the project or outside every project.
 func (r *records) named(t resource.Type, path string) ([]record, error) {
-	return r.namedIn(t, path, r.project, resource.ID{})
+	found, err := r.namedIn(t, path, resource.ID{})
+	if err != nil || r.project.IsZero() {
+		return found, err
+	}
+	inProject, err := r.namedIn(t, path, r.project)
+	return slices.Concat(inProject, found), err
 }
 
-// namedIn returns the records of type t at path that a path may name, in one of
-// projects. The zero ID stands for the records outside every project.
+// namedIn returns the records of type t at path in project that a path may name. The
+// zero project stands for the records outside every project.
 func (r *records) namedIn(
 	t resource.Type,
 	path string,
-	projects ...resource.ID,
+	project resource.ID,
 ) ([]record, error) {
-	all, err := r.of(t)
-	if err != nil {
-		return nil, err
+	_, err := r.of(t)
+	return r.byPlace[place{typ: t, project: project, path: path}], err
+}
+
+// get returns the record id. ok is false when there is none.
+func (r *records) get(id resource.ID) (rec record, ok bool, err error) {
+	if _, err = r.of(id.Type); err != nil {
+		return record{}, false, err
 	}
-	var found []record
-	for _, rec := range all {
-		if rec.readable && rec.path() == path &&
-			slices.Contains(projects, rec.project) {
-			found = append(found, rec)
-		}
-	}
-	return found, nil
+	rec, ok = r.byID[id]
+	return rec, ok, nil
 }
 
 // find returns the one record of type t that path names. It returns a validation error
@@ -182,15 +200,11 @@ func (r *records) find(t resource.Type, path string) (resource.ID, error) {
 // pathOf returns the path that names the record id in a file of the project, or "" when
 // no path names it alone.
 func (r *records) pathOf(id resource.ID) (string, error) {
-	all, err := r.of(id.Type)
-	if err != nil {
+	rec, ok, err := r.get(id)
+	if err != nil || !ok {
 		return "", err
 	}
-	i := slices.IndexFunc(all, func(rec record) bool { return rec.ID == id })
-	if i < 0 {
-		return "", nil
-	}
-	path := all[i].path()
+	path := rec.path()
 	found, err := r.named(id.Type, path)
 	if err != nil || len(found) != 1 || found[0].ID != id {
 		return "", err
@@ -240,27 +254,19 @@ func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
 	if !r.inTree(id.Type) {
 		return imex.Name{}, nil
 	}
-	all, err := r.of(id.Type)
-	if err != nil {
+	rec, ok, err := r.get(id)
+	if err != nil || !ok {
 		return imex.Name{}, err
 	}
-	i := slices.IndexFunc(all, func(rec record) bool { return rec.ID == id })
-	if i < 0 {
-		return imex.Name{}, nil
-	}
-	name := imex.Name{Text: all[i].path()}
-	if in := all[i].project; !in.IsZero() {
-		projects, err := r.of(resource.TypeProject)
-		if err != nil {
+	name := imex.Name{Text: rec.path()}
+	if !rec.project.IsZero() {
+		in, ok, err := r.get(rec.project)
+		if err != nil || !ok || !in.readable {
 			return imex.Name{}, err
 		}
-		p := slices.IndexFunc(projects, func(p record) bool { return p.ID == in })
-		if p < 0 || !projects[p].readable {
-			return imex.Name{}, nil
-		}
-		name.Project = projects[p].Name
+		name.Project = in.Name
 	}
-	found, err := r.namedIn(id.Type, name.Text, all[i].project)
+	found, err := r.namedIn(id.Type, name.Text, rec.project)
 	if err != nil || len(found) != 1 || found[0].ID != id {
 		return imex.Name{}, err
 	}
@@ -328,6 +334,11 @@ func (r *records) of(t resource.Type) ([]record, error) {
 			return nil, err
 		}
 		all = append(all, rec)
+		r.byID[rec.ID] = rec
+		if rec.readable {
+			at := place{typ: t, project: rec.project, path: rec.path()}
+			r.byPlace[at] = append(r.byPlace[at], rec)
+		}
 	}
 	r.types[t] = all
 	return all, nil

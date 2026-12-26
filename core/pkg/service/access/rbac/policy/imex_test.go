@@ -25,23 +25,27 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ImEx", func() {
 	var tx gorp.Tx
 	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
-	create := func(ctx SpecContext, name string, internal bool) policy.Policy {
+	create := func(ctx SpecContext, name string) policy.Policy {
 		GinkgoHelper()
 		p := policy.Policy{
-			Role:     owner.Key,
-			Name:     name,
-			Objects:  []resource.ID{{Type: "log", Key: "k1"}, {Type: "label"}},
-			Actions:  []access.Action{access.ActionRetrieve},
-			Internal: internal,
+			Role:    owner.Key,
+			Name:    name,
+			Objects: []resource.ID{{Type: "log", Key: "k1"}, {Type: "label"}},
+			Actions: []access.Action{access.ActionRetrieve},
 		}
 		Expect(svc.NewWriter(tx, true).Create(ctx, &p)).To(Succeed())
 		return p
+	}
+	createBuiltin := func(ctx SpecContext) role.Role {
+		GinkgoHelper()
+		builtin := role.Role{Name: "Built-in", Internal: true}
+		Expect(roleSvc.NewWriter(tx, true).Create(ctx, &builtin)).To(Succeed())
+		return builtin
 	}
 	retrieve := func(ctx SpecContext, id resource.ID) policy.Policy {
 		GinkgoHelper()
@@ -67,6 +71,7 @@ var _ = Describe("ImEx", func() {
 		if err != nil {
 			return resource.ID{}, err
 		}
+		opts.Tree = true
 		return write(ctx, tx, opts)
 	}
 
@@ -91,7 +96,7 @@ var _ = Describe("ImEx", func() {
 	It("Should export the role and leave out the internal mark", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs", false)
+		p := create(ctx, "Read logs")
 		env := export(ctx, p)
 		body := MustSucceed(env.Decode[map[string]any]())
 		Expect(body).To(HaveKeyWithValue("role", owner.Key.String()))
@@ -108,7 +113,7 @@ var _ = Describe("ImEx", func() {
 	It("Should import the policy of an export under a new key", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs", false)
+		p := create(ctx, "Read logs")
 		id := MustSucceed(importOne(ctx, export(ctx, p), imex.ImportOptions{
 			RenameIfTaken: true,
 		}))
@@ -123,7 +128,7 @@ var _ = Describe("ImEx", func() {
 	It("Should update the record of the options and keep its key", func(
 		ctx SpecContext,
 	) {
-		p := create(ctx, "Read logs", false)
+		p := create(ctx, "Read logs")
 		env := export(ctx, p)
 		env.Name = "Read the logs"
 		id := policy.ResourceID(p.Key)
@@ -132,23 +137,31 @@ var _ = Describe("ImEx", func() {
 	})
 
 	It("Should refuse to update a policy of a built-in role", func(ctx SpecContext) {
-		p := create(ctx, "Read logs", true)
+		p := create(ctx, "Read logs")
+		env := export(ctx, p)
+		p.Key, p.Name, p.Role = uuid.Nil(), "Read all", createBuiltin(ctx).Key
+		Expect(svc.NewWriter(tx, true).Create(ctx, &p)).To(Succeed())
 		id := policy.ResourceID(p.Key)
-		Expect(importOne(ctx, export(ctx, p), imex.ImportOptions{Record: &id})).
-			Error().To(MatchError(validate.ErrValidation))
+		Expect(importOne(ctx, env, imex.ImportOptions{Record: &id})).Error().
+			To(MatchError(ContainSubstring("built-in role Built-in")))
+	})
+
+	It("Should refuse a file that is not in a tree", func(ctx SpecContext) {
+		env := export(ctx, create(ctx, "Read logs"))
+		write := MustSucceed(svc.Decode(ctx, env))
+		Expect(write(ctx, tx, imex.ImportOptions{RenameIfTaken: true})).Error().
+			To(MatchError(ContainSubstring("cannot be imported by itself")))
 	})
 
 	It("Should refuse a policy of a built-in role", func(ctx SpecContext) {
-		builtin := role.Role{Name: "Built-in", Internal: true}
-		Expect(roleSvc.NewWriter(tx, true).Create(ctx, &builtin)).To(Succeed())
-		p := create(ctx, "Read logs", false)
-		p.Role = builtin.Key
+		p := create(ctx, "Read logs")
+		p.Role = createBuiltin(ctx).Key
 		env := imex.Envelope{
 			Version: versions.Latest, Type: "policy", Name: "Read more",
 		}
 		Expect(env.Encode(p)).To(Succeed())
 		Expect(importOne(ctx, WireRoundTrip(env), imex.ImportOptions{})).Error().
-			To(MatchError(validate.ErrValidation))
+			To(MatchError(ContainSubstring("built-in role Built-in")))
 	})
 
 	It("Should refuse a version that the Core does not read", func(ctx SpecContext) {

@@ -288,8 +288,9 @@ type DeleteRequest struct {
 	Keys []Key `json:"keys"`
 }
 
-// Delete deletes the certificates, the secrets that hold their private keys, and their
-// expiry statuses.
+// Delete deletes the certificates, the secrets that Create made for their private keys,
+// and their expiry statuses. It keeps a secret that another record uses or that a
+// person named.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

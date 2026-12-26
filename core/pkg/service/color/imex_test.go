@@ -44,7 +44,9 @@ var _ = Describe("ImEx", func() {
 		StartRun(db.Run)
 		groups = channeltestutil.OpenGroups(ctx, db)
 		projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
-		svc = MustOpen(color.OpenService(ctx, color.ServiceConfig{DB: db}))
+		svc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB: db, Group: groups,
+		}))
 		tx = DeferClose(db.OpenTx())
 		proj = project.Project{Name: "Fridge"}
 		Expect(projects.NewWriter(tx).Create(ctx, &proj)).To(Succeed())

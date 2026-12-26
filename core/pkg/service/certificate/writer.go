@@ -13,9 +13,9 @@ import (
 	"context"
 	"crypto/x509"
 	"slices"
+	"strings"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -35,7 +35,8 @@ type Writer struct {
 	table      *gorp.Table[Key, *Certificate]
 	named      group.NamedTable[Key, *Certificate]
 	now        func() telem.TimeStamp
-	secrets    secret.Writer
+	secrets    *secret.Service
+	keys       secret.Writer
 	statuses   status.Writer
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -241,7 +242,7 @@ func (w Writer) prepareStored(
 	key := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: keyName(c.Name)},
 	}}
-	if err := w.secrets.Create(ctx, &key, privateKey); err != nil {
+	if err := w.keys.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	c.PrivateKey = new(key.Base().Key)
@@ -263,14 +264,46 @@ func readStored(c StoredCertificate) (StoredCertificate, *x509.Certificate, erro
 // the given name. A create numbers the name when another secret holds it.
 func keyName(certificate string) string { return certificate + " private key" }
 
-func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {
-	if c.PrivateKey == nil || c.Name == prev {
-		return nil
+// ownsKey reports whether the secret of the private key of c, which has or had name,
+// goes with c: it has the name that Create gave it, and no other record uses it. A
+// person can name one secret in the files of two certificates.
+func (w Writer) ownsKey(
+	ctx context.Context,
+	c StoredCertificate,
+	name string,
+) (bool, error) {
+	if c.PrivateKey == nil {
+		return false, nil
 	}
-	return w.secrets.Rename(ctx, *c.PrivateKey, keyName(c.Name))
+	var key secret.Secret
+	if err := w.secrets.NewRetrieve().
+		Where(secret.MatchKeys(*c.PrivateKey)).
+		Entry(&key).
+		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+		return false, err
+	}
+	number, ok := strings.CutPrefix(key.Base().Name, keyName(name))
+	if !ok || number != "" && !strings.HasPrefix(number, " (") {
+		return false, nil
+	}
+	uses, err := w.secrets.Uses(ctx, w.tx, *c.PrivateKey)
+	return !slices.ContainsFunc(uses, func(id resource.ID) bool {
+		return id != ResourceID(c.Key)
+	}), err
 }
 
-// Apply applies the actions to the certificate with the given key, renames its key
+func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string) error {
+	if c.Name == prev {
+		return nil
+	}
+	owns, err := w.ownsKey(ctx, c, prev)
+	if err != nil || !owns {
+		return err
+	}
+	return w.keys.Rename(ctx, *c.PrivateKey, keyName(c.Name))
+}
+
+// Apply applies the actions to the certificate with the given key, renames its own key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. The
 // broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
@@ -327,7 +360,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	return added, nil
 }
 
-// Rename renames the certificate with the given key, its key secret, and its expiry
+// Rename renames the certificate with the given key, its own key secret, and its expiry
 // status by applying a set of the name.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	_, err := w.Apply(
@@ -338,8 +371,9 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	return err
 }
 
-// Delete deletes the certificates with the given keys, the secrets that hold their
-// private keys, and their expiry statuses. Delete is idempotent.
+// Delete deletes the certificates with the given keys, the secrets that Create made for
+// their private keys, and their expiry statuses. It keeps a secret that another record
+// uses or that a person named. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var certs []Certificate
 	if err := gorp.BindValues(w.table.NewRetrieve().
@@ -352,19 +386,22 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	privateKeys := lo.FilterMap(certs, func(c Certificate, _ int) (secret.Key, bool) {
-		key := privateKey(c)
-		return lo.FromPtr(key), key != nil
-	})
+	var privateKeys []secret.Key
+	for _, c := range certs {
+		stored, ok := c.Variant.(StoredCertificate)
+		if !ok {
+			continue
+		}
+		owns, err := w.ownsKey(ctx, stored, stored.Name)
+		if err != nil {
+			return err
+		}
+		if owns {
+			privateKeys = append(privateKeys, *stored.PrivateKey)
+		}
+	}
 	if len(privateKeys) == 0 {
 		return nil
 	}
-	return w.secrets.Delete(ctx, privateKeys...)
-}
-
-func privateKey(c Certificate) *secret.Key {
-	if stored, ok := c.Variant.(StoredCertificate); ok {
-		return stored.PrivateKey
-	}
-	return nil
+	return w.keys.Delete(ctx, privateKeys...)
 }

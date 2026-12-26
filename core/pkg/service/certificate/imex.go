@@ -63,7 +63,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		var err error
+		err := opts.CheckTree(resource.TypeCertificate)
+		if err != nil {
+			return resource.ID{}, err
+		}
 		switch v := c.Variant.(type) {
 		case StoredCertificate:
 			c.Variant, err = s.linkStored(ctx, tx, v)

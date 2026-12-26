@@ -554,5 +554,5 @@ func joined(kind jsontext.Kind, children []child) (jsontext.Value, error) {
 	if err := enc.WriteToken(end); err != nil {
 		return nil, err
 	}
-	return b.Bytes(), nil
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }

@@ -14,12 +14,26 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Certificate, keyless
 // and named after the envelope. An unknown version is a path-scoped validation error,
-// and a file with no source is a validation error.
+// and a file with no source, or with a private key, is a validation error.
 func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Certificate, error) {
+	body, err := env.Decode[msgpack.EncodedJSON]()
+	if err != nil {
+		return Certificate{}, err
+	}
+	if _, ok := body["private_key_pem"]; ok {
+		return Certificate{}, validate.PathedError(errors.Wrap(
+			validate.ErrValidation,
+			"a file cannot hold a private key: save it as a secret in the Core, and "+
+				"name that secret in private_key",
+		), "private_key_pem")
+	}
 	v, err := autoDecodeEnvelope(ctx, env)
 	if err != nil {
 		return Certificate{}, err

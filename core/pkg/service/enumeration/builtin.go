@@ -18,7 +18,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// The keys of the built-in enumerations. A shipped key never changes.
+// The keys of the built-in enumerations. A shipped key never changes, and neither does
+// the name that an enumeration ships with: files name the enumeration by it.
 var (
 	ValveKey             = uuid.MustParse("0fdb5bf9-8929-4839-84f4-5bc0cda63344")
 	NormallyOpenValveKey = uuid.MustParse("18dd0627-e014-4c38-9fc8-cd077bdf3888")

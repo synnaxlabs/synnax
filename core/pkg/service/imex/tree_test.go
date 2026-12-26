@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -54,8 +55,10 @@ var _ = Describe("Tree", func() {
 			Expect(packed.Version).To(Equal(testVersion))
 			Expect(text(packed)).To(Equal(
 				`{"version":1,"type":"color","colors":[` +
-					`{"name":"Trip","color":"red","parts":[]},` +
-					`{"name":"Open","color":"green","parts":[]}]}`,
+					`{"name":"Trip","color":"red","labels":[],"parts":[],` +
+					`"named":{},"owner":""},` +
+					`{"name":"Open","color":"green","labels":[],"parts":[],` +
+					`"named":{},"owner":""}]}`,
 			))
 		})
 
@@ -102,5 +105,18 @@ var _ = Describe("Tree", func() {
 				`,"colors":[{"name":"Trip"},{"name":"Trip"}]`,
 				`colors.1.name: another entry has the name "Trip"`),
 		)
+	})
+
+	Describe("CheckTree", func() {
+		It("Should accept a file of a tree and refuse any other", func() {
+			Expect(imex.ImportOptions{Tree: true}.CheckTree(resource.TypeSecret)).
+				To(Succeed())
+			Expect(imex.ImportOptions{}.CheckTree(resource.TypeSecret)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"type: a secret file cannot be imported by itself",
+				)),
+			))
+		})
 	})
 })

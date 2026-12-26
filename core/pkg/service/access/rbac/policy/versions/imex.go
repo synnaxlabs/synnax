@@ -15,6 +15,7 @@ import (
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // Latest is the version stamped on exported policies and the only version that an
@@ -24,10 +25,18 @@ import (
 const Latest imex.Version = 2
 
 // DecodeImExEnvelope materializes env's body as a current-version Policy, keyless and
-// named after the envelope. An unknown version is a path-scoped validation error.
+// named after the envelope. An unknown version is a path-scoped validation error, and
+// so is a file with no objects or no actions, which would take access away.
 func DecodeImExEnvelope(_ context.Context, env imex.Envelope) (Policy, error) {
 	if env.Version != Latest {
 		return Policy{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
+	}
+	body, err := env.Decode[msgpack.EncodedJSON]()
+	if err != nil {
+		return Policy{}, err
+	}
+	if err := imex.RequireFields(body, "a policy", "objects", "actions"); err != nil {
+		return Policy{}, err
 	}
 	p, err := env.Decode[v2.Policy]()
 	if err != nil {

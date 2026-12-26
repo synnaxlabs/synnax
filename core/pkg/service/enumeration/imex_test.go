@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -38,6 +40,9 @@ var _ = Describe("ImEx", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+		MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB: db, Group: channeltestutil.OpenGroups(ctx, db),
+		}))
 		svc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		proj = project.Project{Name: "Fridge"}
@@ -69,7 +74,7 @@ var _ = Describe("ImEx", func() {
 		}
 		return write(ctx, tx, opts)
 	}
-	const valve = `{"version":1,"type":"enumeration","name":"Valve","entries":[
+	const vent = `{"version":1,"type":"enumeration","name":"Vent","entries":[
 		{"key":"open","value":1,"name":"Open"},
 		{"key":"closed","value":0,"name":"Closed"}
 	]}`
@@ -88,19 +93,19 @@ var _ = Describe("ImEx", func() {
 	It("Should import the enumeration of an export and keep its entry keys", func(
 		ctx SpecContext,
 	) {
-		first := MustSucceed(importOne(ctx, read(valve), imex.ImportOptions{}))
+		first := MustSucceed(importOne(ctx, read(vent), imex.ImportOptions{}))
 		env := WireRoundTrip(MustSucceed(svc.Export(ctx, tx, first)))
 		id := MustSucceed(importOne(ctx, env, imex.ImportOptions{RenameIfTaken: true}))
 		Expect(id).ToNot(Equal(first))
 		got := retrieve(ctx, id)
-		Expect(got.Name).To(Equal("Valve (1)"))
+		Expect(got.Name).To(Equal("Vent (1)"))
 		Expect(got.Entries).To(Equal(retrieve(ctx, first).Entries))
 		Expect(got.Entries[0].Key).To(Equal("open"))
 	})
 
 	DescribeTable("Should place the enumeration of a file",
 		func(ctx SpecContext, tree bool, want func() *project.Key) {
-			id := MustSucceed(importOne(ctx, read(valve), imex.ImportOptions{
+			id := MustSucceed(importOne(ctx, read(vent), imex.ImportOptions{
 				Parent: proj.ResourceID(), Tree: tree,
 			}))
 			Expect(retrieve(ctx, id).Project).To(Equal(want()))
@@ -114,9 +119,9 @@ var _ = Describe("ImEx", func() {
 	It("Should update the record of the options and keep its key", func(
 		ctx SpecContext,
 	) {
-		id := MustSucceed(importOne(ctx, read(valve), imex.ImportOptions{}))
+		id := MustSucceed(importOne(ctx, read(vent), imex.ImportOptions{}))
 		Expect(importOne(ctx, read(
-			`{"version":1,"type":"enumeration","name":"Valve","entries":[
+			`{"version":1,"type":"enumeration","name":"Vent","entries":[
 				{"key":"open","value":1,"name":"Open"}
 			]}`,
 		), imex.ImportOptions{Record: &id})).To(Equal(id))
@@ -125,7 +130,7 @@ var _ = Describe("ImEx", func() {
 
 	It("Should drop a named color that the Core does not hold", func(ctx SpecContext) {
 		id := MustSucceed(importOne(ctx, read(
-			`{"version":1,"type":"enumeration","name":"Valve","entries":[
+			`{"version":1,"type":"enumeration","name":"Vent","entries":[
 				{"key":"open","value":1,"name":"Open","color":
 					{"type":"named","key":"`+uuid.New().String()+`"}}
 			]}`,
@@ -143,9 +148,12 @@ var _ = Describe("ImEx", func() {
 			id = resource.ID{Type: resource.TypeEnumeration, Key: key}
 			break
 		}
-		Expect(importOne(ctx, read(valve), imex.ImportOptions{
+		Expect(importOne(ctx, read(vent), imex.ImportOptions{
 			Record: &id, Parent: proj.ResourceID(), Tree: true,
-		})).Error().To(MatchError(validate.ErrValidation))
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("cannot move built-in enumeration")),
+		))
 	})
 
 	DescribeTable("Should refuse a file",
@@ -154,9 +162,9 @@ var _ = Describe("ImEx", func() {
 				To(MatchError(ContainSubstring(message)))
 		},
 		Entry("with no entries",
-			`{"version":1,"type":"enumeration","name":"Valve"}`, "entries"),
+			`{"version":1,"type":"enumeration","name":"Vent"}`, "entries"),
 		Entry("of a newer version",
-			`{"version":99,"type":"enumeration","name":"Valve","entries":[]}`,
+			`{"version":99,"type":"enumeration","name":"Vent","entries":[]}`,
 			"enumeration version 99"),
 	)
 })

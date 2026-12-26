@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -37,6 +38,9 @@ var _ = Describe("ImEx", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
+		MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB: db, Group: channeltestutil.OpenGroups(ctx, db),
+		}))
 		svc = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 	})

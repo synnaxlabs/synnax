@@ -271,11 +271,12 @@ var _ = Describe("Links", func() {
 
 	Describe("WithField", func() {
 		It("Should put the field after the headers", func() {
-			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red"}`)
-			got := MustSucceed(file.WithField("builtin", "Open"))
-			Expect(string(MustSucceed(json.Marshal(got)))).To(Equal(
+			env := encoded(full)
+			frozen := MustSucceed(env.Freeze())
+			got := MustSucceed(frozen.WithField("builtin", "Open"))
+			Expect(string(MustSucceed(json.Marshal(got)))).To(HavePrefix(
 				`{"version":1,"type":"linked","name":"Feed","builtin":"Open",` +
-					`"color":"red"}`,
+					`"color":"red",`,
 			))
 		})
 
@@ -284,7 +285,7 @@ var _ = Describe("Links", func() {
 			frozen := MustSucceed(env.Freeze())
 			got := MustSucceed(frozen.WithField("color", "white"))
 			file := read(string(MustSucceed(json.Marshal(got))))
-			Expect(file.Field("color")).To(Equal("white"))
+			Expect(MustBeOK(file.Field("color"))).To(Equal("white"))
 		})
 	})
 
@@ -303,11 +304,9 @@ var _ = Describe("Links", func() {
 		It("Should return the text of a field, and false for any other", func() {
 			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red",
 				"parts":[]}`)
-			text, ok := file.Field("color")
-			Expect(ok).To(BeTrue())
-			Expect(text).To(Equal("red"))
+			Expect(MustBeOK(file.Field("color"))).To(Equal("red"))
 			for _, name := range []string{"parts", "owner"} {
-				_, ok = file.Field(name)
+				_, ok := file.Field(name)
 				Expect(ok).To(BeFalse())
 			}
 		})

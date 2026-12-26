@@ -53,4 +53,17 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				MatchError(ContainSubstring("secret version 99")),
 			))
 	})
+
+	It("Should refuse a file with a value and not repeat the value", func(
+		ctx SpecContext,
+	) {
+		file := read(1, `,"source":"stored","value":"hunter2"`)
+		Expect(versions.DecodeImExEnvelope(ctx, file)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"value: a file cannot hold the value of a secret",
+			)),
+			Not(MatchError(ContainSubstring("hunter2"))),
+		))
+	})
 })

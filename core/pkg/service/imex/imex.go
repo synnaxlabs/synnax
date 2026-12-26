@@ -603,6 +603,21 @@ type ImportOptions struct {
 	Move gorp.MoveFunc
 }
 
+// CheckTree returns a validation error unless the envelope is a file of a tree. The
+// importers of access records and credentials call it, because their files name records
+// that a key does not name on another Core.
+func (o ImportOptions) CheckTree(t resource.Type) error {
+	if o.Tree {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"a %s file cannot be imported by itself, only with the whole folder of an "+
+			"export",
+		t,
+	), "type")
+}
+
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the
 // resource type uses them, and returns the ID of the resource. It creates one, or with
 // opts.Record replaces that record, and it returns query.ErrNotFound when the record

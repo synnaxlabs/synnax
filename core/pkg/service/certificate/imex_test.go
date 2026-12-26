@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -23,7 +24,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,6 +61,7 @@ var _ = Describe("ImEx", func() {
 		if err != nil {
 			return resource.ID{}, err
 		}
+		opts.Tree = true
 		err = e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			id, err = write(ctx, tx, opts)
 			return err
@@ -117,6 +118,14 @@ var _ = Describe("ImEx", func() {
 		))
 	})
 
+	It("Should refuse a file that is not in a tree", func(ctx SpecContext) {
+		pem, _ := certtestutil.NewPair()
+		write := MustSucceed(e.svc.Decode(ctx, storedFile("Plant", pem, nil)))
+		tx := DeferClose(e.db.OpenTx())
+		Expect(write(ctx, tx, imex.ImportOptions{})).Error().
+			To(MatchError(ContainSubstring("cannot be imported by itself")))
+	})
+
 	Describe("Export", func() {
 		It("Should hold the chain and the secret, and neither key nor details", func(
 			ctx SpecContext,
@@ -171,9 +180,7 @@ var _ = Describe("ImEx", func() {
 			Expect(got.Pem).To(Equal(pem))
 			want := create(ctx, stored("Other", pem), key)
 			Expect(got.Details).To(Equal(MustBeOK(want.Details())))
-			Expect(e.status.NewRetrieve[any]().
-				Where(status.MatchOwners[any](id)).
-				Exists(ctx, e.db)).To(BeTrue())
+			Expect(e.expiry(ctx, got.Key).Name).To(Equal("Plant"))
 		})
 
 		It("Should take a certificate with no private key", func(ctx SpecContext) {
@@ -300,6 +307,75 @@ var _ = Describe("ImEx", func() {
 			Expect(importOne(ctx, storedFile("Plant", pem, nil),
 				imex.ImportOptions{Record: &id})).Error().
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("The secret that a file names", func() {
+		names := func(ctx SpecContext) []string {
+			GinkgoHelper()
+			var stored []secret.Secret
+			Expect(e.secrets.NewRetrieve().Entries(&stored).Exec(ctx, e.db)).
+				To(Succeed())
+			return lo.Map(stored, func(s secret.Secret, _ int) string {
+				return s.Base().Name
+			})
+		}
+
+		DescribeTable("Should go with the certificate only under its own name",
+			func(ctx SpecContext, name, renamed string, left []string) {
+				pem, key := certtestutil.NewPair()
+				private := createSecret(ctx, name, key)
+				id := MustSucceed(importOne(
+					ctx, storedFile("Plant", pem, &private), imex.ImportOptions{},
+				))
+				cert := retrieve(ctx, id).Base().Key
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Rename(ctx, cert, "Site")
+				})).To(Succeed())
+				Expect(names(ctx)).To(Equal([]string{renamed}))
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Delete(ctx, cert)
+				})).To(Succeed())
+				Expect(names(ctx)).To(Equal(left))
+			},
+			Entry("with the name that a create gives it",
+				"Plant private key", "Site private key", []string{}),
+			Entry("with a number after that name",
+				"Plant private key (1)", "Site private key", []string{}),
+			Entry("with a name that a person gave it",
+				"Broker key", "Broker key", []string{"Broker key"}),
+			Entry("with a name that starts like that name",
+				"Plant private keys", "Plant private keys",
+				[]string{"Plant private keys"}),
+		)
+
+		It("Should stay while another certificate uses it", func(ctx SpecContext) {
+			pem, key := certtestutil.NewPair()
+			private := createSecret(ctx, "Plant private key", key)
+			certs := make([]certificate.Key, 2)
+			for i, name := range []string{"Plant", "Plant 2027"} {
+				id := MustSucceed(importOne(
+					ctx, storedFile(name, pem, &private), imex.ImportOptions{},
+				))
+				certs[i] = retrieve(ctx, id).Base().Key
+			}
+
+			By("Keeping its name when one of the two is renamed")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				if err := w.Rename(ctx, certs[0], "Site"); err != nil {
+					return err
+				}
+				return w.Rename(ctx, certs[0], "Plant")
+			})).To(Succeed())
+			Expect(names(ctx)).To(Equal([]string{"Plant private key"}))
+
+			By("Keeping it when one of the two is deleted")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, certs[0])
+			})).To(Succeed())
+			Expect(names(ctx)).To(Equal([]string{"Plant private key"}))
+			Expect(e.resolveKey(ctx, retrieve(ctx, certificate.ResourceID(certs[1])))).
+				To(Equal([]byte(key)))
 		})
 	})
 

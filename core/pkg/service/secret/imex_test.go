@@ -44,6 +44,7 @@ var _ = Describe("ImEx", func() {
 		if err != nil {
 			return resource.ID{}, err
 		}
+		opts.Tree = true
 		err = e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			id, err = write(ctx, tx, opts)
 			return err
@@ -67,6 +68,14 @@ var _ = Describe("ImEx", func() {
 		))
 	})
 
+	It("Should refuse a file that is not in a tree", func(ctx SpecContext) {
+		id := e.createStored(ctx, "Password", "hunter2").ResourceID()
+		write := MustSucceed(e.svc.Decode(ctx, read(stored)))
+		tx := DeferClose(e.db.OpenTx())
+		Expect(write(ctx, tx, imex.ImportOptions{Record: &id})).Error().
+			To(MatchError(ContainSubstring("cannot be imported by itself")))
+	})
+
 	Describe("Export", func() {
 		It("Should hold the name and the source of a stored secret, and no value", func(
 			ctx SpecContext,
@@ -76,8 +85,7 @@ var _ = Describe("ImEx", func() {
 			text := string(MustSucceed(json.Marshal(env)))
 			Expect(text).ToNot(ContainSubstring("hunter2"))
 			Expect(text).To(MatchJSON(`{"version":1,"type":"secret",` +
-				`"name":"Password","key":"` + s.Base().Key.String() +
-				`","source":"stored"}`))
+				`"name":"Password","source":"stored"}`))
 		})
 
 		It("Should hold the filename of a file secret, and no rack", func(
@@ -86,8 +94,8 @@ var _ = Describe("ImEx", func() {
 			s := e.createFile(ctx, "Client key", "key.pem", otherRack)
 			env := MustSucceed(e.svc.Export(ctx, e.db, s.ResourceID()))
 			Expect(string(MustSucceed(json.Marshal(env)))).To(MatchJSON(
-				`{"version":1,"type":"secret","name":"Client key","key":"` +
-					s.Base().Key.String() + `","source":"file","filename":"key.pem"}`,
+				`{"version":1,"type":"secret","name":"Client key","source":"file",` +
+					`"filename":"key.pem"}`,
 			))
 		})
 	})

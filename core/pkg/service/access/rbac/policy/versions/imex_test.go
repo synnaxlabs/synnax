@@ -56,4 +56,18 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				MatchError(ContainSubstring("policy version 99")),
 			))
 	})
+
+	DescribeTable("Should refuse a file that does not say what it allows",
+		func(ctx SpecContext, fields, message string) {
+			Expect(versions.DecodeImExEnvelope(ctx, read(2, fields))).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+		},
+		Entry("with no objects", `,"object":[],"actions":["retrieve"]`,
+			`objects: file is not a policy: no "objects" field`),
+		Entry("with no actions", `,"objects":[]`,
+			`actions: file is not a policy: no "actions" field`),
+	)
 })

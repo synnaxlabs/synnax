@@ -89,9 +89,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
+		err := opts.CheckTree(resource.TypePolicy)
+		if err != nil {
+			return resource.ID{}, err
+		}
 		p.Internal = false
 		w := s.NewWriter(tx, false).WithRenameIfTaken(opts.RenameIfTaken)
-		var err error
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &p)
 		} else {
