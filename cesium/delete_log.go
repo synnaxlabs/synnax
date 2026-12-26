@@ -565,20 +565,20 @@ func (db *DB) restartError() error {
 }
 
 // deleteTimeRangesLog deletes as DeleteTimeRange does on the pointer log layout, an
-// entry at a time, from the newest of times to the oldest. It returns the history
-// changes of each key that it removed data from, also those of the entries before one
-// that failed. It refuses a time that starts after it ends.
+// entry at a time, from the newest of times to the oldest. After each entry, it reports
+// the history changes of each key that the entry removed data from. It refuses a time
+// that starts after it ends.
 func (db *DB) deleteTimeRangesLog(
 	ctx context.Context,
 	keys, clocks []ChannelKey,
 	times []telem.TimeRange,
-) (deleted []HistoryChange, _ error) {
+) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	for _, tr := range times {
 		if !tr.Valid() {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"delete start %d cannot be after delete end %d",
 				tr.Start,
@@ -590,9 +590,11 @@ func (db *DB) deleteTimeRangesLog(
 	times = telem.SubtractTimeRanges(times, nil)
 	for {
 		changes, older, err := db.deleteNewest(ctx, keys, clocks, times)
-		deleted = append(deleted, changes...)
+		for _, c := range changes {
+			db.historyChanges.Notify(ctx, c)
+		}
 		if err != nil || len(older) == 0 {
-			return deleted, err
+			return err
 		}
 		times = older
 	}
@@ -649,11 +651,13 @@ func (db *DB) deleteNewest(
 }
 
 // timesInEntry returns the most times of a delete of n keys and clocks that go in one
-// entry. Several times take at most half of the delete reserve, so that a full log
-// still takes them and the Seals that free their files.
-func (e *engine) timesInEntry(n int) int {
-	return max(1, log.Tombstones(e.reserve/2)/n)
-}
+// entry.
+func (e *engine) timesInEntry(n int) int { return max(1, e.timesLimit()/n) }
+
+// timesLimit returns the most Tombstones of an entry with several times. It takes at
+// most half of the delete reserve, so that a full log still takes the entry and the
+// Seals that free its files.
+func (e *engine) timesLimit() int { return log.Tombstones(e.reserve / 2) }
 
 // clocksLog returns the clocks of Clocks on the pointer log layout. It takes a
 // snapshot of the state only for a zero tr, and only when keys use a clock with no
@@ -1041,7 +1045,7 @@ func (e *engine) deleteTimes(
 	}
 	limit := log.Tombstones(e.entryLimit)
 	if len(times) > 1 {
-		limit = log.Tombstones(e.reserve / 2)
+		limit = e.timesLimit()
 	}
 	limit -= len(clocks)
 	ts, rest, err := c.addFree(d, ts, limit)
@@ -1133,7 +1137,7 @@ func (c *cutter) freeRest(
 		if len(clocks) == 0 {
 			return nil
 		}
-		d, err := c.e.state.BeginDeleteTimes(nil, nil, 0, times, clocks...)
+		d, err := c.e.state.BeginDelete(nil, nil, 0, times, clocks...)
 		if err != nil {
 			return err
 		}
@@ -1154,8 +1158,7 @@ func (c *cutter) freeRest(
 
 // add appends to ts the Tombstone of ends, with the cuts of its pointers. It appends
 // none when the time range of ends falls between two samples of one pointer and holds
-// no
-// sample. Those of one key follow each other in ts, from the newest range to the
+// no sample. Those of one key follow each other in ts, from the newest range to the
 // oldest.
 func (c *cutter) add(ts []*log.Tombstone, ends state.Ends) ([]*log.Tombstone, error) {
 	var (

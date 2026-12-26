@@ -110,7 +110,7 @@ var _ = Describe("A delete while a writer records", func() {
 
 		It("Should keep the kept sample and the ones after it when the delete is "+
 			"durable", func() {
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 1000))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 0, 1000))
 			cut := &log.Cut{
 				Segment:   c6,
 				Offset:    8,
@@ -128,7 +128,7 @@ var _ = Describe("A delete while a writer records", func() {
 
 		It("Should let the writer commit after the range while the delete is in "+
 			"flight, and end the range where it began", func() {
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 1000))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 0, 1000))
 			more := commit(1, n, 4, 140, 140, slot(c5, 40), slot(c6, 20))
 			Expect(w.Commit(nil, more)).Error().To(Succeed())
 			durable(late, more)
@@ -181,7 +181,8 @@ var _ = Describe("A delete while a writer records", func() {
 
 		It("Should delete the other keys when one has no durable sample to give",
 			func() {
-				d := MustSucceed(s.BeginDelete(
+				d := MustSucceed(beginDelete(
+					s,
 					[]uint32{8, 7, 6}, s.Drops(), 0, 1000,
 				))
 				Expect(d.Ends).To(HaveExactElements(HaveField("Key", uint32(6))))
@@ -190,7 +191,7 @@ var _ = Describe("A delete while a writer records", func() {
 			})
 
 		It("Should claim nothing of a key with nothing to give", func() {
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 125, 1000))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 125, 1000))
 			Expect(d.Ends).To(BeEmpty())
 			back := commit(1, n, 4, 140, 140, slot(c5, 40), slot(c6, 20))
 			Expect(w.Commit(nil, back)).Error().To(Succeed())
@@ -215,7 +216,7 @@ var _ = Describe("A delete while a writer records", func() {
 		})
 
 		It("Should refuse a range that covers both, and claim nothing", func() {
-			Expect(s.BeginDelete([]uint32{7, 6}, s.Drops(), 0, 1000)).Error().To(
+			Expect(beginDelete(s, []uint32{7, 6}, s.Drops(), 0, 1000)).Error().To(
 				SatisfyAll(
 					MatchError(validate.ErrValidation),
 					Not(MatchError(claim.ErrHeld)),
@@ -255,7 +256,7 @@ var _ = Describe("A delete while a writer records", func() {
 						on := commit(2, m, 1, 140, 150, slot(c9, 24), slot(moved, 8))
 						Expect(next.Commit(nil, on)).Error().To(Succeed())
 						durable(create(moved, 6, 9), on)
-						Expect(s.BeginDelete([]uint32{6}, s.Drops(), 0, 1000)).Error().
+						Expect(beginDelete(s, []uint32{6}, s.Drops(), 0, 1000)).Error().
 							To(MatchError(ContainSubstring(
 								"the channel also holds newer data",
 							)))
@@ -293,7 +294,7 @@ var _ = Describe("A delete while a writer records", func() {
 
 		ends := func(keys ...uint32) map[uint32]telem.TimeStamp {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete(keys, s.Drops(), 0, 1000))
+			d := MustSucceed(beginDelete(s, keys, s.Drops(), 0, 1000))
 			out := make(map[uint32]telem.TimeStamp, len(keys))
 			for _, key := range keys {
 				out[key] = endOf(d, key)
@@ -311,7 +312,7 @@ var _ = Describe("A delete while a writer records", func() {
 		})
 
 		It("Should free the stamps between the samples that the keys keep", func() {
-			d := MustSucceed(s.BeginDelete([]uint32{6, 7}, s.Drops(), 0, 1000, 5))
+			d := MustSucceed(beginDelete(s, []uint32{6, 7}, s.Drops(), 0, 1000, 5))
 			Expect(d.Free).To(HaveExactElements(SatisfyAll(
 				HaveField("TimeRange.Start", telem.TimeStamp(101)),
 				HaveField("TimeRange.End", telem.TimeStamp(120)),
@@ -351,7 +352,7 @@ var _ = Describe("A delete while a writer records", func() {
 				)
 				Expect(w.Commit([]uint32{7}, back)).Error().To(Succeed())
 				durable(late, back)
-				d := MustSucceed(s.BeginDelete([]uint32{5, 6}, s.Drops(), 0, 100))
+				d := MustSucceed(beginDelete(s, []uint32{5, 6}, s.Drops(), 0, 100))
 				Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(60)))
 				Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(50)))
 				Expect(d.Release()).To(Succeed())
@@ -371,7 +372,7 @@ var _ = Describe("A delete while a writer records", func() {
 		// return nil only after the delete ends.
 		waits := func(key uint32, start, end telem.TimeStamp, call func() error) {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), start, end))
+			d := MustSucceed(beginDelete(s, []uint32{key}, s.Drops(), start, end))
 			Expect(endOf(d, key)).To(Equal(end))
 			ended := make(chan error, 1)
 			go func() { ended <- call() }()
@@ -452,7 +453,7 @@ var _ = Describe("A delete while a writer records", func() {
 			}
 		})
 		open(clockWriter(100, false, 5, 6))
-		d := MustSucceed(s.BeginDelete([]uint32{5, 6}, s.Drops(), 0, 1000))
+		d := MustSucceed(beginDelete(s, []uint32{5, 6}, s.Drops(), 0, 1000))
 		Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(30)))
 		Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(30)))
 		Expect(d.Release()).To(Succeed())
@@ -478,7 +479,7 @@ var _ = Describe("A delete while a writer records", func() {
 			}
 			start(h)
 			open(clockWriter(100, false, 8, 6))
-			d := MustSucceed(s.BeginDelete([]uint32{9, 5, 6}, s.Drops(), 0, 1000))
+			d := MustSucceed(beginDelete(s, []uint32{9, 5, 6}, s.Drops(), 0, 1000))
 			Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(30)))
 			Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(30)))
 			Expect(endOf(d, 9)).To(Equal(telem.TimeStamp(40)))

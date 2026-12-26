@@ -81,7 +81,7 @@ var _ = Describe("Edge stamps", func() {
 				func(uint64) {},
 			)).To(Succeed())
 			MustSucceed(s.Snapshot())
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 25, 28))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 25, 28))
 			Expect(d.Ends).To(HaveLen(1))
 			want := []state.Ref{
 				{Segment: early, Pointer: early.Pointers.At(0)},

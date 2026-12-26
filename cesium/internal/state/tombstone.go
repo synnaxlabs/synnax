@@ -970,9 +970,9 @@ func (r *beginDeleteRequest) leave(
 }
 
 // leaveStamps ends each time of the delete in the clock ch at the first stamp there
-// that
-// a live writer needs: one from writesFrom on, or that of a sample which the delete
-// leaves in a key whose time ends early. It reports whether it moved an end.
+// that a live writer or a sample needs: one from writesFrom on, or that of a sample
+// which the delete leaves in a key whose time ends early. Such a key can have left the
+// delete, with nothing to take. It reports whether it moved an end.
 func (r *beginDeleteRequest) leaveStamps(
 	s *State,
 	ch *keyEntry,
@@ -985,7 +985,7 @@ func (r *beginDeleteRequest) leaveStamps(
 		}
 	}
 	for key, ptrs := range s.usersOf(ch, users) {
-		if !r.d.keys.Contains(key) {
+		if _, early := r.d.early[key]; !early {
 			continue
 		}
 		for i, sp := range r.d.left(key, ptrs) {
@@ -1166,14 +1166,13 @@ func (s *State) usersOf(
 }
 
 // freeParts returns, in rising order, the parts of the times of d in the stamps of
-// clock
-// ch that nothing uses once d applies. A pointer of a key outside d in memory or in
-// users, the records in parts of the begin, uses its stamps, and one of a key of d uses
-// those of the samples that d leaves. A bounded claim of ch uses the stamps that it
-// reaches, and a pin every one from its start on. A live writer of ch uses the stamps
-// after its tip that its claim reaches, those that recording.keep leaves, and every one
-// from writesFrom on. The records of pre stand for the segments of ch that a part
-// holds.
+// clock ch that nothing uses once d applies. A pointer of a key outside d in memory or
+// in users, the records in parts of the begin, uses its stamps, and one of a key of d
+// uses those of the samples that d leaves. A bounded claim of ch uses the stamps that
+// it reaches, and a pin every one from its start on. A live writer of ch uses the
+// stamps after its tip that its claim reaches, those that recording.keep leaves, and
+// every one from writesFrom on. The records of pre stand for the segments of ch that a
+// part holds.
 func (s *State) freeParts(
 	ch *keyEntry,
 	d *Delete,
@@ -1213,62 +1212,49 @@ func (s *State) freeParts(
 	return telem.SubtractTimeRanges(free, used)
 }
 
-// BeginDelete claims the time range from start to end of each of keys for a delete, in
-// one step, and returns the durable pointers at the ends of the range of each key, from
-// which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
-// the delete ends, a commit and a writer open that reach the range of a claimed key
-// wait, so the durable view of the range does not change. It returns a claim.HeldError
-// of the key, and claims nothing, when the claim of a bounded writer or another delete
-// reaches the range of one of keys, or when the range of one of keys holds visible
-// samples of a bounded writer that are not durable. Otherwise, while another delete of
-// one of keys is in flight, it claims nothing and waits for that delete to end, then
-// checks again on the durable view that the delete leaves. It waits the same way for
-// the claim of a BeginCuts that reaches the range, and for a Check or a Replace in
-// flight of a segment whose key or clock is one of keys. A key that the state does not
-// hold gets no claim. drops is the value of Drops when the caller read the channels of
-// keys: BeginDelete returns an error that wraps channel.ErrNotFound, and claims
-// nothing, when a later Drop took one of keys before the claim, on the first check or
-// on a check after a wait.
+// BeginDelete claims times, one or more that rise and do not touch, in each of keys for
+// a delete, in one step, and returns the durable pointers at the ends of each time of
+// each key, from which the caller builds the cuts of the Tombstones of one entry. keys
+// holds no key twice. Until the delete ends, a commit and a writer open that reach a
+// time of a claimed key wait, so the durable view of the times does not change. The
+// delete claims nothing between the times. It returns a claim.HeldError of the key, and
+// claims nothing, when the claim of a bounded writer or another delete reaches a time
+// of one of keys, or when a time of one of keys holds visible samples of a bounded
+// writer that are not durable. Otherwise, while another delete of one of keys is in
+// flight, it claims nothing and waits for that delete to end, then checks again on the
+// durable view that the delete leaves. It waits the same way for the claim of a
+// BeginCuts that reaches a time, and for a Check or a Replace in flight of a segment
+// whose key or clock is one of keys. A key that the state does not hold gets no claim.
+// drops is the value of Drops when the caller read the channels of keys: BeginDelete
+// returns an error that wraps channel.ErrNotFound, and claims nothing, when a later
+// Drop took one of keys before the claim, on the first check or on a check after a
+// wait.
 //
-// The claim of a writer that is not bounded never refuses the delete. The range of a
-// key that such a writer records ends at the newest durable sample of the recording, or
-// at the newest durable one before the first visible sample that is not durable. The
-// range of a clock ends at the first stamp that a live writer can use or that a sample
-// left on it uses. Times returns the range of each key, and a key with nothing left to
-// delete gets no claim and no pointers. When the range also holds stored samples of a
-// recorded key that are newer than its recording, BeginDelete claims nothing and
-// returns a channel.Error that wraps validate.ErrValidation.
+// early holds the times of each key whose times end early: those of times at the same
+// indexes, each with an end of its own that is not past the one in times. The claims
+// and the Tombstones of such a key end there, and a clock keeps the stamps of its
+// samples from there on. That also holds for a key that keys leaves out because it has
+// nothing left to delete.
 //
-// BeginDelete also takes the free parts of clocks in the range: the stamps of each
-// clock that a key of keys uses there and that no key outside keys uses. It returns
-// them in Free. A delete that names no key takes the stamps of each clock in the range
-// that no key uses. A writer claim of a clock never refuses the delete. The stamps that
-// the claim of a bounded writer or of a writer against stored stamps reaches are not
-// free, and those of a clock that a live writer records are free only up to where the
-// range of the clock would end as one of keys. Each free part takes a claim of the
-// delete, which writers wait for as they wait for the claim of a key. A clock that keys
-// holds or that the state does not hold gets no part.
+// The claim of a writer that is not bounded never refuses the delete. A time of a key
+// that such a writer records ends at the newest durable sample of the recording, or at
+// the newest durable one before the first visible sample that is not durable. A time of
+// a clock ends at the first stamp that a live writer can use or that a sample left on
+// it uses. Times returns the times of each key, and a key with nothing left to delete
+// gets no claim and no pointers. When a time also holds stored samples of a recorded
+// key that are newer than its recording, BeginDelete claims nothing and returns a
+// channel.Error that wraps validate.ErrValidation.
+//
+// BeginDelete also takes the free parts of clocks in times: the stamps of each clock
+// that a key of keys uses there and that no key outside keys uses. It returns them in
+// Free. A delete that names no key takes the stamps of each clock in times that no key
+// uses. A writer claim of a clock never refuses the delete. The stamps that the claim
+// of a bounded writer or of a writer against stored stamps reaches are not free, and
+// those of a clock that a live writer records are free only up to where the time would
+// end if the clock were one of keys. Each free part takes a claim of the delete, which
+// writers wait for as they wait for the claim of a key. A clock that keys holds or that
+// the state does not hold gets no part.
 func (s *State) BeginDelete(
-	keys []uint32,
-	drops uint64,
-	start, end telem.TimeStamp,
-	clocks ...uint32,
-) (*Delete, error) {
-	return s.BeginDeleteTimes(
-		keys,
-		nil,
-		drops,
-		[]telem.TimeRange{{Start: start, End: end}},
-		clocks...,
-	)
-}
-
-// BeginDeleteTimes is BeginDelete for each of times, one or more that rise and do not
-// touch, in one step and one entry. early holds the times of each key whose times end
-// early: those of times at the same indexes, each with an end of its own that is not
-// past the one in times. The claims and the Tombstones of such a key end there, and the
-// stamps of its samples from there on are not free.
-func (s *State) BeginDeleteTimes(
 	keys []uint32,
 	early map[uint32][]telem.TimeRange,
 	drops uint64,
@@ -1298,9 +1284,9 @@ func (s *State) BeginIntents(keys, clocks []uint32) (*Delete, error) {
 	}, false, true)
 }
 
-// BeginDelete is State.BeginDelete for a delete that w runs, such as the repair of a
-// torn tail at a takeover: a claim of w does not refuse it. It takes its exact range,
-// so the claim of any other writer in it refuses it.
+// BeginDelete is State.BeginDelete of the time from start to end for a delete that w
+// runs, such as the repair of a torn tail at a takeover: a claim of w does not refuse
+// it. It takes its exact range, so the claim of any other writer in it refuses it.
 func (w *Writer) BeginDelete(
 	keys []uint32,
 	drops uint64,
@@ -1427,7 +1413,10 @@ func (r *logDeleteRequest) run(s *State) {
 // it. In a delete of whole channels, it returns errBusy when a commit to a clock or to
 // a user of one is in flight.
 func (r *logDeleteRequest) endedClocks(s *State) ([]*keyEntry, error) {
-	var ended []*keyEntry
+	var (
+		ended []*keyEntry
+		byKey = lo.GroupBy(r.ts, func(t *log.Tombstone) uint32 { return t.Key })
+	)
 	for _, clock := range r.d.clocks {
 		ch := s.core.channels[clock]
 		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) {
@@ -1440,7 +1429,7 @@ func (r *logDeleteRequest) endedClocks(s *State) ([]*keyEntry, error) {
 				return nil, errBusy
 			}
 		}
-		if !s.clockUsed(ch, r.d, r.ts) {
+		if !s.clockUsed(ch, r.d, byKey) {
 			ended = append(ended, ch)
 		}
 	}
@@ -1465,15 +1454,19 @@ func (d *Delete) keeps(
 	return pending || len(ts) == 0 || cut(seg.ID, seg.Pointers, ts).Len() > 0
 }
 
-// clockUsed reports whether clock ch stays in use after the entry of d, whose
-// Tombstones are ts: whether a writer or another delete claims it, or a key keeps a
-// sample of a segment on it in memory, or of a live record on it in the parts of the
-// last head. It sets the preload of d to missing when that lacks the records in parts.
-func (s *State) clockUsed(ch *keyEntry, d *Delete, ts []*log.Tombstone) bool {
+// clockUsed reports whether clock ch stays in use after the entry of d, which holds
+// the Tombstones byKey of each key: whether a writer or another delete claims it, or a
+// key keeps a sample of a segment on it in memory, or of a live record on it in the
+// parts of the last head. It sets the preload of d to missing when that lacks the
+// records in parts.
+func (s *State) clockUsed(
+	ch *keyEntry,
+	d *Delete,
+	byKey map[uint32][]*log.Tombstone,
+) bool {
 	if slices.ContainsFunc(ch.claims, func(c *claim) bool { return !d.owns(c) }) {
 		return true
 	}
-	byKey := lo.GroupBy(ts, func(t *log.Tombstone) uint32 { return t.Key })
 	for seg := range s.core.clocks[ch.next.Key] {
 		if seg.key != ch.next.Key &&
 			d.keeps(seg.key, seg.vis, seg.vis.Length > seg.dur.length, byKey[seg.key]) {

@@ -142,7 +142,7 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			deleteRange := func(start telem.TimeStamp) {
 				GinkgoHelper()
 				end := start + telem.TimeStamp(1000)
-				d := MustSucceed(st.BeginDelete([]uint32{5}, st.Drops(), start, end))
+				d := MustSucceed(beginDelete(st, []uint32{5}, st.Drops(), start, end))
 				if len(d.Ends) == 0 {
 					Expect(d.Release()).To(Succeed())
 					return

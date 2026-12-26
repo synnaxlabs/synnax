@@ -57,7 +57,7 @@ var _ = Describe("A delete with an end for each key", func() {
 		for key, end := range ends {
 			early[key] = []telem.TimeRange{{Start: all.Start, End: end}}
 		}
-		return s.BeginDeleteTimes(
+		return s.BeginDelete(
 			keys,
 			early,
 			s.Drops(),
@@ -118,6 +118,13 @@ var _ = Describe("A delete with an end for each key", func() {
 		Expect(d.Release()).To(Succeed())
 	})
 
+	It("Should end a clock where the samples of a key that left the delete start",
+		func() {
+			d := MustSucceed(begin([]uint32{5}, map[uint32]telem.TimeStamp{6: 0}))
+			Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(10)))
+			Expect(d.Release()).To(Succeed())
+		})
+
 	It("Should not free the stamps of the samples that a key keeps", func() {
 		d := MustSucceed(begin([]uint32{6}, map[uint32]telem.TimeStamp{6: 25}, 5))
 		Expect(d.Free).To(ConsistOf(
@@ -168,7 +175,7 @@ var _ = Describe("A delete with an end for each key", func() {
 		// it.
 		find := func(end telem.TimeStamp) *state.Edge {
 			GinkgoHelper()
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, end))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 0, end))
 			Expect(d.Release()).To(Succeed())
 			Expect(d.Ends).To(HaveLen(1))
 			Expect(d.Ends[0].Right).To(BeNil())

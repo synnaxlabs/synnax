@@ -174,6 +174,47 @@ var _ = Describe("A delete of many time ranges", func() {
 		Expect(all(ctx)[1]).To(Equal([]int{0, 1, 2, 3, 4}))
 	})
 
+	It("Should log one time range as one Tombstone of each channel in one entry", func(
+		ctx SpecContext,
+	) {
+		record(ctx, 0, 20)
+		tr := telem.NewRangeSeconds(5, 9)
+		Expect(r.db.DeleteTimeRange(ctx, r.keys(), nil, tr)).To(Succeed())
+		var (
+			entries [][]cesium.ChannelKey
+			d       log.Decoder
+		)
+		b := MustSucceed(xfs.ReadFile(hold.FS, log.Name(1)))
+		for _, entry := range logEntries(b)[1:] {
+			MustSucceed(d.Reset(entry))
+			var keys []cesium.ChannelKey
+			for {
+				rec, ok := MustSucceed2(d.Next())
+				if !ok {
+					break
+				}
+				t, ok := rec.(*log.Tombstone)
+				if !ok {
+					continue
+				}
+				keys = append(keys, t.Key)
+				Expect(t.Start).To(Equal(int64(tr.Start)))
+				Expect(t.End).To(Equal(int64(tr.End)))
+				if t.Key == r.idx || t.Key == r.fast {
+					// Each sample of these channels takes 8 bytes.
+					Expect(t.Left.Offset).To(BeEquivalentTo(5 * 8))
+					Expect(t.Left.Stamp).To(Equal(int64(4 * telem.SecondTS)))
+					Expect(t.Right.Offset).To(BeEquivalentTo(9 * 8))
+					Expect(t.Right.Stamp).To(Equal(int64(9 * telem.SecondTS)))
+				}
+			}
+			if len(keys) > 0 {
+				entries = append(entries, keys)
+			}
+		}
+		Expect(entries).To(HaveExactElements(ConsistOf(r.keys())))
+	})
+
 	It("Should flush the log for all of them at once", func(ctx SpecContext) {
 		record(ctx, 0, 400)
 		times := make([]telem.TimeRange, 100)
@@ -489,7 +530,7 @@ var _ = Describe("Check: a delete of many time ranges", func() {
 	It("Should leave what a delete of each of them alone leaves", func(
 		ctx SpecContext,
 	) {
-		for seed := range uint64(60) {
+		for trial := range uint64(60) {
 			var (
 				one, each = newLiveRecording(mustOpenDBOnFS(ctx, xfs.NewMem())),
 					newLiveRecording(mustOpenDBOnFS(ctx, xfs.NewMem()))
@@ -498,7 +539,7 @@ var _ = Describe("Check: a delete of many time ranges", func() {
 			)
 			for i, r := range []*liveRecording{one, each} {
 				// Both databases take the same steps.
-				rng := rand.New(rand.NewPCG(seed, 1))
+				rng := rand.New(rand.NewPCG(trial, 1))
 				at := 0
 				for range 1 + rng.IntN(4) {
 					at += rng.IntN(12)
@@ -537,7 +578,7 @@ var _ = Describe("Check: a delete of many time ranges", func() {
 				reads[i] = r.read(ctx, r.db, telem.TimeRangeMax)
 				r.expectAligned(ctx, r.db, reads[i])
 			}
-			By(fmt.Sprintf("seed %d", seed))
+			By(fmt.Sprintf("trial %d", trial))
 			if errEach == nil {
 				Expect(errOne).ToNot(HaveOccurred())
 				Expect(reads[0]).To(Equal(reads[1]))

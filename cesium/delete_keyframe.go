@@ -33,7 +33,7 @@ func (e *engine) beginDelete(
 ) (*state.Delete, error) {
 	early := make(map[ChannelKey][]telem.TimeRange)
 	for {
-		d, err := e.state.BeginDeleteTimes(keys, early, drops, times, clocks...)
+		d, err := e.state.BeginDelete(keys, early, drops, times, clocks...)
 		if err != nil {
 			return nil, err
 		}
@@ -122,8 +122,11 @@ func (e *engine) keyframeEnd(
 			return 0, false, err
 		}
 	}
-	if i := timeAfter(times, after); i < len(times) && times[i].Start <= after {
-		return 0, false, nil
+	// A sample that is not durable has no stamp here, and lies in none of times.
+	if k < int(next.Pointer.Samples) {
+		if i := timeAfter(times, after); i < len(times) && times[i].Start <= after {
+			return 0, false, nil
+		}
 	}
 	com, err := e.readCommitted(ends.Key, next.Segment)
 	if err != nil {

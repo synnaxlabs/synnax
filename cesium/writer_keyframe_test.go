@@ -1050,25 +1050,28 @@ var _ = Describe("Video files", func() {
 		)
 
 		DescribeTable("Should keep them for a frame that an open writer did not sync",
-			func(ctx SpecContext, n, until int, endDomain bool) {
+			func(ctx SpecContext, first, n, until int, endDomain bool) {
 				db := mustOpenDBOnFS(ctx, fs)
 				frames, w := goOn(ctx, db, n, endDomain)
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{video},
 					nil,
-					stamp(3).Range(stamp(n-1)+1),
+					stamp(first).Range(stamp(n-1)+1),
 				)).To(Succeed())
-				left := without(frames, 3, until)
+				left := without(frames, first, until)
 				Expect(stored(ctx, db, video)).To(Equal(left))
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(stored(ctx, db, video)).To(Equal(left))
 			},
-			Entry("in the domain of the group", 25, 20, false),
-			Entry("in a new domain", 25, 20, true),
-			Entry("that is a keyframe in the same domain", 20, 20, false),
-			Entry("that is a keyframe in a new domain", 20, 20, true),
-			Entry("with a keyframe in the last frame before it", 21, 20, false),
+			Entry("in the domain of the group", 3, 25, 20, false),
+			Entry("in a new domain", 3, 25, 20, true),
+			Entry("that is a keyframe in the same domain", 3, 20, 20, false),
+			Entry("that is a keyframe in a new domain", 3, 20, 20, true),
+			Entry("with a keyframe in the last frame before it", 3, 21, 20, false),
+			// The time range starts at the stamp 0.
+			Entry("in the domain of a delete from 0 on", -1, 25, 20, false),
+			Entry("in a new domain after a delete from 0 on", -1, 25, 20, true),
 		)
 
 		Describe("Of most of an open file", func() {
@@ -1393,6 +1396,17 @@ var _ = Describe("Video files", func() {
 				Expect(stored(ctx, db, video)).To(Equal(without(frames, 3, 20)))
 				Expect(stored(ctx, db, other)).
 					To(Equal(without(recording(0, 60, 4), 3, 24)))
+			})
+
+			It("Should keep the stamps of a channel that it takes nothing from", func(
+				ctx SpecContext,
+			) {
+				Expect(remove(ctx, db, 22, 27, idx, video, other, sensor)).To(Succeed())
+				Expect(values(ctx, idx)).To(Equal(numbers(22, 22)))
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+				Expect(stored(ctx, db, other)).
+					To(Equal(without(recording(0, 60, 4), 22, 24)))
+				Expect(values(ctx, sensor)).To(Equal(numbers(22, 27)))
 			})
 
 			It("Should keep those stamps on a clock with no channel", func(

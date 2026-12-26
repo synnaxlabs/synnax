@@ -239,7 +239,7 @@ var _ = Describe("Source", func() {
 
 		It("Should wait for a delete of the new clock that the pin reaches, and move "+
 			"once the delete ends", func(ctx SpecContext) {
-			d := MustSucceed(s.BeginDelete([]uint32{9}, s.Drops(), 300, 320))
+			d := MustSucceed(beginDelete(s, []uint32{9}, s.Drops(), 300, 320))
 			moved := make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
@@ -253,7 +253,7 @@ var _ = Describe("Source", func() {
 
 		It("Should return the error of ctx when it ends during the wait for a delete",
 			func(ctx SpecContext) {
-				d := MustSucceed(s.BeginDelete([]uint32{9}, s.Drops(), 300, 320))
+				d := MustSucceed(beginDelete(s, []uint32{9}, s.Drops(), 300, 320))
 				short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 				defer cancel()
 				Expect(data.MoveClock(short, 9, 200)).

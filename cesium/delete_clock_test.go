@@ -711,6 +711,40 @@ var _ = Describe("The end of a clock with no channel", func() {
 				Expect(values(ctx, d2)).To(HaveLen(n))
 				Expect(sizeOf(clock)).To(Equal(before / 2))
 			})
+
+			It(
+				"Should end the clock with an entry when a later entry of the call fails",
+				func(ctx SpecContext) {
+					// One entry takes a Tombstone of d1 and one of the clock for each
+					// of n time ranges, so the one that w holds goes in the next.
+					n := log.Tombstones(log.MinDeleteReserve/2) / 2
+					at, times := make([]telem.TimeStamp, n), secondTimes(9, 11)
+					for i := range at {
+						at[i] = telem.TimeStamp(2*i + 100)
+						times = append(times, telem.NewRangeSeconds(2*i+100, 2*i+101))
+					}
+					clock := wrote(ctx, at, d1)
+					start := 10 * telem.SecondTS
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, d1},
+						Clock:    idx,
+						Types: map[cesium.ChannelKey]telem.DataType{
+							idx: telem.TimestampT, d1: telem.Int64T,
+						},
+						Start:   start,
+						Bounded: true,
+					}))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{d1},
+						[]cesium.ChannelKey{clock},
+						times...,
+					)).To(matchHeld(d1, start.Range(start+1)))
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(values(ctx, d1)).To(BeEmpty())
+					gone(clock)
+				},
+			)
 		})
 
 		It("Should report the history change of each key, and none of a clock",

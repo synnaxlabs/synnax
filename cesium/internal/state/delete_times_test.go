@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -47,7 +48,7 @@ var _ = Describe("A delete of several time ranges", func() {
 		for i := range times {
 			times[i] = bounds[2*i].Range(bounds[2*i+1])
 		}
-		return s.BeginDeleteTimes(keys, nil, s.Drops(), times, 5)
+		return s.BeginDelete(keys, nil, s.Drops(), times, 5)
 	}
 
 	It("Should claim each of them and not the time between them", func(
@@ -71,6 +72,55 @@ var _ = Describe("A delete of several time ranges", func() {
 		))
 		MustOpen(open(ctx, 20))
 	})
+
+	It(
+		"Should refuse a delete that reaches one of them, and make one between them wait",
+		func() {
+			d := MustSucceed(begin([]uint32{7}, 0, 30, 60, 100))
+			Expect(begin([]uint32{7}, 20, 40)).Error().To(MatchError(claim.ErrHeld))
+			begun := make(chan *state.Delete, 1)
+			go func() {
+				defer GinkgoRecover()
+				begun <- MustSucceed(begin([]uint32{7}, 40, 50))
+			}()
+			Consistently(begun, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			var between *state.Delete
+			Eventually(begun).Should(Receive(&between))
+			Expect(between.Release()).To(Succeed())
+		},
+	)
+
+	It("Should make a commit that reaches one of them wait, and take one between them",
+		func(ctx SpecContext) {
+			d := MustSucceed(s.BeginDelete(
+				[]uint32{6},
+				nil,
+				s.Drops(),
+				[]telem.TimeRange{{Start: 0, End: 35}, {Start: 45, End: 100}},
+			))
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 300,
+			}))
+			seg, ok := MustSucceed2(w.Held(6))
+			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+			// The writer writes against the stamps of clock 5 at 40 and 50.
+			Expect(w.Commit(
+				nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)),
+			)).Error().ToNot(HaveOccurred())
+			committed := make(chan error, 1)
+			go func() {
+				_, err := w.Commit(
+					nil, commit(1, 2, 1, 50, 50, slot(seg.ID, seg.Length+8)),
+				)
+				committed <- err
+			}()
+			Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(committed).Should(Receive(BeNil()))
+		})
 
 	It("Should find the pointers at the ends of each one that holds data, last first",
 		func() {

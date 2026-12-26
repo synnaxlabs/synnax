@@ -115,8 +115,7 @@ func (d *Delete) span() span {
 }
 
 // left yields each span of the samples of ptrs, pointers of key, that d leaves in one
-// of
-// its times, with the index of that time.
+// of its times, with the index of that time.
 func (d *Delete) left(key uint32, ptrs Pointers) iter.Seq2[int, span] {
 	return func(yield func(int, span) bool) {
 		cut, early := d.early[key]
@@ -228,8 +227,7 @@ func (r *recording) savedBefore(first telem.TimeStamp) telem.TimeStamp {
 }
 
 // clockStamps holds the durable pointers of a clock in rising order of alignment. No
-// two
-// of them hold the same sample.
+// two of them hold the same sample.
 type clockStamps struct {
 	// pre is the preload whose records the pointers hold, or nil.
 	pre  *Preload

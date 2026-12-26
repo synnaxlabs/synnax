@@ -176,8 +176,8 @@ func (db *DB) Clocks(
 // stays deleted.
 //
 // Writers that open on a time range in a channel it deletes, or in a dependent of an
-// index it deletes, wait until its step ends. It calls the history handlers after its
-// last step, so a handler may call the DB. DeleteTimeRange waits until Run or Close
+// index it deletes, wait until its step ends. It calls the history handlers after each
+// step ends, so a handler may call the DB. DeleteTimeRange waits until Run or Close
 // starts, and returns ErrDBClosed after Close or the stop of Run. While the recovery
 // entry of Open is pending, it deletes nothing and returns the cause. A commit that
 // reaches a time range waits until its step ends. A step fails with a HeldError when
@@ -210,11 +210,7 @@ func (db *DB) DeleteTimeRange(
 	timeRanges ...telem.TimeRange,
 ) error {
 	db.guard.check()
-	changes, err := db.deleteTimeRangesLog(ctx, keys, clocks, timeRanges)
-	for _, c := range changes {
-		db.historyChanges.Notify(ctx, c)
-	}
-	return err
+	return db.deleteTimeRangesLog(ctx, keys, clocks, timeRanges)
 }
 
 // clockInUse returns the refusal of a delete of tr from clock while dependent, a

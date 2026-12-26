@@ -36,7 +36,8 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 	// holds.
 	bury := func(t *log.Tombstone) {
 		GinkgoHelper()
-		d := MustSucceed(s.BeginDelete(
+		d := MustSucceed(beginDelete(
+			s,
 			[]uint32{6},
 			s.Drops(),
 			telem.TimeStamp(t.Start),
@@ -135,7 +136,7 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 	DescribeTable("Should give a delete inside the buried samples no end",
 		func(t *log.Tombstone, n int, stamps ...telem.TimeStamp) {
 			between = func() { bury(t) }
-			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 16, 24))
+			d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 16, 24))
 			Expect(d.Ends).To(BeEmpty())
 			Expect(d.Release()).To(Succeed())
 			left(n, stamps)
