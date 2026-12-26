@@ -415,17 +415,12 @@ func (s *Service) PlanHandler(
 // changed since. It returns nil for a change with no text part. It opens its own
 // snapshots, so a caller that holds one deadlocks with a waiting transaction.
 func (s *Service) prepare(ctx context.Context, c Change) (*tree.TextPass, error) {
+	if e, ok := s.editOf(c); ok {
+		return s.cfg.Tree.Prepare(ctx, e)
+	}
 	switch v := c.Variant.(type) {
 	case UngroupGroupsChange:
 		return s.cfg.Tree.PrepareUngroup(ctx, v.Groups)
-	case MoveChannelsChange:
-		return s.cfg.Tree.PrepareMove(ctx, v.Channels, v.Group)
-	case RenameChannelChange:
-		return s.cfg.Tree.PrepareRename(ctx, v.Channel, v.Name)
-	case RenameGroupChange:
-		return s.cfg.Tree.PrepareRenameGroup(ctx, v.Group, v.Name)
-	case MoveGroupsChange:
-		return s.cfg.Tree.PrepareMoveGroups(ctx, v.Groups, v.Parent)
 	case DeleteChange:
 		return nil, s.cfg.Tree.Refresh(ctx)
 	}
@@ -482,15 +477,8 @@ func (s *Service) planOf(
 		return impact.Plan{}, err
 	}
 	opts := impact.PlanOptions{Picks: picks, Allowed: s.visible(ctx, snap, allowed)}
-	switch v := req.Change.Variant.(type) {
-	case MoveChannelsChange:
-		return s.cfg.Tree.PlanMove(ctx, snap, v.Channels, v.Group, pass, opts)
-	case RenameChannelChange:
-		return s.cfg.Tree.PlanRename(ctx, snap, v.Channel, v.Name, pass, opts)
-	case RenameGroupChange:
-		return s.cfg.Tree.PlanRenameGroup(ctx, snap, v.Group, v.Name, pass, opts)
-	case MoveGroupsChange:
-		return s.cfg.Tree.PlanMoveGroups(ctx, snap, v.Groups, v.Parent, pass, opts)
+	if e, ok := s.editOf(req.Change); ok {
+		return s.cfg.Tree.Plan(ctx, snap, e, pass, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
@@ -598,6 +586,22 @@ func (s *Service) applyAs[R any](
 	}
 }
 
+// editOf returns the edit of the channel tree that c asks for, or false when c is a
+// delete or an ungroup.
+func (s *Service) editOf(c Change) (tree.Edit, bool) {
+	switch v := c.Variant.(type) {
+	case MoveChannelsChange:
+		return s.cfg.Tree.Move(v.Channels, v.Group), true
+	case RenameChannelChange:
+		return s.cfg.Tree.Rename(v.Channel, v.Name, editsOf(v)...), true
+	case RenameGroupChange:
+		return s.cfg.Tree.RenameGroup(v.Group, v.Name), true
+	case MoveGroupsChange:
+		return s.cfg.Tree.MoveGroups(v.Groups, v.Parent), true
+	}
+	return tree.Edit{}, false
+}
+
 // editsOf returns the edits that c makes to its channel besides the rename.
 func editsOf(c RenameChannelChange) []channel.Action {
 	var edits []channel.Action
@@ -679,23 +683,8 @@ func (s *Service) applyOf(
 		Picks:   picks,
 		Allowed: s.visible(ctx, tx, allowed),
 	}
-	switch v := req.Change.Variant.(type) {
-	case MoveChannelsChange:
-		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)
-	case RenameChannelChange:
-		return s.cfg.Tree.ApplyRename(
-			ctx,
-			tx,
-			v.Channel,
-			v.Name,
-			pass,
-			opts,
-			editsOf(v)...,
-		)
-	case RenameGroupChange:
-		return s.cfg.Tree.ApplyRenameGroup(ctx, tx, v.Group, v.Name, pass, opts)
-	case MoveGroupsChange:
-		return s.cfg.Tree.ApplyMoveGroups(ctx, tx, v.Groups, v.Parent, pass, opts)
+	if e, ok := s.editOf(req.Change); ok {
+		return s.cfg.Tree.Apply(ctx, tx, e, pass, opts)
 	}
 	records, err := deleted(req.Change)
 	if err != nil {

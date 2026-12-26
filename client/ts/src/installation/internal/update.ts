@@ -7,13 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Prompt } from "@/installation/prompt";
+import {
+  countRecordings,
+  describeLeftStopped,
+  type Prompt,
+} from "@/installation/internal/prompt";
 import type { Activity, Update, UpdateStep } from "@/installation/types.gen";
 
-/** @returns the question before an update of a Core from one version to another. */
-export const describeUpdate = (from: string, to: string): Prompt => ({
+/**
+ * @returns what an update interrupts when it starts now, as sentences before a space,
+ * or nothing when nothing records.
+ */
+export const describeInterruption = (activities: Activity[]): string =>
+  activities.length === 0
+    ? ""
+    : `An update now interrupts ${countRecordings(activities)}.${describeLeftStopped(activities)} `;
+
+/**
+ * @returns the question before an update of a Core with the given activities from one
+ * version to another.
+ */
+export const describeUpdate = (
+  from: string,
+  to: string,
+  activities: Activity[],
+): Prompt => ({
   message: `Update from ${from} to ${to}?`,
-  detail: `The Core backs up its settings, users, and channels first. If the update fails, ${from} comes back by itself. The backup does not include recorded data, which stays where it is.`,
+  detail: `${describeInterruption(activities)}The Core backs up its settings, users, and channels first. If the update fails, ${from} comes back by itself. The backup does not include recorded data, which stays where it is.`,
 });
 
 /** @returns what an update waits for while the activities record. */

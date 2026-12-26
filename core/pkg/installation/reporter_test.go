@@ -75,7 +75,7 @@ var _ = Describe("Reporter", func() {
 			Reporter: r,
 			Restart:  func() error { return nil },
 		}))
-		return MustSucceed(s.Info(true)).State
+		return s.Info(true).State
 	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
@@ -191,6 +191,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities)
 		clock.Advance(time.Second)
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseRunning))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
@@ -198,6 +199,7 @@ var _ = Describe("Reporter", func() {
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(BeEmpty())
 		Expect(read().Activities).To(BeEmpty())
 	}, SpecTimeout(time.Minute))
