@@ -129,6 +129,7 @@ var _ = Describe("Service", func() {
 			if err != nil {
 				return "", err
 			}
+			DeferCleanup(deleteDevice, res.Devices[0].Key)
 			return res.Devices[0].Name, nil
 		})
 

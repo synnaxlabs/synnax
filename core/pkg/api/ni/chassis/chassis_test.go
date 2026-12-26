@@ -155,6 +155,7 @@ var _ = Describe("Service", func() {
 			if err != nil {
 				return "", err
 			}
+			DeferCleanup(deleteChassis, res.Chassis[0].Key)
 			return res.Chassis[0].Name, nil
 		})
 
