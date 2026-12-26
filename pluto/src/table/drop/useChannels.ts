@@ -9,30 +9,16 @@
 
 import { type channel, DisconnectedError } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Theming } from "@synnaxlabs/lyra/theming";
 
+import { Channel } from "@/channel";
 import { Synnax } from "@/synnax";
-import { entriesOf } from "@/table/drop/entries";
 import { type PlannedCell, planOf, type PlanOptions } from "@/table/drop/plan";
+import { useTextWidth } from "@/table/fit";
 import { useGetCurrent, useSingleDispatch } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
-// The width of a character in a channel name, in multiples of its font size.
-const CHARACTER = 0.6;
-// The room beside text, in multiples of the base size.
-const ROOM = 4;
-// A longer name wraps.
+// The widest that a column gets for a name, in px. A longer name wraps.
 const MAX_WIDTH = 280;
-
-/** @returns a function that estimates the width in px that a column needs for text. */
-export const useWidthOf = (): PlanOptions["widthOf"] => {
-  const { sizes, typography } = Theming.use();
-  return ({ value, level }) => {
-    const { size } = typography[level];
-    const width = (value.length * CHARACTER * size + ROOM) * sizes.base;
-    return Math.min(MAX_WIDTH, Math.ceil(width));
-  };
-};
 
 /** The place of a cell, and the words for what it loses. */
 export type Loss = Pick<PlannedCell, "x" | "y" | "lost">;
@@ -65,7 +51,7 @@ export const useChannels = ({
   const client = Synnax.use();
   const getCurrent = useGetCurrent({ key: Scope.use() });
   const dispatch = useSingleDispatch();
-  const widthOf = useWidthOf();
+  const textWidth = useTextWidth();
   const handleError = Status.useErrorHandler();
   return (keys, options) =>
     handleError(async () => {
@@ -74,8 +60,12 @@ export const useChannels = ({
       const retrieved = new Map(
         (await client.channels.retrieve(keys)).map((ch) => [ch.key, ch]),
       );
-      const entries = entriesOf(keys.flatMap((k) => retrieved.get(k) ?? []));
+      const entries = Channel.dropEntriesOf(
+        keys.flatMap((k) => retrieved.get(k) ?? []),
+      );
       if (entries.length === 0) return;
+      const widthOf: PlanOptions["widthOf"] = (config) =>
+        Math.min(MAX_WIDTH, textWidth(config));
       const plan = () => {
         const current = getCurrent();
         return current == null
