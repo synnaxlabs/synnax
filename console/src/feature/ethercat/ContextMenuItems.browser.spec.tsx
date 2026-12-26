@@ -263,14 +263,18 @@ describe("EtherCAT device ContextMenuItems", () => {
   describe("several new slaves", () => {
     const renderNewSlaves = async () => {
       const master = await createBus();
-      const create = async (pdos: ethercat.slave.PDOs) =>
-        await createBusSlave(client, master, {
-          name: "IOLITEr 6xSTG",
-          identifier: "",
-          pdos,
-        });
-      const first = await create({ inputs: [STATUS_ENTRY], outputs: [] });
-      const second = await create(createPDOs());
+      const name = uniqueName("IOLITEr 6xSTG");
+      const first = await createBusSlave(client, master, {
+        name,
+        identifier: "",
+        pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+      });
+      // The Core gives the second module of one model this name.
+      const second = await createBusSlave(client, master, {
+        name: `${name} (1)`,
+        identifier: "",
+        pdos: createPDOs(),
+      });
       const { store } = await renderContextMenu([second, first]);
       return { first, second, store };
     };
