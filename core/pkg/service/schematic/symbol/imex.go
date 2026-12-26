@@ -50,12 +50,11 @@ func (*Service) Format(string) imex.Format {
 
 // Decode decodes env into a Symbol that its Write creates in opts.Group, with the
 // project of that group. The key and the project on the wire are discarded: a new
-// record
-// gets a new key, and opts.Record keeps its own. With no group, a new symbol is in the
-// project of a file of a tree (project.SharedOwner) and Core-wide for any other file,
-// and opts.Record keeps its project. A state keeps an
-// enumeration that the Core has and clears one that it lacks. An unknown envelope
-// version is a path-scoped validation error.
+// record gets a new key, and opts.Record keeps its own. With no group, a new symbol is
+// in the project of a file of a tree (project.SharedOwner) and Core-wide for any other
+// file, and opts.Record keeps its project. A state keeps an enumeration that the Core
+// has and clears one that it lacks. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sym, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

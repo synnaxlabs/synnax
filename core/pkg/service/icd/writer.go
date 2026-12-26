@@ -58,8 +58,9 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	})
 }
 
-// replace gives ic the key of the stored ICD id and writes ic in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives ic the key and the project of the stored ICD id and writes ic in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error) {
 	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err

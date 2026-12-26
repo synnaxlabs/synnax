@@ -66,9 +66,9 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 }
 
 // replace gives s the key of the stored symbol id and writes s in its place, by the
-// rules of Create. In the same transaction, it removes the node bindings and overrides
-// that s orphans. It returns an error wrapping query.ErrNotFound when there is no
-// stored symbol.
+// rules of Create. With no group, s takes the project of the stored symbol. In the same
+// transaction, it removes the node bindings and overrides that s orphans. It returns an
+// error wrapping query.ErrNotFound when there is no stored symbol.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Symbol) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
