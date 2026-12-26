@@ -1466,7 +1466,7 @@ const icdZSchema = z.object({
    * a retrieve request asks for them.
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
-  /** project is the project that holds the ICD. Absent when Core-wide. */
+  /** project is the project that holds the ICD. Absent when global. */
   project: project.keyZ.optional(),
 });
 type ICDZSchema = typeof icdZSchema;

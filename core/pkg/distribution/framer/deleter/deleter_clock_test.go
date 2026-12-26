@@ -127,6 +127,55 @@ var _ = Describe("The end of a clock", func() {
 		},
 	)
 
+	It("Should preview the stamps that the delete takes with its samples", func(
+		ctx SpecContext,
+	) {
+		preview := func(keys ...channel.Key) telem.Size {
+			GinkgoHelper()
+			return MustSucceed(node.Framer.PreviewDelete(
+				ctx, keys, []telem.TimeRange{telem.TimeRangeMax}, nil,
+			)).Size
+		}
+		one := preview(a)
+		Expect(one).To(BeNumerically(">=", 3*telem.Float64T.Density()))
+		Expect(preview(a, b)).To(Equal(3 * one))
+		node.Framer.SetClocks(clocks{})
+		Expect(preview(a, b)).To(Equal(2 * one))
+	})
+
+	It("Should preview each time range alone, and its part inside others", func(
+		ctx SpecContext,
+	) {
+		node.Framer.SetClocks(clocks{})
+		all := []telem.TimeRange{telem.TimeRangeMax}
+		whole := MustSucceed(node.Framer.PreviewDelete(ctx, channel.Keys{a}, all, all))
+		Expect(whole.Inside).To(Equal([]telem.Size{whole.Size}))
+		ends := MustSucceed(node.Framer.PreviewDelete(
+			ctx,
+			channel.Keys{a},
+			[]telem.TimeRange{telem.NewRangeSeconds(1, 2), telem.NewRangeSeconds(3, 4)},
+			[]telem.TimeRange{telem.NewRangeSeconds(3, 9), telem.NewRangeSeconds(2, 3)},
+		))
+		Expect(ends.Size).To(BeNumerically("~", 2*whole.Size/3, 2))
+		Expect(ends.Inside[0]).To(BeNumerically("~", whole.Size/3, 2))
+		Expect(ends.Inside[1]).To(BeZero())
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{a}, nil, all)).
+			To(Equal(cesium.DeletePreview{Inside: []telem.Size{0}}))
+	})
+
+	It("Should not preview a delete that cannot find its clocks or channels", func(
+		ctx SpecContext,
+	) {
+		all := []telem.TimeRange{telem.TimeRangeMax}
+		missing := channel.NewKey(1, 999_999)
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{missing}, all, nil)).
+			Error().To(MatchError(cesium.ErrChannelNotFound))
+		errLookup := errors.New("lookup failed")
+		node.Framer.SetClocks(clocks{err: errLookup})
+		Expect(node.Framer.PreviewDelete(ctx, channel.Keys{a}, all, nil)).
+			Error().To(MatchError(errLookup))
+	})
+
 	It("Should refuse a delete with no clocks configured", func(ctx SpecContext) {
 		node.Framer.SetClocks(nil)
 		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a}, telem.TimeRangeMax)).

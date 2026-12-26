@@ -283,7 +283,7 @@ class Bus(BaseModel):
             field, keyed by the key of the write target and the key of the field joined
             as <target>#<field>. The next deploy reuses them.
         status: Is the current status of the bus.
-        project: Is the project that holds the bus. Absent when the bus is Core-wide.
+        project: Is the project that holds the bus. Absent when the bus is global.
     """
 
     key: Key = Field(default_factory=uuid4)

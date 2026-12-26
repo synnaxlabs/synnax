@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -48,6 +49,7 @@ var _ = Describe("ServiceConfig", func() {
 			Namer:           &apichannel.Namer{},
 			Task:            &task.Service{},
 			Activity:        &activity.Service{},
+			Ranger:          &ranger.Service{},
 		}
 	}
 
@@ -127,6 +129,11 @@ var _ = Describe("ServiceConfig", func() {
 				"activity",
 				func(c *apiframer.ServiceConfig) { c.Activity = nil },
 				"activity: must be non-nil",
+			),
+			Entry(
+				"ranger",
+				func(c *apiframer.ServiceConfig) { c.Ranger = nil },
+				"ranger: must be non-nil",
 			),
 		)
 	})

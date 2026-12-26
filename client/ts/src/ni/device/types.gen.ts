@@ -480,8 +480,8 @@ const deviceZSchema = z.object({
   /** group is the group the device sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
   /**
-   * project is the project that holds the device. Absent when the device is Core-wide.
-   * A device in a chassis of a project is always in that project.
+   * project is the project that holds the device. Absent when the device is global. A
+   * device in a chassis of a project is always in that project.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

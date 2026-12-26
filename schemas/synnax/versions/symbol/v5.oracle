@@ -451,7 +451,7 @@ Ref union on type {
 
 Symbol struct extends v4.Symbol {
     project project.Key?   {
-        @doc value "is the project that holds the symbol. Absent when Core-wide."
+        @doc value "is the project that holds the symbol. Absent when global."
     }
     uses    resource.ID[]? {
         @doc value  """

@@ -14,6 +14,7 @@ import { Border } from "@/schematic/node/common/border";
 import {
   type Corners,
   corners,
+  isFlat,
   length,
   onWall,
   sag,
@@ -26,7 +27,7 @@ type Nozzles = Record<string, schematic.Nozzle>;
  * DEFAULTS are the points of a tank that places no nozzles, by handle key: the middle
  * of each side, and a quarter of the width in from each end of the top and bottom.
  */
-export const DEFAULTS: Readonly<Nozzles> = {
+const DEFAULTS: Readonly<Nozzles> = {
   "1": { edge: "top", at: 0.5, blind: false },
   "2": { edge: "top", at: 0.25, blind: false },
   "3": { edge: "top", at: 0.75, blind: false },
@@ -36,9 +37,6 @@ export const DEFAULTS: Readonly<Nozzles> = {
   "7": { edge: "left", at: 0.5, blind: false },
   "8": { edge: "right", at: 0.5, blind: false },
 };
-
-/** ON_HEADS holds the keys of the default points on the heads, which a box lacks. */
-export const ON_HEADS: ReadonlySet<string> = new Set(["2", "3", "5", "6"]);
 
 const isEmpty = (nozzles?: Nozzles): boolean =>
   nozzles == null || Object.keys(nozzles).length === 0;
@@ -83,8 +81,6 @@ export const outlineOf = ({
     heads,
     borderRadius: border.constructRadius(borderRadius ?? Border.DEFAULT_RADIUS),
   });
-
-const isFlat = (side: location.Outer): boolean => side === "top" || side === "bottom";
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.min(Math.max(v, lo), hi);

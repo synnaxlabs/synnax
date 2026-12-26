@@ -947,14 +947,14 @@ func (s *Service) Delete(
 }
 
 // LookUpToAct returns the key of the channel at each of paths, read in the project unit
-// (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
+// (channel.Service.KeysByPaths), as the subject of ctx sees snap to take action on the
 // resources of type object that have the keys of the channels. A channel counts when
 // the subject can retrieve it or take action on its resource of type object. A folder
 // counts when the subject can retrieve it or take action on it, and so does a project.
 // It returns no keys for no paths.
 func LookUpToAct(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
 	channels *channel.Service,
 	action access.Action,
@@ -966,7 +966,7 @@ func LookUpToAct(
 		return nil, nil
 	}
 	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(tx).Policies(ctx, subject)
+	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
@@ -982,11 +982,11 @@ func LookUpToAct(
 		return act(id)
 	}
 	if unit != nil {
-		if err = channel.CheckProject(ctx, tx, allowed, *unit); err != nil {
+		if err = channel.CheckProject(ctx, snap, allowed, *unit); err != nil {
 			return nil, err
 		}
 	}
-	return channels.KeysByPaths(ctx, tx, allowed, unit, paths)
+	return channels.KeysByPaths(ctx, snap, allowed, unit, paths)
 }
 
 // EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve

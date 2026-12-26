@@ -37,7 +37,7 @@ Base struct extends v4.Base {
     }
     project project.Key?  {
         @doc value """
-            is the project that holds the Arc. Absent when the Arc is Core-wide.
+            is the project that holds the Arc. Absent when the Arc is global.
         """
     }
 }

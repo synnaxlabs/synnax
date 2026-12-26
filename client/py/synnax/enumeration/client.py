@@ -91,7 +91,7 @@ class Client:
         :param entries: The entries of the enumeration to create when
             ``enumerations`` is omitted.
         :param project: The key of the project that holds the enumeration when
-            ``enumerations`` is omitted. When None, the enumeration is Core-wide.
+            ``enumerations`` is omitted. When None, the enumeration is global.
         :returns: The created enumeration, or a list of them when ``enumerations`` is
             a list.
         :raises ValidationError: If ``enumerations`` and ``name`` are both omitted,

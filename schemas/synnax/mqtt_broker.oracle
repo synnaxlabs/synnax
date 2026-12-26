@@ -349,7 +349,7 @@ Broker struct {
     }
     project       project.Key?   {
         @doc value     """
-            is the project that holds the broker. Absent when the broker is Core-wide.
+            is the project that holds the broker. Absent when the broker is global.
         """
         @patch
         @ref kind      place

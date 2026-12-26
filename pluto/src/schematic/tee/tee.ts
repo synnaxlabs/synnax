@@ -12,7 +12,7 @@ import { deep, direction, id, location, uuid, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { port } from "@/schematic/port";
 import type { Diagram } from "@/vis/diagram";
 import { snap } from "@/vis/diagram/snap";
@@ -557,7 +557,7 @@ const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
     return false;
   const reversed = (a.source.node === node) === (b.source.node === node);
   return x.states.every((state) => {
-    if (reversed && state.key !== "contents" && bind.sourced(state)) return false;
+    if (reversed && state.key !== "contents" && Bind.sourced(state)) return false;
     return deep.equal(
       state,
       y.states.find((other) => other.key === state.key),
