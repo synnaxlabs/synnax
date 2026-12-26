@@ -14,7 +14,9 @@ import * as z from "zod";
 import { executeScanCommand, type ScanTarget } from "@/feature/logix/controller/scan";
 import type { Device } from "@/platform/device";
 
-const BROWSE_COMMAND = { type: "browse", timeout: TimeSpan.seconds(15) };
+// The Driver of a rack handles one command at a time, and a browse can take 9 seconds.
+// This leaves room for another browse ahead of this one.
+const BROWSE_COMMAND = { type: "browse", timeout: TimeSpan.seconds(20) };
 
 const itemZ = z.object({
   name: z.string(),
@@ -190,12 +192,9 @@ export const findTags = async (
   let full = false;
   let cut = false;
   const visit = async (node: TagNode): Promise<void> => {
-    if (found.length === MAX_FOUND) {
-      full = true;
-      return;
-    }
     if (isReadable(node)) {
-      found.push(node);
+      if (found.length === MAX_FOUND) full = true;
+      else found.push(node);
       return;
     }
     if (!isContainer(node)) {
@@ -209,7 +208,10 @@ export const findTags = async (
       if (full) return;
     }
   };
-  for (const node of nodes) await visit(node);
+  for (const node of nodes) {
+    await visit(node);
+    if (full) break;
+  }
   const notes: string[] = [];
   if (full) notes.push(LIMIT_NOTE);
   else if (cut) notes.push(CUT_NOTE);

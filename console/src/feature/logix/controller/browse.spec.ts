@@ -136,4 +136,37 @@ describe("findTags", () => {
     expect(tags).toHaveLength(1000);
     expect(missing).toBeUndefined();
   });
+
+  it("should not call 1,000 tags cut when only a tag it cannot read follows", async () => {
+    const { tags, missing } = await search(
+      {
+        tags: [createStructure("Batch", 300)],
+        structures: {
+          300: [
+            createItem("Log", { dims: [1000] }),
+            { ...createStructure("Name", 4046), type: "STRING" },
+          ],
+        },
+      },
+      ["Batch"],
+    );
+    expect(tags).toHaveLength(1000);
+    expect(missing).toBe(
+      "Synnax does not read 1 tag of other types, such as Batch.Name (STRING).",
+    );
+  });
+
+  it("should call 1,000 tags cut when a later structure holds one more", async () => {
+    const { tags, missing } = await search(
+      {
+        tags: [createItem("Log", { dims: [1000] }), createStructure("Tank", 300)],
+        structures: { 300: [createItem("Level")] },
+      },
+      ["Log", "Tank"],
+    );
+    expect(tags).toHaveLength(1000);
+    expect(missing).toBe(
+      "The search stops at 1,000 tags. Drag smaller parts to add the rest.",
+    );
+  });
 });

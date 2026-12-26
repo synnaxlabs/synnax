@@ -214,14 +214,11 @@ const EmptyContent = () => (
 const VARIABLE_NODE_CLASS = "Variable";
 const OBJECT_NODE_CLASS = "Object";
 
-const isVariableHaulItem = (item: Haul.Item): item is Device.HaulItem =>
-  Device.isHaulItem(item) && item.data.nodeClass === VARIABLE_NODE_CLASS;
+const isVariable = ({ data }: Device.HaulItem): boolean =>
+  data.nodeClass === VARIABLE_NODE_CLASS;
 
-const isFolderHaulItem = (item: Haul.Item): item is Device.HaulItem =>
-  Device.isHaulItem(item) && item.data.nodeClass === OBJECT_NODE_CLASS;
-
-const canDrop = ({ items }: Haul.DraggingState): boolean =>
-  items.some((item) => isVariableHaulItem(item) || isFolderHaulItem(item));
+const isFolder = ({ data }: Device.HaulItem): boolean =>
+  data.nodeClass === OBJECT_NODE_CLASS;
 
 const SEARCH_TIMEOUT = TimeSpan.seconds(30);
 
@@ -345,9 +342,14 @@ const ChannelList = <C extends Channel>({
         return { found: search.nodes, missing: describeMissing(search) };
       },
     });
+  const isOwnNode = (item: Haul.Item): item is Device.HaulItem =>
+    Device.isHaulItem(item) && item.data.server === server.key;
+  const canDrop = ({ items }: Haul.DraggingState): boolean =>
+    items.filter(isOwnNode).some((item) => isVariable(item) || isFolder(item));
   const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
-    const variables = items.filter(isVariableHaulItem);
-    const folders = items.filter(isFolderHaulItem);
+    const dropped = items.filter(isOwnNode);
+    const variables = dropped.filter(isVariable);
+    const folders = dropped.filter(isFolder);
     push(newChannels(variables.map(({ data }) => data)));
     if (folders.length > 0) addFolders(folders.map(({ data }) => data));
     return [...variables, ...folders];

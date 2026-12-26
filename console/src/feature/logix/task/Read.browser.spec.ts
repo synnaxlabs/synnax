@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { createElement, Fragment } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
@@ -22,6 +23,7 @@ import {
   createStructure,
   expectTagError,
 } from "@/feature/logix/testutil";
+import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
   awaitTare,
@@ -272,6 +274,37 @@ describe("Logix read task form", () => {
           { tag: "", dataType: "int32" },
         ]),
       );
+    });
+
+    it("should take nothing from the browser of another controller", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const { controller: other } = await createBrowsedController(client, {
+        tags: [createItem("Speed"), createStructure("Tank", 300)],
+        structures: { 300: [createItem("Level")] },
+      });
+      const draft = await createDraft(client, controller.key, []);
+      const Read = Logix.Task.FORMS[Logix.Task.READ_TYPE];
+      const ReadBesideOther = (props: Task.FormTabProps) =>
+        createElement(
+          Fragment,
+          null,
+          createElement(Read, props),
+          createElement(Logix.Controller.Browser, { controller: other }),
+        );
+      await renderTaskFormTab(ReadBesideOther, { client, taskKey: draft.key });
+      await awaitEditableForm();
+      const list = await screen.findByText(/^No channels in task/);
+      dragOnto(await screen.findByText("Speed"), list);
+      dragOnto(await screen.findByText("Tank"), list);
+      dragOnto(await screen.findByText("Rate"), list);
+      await waitFor(async () =>
+        expect(await retrieveTags(draft.key)).toEqual([
+          { tag: "Rate", dataType: "float32" },
+        ]),
+      );
+      expect(screen.queryByText("Add 1 tag from Tank?")).toBeNull();
     });
 
     it("should ask, then add a channel for each member of a dropped structure", async () => {

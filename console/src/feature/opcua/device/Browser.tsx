@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, type Synnax as Client } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
+import { type opcua, status, type Synnax as Client } from "@synnaxlabs/client";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
 import { useState } from "react";
@@ -44,17 +43,19 @@ const createPreview = (node: ScannedNode, count: number) => (
   <HaulPreview node={node} count={count} />
 );
 
-const NodeItem = (props: Tree.ItemRenderProps<string>) => (
+interface NodeItemProps extends Tree.ItemRenderProps<string> {
+  server: opcua.server.Key;
+}
+
+const NodeItem = ({ server, ...rest }: NodeItemProps) => (
   <Device.BrowserItem<ScannedNode>
-    {...props}
+    {...rest}
     haulType={HAUL_TYPE}
-    createHaulItem={createHaulItem}
+    createHaulItem={(node) => createHaulItem(node, server)}
     createPreview={createPreview}
     resolveIcon={resolveIcon}
   />
 );
-
-const itemRenderProp = Component.renderProp(NodeItem);
 
 const matches = ({ name, nodeId }: ScannedNode, search: string): boolean =>
   name.toLowerCase().includes(search) || nodeId.toLowerCase().includes(search);
@@ -135,7 +136,7 @@ export const Browser = ({ target }: BrowserProps) => {
       footer={footer}
       className={CSS.B("opc-browser")}
     >
-      {itemRenderProp}
+      {({ key, ...props }) => <NodeItem key={key} {...props} server={target.key} />}
     </Device.Browser>
   );
 };

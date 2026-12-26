@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { logix, Synnax as Client } from "@synnaxlabs/client";
-import { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Tree } from "@synnaxlabs/lyra/tree";
@@ -26,14 +25,22 @@ import { Device } from "@/platform/device";
 
 export const HAUL_TYPE = "logix";
 
-export type HaulItem = Haul.Item<typeof HAUL_TYPE, string, TagNode>;
+/** A tag in a drag. Its name and its structure number mean nothing elsewhere. */
+interface HauledTag extends TagNode {
+  controller: logix.controller.Key;
+}
+
+export type HaulItem = Haul.Item<typeof HAUL_TYPE, string, HauledTag>;
 
 export const isHaulItem = (item: Haul.Item): item is HaulItem =>
   item.type === HAUL_TYPE;
 
-const createHaulItem = (node: TagNode): HaulItem | null =>
+const createHaulItem = (
+  node: TagNode,
+  controller: logix.controller.Key,
+): HaulItem | null =>
   isReadable(node) || isContainer(node)
-    ? { type: HAUL_TYPE, key: node.key, data: node }
+    ? { type: HAUL_TYPE, key: node.key, data: { ...node, controller } }
     : null;
 
 const PROGRAM_ICON = <Icon.Group />;
@@ -56,18 +63,20 @@ const createPreview = (node: TagNode, count: number): ReactElement => (
   />
 );
 
-const TagItem = (props: Tree.ItemRenderProps<string>): ReactElement => (
+interface TagItemProps extends Tree.ItemRenderProps<string> {
+  controller: logix.controller.Key;
+}
+
+const TagItem = ({ controller, ...rest }: TagItemProps): ReactElement => (
   <Device.BrowserItem<TagNode>
-    {...props}
+    {...rest}
     haulType={HAUL_TYPE}
-    createHaulItem={createHaulItem}
+    createHaulItem={(node) => createHaulItem(node, controller)}
     createPreview={createPreview}
     resolveIcon={resolveIcon}
     resolveDetail={formatType}
   />
 );
-
-const tagItem = Component.renderProp(TagItem);
 
 const matches = ({ name }: TagNode, search: string): boolean =>
   name.toLowerCase().includes(search);
@@ -88,6 +97,8 @@ export const Browser = ({ controller }: BrowserProps): ReactElement => (
     placeholder="Filter tags"
     unmatchedMessage="No loaded tag matches. Open a structure or an array to load what is in it."
   >
-    {tagItem}
+    {({ key, ...props }) => (
+      <TagItem key={key} {...props} controller={controller.key} />
+    )}
   </Device.Browser>
 );
