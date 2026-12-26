@@ -108,17 +108,17 @@ func NewHost(
 		return h, nil
 	}
 	builder := rt.NewHostModuleBuilder(Name)
-	builder = bindI32[uint8](builder, ps, "u8")
-	builder = bindI32[uint16](builder, ps, "u16")
-	builder = bindI32[uint32](builder, ps, "u32")
-	builder = bindI32[int8](builder, ps, "i8")
-	builder = bindI32[int16](builder, ps, "i16")
-	builder = bindI32[int32](builder, ps, "i32")
-	builder = bindI64[uint64](builder, ps, "u64")
-	builder = bindI64[int64](builder, ps, "i64")
+	builder = bindNumber[uint8, uint32](builder, ps, "u8")
+	builder = bindNumber[uint16, uint32](builder, ps, "u16")
+	builder = bindNumber[uint32, uint32](builder, ps, "u32")
+	builder = bindNumber[int8, uint32](builder, ps, "i8")
+	builder = bindNumber[int16, uint32](builder, ps, "i16")
+	builder = bindNumber[int32, uint32](builder, ps, "i32")
+	builder = bindNumber[uint64, uint64](builder, ps, "u64")
+	builder = bindNumber[int64, uint64](builder, ps, "i64")
 	builder = bindBool(builder, ps)
-	builder = bindF32(builder, ps)
-	builder = bindF64(builder, ps)
+	builder = bindNumber[float32, float32](builder, ps, "f32")
+	builder = bindNumber[float64, float64](builder, ps, "f64")
 	builder = bindStr(builder, ps, stringState)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
@@ -555,17 +555,6 @@ func (s *sink) Next(ctx node.Context) {
 	s.Emit(ctx, 0)
 }
 
-// last returns the last sample of series, the latest read of channel chID, as T. It
-// panics with the conversion error, which the node that called it reports, when the
-// sample has no value of T.
-func last[T telem.NumericSample](ps *ProgramState, chID uint32, series telem.Series) T {
-	v, err := telem.ValueAs[T](series, -1)
-	if err != nil {
-		panic(ps.readError(chID, err))
-	}
-	return v
-}
-
 // ReadError is the error of a read of a channel.
 type ReadError struct {
 	// Key is the key of the channel.
@@ -590,61 +579,40 @@ func (e ReadError) Unwrap() error { return e.Err }
 // conversionError returns the error of the conversion of ser to the data type of the
 // channel with key, or nil when it converts.
 func (ps *ProgramState) conversionError(key uint32, ser telem.Series) error {
-	dt, ok := ps.dataTypes[key]
+	d, ok := ps.digests[key]
 	if !ok {
 		return nil
 	}
-	_, err := telem.Convert(ser, dt)
+	_, err := telem.Convert(ser, d.DataType)
 	return err
 }
 
 func (ps *ProgramState) readError(key uint32, err error) ReadError {
-	return ReadError{Key: key, Name: ps.names[key], Err: err}
+	return ReadError{Key: key, Name: ps.digests[key].Name, Err: err}
 }
 
-type i32Compatible interface {
-	uint8 | uint16 | uint32 | int8 | int16 | int32
-}
-
-func bindI32[T i32Compatible](
+// bindNumber registers the read and the write of a channel of T, which the guest holds
+// as a W. A read panics with the conversion error, which the node that called it
+// reports, when the last sample has no value of T.
+func bindNumber[T telem.NumericSample, W uint32 | uint64 | float32 | float64](
 	builder wazero.HostModuleBuilder,
 	ps *ProgramState,
 	suffix string,
 ) wazero.HostModuleBuilder {
 	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) uint32 {
+		WithFunc(func(_ context.Context, chID uint32) W {
 			series, ok := ps.ReadValue(chID)
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			return uint32(last[T](ps, chID, series))
-		}).Export("read_" + suffix)
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID, val uint32) {
-			appendFixedWriteSample(ps, chID, T(val))
-		}).Export("write_" + suffix)
-	return builder
-}
-
-type i64Compatible interface {
-	uint64 | int64
-}
-
-func bindI64[T i64Compatible](
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-	suffix string,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) uint64 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
+			v, err := telem.ValueAs[T](series, -1)
+			if err != nil {
+				panic(ps.readError(chID, err))
 			}
-			return uint64(last[T](ps, chID, series))
+			return W(v)
 		}).Export("read_" + suffix)
 	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val uint64) {
+		WithFunc(func(_ context.Context, chID uint32, val W) {
 			appendFixedWriteSample(ps, chID, T(val))
 		}).Export("write_" + suffix)
 	return builder
@@ -673,44 +641,6 @@ func bindBool(
 		WithFunc(func(_ context.Context, chID, val uint32) {
 			appendFixedWriteSample(ps, chID, val != 0)
 		}).Export("write_bool")
-	return builder
-}
-
-func bindF32(
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) float32 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
-			}
-			return last[float32](ps, chID, series)
-		}).Export("read_f32")
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val float32) {
-			appendFixedWriteSample(ps, chID, val)
-		}).Export("write_f32")
-	return builder
-}
-
-func bindF64(
-	builder wazero.HostModuleBuilder,
-	ps *ProgramState,
-) wazero.HostModuleBuilder {
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32) float64 {
-			series, ok := ps.ReadValue(chID)
-			if !ok || series.Len() == 0 {
-				return 0
-			}
-			return last[float64](ps, chID, series)
-		}).Export("read_f64")
-	builder = builder.NewFunctionBuilder().
-		WithFunc(func(_ context.Context, chID uint32, val float64) {
-			appendFixedWriteSample(ps, chID, val)
-		}).Export("write_f64")
 	return builder
 }
 

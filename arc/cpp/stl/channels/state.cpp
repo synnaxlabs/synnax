@@ -57,19 +57,17 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     times(this->groups.size()),
     last_stamps(this->groups.size()),
     writers(this->groups.size()) {
-    for (const auto &digest: digests) {
-        this->data_types[digest.key] = digest.data_type;
-        this->names[digest.key] = digest.name;
-    }
+    for (const auto &digest: digests)
+        this->digests[digest.key] = digest;
     for (size_t g = 0; g < this->groups.size(); g++)
         for (const auto key: this->groups[g])
             this->group_of[key] = g;
 }
 
 std::string State::channel_text(const types::ChannelKey key) const {
-    if (const auto it = this->names.find(key);
-        it != this->names.end() && !it->second.empty())
-        return "channel " + it->second + " (" + std::to_string(key) + ")";
+    if (const auto it = this->digests.find(key);
+        it != this->digests.end() && !it->second.name.empty())
+        return "channel " + it->second.name + " (" + std::to_string(key) + ")";
     return "channel " + std::to_string(key);
 }
 
@@ -77,16 +75,17 @@ x::errors::Error State::conversion_error(
     const types::ChannelKey key,
     const x::telem::Series &ser
 ) const {
-    const auto it = this->data_types.find(key);
-    if (it == this->data_types.end() || ser.data_type() == it->second)
+    const auto it = this->digests.find(key);
+    if (it == this->digests.end() || ser.data_type() == it->second.data_type)
         return x::errors::NIL;
-    return x::telem::convert(ser, it->second).second;
+    return x::telem::convert(ser, it->second.data_type).second;
 }
 
 std::pair<Series, x::errors::Error>
 State::convert(const types::ChannelKey key, const Series &data) const {
-    const auto it = this->data_types.find(key);
-    const auto dt = it == this->data_types.end() ? x::telem::DataType() : it->second;
+    const auto it = this->digests.find(key);
+    const auto dt = it == this->digests.end() ? x::telem::DataType()
+                                              : it->second.data_type;
     if (data->data_type() == dt) return {data, x::errors::NIL};
     auto [converted, err] = x::telem::convert(*data, dt);
     if (err) return {Series(), err.wrap("write to " + this->channel_text(key))};
@@ -160,16 +159,16 @@ void State::ingest(const x::telem::Frame &frame) {
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
         auto &buffer = this->reads[key];
-        const auto type = this->data_types.find(key);
-        const auto digested = type != this->data_types.end();
+        const auto digest = this->digests.find(key);
+        const auto digested = digest != this->digests.end();
         if (!buffer.truncated && digested) {
             const auto &from = frame.series->at(i).data_type();
-            if (x::telem::truncates(from, type->second)) {
+            if (x::telem::truncates(from, digest->second.data_type)) {
                 buffer.truncated = true;
                 this->truncations.push_back({
                     .channel = this->channel_text(key),
                     .from = from,
-                    .to = type->second,
+                    .to = digest->second.data_type,
                 });
             }
         }
@@ -843,7 +842,9 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
         else
             skipped = true;
     }
-    if ((start < n || skipped) && !this->data_types.contains(key)) {
+    const auto digest = this->digests.find(key);
+    const auto digested = digest != this->digests.end();
+    if ((start < n || skipped) && !digested) {
         start = n;
         skipped = false;
     }
@@ -863,11 +864,7 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
     buf.waits = n - start;
     if (skipped && !buf.skipped) {
         buf.skipped = true;
-        const auto name = this->names.find(key);
-        this->skips.push_back({
-            .key = key,
-            .name = name == this->names.end() ? std::string() : name->second,
-        });
+        this->skips.push_back({.key = key, .name = digest->second.name});
     }
     if (start < n) {
         this->waiting.push_back(&buf);
@@ -880,8 +877,7 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
         buf.series.begin() + static_cast<std::ptrdiff_t>(kept)
     );
     const auto &newest = buf.series.back();
-    if (start == n && newest.data->clock != 0 && newest.time == nullptr &&
-        this->data_types.contains(key))
+    if (start == n && newest.data->clock != 0 && newest.time == nullptr && digested)
         this->late.push_back(&buf);
     return start > 0 && old > 0;
 }

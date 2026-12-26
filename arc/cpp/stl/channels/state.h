@@ -238,8 +238,7 @@ class State {
     std::vector<Group> groups;
     /// @brief maps each output in a group to the number of its group.
     std::unordered_map<types::ChannelKey, size_t> group_of;
-    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
-    std::unordered_map<types::ChannelKey, std::string> names;
+    std::unordered_map<types::ChannelKey, Digest> digests;
     std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief holds the times of each clock. The time of a series can come in a later
     /// frame, or in an earlier one that brought it for another channel.
@@ -412,8 +411,8 @@ public:
     /// take_write_error returns the error of the first one.
     template<typename T>
     void write_channel_typed(types::ChannelKey key, x::telem::DataType dt, T value) {
-        if (const auto it = this->data_types.find(key);
-            it != this->data_types.end() && it->second == dt) {
+        if (const auto it = this->digests.find(key);
+            it != this->digests.end() && it->second.data_type == dt) {
             this->append_fixed_sample(key, dt, value);
             return;
         }
