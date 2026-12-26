@@ -74,6 +74,22 @@ func logChain(exported bool) string {
 	)
 }
 
+// linkTargets are the records that a link of a schema can name.
+const linkTargets = `
+ColorKey = uuid
+LabelKey = uuid
+
+Color struct {
+	key ColorKey @key
+	@resource type "color"
+}
+
+Label struct {
+	key LabelKey @key
+	@resource type "label"
+}
+`
+
 // liveLog is the live schema, exported. The chain supplies the version.
 const liveLog = `
 @go output "core/pkg/service/log"
@@ -202,17 +218,19 @@ var _ = Describe("Go ImEx Plugin", func() {
 Log struct {
 	key   uuid @key
 	name  string
-	group uuid? {
+	group LabelKey? {
 		@ref on_delete detach
 	}
-	owner_key uuid? {
+	owner_key ColorKey? {
 		@ref on_delete cascade
 	}
 	@go imex
 }
 `
 				req := chainRequest(
-					GinkgoT().TempDir(), live, map[int]string{3: logChain(true)},
+					GinkgoT().TempDir(),
+					live+linkTargets,
+					map[int]string{3: logChain(true)},
 				)
 				resp := MustSucceed(p.Generate(req))
 				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
@@ -230,7 +248,7 @@ Log struct {
 Log struct {
 	key   uuid @key
 	name  string
-	group uuid? {
+	group LabelKey? {
 		@ref on_delete detach
 	}
 	sources uuid[] {
@@ -240,7 +258,9 @@ Log struct {
 }
 `
 				req := chainRequest(
-					GinkgoT().TempDir(), live, map[int]string{3: logChain(true)},
+					GinkgoT().TempDir(),
+					live+linkTargets,
+					map[int]string{3: logChain(true)},
 				)
 				resp := MustSucceed(p.Generate(req))
 				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
@@ -256,11 +276,11 @@ Log struct {
 Log struct {
 	key     uuid @key
 	name    string
-	channel uint32? {
+	channel ColorKey? {
 		@ref kind      use
 		@ref on_delete weak
 	}
-	group   uuid? {
+	group   LabelKey? {
 		@ref kind      place
 		@ref on_delete detach
 	}
@@ -268,7 +288,9 @@ Log struct {
 }
 `
 			req := chainRequest(
-				GinkgoT().TempDir(), live, map[int]string{3: logChain(true)},
+				GinkgoT().TempDir(),
+				live+linkTargets,
+				map[int]string{3: logChain(true)},
 			)
 			resp := MustSucceed(p.Generate(req))
 			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
@@ -309,10 +331,11 @@ Log union on type extends Base {
 		)
 
 		It("Should leave the references of an exported union out once", func() {
-			const base = `Base struct {
+			const base = linkTargets + `
+Base struct {
 	key   uuid @key
 	name  string
-	group uuid? {
+	group LabelKey? {
 		@ref on_delete detach
 	}
 }
@@ -320,7 +343,7 @@ Log union on type extends Base {
 Log union on type extends Base {
 	info {}
 	failure {
-		owner_key uuid? {
+		owner_key ColorKey? {
 			@ref on_delete cascade
 		}
 	}
@@ -513,27 +536,13 @@ Log struct {
 		})
 
 		Describe("Links", func() {
-			const targets = `
-ColorKey = uuid
-LabelKey = uuid
-
-Color struct {
-	key ColorKey @key
-	@resource type "color"
-}
-
-Label struct {
-	key LabelKey @key
-	@resource type "label"
-}
-`
 			// generate returns the response for a Log whose live file and version file
 			// both hold decls, beside a Color and a Label.
 			generate := func(decls string) (*plugin.Response, error) {
 				return p.Generate(chainRequest(
 					GinkgoT().TempDir(),
-					"@go output \"core/pkg/service/log\"\n\n"+targets+decls,
-					map[int]string{0: targets + decls},
+					"@go output \"core/pkg/service/log\"\n\n"+linkTargets+decls,
+					map[int]string{0: linkTargets + decls},
 				))
 			}
 
@@ -694,7 +703,7 @@ Log struct {
 				ExpectContent(resp, "core/pkg/service/log/imex.gen.go").
 					ToContain(`env.Encode(v, "group", "color")`)
 				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
-					ToContain("var Links = []imex.Link{}").
+					ToContain("var Links = []imex.Link{\n}").
 					ToNotContain("imex.Link{Path")
 			})
 
@@ -1364,7 +1373,7 @@ ScanConfig struct {
 			It("Should name the marked fields on the ladder", func() {
 				const live = `
 @go output "core/pkg/service/modbus"
-
+` + linkTargets + `
 Alert struct {
 	status string {
 		@go imex omit
@@ -1377,7 +1386,7 @@ ReadConfig struct {
 	rate   int32 {
 		@go imex omit
 	}
-	group  uuid? {
+	group  LabelKey? {
 		@ref on_delete detach
 	}
 	@go imex body

@@ -98,7 +98,7 @@ var _ = Describe("Tree files", func() {
 		})
 		feed = createGroup(ctx, group.Group{
 			Name:   "Feed",
-			Scope:  resource.TypeLog,
+			Scope:  resource.TypeProject,
 			Parent: new(proj.ResourceID()),
 		})
 		palette = createGroup(ctx, group.Group{
