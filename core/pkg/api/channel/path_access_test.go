@@ -10,18 +10,14 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,21 +42,9 @@ var _ = Describe("Path access", func() {
 			}
 			return w.Create(ctx, &blocked)
 		})).To(Succeed())
-		reader := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "path-reader-" + uuid.New().String()},
-		))
+		reader := CreateUser(ctx, db, layer)
 		// The folder is visible, so the path reaches both channels.
-		grantOn(
-			ctx,
-			reader.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			allowed.ResourceID(),
-			dir.ResourceID(),
-		)
+		GrantRetrieve(ctx, db, layer, reader, allowed.ResourceID(), dir.ResourceID())
 		denied := access.Denied(
 			reader.ResourceID(),
 			access.ActionRetrieve,
