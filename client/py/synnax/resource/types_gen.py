@@ -109,6 +109,8 @@ TYPE_RTSP_CAMERA: Literal["rtsp_camera"] = "rtsp_camera"
 
 TYPE_VIDEO: Literal["video"] = "video"
 
+TYPE_LOGIX_CONTROLLER: Literal["logix_controller"] = "logix_controller"
+
 
 Type = Literal[
     "arc",
@@ -159,4 +161,5 @@ Type = Literal[
     "websocket_server",
     "rtsp_camera",
     "video",
+    "logix_controller",
 ]

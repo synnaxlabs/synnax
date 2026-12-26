@@ -13,6 +13,7 @@ import { telem } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
+import { project } from "@/project";
 import { ranger } from "@/ranger";
 
 export enum WriterCommand {
@@ -66,6 +67,11 @@ const deleteRequestZSchema = z.object({
     .string()
     .array()
     .default(() => []),
+  /**
+   * project is the project to read each of names in, from the top of the project and of
+   * the Core-wide part. An absent project reads them in every project.
+   */
+  project: project.keyZ.optional(),
   /** bounds is the time range to delete. */
   bounds: telem.timeRangeZ,
 });
@@ -95,6 +101,11 @@ const diskUsageRequestZSchema = z.object({
     .string()
     .array()
     .default(() => []),
+  /**
+   * project is the project to read each of names in, from the top of the project and of
+   * the Core-wide part. An absent project reads them in every project.
+   */
+  project: project.keyZ.optional(),
   /** timeRanges are the time ranges to measure. With none, it measures all time. */
   timeRanges: telem.timeRangeZ.array().default(() => []),
 });

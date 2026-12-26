@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -29,14 +30,14 @@ func (s *Service) DiskUsage(
 	req DiskUsageRequest,
 ) (DiskUsage, error) {
 	var keys channel.Keys
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		keys, err = s.measurable(ctx, snap, req)
 		return err
 	}); err != nil {
 		return DiskUsage{}, err
 	}
 	slices.Sort(keys)
-	usage, err := s.internal.DiskUsage(ctx, keys, req.TimeRanges...)
+	usage, err := s.cfg.Framer.DiskUsage(ctx, keys, req.TimeRanges...)
 	if err != nil {
 		return DiskUsage{}, err
 	}
@@ -60,19 +61,23 @@ func (s *Service) measurable(
 ) (channel.Keys, error) {
 	subject := auth.GetSubject(ctx)
 	if len(req.Keys) > 0 || len(req.Names) > 0 {
-		keys, err := s.lookUp(ctx, snap, access.ActionRetrieve, req.Keys, req.Names)
+		keys, err := s.lookUp(
+			ctx, snap, access.ActionRetrieve, req.Project, req.Keys, req.Names,
+		)
 		if err != nil {
 			return nil, err
 		}
-		return keys, apichannel.EnforceData(ctx, snap, s.access, subject, keys)
+		return keys, apichannel.EnforceData(ctx, snap, s.cfg.RBAC, subject, keys)
 	}
-	allowed, err := s.access.NewEnforcer(snap).
+	allowed, err := s.cfg.RBAC.NewEnforcer(snap).
 		Allowed(ctx, subject, access.ActionRetrieve)
 	if err != nil {
 		return nil, err
 	}
 	var channels []channel.Channel
-	if err = s.channel.NewRetrieve().Entries(&channels).Exec(ctx, snap); err != nil {
+	if err = s.cfg.Channel.NewRetrieve().
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	keys := channel.KeysFromChannels(channels)
@@ -84,17 +89,25 @@ func (s *Service) measurable(
 }
 
 // lookUp returns the key of each channel of keys and names once. It finds the channels
-// of names that the subject of ctx can take action on. It fails when a channel does not
-// exist.
+// of names, read in the project unit, that the subject of ctx can take action on. It
+// fails when a channel does not exist.
 func (s *Service) lookUp(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	action access.Action,
+	unit *project.Key,
 	keys channel.Keys,
 	names []string,
 ) (channel.Keys, error) {
 	named, err := apichannel.LookUpToAct(
-		ctx, snap, s.access, s.channel, action, resource.TypeFramer, names,
+		ctx,
+		snap,
+		s.cfg.RBAC,
+		s.cfg.Channel,
+		action,
+		resource.TypeFramer,
+		unit,
+		names,
 	)
 	if err != nil {
 		return nil, err
@@ -104,7 +117,7 @@ func (s *Service) lookUp(
 		return nil, nil
 	}
 	var channels []channel.Channel
-	err = s.channel.NewRetrieve().
+	err = s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
 		Exec(ctx, snap)

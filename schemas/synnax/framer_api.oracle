@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/project"
 import "schemas/synnax/ranger"
 import "schemas/x/telem"
 
@@ -15,15 +16,21 @@ import "schemas/x/telem"
 @ts output "client/ts/src/framer"
 
 DeleteRequest struct {
-    keys   channel.Key[] = [] {
+    keys    channel.Key[] = [] {
         @doc value "are the keys of the channels to delete samples from."
     }
-    names  string[] = [] {
+    names   string[] = [] {
         @doc value """
             are the names or paths of more channels to delete samples from.
         """
     }
-    bounds telem.TimeRange {
+    project project.Key?    {
+        @doc value """
+            is the project to read each of names in, from the top of the project and of
+            the Core-wide part. An absent project reads them in every project.
+        """
+    }
+    bounds  telem.TimeRange {
         @doc value "is the time range to delete."
     }
 
@@ -98,6 +105,12 @@ DiskUsageRequest struct {
     }
     names       string[] = [] {
         @doc value "are the names or paths of more channels to measure."
+    }
+    project     project.Key?      {
+        @doc value """
+            is the project to read each of names in, from the top of the project and of
+            the Core-wide part. An absent project reads them in every project.
+        """
     }
     time_ranges telem.TimeRange[] = [] {
         @doc value "are the time ranges to measure. With none, it measures all time."

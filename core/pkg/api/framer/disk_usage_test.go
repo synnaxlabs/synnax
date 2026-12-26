@@ -14,12 +14,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -104,6 +107,22 @@ var _ = Describe("DiskUsage", func() {
 				Keys: channel.Keys{visible.Key(), hidden.Key()},
 			})).Error().To(MatchError(access.ErrDenied))
 		})
+
+	It("Should read each name in the project of the request", func(ctx SpecContext) {
+		ch := written(ctx)
+		p := project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+		Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+			To(Succeed())
+		missing := uuid.New()
+		req := apiframer.DiskUsageRequest{Names: []string{ch.Name}, Project: &missing}
+		Expect(apiSvc.DiskUsage(rootCtx(ctx), req)).Error().To(And(
+			MatchError(query.ErrNotFound),
+			MatchError("project "+missing.String()+" not found"),
+		))
+		req.Project = &p.Key
+		Expect(keysOf(MustSucceed(apiSvc.DiskUsage(rootCtx(ctx), req)))).
+			To(Equal(channel.Keys{ch.Key()}))
+	})
 
 	It("Should refuse a channel that does not exist and a time range that ends before "+
 		"it starts", func(ctx SpecContext) {

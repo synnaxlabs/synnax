@@ -7,21 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, color, id } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, color, id, notation, text } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { cleanup } from "vitest-browser-react";
 
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { button } from "@/vis/button/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
+import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -60,11 +66,20 @@ const createTable = async ({
 
 const REGION = { width: 600, height: 400 };
 
-const setup = async (options: TableOptions = {}) => {
-  const key = await createTable(options);
+const setup = async (options: TableOptions = {}) =>
+  await layoutOf(await createTable(options));
+
+const layoutOf = async (key: table.Key) => {
   const Synnax = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: aetherTable.REGISTRY,
+    additionalRegistry: {
+      ...aetherTable.REGISTRY,
+      ...value.REGISTRY,
+      ...button.REGISTRY,
+      ...stateIndicator.REGISTRY,
+      ...stringValue.REGISTRY,
+    },
+    telemFactories: [],
     renderContext: canvasTest.record(),
   });
   const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (
@@ -193,16 +208,358 @@ describe("Table layout", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith(["bottom-right"]);
     });
 
-    it("should keep the selection when a press on a cell ends there", async () => {
+    it("should keep the cells that a drag selects when the drag ends there", async () => {
       const { onSelectionChange, blank } = await renderSelected();
       const clicked = vi.fn();
-      blank.addEventListener("click", ({ target }) => clicked(target === blank));
+      window.addEventListener("click", clicked, { once: true });
       await userEvent.dragAndDrop(page.getByText("bottom right"), blank, {
         targetPosition: { x: 10, y: 10 },
       });
-      // The browser clicks the nearest element that holds both ends of the drag.
-      await expect.poll(() => clicked.mock.calls).toEqual([[true]]);
+      await expect.poll(() => clicked).toHaveBeenCalled();
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+      ]);
+    });
+  });
+
+  describe("a drag across cells", () => {
+    const renderDraggable = async (props: Partial<Table.TableProps> = {}) => {
+      const Layout = await setup();
+      const onSelectionChange = vi.fn();
+      const c = await renderThemed(
+        <Layout editable onSelectionChange={onSelectionChange} {...props} />,
+      );
+      await expect.element(c.getByText("bottom right")).toBeVisible();
+      return onSelectionChange;
+    };
+
+    it("should select the block of cells and none of their text", async () => {
+      const onSelectionChange = await renderDraggable();
+      await userEvent.dragAndDrop(
+        page.getByText("bottom right"),
+        page.getByText("top left"),
+      );
+      expect(onSelectionChange).toHaveBeenLastCalledWith([
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+      ]);
+      expect(window.getSelection()?.toString()).toBe("");
+    });
+
+    it("should take the nearest cell past the edge of the table", async () => {
+      const onSelectionChange = await renderDraggable();
+      await userEvent.dragAndDrop(page.getByText("top left"), get(".region"), {
+        targetPosition: { x: REGION.width - 5, y: REGION.height / 2 - 20 },
+      });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["top-left", "top-right"]);
+    });
+
+    it("should select nothing while editing is off", async () => {
+      const onSelectionChange = await renderDraggable({ editable: false });
+      await userEvent.dragAndDrop(
+        page.getByText("top left"),
+        page.getByText("bottom right"),
+      );
       expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should leave the text of a cell under edit selectable", async () => {
+      const onSelectionChange = await renderDraggable();
+      const text = page.getByText("top left");
+      await userEvent.dblClick(text);
+      await expect.element(text).toHaveAttribute("contenteditable", "true");
+      // The double click selects a word, and a press on selected text drags that text.
+      await userEvent.keyboard("{End}");
+      onSelectionChange.mockClear();
+      let dragged = "";
+      const read = () => (dragged = window.getSelection()?.toString() ?? "");
+      window.addEventListener("pointerup", read, { once: true, capture: true });
+      await userEvent.dragAndDrop(text, page.getByText("top right"), {
+        sourcePosition: { x: 1, y: 8 },
+      });
+      expect(dragged).not.toBe("");
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+  });
+
+  it("should open the menu for the whole block when it opens on one of its cells", async () => {
+    const Layout = await setup();
+    await renderThemed(
+      <Layout
+        editable
+        selected={["top-left", "top-right"]}
+        menu={<Table.Menu.DeleteItems />}
+      />,
+    );
+    await userEvent.click(page.getByText("top right"), { button: "right" });
+    await expect.element(page.getByText("Erase 2 cells")).toBeInTheDocument();
+  });
+
+  describe("fit to content", () => {
+    const LONG = "Oxidizer tank pressure, upstream";
+    const LABEL = "Open the main vent valve";
+
+    /** Renders a narrow column for each config, with the text `below` under it. */
+    const renderNarrow = async (
+      configs: table.CellConfig[],
+      {
+        below = "a",
+        size = 50,
+        selected,
+      }: { below?: string; size?: number; selected?: string[] } = {},
+    ) => {
+      const project = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "fit",
+        rows: [
+          { size: 40, cells: configs.map((config, x) => ({ key: `c${x}`, config })) },
+          {
+            size: 40,
+            cells: configs.map((_, x) => ({
+              key: `s${x}`,
+              config: { variant: "text", value: below },
+            })),
+          },
+        ],
+        columns: configs.map(() => ({ size })),
+      });
+      const Layout = await layoutOf(key);
+      await renderThemed(
+        <Layout editable centered={false} showIndicators selected={selected} />,
+      );
+      await expect.element(page.getByLabelText("Resize column A")).toBeInTheDocument();
+    };
+
+    const fit = async (column: string): Promise<void> => {
+      await userEvent.dblClick(page.getByLabelText(`Resize column ${column}`));
+    };
+    const width = (cell: string): number => box.width(box.construct(get(`#${cell}`)));
+
+    const textOf = (level: text.Level, weight = 400) =>
+      table.cellConfigZ.parse({ variant: "text", value: LONG, level, weight });
+    const TEXT = textOf("p");
+
+    /** @returns the width of text in the font of the page. */
+    const measure = (value: string, style: Partial<CSSStyleDeclaration>): number => {
+      const el = document.createElement("span");
+      el.textContent = value;
+      Object.assign(el.style, { position: "absolute", whiteSpace: "nowrap", ...style });
+      document.body.append(el);
+      const { width } = el.getBoundingClientRect();
+      el.remove();
+      return width;
+    };
+
+    it.each<[string, table.CellConfig, string]>([
+      ["a heading", textOf("h2"), LONG],
+      ["bold text", textOf("p", 700), LONG],
+      ["small text", textOf("small"), LONG],
+      ["a button", table.cellConfigZ.parse({ variant: "button", label: LABEL }), LABEL],
+    ])("should show the content of %s on one line", async (_, config, content) => {
+      await renderNarrow([config]);
+      await fit("A");
+      await expect.poll(() => width("c0")).toBeGreaterThan(50);
+      const el = page.getByText(content).element();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      expect(range.getClientRects()).toHaveLength(1);
+      expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+      // The rest is the padding of the cell and the parts beside the text.
+      const drawn = range.getBoundingClientRect().width;
+      expect(width("c0") - drawn).toBeLessThan(100);
+    });
+
+    it("should leave room for the digits, the sign, and the units", async () => {
+      const readout = (units: string) =>
+        table.cellConfigZ.parse({
+          variant: "readout",
+          units,
+          level: "p",
+        });
+      await renderNarrow([readout(""), readout("degC")]);
+      await fit("A");
+      await fit("B");
+      const { typography, sizes } = Theming.SYNNAX_LIGHT;
+      const fontOf = (level: text.Level): Partial<CSSStyleDeclaration> => ({
+        fontFamily: typography.family,
+        fontSize: `${typography[level].size * sizes.base}px`,
+      });
+      const digits = measure("-8888.80-", {
+        ...fontOf("p"),
+        fontVariantNumeric: "tabular-nums",
+      });
+      await expect.poll(() => width("c0")).toBeGreaterThan(digits);
+      expect(width("c0")).toBeLessThan(digits + 4 * sizes.base);
+      const units = measure("degC", fontOf(text.downLevel("p")));
+      await expect.poll(() => width("c1")).toBeGreaterThan(width("c0") + units);
+    });
+
+    it.each<notation.Notation>(["scientific", "engineering"])(
+      "should leave room for a long %s exponent",
+      async (form) => {
+        const config = { variant: "readout", notation: form, level: "p", precision: 2 };
+        await renderNarrow([table.cellConfigZ.parse(config)]);
+        await fit("A");
+        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const longest = measure(notation.stringifyNumber(-8.88e-88, 2, form), {
+          fontFamily: typography.family,
+          fontSize: `${typography.p.size * sizes.base}px`,
+          fontVariantNumeric: "tabular-nums",
+        });
+        await expect.poll(() => width("c0")).toBeGreaterThan(longest);
+      },
+    );
+
+    it.each<text.Level>(["p", "h2"])(
+      "should show the longest %s name of a readout that has no sample",
+      async (level) => {
+        const names = await createEnumeration(client, [
+          createEntry("Off", 0),
+          createEntry("Waiting for the purge to end", 1),
+        ]);
+        await renderNarrow([
+          table.cellConfigZ.parse({
+            variant: "readout",
+            enumeration: names.key,
+            level,
+          }),
+        ]);
+        await fit("A");
+        const name = document.createElement(level);
+        name.className = `lyra-text lyra-text--${level} lyra-text--numeric`;
+        name.style.width = "max-content";
+        name.textContent = "Waiting for the purge to end";
+        get(".region").append(name);
+        const longest = name.getBoundingClientRect().width;
+        name.remove();
+        // The name fades when it is wider than the content box of its cell.
+        const room = (): number => {
+          const cell = get("#c0");
+          const { paddingLeft, paddingRight } = getComputedStyle(cell);
+          return cell.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        };
+        await expect.poll(room).toBeGreaterThanOrEqual(longest);
+        expect(room()).toBeLessThan(longest + 20);
+      },
+    );
+
+    it("should not make a column narrower for a readout of a text channel", async () => {
+      const channel = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.STRING,
+        virtual: true,
+      });
+      const readout = { variant: "readout", channel: channel.key };
+      await renderNarrow([table.cellConfigZ.parse(readout), TEXT], { size: 300 });
+      await fit("A");
+      await fit("B");
+      await expect.poll(() => width("c1")).not.toBe(300);
+      expect(width("c0")).toBe(300);
+    });
+
+    // The Console draws cells in a worker with its own client, so the page can hold
+    // none of the channels and enumerations that they show.
+    describe("before the page loads what a readout shows", () => {
+      const FitButton = (): ReactElement => {
+        const fit = Table.useFit();
+        return (
+          <Button.Button onClick={() => fit(["shown", "text"])}>Fit</Button.Button>
+        );
+      };
+
+      /**
+       * Fits the column of a readout and one of text with no cell on the page.
+       * @returns a function that reads the two sizes from the Core.
+       */
+      const fitUnseen = async (config: table.CellConfig, size: number) => {
+        const project = await client.projects.create({ name: id.create() });
+        const { key } = await client.tables.create({
+          project: project.key,
+          name: "fit",
+          rows: [
+            {
+              size: 40,
+              cells: [
+                { key: "a", config },
+                { key: "b", config: TEXT },
+              ],
+            },
+          ],
+          columns: ["shown", "text"].map((key) => ({ key, size })),
+        });
+        const Synnax = await createAsyncSynnaxWrapper({ client: createTestClient() });
+        await renderThemed(
+          <Synnax>
+            <Suspense>
+              <Table.Suspended tableKey={key}>
+                <FitButton />
+              </Table.Suspended>
+            </Suspense>
+          </Synnax>,
+        );
+        await userEvent.click(page.getByRole("button", { name: "Fit" }));
+        return async () =>
+          (await client.tables.retrieve({ key })).columns.map(({ size }) => size);
+      };
+
+      it("should leave room for the longest state name", async () => {
+        const name = "Waiting for the purge to end and the tank to vent";
+        const { key } = await createEnumeration(client, [createEntry(name, 0)]);
+        const config = table.cellConfigZ.parse({
+          variant: "readout",
+          enumeration: key,
+          level: "p",
+        });
+        const { typography, sizes } = Theming.SYNNAX_LIGHT;
+        const longest = measure(name, {
+          fontFamily: typography.family,
+          fontSize: `${typography.p.size * sizes.base}px`,
+        });
+        const fitted = await fitUnseen(config, 50);
+        await expect.poll(async () => (await fitted())[1]).toBeGreaterThan(50);
+        expect((await fitted())[0]).toBeGreaterThan(longest);
+      });
+
+      it("should not make the column of a text channel narrower", async () => {
+        const channel = await client.channels.create({
+          name: id.create(),
+          dataType: DataType.STRING,
+          virtual: true,
+        });
+        const readout = { variant: "readout", channel: channel.key };
+        const fitted = await fitUnseen(table.cellConfigZ.parse(readout), 600);
+        await expect.poll(async () => (await fitted())[1]).toBeLessThan(600);
+        expect((await fitted())[0]).toBe(600);
+      });
+    });
+
+    it("should keep the size of a column with no content", async () => {
+      const empty = table.cellConfigZ.parse({ variant: "text", value: "" });
+      await renderNarrow([empty, TEXT], { below: "" });
+      await fit("A");
+      await fit("B");
+      await expect.poll(() => width("c1")).toBeGreaterThan(100);
+      expect(width("c0")).toBe(50);
+    });
+
+    it("should not go under the smallest size of a column", async () => {
+      await renderNarrow([table.cellConfigZ.parse({ variant: "text", value: "a" })]);
+      await fit("A");
+      await expect.poll(() => width("c0")).toBe(table.MIN_CELL_DIM);
+    });
+
+    it("should fit every selected column from the edge of one", async () => {
+      await renderNarrow([TEXT, TEXT, TEXT], { selected: ["c0", "s0", "c1", "s1"] });
+      await fit("B");
+      await expect.poll(() => width("c0")).toBeGreaterThan(100);
+      expect(width("c1")).toBe(width("c0"));
+      expect(width("c2")).toBe(50);
     });
   });
 

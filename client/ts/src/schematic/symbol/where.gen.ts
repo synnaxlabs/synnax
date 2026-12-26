@@ -12,6 +12,7 @@ import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { group } from "@/group";
+import { project } from "@/project";
 import {
   type Cursor,
   keyZ,
@@ -24,7 +25,7 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Symbol, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Symbol, Where, "groups" | "grouped" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<Symbol, Where, "key", keyof Lines>(
   {
@@ -53,6 +54,8 @@ const inputsShape = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the symbols in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /** projects matches the symbols in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -85,11 +88,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
       ...options,
     })
     .transform((input) =>
-      filter.split(input, ["and", "or", "not", "key", "groups", "grouped"]),
+      filter.split(input, ["and", "or", "not", "key", "groups", "grouped", "projects"]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "group"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "group", "project"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Symbol): Cursor => ({ key: record.key }),

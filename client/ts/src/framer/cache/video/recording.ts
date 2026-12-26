@@ -10,7 +10,6 @@
 import {
   type breaker,
   type destructor,
-  isVideoKeyframe,
   MultiSeries,
   type Series,
   Size,
@@ -28,6 +27,7 @@ import { grid } from "@/framer/cache/grid";
 import { reader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store } from "@/framer/cache/store";
+import { findKeyframe } from "@/framer/cache/video/keyframe";
 import { checkType } from "@/framer/cache/video/type";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
@@ -94,26 +94,6 @@ interface Piece {
 
 const cut = ({ series, time }: Piece, start: number): Piece =>
   start === 0 ? { series, time } : { series: series.sub(start), time: time.sub(start) };
-
-// Returns the position of the first or the last keyframe among the first count samples,
-// or -1 when they hold none.
-const findKeyframe = (
-  series: Series,
-  which: "first" | "last",
-  count: number = series.length,
-): number => {
-  let found = -1;
-  let i = 0;
-  for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
-    if (i === count) break;
-    if (isVideoKeyframe(sample)) {
-      found = i;
-      if (which === "first") break;
-    }
-    i++;
-  }
-  return found;
-};
 
 // Returns the pieces without the samples that no decoder can take: those between a
 // break in the samples and the next keyframe.

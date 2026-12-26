@@ -14,6 +14,7 @@ from pydantic import BaseModel
 import synnax.channel.payload as channel
 from alamos import Instrumentation, trace
 from freighter import UnaryClient
+from synnax import project as project_
 from synnax.framer.usage import DeletePreview
 from synnax.telem import CrudeTimeRange, TimeRange
 
@@ -21,14 +22,27 @@ from synnax.telem import CrudeTimeRange, TimeRange
 class _Request(BaseModel):
     keys: list[channel.Key]
     names: list[str]
+    project: project_.Key | None = None
     bounds: TimeRange
 
     @classmethod
-    def create(cls, channels: channel.Params, tr: CrudeTimeRange) -> Self:
+    def create(
+        cls,
+        client: UnaryClient,
+        channels: channel.Params,
+        tr: CrudeTimeRange,
+        project: project_.Lookup | None,
+    ) -> Self:
         refs = channel.lookups(channels)
+        names = [r for r in refs if isinstance(r, str)]
         return cls(
             keys=[r for r in refs if not isinstance(r, str)],
-            names=[r for r in refs if isinstance(r, str)],
+            names=names,
+            project=(
+                None
+                if project is None or len(names) == 0
+                else project_.look_up_key(client, project)
+            ),
             bounds=TimeRange(tr),
         )
 
@@ -60,6 +74,7 @@ class Deleter:
         channels: channel.Params,
         tr: CrudeTimeRange,
         *,
+        project: project_.Lookup | None = None,
         keep_ranges: bool = False,
     ) -> None:
         """Deletes the samples of channels in tr. With keep_ranges, the samples inside
@@ -68,7 +83,7 @@ class Deleter:
         # samples in the ranges. It answers an unknown route with an error.
         self._client.send(
             "/frame/delete/outside-ranges" if keep_ranges else "/frame/delete",
-            _Request.create(channels, tr),
+            _Request.create(self._client, channels, tr, project),
             _Response,
         )
 
@@ -78,9 +93,10 @@ class Deleter:
         channels: channel.Params,
         tr: CrudeTimeRange,
         *,
+        project: project_.Lookup | None = None,
         keep_ranges: bool = False,
     ) -> DeletePreview:
         """Returns what a delete with the same arguments would take."""
-        req = _PreviewRequest.create(channels, tr)
+        req = _PreviewRequest.create(self._client, channels, tr, project)
         req.keep_ranges = keep_ranges
         return self._client.send("/frame/delete/preview", req, DeletePreview)

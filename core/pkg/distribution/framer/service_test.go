@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -136,7 +137,7 @@ var _ = Describe("Service", func() {
 						stamp := telem.SecondTS + telem.TimeStamp(i)
 						fr := frame.NewUnary(key, telem.NewSeriesV(stamp))
 						if stored {
-							fr = fr.Append(w.Clocks[key], telem.NewSeriesV(stamp))
+							fr = fr.Append(w.Clocks()[key], telem.NewSeriesV(stamp))
 						}
 						MustSucceed(w.Write(fr))
 					}
@@ -196,17 +197,19 @@ var _ = Describe("Service", func() {
 			all         = []telem.TimeRange{telem.TimeRangeMax}
 		)
 		BeforeEach(func(ctx SpecContext) {
-			svc.SetChannelResolver(records{
+			stored := records{
 				used:  {RawKey: used, DataType: telem.Int64T},
 				empty: {RawKey: empty, DataType: telem.Int64T},
-			})
+			}
+			svc.SetChannelResolver(stored)
+			svc.SetClocks(stored)
 			StartRun(svc.Run)
 			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{used},
 				Start:          telem.SecondTS,
 				ControlSubject: testSubject,
 			}))
-			clock = w.Clocks[used]
+			clock = w.Clocks()[used]
 			MustSucceed(w.Write(frame.NewMulti(
 				channel.Keys{used, clock},
 				[]telem.Series{
@@ -214,7 +217,7 @@ var _ = Describe("Service", func() {
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
 				},
 			)))
-			MustSucceed(w.Commit())
+			MustSucceed2(w.Commit())
 			Expect(w.Close()).To(Succeed())
 		})
 
@@ -228,14 +231,14 @@ var _ = Describe("Service", func() {
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					))
 					Expect(u.Channels).To(HaveLen(2))
-					Expect(u.Channels[used.Uint32()].Size).
+					Expect(u.Channels[uint32(used)].Size).
 						To(BeNumerically(">=", 4*telem.Int64T.Density()))
-					Expect(u.Channels[used.Uint32()].Stored.Start).
+					Expect(u.Channels[uint32(used)].Stored.Start).
 						To(Equal(telem.SecondTS))
-					Expect(u.Channels[empty.Uint32()]).To(BeZero())
+					Expect(u.Channels[uint32(empty)]).To(BeZero())
 					Expect(u.Clocks.Size).To(BeNumerically(">", 0))
 					Expect(u.TimeRanges).To(Equal([]telem.Size{
-						u.Channels[used.Uint32()].Size + u.Clocks.Size, 0,
+						u.Channels[uint32(used)].Size + u.Clocks.Size, 0,
 					}))
 					Expect(u.Unread).To(BeEmpty())
 				})
@@ -254,7 +257,7 @@ var _ = Describe("Service", func() {
 					before := MustSucceed(svc.DiskUsage(ctx, keys))
 					p := MustSucceed(svc.PreviewDelete(ctx, keys, all, all))
 					Expect(p.Size).To(Equal(
-						before.Channels[used.Uint32()].Size + before.Clocks.Size,
+						before.Channels[uint32(used)].Size + before.Clocks.Size,
 					))
 					Expect(p.Inside).To(Equal([]telem.Size{p.Size}))
 					Expect(svc.DiskUsage(ctx, keys)).To(Equal(before))
@@ -455,4 +458,15 @@ func (r records) Resolve(
 		}
 	}
 	return resolved, nil
+}
+
+// Unheld returns the clocks with no channel in r.
+func (r records) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
+		_, ok := r[channel.Key(k)]
+		return ok
+	}), nil
 }

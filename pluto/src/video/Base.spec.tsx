@@ -60,7 +60,7 @@ describe("Video.Base", () => {
       </SynnaxWrapper>
     );
     render(
-      <Video.Base telem={source.spec} recording={player.spec} {...props}>
+      <Video.Base telem={{ live: source.spec, player: player.spec }} {...props}>
         <Video.Sign />
       </Video.Base>,
       { wrapper: Wrapper },

@@ -120,27 +120,21 @@ struct is_map : std::false_type {
     using value_type = T;
 };
 
+/// @brief the traits of a map with keys of type K and values of type V. JSON holds the
+/// map when a string can encode K.
 template<typename K, typename V>
-struct is_map<std::map<K, V>>
-    : std::conditional_t<
-          std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
-              is_string_parseable_v<K>,
-          std::true_type,
-          std::false_type> {
+struct map_traits : std::bool_constant<
+                        std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
+                        is_string_parseable_v<K>> {
     using key_type = K;
     using value_type = V;
 };
 
 template<typename K, typename V>
-struct is_map<std::unordered_map<K, V>>
-    : std::conditional_t<
-          std::is_same_v<K, std::string> || std::is_arithmetic_v<K> ||
-              is_string_parseable_v<K>,
-          std::true_type,
-          std::false_type> {
-    using key_type = K;
-    using value_type = V;
-};
+struct is_map<std::map<K, V>> : map_traits<K, V> {};
+
+template<typename K, typename V>
+struct is_map<std::unordered_map<K, V>> : map_traits<K, V> {};
 
 template<typename T>
 inline constexpr bool is_map_v = is_map<T>::value;

@@ -256,6 +256,9 @@ fn command(change: Change) -> String {
         Change::SetOtherComputers { on } => {
             format!("service set other-computers {}", on_or_off(on))
         }
+        Change::SetConsoleUpdates { on } => {
+            format!("service set console-updates {}", on_or_off(on))
+        }
         Change::Log => "service log".to_owned(),
         Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -267,6 +270,7 @@ fn command(change: Change) -> String {
         }
         Change::ResumeUpdate => "update resume".to_owned(),
         Change::CancelUpdate => "update cancel".to_owned(),
+        Change::RetryUpdate => "update retry".to_owned(),
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
         Change::Setup => "service setup".to_owned(),
@@ -525,6 +529,7 @@ mod tests {
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["windows"];
+        assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["pipe"], PIPE);
         let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));
