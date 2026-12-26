@@ -21,9 +21,14 @@ export interface Plan {
   creates: Map<string, string>;
 }
 
-/** @returns the name that a new channel of the tag takes when it is free. */
+const PROGRAM_PREFIX = /^Program:/i;
+
+/**
+ * @returns the name that a new channel of the tag takes when it is free. A tag of a
+ * program starts with the name of the program.
+ */
 export const newChannelName = <C extends Channel>(tag: string, side: Side<C>): string =>
-  `${channel.escapeInvalidName(tag)}${side.suffix}`;
+  `${channel.escapeInvalidName(tag.replace(PROGRAM_PREFIX, ""))}${side.suffix}`;
 
 /**
  * Plans the channel of each enabled task channel that names a tag. It keeps its own

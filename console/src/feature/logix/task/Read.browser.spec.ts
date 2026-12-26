@@ -109,7 +109,7 @@ describe("Logix read task form", () => {
       keys.map(async (key) => await client.channels.retrieve(key)),
     );
     expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
-      [`Program_Main_${prefix}`, "float32"],
+      [`Main_${prefix}`, "float32"],
       [`${prefix}_3_`, "int16"],
       [`${prefix}_Valve`, "uint8"],
     ]);
