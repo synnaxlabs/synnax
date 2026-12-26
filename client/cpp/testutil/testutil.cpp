@@ -101,6 +101,19 @@ synnax::channel::Channel create_stored_channel(
     );
 }
 
+std::shared_ptr<ChannelRetrieve> channel_retrieve(
+    const std::vector<synnax::channel::Channel> &channels,
+    const std::size_t calls
+) {
+    const auto res = ASSERT_NIL_P(
+        synnax::channel::RetrieveResponse{.channels = channels}.to_proto()
+    );
+    return std::make_shared<ChannelRetrieve>(
+        std::vector(calls, res),
+        std::vector(calls, x::errors::NIL)
+    );
+}
+
 synnax::framer::WriterConfig absolute_writer_config(
     const std::vector<synnax::channel::Key> &keys,
     const x::telem::Timestamp start,

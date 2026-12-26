@@ -24,6 +24,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//freighter/cpp/testutil",
         "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/json",
