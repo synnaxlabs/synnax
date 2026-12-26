@@ -247,9 +247,9 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 	case r == nil:
 		err = c.e.state.Keep(cand.Segment)
 	case encoded:
-		err = c.e.state.Encode(r)
+		err = c.e.state.Encode(cand.Key, r)
 	default:
-		err = c.e.state.Replace(r)
+		err = c.e.state.Replace(cand.Key, r)
 	}
 	switch {
 	case err == nil:
