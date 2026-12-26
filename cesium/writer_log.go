@@ -2479,9 +2479,6 @@ func (w *logWriter) close(ctx context.Context) error {
 // one that cannot end now, which then ends at its next commit or keyframe. An entry
 // with no other record can use the delete reserve of the log.
 func (w *logWriter) sealReclaimable(goesOn bool) error {
-	if w.unstored {
-		return nil
-	}
 	keep := set.New[ChannelKey]()
 	if goesOn {
 		for lk := range w.segments() {

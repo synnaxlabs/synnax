@@ -732,7 +732,7 @@ var _ = Describe("Check: a session of data whose source closes or loses its stam
 				stop, removed := make(chan struct{}), make(chan error, 1)
 				go func() {
 					for {
-						// A delete that reaches the claim of the source is refused.
+						// The claim of a source that only persists refuses the delete.
 						if err := remove(); err != nil &&
 							!strings.Contains(err.Error(), "held by another writer") {
 							removed <- err

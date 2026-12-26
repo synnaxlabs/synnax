@@ -247,7 +247,8 @@ func (s *Service) OnControlUpdate(
 // DeleteTimeRange deletes a time range in the specified channels. It keeps the newest
 // saved sample of a channel that a writer records, and the writer goes on. It fails
 // with control.ErrUnauthorized, naming the writer, when a persist only writer holds
-// part of tr.
+// part of tr, and with validate.ErrValidation, naming the channel, when tr holds both
+// samples that a writer records and stored samples that are newer than them.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,

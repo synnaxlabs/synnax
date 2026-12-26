@@ -44,15 +44,9 @@ func (e *engine) beginDelete(
 			return d, nil
 		}
 		// The samples can change once the claim goes, so the claim of the earlier ends
-		// gets the same check. A key that ends at the newest sample of its writer keeps
-		// that end, so the ends do not move with the writer.
+		// gets the same check.
 		if err = d.Release(); err != nil {
 			return nil, err
-		}
-		for _, key := range keys {
-			if end := d.EndOf(key); end < tr.End {
-				ends[key] = end
-			}
 		}
 		maps.Copy(ends, earlier)
 		keys = lo.Reject(keys, func(key ChannelKey, _ int) bool {

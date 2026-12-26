@@ -274,6 +274,7 @@ var _ = Describe("Deleter", Ordered, func() {
 				}))
 			}
 			read := func(g Gomega, ctx context.Context) []int64 {
+				GinkgoHelper()
 				iter, err := s.dist.Framer.OpenIterator(ctx, iterator.Config{
 					Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
 				})
