@@ -3353,7 +3353,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						DataType:   telem.Int64T,
 						Expression: fmt.Sprintf("return %s * 2", base[0].Name),
 					}, graph)
-					g = append(g, c)
+					g = append(g, groupOf(c)...)
 					output, changed := g.Next(
 						ctx,
 						clocked(
