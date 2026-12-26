@@ -91,7 +91,7 @@ Trust union on type {
             @doc value         "is the only server certificate that the Driver trusts."
             @validate required
         }
-        automatic   bool = false {
+        unconfirmed bool = false {
             @doc value """
                 is true when the Driver pinned the certificate itself and no person has
                 confirmed it yet.
@@ -338,8 +338,11 @@ Server struct {
         endpoint    string
         policy      SecurityPolicy
         certificate certificate.Key
-        automatic   bool = false {
-            @doc value "is true when the Driver pins the certificate with no person."
+        unconfirmed bool = false {
+            @doc value """
+                is true when no person checked the certificate, as when the Driver pins
+                it.
+            """
         }
 
         @doc value """
@@ -347,7 +350,7 @@ Server struct {
             first certificate it receives. The Driver dispatches it with the endpoint
             and policy that it connected with, and it fails when either differs. A pin
             of the certificate that the server already pins confirms it, unless the pin
-            is automatic, which then changes nothing.
+            is unconfirmed, which then changes nothing.
         """
     }
 

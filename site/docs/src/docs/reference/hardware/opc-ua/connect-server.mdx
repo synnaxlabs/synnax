@@ -296,7 +296,7 @@ password as a secret, never in plain text.
 | `connection.security.client_certificate`       |                         | The key of a certificate with a private key. Unset uses the Driver one.       |
 | `connection.security.server_trust`             | `{"type": "first_use"}` | `"first_use"`, `"pinned"`, or `"validation_disabled"` (**Any certificate**).  |
 | `connection.security.server_trust.certificate` |                         | The key of the trusted certificate when the trust is `pinned`.                |
-| `connection.security.server_trust.automatic`   | `false`                 | True when the Driver pinned the certificate and no person confirmed it.       |
+| `connection.security.server_trust.unconfirmed` | `false`                 | True when the Driver pinned the certificate and no person confirmed it.       |
 | `connection.client_timeout`                    | 5 s                     | The wait for a reply to each request and connection attempt.                  |
 | `connection.session_timeout`                   | 20 minutes              | How long the server keeps a session that gets no requests.                    |
 | `connection.secure_channel_lifetime`           | 10 minutes              | How long the keys of the connection last before the Driver renews them.       |

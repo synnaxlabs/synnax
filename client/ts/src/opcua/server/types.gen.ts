@@ -181,10 +181,10 @@ const pinnedTrustZSchema = z.object({
       "Certificate is required",
     ),
   /**
-   * automatic is true when the Driver pinned the certificate itself and no person has
+   * unconfirmed is true when the Driver pinned the certificate itself and no person has
    * confirmed it yet.
    */
-  automatic: z.boolean().default(false),
+  unconfirmed: z.boolean().default(false),
 });
 type PinnedTrustZSchema = typeof pinnedTrustZSchema;
 export interface PinnedTrustZ extends PinnedTrustZSchema {}

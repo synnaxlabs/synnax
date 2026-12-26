@@ -32,17 +32,18 @@ class PinPayload(BaseModel):
     """Trusts only the given server certificate on a connection that trusts the first
     certificate it receives. The Driver dispatches it with the endpoint and policy that
     it connected with, and it fails when either differs. A pin of the certificate that
-    the server already pins confirms it, unless the pin is automatic, which then changes
-    nothing.
+    the server already pins confirms it, unless the pin is unconfirmed, which then
+    changes nothing.
 
     Attributes:
-        automatic: Is true when the Driver pins the certificate with no person.
+        unconfirmed: Is true when no person checked the certificate, as when the Driver
+            pins it.
     """
 
     endpoint: str
     policy: SecurityPolicy
     certificate: certificate_.Key
-    automatic: bool = False
+    unconfirmed: bool = False
 
 
 class DisableValidationPayload(BaseModel):

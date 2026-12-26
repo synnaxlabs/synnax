@@ -244,10 +244,10 @@ the trust check must ship in one release, or secured devices stop on upgrade.
    not from each task that starts before the pin or while a pin save fails. The trade is
    real: a device made from code trusts its first server without a check by a person,
    and its tasks wait for the pin. So the pin says that the Driver made it
-   (`automatic`), and the device shows a warning until a person compares the thumbprint
-   and clicks **Thumbprint matches** in the connect dialog. A certificate that a person
-   picks is never automatic. Releases 0.61 and 0.62 recorded no such fact, so the pins
-   that they made get no warning.
+   (`unconfirmed`), and the device shows a warning until a person compares the
+   thumbprint and clicks **Thumbprint matches** in the connect dialog. A certificate
+   that a person picks is never unconfirmed. Releases 0.61 and 0.62 recorded no such
+   fact, so the pins that they made get no warning.
 6. **A validation switch, as a troubleshooting tool**: Ignition has one, with a caution.
    The warning status keeps a device with the switch on from looking healthy. The trade
    is real: a user can leave it on.

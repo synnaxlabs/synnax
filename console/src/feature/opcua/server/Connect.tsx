@@ -172,7 +172,7 @@ const Connect = ({
       form.set(TRUST, {
         type: "pinned",
         certificate: data.key,
-        automatic: false,
+        unconfirmed: false,
       });
       if (await saveAsync()) return;
       form.set(TRUST, prev);

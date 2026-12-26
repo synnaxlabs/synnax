@@ -90,7 +90,7 @@ type TrustType = opcua.server.Trust["type"];
 
 const TRUST_DEFAULTS: Record<TrustType, opcua.server.Trust> = {
   first_use: { type: "first_use" },
-  pinned: { type: "pinned", certificate: "", automatic: false },
+  pinned: { type: "pinned", certificate: "", unconfirmed: false },
   validation_disabled: { type: "validation_disabled" },
 };
 
@@ -137,7 +137,7 @@ export const Security = ({
     set(CLIENT_CERTIFICATE, next === "driver" ? undefined : "");
   const trust = security.serverTrust;
   // A person who picks a certificate vouches for it, as one who compares it does.
-  const confirmTrust = () => set(PINNED.automatic, false);
+  const confirmTrust = () => set(PINNED.unconfirmed, false);
   return (
     <>
       <Form.Field path={SECURITY} label="Mode" padHelpText={false}>
@@ -184,7 +184,7 @@ export const Security = ({
           />
           <PinnedThumbprint
             certificate={trust.certificate}
-            automatic={trust.automatic}
+            unconfirmed={trust.unconfirmed}
             onConfirm={confirmTrust}
           />
         </>

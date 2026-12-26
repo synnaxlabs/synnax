@@ -291,7 +291,7 @@ x::errors::Error Scanner::check_health(
     }
     std::string parked;
     std::string unconfirmed;
-    if (cfg.server_certificate_automatic && cfg.server_certificate.has_value())
+    if (cfg.server_certificate_unconfirmed && cfg.server_certificate.has_value())
         unconfirmed = cfg.server_certificate->thumbprint();
     const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
@@ -330,7 +330,7 @@ x::errors::Error Scanner::check_health(
                                       .endpoint = cfg.endpoint,
                                       .policy = cfg.security_policy,
                                       .certificate = certificate,
-                                      .automatic = true,
+                                      .unconfirmed = true,
                                   })}
                               )
                               .second;

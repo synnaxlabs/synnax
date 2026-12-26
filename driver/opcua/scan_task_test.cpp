@@ -850,7 +850,7 @@ TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
         stored.connection.security
     );
     const auto &trust = std::get<srv::PinnedTrust>(channel.server_trust);
-    EXPECT_TRUE(trust.automatic);
+    EXPECT_TRUE(trust.unconfirmed);
     const auto pinned = std::get<synnax::certificate::StoredCertificate>(
         ASSERT_NIL_P(this->client->certificates.retrieve(trust.certificate))
     );

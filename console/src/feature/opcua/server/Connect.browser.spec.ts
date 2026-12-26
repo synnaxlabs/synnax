@@ -168,13 +168,13 @@ const createServerCertificate = async () =>
 
 const pinned = (
   certificate: string,
-  automatic: boolean = false,
+  unconfirmed: boolean = false,
 ): OPCUA.Server.FormValues["connection"] => ({
   ...STORED,
   security: {
     mode: "sign",
     policy: "Basic256Sha256",
-    serverTrust: { type: "pinned", certificate, automatic },
+    serverTrust: { type: "pinned", certificate, unconfirmed },
   },
 });
 
@@ -584,7 +584,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       serverTrust: {
         type: "pinned",
         certificate: expect.not.stringMatching(old.key),
-        automatic: false,
+        unconfirmed: false,
       },
     });
     expect(await client.certificates.retrieve(old.key)).toMatchObject({
@@ -700,7 +700,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     if (key == null) throw new Error("the modal closed without a server");
     const { connection } = await client.opcua.servers.retrieve({ key });
     expect(connection.security).toMatchObject({
-      serverTrust: { type: "pinned", certificate: pinned.key, automatic: false },
+      serverTrust: { type: "pinned", certificate: pinned.key, unconfirmed: false },
     });
   });
 
@@ -712,11 +712,11 @@ describe("OPCUA.Server.useConnectModal", () => {
     await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
     expect(screen.queryByText("Thumbprint matches")).toBeNull();
     expect(await saveSecurity(opened)).toMatchObject({
-      serverTrust: { type: "pinned", certificate: saved.key, automatic: false },
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: false },
     });
   });
 
-  it("should keep the warning of an automatic trust when another field changes", async () => {
+  it("should keep the warning of an unconfirmed trust when another field changes", async () => {
     const saved = await createServerCertificate();
     const opened = await openStored(async () => pinned(saved.key, true));
     await screen.findByText(AUTOMATIC_TRUST_WARNING);
@@ -727,7 +727,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(screen.getByText(AUTOMATIC_TRUST_WARNING)).toBeTruthy();
     expect(await saveSecurity(opened)).toMatchObject({
       mode: "sign_and_encrypt",
-      serverTrust: { type: "pinned", certificate: saved.key, automatic: true },
+      serverTrust: { type: "pinned", certificate: saved.key, unconfirmed: true },
     });
   });
 
@@ -741,7 +741,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await findDialogTriggerByText(next.name);
     await waitFor(() => expect(screen.queryByText(AUTOMATIC_TRUST_WARNING)).toBeNull());
     expect(await saveSecurity(opened)).toMatchObject({
-      serverTrust: { type: "pinned", certificate: next.key, automatic: false },
+      serverTrust: { type: "pinned", certificate: next.key, unconfirmed: false },
     });
   });
 

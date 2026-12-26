@@ -425,7 +425,7 @@ func (t Trust) EncodeOrc(w *orc.Writer) error {
 	case PinnedTrust:
 		w.String("pinned")
 		w.Write(v.Certificate[:])
-		w.Bool(v.Automatic)
+		w.Bool(v.Unconfirmed)
 	case ValidationDisabledTrust:
 		w.String("validation_disabled")
 	default:
@@ -449,7 +449,7 @@ func (t *Trust) DecodeOrc(r *orc.Reader) error {
 		if _, err := r.Read(v.Certificate[:]); err != nil {
 			return err
 		}
-		if v.Automatic, err = r.Bool(); err != nil {
+		if v.Unconfirmed, err = r.Bool(); err != nil {
 			return err
 		}
 		t.Variant = v

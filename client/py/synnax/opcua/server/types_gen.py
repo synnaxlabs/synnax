@@ -145,7 +145,7 @@ class PinnedTrust(BaseModel):
 
     type: Literal["pinned"] = "pinned"
     certificate: Annotated[certificate_.Key, AfterValidator(validate.non_nil_uuid)]
-    automatic: bool = False
+    unconfirmed: bool = False
 
 
 class ValidationDisabledTrust(BaseModel):

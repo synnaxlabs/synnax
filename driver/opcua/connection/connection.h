@@ -73,7 +73,7 @@ struct Config {
     std::optional<x::x509::Certificate> server_certificate;
     /// @brief whether the Driver pinned the server certificate itself and no person has
     /// confirmed it.
-    bool server_certificate_automatic = false;
+    bool server_certificate_unconfirmed = false;
     /// @brief whether the connection accepts any server certificate.
     bool certificate_validation_disabled = false;
     /// @brief the key of the user certificate to log in with. Nil for no certificate

@@ -46,7 +46,7 @@ var _ = Describe("Translator", func() {
 						ServerTrust: server.Trust{
 							Variant: server.PinnedTrust{
 								Certificate: uuid.New(),
-								Automatic:   true,
+								Unconfirmed: true,
 							},
 						},
 					},

@@ -940,7 +940,7 @@ func FirstUseTrustsFromPB(pbs []*TrustFirstUsePayload) ([]server.FirstUseTrust, 
 // PinnedTrustToPB converts PinnedTrust to TrustPinnedPayload.
 func PinnedTrustToPB(r server.PinnedTrust) (*TrustPinnedPayload, error) {
 	pb := &TrustPinnedPayload{
-		Automatic:   r.Automatic,
+		Unconfirmed: r.Unconfirmed,
 		Certificate: r.Certificate.String(),
 	}
 	return pb, nil
@@ -961,7 +961,7 @@ func PinnedTrustFromPB(pb *TrustPinnedPayload) (server.PinnedTrust, error) {
 	if err != nil {
 		return server.PinnedTrust{}, err
 	}
-	r.Automatic = pb.Automatic
+	r.Unconfirmed = pb.Unconfirmed
 	defaults.FillGroups(&r)
 	return r, nil
 }
