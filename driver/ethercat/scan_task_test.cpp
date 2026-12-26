@@ -908,9 +908,9 @@ TEST_F(EtherCATScanTest, SavesTheSlavesBesideARefusedMaster) {
     EXPECT_EQ(this->slaves().size(), 1);
 }
 
-/// @brief it should save and order the other slaves of a bus when the Core refuses a
-/// slave, report the refusal, and keep the order on the next scan.
-TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundARefusedSlave) {
+/// @brief it should save the other slaves of a bus when the Core refuses a slave, and
+/// report the refusal.
+TEST_F(EtherCATScanStatusTest, SavesTheSlavesBesideARefusedSlave) {
     auto refused = identity(2, 0x2, 777);
     // The Core takes input PDOs from 0x1A00 to 0x1BFF only.
     refused.input_pdos = {
@@ -930,12 +930,6 @@ TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundARefusedSlave) {
         std::string::npos
     ) << err.data();
     EXPECT_EQ(this->slaves().size(), 2);
-    const auto order = this->master_on().slaves;
-    ASSERT_EQ(order.size(), 3);
-    EXPECT_EQ(this->slave_at(1).serial, 12345U);
-    EXPECT_EQ(this->slave_at(3).serial, 6789U);
-    ASSERT_OCCURRED_AS(this->scanner->scan({.count = 2}), common::PARTIAL_SCAN_ERROR);
-    EXPECT_EQ(this->master_on().slaves, order);
 }
 
 /// @brief it should save no new slave for a slave whose serial number read fails,

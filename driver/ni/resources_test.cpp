@@ -309,23 +309,23 @@ TEST(Resources, KeepsModuleChassisWhileAnotherRackHoldsIt) {
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
 }
 
-/// @brief it should keep the hardware of a device that the Core refused, so that a
-/// scan does not read the hardware again.
-TEST(Resources, KeepsHardwareOfRefusedDevice) {
+/// @brief it should name both a chassis and a device that the Core refused.
+TEST(Resources, NamesARefusedChassisAndDevice) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     synnax::rack::Rack rack{.name = "ni_resources_rack"};
     ASSERT_NIL(client->racks.create(rack));
-    auto dev = scanned(rack.key, false);
-    dev.hardware = synnax::ni::device::Hardware{.terminals = {"PFI0"}};
+    auto chassis = scanned(rack.key, false);
+    chassis.is_chassis = true;
+    const auto dev = scanned(rack.key, false);
+    auto chassis_store = std::make_unique<TestChassisStore>(client);
+    chassis_store->refuse = true;
     auto devices = std::make_unique<TestDeviceStore>(client);
     devices->refuse = true;
-    Resources resources(
-        std::make_unique<ChassisStore>(client),
-        std::move(devices),
-        rack.key
-    );
-    ASSERT_OCCURRED_AS(resources.sync({dev}), common::REFUSED_ERROR);
-    ASSERT_EQ(resources.stored_hardware(dev).value().terminals.at(0), "PFI0");
+    Resources resources(std::move(chassis_store), std::move(devices), rack.key);
+    const auto err = resources.sync({chassis, dev});
+    ASSERT_OCCURRED_AS(err, common::REFUSED_ERROR);
+    EXPECT_NE(err.data().find(chassis.key), std::string::npos) << err.data();
+    EXPECT_NE(err.data().find(dev.key), std::string::npos) << err.data();
 }
 
 /// @brief it should store the modules of a chassis that the Core refused.

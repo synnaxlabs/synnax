@@ -100,30 +100,27 @@ x::errors::Error Resources::sync(const std::vector<Device> &scanned) {
     // the chassis.
     const auto chassis_err = this->chassis.sync(found_chassis(scanned));
     if (chassis_err && !chassis_err.matches(common::REFUSED_ERROR)) return chassis_err;
-    return common::join_sync_errors(
-        chassis_err,
-        this->devices.sync(found_devices(
-            scanned,
-            [this](const std::string &module, const std::string &chassis)
-                -> std::optional<synnax::ni::chassis::Key> {
-                if (const auto c = this->chassis.get(chassis); c.has_value())
-                    return c->key;
-                // Another rack can still hold the chassis, so the module keeps the
-                // chassis it has.
-                if (const auto d = this->devices.get(module); d.has_value())
-                    return d->chassis;
-                return std::nullopt;
-            }
-        ))
-    );
+    const auto err = this->devices.sync(found_devices(
+        scanned,
+        [this](const std::string &module, const std::string &chassis)
+            -> std::optional<synnax::ni::chassis::Key> {
+            if (const auto c = this->chassis.get(chassis); c.has_value()) return c->key;
+            // Another rack can still hold the chassis, so the module keeps the
+            // chassis it has.
+            if (const auto d = this->devices.get(module); d.has_value())
+                return d->chassis;
+            return std::nullopt;
+        }
+    ));
+    if (!chassis_err) return err;
+    if (!err) return chassis_err;
+    if (!err.matches(common::REFUSED_ERROR)) return err;
+    return {common::REFUSED_ERROR, chassis_err.data() + " " + err.data()};
 }
 
 std::optional<synnax::ni::device::Hardware>
 Resources::stored_hardware(const Device &scanned) {
-    const auto match = match_key(scanned);
-    auto dev = this->devices.get(match);
-    // The hardware of a refused device stays as read, so a scan does not read it again.
-    if (!dev.has_value()) dev = this->devices.refused(match);
+    const auto dev = this->devices.get(match_key(scanned));
     if (!dev.has_value()) return std::nullopt;
     return dev->hardware;
 }
