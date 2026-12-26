@@ -307,6 +307,7 @@ var _ = Describe("Control", func() {
 			open("a", at(100), s1, s2).sends("s1 none -> a@100", "s2 none -> a@100"),
 			open("b", at(50), s1),
 			set("a", at(10, 100), s1, s2).sends("s1 a@100 -> b@50"),
+			set("a", at(10, 90), s1, s2).sends("s2 a@100 -> a@90"),
 		),
 		Entry(
 			"a set authority names no channel",
