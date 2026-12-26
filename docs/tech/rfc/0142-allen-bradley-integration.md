@@ -85,10 +85,11 @@ Controller struct {
   `modbus.Server` does for an address. Two reads of one tag are fine, because two tasks
   can sample it at different rates. Logix tag names are not case sensitive (1756-PM004),
   so tags compare without case, and the record keeps the case that the user typed.
-- **Which channel a deploy takes**: One that the controller binds to the same tag. With
-  no such channel, the Console creates one. A channel that exists keeps its data type,
-  and the task form shows and edits that type on the channel itself, as it does the
-  name. So a new data type changes the channel (RFC 0120 §4.6), and its plots go on.
+- **Which channel a deploy takes**: One that the controller binds to the same tag. From
+  another task, it must be a stored channel of a data type that a tag can have. With no
+  such channel, the Console creates one. A channel that exists keeps its data type, and
+  the task form shows and edits that type on the channel itself, as it does the name. So
+  a new data type changes the channel (RFC 0120 §4.6), and its plots go on.
 - **No setting for timeouts or connections**: The Driver picks both (§3.2, §3.4). Either
   can become an optional field later with no migration.
 
