@@ -87,8 +87,8 @@ func openPasswordBench(b *testing.B) *password.Service {
 }
 
 // legacyHashes returns hashes of "synnax-password" that earlier releases stored, by
-// username:
-// Argon2id, bcrypt, and PBKDF2 with HMAC-SHA-256, each at the parameters it had.
+// username: Argon2id, bcrypt, and PBKDF2 with HMAC-SHA-256, each at the parameters it
+// had.
 func legacyHashes(b *testing.B) map[string][]byte {
 	b.Helper()
 	salt := []byte("0123456789abcdef")
