@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
@@ -106,6 +107,11 @@ var _ = Describe("WriteConfig", func() {
 			viper.Set("encrypt", true)
 			return install(args...)
 		}
+
+		BeforeEach(func() {
+			// The default folder can hold the certificates of a real Core.
+			viper.SetDefault(cmdcert.FlagCertsDir, GinkgoT().TempDir())
+		})
 
 		It("Should serve TLS to programs on this computer only", func() {
 			settings := encrypted()
