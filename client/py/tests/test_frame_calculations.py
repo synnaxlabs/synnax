@@ -68,23 +68,23 @@ def _assert_domains(
         multi.series, res.time(ch.key).series, domains.items(), strict=True
     ):
         assert series.alignment == time.alignment
-        np.testing.assert_allclose(series, values, rtol=1e-4)
+        np.testing.assert_array_equal(series, values)
         stamps = seconds_linspace(start, count=len(values))
         assert [int(t) for t in time.to_numpy()] == [int(t) for t in stamps]
     return multi
 
 
 # The samples of each channel of a chain, by its name in the chain.
-Samples = dict[str, np.ndarray]
+_Samples = dict[str, np.ndarray]
 # The calculations of a chain in order: the expression of each, which names the channels
 # before it in braces, and the same calculation in Python.
-Steps = dict[str, tuple[str, Callable[[Samples], np.ndarray]]]
+_Steps = dict[str, tuple[str, Callable[[_Samples], np.ndarray]]]
 
 
 class _Chain:
     """Source channels, and calculations that build on them and on each other."""
 
-    def __init__(self, client: sy.Synnax, sources: list[str], steps: Steps) -> None:
+    def __init__(self, client: sy.Synnax, sources: list[str], steps: _Steps) -> None:
         self.client = client
         self.steps = steps
         self.channels = {n: create_stored(client, sy.DataType.FLOAT32) for n in sources}
@@ -99,7 +99,7 @@ class _Chain:
             self.client, start, {self.channels[n]: v for n, v in sources.items()}
         )
 
-    def expected(self, **sources: list[float]) -> Samples:
+    def expected(self, **sources: list[float]) -> _Samples:
         """Returns the samples of each calculation for the samples of the sources."""
         samples = {n: np.array(v, dtype=np.float32) for n, v in sources.items()}
         for name, (_, calculate) in self.steps.items():
@@ -292,7 +292,12 @@ class TestCalculatedChannelRead:
         "steps",
         [
             pytest.param(
-                {"plus": ("return {a} + 100", lambda s: s["a"] + 100)}, id="one"
+                {
+                    "double": ("return {a} * 2", lambda s: s["a"] * 2),
+                    "square": ("return {a} * {a}", lambda s: s["a"] * s["a"]),
+                    "plus": ("return {a} + 100", lambda s: s["a"] + 100),
+                },
+                id="three of one channel",
             ),
             pytest.param(
                 {
@@ -305,8 +310,8 @@ class TestCalculatedChannelRead:
             pytest.param(
                 {
                     "above": (
-                        "if ({a} > 5) {{ return 1 }} else {{ return 0 }}",
-                        lambda s: s["a"] > 5,
+                        "if ({a} > 5) {{\n    return 4\n}} else {{\n    return 5\n}}",
+                        lambda s: np.where(s["a"] > 5, 4, 5),
                     )
                 },
                 id="conditional",
@@ -320,22 +325,25 @@ class TestCalculatedChannelRead:
             ),
         ],
     )
-    def test_read_across_domains(self, client: sy.Synnax, steps: Steps) -> None:
-        """Should read each calculation in the domains of its source."""
+    def test_read_across_domains(self, client: sy.Synnax, steps: _Steps) -> None:
+        """Should read each calculation in the domains of its source, beside the others
+        and alone."""
         chain = _Chain(client, ["a"], steps)
         domains = {1: [1.0, 2.0, 3.0, 4.0, 5.0], 7: [6.0, 7.0, 8.0], 1000: [10.0, 2.0]}
         for start, a in domains.items():
             chain.write(start, a=a)
-        res = client.read(sy.TimeRange.MAX, chain.keys)
-        expected = {start: chain.expected(a=a) for start, a in domains.items()}
+        beside = client.read(sy.TimeRange.MAX, chain.keys)
         for name in steps:
-            multi = _assert_domains(
-                res,
-                chain.channels[name],
-                {start: samples[name] for start, samples in expected.items()},
-            )
-            assert _ranks(multi) == [0, 1, 2]
-            assert [s.alignment.sample_index for s in multi.series] == [0, 0, 0]
+            calc = chain.channels[name]
+            expected = {
+                start: chain.expected(a=a)[name] for start, a in domains.items()
+            }
+            alone = client.read(sy.TimeRange.MAX, [calc.key])
+            assert alone.channels == [calc.key] * len(domains)
+            for res in (beside, alone):
+                multi = _assert_domains(res, calc, expected)
+                assert _ranks(multi) == [0, 1, 2]
+                assert [s.alignment.sample_index for s in multi.series] == [0, 0, 0]
 
     @pytest.mark.parametrize(
         "steps",
@@ -361,24 +369,30 @@ class TestCalculatedChannelRead:
         ],
     )
     def test_read_two_inputs_across_domains(
-        self, client: sy.Synnax, steps: Steps
+        self, client: sy.Synnax, steps: _Steps
     ) -> None:
-        """Should read a calculation of two inputs, alone and beside the sources."""
+        """Should read each calculation beside the sources and alone."""
         chain = _Chain(client, ["a", "b"], steps)
         a_domains = {1: [1.0, 2.0, 3.0], 7: [6.0, 7.0, 8.0]}
         b_domains = {1: [-2.0, -3.0, -5.0], 7: [-3.0, -4.0, -7.0]}
-        expected = {}
         for start, a in a_domains.items():
             chain.write(start, a=a, b=b_domains[start])
-            expected[start] = chain.expected(a=a, b=b_domains[start])["last"]
-        a_ch, b_ch, last = (chain.channels[n] for n in ("a", "b", "last"))
-        beside = client.read(sy.TimeRange.MAX, [a_ch.key, b_ch.key, last.key])
-        assert _ranks(_assert_domains(beside, a_ch, a_domains)) == [0, 1]
-        assert _ranks(_assert_domains(beside, b_ch, b_domains)) == [0, 1]
-        for res in (beside, client.read(sy.TimeRange.MAX, [last.key])):
-            # A calculation of two inputs has a clock of its own, whose domains have no
-            # order.
-            assert sorted(_ranks(_assert_domains(res, last, expected))) == [0, 1]
+        a_ch, b_ch = chain.channels["a"], chain.channels["b"]
+        for name in steps:
+            calc = chain.channels[name]
+            expected = {
+                start: chain.expected(a=a, b=b_domains[start])[name]
+                for start, a in a_domains.items()
+            }
+            beside = client.read(sy.TimeRange.MAX, [a_ch.key, b_ch.key, calc.key])
+            assert _ranks(_assert_domains(beside, a_ch, a_domains)) == [0, 1]
+            assert _ranks(_assert_domains(beside, b_ch, b_domains)) == [0, 1]
+            alone = client.read(sy.TimeRange.MAX, [calc.key])
+            assert alone.channels == [calc.key] * len(expected)
+            for res in (beside, alone):
+                # A calculation of two inputs has a clock of its own, whose domains have
+                # no order.
+                assert sorted(_ranks(_assert_domains(res, calc, expected))) == [0, 1]
 
     def test_read_after_each_write(self, client: sy.Synnax) -> None:
         """Should read later and earlier domains that are written after a read."""
@@ -450,9 +464,6 @@ class _Batch(NamedTuple):
     resets: tuple[int, ...] = ()
 
 
-_FIVE = 5 * sy.TimeSpan.SECOND
-
-
 @pytest.mark.framer
 @pytest.mark.calculations
 class TestCalculationOperations:
@@ -467,23 +478,8 @@ class TestCalculationOperations:
                 ],
                 id="avg",
             ),
-            *(
-                pytest.param(
-                    lambda _, op=op: op(),
-                    [
-                        _Batch([1], [42], [42]),
-                        _Batch([2, 3, 4, 5], [42, 42, 42, 42], [42]),
-                    ],
-                    id=f"{name} of one distinct value",
-                )
-                for name, op in (
-                    ("min", sy.calculation.MinOperation),
-                    ("max", sy.calculation.MaxOperation),
-                    ("avg", sy.calculation.AvgOperation),
-                )
-            ),
             pytest.param(
-                lambda _: sy.calculation.AvgOperation(duration=_FIVE),
+                lambda _: sy.calculation.AvgOperation(duration=5 * sy.TimeSpan.SECOND),
                 [
                     _Batch([1, 2, 3], [10, 20, 30], [20]),
                     _Batch([6, 7], [40, 50], [45]),
@@ -492,7 +488,7 @@ class TestCalculationOperations:
                 id="avg over a duration",
             ),
             pytest.param(
-                lambda _: sy.calculation.MinOperation(duration=_FIVE),
+                lambda _: sy.calculation.MinOperation(duration=5 * sy.TimeSpan.SECOND),
                 [
                     _Batch([1, 2, 3], [30, 10, 20], [10]),
                     _Batch([6, 7], [50, 40], [40]),
@@ -500,7 +496,7 @@ class TestCalculationOperations:
                 id="min over a duration",
             ),
             pytest.param(
-                lambda _: sy.calculation.MaxOperation(duration=_FIVE),
+                lambda _: sy.calculation.MaxOperation(duration=5 * sy.TimeSpan.SECOND),
                 [
                     _Batch([1, 2, 3], [10, 30, 20], [30]),
                     _Batch([6, 7], [15, 25], [25]),
@@ -579,6 +575,7 @@ class TestCalculationOperations:
             client.open_writer(start, [data.key, reset.key]) as writer,
         ):
             written = 0
+            domains = set()
             for batch in batches:
                 writer.write(
                     {
@@ -598,6 +595,36 @@ class TestCalculationOperations:
                 ]
                 written += len(batch.seconds)
                 assert series.alignment.sample_index == written - count
+                domains.add(series.alignment.domain_index)
+            assert len(domains) == 1
+
+    @pytest.mark.parametrize(
+        "values", [[42.0], [5.0, 5.0, 5.0, 5.0]], ids=["one sample", "equal samples"]
+    )
+    def test_stream_operations_together(
+        self, client: sy.Synnax, values: list[float]
+    ) -> None:
+        """Should give the one distinct value as the min, the max, and the average."""
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calcs = [
+            _create_calculated(client, f"return {data.name}", operation)
+            for operation in (
+                sy.calculation.MinOperation(),
+                sy.calculation.MaxOperation(),
+                sy.calculation.AvgOperation(),
+            )
+        ]
+        start = sy.Timestamp.now()
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(len(values))]
+        with (
+            client.open_streamer([calc.key for calc in calcs]) as streamer,
+            client.open_writer(start, data.key) as writer,
+        ):
+            writer.write({"time": stamps, data.key: values})
+            frame = streamer.read(timeout=READ_TIMEOUT)
+            assert frame is not None
+            for calc in calcs:
+                assert frame[calc.key].to_numpy().tolist() == values[:1]
 
     @pytest.mark.parametrize(
         ("operation", "one", "two", "expected"),
