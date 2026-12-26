@@ -44,16 +44,15 @@ type builder struct {
 	// transition-source handle. After build, this is the final length of
 	// the Scheduler's markedFlags slice.
 	nextHandleIdx int
-	// jumps are the transitions that activate a top-level scope, resolved
-	// against the root's members once the whole scope tree exists.
+	// jumps are the transitions that activate a top-level scope, resolved against the
+	// root's members once the whole scope tree exists.
 	jumps []jump
 }
 
-// jump is transition idx of state, which activates the top-level scope key.
+// jump is a transition that activates the top-level scope key.
 type jump struct {
-	state *scope
-	idx   int
-	key   string
+	transition *transition
+	key        string
 }
 
 // New creates a scheduler from a compiled IR and a set of runtime node instances keyed
@@ -263,9 +262,8 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 			topLevel[m.scope.ir.Key] = m.scope
 		}
 	}
-	s.scoped = len(topLevel) > 0
 	for _, j := range b.jumps {
-		j.state.transitionTargets[j.idx] = topLevel[j.key]
+		j.transition.target = topLevel[j.key]
 	}
 	// The root scope is parallel+always-live; seed it active so its strata
 	// execute every cycle. Activating it also resets direct members and
@@ -325,10 +323,6 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 	default:
 		panic("unknown scope mode " + sc.Mode.String())
 	}
-	state.memberByKey = make(map[string]int, len(state.members))
-	for i, m := range state.members {
-		state.memberByKey[m.key] = i
-	}
 	// Register each activation of a gated scope (an entry point or an anonymous
 	// body's trigger) on the source node's per-output table, so markChanged
 	// needs zero scheduler-wide lookups.
@@ -369,70 +363,60 @@ func memberPath(state *scope, keys []string) []int {
 	return path
 }
 
-// resolveTransitions populates the parallel transition slices on state from
-// the IR's transition list. Each transition's on-handle is resolved to a
-// (*node, outputIdx) pair so the hot-path truthy check is a single virtual
-// call. The handle is also assigned a dense markedFlags index for the
-// fresh-mark check, and the source node is mapped back to its owning
-// member so transitions originating in inactive siblings can be skipped.
-// Transitions whose on-node is unknown get nil/-1 throughout and are
-// silently skipped at evaluation time.
+// resolveTransitions resolves the `on` handle of each transition to a node, an output
+// ordinal, and a dense markedFlags index, so the hot path needs no lookup. A sequential
+// scope also gets the transitions of each step, so transitions sourced in inactive
+// steps
+// are skipped.
 func (b *builder) resolveTransitions(state *scope, transitions []ir.Transition) {
-	nodeToMember := make(map[*node]int)
 	// Only steps own transitions; trailing strata variable nodes stay external.
+	stepOf := make(map[*node]int)
 	for i := range state.members[:len(state.ir.Steps)] {
-		collectMemberNodes(&state.members[i], i, nodeToMember)
+		collectMemberNodes(&state.members[i], i, stepOf)
 	}
-	state.transitionOwner = make([]int, len(transitions))
-	state.transitionOnIdx = make([]int, len(transitions))
-	state.transitionOnNode = make([]*node, len(transitions))
-	state.transitionOnOutputIdx = make([]int, len(transitions))
-	state.transitionTargets = make([]*scope, len(transitions))
-	for i, t := range transitions {
-		if target, ok := t.Target.Variant.(ir.ScopeTarget); ok {
-			b.jumps = append(b.jumps, jump{state: state, idx: i, key: target.Key})
-		}
-		on, ok := b.nodes[t.On.Node]
+	if state.ir.Mode == ir.ScopeModeSequential {
+		state.stepTransitions = make([][]*transition, len(state.members))
+	}
+	// Steps and jumps point into this slice, so it must not grow.
+	state.transitions = make([]transition, 0, len(transitions))
+	for _, irT := range transitions {
+		on, ok := b.nodes[irT.On.Node]
 		if !ok {
-			state.transitionOwner[i] = -1
-			state.transitionOnIdx[i] = -1
-			state.transitionOnOutputIdx[i] = -1
 			continue
 		}
-		oIdx := b.getOrCreateOutput(on, t.On.Param)
-		if on.outputs[oIdx].markHandleIdx == -1 {
-			on.outputs[oIdx].markHandleIdx = b.nextHandleIdx
+		oIdx := b.getOrCreateOutput(on, irT.On.Param)
+		out := &on.outputs[oIdx]
+		if out.markHandleIdx == -1 {
+			out.markHandleIdx = b.nextHandleIdx
 			b.nextHandleIdx++
 		}
-		if t.On.Param == ir.DoneParam {
-			on.done = on.outputs[oIdx].markHandleIdx
+		if irT.On.Param == ir.DoneParam {
+			on.done = out.markHandleIdx
 		}
-		state.transitionOnNode[i] = on
-		state.transitionOnOutputIdx[i] = oIdx
-		state.transitionOnIdx[i] = on.outputs[oIdx].markHandleIdx
-		if owner, ok := nodeToMember[on]; ok {
-			state.transitionOwner[i] = owner
-		} else {
-			state.transitionOwner[i] = -1
+		state.transitions = append(state.transitions, transition{
+			on:         on,
+			output:     oIdx,
+			mark:       out.markHandleIdx,
+			continuous: irT.Kind == ir.EdgeKindContinuous,
+		})
+		t := &state.transitions[len(state.transitions)-1]
+		switch target := irT.Target.Variant.(type) {
+		case ir.StepTarget:
+			t.step = slices.IndexFunc(state.members, func(m member) bool {
+				return m.key == target.Key
+			})
+		case ir.ScopeTarget:
+			t.exits = true
+			b.jumps = append(b.jumps, jump{transition: t, key: target.Key})
+		default:
+			t.exits = true
 		}
-	}
-	// Pre-filter transitions per step so evaluateTransitions can iterate
-	// a short list instead of scanning all N transitions per cascade step.
-	// Each step's list contains transitions owned by that step plus
-	// every external transition (owner == -1), in source order. A parallel
-	// scope evaluates its exits directly.
-	if state.ir.Mode != ir.ScopeModeSequential {
-		return
-	}
-	state.transitionsForStep = make([][]int, len(state.members))
-	for m := range state.members {
-		var list []int
-		for i, owner := range state.transitionOwner {
-			if owner == -1 || owner == m {
-				list = append(list, i)
+		owner, owned := stepOf[on]
+		for step := range state.stepTransitions {
+			if !owned || owner == step {
+				state.stepTransitions[step] = append(state.stepTransitions[step], t)
 			}
 		}
-		state.transitionsForStep[m] = list
 	}
 }
 

@@ -15,7 +15,6 @@ package scheduler
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
@@ -107,37 +106,32 @@ type scope struct {
 	// members are flattened in execution order: stratum-major for parallel
 	// scopes; steps then trailing strata variable nodes for sequential.
 	members []member
-	// memberByKey resolves `=> name` transition targets to member indices.
-	memberByKey map[string]int
 	// start is the index of each member down to the one that the scope starts at.
 	start []int
-	// transitionOwner[i] is the step index that owns transition i's
-	// `on`-handle source, or -1 if the source is outside this scope.
-	// Transitions owned by inactive steps are skipped each cycle.
-	transitionOwner []int
-	// transitionOnIdx[i] is the markedFlags index for transition i's
-	// `on`-handle, or -1 if unresolved.
-	transitionOnIdx []int
-	// transitionOnNode[i] is the source node of transition i's `on`-handle,
-	// or nil if unresolved.
-	transitionOnNode []*node
-	// transitionOnOutputIdx[i] is the output ordinal on transitionOnNode[i]
-	// for transition i's `on`-handle, or -1 if unresolved. Paired with
-	// transitionOnNode[i] so the truthy check is a direct virtual call.
-	transitionOnOutputIdx []int
-	// transitionTargets[i] is the top-level scope that transition i activates
-	// after it exits this scope, or nil.
-	transitionTargets []*scope
-	// transitionsForStep[s] holds transition indices to evaluate when
-	// step s is active, in source order. Each entry is the union of:
-	//   - transitions whose owner is s (sourced inside that step)
-	//   - transitions whose owner is -1 (sourced outside the scope, always
-	//     evaluated)
-	// Pre-computed once at construction so evaluateTransitions iterates a
-	// short per-step list instead of the full transitions slice. Reduces
-	// sequential-cascade work from O(N²) to O(N·K) where K is the typical
-	// per-step transition count (almost always 1).
-	transitionsForStep [][]int
+	// transitions are in source order. One whose `on` handle names an unknown node is
+	// left out, since it can never fire.
+	transitions []transition
+	// stepTransitions[s] are the transitions to evaluate while step s is active, in
+	// source order: those sourced inside step s and those sourced outside the scope.
+	stepTransitions [][]*transition
+}
+
+// transition is an ir.Transition with its `on` handle and its target resolved.
+type transition struct {
+	// on is the source node of the handle.
+	on *node
+	// output is the ordinal of the handle's output on the node.
+	output int
+	// mark is the markedFlags index of the handle.
+	mark int
+	// continuous means every fresh mark fires the transition, not only a truthy one.
+	continuous bool
+	// exits means the transition leaves the scope and does not go to a step.
+	exits bool
+	// step is the index of the target member, or -1 when the scope has no such member.
+	step int
+	// target is the top-level scope to activate after an exit, or nil.
+	target *scope
 }
 
 // Scheduler executes one tick of a compiled Arc program per Next call.
@@ -180,22 +174,10 @@ type Scheduler struct {
 	// nextDeadline is the earliest deadline reported by any node during
 	// the previous Next; reset to TimeSpanMax at the start of each cycle.
 	nextDeadline telem.TimeSpan
-	// cycleNow is the stamp the current cycle began at.
-	cycleNow telem.TimeStamp
 	// nextStamp is the first stamp ReserveStamps has not handed out this cycle.
 	nextStamp telem.TimeStamp
-	// scopeHandler receives the active paths after a cycle that changed them; nil
-	// drops them.
-	scopeHandler ScopeHandler
-	// scopesChanged is set when a scope starts, changes step, or stops, and cleared
-	// at the end of the cycle.
-	scopesChanged bool
-	// paths are the active paths the scope handler last received.
-	paths [][]string
-	// pathsReported is true once the scope handler has received paths.
-	pathsReported bool
-	// scoped is true when the program has a top-level scope.
-	scoped bool
+	// scopes reports the active paths.
+	scopes reporter
 }
 
 // ErrorHandler receives errors raised by node execution.
@@ -209,70 +191,6 @@ type ErrorHandlerFunc func(ctx context.Context, nodeKey string, err error)
 // HandleError implements ErrorHandler.
 func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err error) {
 	f(ctx, nodeKey, err)
-}
-
-// ScopeHandler receives the paths of each active top-level scope of a program, in
-// program order. A path is the label of the top-level scope, then the label of each
-// active scope below it. A sequence adds its active step. A stage adds a path for each
-// active scope in it. A scope with no label adds nothing.
-type ScopeHandler func(ctx context.Context, paths [][]string)
-
-// SetScopeHandler configures the handler that receives the active paths at the end of
-// the first cycle after it is set, and at the end of each cycle that changes them. A
-// cycle that changes no path does not call the handler, and a program with no
-// top-level scope never calls it.
-func (s *Scheduler) SetScopeHandler(handler ScopeHandler) {
-	s.scopeHandler = handler
-	s.scopesChanged, s.pathsReported = true, false
-}
-
-func (s *Scheduler) activePaths() [][]string {
-	var paths [][]string
-	for i := range s.root.members {
-		if top := s.root.members[i].scope; top != nil && top.active {
-			paths = append(paths, pathsBelow(top, nil)...)
-		}
-	}
-	return paths
-}
-
-// pathsBelow returns each path of labels through sc that is longer than prefix.
-func pathsBelow(sc *scope, prefix []string) [][]string {
-	own := prefix
-	if sc.ir.Label != "" {
-		own = append(slices.Clip(prefix), sc.ir.Label)
-	}
-	var deeper [][]string
-	if sc.ir.Mode != ir.ScopeModeSequential {
-		for i := range sc.members {
-			if child := sc.members[i].scope; child != nil && child.active {
-				deeper = append(deeper, pathsBelow(child, own)...)
-			}
-		}
-	} else if sc.activeStep >= 0 {
-		if child := sc.members[sc.activeStep].scope; child != nil {
-			deeper = pathsBelow(child, own)
-		}
-	}
-	if len(deeper) > 0 || len(own) == len(prefix) {
-		return deeper
-	}
-	return [][]string{own}
-}
-
-// reportScopes passes the active paths to the scope handler when a scope changed this
-// cycle and the paths differ from the last ones it received.
-func (s *Scheduler) reportScopes(ctx context.Context) {
-	if !s.scopesChanged || s.scopeHandler == nil || !s.scoped {
-		return
-	}
-	s.scopesChanged = false
-	paths := s.activePaths()
-	if s.pathsReported && slices.EqualFunc(s.paths, paths, slices.Equal) {
-		return
-	}
-	s.paths, s.pathsReported = paths, true
-	s.scopeHandler(ctx, paths)
 }
 
 // SetErrorHandler configures the handler for node execution errors.
@@ -292,7 +210,7 @@ func (s *Scheduler) NextDeadline() telem.TimeSpan { return s.nextDeadline }
 // reserved none. The caller's clock must resume above it.
 func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp {
 	s.nextDeadline = telem.TimeSpanMax
-	s.cycleNow, s.nextStamp = cycle.Now, cycle.Now
+	s.nextStamp = cycle.Now
 	s.nodeCtx.Context = ctx
 	s.nodeCtx.Cycle = cycle
 	// Re-pass until no change lands on an already-run node, bounded against cycles.
@@ -307,8 +225,8 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 	}
 	clear(s.changedFlags)
 	clear(s.markedFlags)
-	s.reportScopes(ctx)
-	if s.nextStamp == s.cycleNow {
+	s.scopes.report(ctx, s.root)
+	if s.nextStamp == cycle.Now {
 		return 0
 	}
 	return s.nextStamp - 1
@@ -392,33 +310,28 @@ func (s *Scheduler) executeMember(stratumIdx int, m *member) {
 	}
 }
 
-// evaluateTransitions fires the first transition whose `on` handle was freshly marked
-// by the active step this cycle, and is truthy unless the transition is continuous.
-// Inactive-owner transitions and stale outputs without a fresh mark are both ignored —
-// the latter prevents latched comparisons from driving repeat transitions. Iterates the
-// pre-filtered transitionsForStep list for the active step, which interleaves external
-// transitions and the active step's own transitions in source order. Returns true if a
-// transition fired.
+// evaluateTransitions fires the first transition of the active step whose `on` handle
+// was freshly marked this cycle, and is truthy unless the transition is continuous. A
+// stale output without a fresh mark is ignored, so a latched comparison does not drive
+// repeat transitions. Returns true if a transition fired.
 func (s *Scheduler) evaluateTransitions(ss *scope) bool {
-	if ss.activeStep < 0 || ss.activeStep >= len(ss.transitionsForStep) {
+	if ss.activeStep < 0 {
 		return false
 	}
-	for _, i := range ss.transitionsForStep[ss.activeStep] {
-		if !s.fires(ss, i) {
+	for _, t := range ss.stepTransitions[ss.activeStep] {
+		if !s.fires(t) {
 			continue
 		}
 		s.deactivateMember(&ss.members[ss.activeStep])
 		s.clearTransitionMarks(ss)
-		step, ok := ss.ir.Transitions[i].Target.Variant.(ir.StepTarget)
-		if !ok {
-			s.exit(ss, i)
+		if t.exits {
+			s.exit(ss, t)
 			return true
 		}
-		idx, ok := ss.memberByKey[step.Key]
-		if !ok {
+		if t.step < 0 {
 			return false
 		}
-		s.activateSequentialStep(ss, idx)
+		s.activateSequentialStep(ss, t.step)
 		return true
 	}
 	return false
@@ -427,39 +340,33 @@ func (s *Scheduler) evaluateTransitions(ss *scope) bool {
 // evaluateExits fires the first exit of a parallel scope, in source order, whose `on`
 // handle was freshly marked this cycle and is truthy unless the exit is continuous.
 func (s *Scheduler) evaluateExits(ss *scope) {
-	for i := range ss.ir.Transitions {
-		if s.fires(ss, i) {
-			s.exit(ss, i)
+	for i := range ss.transitions {
+		if t := &ss.transitions[i]; s.fires(t) {
+			s.exit(ss, t)
 			return
 		}
 	}
 }
 
-// fires reports whether transition i of ss has a fresh mark and, unless the transition
-// is continuous, a truthy output. A firing transition consumes its mark.
-func (s *Scheduler) fires(ss *scope, i int) bool {
-	handleIdx := ss.transitionOnIdx[i]
-	if handleIdx < 0 || s.markedFlags[handleIdx] == 0 {
+// fires reports whether t has a fresh mark and, unless it is continuous, a truthy
+// output. A firing transition consumes its mark.
+func (s *Scheduler) fires(t *transition) bool {
+	if s.markedFlags[t.mark] == 0 || !t.continuous && !t.on.IsOutputTruthy(t.output) {
 		return false
 	}
-	if ss.ir.Transitions[i].Kind != ir.EdgeKindContinuous &&
-		!ss.transitionOnNode[i].IsOutputTruthy(ss.transitionOnOutputIdx[i]) {
-		return false
-	}
-	s.markedFlags[handleIdx] = 0
+	s.markedFlags[t.mark] = 0
 	return true
 }
 
-// exit deactivates ss through transition i, then activates the transition's target
-// unless it is already active. Activating a target costs a settle pass, so the target
-// runs this cycle wherever the walk visits it. A target equal to ss restarts it.
-func (s *Scheduler) exit(ss *scope, i int) {
+// exit deactivates ss through t, then activates the target of t unless it is already
+// active. Activating a target costs a settle pass, so the target runs this cycle
+// wherever the walk visits it. A target equal to ss restarts it.
+func (s *Scheduler) exit(ss *scope, t *transition) {
 	s.deactivateScope(ss)
-	target := ss.transitionTargets[i]
-	if target == nil || target.active {
+	if t.target == nil || t.target.active {
 		return
 	}
-	s.activateScope(target)
+	s.activateScope(t.target)
 	s.settled = false
 }
 
@@ -486,7 +393,7 @@ func (s *Scheduler) activateScope(ss *scope) {
 		return
 	}
 	ss.active = true
-	s.scopesChanged = true
+	s.scopes.changed = true
 	if ss.ir.Mode == ir.ScopeModeSequential {
 		for i := len(ss.ir.Steps); i < len(ss.members); i++ {
 			s.resetLeafNode(&ss.members[i])
@@ -512,7 +419,7 @@ func (s *Scheduler) activateScope(ss *scope) {
 // (or cascade-activates) that step.
 func (s *Scheduler) activateSequentialStep(ss *scope, idx int) {
 	ss.activeStep = idx
-	s.scopesChanged = true
+	s.scopes.changed = true
 	m := &ss.members[idx]
 	if m.isNode() {
 		s.resetLeafNode(m)
@@ -539,10 +446,8 @@ func (s *Scheduler) deactivateMember(m *member) {
 // transition does not act after a sibling fired or after ss restarts. Marks that an
 // enclosing scope's transitions hold stay, because that scope has not evaluated them.
 func (s *Scheduler) clearTransitionMarks(ss *scope) {
-	for _, h := range ss.transitionOnIdx {
-		if h >= 0 {
-			s.markedFlags[h] = 0
-		}
+	for i := range ss.transitions {
+		s.markedFlags[ss.transitions[i].mark] = 0
 	}
 }
 
@@ -558,7 +463,7 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 	}
 	ss.active = false
 	ss.partial = false
-	s.scopesChanged = true
+	s.scopes.changed = true
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
@@ -624,7 +529,7 @@ func (s *Scheduler) startAt(ss *scope, path []int) bool {
 		)
 		if !ss.active {
 			ss.active = true
-			s.scopesChanged = true
+			s.scopes.changed = true
 			first := 0
 			if sequential {
 				first = len(ss.ir.Steps)
@@ -647,7 +552,7 @@ func (s *Scheduler) startAt(ss *scope, path []int) bool {
 				return true
 			}
 			ss.activeStep = idx
-			s.scopesChanged = true
+			s.scopes.changed = true
 		case !sequential && last:
 			if m.scope.active {
 				return false
