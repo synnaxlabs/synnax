@@ -197,15 +197,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{
-		cfg:     cfg,
-		db:      cfg.DB,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
-	}
-	s.builtins.Store(&builtinSet{})
-	s.builtinFilters = newBuiltinFilters(&s.builtins)
-	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	s = newService(cfg)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
@@ -230,11 +222,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.retiredClocks) {
 		return nil, err
 	}
-	keys, err := s.loadKeys(ctx)
+	// The channel limit counts each non-virtual channel, and checkStorage raises the
+	// key counters above each key. Declare takes the built-ins out after the scan. This
+	// is the only walk of the table: no index holds Virtual.
+	var channels []Channel
+	err = gorp.BindValues(s.table.NewRetrieve(), &channels).Exec(ctx, cfg.DB)
 	if !ok(err, nil) {
 		return nil, err
 	}
-	if err = s.settleStorage(ctx, keys); !ok(err, nil) {
+	keys := s.countChannels(channels)
+	// The pending drops that checkStorage runs end their clocks only once storage knows
+	// the recorded ones.
+	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
+		return nil, err
+	}
+	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
 		return nil, err
 	}
 	s.drops = newDrops(s.deleteStorage)
@@ -251,17 +253,23 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// loadKeys returns the key of each stored channel, and adds the non-virtual ones to the
-// external non-virtual set.
-func (s *Service) loadKeys(ctx context.Context) (Keys, error) {
-	// The channel limit counts each non-virtual channel, and checkStorage raises the
-	// key counters above each key. Declare takes the built-ins out after the scan. This
-	// is the only walk of the table: no index holds Virtual.
-	var channels []Channel
-	if err := gorp.BindValues(s.table.NewRetrieve(), &channels).
-		Exec(ctx, s.db); err != nil {
-		return nil, err
+// newService returns a Service of cfg with no table open.
+func newService(cfg ServiceConfig) *Service {
+	s := &Service{
+		cfg:     cfg,
+		db:      cfg.DB,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
 	}
+	s.builtins.Store(&builtinSet{})
+	s.builtinFilters = newBuiltinFilters(&s.builtins)
+	s.filters.calculated = newCalculatedFilters(cfg.Outputs)
+	return s
+}
+
+// countChannels adds the non-virtual channels of channels, the stored ones, to the set
+// that the channel limit counts, and returns the keys of all.
+func (s *Service) countChannels(channels []Channel) Keys {
 	keys := KeysFromChannels(channels)
 	nonVirtual := make(Keys, 0, len(keys))
 	for i, c := range channels {
@@ -270,18 +278,7 @@ func (s *Service) loadKeys(ctx context.Context) (Keys, error) {
 		}
 	}
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
-	return keys, nil
-}
-
-// settleStorage gives storage the recorded clocks, then checks it against keys, the
-// keys of the stored channels.
-func (s *Service) settleStorage(ctx context.Context, keys Keys) error {
-	// The pending drops that checkStorage runs end their clocks only once storage knows
-	// the recorded ones.
-	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
-		return err
-	}
-	return s.checkStorage(ctx, keys)
+	return keys
 }
 
 // openTable opens the channel table with its migrations, indexes, and references.
@@ -320,7 +317,7 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
-		folders: &folderAccess{},
+		paths:   &pathAccess{},
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
