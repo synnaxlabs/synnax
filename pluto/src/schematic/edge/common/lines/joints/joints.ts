@@ -11,6 +11,7 @@ import { xy } from "@synnaxlabs/x";
 
 import type { Crossings } from "@/schematic/edge/common/lines/crossings";
 import { Path } from "@/schematic/edge/common/path";
+import { rect } from "@/schematic/rect";
 import { Tube } from "@/schematic/tube";
 
 const { WALL } = Tube;
@@ -548,12 +549,16 @@ const without = (patch: xy.XY[], other: xy.XY[]): xy.XY[][] => {
  * twice, so patches that overlap stay open when an even-odd path cuts them out.
  */
 export const cover = (patches: xy.XY[][]): string => {
-  const parts: xy.XY[][] = [];
-  for (const patch of patches)
-    parts.push(
-      ...parts.reduce((left, p) => left.flatMap((l) => without(l, p)), [patch]),
-    );
+  const parts: { corners: xy.XY[]; bounds: rect.Rect }[] = [];
+  for (const patch of patches) {
+    const own = rect.bounds(patch);
+    let left = [patch];
+    // Most patches lie apart, so only those whose bounds meet take the full test.
+    for (const { corners, bounds } of parts)
+      if (rect.overlaps(own, bounds)) left = left.flatMap((l) => without(l, corners));
+    for (const corners of left) parts.push({ corners, bounds: rect.bounds(corners) });
+  }
   return parts
-    .map((part) => `M${part.map(({ x, y }) => `${x},${y}`).join("L")}Z`)
+    .map(({ corners }) => `M${corners.map(({ x, y }) => `${x},${y}`).join("L")}Z`)
     .join("");
 };
