@@ -10,6 +10,7 @@
 package setup_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/pem"
@@ -605,10 +606,10 @@ var _ = Describe("Finish", func() {
 			go func() {
 				defer GinkgoRecover()
 				conn := MustSucceed(silent.Accept())
-				hello := make([]byte, 1)
-				MustSucceed(io.ReadFull(conn, hello))
+				hello := bufio.NewReader(conn)
+				MustSucceed(hello.Peek(1))
 				stop()
-				got <- append(hello, MustSucceed(io.ReadAll(conn))...)
+				got <- MustSucceed(io.ReadAll(hello))
 				Expect(conn.Close()).To(Succeed())
 			}()
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
