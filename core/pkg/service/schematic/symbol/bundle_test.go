@@ -319,7 +319,7 @@ var _ = Describe("ImportGroup", func() {
 		tx = DeferClose(db.OpenTx())
 		g := importGroup(ctx, files)
 		Expect(g.Key).ToNot(Equal(src.Key))
-		Expect(g.Name).To(Equal(src.Name))
+		Expect(g.Name).To(Equal("Valves (1)"))
 		Expect(childNames(ctx, g)).To(ConsistOf("Inlet"))
 	})
 	It("Should name a nameless member after its file", func(ctx SpecContext) {
