@@ -310,7 +310,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a type with no Provider", func(ctx SpecContext) {
 			Expect(svc.Placed(ctx, db, resource.TypeLog)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`no provider for type "log"`)),
+				MatchError(ContainSubstring(`unknown resource type "log"`)),
 			))
 		})
 	})
