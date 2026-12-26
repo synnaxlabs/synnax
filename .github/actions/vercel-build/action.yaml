@@ -50,7 +50,7 @@ runs:
       run: |
         [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
         set -o pipefail
-        npx --yes vercel@63.1.2 pull --yes --environment="$ENVIRONMENT" \
+        npx --yes vercel@69.4.0 pull --yes --environment="$ENVIRONMENT" \
           --cwd "$GITHUB_WORKSPACE"
         # The pull writes a placeholder for each sensitive variable, which a build
         # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
@@ -77,4 +77,4 @@ runs:
       run: |
         prod=()
         [ "$ENVIRONMENT" != production ] || prod=(--prod)
-        npx --yes vercel@63.1.2 build --cwd "$GITHUB_WORKSPACE" "${prod[@]}"
+        npx --yes vercel@69.4.0 build --cwd "$GITHUB_WORKSPACE" "${prod[@]}"
