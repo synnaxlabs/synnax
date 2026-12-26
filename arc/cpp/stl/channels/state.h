@@ -494,10 +494,6 @@ public:
         this->reserve = std::move(reserve);
     }
 
-    /// @brief buffers data and time as write_value does, and returns its error.
-    [[nodiscard]] x::errors::Error
-    write_series(types::ChannelKey key, const Series &data, const Series &time);
-
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
     /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
     /// flush_into does not count the timestamps from now through last as supplied.

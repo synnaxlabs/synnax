@@ -593,14 +593,6 @@ x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
     return stamps.series->at<x::telem::Timestamp>(static_cast<int>(at));
 }
 
-x::errors::Error State::write_series(
-    const types::ChannelKey key,
-    const Series &data,
-    const Series &time
-) {
-    return this->write_value(key, data, time);
-}
-
 /// @brief reorders the samples of data and times together so that times does not
 /// decrease. Samples with equal timestamps keep their place in order, or their place in
 /// times when order is empty. When data and times hold different numbers of samples, it

@@ -25,6 +25,7 @@ cc_library(
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
         "//arc/cpp/stl",
+        "//arc/cpp/stl/channels:state",
         "//vendor/wasmtime",
         "//x/cpp/errors",
         "//x/cpp/telem",

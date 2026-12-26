@@ -114,10 +114,7 @@ public:
     std::unique_ptr<runtime::node::Node> node;
 
     explicit Program(ir::IR ir): prog(std::move(ir)) {
-        auto [opened, open_err] = runtime::state::State::open(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        );
+        auto [opened, open_err] = runtime::state::State::open(prog);
         if (open_err) throw std::runtime_error(open_err.message());
         this->state = std::move(opened);
         auto [ns, ns_err] = this->state->node("v");

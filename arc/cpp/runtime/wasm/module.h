@@ -28,6 +28,7 @@
 
 #include "arc/cpp/program/program.h"
 #include "arc/cpp/runtime/errors/errors.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/types/types.h"
@@ -296,6 +297,9 @@ struct ModuleConfig {
     program::Program program;
     std::vector<std::shared_ptr<stl::Module>> modules;
     std::shared_ptr<stl::strings::State> strings;
+    /// @brief the channels that the function bodies read and write.
+    std::shared_ptr<stl::channels::State>
+        channels = std::make_shared<stl::channels::State>();
     std::uint32_t stack_size = 2 * 1024 * 1024; // 2MB (Wasmtime default)
     std::uint32_t host_managed_heap_size = 10 * 1024 * 1024; // 10MB
     /// @brief loop iterations and function calls that the guest can run between calls
@@ -884,6 +888,10 @@ public:
 
     [[nodiscard]] std::shared_ptr<stl::strings::State> strings() const {
         return this->cfg.strings;
+    }
+
+    [[nodiscard]] std::shared_ptr<stl::channels::State> channels() const {
+        return this->cfg.channels;
     }
 
     /// @brief reports whether the nodes of the module take joined inputs. See

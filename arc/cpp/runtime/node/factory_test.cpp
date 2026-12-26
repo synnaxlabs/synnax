@@ -78,13 +78,7 @@ struct Program {
     std::shared_ptr<state::State> state;
 
     explicit Program(const std::string &node_type):
-        ir(build_ir(node_type)),
-        state(ASSERT_NIL_P(
-            state::State::open(
-                state::Config{.ir = ir, .channels = {}},
-                errors::noop_handler
-            )
-        )) {}
+        ir(build_ir(node_type)), state(ASSERT_NIL_P(state::State::open(ir))) {}
 
     static ir::IR build_ir(const std::string &node_type) {
         ir::Node node;
