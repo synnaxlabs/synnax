@@ -11,6 +11,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/opcua/server/proto.gen.h"
 #include "client/cpp/opcua/server/server.h"
@@ -49,11 +50,7 @@ std::pair<std::vector<Action>, x::errors::Error>
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     ::grpc::opcua_server::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return {{}, err};
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return {{}, err};
     auto [res, err] = this->dispatch_client->send("/opcua/server/dispatch", req);
     if (err) return {{}, err};
     std::vector<Action> added;

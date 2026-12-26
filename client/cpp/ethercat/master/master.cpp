@@ -11,6 +11,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/master/proto.gen.h"
@@ -32,21 +33,11 @@ Client::Client(
 
 x::errors::Error Client::create(std::vector<Master> &masters) const {
     grpc::ethercat_master::CreateRequest req;
-    for (const auto &m: masters) {
-        auto [pb, err] = m.to_proto();
-        if (err) return err;
-        *req.add_masters() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_masters(), masters))
+        return err;
     auto [res, err] = this->create_client->send("/ethercat/master/create", req);
     if (err) return err;
-    if (res.masters_size() != static_cast<int>(masters.size()))
-        return errors::unexpected_missing_error("master");
-    for (std::size_t i = 0; i < masters.size(); i++) {
-        auto [key, key_err] = x::uuid::UUID::parse(res.masters(i).key());
-        if (key_err) return key_err;
-        masters[i].key = key;
-    }
-    return x::errors::NIL;
+    return common::set_keys("master", masters, res.masters());
 }
 
 x::errors::Error Client::create(Master &master) const {
@@ -86,11 +77,7 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::ethercat_master::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->dispatch_client->send("/ethercat/master/dispatch", req).second;
 }
 

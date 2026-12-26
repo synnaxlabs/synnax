@@ -11,6 +11,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/ni/chassis/proto.gen.h"
@@ -34,31 +35,17 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::ni_chassis::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->dispatch_client->send("/ni/chassis/dispatch", req).second;
 }
 
 x::errors::Error Client::create(std::vector<Chassis> &chassis) const {
     grpc::ni_chassis::CreateRequest req;
-    for (const auto &dev: chassis) {
-        auto [pb, err] = dev.to_proto();
-        if (err) return err;
-        *req.add_chassis() = std::move(pb);
-    }
+    if (const auto err = common::add_protos(*req.mutable_chassis(), chassis))
+        return err;
     auto [res, err] = this->create_client->send("/ni/chassis/create", req);
     if (err) return err;
-    if (res.chassis_size() != static_cast<int>(chassis.size()))
-        return errors::unexpected_missing_error("chassis");
-    for (std::size_t i = 0; i < chassis.size(); i++) {
-        auto [key, key_err] = x::uuid::UUID::parse(res.chassis(i).key());
-        if (key_err) return key_err;
-        chassis[i].key = key;
-    }
-    return x::errors::NIL;
+    return common::set_keys("chassis", chassis, res.chassis());
 }
 
 x::errors::Error Client::create(Chassis &chassis) const {

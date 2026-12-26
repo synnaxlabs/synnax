@@ -226,22 +226,13 @@ int32_t synnax_writer_open(
     clear_err(err);
     if (client == nullptr || options == nullptr || out_writer == nullptr)
         return validation_err(err, "null client, options, or out_writer");
-    try {
+    return guard(err, [&] {
         synnax::framer::WriterConfig wc = options->config;
         auto [writer, w_err] = client->client.telem.open_writer(wc);
-        if (!w_err.ok()) {
-            set_err(err, CODE_ERROR, w_err.type(), w_err.data());
-            return CODE_ERROR;
-        }
+        if (!w_err.ok()) return client_err(err, w_err);
         *out_writer = new SynnaxWriter(std::move(writer));
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t synnax_writer_write(
@@ -259,7 +250,7 @@ int32_t synnax_writer_write(
     clear_err(err);
     if (writer == nullptr || channels == nullptr || data == nullptr)
         return validation_err(err, "null writer, channels, or data");
-    try {
+    return guard(err, [&] {
         const std::string dt_name = str_or(data_type, "");
         const x::telem::DataType dt{dt_name};
         if (dt.density() == 0)
@@ -289,18 +280,9 @@ int32_t synnax_writer_write(
                 )
             );
         const auto w_err = writer->writer.write(frame);
-        if (!w_err.ok()) {
-            set_err(err, CODE_ERROR, w_err.type(), w_err.data());
-            return CODE_ERROR;
-        }
+        if (!w_err.ok()) return client_err(err, w_err);
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t synnax_writer_write_strings(
@@ -317,7 +299,7 @@ int32_t synnax_writer_write_strings(
     clear_err(err);
     if (writer == nullptr || channels == nullptr || data == nullptr)
         return validation_err(err, "null writer, channels, or data");
-    try {
+    return guard(err, [&] {
         x::telem::Frame frame(channel_count);
         if (timestamps != nullptr)
             frame.emplace_time(
@@ -362,39 +344,21 @@ int32_t synnax_writer_write_strings(
                 )
             );
         const auto w_err = writer->writer.write(frame);
-        if (!w_err.ok()) {
-            set_err(err, CODE_ERROR, w_err.type(), w_err.data());
-            return CODE_ERROR;
-        }
+        if (!w_err.ok()) return client_err(err, w_err);
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t
 synnax_writer_commit(SynnaxWriter *writer, int64_t *out_end_ts, SynnaxError *err) {
     clear_err(err);
     if (writer == nullptr) return validation_err(err, "null writer");
-    try {
+    return guard(err, [&] {
         auto [ts, c_err] = writer->writer.commit();
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
         if (out_end_ts != nullptr) *out_end_ts = ts.nanoseconds();
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 int32_t synnax_writer_close(SynnaxWriter *writer, SynnaxError *err) {
@@ -403,10 +367,7 @@ int32_t synnax_writer_close(SynnaxWriter *writer, SynnaxError *err) {
     try {
         const auto c_err = writer->writer.close();
         delete writer;
-        if (!c_err.ok()) {
-            set_err(err, CODE_ERROR, c_err.type(), c_err.data());
-            return CODE_ERROR;
-        }
+        if (!c_err.ok()) return client_err(err, c_err);
         return CODE_OK;
     } catch (const std::exception &e) {
         delete writer;

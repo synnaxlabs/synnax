@@ -158,7 +158,7 @@ int32_t synnax_client_open(
     clear_err(err);
     if (options == nullptr || out_client == nullptr)
         return validation_err(err, "null options or out_client");
-    try {
+    return guard(err, [&] {
         synnax::Config c = options->config;
         if (c.api_key.empty()) {
             if (options->username) c.username = *options->username;
@@ -189,18 +189,11 @@ int32_t synnax_client_open(
             return CODE_ERROR;
         }
         if (const auto auth_err = wrapper->client.auth->authenticate()) {
-            set_err(err, CODE_ERROR, auth_err.type(), auth_err.data());
-            return CODE_ERROR;
+            return client_err(err, auth_err);
         }
         *out_client = wrapper.release();
         return CODE_OK;
-    } catch (const std::exception &e) {
-        set_err(err, CODE_INTERNAL, "sy.internal", e.what());
-        return CODE_INTERNAL;
-    } catch (...) {
-        set_err(err, CODE_INTERNAL, "sy.internal", "unknown exception");
-        return CODE_INTERNAL;
-    }
+    });
 }
 
 void synnax_client_close(SynnaxClient *client) {

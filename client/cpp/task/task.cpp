@@ -9,6 +9,7 @@
 
 #include <utility>
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/task/proto.gen.h"
 #include "client/cpp/task/task.h"
@@ -82,11 +83,7 @@ x::errors::Error
 Client::dispatch(const Key key, const std::vector<Action> &actions) const {
     grpc::task::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->task_dispatch_client->send("/task/dispatch", req).second;
 }
 
