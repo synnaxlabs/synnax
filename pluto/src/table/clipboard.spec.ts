@@ -424,6 +424,22 @@ describe("table clipboard", () => {
       expect(cellOf(result.current.retrieve, "e")?.fillColor).toBeUndefined();
     });
 
+    it("keeps the outer line of the table on a cell that it covers", async () => {
+      const result = await renderClipboard(["i"]);
+      const { key = "", rows = [] } = result.current.retrieve ?? {};
+      const all = rows.flatMap(({ cells }) => cells.map(({ key }) => key));
+      await client.tables.dispatch(key, [
+        ...Table.Borders.set(rows, all, "outside", SOLID),
+        ...Table.Borders.set(rows, ["i"], "left", SOLID),
+      ]);
+      const lines = () => cellOf(result.current.retrieve, "i")?.borders;
+      await waitFor(() => expect(lines()?.left).toEqual(SOLID));
+      const ev = pasteEvent([{ row: 0, col: 0, config: textCfg("X"), borders: {} }]);
+      await act(async () => result.current.clipboard.onPaste(ev));
+      await waitFor(() => expect(lines()?.left).toBeUndefined());
+      expect(lines()).toMatchObject({ bottom: SOLID, right: SOLID });
+    });
+
     it("pastes the format into the rows and columns that it adds", async () => {
       const result = await renderClipboard(["i"]);
       const ev = pasteEvent([
