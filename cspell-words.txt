@@ -12,6 +12,7 @@ airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -25,6 +26,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -79,6 +81,7 @@ arraydimensions
 asname
 assetsv
 asyncua
+authenticode
 authtestutil
 authv
 autocapture
@@ -87,6 +90,7 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
 basex
@@ -171,6 +175,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -192,6 +197,7 @@ curlu
 curlupart
 dacl
 daqmx
+dasio
 dataless
 dbirth
 ddeath
@@ -237,6 +243,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -294,6 +301,7 @@ forbidigo
 formspree
 framecodec
 framertestutil
+frametimes
 freighterctx
 freighterctxkeep
 freightertestutil
@@ -324,7 +332,9 @@ githubcli
 gleak
 globex
 glog
+goback
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -345,13 +355,17 @@ gpgconf
 gpgga
 graphv
 greptile
+gridline
+gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -360,6 +374,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+headerimage
 headerless
 healthpb
 hectosecond
@@ -442,6 +457,7 @@ libgcrypt
 liblto
 libmodbus
 libopenblas
+libplctag
 librsvg
 libwebkit
 lifecycles
@@ -459,8 +475,12 @@ llvmpipe
 loadgen
 localappdata
 localsubnet
+logix
+logixcontroller
+logixcontrollerversions
 logtext
 lookback
+lreal
 lsan
 lvclass
 lvdt
@@ -531,6 +551,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -559,6 +580,7 @@ olet
 omittable
 omitzero
 omron
+ondequeue
 onln
 onsi
 opcua
@@ -575,6 +597,7 @@ paho
 panelversions
 parsererror
 partitioner
+pastable
 pathconv
 pathed
 pathops
@@ -597,6 +620,7 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
 pointee
@@ -669,11 +693,13 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
@@ -708,6 +734,7 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
 shirou
 shownormal
@@ -716,6 +743,8 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem
@@ -743,6 +772,7 @@ stlstrings
 stltest
 stltestutil
 stltime
+storagetest
 storagetestutil
 straightenable
 stratifier
@@ -758,6 +788,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -806,6 +837,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+textutil
 thans
 thermowell
 thrmcpl
@@ -836,13 +868,16 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
 unban
+unbitmap
 unbuilt
 unclip
 unclocked
@@ -865,6 +900,7 @@ ungroups
 unheld
 unhold
 unhover
+unicon
 unindexed
 unkeyed
 unlayered
@@ -905,12 +941,14 @@ usbmodem
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype
 valuerank
 vcan
 versionless
+versiontest
 vmihailenco
 vmsgpack
 vxcan
@@ -920,6 +958,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+welcomefinishpage
 werror
 wordmark
 wrapf

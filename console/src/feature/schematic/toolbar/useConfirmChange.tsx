@@ -195,14 +195,10 @@ export const useConfirmChange = () => {
     read: () => Map<string, Schematic.Node.Config>,
     input: Schematic.Node.Input<V>,
     spec: Schematic.Node.Bindable = NO_SPEC,
-  ): Promise<boolean> => {
-    let nodes = losing(read(), input, spec);
-    while (nodes.length > 0) {
-      if ((await confirm({ schematicKey, nodes, spec })) !== true) return false;
-      const now = losing(read(), input, spec);
-      if (sameLosses(nodes, now)) return true;
-      nodes = now;
-    }
-    return true;
-  };
+  ): Promise<boolean> =>
+    await Modals.confirmLosses(
+      () => losing(read(), input, spec),
+      async (nodes) => await confirm({ schematicKey, nodes, spec }),
+      sameLosses,
+    );
 };

@@ -53,6 +53,8 @@ func StepText(step installation.Step) string {
 		return "Opening the port."
 	case installation.StepDriver:
 		return "Starting the Driver."
+	case installation.StepServe:
+		return "Serving clients."
 	default:
 		return string(step)
 	}

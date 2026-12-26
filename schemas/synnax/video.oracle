@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/ranger"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
@@ -37,6 +38,14 @@ Video struct {
         @doc value     "is the channel whose video the view shows, if any."
         @patch
         @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+    range   ranger.Key?  {
+        @doc value     """
+            is the range that the view opens at. Absent opens at live video.
+        """
+        @patch
         @ref kind      use
         @ref on_delete weak
     }
@@ -68,7 +77,7 @@ Video struct {
     }
 
     action Remove = patch.Remove {
-        @doc value "removes the channel, group, or project of the video view."
+        @doc value "removes the channel, range, group, or project of the video view."
     }
 
     action Insert = patch.Insert {

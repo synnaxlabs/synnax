@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import type { installation, Synnax as Client } from "@synnaxlabs/client";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Panel, Synnax } from "@synnaxlabs/pluto";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
+
+import { Session } from "@/session";
 
 const INTERVAL = TimeSpan.seconds(5);
 
@@ -18,6 +20,13 @@ const INTERVAL = TimeSpan.seconds(5);
 export const useConnected = (): boolean => {
   const { variant } = Synnax.useConnectionStatus();
   return variant === "success" || variant === "warning";
+};
+
+/** @returns whether the surface shows. A confirm is in no tab, and always does. */
+const useShows = (): boolean => {
+  const inTab = Panel.useOptionalTabKey() != null;
+  const visible = Session.Panel.useSelectIsTabVisible();
+  return visible || !inTab;
 };
 
 interface Poll<Data> {
@@ -33,18 +42,27 @@ interface ClientPoll<Data> extends Poll<Data> {
   client: Client | null;
 }
 
+interface UsePollReturn<Data> extends Poll<Data> {
+  /** Reads again now. */
+  refresh: () => void;
+}
+
 /**
- * Reads from the Core again and again while the Console is connected. A Flux query
- * loses its answer when a read fails. This keeps the last one, so that the page stays,
- * until the Console connects to another Core.
+ * Reads from the Core again and again while the Console is connected and the tab, if
+ * any, shows. A Flux query loses its answer when a read fails. This keeps the last one,
+ * so that the page stays, until the Console connects to another Core.
  * @param read - Reads the answer. It must be the same function in each render.
  */
-export const usePoll = <Data>(read: (client: Client) => Promise<Data>): Poll<Data> => {
+export const usePoll = <Data>(
+  read: (client: Client) => Promise<Data>,
+): UsePollReturn<Data> => {
   const client = Synnax.use();
   const connected = useConnected();
+  const shows = useShows();
   const [poll, setPoll] = useState<ClientPoll<Data>>({ ...EMPTY, client });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (client == null || !connected) return;
+    if (client == null || !connected || !shows) return;
     let stopped = false;
     let next: ReturnType<typeof setTimeout> | undefined;
     // The next read waits for the answer to this one, so no old answer comes last.
@@ -69,11 +87,13 @@ export const usePoll = <Data>(read: (client: Client) => Promise<Data>): Poll<Dat
       stopped = true;
       clearTimeout(next);
     };
-  }, [client, connected, read]);
-  return poll.client === client ? poll : EMPTY;
+  }, [client, connected, shows, read, attempt]);
+  const { data, error } = poll.client === client ? poll : EMPTY;
+  return { data, error, refresh: () => setAttempt((prev) => prev + 1) };
 };
 
-const retrieveInfo = async (client: Client): Promise<installation.Info | null> =>
+/** Reads the state of the service of the Core. */
+export const retrieveInfo = async (client: Client): Promise<installation.Info | null> =>
   await client.installation.retrieve();
 
 /** @returns the state of the service of the Core, or null when there is none yet. */

@@ -7,3 +7,6 @@
 [submodule "vendor/soem/SOEM"]
 	path = vendor/soem/SOEM
 	url = https://github.com/OpenEtherCATsociety/SOEM.git
+[submodule "vendor/libplctag/libplctag"]
+	path = vendor/libplctag/libplctag
+	url = https://github.com/libplctag/libplctag.git

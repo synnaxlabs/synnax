@@ -281,7 +281,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
 		resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 		resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-		resource.TypeSiftEnvironment,
+		resource.TypeCommit, resource.TypeSiftEnvironment,
 		resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
@@ -290,6 +290,7 @@ func (g *groupGraph) placeGroup(grp *Group, ins alamos.Instrumentation) {
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation,
 		resource.TypeVideo:

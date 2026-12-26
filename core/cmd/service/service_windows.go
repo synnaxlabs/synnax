@@ -179,6 +179,16 @@ func Run() error {
 		Resume:   resumeUpdate,
 		Describe: describeStatus,
 		Restart:  restartFromCore,
+		Updater: updaterForClients(
+			func(to string, whenIdle bool) (uint32, error) {
+				args, err := launch.UpdateArgs(to, whenIdle)
+				if err != nil {
+					return 0, err
+				}
+				return detach(args...)
+			},
+			func() (uint32, error) { return detach(launch.ResumeArgs(false)...) },
+		),
 	}})
 }
 
@@ -190,20 +200,24 @@ func findGoBack(ctx context.Context, data string) (*installation.GoBack, error) 
 	}
 	return goback.Find(
 		ctx,
-		installation.Installation{Binary: binary}.Old(),
-		data,
+		installation.Installation{Binary: binary, Data: data},
 		func(version string) bool { return !manager.InVersion(version) },
 	)
 }
 
-// resumeUpdate starts the update that waits in a process of its own, because the update
-// stops the Core.
 func resumeUpdate(context.Context) error {
+	_, err := detach(launch.ResumeArgs(true)...)
+	return err
+}
+
+// detach starts the installed Core with args in a process of its own, because an update
+// stops this one. It returns the ID of that process.
+func detach(args ...string) (uint32, error) {
 	binary, err := core().Binary()
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return scm.Detach(binary, "update", "resume", "--when-idle")
+	return scm.Detach(binary, args...)
 }
 
 // restartFromCore restarts the service from the process of the Core, which ends before
@@ -221,7 +235,8 @@ func restartFromCore() error {
 	if err != nil {
 		return err
 	}
-	return scm.Detach(exe, "service", "restart")
+	_, err = scm.Detach(exe, "service", "restart")
+	return err
 }
 
 // tool returns the management tool beside the binary of the service.
@@ -397,7 +412,7 @@ func installedBinary() (string, bool, error) {
 }
 
 func status() (StatusInfo, error) {
-	info := StatusInfo{ConfigPath: ConfigPath()}
+	info := StatusInfo{configInfo: readConfigInfo()}
 	if st, err := core().Status(); err == nil {
 		info.Installed = true
 		info.State = st.State
@@ -406,7 +421,7 @@ func status() (StatusInfo, error) {
 	} else if !errors.Is(err, scm.ErrNotInstalled) {
 		return StatusInfo{}, err
 	}
-	if err := info.readFiles(installation.StateDir()); err != nil {
+	if err := info.readState(installation.StateDir()); err != nil {
 		return StatusInfo{}, err
 	}
 	return info, nil

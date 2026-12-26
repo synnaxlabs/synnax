@@ -1,0 +1,313 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type color, table } from "@synnaxlabs/client";
+import { describe, expect, it } from "vitest";
+
+import type { Table } from "@/table";
+import { Borders } from "@/table/borders";
+
+const line = (l: Partial<table.Line> = {}): table.Line => table.lineZ.parse(l);
+
+const SOLID = line();
+const THICK = line({ width: 6 });
+const NONE = line({ style: "none" });
+
+const fixed = (r: number, g: number, b: number, a: number): color.Ref =>
+  table.cellZ.parse({
+    key: "k",
+    config: { variant: "text" },
+    fillColor: { type: "fixed", value: [r, g, b, a] },
+  }).fillColor!;
+const RED = fixed(255, 0, 0, 255);
+const CLEAR = fixed(255, 0, 0, 0);
+const NAMED: color.Ref = { type: "named", key: "00000000-0000-4000-8000-000000000001" };
+
+type Format = Partial<Omit<Table.CellFormat, "key">>;
+
+// Cells of two columns, named by the column and then the row.
+const createRows = (
+  formats: Record<string, Format> = {},
+  count = 2,
+): Table.RowFormat[] =>
+  Array.from({ length: count }, (_, y) => ({
+    key: `r${y + 1}`,
+    cells: ["a", "b"].map((x) => ({
+      key: `${x}${y + 1}`,
+      borders: {},
+      ...formats[`${x}${y + 1}`],
+    })),
+  }));
+
+const ON = { gridlines: true, indicators: false };
+const OFF = { gridlines: false, indicators: false };
+const SIZES: Borders.Sizes = { columns: [100, 50], rows: [40, 30] };
+const SQUARE: Borders.Corners = {
+  topLeft: 0,
+  topRight: 0,
+  bottomLeft: 0,
+  bottomRight: 0,
+};
+
+const isGrid = (strokes: Array<Borders.Stroke | undefined>): Array<boolean | null> =>
+  Array.from(strokes, (s) => s?.grid ?? null);
+
+describe("Borders", () => {
+  describe("construct", () => {
+    it("should draw a gridline on every edge", () => {
+      const { x, y } = Borders.construct(createRows(), ON);
+      expect(x.map(isGrid)).toEqual([
+        [true, true],
+        [true, true],
+        [true, true],
+      ]);
+      expect(y.map(isGrid)).toEqual([
+        [true, true],
+        [true, true],
+        [true, true],
+      ]);
+    });
+
+    it("should leave the first gridlines to the letters and numbers", () => {
+      const { x, y } = Borders.construct(createRows(), { ...ON, indicators: true });
+      expect(x.map(isGrid)).toEqual([
+        [null, null],
+        [true, true],
+        [true, true],
+      ]);
+      expect(y.map(isGrid)).toEqual([
+        [null, null],
+        [true, true],
+        [true, true],
+      ]);
+    });
+
+    it("should draw a set line beside the letters", () => {
+      const rows = createRows({ a1: { borders: { top: THICK } } });
+      const { x } = Borders.construct(rows, { ...ON, indicators: true });
+      expect(x[0][0]).toEqual({ ...THICK, grid: false });
+    });
+
+    it("should draw only the set lines with the gridlines off", () => {
+      const rows = createRows({ a1: { borders: { bottom: SOLID } } });
+      const { x, y } = Borders.construct(rows, OFF);
+      expect(x.map(isGrid)).toEqual([
+        [null, null],
+        [false, null],
+        [null, null],
+      ]);
+      expect(y.flat().every((s) => s == null)).toBe(true);
+    });
+
+    it("should hide the gridline of an edge set to none", () => {
+      const rows = createRows({ a1: { borders: { bottom: NONE } } });
+      expect(isGrid(Borders.construct(rows, ON).x[1])).toEqual([null, true]);
+    });
+
+    it.each([
+      ["a fixed color", RED],
+      ["a named color", NAMED],
+    ])("should hide the gridlines round a cell with %s", (_, fillColor) => {
+      const { x, y } = Borders.construct(createRows({ a1: { fillColor } }), ON);
+      expect(x.map(isGrid)).toEqual([
+        [null, true],
+        [null, true],
+        [true, true],
+      ]);
+      expect(y.map(isGrid)).toEqual([
+        [null, true],
+        [null, true],
+        [true, true],
+      ]);
+    });
+
+    it("should keep the gridlines round a cell with a clear fill", () => {
+      const rows = createRows({ a1: { fillColor: CLEAR } });
+      expect(Borders.construct(rows, ON)).toEqual(Borders.construct(createRows(), ON));
+    });
+
+    it("should draw a set line beside a filled cell", () => {
+      const rows = createRows({ a1: { fillColor: RED, borders: { bottom: SOLID } } });
+      expect(Borders.construct(rows, ON).x[1][0]).toEqual({ ...SOLID, grid: false });
+    });
+
+    it("should draw nothing for a table with no cells", () => {
+      expect(Borders.construct([], ON)).toEqual({ x: [], y: [] });
+    });
+  });
+
+  describe("outline", () => {
+    it("should draw one line round neighbors", () => {
+      const { x, y } = Borders.outline(createRows(), ["a1", "b1"]);
+      expect(x.map(isGrid)).toEqual([
+        [false, false],
+        [false, false],
+        [null, null],
+      ]);
+      expect(y.map(isGrid)).toEqual([
+        [false, null],
+        [null, null],
+        [false, null],
+      ]);
+    });
+  });
+
+  describe("bottomInsets", () => {
+    it("should give half of an inner line and all of an outer line", () => {
+      const rows = createRows({
+        a1: { borders: { bottom: THICK } },
+        b2: { borders: { bottom: THICK } },
+      });
+      expect(Borders.bottomInsets(Borders.construct(rows, OFF))).toEqual([
+        [3, 0],
+        [0, 6],
+      ]);
+    });
+
+    it("should give all of a gridline to the cell above it", () => {
+      expect(Borders.bottomInsets(Borders.construct(createRows(), ON))).toEqual([
+        [1, 1],
+        [1, 1],
+      ]);
+    });
+  });
+
+  describe("corners", () => {
+    const OPTIONS = { indicators: false, radius: 3 };
+    const cornersOf = (
+      formats: Record<string, Format>,
+      options = OPTIONS,
+    ): Borders.Corners =>
+      Borders.corners(
+        Borders.construct(createRows(formats), {
+          ...ON,
+          indicators: options.indicators,
+        }),
+        options,
+      );
+
+    it("should round every corner of a plain table", () => {
+      expect(cornersOf({})).toEqual({
+        topLeft: 3,
+        topRight: 3,
+        bottomLeft: 3,
+        bottomRight: 3,
+      });
+    });
+
+    it("should round only the free corner beside the letters and numbers", () => {
+      expect(cornersOf({}, { ...OPTIONS, indicators: true })).toEqual({
+        ...SQUARE,
+        bottomRight: 3,
+      });
+    });
+
+    it("should round the corner of a filled cell with no lines", () => {
+      expect(cornersOf({ a1: { fillColor: RED } }).topLeft).toBe(3);
+    });
+
+    it.each<[string, table.Borders, number]>([
+      ["round for one solid line", { top: SOLID, left: SOLID }, 3],
+      ["square for a line wider than the radius", { top: THICK, left: THICK }, 0],
+      ["square for a line on one side only", { top: line({ width: 2 }) }, 0],
+      [
+        "square for a dashed line",
+        { top: line({ style: "dashed" }), left: line({ style: "dashed" }) },
+        0,
+      ],
+    ])("should be %s", (_, borders, expected) => {
+      expect(cornersOf({ a1: { borders } }).topLeft).toBe(expected);
+    });
+
+    it("should be square for a table with no cells", () => {
+      expect(Borders.corners({ x: [], y: [] }, OPTIONS)).toEqual(SQUARE);
+    });
+  });
+
+  describe("segments", () => {
+    const segmentsOf = (
+      formats: Record<string, Format>,
+      options = OFF,
+      corners = SQUARE,
+    ): Borders.Segment[] =>
+      Borders.segments(Borders.construct(createRows(formats), options), SIZES, corners);
+
+    it("should draw one segment along neighbors with the same line", () => {
+      const borders = { bottom: line({ style: "dashed", width: 2 }) };
+      expect(segmentsOf({ a1: { borders }, b1: { borders } })).toMatchObject([
+        { direction: "x", center: 40, start: 0, end: 150, outer: false },
+      ]);
+    });
+
+    it("should split where the line changes", () => {
+      const all = segmentsOf({
+        a1: { borders: { bottom: SOLID } },
+        b1: { borders: { bottom: line({ width: 2 }) } },
+      });
+      expect(all).toMatchObject([
+        { start: 0, end: 100, stroke: { width: 1 } },
+        { start: 100, end: 150, stroke: { width: 2 } },
+      ]);
+    });
+
+    it("should keep an outer line inside the table", () => {
+      const all = segmentsOf({
+        a1: { borders: { top: THICK } },
+        a2: { borders: { bottom: THICK } },
+      });
+      expect(all.map(({ center }) => center)).toEqual([3, 67]);
+    });
+
+    it("should close the corner where two thick lines meet", () => {
+      const all = segmentsOf({ a1: { borders: { right: THICK, bottom: THICK } } });
+      expect(all).toMatchObject([
+        { direction: "x", center: 40, start: 0, end: 103 },
+        { direction: "y", center: 100, start: 0, end: 43 },
+      ]);
+    });
+
+    it("should draw thicker lines over thinner ones, and those over gridlines", () => {
+      const all = segmentsOf({ a1: { borders: { right: THICK, bottom: SOLID } } }, ON);
+      const last = all.slice(-2);
+      expect(last.map(({ stroke }) => stroke.width)).toEqual([1, 6]);
+      expect(all.slice(0, -2).every(({ stroke }) => stroke.grid)).toBe(true);
+    });
+
+    it("should stop short of a round corner", () => {
+      const corners = { topLeft: 3, topRight: 3, bottomLeft: 3, bottomRight: 3 };
+      const [top] = segmentsOf({}, ON, corners).filter(
+        ({ direction, center }) => direction === "x" && center < 1,
+      );
+      expect(top).toMatchObject({ start: 3, end: 147 });
+    });
+  });
+
+  describe("arcs", () => {
+    it("should join the lines at each round corner", () => {
+      const strokes = Borders.construct(createRows(), ON);
+      const corners = { topLeft: 3, topRight: 3, bottomLeft: 3, bottomRight: 3 };
+      expect(Borders.arcs(strokes, SIZES, corners).map(({ path }) => path)).toEqual([
+        "M0.5 3A2.5 2.5 0 0 1 3 0.5",
+        "M149.5 3A2.5 2.5 0 0 0 147 0.5",
+        "M0.5 67A2.5 2.5 0 0 0 3 69.5",
+        "M149.5 67A2.5 2.5 0 0 1 147 69.5",
+      ]);
+    });
+
+    it("should draw no arc at a square corner or one with no line", () => {
+      const corners = { ...SQUARE, topLeft: 3 };
+      expect(Borders.arcs(Borders.construct(createRows(), ON), SIZES, SQUARE)).toEqual(
+        [],
+      );
+      expect(
+        Borders.arcs(Borders.construct(createRows(), OFF), SIZES, corners),
+      ).toEqual([]);
+    });
+  });
+});
