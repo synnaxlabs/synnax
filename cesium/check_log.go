@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -823,7 +824,7 @@ func (c *checker) cutAt(
 // the Check, so the file stays for the orphan pass of the next open. It returns an
 // error that wraps state.ErrStale when a Drop took key.
 func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
-	name := checkName(key, seg.ID)
+	name := names.Check(key, seg.ID)
 	b := c.sg.com.EncodeChecks(c.sg.from, c.sg.sums)
 	if err := c.writeChecks(key, name, b); err != nil {
 		return err
@@ -853,7 +854,7 @@ func (c *checker) writeChecks(key ChannelKey, name string, b []byte) error {
 	if err := c.createChecks(key, name, b); err != nil {
 		return err
 	}
-	err := c.e.fs.SyncDir(keyToDirName(key))
+	err := c.e.fs.SyncDir(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.Wrapf(state.ErrStale, "a Drop took key %d during the sync of "+
 			"%s: %v", key, name, err)

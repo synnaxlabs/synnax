@@ -14,12 +14,11 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -86,7 +85,7 @@ func (r *recovery) list() (old bool, err error) {
 	for _, info := range infos {
 		name := info.Name()
 		if info.IsDir() {
-			if _, err := dirNameToKey(name); err != nil {
+			if _, ok := names.ParseDir(name); !ok {
 				continue
 			}
 			if ok, err := r.fs.Exists(name + "/" + meta.File); err != nil {
@@ -96,26 +95,15 @@ func (r *recovery) list() (old bool, err error) {
 			}
 			continue
 		}
-		if g, ok := numberOf(name, ".head"); ok {
+		if g, ok := names.ParseNumber(name, ".head"); ok {
 			r.heads = append(r.heads, g)
-		} else if g, ok := numberOf(name, ".log"); ok {
+		} else if g, ok := names.ParseNumber(name, ".log"); ok {
 			r.logs = append(r.logs, g)
 		}
 	}
 	slices.Sort(r.heads)
 	slices.Sort(r.logs)
 	return old, nil
-}
-
-// numberOf parses the number of a file named by 16 hex digits and suffix: the
-// generation of a head or a log, or the identity of a segment.
-func numberOf(name, suffix string) (uint64, bool) {
-	hex, ok := strings.CutSuffix(name, suffix)
-	if !ok || len(hex) != 16 {
-		return 0, false
-	}
-	g, err := strconv.ParseUint(hex, 16, 64)
-	return g, err == nil
 }
 
 // newest returns the last of the sorted generations gs, or 0 when there is none.
@@ -242,12 +230,12 @@ func (r *recovery) dataFile() (string, error) {
 	for _, info := range infos {
 		name := info.Name()
 		if !info.IsDir() {
-			if _, ok := numberOf(name, ".part"); ok {
+			if _, ok := names.ParseNumber(name, ".part"); ok {
 				return name, nil
 			}
 			continue
 		}
-		if _, err = dirNameToKey(name); err != nil {
+		if _, ok := names.ParseDir(name); !ok {
 			continue
 		}
 		files, err := r.fs.List(name)
@@ -255,7 +243,7 @@ func (r *recovery) dataFile() (string, error) {
 			return "", err
 		}
 		for _, file := range files {
-			if segmentFile(file.Name()) {
+			if names.IsSegment(file.Name()) {
 				return name + "/" + file.Name(), nil
 			}
 		}

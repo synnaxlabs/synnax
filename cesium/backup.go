@@ -18,28 +18,22 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
 
-// undoneSuffix ends the name that an undo gives each file of the pointer log layout.
-const undoneSuffix = ".undone"
-
-// undoneFile reports whether name is the name that an undo gives a file of the pointer
-// log layout.
-func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
-
 // layoutFile reports whether name has the form that the pointer log layout gives each
-// file but channelFile: 16 hex digits and one extension, which the suffix of a segment
-// file that a repair set aside can follow. Each kind of file that a later version adds
-// must keep this form, because the undo of an older version sets a file aside by its
-// form and not by its extension.
+// file but names.Channel: 16 hex digits and one extension, which the suffix of a
+// segment file that a repair set aside can follow. Each kind of file that a later
+// version adds must keep this form, because the undo of an older version sets a file
+// aside by its form and not by its extension.
 func layoutFile(name string) bool {
 	name = asideStem(name)
 	ext := path.Ext(name)
-	_, ok := numberOf(name, ext)
+	_, ok := names.ParseNumber(name, ext)
 	return ok && ext != ""
 }
 
@@ -47,13 +41,13 @@ func layoutFile(name string) bool {
 // database in fs. A copy of these files is a backup of the old layout without
 // telemetry. No DB may be open on fs.
 func MetaFiles(fs xfs.FS) ([]string, error) {
-	keys, err := channelKeys(fs)
+	keys, err := names.ListDirs(fs)
 	if err != nil {
 		return nil, err
 	}
 	files := make([]string, 0, len(keys))
 	for _, key := range keys {
-		file := path.Join(keyToDirName(key), meta.File)
+		file := path.Join(names.Dir(key), meta.File)
 		exists, err := fs.Exists(file)
 		if err != nil {
 			return nil, err
@@ -120,11 +114,11 @@ func RestoreMeta(
 	})); err != nil {
 		return err
 	}
-	live, err := channelKeys(fs)
+	live, err := names.ListDirs(fs)
 	if err != nil {
 		return err
 	}
-	backedUp, err := channelKeys(backup)
+	backedUp, err := names.ListDirs(backup)
 	if err != nil {
 		return err
 	}
@@ -143,13 +137,13 @@ func RestoreMeta(
 		}
 	}
 	for _, key := range unknown {
-		dir := keyToDirName(key)
+		dir := names.Dir(key)
 		if err = fs.Rename(dir, path.Join(orphans, dir)); err != nil {
 			return err
 		}
 	}
 	for i, key := range backedUp {
-		if err = copyMeta(backup, fs, keyToDirName(key)); err != nil {
+		if err = copyMeta(backup, fs, names.Dir(key)); err != nil {
 			return err
 		}
 		progress(i+1, len(backedUp))
@@ -278,7 +272,7 @@ func (u undo) headDB() uint64 {
 	if len(u.source) == 0 {
 		return 0
 	}
-	if _, head := numberOf(u.source[0], ".head"); !head {
+	if _, head := names.ParseNumber(u.source[0], ".head"); !head {
 		return 0
 	}
 	return u.db
@@ -288,13 +282,13 @@ func (u undo) headDB() uint64 {
 // no frame.
 func (u undo) unwritten(fs xfs.FS) (bool, error) {
 	for _, name := range lo.Flatten(u.dirs) {
-		if path.Base(name) != channelFile {
+		if path.Base(name) != names.Channel {
 			return false, nil
 		}
 	}
 	r := &recovery{fs: fs}
 	for _, name := range slices.Concat(u.root, u.source) {
-		g, ok := numberOf(name, ".log")
+		g, ok := names.ParseNumber(name, ".log")
 		if !ok || g != 1 {
 			return false, nil
 		}
@@ -325,7 +319,7 @@ func (u undo) each(
 		return fs.SyncDir(dir)
 	}
 	for i, key := range u.keys {
-		if err := all(keyToDirName(key), u.dirs[i]); err != nil {
+		if err := all(names.Dir(key), u.dirs[i]); err != nil {
 			return err
 		}
 		progress(i+1, len(u.keys))
@@ -347,7 +341,7 @@ func undoOf(fs xfs.FS) (undo, error) {
 		return undo{}, err
 	}
 	u := undo{db: db}
-	if u.keys, err = channelKeys(fs); err != nil {
+	if u.keys, err = names.ListDirs(fs); err != nil {
 		return undo{}, err
 	}
 	infos, err := fs.List("")
@@ -358,7 +352,7 @@ func undoOf(fs xfs.FS) (undo, error) {
 	undoneIDs(ids, "", infos)
 	u.dirs = make([][]string, len(u.keys))
 	for i, key := range u.keys {
-		dir := keyToDirName(key)
+		dir := names.Dir(key)
 		infos, err := fs.List(dir)
 		if err != nil {
 			return undo{}, err
@@ -366,7 +360,7 @@ func undoOf(fs xfs.FS) (undo, error) {
 		undoneIDs(ids, dir, infos)
 		for _, info := range infos {
 			name := info.Name()
-			if !info.IsDir() && (name == channelFile || layoutFile(name)) {
+			if !info.IsDir() && (name == names.Channel || layoutFile(name)) {
 				u.dirs[i] = append(u.dirs[i], path.Join(dir, name))
 			}
 		}
@@ -393,12 +387,12 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
-	keys, err := channelKeys(fs)
+	keys, err := names.ListDirs(fs)
 	if err != nil {
 		return nil, err
 	}
 	for _, key := range keys {
-		dir := keyToDirName(key)
+		dir := names.Dir(key)
 		infos, err := fs.List(dir)
 		if err != nil {
 			return nil, err
@@ -420,7 +414,7 @@ func UndoneSuffixes(fs xfs.FS) ([]string, error) {
 // undoneSuffixOf returns the suffix that an undo gives the files of the database whose
 // identity is id.
 func undoneSuffixOf(id uint64) string {
-	return fmt.Sprintf(".%016x%s", id, undoneSuffix)
+	return fmt.Sprintf(".%016x%s", id, names.UndoneSuffix)
 }
 
 // rootFiles returns the names of the files of the pointer log layout in the root but
@@ -440,7 +434,7 @@ func rootFiles(infos []xfs.FileInfo, source string) []string {
 // undo renamed, under the name the file had before.
 func undoneIDs(ids map[string][]uint64, dir string, infos []xfs.FileInfo) {
 	for _, info := range infos {
-		rest, ok := strings.CutSuffix(info.Name(), undoneSuffix)
+		rest, ok := strings.CutSuffix(info.Name(), names.UndoneSuffix)
 		dot := len(rest) - 17
 		if !ok || info.IsDir() || dot < 0 || rest[dot] != '.' {
 			continue
@@ -496,7 +490,7 @@ func ClearDeletes(fs xfs.FS) (err error) {
 // in fs with no live intent names as its index. Open keeps the files of such an index
 // until those channels go, so a restore keeps them too.
 func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
-	keys, err := channelKeys(fs)
+	keys, err := names.ListDirs(fs)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +500,7 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		if in.has(key) {
 			continue
 		}
-		dir, err := fs.Sub(keyToDirName(key))
+		dir, err := fs.Sub(names.Dir(key))
 		if err != nil {
 			return nil, err
 		}
@@ -543,7 +537,7 @@ func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
 // root of fs.
 func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 	for _, key := range keys {
-		dir := keyToDirName(key)
+		dir := names.Dir(key)
 		exists, err := fs.Exists(dir)
 		if err != nil {
 			return err
@@ -560,24 +554,8 @@ func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 // HoldsChannels reports whether the database in fs has the directory of a channel, also
 // an empty one. No DB may be open on fs.
 func HoldsChannels(fs xfs.FS) (bool, error) {
-	keys, err := channelKeys(fs)
+	keys, err := names.ListDirs(fs)
 	return len(keys) > 0, err
-}
-
-// channelKeys returns the keys of the channel directories in fs. It skips the
-// directories of deleted channels and every other entry.
-func channelKeys(fs xfs.FS) ([]ChannelKey, error) {
-	infos, err := fs.List("")
-	if err != nil {
-		return nil, err
-	}
-	var keys []ChannelKey
-	for _, info := range infos {
-		if key, err := dirNameToKey(info.Name()); info.IsDir() && err == nil {
-			keys = append(keys, key)
-		}
-	}
-	return keys, nil
 }
 
 // copyMeta copies the metadata file of the channel directory dir from src to dst, when
