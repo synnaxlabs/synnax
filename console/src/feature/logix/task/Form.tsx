@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { logix } from "@synnaxlabs/client";
+import { logix } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/pluto";
-import { DataType, deep, telem } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 import { Controller } from "@/feature/logix/controller";
@@ -55,8 +55,10 @@ const TagField = ({ path }: FieldProps): ReactElement => {
   );
 };
 
+const dataTypeZ = logix.readChannelZ.shape.dataType;
+
 const UNSUPPORTED_DATA_TYPES = DataType.ALL.filter(
-  (d) => !telem.numericDataTypeZ.safeParse(d.toString()).success,
+  (d) => !dataTypeZ.safeParse(d.toString()).success,
 );
 
 const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
@@ -66,9 +68,7 @@ const DataTypeField = ({ path }: FieldProps): ReactElement => {
   return (
     <Telem.SelectDataType
       value={field.value}
-      onChange={(dataType: string) =>
-        field.onChange(telem.numericDataTypeZ.parse(dataType))
-      }
+      onChange={(dataType: string) => field.onChange(dataTypeZ.parse(dataType))}
       preview={field.preview}
       hideDataTypes={UNSUPPORTED_DATA_TYPES}
       location="bottom"

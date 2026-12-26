@@ -14,7 +14,7 @@ import { Location } from "@synnaxlabs/pluto";
 
 import { NETWORK, useConnectModal } from "@/feature/logix/controller/Connect";
 import { formatLocation } from "@/feature/logix/controller/location";
-import { use, useMultiple } from "@/feature/logix/controller/queries";
+import { useMultiple } from "@/feature/logix/controller/queries";
 import { Device } from "@/platform/device";
 
 const SelectList = Device.createTypedList<

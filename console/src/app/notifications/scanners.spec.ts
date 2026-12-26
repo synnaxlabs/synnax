@@ -30,8 +30,8 @@ interface Scanner {
   hasConfiguredDevice: (client: Synnax, rack: rack.Key) => Promise<boolean>;
 }
 
-// The Core keeps a Kafka, Logix, MQTT, RTSP, or Sift record off a rack that does not run
-// its integration.
+// The Core keeps a Kafka, Logix, MQTT, RTSP, or Sift record off a rack that does not
+// run its integration.
 const createRack = async (): Promise<rack.Key> =>
   (
     await client.racks.create({

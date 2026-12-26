@@ -10,7 +10,7 @@
 import { logix } from "@synnaxlabs/client";
 import { id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import type * as z from "zod";
+import type { z } from "zod";
 
 import { Logix } from "@/feature/logix";
 

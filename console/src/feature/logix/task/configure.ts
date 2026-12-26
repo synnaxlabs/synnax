@@ -91,7 +91,7 @@ interface Binding {
  * Binds each channel to its tag on the controller. A binding replaces the binding of
  * the same channel, and a write also replaces the write of its tag. The reads of other
  * channels stay, as other tasks can read the same tag.
- * @throws {ValidationError} if another deploy bound the tag of a write at the same time.
+ * @throws {ValidationError} if another deploy bound the tag of a write meanwhile.
  */
 const bind = async (
   client: Synnax,
