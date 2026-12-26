@@ -26,7 +26,6 @@ const customState: Table.State = {
   indicatorsVisible: true,
   position: "top_left",
   toolbarTab: "properties",
-  changing: true,
   propertiesTab: "style",
   controlStatus: "acquired",
 };
@@ -91,12 +90,23 @@ describe("table selector hooks", () => {
     expect(result.current).toBe("top_left");
   });
 
-  it("should return the toolbar tab, and whether a click there changes cells", () => {
-    const { result } = renderHook(
-      () => [Table.useSelectToolbarTab(), Table.useSelectChanging()],
-      { wrapper: wrapperFor(createCustomStore(), KEY) },
-    );
-    expect(result.current).toEqual(["properties", true]);
+  it("should return the toolbar tab", () => {
+    const { result } = renderHook(() => Table.useSelectToolbarTab(), {
+      wrapper: wrapperFor(createCustomStore(), KEY),
+    });
+    expect(result.current).toBe("properties");
+  });
+
+  it("should change cells only while the cell types are open with a selection", () => {
+    const store = createCustomStore();
+    const { result } = renderHook(() => Table.useSelectChanging(), {
+      wrapper: wrapperFor(store, KEY),
+    });
+    expect(result.current).toBe(false);
+    act(() => void store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" })));
+    expect(result.current).toBe(true);
+    act(() => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: [] })));
+    expect(result.current).toBe(false);
   });
 
   it("should return the cells whose properties were copied, from any table", () => {

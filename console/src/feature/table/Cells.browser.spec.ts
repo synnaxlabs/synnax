@@ -128,7 +128,7 @@ describe("Table cell types", () => {
   it("should open the cell types to change a selection, and mark its type", async () => {
     const { state } = await renderCells(TEXTS, ["a"]);
     await startChange();
-    expect(state()).toMatchObject({ toolbarTab: "cells", changing: true });
+    expect(state().toolbarTab).toBe("cells");
     expect(await screen.findByText("Changing Text")).toBeDefined();
     expect((await itemOf("Text")).classList).toContain("lyra--selected");
     expect((await itemOf("Readout")).classList).not.toContain("lyra--selected");
@@ -154,7 +154,6 @@ describe("Table cell types", () => {
     await waitFor(async () => expect(await variants()).toEqual(["readout", "readout"]));
     expect(state()).toMatchObject({
       toolbarTab: "properties",
-      changing: false,
       selectedCells: ["a", "b"],
     });
     await openContextMenu(() => cellOf("a"));
@@ -174,9 +173,7 @@ describe("Table cell types", () => {
     const { state, variants } = await renderCells(TEXTS, ["a"]);
     await startChange();
     fireEvent.click(await screen.findByLabelText("Cancel cell type change"));
-    await waitFor(() =>
-      expect(state()).toMatchObject({ toolbarTab: "properties", changing: false }),
-    );
+    await waitFor(() => expect(state().toolbarTab).toBe("properties"));
     expect(await variants()).toEqual(["text", "text"]);
   });
 
@@ -234,7 +231,7 @@ describe("Table cell types", () => {
         expect(screen.queryByText("Cell A1 loses its text.")).toBeNull(),
       );
       expect(await variants()).toEqual(["text", "text"]);
-      expect(state().changing).toBe(true);
+      expect(state().toolbarTab).toBe("cells");
     });
 
     it("should ask again when another person changes what goes away", async () => {
@@ -304,11 +301,15 @@ describe("Table cell types", () => {
       const { state, variants } = await renderCells(TEXTS);
       await drop("Button", "b");
       await waitFor(async () => expect(await variants()).toEqual(["text", "button"]));
-      expect(state()).toMatchObject({
-        selectedCells: ["b"],
-        toolbarTab: "cells",
-        changing: false,
-      });
+      expect(state()).toMatchObject({ selectedCells: ["b"], toolbarTab: "cells" });
+    });
+
+    it("should show that a click after a drop changes the cell again", async () => {
+      const { variants } = await renderCells(TEXTS);
+      await drop("Button", "b");
+      expect(await screen.findByText("Changing Button")).toBeDefined();
+      fireEvent.click(await itemOf("Switch"));
+      await waitFor(async () => expect(await variants()).toEqual(["text", "switch"]));
     });
 
     it("should change the whole selection when it lands on one of its cells", async () => {

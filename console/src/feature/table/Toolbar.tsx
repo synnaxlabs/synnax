@@ -102,7 +102,7 @@ const Internal = (): ReactElement => {
                 name={variant == null ? "Mixed" : Table.Cell.REGISTRY[variant].name}
                 changing={changing}
                 onChangingChange={(changing) =>
-                  dispatch(Session.Table.setChanging({ key, changing }))
+                  handleTabChange(changing ? "cells" : "properties")
                 }
               />
             )}

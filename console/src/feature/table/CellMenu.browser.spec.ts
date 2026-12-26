@@ -208,7 +208,6 @@ describe("Table cell menu", () => {
     await choose("Change cell type");
     expect(state()).toMatchObject({
       toolbarTab: "cells",
-      changing: true,
       selectedCells: ["a", "b"],
     });
     expect(store.getState()[Session.Nav.SLICE_NAME].windows).toMatchObject({

@@ -31,8 +31,6 @@ const stateZ = z.object({
   position: positionZ.default("center"),
   /** The tab that the toolbar shows. */
   toolbarTab: toolbarTabZ.default("cells"),
-  /** Whether a click on a cell type changes the selected cells to it. */
-  changing: z.boolean().default(false),
   /** The last tab selected in a cell's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
   controlStatus: control.statusZ.default("released"),
@@ -74,8 +72,6 @@ export interface CreatePayload extends KeyedPayload, NewState {}
 export interface SetSelectedCellsPayload extends KeyedPayload {
   cells: string[];
   anchor?: string | null;
-  /** Whether a drop of a cell type made the selection, which opens the cell types. */
-  placed?: boolean;
 }
 
 export interface SetEditablePayload extends KeyedPayload {
@@ -92,10 +88,6 @@ export interface SetPositionPayload extends KeyedPayload {
 
 export interface SelectToolbarTabPayload extends KeyedPayload {
   tab: ToolbarTab;
-}
-
-export interface SetChangingPayload extends KeyedPayload {
-  changing: boolean;
 }
 
 export interface SetPropertiesTabPayload extends KeyedPayload {
@@ -118,7 +110,6 @@ export interface CopyPropertiesPayload {
 const clearSelection = (state: State): void => {
   state.selectedCells = [];
   state.lastSelected = null;
-  state.changing = false;
 };
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
@@ -133,9 +124,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload }) => {
         state.selectedCells = payload.cells;
         if (payload.anchor !== undefined) state.lastSelected = payload.anchor;
-        state.changing = false;
-        state.toolbarTab =
-          payload.cells.length > 0 && payload.placed !== true ? "properties" : "cells";
+        state.toolbarTab = payload.cells.length > 0 ? "properties" : "cells";
       },
     ),
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
@@ -157,15 +146,6 @@ export const { actions, reducer } = createSlice({
     selectToolbarTab: withSelectedState<SelectToolbarTabPayload, SliceState>(
       (state, { payload: { tab } }) => {
         state.toolbarTab = tab;
-        // A table has no cell to add, so with cells selected a click on a type can only
-        // change them.
-        state.changing = tab === "cells" && state.selectedCells.length > 0;
-      },
-    ),
-    setChanging: withSelectedState<SetChangingPayload, SliceState>(
-      (state, { payload: { changing } }) => {
-        state.changing = changing;
-        state.toolbarTab = changing ? "cells" : "properties";
       },
     ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
@@ -198,7 +178,6 @@ export const {
   setIndicatorsVisible,
   setPosition,
   selectToolbarTab,
-  setChanging,
   setPropertiesTab,
   setControlStatus,
   remove,
@@ -230,7 +209,6 @@ export const MIDDLEWARE = [
     setIndicatorsVisible,
     setPosition,
     selectToolbarTab,
-    setChanging,
     setPropertiesTab,
     setControlStatus,
   ]),

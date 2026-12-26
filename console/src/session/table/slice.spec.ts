@@ -213,44 +213,6 @@ describe("Table Slice", () => {
       expect(doc().toolbarTab).toBe("properties");
     });
 
-    it("should start a change when the cell types open with a selection", () => {
-      act(() => {
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
-        store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" }));
-      });
-      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: true });
-    });
-
-    it("should start no change with no selection", () => {
-      act(
-        () => void store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "cells" })),
-      );
-      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: false });
-    });
-
-    it("should end a change when the properties open", () => {
-      act(() => {
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
-        store.dispatch(Table.setChanging({ key: KEY, changing: true }));
-        store.dispatch(Table.selectToolbarTab({ key: KEY, tab: "properties" }));
-      });
-      expect(doc()).toMatchObject({ toolbarTab: "properties", changing: false });
-    });
-
-    it("should keep the cell types open when a drop makes the selection", () => {
-      act(
-        () =>
-          void store.dispatch(
-            Table.setSelectedCells({ key: KEY, cells: ["a"], placed: true }),
-          ),
-      );
-      expect(doc()).toMatchObject({
-        selectedCells: ["a"],
-        toolbarTab: "cells",
-        changing: false,
-      });
-    });
-
     it("should follow the selection", () => {
       act(() => void store.dispatch(Table.create({ key: KEY })));
       act(
@@ -259,36 +221,6 @@ describe("Table Slice", () => {
       expect(doc().toolbarTab).toBe("properties");
       act(() => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: [] })));
       expect(doc().toolbarTab).toBe("cells");
-    });
-  });
-
-  describe("setChanging", () => {
-    beforeEach(() => {
-      act(() => {
-        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
-        store.dispatch(Table.setChanging({ key: KEY, changing: true }));
-      });
-    });
-
-    it("should open the cell types while a change is on", () => {
-      expect(doc()).toMatchObject({ toolbarTab: "cells", changing: true });
-    });
-
-    it("should return to the properties when the change ends", () => {
-      act(() => void store.dispatch(Table.setChanging({ key: KEY, changing: false })));
-      expect(doc()).toMatchObject({ toolbarTab: "properties", changing: false });
-    });
-
-    it("should end when the selection changes", () => {
-      act(
-        () => void store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["b"] })),
-      );
-      expect(doc().changing).toBe(false);
-    });
-
-    it("should end when editing ends", () => {
-      act(() => void store.dispatch(Table.setEditable({ key: KEY, editable: false })));
-      expect(doc().changing).toBe(false);
     });
   });
 
@@ -362,7 +294,6 @@ describe("Table Slice", () => {
         indicatorsVisible: false,
         position: "center",
         toolbarTab: "cells",
-        changing: false,
         controlStatus: "released",
       });
     });
