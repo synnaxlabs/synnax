@@ -144,6 +144,9 @@ var _ = Describe("Service", func() {
 				To(ConsistOf(output.Key()))
 			save(ctx, output, "return %s * 3", inputs[edited])
 			w.writeUntil(inputs[edited], ints(1, 2), out, output, ints(3, 6))
+			w.writeOnce(inputs[edited], ints(1, 2))
+			Expect(out.expect(output, ints(3, 6)).KeysSlice()).
+				To(ConsistOf(output.Key()))
 			Consistently(out.out, 10*time.Millisecond).ShouldNot(Receive())
 		},
 			Entry("of the same input", 0),
@@ -189,8 +192,8 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Lookups that change during a compile", func() {
-		// changingService is a service whose compile of target reports a change of its
-		// lookups while changes is positive.
+		// changingService is a service whose compiles of its targets report a change of
+		// their lookups while changes is positive.
 		type changingService struct {
 			*calculation.Service
 			changes atomic.Int32
@@ -201,18 +204,19 @@ var _ = Describe("Service", func() {
 		open := func(
 			ctx context.Context,
 			retryDelay telem.TimeSpan,
-			target channel.Channel,
 			during func(),
+			targets ...channel.Channel,
 		) *changingService {
 			GinkgoHelper()
 			c := &changingService{changed: make(chan struct{}, 10)}
+			keys := channel.KeysFromChannels(targets)
 			c.Service = openService(ctx, calculation.ServiceConfig{
 				RetryDelay: retryDelay,
 				Compile: compileWith(func(
 					output channel.Key,
 					compile func() (compiler.Module, error),
 				) (compiler.Module, error) {
-					if output != target.Key() || c.changes.Add(-1) < 0 {
+					if !keys.Contains(output) || c.changes.Add(-1) < 0 {
 						return compile()
 					}
 					c.changed <- struct{}{}
@@ -225,36 +229,30 @@ var _ = Describe("Service", func() {
 			return c
 		}
 
-		It("Should start a request at the retry", func(ctx SpecContext) {
+		It("Should start a request at its retry, unless it closes before", func(
+			ctx SpecContext,
+		) {
+			const retryDelay = 200 * telem.Millisecond
 			base := virtual(ctx, telem.Int64T)
 			steady := calculate(ctx, "return %s * 2", base)
 			target := calculate(ctx, "return %s * 3", base)
-			svc := open(ctx, 200*telem.Millisecond, target, nil)
+			closed := calculate(ctx, "return %s * 4", base)
+			svc := open(ctx, retryDelay, nil, target, closed)
 			w := openSource(ctx, []channel.Channel{base})
-			out := openStream(steady, target)
+			out := openStream(steady, target, closed)
+			svc.changes.Store(1)
+			openRequest(ctx, svc.Service, closed).Close()
+			Expect(svc.changed).To(Receive())
 			svc.changes.Store(1)
 			openRequest(ctx, svc.Service, steady, target)
 			Expect(svc.changed).To(Receive())
 			w.writeUntil(base, ints(1, 2), out, target, ints(3, 6))
 			w.writeOnce(base, ints(1, 2))
 			out.expect(steady, ints(2, 4))
-		})
-
-		It("Should start nothing for a request that closes before its retry", func(
-			ctx SpecContext,
-		) {
-			const retryDelay = 200 * telem.Millisecond
-			base := virtual(ctx, telem.Int64T)
-			target := calculate(ctx, "return %s * 3", base)
-			svc := open(ctx, retryDelay, target, nil)
-			w := openSource(ctx, []channel.Channel{base})
-			out := openStream(target)
-			svc.changes.Store(1)
-			openRequest(ctx, svc.Service, target).Close()
-			Expect(svc.changed).To(Receive())
+			// The retry of target was the later one, so the one of closed is over.
 			Consistently(func(g Gomega) {
 				w.writeOnce(base, ints(1, 2))
-				g.Expect(out.out).ToNot(Receive())
+				g.Expect(out.next().Get(closed.Key()).Series).To(BeEmpty())
 			}, 2*retryDelay.Duration()).Should(Succeed())
 		})
 
@@ -265,10 +263,10 @@ var _ = Describe("Service", func() {
 			) {
 				const retryDelay = 500 * telem.Millisecond
 				target := calculate(ctx, "return %s * 2", virtual(ctx, telem.Int64T))
-				svc := open(ctx, retryDelay, target, sync.OnceFunc(func() {
+				svc := open(ctx, retryDelay, sync.OnceFunc(func() {
 					defer GinkgoRecover()
 					during(ctx, target)
-				}))
+				}), target)
 				svc.changes.Store(10)
 				openRequest(ctx, svc.Service, target)
 				Expect(svc.changed).To(Receive())
@@ -293,7 +291,7 @@ var _ = Describe("Service", func() {
 		) {
 			base := virtual(ctx, telem.Int64T)
 			target := calculate(ctx, "return %s * 2", base)
-			svc := open(ctx, 500*telem.Millisecond, target, nil)
+			svc := open(ctx, 500*telem.Millisecond, nil, target)
 			w := openSource(ctx, []channel.Channel{base})
 			out := openStream(target)
 			svc.changes.Store(1)
@@ -311,7 +309,7 @@ var _ = Describe("Service", func() {
 				const retryDelay = 300 * telem.Millisecond
 				base := virtual(ctx, telem.Int64T)
 				target := calculate(ctx, "return %s * 2", base)
-				svc := open(ctx, retryDelay, target, nil)
+				svc := open(ctx, retryDelay, nil, target)
 				openRequest(ctx, svc.Service, target)
 				w := openSource(ctx, []channel.Channel{base})
 				out := openStream(target)

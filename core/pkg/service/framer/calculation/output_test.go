@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
@@ -149,8 +150,8 @@ var _ = Describe("Output", func() {
 		case p.apart, len(inputs) == 1:
 			keys = append(keys, w.Clocks()[inputs[0].Key()])
 		default:
-			// With several inputs and no primary, the outputs have their own clock.
-			keys = append(keys, Not(Equal(w.Clocks()[inputs[0].Key()])))
+			// With several inputs and no primary, an output has its own clock.
+			keys = append(keys, Satisfy(compiler.IsOwnClock))
 		}
 		for i, output := range outputs[p.streamed:] {
 			keys = append(keys, output.Key())
@@ -495,7 +496,7 @@ var _ = Describe("Output", func() {
 		// The slow input holds the samples 10, 20, and 30 from before the change.
 		DescribeTable("Should start on stored samples from before the change", func(
 			ctx SpecContext,
-			after []float64,
+			after telem.Series,
 			want float64,
 		) {
 			fast, slow := stored(ctx, telem.Float64T), stored(ctx, telem.Float32T)
@@ -511,8 +512,8 @@ var _ = Describe("Output", func() {
 				return svcs.Channel.NewWriter(tx).
 					ChangeDataType(ctx, slow.Key(), telem.Float64T)
 			})
-			for _, sample := range after {
-				storeAt(ctx, slow, 4, sample)
+			if after.Len() > 0 {
+				store(ctx, slow, 4*telem.SecondTS, telem.Second, after)
 			}
 			output := calculateWith(ctx, calctestutil.Calculation{
 				Expression: expr("return %s + %s", fast, slow),
@@ -530,8 +531,8 @@ var _ = Describe("Output", func() {
 			)
 			out.expect(output, telem.NewSeriesV(want))
 		},
-			Entry("and after it", []float64{40.5}, 45.5),
-			Entry("and none after it", nil, 35.0),
+			Entry("and after it", telem.NewSeriesV(40.5), 45.5),
+			Entry("and none after it", telem.Series{}, 35.0),
 		)
 
 		It("Should hold the last value of an input through its change", func(
@@ -614,7 +615,7 @@ var _ = Describe("Output", func() {
 			settle(ctx)
 			out := openStream(total)
 			openRequest(ctx, live, total)
-			w := source{Writer: MustSucceed(config.Writer.Open(ctx, writer.Config{
+			w := openSourceWith(ctx, writer.Config{
 				Start: 2 * telem.SecondTS,
 				Keys:  channel.KeysFromChannels(inputs),
 				TimeGroups: []channel.Keys{
@@ -622,8 +623,7 @@ var _ = Describe("Output", func() {
 				},
 				EnableAutoCommit: new(true),
 				Sync:             new(true),
-				ControlSubject:   testSubject,
-			}))}
+			})
 			// Each sum has a series of its own, since inputs this slow have no lead.
 			stamps := seconds(2, 4, 6, 8)
 			w.writeColumns(
@@ -637,7 +637,7 @@ var _ = Describe("Output", func() {
 			)
 			want := ints(111, 222, 333, 444).Data
 			Expect(receive(out, total, 4)).To(Equal(want))
-			Expect(w.Writer.Close()).To(Succeed())
+			w.Close()
 			iter := MustSucceed(config.Iterator.Open(ctx, iterator.Config{
 				Keys:   channel.Keys{total.Key()},
 				Bounds: telem.TimeRangeMax,
@@ -816,8 +816,7 @@ var _ = Describe("Output", func() {
 			// A day later, on a stream that opens then.
 			expectEach(live, 0.5, 86_400, 86_401)
 			expectEach(openService(ctx), 0.5, 172_800)
-			_, err := storedStatus(ctx, output)
-			Expect(err).To(MatchError(query.ErrNotFound))
+			Expect(storedStatus(ctx, output)).Error().To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should store a warning while an input has no value, and a success at the "+
@@ -826,23 +825,25 @@ var _ = Describe("Output", func() {
 			fast, output := timed(ctx, offset)
 			settle(ctx)
 			openRequest(ctx, live, output)
-			expectStatus := func(variant status.Variant, message, description string) {
-				GinkgoHelper()
-				Eventually(storedStatus).WithArguments(ctx, output).Should(SatisfyAll(
-					HaveField("Variant", variant),
-					HaveField("Message", message),
-					HaveField("Description", description),
-				))
-			}
 			for second := range 4 {
 				storeAt(ctx, fast, second+1, float64(second+1))
 			}
-			expectStatus(status.VariantWarning, "Input has no value", fmt.Sprintf(
-				"%s has no value yet, so %s has no output.", offset.Name, output.Name,
+			expectStatus(ctx, output, SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Input has no value"),
+				HaveField("Description", fmt.Sprintf(
+					"%s has no value yet, so %s has no output.",
+					offset.Name,
+					output.Name,
+				)),
 			))
 			storeAt(ctx, offset, 5, 0.5)
 			storeAt(ctx, fast, 6, 6.0)
-			expectStatus(status.VariantSuccess, "Calculation running", "")
+			expectStatus(ctx, output, SatisfyAll(
+				HaveField("Variant", status.VariantSuccess),
+				HaveField("Message", "Calculation running"),
+				HaveField("Description", BeEmpty()),
+			))
 		})
 
 		It("Should use the value of a chain from before the stream opened", func(

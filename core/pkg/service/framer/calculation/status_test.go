@@ -30,16 +30,6 @@ import (
 )
 
 var _ = Describe("Status", func() {
-	// expectStatus waits until the calculation that writes output has a status that
-	// matches want.
-	expectStatus := func(
-		ctx context.Context,
-		output channel.Channel,
-		want types.GomegaMatcher,
-	) {
-		GinkgoHelper()
-		Eventually(storedStatus).WithArguments(ctx, output).Should(want)
-	}
 	expectNone := func(ctx context.Context, output channel.Channel) {
 		GinkgoHelper()
 		Eventually(func() error {
@@ -98,7 +88,8 @@ var _ = Describe("Status", func() {
 		base := virtual(ctx, telem.Float64T)
 		output := calculate(ctx, "return %s + 1", base)
 		openRequest(ctx, live, output)
-		// The rename writes the channel and does not check the expression again.
+		// The rename makes the service compile output again, and does not check the
+		// expression itself.
 		deleteChannel(ctx, base)
 		rename(ctx, output)
 		expectStatus(ctx, output, SatisfyAll(
@@ -135,8 +126,7 @@ var _ = Describe("Status", func() {
 		openRequest(ctx, live, output).Close()
 		rename(ctx, output)
 		settle(ctx)
-		_, err := storedStatus(ctx, output)
-		Expect(err).To(MatchError(query.ErrNotFound))
+		Expect(storedStatus(ctx, output)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	Describe("Of a running calculation", func() {
@@ -248,21 +238,9 @@ var _ = Describe("Status", func() {
 			// The edit keeps the expression, so the calculation keeps its status, and a
 			// new calculator runs it.
 			Entry("an edit of its primary", func(ctx context.Context, d *divider) {
-				commit(ctx, func(tx gorp.Tx) error {
-					calcs, err := svcs.Calculation.Outputs(ctx, tx, d.calc.Key())
-					if err != nil {
-						return err
-					}
-					_, err = svcs.Calculation.NewWriter(tx).Apply(
-						ctx,
-						calcs[d.calc.Key()].Key,
-						calcsvc.NewSetAction(calcsvc.SetPayload{
-							Path:  []string{"primary"},
-							Value: d.base.Key(),
-						}),
-					)
-					return err
-				})
+				Expect(creator.Apply(ctx, d.calc.Key(), calcsvc.NewSetAction(
+					calcsvc.SetPayload{Path: []string{"primary"}, Value: d.base.Key()},
+				))).To(Succeed())
 				settle(ctx)
 			}),
 		)
@@ -275,10 +253,9 @@ var _ = Describe("Status", func() {
 			d.request.Close()
 			Expect(storedStatus(ctx, d.calc)).To(stepFailed)
 			openRequest(ctx, openService(ctx), d.calc)
-			_, err := storedStatus(ctx, d.calc)
-			Expect(err).To(MatchError(query.ErrNotFound))
+			Expect(storedStatus(ctx, d.calc)).Error().To(MatchError(query.ErrNotFound))
 			writeGood(d)
-			expectWritten(d, HaveExactElements(stepFailed))
+			Expect(written(d)).To(HaveExactElements(stepFailed))
 		})
 
 		It("Should keep a failed step through a rename of the channel", func(

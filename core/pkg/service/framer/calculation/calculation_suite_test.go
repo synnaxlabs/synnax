@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -271,7 +272,8 @@ func undefine(ctx context.Context, tx gorp.Tx, output channel.Channel) error {
 
 // settle returns after the services handle each channel change made before the call.
 // The graph notifies one batch at a time. The first change of settle can share its
-// batch with a change before it, and the second one cannot.
+// batch with a change before it, and the second one cannot. settle does not cover the
+// data types that the graph sets after a batch.
 func settle(ctx context.Context) {
 	GinkgoHelper()
 	for range 2 {
@@ -315,6 +317,17 @@ func storedStatus(
 	return st, err
 }
 
+// expectStatus waits until the calculation that writes output has a status that matches
+// want.
+func expectStatus(
+	ctx context.Context,
+	output channel.Channel,
+	want types.GomegaMatcher,
+) {
+	GinkgoHelper()
+	Eventually(storedStatus, 5*time.Second).WithArguments(ctx, output).Should(want)
+}
+
 // statusOwner returns the owner of the status of the calculation that writes output.
 func statusOwner(ctx context.Context, output channel.Channel) resource.ID {
 	GinkgoHelper()
@@ -351,6 +364,9 @@ type stream struct {
 	stop context.CancelFunc
 }
 
+// openStream opens a stream of chs. It stops in a cleanup of its own, since a failed
+// assertion skips the rest of a cleanup, and a leaked streamer blocks the close of the
+// relay.
 func openStream(chs ...channel.Channel) stream {
 	GinkgoHelper()
 	streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -388,19 +404,24 @@ type source struct {
 }
 
 // openSource opens a writer to chs that starts at 1 s. With no groups, chs share one
-// time group.
+// time group. A cleanup is too late to use it: the writer closes with ctx.
 func openSource(
 	ctx context.Context,
 	chs []channel.Channel,
 	groups ...channel.Keys,
 ) source {
 	GinkgoHelper()
-	w := MustSucceed(config.Writer.Open(ctx, writer.Config{
-		Start:          telem.SecondTS,
-		Keys:           channel.KeysFromChannels(chs),
-		TimeGroups:     groups,
-		ControlSubject: testSubject,
-	}))
+	return openSourceWith(ctx, writer.Config{
+		Start:      telem.SecondTS,
+		Keys:       channel.KeysFromChannels(chs),
+		TimeGroups: groups,
+	})
+}
+
+func openSourceWith(ctx context.Context, cfg writer.Config) source {
+	GinkgoHelper()
+	cfg.ControlSubject = testSubject
+	w := MustSucceed(config.Writer.Open(ctx, cfg))
 	s := source{Writer: w, Close: sync.OnceFunc(func() {
 		GinkgoHelper()
 		Expect(w.Close()).To(Succeed())
@@ -416,7 +437,8 @@ func (s source) writeOnce(ch channel.Channel, samples telem.Series) {
 	Expect(s.Write(frame.NewUnary(ch.Key(), samples))).To(BeTrue())
 }
 
-// writeUntil writes samples to ch again and again until out gives want for output.
+// writeUntil writes samples to ch again and again until out gives want for output. It
+// drops other frames, and a late output of a write before the last can still follow.
 func (s source) writeUntil(
 	ch channel.Channel,
 	samples telem.Series,

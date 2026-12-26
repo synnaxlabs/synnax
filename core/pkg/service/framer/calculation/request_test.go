@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -100,51 +99,33 @@ var _ = Describe("Request", func() {
 		out.expect(output, ints(2, 4))
 	})
 
-	DescribeTable("Should keep a calculation that another request holds when a request",
-		// closing opens and closes a request on svc, and calls hold in between.
-		func(ctx SpecContext, failure error, closing func(
-			ctx context.Context,
-			svc *gatedService,
-			output channel.Channel,
-			hold func(),
-		),
-		) {
-			base := virtual(ctx, telem.Int64T)
-			output := calculate(ctx, "return %s * 2", base)
-			svc := openGated(ctx, failure)
-			w := openSource(ctx, []channel.Channel{base})
-			out := openStream(output)
-			held := false
-			closing(ctx, svc, output, func() {
-				openRequest(ctx, svc.Service, output)
-				held = true
-			})
-			Expect(held).To(BeTrue())
-			w.writeOnce(base, ints(1, 2))
-			out.expect(output, ints(2, 4))
-		},
-		Entry("with a repeated key closes", nil, func(
-			ctx context.Context,
-			svc *gatedService,
-			output channel.Channel,
-			hold func(),
-		) {
-			repeated := openRequest(ctx, svc.Service, output, output)
-			hold()
-			repeated.Close()
-		}),
-		Entry("that was rejected closes", errCompile, func(
-			ctx context.Context,
-			svc *gatedService,
-			output channel.Channel,
-			hold func(),
-		) {
-			rejected := openRequest(ctx, svc.Service, output)
-			svc.fail(nil)
-			hold()
-			rejected.Close()
-		}),
-	)
+	It("Should keep a calculation that another request holds when a request with a "+
+		"repeated key closes", func(ctx SpecContext) {
+		base := virtual(ctx, telem.Int64T)
+		output := calculate(ctx, "return %s * 2", base)
+		w := openSource(ctx, []channel.Channel{base})
+		out := openStream(output)
+		repeated := openRequest(ctx, live, output, output)
+		openRequest(ctx, live, output)
+		repeated.Close()
+		w.writeOnce(base, ints(1, 2))
+		out.expect(output, ints(2, 4))
+	})
+
+	It("Should keep a calculation that another request holds when a request that was "+
+		"rejected closes", func(ctx SpecContext) {
+		base := virtual(ctx, telem.Int64T)
+		output := calculate(ctx, "return %s * 2", base)
+		svc := openGated(ctx, errCompile)
+		w := openSource(ctx, []channel.Channel{base})
+		out := openStream(output)
+		rejected := openRequest(ctx, svc.Service, output)
+		svc.fail(nil)
+		openRequest(ctx, svc.Service, output)
+		rejected.Close()
+		w.writeOnce(base, ints(1, 2))
+		out.expect(output, ints(2, 4))
+	})
 
 	It("Should keep a calculation that another request holds when a request that "+
 		"failed to start closes", func(ctx SpecContext) {
@@ -332,6 +313,9 @@ var _ = Describe("Request", func() {
 		})
 	})
 
+	// The service can hold the old reads of a calculation, and with them a cycle that
+	// no
+	// stored calculation has. It handles each commit before the next.
 	DescribeTable("Should calculate a channel that reads its old reader after another "+
 		"calculation stops to compile",
 		func(ctx SpecContext, stop func(context.Context, channel.Channel)) {
@@ -498,16 +482,6 @@ var _ = Describe("Request", func() {
 			GinkgoHelper()
 			r.w.writeUntil(r.base, ints(in), r.out, r.calc, ints(want))
 		}
-		// expectFailed waits until the status of calc says that an edit of it failed.
-		expectFailed := func(
-			ctx context.Context,
-			calc channel.Channel,
-			message string,
-		) {
-			GinkgoHelper()
-			Eventually(storedStatus, 5*time.Second).WithArguments(ctx, calc).
-				Should(HaveField("Message", message))
-		}
 		const compileFailed = "Failed to compile calculation"
 
 		It("Should start each request when a change fixes the calculation, and stop "+
@@ -634,7 +608,11 @@ var _ = Describe("Request", func() {
 			expect(r, 1, 2)
 			deleteChannel(ctx, sibling)
 			save(ctx, r.calc, "return %s * 3", r.base)
-			expectFailed(ctx, r.calc, "Failed to start calculation")
+			expectStatus(
+				ctx,
+				r.calc,
+				HaveField("Message", "Failed to start calculation"),
+			)
 		})
 
 		DescribeTable("Should take an edit that a reader refused once the reader",
@@ -653,7 +631,7 @@ var _ = Describe("Request", func() {
 				expect(r, 1, 2)
 				// The reader cannot add an int64 and the float64 that calc now writes.
 				save(ctx, r.calc, "return f64(%s) * 3.0", r.base)
-				expectFailed(ctx, r.calc, compileFailed)
+				expectStatus(ctx, r.calc, HaveField("Message", compileFailed))
 				release(ctx, r, reader, reading)
 				r.w.writeUntil(
 					r.base, ints(1), r.out, r.calc, telem.NewSeriesV(3.0),
@@ -715,9 +693,9 @@ var _ = Describe("Request", func() {
 				// with the new one. So the edit of calc closes a cycle in the graph,
 				// and none in the store.
 				save(ctx, middle, "return f64(%s)", r.base)
-				expectFailed(ctx, middle, compileFailed)
+				expectStatus(ctx, middle, HaveField("Message", compileFailed))
 				save(ctx, r.calc, "return i64(%s) + 4", middle)
-				expectFailed(ctx, r.calc, compileFailed)
+				expectStatus(ctx, r.calc, HaveField("Message", compileFailed))
 				release(ctx, middle, top, reading)
 				expect(r, 1, 5)
 			},
