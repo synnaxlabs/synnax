@@ -16,14 +16,14 @@ import { type ReactElement, useState } from "react";
 
 import { Children } from "@/feature/range/overview/Children";
 import { Header } from "@/feature/range/overview/Header";
-import { MetaData } from "@/feature/range/overview/MetaData";
+import { Metadata } from "@/feature/range/overview/Metadata";
 import { AddLine } from "@/feature/range/overview/Section";
 import { Sift } from "@/feature/sift";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 
-const NO_PAIRS: ranger.kv.Pair[] = [];
+const NO_PAIRS: ranger.metadata.Pair[] = [];
 
 interface BodyProps {
   rangeKey: ranger.Key;
@@ -31,13 +31,13 @@ interface BodyProps {
 
 const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
   const range = Ranger.use({ key });
-  const pairs = Ranger.useResultMetaData({ rangeKey: key }).data ?? NO_PAIRS;
+  const pairs = Ranger.useResultMetadata({ rangeKey: key }).data ?? NO_PAIRS;
   const [adding, setAdding] = useState(false);
   const openCreate = Range.useCreateModal();
   const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const canEdit = Access.useUpdateGranted(ranger.resourceID(key));
   const handleCreate = canCreate ? () => void openCreate({ parent: key }) : undefined;
-  const showMetaData = pairs.length > 0 || adding;
+  const showMetadata = pairs.length > 0 || adding;
   return (
     <div className={CSS.BE("range-overview", "scroll")}>
       <Flex.Box y empty className={CSS.B("range-overview")}>
@@ -47,8 +47,8 @@ const Body = ({ rangeKey: key }: BodyProps): ReactElement => {
         ) : (
           handleCreate != null && <AddLine onClick={handleCreate}>Child range</AddLine>
         )}
-        {showMetaData ? (
-          <MetaData
+        {showMetadata ? (
+          <Metadata
             rangeKey={key}
             pairs={pairs}
             adding={adding}
