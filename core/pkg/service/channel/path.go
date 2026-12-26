@@ -116,31 +116,9 @@ func (r Retrieve) foldersAt(
 	if folders, ok := known[path]; ok {
 		return folders, nil
 	}
-	var holders []gorp.Target
-	if parent, name, nested := splitPath(path); nested {
-		parents, err := r.foldersAt(ctx, snap, parent, known)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range parents {
-			holder, found, err := r.indexes.sibling.Holder(
-				ctx,
-				snap,
-				group.Sibling{Parent: p, Name: name},
-			)
-			if err != nil {
-				return nil, err
-			}
-			if found {
-				holders = append(holders, holder)
-			}
-		}
-	} else {
-		tops, err := r.topsAt(ctx, snap, name)
-		if err != nil {
-			return nil, err
-		}
-		holders = lo.Map(tops, func(t top, _ int) gorp.Target { return t.holder })
+	holders, err := r.holdersAt(ctx, snap, path, known)
+	if err != nil {
+		return nil, err
 	}
 	var folders []group.Key
 	for _, h := range holders {
@@ -156,6 +134,40 @@ func (r Retrieve) foldersAt(
 		known[path] = folders
 	}
 	return folders, nil
+}
+
+// holdersAt returns the entry at path in each unit that r reads, as snap sees it. It
+// reads the folders on path as foldersAt does.
+func (r Retrieve) holdersAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+	known map[string][]group.Key,
+) ([]gorp.Target, error) {
+	parent, name, nested := splitPath(path)
+	if !nested {
+		tops, err := r.topsAt(ctx, snap, name)
+		return lo.Map(tops, func(t top, _ int) gorp.Target { return t.holder }), err
+	}
+	folders, err := r.foldersAt(ctx, snap, parent, known)
+	if err != nil {
+		return nil, err
+	}
+	var holders []gorp.Target
+	for _, f := range folders {
+		holder, found, err := r.indexes.sibling.Holder(
+			ctx,
+			snap,
+			group.Sibling{Parent: f, Name: name},
+		)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			holders = append(holders, holder)
+		}
+	}
+	return holders, nil
 }
 
 // top is an entry at the top of a unit.
