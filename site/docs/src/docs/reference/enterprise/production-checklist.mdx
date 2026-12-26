@@ -6,6 +6,7 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 
+import { Note } from "@/components/note";
 import { Platform } from "@/components/platform";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -146,16 +147,22 @@ docker start synnax
 
 ## Encrypt the data disk
 
-The Core encrypts the secrets that it stores, but not telemetry. To protect telemetry on
-a lost or stolen disk, encrypt the whole disk with the operating system. This does not
-protect it from a person who can sign in to the computer. Encrypt the disk of your
-backups too.
+The Core does not encrypt telemetry. It encrypts its secrets, such as the passwords of
+devices, but by default [the key](/reference/enterprise/cryptography#stored-secrets) is
+in the same data folder. To protect both on a lost or stolen disk, encrypt the whole
+disk with the operating system. Encrypt the disk of your backups too. Disk encryption
+does not stop a person who can sign in to the computer.
 
-The disk must unlock without a person. If it does not, the Core stays down after a power
-loss until someone unlocks the disk.
+Where the operating system can, make the disk unlock without a person. Otherwise, the
+Core stays down after a power loss until someone unlocks the disk.
 
 <Platform.Tabs>
 <Fragment slot="Linux">
+
+<Note.Note variant="warning">
+  `cryptsetup luksFormat` destroys the data on the disk, so [back up the
+  Core](#back-up-the-core) first.
+</Note.Note>
 
 Use LUKS. To unlock the disk at startup, add it to `/etc/crypttab` with a key file on an
 encrypted system disk, or with the TPM of the computer (`tpm2-device=auto`). Keep a
@@ -164,14 +171,17 @@ recovery key in a safe place. See the manuals of
 [`crypttab`](https://man7.org/linux/man-pages/man5/crypttab.5.html), and
 [`systemd-cryptenroll`](https://man7.org/linux/man-pages/man1/systemd-cryptenroll.1.html).
 
-If the data folder is on its own disk, make the service wait for that disk. If you do
-not, and the disk does not unlock, the Core starts with a new, empty data folder on the
-system disk. Run `sudo systemctl edit synnax` and add these lines, with the folder where
-you mount the disk:
+If the data folder is on its own disk, the service must wait for that disk. Otherwise,
+when the disk does not unlock, the Core can start with a new, empty data folder on the
+system disk. The service that `synnax service install` makes waits for a disk that
+`/etc/fstab` mounts at `/var/lib/synnax`. That folder also holds the certificates, so
+copy all of it to the new disk first. For a disk at another folder, or a unit that you
+wrote yourself, run `sudo systemctl edit synnax` and add these lines, with the folder
+where you mount the disk:
 
 ```ini
 [Unit]
-RequiresMountsFor=/var/lib/synnax
+RequiresMountsFor=/mnt/synnax
 ```
 
 </Fragment>
