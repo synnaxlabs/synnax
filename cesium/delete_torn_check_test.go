@@ -141,7 +141,9 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			}
 			return stored
 		}
-		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
+		// The error can come before Run ends the removal, and Keys lists the key as
+		// deleted until then.
+		Eventually(ofKey).Should(Equal([]cesium.StoredKey{{Key: key}}))
 		Expect(write(2)).To(MatchError(cesium.ErrChannelNotFound))
 		reopen()
 		Expect(mem.Exists(dir)).To(BeFalse())
