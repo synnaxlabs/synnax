@@ -42,7 +42,7 @@ var _ = Describe("Tombstone", func() {
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx, telem.Float32T)
-		createDisplay(ctx, ch.Key())
+		createSchematic(ctx, ch.Key())
 		grantOn(
 			ctx,
 			author.ResourceID(),
@@ -56,7 +56,9 @@ var _ = Describe("Tombstone", func() {
 		Expect(MustSucceed(tombstone(ctx, ch.Key())).Name).To(Equal(ch.Name))
 	})
 
-	// taker puts a channel at the path of dead for the subject, and returns its key.
+	// taker puts a channel at the path of a deleted channel, and returns its key.
+	// byCreate and byMove each return the channel to delete and a taker for u, who can
+	// do all that the taker needs but update the schematic.
 	type taker func(ctx SpecContext) (channel.Key, error)
 
 	byCreate := func(ctx SpecContext, u user.User) (channel.Channel, taker) {
@@ -119,7 +121,7 @@ var _ = Describe("Tombstone", func() {
 
 	DescribeTableSubtree(
 		"Taking the path of a deleted channel that a schematic shows",
-		func(open func(SpecContext, user.User) (channel.Channel, taker)) {
+		func(setUp func(SpecContext, user.User) (channel.Channel, taker)) {
 			var (
 				u    user.User
 				dead channel.Channel
@@ -149,8 +151,8 @@ var _ = Describe("Tombstone", func() {
 			}
 			BeforeEach(func(ctx SpecContext) {
 				u = CreateUser(ctx, db, layer)
-				dead, take = open(ctx, u)
-				sch = createDisplay(ctx, dead.Key())
+				dead, take = setUp(ctx, u)
+				sch = createSchematic(ctx, dead.Key())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Delete(ctx, dead.Key(), false)
 				})).To(Succeed())

@@ -42,7 +42,7 @@ var _ = Describe("Uses", func() {
 		u = CreateUser(ctx, db, layer)
 		ch = createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		sch = createDisplay(ctx, ch.Key())
+		sch = createSchematic(ctx, ch.Key())
 		tsk = modbustestutil.NewReadTask(dev.Key, ch.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {

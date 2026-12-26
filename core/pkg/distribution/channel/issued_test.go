@@ -97,7 +97,7 @@ var _ = Describe("Issued after a counter write", func() {
 	It("Should not report a key that storage does not hold after two concurrent "+
 		"Allocates", func(ctx SpecContext) {
 		allocate(ctx, svc, free)
-		pass, release := db.hold()
+		release := db.hold()
 		DeferCleanup(release)
 		start := func() <-chan channel.Key {
 			done := make(chan channel.Key, 1)
@@ -109,7 +109,7 @@ var _ = Describe("Issued after a counter write", func() {
 		}
 		firstDone := start()
 		Eventually(db.held).Should(Receive())
-		pass()
+		db.pass()
 		secondDone := start()
 		// A second Allocate that does not wait for the first writes its counter first.
 		var first, last channel.Key

@@ -43,6 +43,49 @@ var _ = Describe("Description", func() {
 		Description: "Druck am Einlass é\U0001F600",
 	}
 
+	var u user.User
+	BeforeEach(func(ctx SpecContext) {
+		u = CreateUser(ctx, db, layer)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{
+				access.ActionCreate,
+				access.ActionUpdate,
+				access.ActionRetrieve,
+			},
+			resource.ID{Type: resource.TypeChannel},
+		)
+	})
+	create := func(
+		ctx SpecContext,
+		description string,
+	) (apichannel.Channel, error) {
+		res, err := createChannels(
+			AuthedCtx(ctx, u),
+			apichannel.CreateRequest{Channels: []apichannel.Channel{{
+				Name:        UniqueChannelName(),
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Description: description,
+			}}},
+		)
+		if err != nil {
+			return apichannel.Channel{}, err
+		}
+		return res.Channels[0], nil
+	}
+	retrieve := func(ctx SpecContext, key channel.Key) string {
+		GinkgoHelper()
+		res := MustSucceed(retrieveChannels(
+			AuthedCtx(ctx, u),
+			apichannel.RetrieveRequest{Where: &channel.Where{
+				Key: &filter.Set[channel.Key]{Eq: &key},
+			}},
+		))
+		return res.Channels[0].Description
+	}
+
 	It("Should keep the description through a proto round trip on its field", func() {
 		pb := MustSucceed(channelpb.ChannelToPB(ch))
 		desc := pb.ProtoReflect().Descriptor().Fields().ByName("description")
@@ -89,49 +132,6 @@ var _ = Describe("Description", func() {
 		)).To(Succeed())
 		Expect(decoded.Description).To(BeEmpty())
 	})
-
-	var u user.User
-	BeforeEach(func(ctx SpecContext) {
-		u = CreateUser(ctx, db, layer)
-		grantOn(
-			ctx,
-			u.ResourceID(),
-			[]access.Action{
-				access.ActionCreate,
-				access.ActionUpdate,
-				access.ActionRetrieve,
-			},
-			resource.ID{Type: resource.TypeChannel},
-		)
-	})
-	create := func(
-		ctx SpecContext,
-		description string,
-	) (apichannel.Channel, error) {
-		res, err := createChannels(
-			AuthedCtx(ctx, u),
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:        UniqueChannelName(),
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Description: description,
-			}}},
-		)
-		if err != nil {
-			return apichannel.Channel{}, err
-		}
-		return res.Channels[0], nil
-	}
-	retrieve := func(ctx SpecContext, key channel.Key) string {
-		GinkgoHelper()
-		res := MustSucceed(retrieveChannels(
-			AuthedCtx(ctx, u),
-			apichannel.RetrieveRequest{Where: &channel.Where{
-				Key: &filter.Set[channel.Key]{Eq: &key},
-			}},
-		))
-		return res.Channels[0].Description
-	}
 
 	It("Should refuse a create with a description over the cap", func(ctx SpecContext) {
 		Expect(create(ctx, strings.Repeat("é", 1025))).Error().

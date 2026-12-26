@@ -148,10 +148,10 @@ func deniedOn(
 	)
 }
 
-// createDisplay creates a schematic that shows the channel, in its own project.
-func createDisplay(ctx SpecContext, ch channel.Key) schematic.Schematic {
+// createSchematic creates a schematic that shows the channel, in its own project.
+func createSchematic(ctx SpecContext, ch channel.Key) schematic.Schematic {
 	GinkgoHelper()
-	proj := project.Project{Name: "display"}
+	proj := project.Project{Name: "schematic"}
 	var value schematic.ReadoutNodeConfig
 	value.SetDefaults()
 	value.Channel = ch

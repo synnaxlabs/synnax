@@ -31,7 +31,7 @@ func validServiceConfig(ctx context.Context) channel.ServiceConfig {
 	}
 }
 
-var _ = Describe("Service", Ordered, func() {
+var _ = Describe("ServiceConfig", Ordered, func() {
 	var valid channel.ServiceConfig
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -86,17 +86,17 @@ var _ = Describe("Service key cap", func() {
 			binary.LittleEndian.PutUint64(buf[:], uint64(channel.FreeKey-2))
 			Expect(cfg.KV.Set(ctx, key, buf[:])).To(Succeed())
 			db := newFaultKV(cfg.KV)
-			_, release := db.hold()
+			release := db.hold()
 			DeferCleanup(release)
 			svc := openService(ctx, db, cfg.HostKey)
-			allocate := func() error {
+			tryAllocate := func() error {
 				_, err := svc.Allocate(ctx, []channel.Channel{stored})
 				return err
 			}
 			first, second := make(chan error, 1), make(chan error, 1)
-			go func() { first <- allocate() }()
+			go func() { first <- tryAllocate() }()
 			Eventually(db.held).Should(Receive())
-			go func() { second <- allocate() }()
+			go func() { second <- tryAllocate() }()
 			Consistently(second, 100*time.Millisecond).ShouldNot(Receive())
 			release()
 			Eventually(first).Should(Receive(BeNil()))

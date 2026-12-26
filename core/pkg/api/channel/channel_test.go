@@ -71,7 +71,7 @@ func createStored(ctx SpecContext, dt telem.DataType) channel.Channel {
 	return ch
 }
 
-// putIn moves the channels into the group.
+// putIn moves the channels into the group, and sets the Group of each.
 func putIn(ctx SpecContext, g group.Group, chs ...*channel.Channel) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -352,13 +352,8 @@ var _ = Describe("Service", func() {
 			func(
 				ctx SpecContext,
 			) {
-				deleted, kept := createStored(
-					ctx,
-					telem.TimestampT,
-				), createStored(
-					ctx,
-					telem.TimestampT,
-				)
+				deleted := createStored(ctx, telem.TimestampT)
+				kept := createStored(ctx, telem.TimestampT)
 				grantOn(
 					ctx,
 					author.ResourceID(),
@@ -1136,19 +1131,20 @@ var _ = Describe("Service", func() {
 					dir := createChannelGroup(ctx, UniqueChannelName())
 					putIn(ctx, dir, &allowed, &blocked)
 					GrantRetrieve(ctx, db, layer, reader, dir.ResourceID())
-					names := []string{allowed.Name, blocked.Name}
 					Expect(retrieveChannels(
 						AuthedCtx(ctx, reader),
 						apichannel.RetrieveRequest{Where: &channel.Where{
-							Name: &filter.String{In: names},
+							Name: &filter.String{
+								In: []string{allowed.Name, blocked.Name},
+							},
 						}},
 					)).Error().To(denied(blocked))
 					Expect(retrieveChannels(
 						AuthedCtx(ctx, reader),
 						apichannel.RetrieveRequest{Where: &channel.Where{
 							Path: &filter.Set[string]{In: []string{
-								dir.Name + "." + names[0],
-								dir.Name + "." + names[1],
+								dir.Name + "." + allowed.Name,
+								dir.Name + "." + blocked.Name,
 							}},
 						}},
 					)).Error().To(denied(blocked))

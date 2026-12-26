@@ -111,15 +111,8 @@ var _ = Describe("Reserve", Ordered, func() {
 	It("Should not lower the counter, and raise nothing for a free key", func(
 		ctx SpecContext,
 	) {
-		last, lastFree := allocate(
-			ctx,
-			n.Channel,
-			stored,
-		), allocate(
-			ctx,
-			n.Channel,
-			free,
-		)
+		last := allocate(ctx, n.Channel, stored)
+		lastFree := allocate(ctx, n.Channel, free)
 		Expect(n.Channel.Reserve(ctx, channel.Keys{
 			channel.NewKey(host, 1),
 			lastFree + 50,

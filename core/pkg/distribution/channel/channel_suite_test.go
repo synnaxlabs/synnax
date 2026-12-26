@@ -86,17 +86,18 @@ func (k faultKV) Set(ctx context.Context, key, value []byte) error {
 	return k.ReadWriter.Set(ctx, key, value)
 }
 
-// hold holds each later Set until release. After pass, a Set that does not wait yet
-// goes through.
-func (k faultKV) hold() (pass, release func()) {
+// hold holds each later Set until release.
+func (k faultKV) hold() (release func()) {
 	gate := make(chan struct{})
 	k.gate.Store(&gate)
-	pass = func() { k.gate.Store(nil) }
-	return pass, sync.OnceFunc(func() {
-		pass()
+	return sync.OnceFunc(func() {
+		k.pass()
 		close(gate)
 	})
 }
+
+// pass lets each later Set through. A Set that waits already still waits for release.
+func (k faultKV) pass() { k.gate.Store(nil) }
 
 // openService opens the service of the Core with the key host on db.
 func openService(
