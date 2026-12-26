@@ -1322,7 +1322,7 @@ var _ = Describe("Carried records", func() {
 		GinkgoHelper()
 		c := chassis.Chassis{
 			Rack:         rck.Key,
-			Name:         "PXIe-1071",
+			Name:         "PXIe-1071 " + uuid.New().String(),
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
@@ -1337,7 +1337,7 @@ var _ = Describe("Carried records", func() {
 		return device.Device{
 			Key:          uuid.New(),
 			Rack:         rck.Key,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",

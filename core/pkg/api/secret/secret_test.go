@@ -1055,7 +1055,7 @@ var _ = Describe("Service", func() {
 					srv := opcua.Server{
 						Key:        uuid.New(),
 						Rack:       rk,
-						Name:       "PLC",
+						Name:       "PLC " + uuid.New().String(),
 						Connection: conn,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
