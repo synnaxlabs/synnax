@@ -39,7 +39,7 @@ const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 const std::string BROWSE_CMD_TYPE = "browse";
 
 /// @brief the longest time that a controller may take to list its tags. The Console
-/// gives up after 15 seconds.
+/// gives up after 20 seconds, so that one browse can wait for another.
 constexpr std::chrono::milliseconds BROWSE_TIMEOUT{8000};
 
 /// @brief checks the health of each controller on the rack, and tests connections and

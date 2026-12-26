@@ -92,9 +92,6 @@ const NOUNS = { device: "controller", found: "tag", source: "item" };
 
 const NAMING_NOTE = "The name of each new channel comes from its tag.";
 
-const canDrop = ({ items }: Haul.DraggingState): boolean =>
-  items.some(Controller.isHaulItem);
-
 export interface CreateFormParams<C extends Channel> {
   /** The path of the channels in the task form. */
   path: deep.Path<C[]>;
@@ -162,8 +159,11 @@ export const createForm = <C extends Channel>({
       namingNote: NAMING_NOTE,
       newChannels,
     });
+    const isOwnTag = (item: Haul.Item): item is Controller.HaulItem =>
+      Controller.isHaulItem(item) && item.data.controller === controller.key;
+    const canDrop = ({ items }: Haul.DraggingState): boolean => items.some(isOwnTag);
     const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
-      const dropped = items.filter(Controller.isHaulItem);
+      const dropped = items.filter(isOwnTag);
       const nodes = dropped.map(({ data }) => data);
       push(newChannels(nodes.filter(Controller.isReadable)));
       const containers = nodes.filter(Controller.isContainer);

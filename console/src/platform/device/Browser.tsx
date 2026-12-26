@@ -203,11 +203,14 @@ export const Browser = <N extends BrowserNode>({
   const [query, setQuery] = useState("");
   // The nodes that came with their children, so opening one loads nothing.
   const loadedRef = useRef<ReadonlySet<string>>(new Set());
+  // Counts the refreshes, so a reply to a browse from before the last one is dropped.
+  const refreshesRef = useRef(0);
   const client = Synnax.use();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const load = (parent?: Entry<N>) => {
     if (client == null) return;
+    const refreshes = refreshesRef.current;
     if (parent == null) setFailure(null);
     handleError(async () => {
       let result: BrowseResult<N> | null = null;
@@ -217,6 +220,7 @@ export const Browser = <N extends BrowserNode>({
       } catch (e) {
         error = status.fromException(e, failureMessage);
       }
+      if (refreshes !== refreshesRef.current) return;
       // A failed child marks its node and leaves the rest of the tree alone.
       if (parent != null)
         store.setItem({ ...parent, error: error?.description ?? result?.warning });
@@ -240,7 +244,7 @@ export const Browser = <N extends BrowserNode>({
         setTreeNodes(additions);
         return;
       }
-      // A refresh can drop the parent before its children load.
+      // A new load of a node above can drop the parent before its children load.
       const tree = Tree.setNode({
         tree: treeNodesRef.current,
         destination: parent.key,
@@ -261,6 +265,7 @@ export const Browser = <N extends BrowserNode>({
   });
   const { shape, clearExpanded, selected, expanded } = treeProps;
   const refresh = () => {
+    refreshesRef.current++;
     setLoading(true);
     load();
     clearExpanded();
