@@ -60,6 +60,24 @@ const singleSpace = (
     hooks,
   );
 
+type SearchQ = { searchTerm: string };
+/** A space of answers that only the Core computes. */
+const searchSpace = (
+  table: query.Table<string, Rec>,
+  fetch: (query: SearchQ) => Promise<string[]>,
+  hooks?: space.Hooks,
+) =>
+  new space.Space<SearchQ, Rec[], string, Rec>(
+    {
+      name: "things",
+      table,
+      fetch,
+      compose: (records) => records,
+      serverFields: ["searchTerm"],
+    },
+    { teardownGrace: TimeSpan.seconds(5), ...hooks },
+  );
+
 describe("Answers", () => {
   describe("retrieve", () => {
     it("fetches on the first read and serves the cache while subscribed", async () => {
@@ -707,22 +725,6 @@ describe("Answers", () => {
   });
 
   describe("refetchMatching", () => {
-    type SearchQ = { searchTerm: string };
-    const searchSpace = (
-      table: query.Table<string, Rec>,
-      fetch: (query: SearchQ) => Promise<string[]>,
-    ) =>
-      new space.Space<SearchQ, Rec[], string, Rec>(
-        {
-          name: "things",
-          table,
-          fetch,
-          compose: (records) => records,
-          serverFields: ["searchTerm"],
-        },
-        { teardownGrace: TimeSpan.seconds(5) },
-      );
-
     it("refetches only the subscribed answers that match", async () => {
       const table = newTable();
       const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => []);
@@ -759,6 +761,120 @@ describe("Answers", () => {
       answers.refetchMatching(() => true);
       await sleep.sleep(TimeSpan.milliseconds(150));
       expect(fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("one refetch in flight per answer of the Core", () => {
+    const q: SearchQ = { searchTerm: "x" };
+    const debounce = space.DEFAULT_DEBOUNCE.milliseconds;
+
+    /** Retrieves q from a new space with a listener, then fakes timers. */
+    const retrieveListened = async (hooks?: space.Hooks) => {
+      const fetch = vi.fn(async (_: SearchQ): Promise<string[]> => ["a"]);
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
+      const answers = searchSpace(table, fetch, { onError: () => {}, ...hooks });
+      answers.onChange(q, vi.fn());
+      await answers.retrieve(q);
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      return { fetch, table, answers };
+    };
+
+    /** Starts a refetch of q whose answer waits until the returned promise resolves. */
+    const holdRefetch = async ({
+      fetch,
+      table,
+    }: Awaited<ReturnType<typeof retrieveListened>>) => {
+      const held = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await held.promise);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      return held;
+    };
+
+    it("should fetch nothing after a close during a refetch that a change raced", async () => {
+      const spc = await retrieveListened();
+      const { fetch, table, answers } = spc;
+      const held = await holdRefetch(spc);
+      table.set("z", rec("z", 10));
+      answers.close();
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should fetch nothing after a close during a refetch", async () => {
+      const spc = await retrieveListened();
+      const { fetch, answers } = spc;
+      const held = await holdRefetch(spc);
+      answers.close();
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10 * debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("should refetch a change after a reset while the replaced refetch is in flight", async () => {
+      const spc = await retrieveListened();
+      const { fetch, table, answers } = spc;
+      const held = await holdRefetch(spc);
+      answers.reset();
+      fetch.mockImplementationOnce(async () => ["c"]);
+      table.set("z", rec("z", 10));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
+      held.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
+    });
+
+    it("should refetch once more after a failed refetch of a ready answer that a change raced", async () => {
+      const { fetch, table, answers } = await retrieveListened();
+      const failed = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await failed.promise)
+        .mockImplementationOnce(async () => ["b"]);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.set("z", rec("z", 10));
+      failed.reject(new Error("unavailable"));
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+    });
+
+    it("should publish the newest answer when an epoch bump replaces a refetch that a change raced", async () => {
+      let bump!: (epoch: number) => void;
+      const { fetch, table, answers } = await retrieveListened({
+        onEpoch: (callback) => ((bump = callback), () => {}),
+      });
+      const older = Promise.withResolvers<string[]>();
+      const epoch = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await older.promise)
+        .mockImplementationOnce(async () => await epoch.promise)
+        .mockImplementationOnce(async () => ["c"]);
+      table.set("z", rec("z", 9));
+      await vi.advanceTimersByTimeAsync(debounce);
+      table.set("z", rec("z", 10));
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      epoch.resolve(["b"]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers.getCached(q)).toEqual([rec("b", 2)]);
+      older.resolve(["a"]);
+      await vi.advanceTimersByTimeAsync(debounce);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      expect(answers.getCached(q)).toEqual([rec("c", 3)]);
     });
   });
 

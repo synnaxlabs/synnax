@@ -7,16 +7,43 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Timeout } from "@synnaxlabs/freighter";
 import { uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { AccessDeniedError, NotFoundError } from "@/index";
 import type { secret } from "@/secret";
-import { createFake, movedUsesOf } from "@/secret/testutil";
+import {
+  createFake,
+  fakeRefetchTimers,
+  movedUsesOf,
+  PAST_DEBOUNCE,
+} from "@/secret/testutil";
 
 const sorted = (keys: secret.Key[]) => [...keys].sort();
 
 describe("Secret uses after a failed refetch", () => {
+  // The change stream stays open, so no reconnect follows the failure.
+  it.each([
+    ["timed out", new Timeout("the Core answered too late")],
+    ["the Core failed", new Error("internal server error")],
+  ])("should refetch at the next change a key whose refetch %s", async (_, error) => {
+    fakeRefetchTimers();
+    const { cachedUses, core, usesRequests, change, watch } = await createFake();
+    const [failed, later] = [uuid.create(), uuid.create()];
+    await watch(failed, later);
+    core.usesOf = movedUsesOf;
+    core.failing = (_, uses) => (uses ? error : null);
+    change(failed);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(usesRequests).toEqual([[failed], [later], [failed]]);
+    core.failing = null;
+    change(later);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(usesRequests.at(-1)).toEqual(expect.arrayContaining([failed, later]));
+    expect(cachedUses(failed)).toEqual(movedUsesOf(failed));
+  });
+
   it("should refetch both keys when a change for another key lands during a failed refetch", async () => {
     const f = await createFake();
     const [a, b] = [uuid.create(), uuid.create()];
@@ -113,5 +140,28 @@ describe("Secret uses after a failed refetch", () => {
     await expect.poll(() => f.cachedUses(b)).toEqual(movedUsesOf(b));
     await expect.poll(() => f.cachedUses(c)).toEqual(movedUsesOf(c));
     expect(sorted(f.usesRequests[n])).toEqual(sorted([a, b, c]));
+  });
+
+  it("should refetch the uses of another secret while one secret stays denied", async () => {
+    fakeRefetchTimers();
+    const { cachedUses, core, usesRequests, change, watch } = await createFake();
+    const [revoked, kept] = [uuid.create(), uuid.create()];
+    await watch(revoked, kept);
+    expect(usesRequests).toEqual([[revoked], [kept]]);
+    // A task moves the revoked secret, and the Core sends the change. An admin then
+    // takes away retrieve on the secret before the refetch reaches the Core.
+    change(revoked);
+    core.failing = (keys) =>
+      keys.includes(revoked)
+        ? new AccessDeniedError(`access to secret ${revoked} denied`)
+        : null;
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(usesRequests).toEqual([[revoked], [kept], [revoked]]);
+    // Later, a task moves the other secret, which the subject can still retrieve.
+    core.usesOf = movedUsesOf;
+    change(kept);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(usesRequests.slice(3)).toEqual([[kept]]);
+    expect(cachedUses(kept)).toEqual(movedUsesOf(kept));
   });
 });
