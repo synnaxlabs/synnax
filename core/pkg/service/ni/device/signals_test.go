@@ -105,9 +105,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
-		// The Core publishes the create after the commit, so read it before the edit.
-		Eventually(func() uuid.UUID { return svctestutil.ReceiveSetKey(acts) }).
-			Should(Equal(d.Key))
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 				ctx,
@@ -161,9 +159,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
-		// The Core publishes the create after the commit, so read it before the edit.
-		Eventually(func() uuid.UUID { return svctestutil.ReceiveSetKey(acts) }).
-			Should(Equal(d.Key))
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chassisS.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
 				chassis.SetPayload{Path: []string{"project"}, Value: p.Key},

@@ -105,9 +105,7 @@ var _ = Describe("Signals", Ordered, func() {
 	) {
 		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
-		// The Core publishes the create after the commit, so read it before the edit.
-		Eventually(func() uuid.UUID { return svctestutil.ReceiveSetKey(acts) }).
-			Should(Equal(s.Key))
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		p := project.Project{Name: "stand_3"}
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
@@ -156,9 +154,7 @@ var _ = Describe("Signals", Ordered, func() {
 	) {
 		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
-		// The Core publishes the create after the commit, so read it before the edit.
-		Eventually(func() uuid.UUID { return svctestutil.ReceiveSetKey(acts) }).
-			Should(Equal(s.Key))
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		p := project.Project{Name: "stand_3"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)
@@ -183,7 +179,11 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish a create when a channel that a slave holds is deleted", func(
 		ctx SpecContext,
 	) {
+		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
+		// ExpectCreateOnChannelDelete opens its own stream, which would take a late
+		// create of s for the one that it expects.
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		svctestutil.ExpectCreateOnChannelDelete(
 			ctx,
 			env,
