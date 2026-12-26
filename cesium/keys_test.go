@@ -100,6 +100,8 @@ var _ = Describe("Keys", func() {
 				return nil
 			})).To(BeTrue())
 			Eventually(held).Should(BeClosed())
+			Expect(db.Keys()).
+				To(ContainElement(cesium.StoredKey{Key: data, Deleted: true}))
 			waiting, deleted := serial.waiting(), make(chan error, 1)
 			go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
 			// The Delete holds the lock of the keys once its log step waits for the
@@ -112,6 +114,33 @@ var _ = Describe("Keys", func() {
 			Expect(read.Close()).To(Succeed())
 		},
 	)
+
+	It("Should list a skipped directory once after its removal fails, and once while "+
+		"a second Delete removes it", func(ctx SpecContext) {
+		disk := fstestutil.Intercept(xfs.NewMem())
+		skipped := GenerateChannelKey()
+		dir := MustSucceed(disk.Sub(channelKeyToPath(skipped)))
+		Expect(xfs.WriteFile(dir, "1.domain", []byte("12345"))).To(Succeed())
+		db := mustOpenDBOnFS(ctx, disk, cesium.WithErrorHandler(func(error) {}))
+		removal := func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpRemove && c.Path == channelKeyToPath(skipped)
+		}
+		refuse := disk.Add(removal, func(*fstestutil.Call, func() error) error {
+			return errRemoveRefused
+		})
+		Expect(db.Delete([]cesium.ChannelKey{skipped})).To(Succeed())
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{skipped})).
+			To(beMarked(cesium.ErrRemoveFailed))
+		Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped}}))
+		refuse.Stop()
+		gate := disk.Hold(removal)
+		Expect(db.Delete([]cesium.ChannelKey{skipped})).To(Succeed())
+		Eventually(gate.Held).Should(BeClosed())
+		Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped, Deleted: true}}))
+		gate.Release()
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{skipped})).To(Succeed())
+		Expect(db.Keys()).To(BeEmpty())
+	})
 
 	It("Should list a channel directory that Open skipped, with the size of its files",
 		func(ctx SpecContext) {
