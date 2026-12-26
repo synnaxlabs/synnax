@@ -720,7 +720,7 @@ class TableLifecycle(ConsoleCase):
         assert table.get_toolbar_cell_count() == 2, (
             "Toolbar breadcrumb should report 2-cell selection before color check"
         )
-        table.layout.show_visualization_toolbar()
+        table.open_style()
         swatches = table.colors.selection_swatches()
         expect(table.colors.field("Fill")).to_be_visible()
         expect(swatches).to_have_count(0)
@@ -742,6 +742,7 @@ class TableLifecycle(ConsoleCase):
 
         table.select_cell(0, 0)
         table.shift_select_cell(0, 2)
+        table.open_style()
         colors.set("Fill", "ff0000")
         table.select_cell(0, 1)
         table.shift_select_cell(0, 2)
