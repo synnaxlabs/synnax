@@ -125,7 +125,7 @@ public:
         for (const auto &b: this->blocks) {
             if (const auto err = dev->read_registers(
                     this->register_type,
-                    b.start,
+                    static_cast<int>(b.start),
                     b.count,
                     this->buffer.data()
                 ))
@@ -183,7 +183,7 @@ public:
         for (const auto &b: this->blocks) {
             if (const auto err = dev->read_bits(
                     this->bit_type,
-                    b.start,
+                    static_cast<int>(b.start),
                     b.count,
                     this->buffer.data()
                 ))

@@ -142,7 +142,11 @@ public:
                 const auto &value = command(commands, cmds[i]);
                 bits[cmds[i].address - b.start] = x::telem::cast<double>(value) != 0;
             }
-            const auto err = dev->write_bits(b.start, b.count, bits.data());
+            const auto err = dev->write_bits(
+                static_cast<int>(b.start),
+                b.count,
+                bits.data()
+            );
             if (auto stop = check(err, "coils", b, cmds, refused)) return stop;
         }
         return x::errors::NIL;
@@ -180,7 +184,11 @@ public:
                     ))
                     return err;
             }
-            const auto err = dev->write_registers(b.start, b.count, registers.data());
+            const auto err = dev->write_registers(
+                static_cast<int>(b.start),
+                b.count,
+                registers.data()
+            );
             if (auto stop = check(err, "holding registers", b, cmds, refused))
                 return stop;
         }
