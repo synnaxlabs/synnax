@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type Middleware, trustCA } from "@synnaxlabs/freighter";
-import { TimeSpan, url } from "@synnaxlabs/x";
+import { id, TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
   afterEach,
@@ -868,7 +868,7 @@ describe("denied change stream", () => {
     expect(status.description).not.toEqual("");
     // the reads the user is allowed to make still work
     const created = await root.labels.create({
-      name: "denied-stream",
+      name: `denied-stream ${id.create()}`,
       color: { type: "fixed", value: "#000000" },
     });
     await expect(restricted.labels.retrieve(created.key)).resolves.toMatchObject({

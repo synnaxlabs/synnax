@@ -32,7 +32,7 @@ interface Problem {
 const problemsOf = (errors: PathError[]): Problem[] =>
   errors.map(({ path, error }) => ({ path: path.join("."), message: error.message }));
 
-const createNew = (name: string = "ICD"): icd.New => ({
+const createNew = (name: string = `ICD ${id.create()}`): icd.New => ({
   name,
   messages: [
     {
@@ -72,7 +72,7 @@ describe("icd", () => {
           transport: { type },
         };
         const { key } = await client.icds.create({
-          name: "Vessel",
+          name: `Vessel ${id.create()}`,
           messages: [
             {
               name: "Faults",
@@ -86,9 +86,10 @@ describe("icd", () => {
     );
 
     it("should create an ICD with a CAN message", async () => {
-      const ic = await client.icds.create(createNew());
+      const name = `ICD ${id.create()}`;
+      const ic = await client.icds.create(createNew(name));
       expect(ic.key).not.toEqual("");
-      expect(ic.name).toEqual("ICD");
+      expect(ic.name).toEqual(name);
       expect(ic.messages).toHaveLength(1);
       const [msg] = ic.messages;
       expect(msg).toMatchObject({
@@ -122,7 +123,7 @@ describe("icd", () => {
 
     it("should create a text message with the default delimiter", async () => {
       const ic = await client.icds.create({
-        name: "Text",
+        name: `Text ${id.create()}`,
         messages: [
           {
             name: "Line",
@@ -165,7 +166,7 @@ describe("icd", () => {
       };
       const present: icd.JSONMatch = { type: "present", pointer: "/fault" };
       const ic = await client.icds.create({
-        name: "JSON",
+        name: `JSON ${id.create()}`,
         messages: [
           {
             name: "Reading",
@@ -301,7 +302,7 @@ describe("icd", () => {
         },
       ];
       const ic = await client.icds.create({
-        name: "Defaults",
+        name: `Defaults ${id.create()}`,
         messages: [{ name: "Reading", payload: { format: "json", fields } }],
       });
       const retrieved = await client.icds.retrieve(ic.key);
@@ -317,7 +318,7 @@ describe("icd", () => {
         default: NaN,
       };
       const ic = await client.icds.create({
-        name: "NaN default",
+        name: `NaN default ${id.create()}`,
         messages: [{ name: "Reading", payload: { format: "json", fields: [level] } }],
       });
       const stored = await createTestClient().icds.retrieve(ic.key);
@@ -330,7 +331,7 @@ describe("icd", () => {
     it("should keep every digit of large binary defaults and of JSON text", async () => {
       const text = '{"id": 9007199254740993}';
       const ic = await client.icds.create({
-        name: "Exact",
+        name: `Exact ${id.create()}`,
         messages: [
           {
             name: "Frame",
@@ -378,7 +379,7 @@ describe("icd", () => {
 
     it("should refuse an ICD whose key exists", async () => {
       const ic = await client.icds.create(createNew("Engine"));
-      const create = client.icds.create({ ...ic, name: "Replaced" });
+      const create = client.icds.create({ ...ic, name: `Replaced ${id.create()}` });
       await expect(create).rejects.toThrow(`icd ${ic.key} already exists`);
       expect((await client.icds.retrieve(ic.key)).name).toEqual("Engine");
     });
@@ -610,7 +611,7 @@ describe("icd", () => {
 
   describe("projects", () => {
     it("should retrieve the ICDs of a project", async () => {
-      const project = await client.projects.create({ name: "stand_3" });
+      const project = await client.projects.create({ name: `stand_3 ${id.create()}` });
       const inProject = await client.icds.create({
         name: "Flow meter",
         project: project.key,
@@ -627,7 +628,7 @@ describe("icd", () => {
   describe("uses", () => {
     const createJSON = async (c = client): Promise<icd.ICD> =>
       await c.icds.create({
-        name: "Plant",
+        name: `Plant ${id.create()}`,
         messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
       });
 
@@ -696,6 +697,7 @@ describe("icd", () => {
       "should fetch a list that reads uses again only for a foreign ICD it matches",
       { retry: RECONCILE_RETRY },
       async () => {
+        const renamed = `Renamed ${id.create()}`;
         const [key, otherKey] = [uuid.create(), uuid.create()];
         const create = async (k: string) =>
           (await client.icds.create({ key: k, name: id.create(), messages: [] })).key;
@@ -714,9 +716,9 @@ describe("icd", () => {
   describe("rename", () => {
     it("should rename an ICD", async () => {
       const ic = await client.icds.create(createNew());
-      await client.icds.rename(ic.key, "Renamed");
+      await client.icds.rename(ic.key, renamed);
       const retrieved = await client.icds.retrieve(ic.key);
-      expect(retrieved.name).toEqual("Renamed");
+      expect(retrieved.name).toEqual(renamed);
       expect(retrieved.messages).toEqual(ic.messages);
     });
   });
@@ -783,11 +785,12 @@ describe("icd", () => {
     });
 
     it("should throw when the ICD is not cached", async () => {
+      const renamed = `Renamed ${id.create()}`;
       const ic = await client.icds.create(createNew());
       await expect(
         createTestClient().icds.dispatch(
           ic.key,
-          icd.set({ path: ["name"], value: "Renamed" }),
+          icd.set({ path: ["name"], value: renamed }),
         ),
       ).rejects.toThrow(NotCachedError);
     });
@@ -824,6 +827,7 @@ describe("icd", () => {
     });
 
     it("should create and change no ICD when a later dispatch fails", async () => {
+      const renamed = `Renamed ${id.create()}`;
       const [held, refused] = await client.icds.create([
         createNew("Held"),
         createNew("Refused"),
@@ -833,7 +837,7 @@ describe("icd", () => {
       const err = await client.batch
         .send([
           create,
-          client.icds.dispatchRequest(held.key, rename("Renamed")),
+          client.icds.dispatchRequest(held.key, rename(renamed)),
           client.icds.dispatchRequest(
             refused.key,
             icd.set({ path: ["key"], value: uuid.create() }),
@@ -870,9 +874,10 @@ describe("icd", () => {
     });
 
     it("should throw when the ICD of a dispatch is not cached", async () => {
+      const renamed = `Renamed ${id.create()}`;
       const ic = await client.icds.create(createNew());
       expect(() =>
-        createTestClient().icds.dispatchRequest(ic.key, rename("Renamed")),
+        createTestClient().icds.dispatchRequest(ic.key, rename(renamed)),
       ).toThrow(new NotCachedError(`Document ${ic.key} is not cached`));
     });
   });
@@ -881,7 +886,7 @@ describe("icd", () => {
     const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
     it("should import messages from a CSV field table", async () => {
-      const ic = await client.icds.create({ name: "Import" });
+      const ic = await client.icds.create({ name: `Import ${id.create()}` });
       const csv = [
         "message,id,length,field,start_bit,bit_length,scale,units",
         "Engine,256,8,Rpm,0,16,0.25,rpm",
@@ -903,7 +908,7 @@ describe("icd", () => {
     });
 
     it("should import messages from a DBC file with value tables", async () => {
-      const ic = await client.icds.create({ name: "Import" });
+      const ic = await client.icds.create({ name: `Import ${id.create()}` });
       const dbc = [
         'VERSION ""',
         "BS_:",
@@ -918,7 +923,7 @@ describe("icd", () => {
     });
 
     it("should keep message keys across a second import", async () => {
-      const ic = await client.icds.create({ name: "Import" });
+      const ic = await client.icds.create({ name: `Import ${id.create()}` });
       const csv = encode("message,field,start_bit,bit_length\nEngine,Rpm,0,16");
       const first = await client.icds.import(ic.key, csv, "csv");
       const second = await client.icds.import(ic.key, csv, "csv");
@@ -926,7 +931,7 @@ describe("icd", () => {
     });
 
     it("should reject a document that does not parse", async () => {
-      const ic = await client.icds.create({ name: "Import" });
+      const ic = await client.icds.create({ name: `Import ${id.create()}` });
       await expect(
         client.icds.import(ic.key, encode("color\n"), "csv"),
       ).rejects.toThrow(

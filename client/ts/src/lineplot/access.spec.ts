@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import { AccessDeniedError, NotFoundError } from "@/index";
 import { lineplot } from "@/lineplot";
@@ -17,7 +18,7 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 const client = createTestClient();
 
 const createLinePlot = async () => {
-  const proj = await client.projects.create({ name: "test" });
+  const proj = await client.projects.create({ name: `test ${id.create()}` });
   return await client.lineplots.create({ project: proj.key, name: "test" });
 };
 
@@ -53,7 +54,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID(""), project.TYPE_RESOURCE_ID],
         actions: ["create", "update"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await userClient.lineplots.create({ project: proj.key, name: "test" });
     });
 
@@ -63,7 +64,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID("")],
         actions: ["create"],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.lineplots.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -75,7 +76,7 @@ describe("lineplot", () => {
         objects: [lineplot.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
+      const proj = await client.projects.create({ name: `test ${id.create()}` });
       await expect(
         userClient.lineplots.create({ project: proj.key, name: "test" }),
       ).rejects.toSatisfy(AccessDeniedError.matches);

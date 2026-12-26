@@ -243,9 +243,13 @@ export interface Programs {
  */
 export const create = async (client: Synnax, programs: Programs): Promise<void> => {
   const ch = await createChannels(client);
-  // A reset keeps the project, so the visualizations that the user added to it stay.
-  if (await exists(client)) await client.projects.rename(KEYS.project, NAME);
-  else await client.projects.create({ key: KEYS.project, name: NAME }, NAME_OPTIONS);
+  // A reset keeps the project, so the visualizations that the user added to it stay. The
+  // project also keeps its name when another project holds the name of the sample.
+  if (await exists(client)) {
+    const projects = await client.projects.retrieve({});
+    if (projects.every(({ name }) => name !== NAME))
+      await client.projects.rename(KEYS.project, NAME);
+  } else await client.projects.create({ key: KEYS.project, name: NAME }, NAME_OPTIONS);
   // Deleting an Arc deletes its task, which stops the old program.
   await Promise.all([
     client.arcs.delete([KEYS.simulator, KEYS.sequence]),

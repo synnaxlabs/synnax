@@ -36,7 +36,7 @@ describe("color.Client", () => {
   describe("create", () => {
     it("should create a named color", async () => {
       const named = await client.colors.create({
-        name: "Nominal",
+        name: `Nominal ${id.create()}`,
         light: "#00ff00",
         dark: "#008800",
       });

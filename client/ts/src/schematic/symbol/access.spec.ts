@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { describe, expect, it } from "vitest";
+import { id } from "@synnaxlabs/x";
 
 import { group } from "@/group";
 import { AccessDeniedError, NotFoundError } from "@/index";
@@ -22,7 +23,7 @@ const createSymbol = async (): Promise<symbol.Symbol> => {
     scope: "schematic_symbol",
   });
   return await client.schematics.symbols.create({
-    name: "test",
+    name: `test ${id.create()}`,
     data: { drawing: { type: "svg", markup: "<svg></svg>" }, handles: [] },
     group: symbolGroup.key,
   });
@@ -65,7 +66,7 @@ describe("schematic_symbol", () => {
         scope: "schematic_symbol",
       });
       await userClient.schematics.symbols.create({
-        name: "test",
+        name: `test ${id.create()}`,
         data: {
           drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
@@ -86,7 +87,7 @@ describe("schematic_symbol", () => {
       });
       await expect(
         userClient.schematics.symbols.create({
-          name: "test",
+          name: `test ${id.create()}`,
           data: {
             drawing: { type: "svg", markup: "<svg></svg>" },
             handles: [],

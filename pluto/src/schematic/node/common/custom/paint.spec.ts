@@ -11,7 +11,7 @@ import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color } from "@synnaxlabs/x";
+import { id, color } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type FC, type PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -242,7 +242,7 @@ describe("Custom.usePaints", () => {
   beforeAll(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     const created = await client.enumerations.create({
-      name: "Paint valve",
+      name: `Paint valve ${id.create()}`,
       entries: [
         { key: "closed", value: 0, name: "Closed", color: fixed("#ff0000") },
         { key: "open", value: 1, name: "Open", color: fixed("#00ff00") },

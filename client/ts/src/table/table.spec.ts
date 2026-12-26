@@ -54,7 +54,7 @@ const allKeys = (t: table.Table): string[] => t.rows.flatMap(keysOf);
 describe("Table", () => {
   describe("create", () => {
     test("create one", async () => {
-      const proj = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
       const t = await client.tables.create({ project: proj.key, name: "Table" });
       expect(t.name).toEqual("Table");
       expect(t.key).not.toEqual(uuid.ZERO);
@@ -65,7 +65,7 @@ describe("Table", () => {
 
   describe("rename", () => {
     test("rename one", async () => {
-      const proj = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
       const t = await client.tables.create({ project: proj.key, name: "Table" });
       await client.tables.rename(t.key, "Table2");
       const res = await client.tables.retrieve(t.key);
@@ -75,8 +75,8 @@ describe("Table", () => {
 
   describe("project", () => {
     test("retrieve the tables of a project", async () => {
-      const proj = await client.projects.create({ name: "Table" });
-      const other = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
+      const other = await client.projects.create({ name: `Table ${id.create()}` });
       const v = await client.tables.create({ project: proj.key, name: "Table" });
       expect(v.project).toEqual(proj.key);
       const owned = await client.tables.retrieve({ projects: [proj.key] });
@@ -86,8 +86,8 @@ describe("Table", () => {
     });
 
     test("move to another project", async () => {
-      const proj = await client.projects.create({ name: "Table" });
-      const dest = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
+      const dest = await client.projects.create({ name: `Table ${id.create()}` });
       const v = await client.tables.create({ project: proj.key, name: "Table" });
       await client.batch.send(client.tables.setProjectRequest(v.key, dest.key));
       const res = await client.tables.retrieve([v.key]);
@@ -95,7 +95,7 @@ describe("Table", () => {
     });
 
     test("delete with its project", async () => {
-      const proj = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
       const v = await client.tables.create({ project: proj.key, name: "Table" });
       await client.projects.delete(proj.key);
       await expect
@@ -106,7 +106,7 @@ describe("Table", () => {
 
   describe("delete", () => {
     test("delete one", async () => {
-      const proj = await client.projects.create({ name: "Table" });
+      const proj = await client.projects.create({ name: `Table ${id.create()}` });
       const t = await client.tables.create({ project: proj.key, name: "Table" });
       await client.tables.delete(t.key);
       await expect(client.tables.retrieve(t.key)).rejects.toThrow(NotFoundError);
@@ -120,7 +120,7 @@ describe("Table", () => {
         dataType: "float32",
         virtual: true,
       });
-      const proj = await client.projects.create({ name: "ConfigTest" });
+      const proj = await client.projects.create({ name: `ConfigTest ${id.create()}` });
       const t = await client.tables.create({
         project: proj.key,
         name: "ConfigTest",
@@ -193,7 +193,7 @@ describe("Table", () => {
     });
 
     test("rejects a cell config that matches no variant", async () => {
-      const proj = await client.projects.create({ name: "BadConfig" });
+      const proj = await client.projects.create({ name: `BadConfig ${id.create()}` });
       await expect(
         client.tables.create({
           project: proj.key,
@@ -215,7 +215,7 @@ describe("Table", () => {
 
   describe("dispatch", () => {
     const createTable = async () => {
-      const proj = await client.projects.create({ name: "Dispatch" });
+      const proj = await client.projects.create({ name: `Dispatch ${id.create()}` });
       return await client.tables.create({
         project: proj.key,
         name: "Dispatch",
@@ -255,7 +255,7 @@ describe("Table", () => {
     });
 
     test("addRow derives the same bootstrap column keys as the Core", async () => {
-      const proj = await client.projects.create({ name: "Dispatch" });
+      const proj = await client.projects.create({ name: `Dispatch ${id.create()}` });
       const t = await client.tables.create({ project: proj.key, name: "Dispatch" });
       const action = table.addRow({
         index: 0,
@@ -1032,7 +1032,7 @@ describe("store", () => {
   describe("cache", () => {
     it("should report a table that another client deletes", async () => {
       const created = await client.tables.create({
-        project: (await client.projects.create({ name: "Table" })).key,
+        project: (await client.projects.create({ name: `Table ${id.create()}` })).key,
         name: "Table",
       });
       const other = createTestClient();

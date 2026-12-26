@@ -66,8 +66,13 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
-  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
-    .key;
+  (
+    await client.secrets.create({
+      name: `Routing key ${id.create()}`,
+      source: "stored",
+      value: "rk",
+    })
+  ).key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
 
@@ -491,7 +496,7 @@ describe("Task", async () => {
     it("should retrieve the tasks whose config uses an ICD", async () => {
       const createICD = async () =>
         await client.icds.create({
-          name: "Plant",
+          name: `Plant ${id.create()}`,
           messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
         });
       const createUsing = async (ic: icd.ICD) =>

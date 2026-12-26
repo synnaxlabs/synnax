@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange } from "@synnaxlabs/x";
+import { id, TimeRange } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -115,7 +115,7 @@ describe("range", () => {
 
     it("should give the label keys of a range to a caller that cannot read the labels", async () => {
       const lbl = await client.labels.create({
-        name: "test",
+        name: `test ${id.create()}`,
         color: { type: "fixed", value: "#FF0000" },
       });
       const rng = await client.ranges.create({

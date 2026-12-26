@@ -10,7 +10,7 @@
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, location } from "@synnaxlabs/x";
+import { id, color, location } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -401,7 +401,7 @@ describe("Schematic.Node.BUILTINS", () => {
     beforeAll(async () => {
       wrapper = await createAsyncSynnaxWrapper({ client });
       const created = await client.enumerations.create({
-        name: "Built-in looks",
+        name: `Built-in looks ${id.create()}`,
         entries: [
           { key: "off", value: 0, name: "Off", color: { type: "fixed", value: RED } },
           { key: "on", value: 1, name: "On", color: { type: "fixed", value: GREEN } },

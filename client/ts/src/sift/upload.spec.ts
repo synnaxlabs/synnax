@@ -17,7 +17,7 @@ const client = createTestClient();
 
 describe("sift.upload", async () => {
   const apiKey = await client.secrets.create({
-    name: "Sift API key",
+    name: `Sift API key ${id.create()}`,
     source: "stored",
     value: "sift-key",
   });
