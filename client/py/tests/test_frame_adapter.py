@@ -86,7 +86,10 @@ def _reader(
     return adapter
 
 
-_FLOAT64 = _virtual(10, "float64", sy.DataType.FLOAT64)
+# A sy.Channel, which a client returns, and not only its payload.
+_FLOAT64 = sy.Channel(
+    key=10, name="float64", data_type=sy.DataType.FLOAT64, virtual=True
+)
 _FLOAT32 = _virtual(11, "float32", sy.DataType.FLOAT32)
 _INT64 = _virtual(12, "int64", sy.DataType.INT64)
 _TIMESTAMP = _virtual(13, "timestamp", sy.DataType.TIMESTAMP)
@@ -248,7 +251,8 @@ class TestWriteFrameAdapter:
     def test_refuse_samples(
         self, data: Any, error: type[Exception], message: str
     ) -> None:
-        """Should refuse samples that the type of the channel cannot hold."""
+        """Should refuse samples that the type of the channel cannot hold, and a value
+        that is no form of a write."""
         with pytest.raises(error, match=message):
             _typed_writer().adapt(data)
 
@@ -263,13 +267,15 @@ class TestWriteFrameAdapter:
             np.testing.assert_array_equal(frame.series[0].to_numpy(), [1.0, np.nan])
 
     def test_keys_of_a_dict(self) -> None:
-        """Should key the values of a dict by the channels that its labels name."""
-        adapter = _typed_writer()
-        assert adapter.adapt_dict_keys({"int64": 1, 14: 2, _JSON: 3}) == {
-            _INT64.key: 1,
-            _STRING.key: 2,
-            _JSON.key: 3,
-        }
+        """Should key the values of a dict by the channels that its labels name, for a
+        writer opened by name and for one opened by key."""
+        data: dict[Any, Any] = {"int64": [1], 14: ["a"], _JSON: [{"b": 2}]}
+        want = {12: [1], 14: ["a"], 15: [{"b": 2}]}
+        lookups: list[list[int | str]] = [["int64", "string", "json"], [12, 14, 15]]
+        for opened in lookups:
+            assert _writer(opened, _TYPED).adapt_dict_keys(data) == want
+            frame = _writer(opened, _TYPED).adapt(data)
+            assert {k: list(s) for k, s in frame.items()} == want
 
     def test_path_column_of_a_writer_opened_by_key(self, client: sy.Synnax) -> None:
         """Should key a column by a path that names a channel of a writer opened by
@@ -325,9 +331,10 @@ class TestDigits:
         assert alone.adapt(form({"65539": [1.0]})).channels == [65538]
 
     def test_authority(self) -> None:
-        """Should read a single string of digits as a name, also when it is the key of
-        another channel of the writer."""
+        """Should read a single string of digits as a name, with no lookup, also when it
+        is the key of another channel of the writer."""
         adapter = _writer([_NAMED.key, _KEYED.key], [_NAMED, _KEYED])
+        assert adapter.is_cached("65539")
         request = _authority_request(adapter, "65539", 200)
         assert request.config is not None
         assert request.config.keys == [65538]
@@ -536,7 +543,7 @@ class TestWriteTime:
                 None,
                 "several data types: int64, flo",
             ),
-            ({"time": [5], 8: [1.0]}, None, r"extra keys \{8\}"),
+            ({"time": [5], 8: [1.0]}, None, r"^keys: frame has extra keys \{8\}$"),
         ],
     )
     def test_refuse(
@@ -699,7 +706,9 @@ class TestReadFrameAdapter:
             ],
         )
         held = [(channels[c].key, s) for c, s in frame.items()]
-        adapted = _reader(lookups, [_A, _B, _C]).adapt(frame)
+        reader = _reader(lookups, [_A, _B, _C])
+        assert reader.keys == list(dict.fromkeys(channels[r].key for r in lookups))
+        adapted = reader.adapt(frame)
         assert adapted.channels == want
         taken = [channels[c].key for c in want]
         assert [id(s) for s in adapted.series] == [
@@ -710,11 +719,14 @@ class TestReadFrameAdapter:
         ]
 
     def test_second_update(self) -> None:
-        """Should read only the channels of the last update, as its codec does."""
+        """Should read only the channels of the last update, as its codec does, which
+        stays the codec that the stream holds."""
         reader = _reader(["a", "b"], [_A, _B, _C])
         writer = _writer(["a", "b"], [_A, _B, _C])
+        codec = reader.codec
         reader.update([_C.key])
         writer.update([_C.key])
+        assert reader.codec is codec
         assert reader.keys == [_C.key]
         sent = writer.codec.encode(writer.adapt({_C.key: [1.5, 2.5]}))
         frame = reader.adapt(sy.Frame(reader.codec.decode(sent)))

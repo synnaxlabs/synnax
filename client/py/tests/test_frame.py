@@ -312,6 +312,11 @@ class TestToDF:
                 {"d": [1.0, 2.0]},
                 id="one of two clocks not held",
             ),
+            pytest.param(
+                sy.Frame([2], [_values([], data_type=sy.DataType.STRING)]),
+                {2: []},
+                id="text with no samples",
+            ),
         ],
     )
     def test_range_index(
@@ -385,8 +390,12 @@ class TestToDF:
 
     def test_mask(self) -> None:
         """Should select rows with a mask that has one value for each row of to_df."""
-        frame = sy.Frame({"big": sy.Series([1, 2, 3, 4])})
-        assert list(frame[frame["big"] > 1]["big"]) == [2, 3, 4]
+        values = _values([1, 2, 3, 4])
+        for frame in (
+            sy.Frame({"d": values}),
+            _read([values], [_stamps([5, 6, 7, 8])]),
+        ):
+            assert list(frame[frame["d"] > 1]["d"]) == [2, 3, 4]
         joined = sy.Frame(
             [1, 2, 3, 4],
             [
@@ -440,9 +449,9 @@ _TIMED: dict[str, tuple[list[sy.Series], list[sy.Series], list[list[int]]]] = {
         [[100], [600]],
     ),
     "reduced": (
-        [_values([1.0, 2.0], 4, step=2)],
-        [_stamps([10, 20, 30], 2, step=2)],
-        [[20, 30]],
+        [_values([1.0, 2.0], 8, step=2)],
+        [_stamps([10, 20, 30, 40, 50], 2, step=2)],
+        [[40, 50]],
     ),
     # A limited read of a text channel beside a reduced one sends the raw time too.
     "reduced beside the raw time": (
@@ -489,6 +498,7 @@ class TestTime:
     ) -> None:
         """Expects the samples of channel 3 at want, in an index of all times."""
         df = frame.to_df()
+        assert (df.index.name, list(df.columns)) == ("time", ["d"])
         assert _index(df) == sorted({int(t) for s in times for t in s.to_numpy()})
         d = df["d"].dropna()
         assert dict(zip(_index(d.to_frame()), d, strict=True)) == dict(
@@ -582,6 +592,11 @@ class TestTime:
                 _values([2.5, 3.5, 4.5, 5.5], 2),
                 [_stamps([1, 2, 3, 4]), _stamps([7, 8], 6)],
                 id="a gap in the time",
+            ),
+            pytest.param(
+                _values([2.5, 3.5, 4.5, 5.5, 6.5], 2),
+                [_stamps([1, 2, 3, 4]), _stamps([7, 8], 6)],
+                id="stamps on both sides of a gap",
             ),
             pytest.param(
                 _values([1.5, 2.5, 3.5]), [_stamps([18, 19, 20], 17)], id="a later time"

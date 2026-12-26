@@ -91,10 +91,10 @@ class ChannelUnaryClient:
         *,
         params: dict[str, str] | None = None,
     ) -> R:
-        where = req.model_dump(exclude_none=True, by_alias=True)["where"]
+        body = req.model_dump(exclude_none=True, by_alias=True)
+        where = body["where"]
         refs: list[int | str] = []
-        strict = "or" in where
-        if strict:
+        if "or" in where:
             refs.extend(next(iter(w.values()))["eq"] for w in where["or"])
         elif "and" in where:
             refs.extend(where["and"][0]["name"]["in"])
@@ -102,7 +102,7 @@ class ChannelUnaryClient:
             refs.extend(where["key"]["in"])
         self.requests.append(refs)
         missing = [ref for ref in refs if ref not in self._by_ref]
-        if strict and len(missing) > 0:
+        if body["strict"] and len(missing) > 0:
             raise NotFoundError(f"{missing[0]} does not exist")
         found = [self._by_ref[r].model_dump() for r in refs if r in self._by_ref]
         return res_t.model_validate({"channels": found})
