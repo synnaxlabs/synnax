@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, table } from "@synnaxlabs/client";
-import type { direction, location, xy } from "@synnaxlabs/x";
+import { type direction, type location, unique, type xy } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
 import { Borders } from "@/table/borders";
@@ -80,33 +80,55 @@ const stepsOf = (length: number, count: number): Step[] =>
 /** @returns the channels that the selected cells hold. */
 export const sourcesOf = (t: table.Table, selected: string[]): channel.Key[] => {
   const held = new Set(selected);
-  const keys = new Set<channel.Key>();
-  for (const { cells } of t.rows)
-    for (const { key, config } of cells)
-      if (held.has(key))
-        Cell.mapChannels(config, (ch) => {
-          keys.add(ch);
-          return ch;
-        });
-  keys.delete(0);
-  return [...keys];
+  const keys = t.rows
+    .flatMap(({ cells }) => cells)
+    .filter(({ key }) => held.has(key))
+    .flatMap(({ config }) => [...Cell.channelsOf(config).values()]);
+  return unique.unique(keys).filter((key) => key !== 0);
 };
 
-// Each slot of the cells in a line, with the name of its channel in each cell.
-const slotsOf = (
-  line: table.Cell[],
-  sources: PlanOptions["sources"],
-): Map<string, (string | null)[]> => {
-  const slots = new Map<string, (string | null)[]>();
-  line.forEach(({ config }, i) =>
-    Cell.mapChannels(config, (key, slot) => {
-      const names = slots.get(slot) ?? line.map(() => null);
-      names[i] = sources.get(key)?.name ?? null;
-      slots.set(slot, names);
+interface Continued
+  extends Pick<Plan, "names" | "missing">, Pick<PlannedCell, "labels"> {
+  config: Cell.Config;
+}
+
+// continueChannels gives each slot of a config the one channel whose name fits, and
+// clears a slot with none or several.
+const continueChannels = (
+  config: Cell.Config,
+  fitsOf: (slot: string) => string[],
+  { sources, named }: Pick<PlanOptions, "sources" | "named">,
+): Continued => {
+  const labels: Preview.Label[] = [];
+  const names: string[] = [];
+  const missing: string[][] = [];
+  const next = Cell.mapChannels(config, (key, slot) => {
+    if (key === 0) return 0;
+    const source = sources.get(key);
+    const fits = fitsOf(slot);
+    if (source != null && fits.length === 1 && fits[0] === source.name) {
+      labels.push({ text: source.name });
       return key;
-    }),
-  );
-  return slots;
+    }
+    names.push(...fits);
+    if (fits.some((name) => !named.has(name))) return 0;
+    // A deleted channel has no name to continue, so nothing fits.
+    const kind = source == null ? null : Channel.valueKindOf(source);
+    const found = fits
+      .flatMap((name) => named.get(name) ?? [])
+      .filter((ch) => Channel.valueKindOf(ch) === kind);
+    if (found.length === 1) {
+      labels.push({ text: found[0].name });
+      return found[0].key;
+    }
+    const text = found.length === 0 ? "No channel" : `${found.length} channels fit`;
+    // A control can miss both of its channels, and one label tells it.
+    if (!labels.some((label) => label.text === text))
+      labels.push({ text, empty: true });
+    if (fits.length > 0) missing.push(fits);
+    return 0;
+  });
+  return { config: next, labels, names, missing };
 };
 
 // addLike adds the rows or columns that a fill needs past the end of the table. Each
@@ -161,7 +183,7 @@ const linesOf = (
  * of values has a name that fits.
  */
 export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
-  const { direction: dir, count, selected, sources, named } = options;
+  const { direction: dir, count, selected, sources } = options;
   const block: Block | null = blockOf(layoutOf(t.rows), selected);
   if (block == null || count === 0) return null;
   const { start, end } = block;
@@ -191,58 +213,34 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
   const borders = new Map<string, table.Borders>();
   const widths = new Map<number, number>();
 
-  // find returns the channels that fit, or undefined when a name was not looked up.
-  const find = (
-    options: string[],
-    source: channel.Payload,
-  ): channel.Payload[] | undefined => {
-    options.forEach((name) => names.add(name));
-    if (options.some((name) => !named.has(name))) return undefined;
-    const kind = Channel.valueKindOf(source);
-    return options.flatMap((name) =>
-      (named.get(name) ?? []).filter((ch) => Channel.valueKindOf(ch) === kind),
-    );
-  };
-
   for (let lane = start[across]; lane <= end[across]; lane++) {
     const line = Array.from({ length }, (_, i) => {
       const { x, y } = at(lane, start[dir] + i);
       return t.rows[y].cells[x];
     });
-    const slots = slotsOf(line, sources);
+    const held = line.map(({ config }) => Cell.channelsOf(config));
+    const namesIn = (slot: string): (string | null)[] =>
+      held.map((channels) => sources.get(channels.get(slot) ?? 0)?.name ?? null);
     const texts = line.map(({ config }) => Cell.textOf(config));
     for (const { to, from, cycle } of steps) {
-      const position = at(lane, start[dir] + to);
+      const { x, y } = at(lane, start[dir] + to);
+      const target = grown.rows[y].cells[x];
+      // A row can be short of cells.
+      if (target == null) continue;
+      const { key } = target;
       const source = line[from];
-      const labels: Preview.Label[] = [];
-      let config = Cell.mapChannels(source.config, (key, slot) => {
-        const channel = sources.get(key);
-        if (channel == null) return key;
-        const fits = namesAfter(slots.get(slot) ?? [], from, cycle);
-        if (fits.length === 1 && fits[0] === channel.name) {
-          labels.push({ text: channel.name });
-          return key;
-        }
-        const found = find(fits, channel);
-        if (found == null) return 0;
-        if (found.length === 1) {
-          labels.push({ text: found[0].name });
-          return found[0].key;
-        }
-        const text = found.length === 0 ? "No channel" : `${found.length} channels fit`;
-        // A control can miss both of its channels, and one label tells it.
-        if (!labels.some((label) => label.text === text))
-          labels.push({ text, empty: true });
-        if (fits.length > 0) missing.set(fits.join(), fits);
-        return 0;
-      });
+      const continued = continueChannels(
+        source.config,
+        (slot) => namesAfter(namesIn(slot), from, cycle),
+        options,
+      );
+      const { labels } = continued;
+      continued.names.forEach((name) => names.add(name));
+      continued.missing.forEach((fits) => missing.set(fits.join(), fits));
       const text = textAfter(texts, from, cycle);
-      if (texts[from] != null) config = Cell.setText(config, text);
+      const config = Cell.setText(continued.config, text);
       if (labels.length === 0 && text !== "") labels.push({ text });
 
-      const { x, y } = position;
-      const target = grown.rows[y].cells[x];
-      const { key } = target;
       changes.push(
         table.setCell({ cell: { key, config } }),
         ...setCellFill(formats[y].key, formats[y].cells[x], source.fillColor),
@@ -256,8 +254,10 @@ export const planOf = (t: table.Table, options: PlanOptions): Plan | null => {
         ),
       );
       cells.push({ x, y, key, labels });
-      const { minWidth = 0 } = Cell.REGISTRY[config.variant];
-      if (minWidth > (widths.get(x) ?? grown.columns[x].size)) widths.set(x, minWidth);
+      // A column never grows past the one that it repeats, whose width a person set.
+      const { size: like } = t.columns[at(lane, start[dir] + from).x];
+      const width = Math.min(Cell.REGISTRY[config.variant].minWidth ?? 0, like);
+      if (width > (widths.get(x) ?? grown.columns[x].size)) widths.set(x, width);
     }
   }
   widths.forEach((size, x) =>

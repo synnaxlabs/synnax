@@ -170,6 +170,16 @@ export const mapChannels = (
   }
 };
 
+/** @returns the channel in each slot of the config. An empty slot has 0. */
+export const channelsOf = (config: Config): Map<string, channel.Key> => {
+  const channels = new Map<string, channel.Key>();
+  mapChannels(config, (key, slot) => {
+    channels.set(slot, key);
+    return key;
+  });
+  return channels;
+};
+
 /** @returns the text that the cell itself holds, or null for a type that has none. */
 export const textOf = (config: Config): string | null => {
   switch (config.variant) {

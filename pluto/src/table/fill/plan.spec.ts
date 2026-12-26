@@ -225,6 +225,13 @@ describe("a fill of a table", () => {
       expect(shown(plan, channels)[1]).toEqual(["none"]);
     });
 
+    it("should stay empty after a deleted channel", () => {
+      const t = tableOf([[readout(channelOf("ht_1"))], [text()]]);
+      const plan = fill(t, ["a1"], 1);
+      expect(plan.next.rows[1].cells[0].config).toMatchObject({ channel: 0 });
+      expect(plan.cells[0].labels).toEqual([{ text: "No channel", empty: true }]);
+    });
+
     it("should have no label until its name is looked up", () => {
       const t = tableOf([[readout(HT_1)], [text()]]);
       const plan = Fill.planOf(t, {
@@ -338,6 +345,33 @@ describe("a fill of a table", () => {
       ]);
       expect(plan.next.columns.map(({ size }) => size)).toEqual([WIDTH, WIDTH, WIDTH]);
     });
+  });
+
+  describe("the width of a column", () => {
+    const button = (): Content => ({ config: { variant: "button", label: "Vent" } });
+    const { minWidth = 0 } = Table.Cell.REGISTRY.button;
+    const widths = (t: table.Table, direction: "x" | "y"): number[] =>
+      fill(t, ["a1"], 1, { direction }).next.columns.map(({ size }) => size);
+
+    it("should grow for a control that needs the room", () => {
+      const t = tableOf([[button(), text()]]);
+      t.columns[0].size = minWidth + 50;
+      t.columns[1].size = minWidth - 20;
+      expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should stay as a person set it for the same control", () => {
+      const t = tableOf([[button()], [text()]]);
+      t.columns[0].size = minWidth - 20;
+      expect(widths(t, "y")).toEqual([minWidth - 20]);
+    });
+  });
+
+  it("should pass over a row that is short of cells", () => {
+    const t = tableOf([[text("a"), text("1")], [text("b")], [text("c"), text("")]]);
+    const plan = fill(t, ["b1"], 2);
+    expect(plan.cells.map(({ key }) => key)).toEqual(["b3"]);
+    expect(shown(plan)).toEqual([["a", "1"], ["b"], ["c", "1"]]);
   });
 
   it("should do nothing to a selection that is no block, or with no distance", () => {
