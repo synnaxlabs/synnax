@@ -76,12 +76,6 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if bv.Project != nil {
-		w.Bool(true)
-		w.Write((*bv.Project)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(bv.Reads != nil)
 	if bv.Reads != nil {
 		w.Uint32(uint32(len(bv.Reads)))
@@ -95,6 +89,12 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 		for i := range bv.Writes {
 			w.Uint32(uint32(bv.Writes[i]))
 		}
+	}
+	if bv.Project != nil {
+		w.Bool(true)
+		w.Write((*bv.Project)[:])
+	} else {
+		w.Bool(false)
 	}
 	return nil
 }
@@ -122,19 +122,6 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			bv.Directory = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv project.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			bv.Project = &hv
 		}
 	}
 	{
@@ -179,6 +166,19 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 					bv.Writes[i] = channel.Key(rawV)
 				}
 			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bv.Project = &hv
 		}
 	}
 	return nil

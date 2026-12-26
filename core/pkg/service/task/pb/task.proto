@@ -38,28 +38,28 @@ message StatusDetails {
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
 message Task {
-  reserved 3;
+  reserved 9;
   // key is the unique identifier for this task.
   string key = 1;
   // rack is the key of the rack this task deploys to. Absent for a draft that has not
   // been assigned a rack; required to start.
   optional uint32 rack = 2;
   // name is a human-readable name for the task.
-  string name = 4;
+  string name = 3;
   // type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
   // Determines which hardware integration handles the task.
-  string type = 5;
+  string type = 4;
   // config is task-specific configuration stored as JSON. Structure varies by task
   // type.
-  google.protobuf.Struct config = 6;
+  google.protobuf.Struct config = 5;
   // config_hash is the Core-assigned hash of config, rewritten on every write and
   // ignored on writes from clients. Compare against a status's config_hash to detect
   // drift.
-  string config_hash = 7;
+  string config_hash = 6;
   // internal is true if this is an internal system task.
-  bool internal = 8;
+  bool internal = 7;
   // status is the current execution status of the task.
-  optional .service.status.pb.Status status = 9;
+  optional .service.status.pb.Status status = 8;
 }
 message WhereList {
   repeated Where values = 1;
@@ -91,7 +91,7 @@ message RackKeySet {
 
 // Where is a filter that selects tasks.
 message Where {
-  reserved 9;
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -109,11 +109,11 @@ message Where {
   // on_rack matches the tasks on a rack, or the drafts on no rack when false.
   optional bool on_rack = 8;
   // internal selects by internal.
-  optional .x.filter.pb.Bool internal = 10;
+  optional .x.filter.pb.Bool internal = 9;
   // arcs matches the tasks that run any of the Arcs with the given keys.
-  UuidList arcs = 11;
+  UuidList arcs = 10;
   // icds matches the tasks that use any of the ICDs with the given keys.
-  UuidList icds = 12;
+  UuidList icds = 11;
 }
 
 // Command is a command to execute on a task in the Driver system.

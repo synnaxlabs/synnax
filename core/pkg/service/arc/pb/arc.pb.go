@@ -206,11 +206,11 @@ type Base struct {
 	// reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
-	Reads []uint32 `protobuf:"varint,6,rep,packed,name=reads,proto3" json:"reads,omitempty"`
+	Reads []uint32 `protobuf:"varint,5,rep,packed,name=reads,proto3" json:"reads,omitempty"`
 	// writes are the channels that the Arc writes, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions write, since
 	// each node config holds its own.
-	Writes        []uint32 `protobuf:"varint,7,rep,packed,name=writes,proto3" json:"writes,omitempty"`
+	Writes        []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1037,10 +1037,10 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
 	"\x06source\x18\x03 \x01(\v2\x16.service.arc.pb.SourceR\x06source\x12!\n" +
 	"\tdirectory\x18\x04 \x01(\tH\x00R\tdirectory\x88\x01\x01\x12\x14\n" +
-	"\x05reads\x18\x06 \x03(\rR\x05reads\x12\x16\n" +
-	"\x06writes\x18\a \x03(\rR\x06writesB\f\n" +
+	"\x05reads\x18\x05 \x03(\rR\x05reads\x12\x16\n" +
+	"\x06writes\x18\x06 \x03(\rR\x06writesB\f\n" +
 	"\n" +
-	"_directoryJ\x04\b\x05\x10\x06\"v\n" +
+	"_directoryJ\x04\b\a\x10\b\"v\n" +
 	"\x06Change\x12(\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x14.service.arc.pb.TypeR\x04type\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12.\n" +

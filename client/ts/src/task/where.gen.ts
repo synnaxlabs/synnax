@@ -28,7 +28,7 @@ import {
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "onRack" | "projects" | "arcs" | "icds"
+  "onRack" | "arcs" | "icds" | "projects"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -69,14 +69,14 @@ const inputsShape = {
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
   /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
   onRack: z.boolean().exactOptional(),
-  /** projects matches the tasks in any of the given projects. */
-  projects: filter.listInputZ(project.keyZ).exactOptional(),
   /** internal selects by internal. */
   internal: filter.boolInputZ.exactOptional(),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
   arcs: filter.listInputZ(z.uuid()).exactOptional(),
   /** icds matches the tasks that use any of the ICDs with the given keys. */
   icds: filter.listInputZ(z.uuid()).exactOptional(),
+  /** projects matches the tasks in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -118,10 +118,10 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "type",
         "rack",
         "onRack",
-        "projects",
         "internal",
         "arcs",
         "icds",
+        "projects",
       ]),
     );
 
@@ -129,10 +129,10 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 export const LIST_FIELDS: readonly string[] = [
   "key",
   "rack",
-  "project",
   "name",
   "type",
   "internal",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

@@ -21,11 +21,6 @@ Type = v4.Type
 Source = v4.Source
 
 Base struct extends v4.Base {
-    project project.Key?  {
-        @doc value """
-            is the project that holds the Arc. Absent when the Arc is Core-wide.
-        """
-    }
     reads   channel.Key[] = [] {
         @doc value """
             are the channels that the Arc reads, as the last compile of its source that
@@ -38,6 +33,11 @@ Base struct extends v4.Base {
             are the channels that the Arc writes, as the last compile of its source that
             succeeded found them. A graph holds only the channels its functions write,
             since each node config holds its own.
+        """
+    }
+    project project.Key?  {
+        @doc value """
+            is the project that holds the Arc. Absent when the Arc is Core-wide.
         """
     }
 }

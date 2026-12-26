@@ -33,9 +33,9 @@ var (
 		Name:      "test_2",
 		Source:    v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
 		Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
-		Reads:     []channel.Key{channel.Key(9)},
-		Writes:    []channel.Key{channel.Key(10)},
+		Reads:     []channel.Key{channel.Key(8)},
+		Writes:    []channel.Key{channel.Key(9)},
+		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 	}
 )
 
@@ -80,9 +80,9 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: nil,
-				Project:   nil,
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
+				Project:   nil,
 			}),
 			Entry("empty collections", v5.Base{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -93,9 +93,9 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			}),
 		)
 	})
@@ -193,9 +193,9 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: nil,
-			Project:   nil,
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
+			Project:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -213,9 +213,9 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
-			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -28,12 +28,6 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if t.Project != nil {
-		w.Bool(true)
-		w.Write((*t.Project)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.String(t.Name)
 	w.String(t.Type)
 	{
@@ -45,6 +39,12 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 	}
 	w.String(t.ConfigHash)
 	w.Bool(t.Internal)
+	if t.Project != nil {
+		w.Bool(true)
+		w.Write((*t.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -71,19 +71,6 @@ func (t *Task) DecodeOrc(r *orc.Reader) error {
 			t.Rack = &hv
 		}
 	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv project.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			t.Project = &hv
-		}
-	}
 	if t.Name, err = r.String(); err != nil {
 		return err
 	}
@@ -104,6 +91,19 @@ func (t *Task) DecodeOrc(r *orc.Reader) error {
 	}
 	if t.Internal, err = r.Bool(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			t.Project = &hv
+		}
 	}
 	return nil
 }

@@ -137,10 +137,10 @@ class Where(BaseModel):
         type: Selects by type.
         rack: Selects by rack.
         on_rack: Matches the tasks on a rack, or the drafts on no rack when false.
-        projects: Matches the tasks in any of the given projects.
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
+        projects: Matches the tasks in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -153,12 +153,12 @@ class Where(BaseModel):
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     on_rack: bool | None = None
-    projects: list[project_.Key] | None = None
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("projects", "arcs", "icds", mode="before")
+    @field_validator("arcs", "icds", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -177,10 +177,10 @@ WhereInput = TypedDict(
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "on_rack": bool,
-        "projects": project_.Key | list[project_.Key],
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -287,7 +287,6 @@ class Payload(BaseModel):
         key: Is the unique identifier for this task.
         rack: Is the key of the rack this task deploys to. Absent for a draft that has
             not been assigned a rack; required to start.
-        project: Is the project that holds the task. Absent when the task is Core-wide.
         name: Is a human-readable name for the task.
         type: Is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
@@ -298,17 +297,18 @@ class Payload(BaseModel):
             detect drift.
         internal: Is true if this is an internal system task.
         status: Is the current execution status of the task.
+        project: Is the project that holds the task. Absent when the task is Core-wide.
     """
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
-    project: project_.Key | None = None
     name: str = Field(min_length=1)
     type: str
     config: dict[str, JsonValue] = Field(default_factory=dict)
     config_hash: str = ""
     internal: bool = False
     status: Status | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

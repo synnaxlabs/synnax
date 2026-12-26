@@ -70,8 +70,6 @@ type Base struct {
 	Source Source `json:"source" msgpack:"source"`
 	// Directory is the key of the directory that holds the Arc.
 	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
-	// Project is the project that holds the Arc. Absent when the Arc is Core-wide.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.
@@ -80,6 +78,8 @@ type Base struct {
 	// that succeeded found them. A graph holds only the channels its functions write,
 	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
+	// Project is the project that holds the Arc. Absent when the Arc is Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

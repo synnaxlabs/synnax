@@ -58,11 +58,6 @@ Task struct<
         """
         @validate min 1
     }
-    project     project.Key?        {
-        @doc value """
-            is the project that holds the task. Absent when the task is Core-wide.
-        """
-    }
     name        string              {
         @doc value "is a human-readable name for the task."
     }
@@ -90,6 +85,11 @@ Task struct<
     status      Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
+    }
+    project     project.Key?        {
+        @doc value """
+            is the project that holds the task. Absent when the task is Core-wide.
+        """
     }
 
     @doc value     """

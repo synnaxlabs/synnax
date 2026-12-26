@@ -179,8 +179,6 @@ const baseZSchema = z.object({
   source: sourceZ.prefault({ mode: "text" }),
   /** directory is the key of the directory that holds the Arc. */
   directory: z.uuid().optional(),
-  /** project is the project that holds the Arc. Absent when the Arc is Core-wide. */
-  project: project.keyZ.optional(),
   /**
    * reads are the channels that the Arc reads, as the last compile of its source that
    * succeeded found them. A graph holds only the channels its functions read, since
@@ -193,6 +191,8 @@ const baseZSchema = z.object({
    * each node config holds its own.
    */
   writes: channel.keyZ.array().default(() => []),
+  /** project is the project that holds the Arc. Absent when the Arc is Core-wide. */
+  project: project.keyZ.optional(),
 });
 type BaseZSchema = typeof baseZSchema;
 export interface BaseZ extends BaseZSchema {}

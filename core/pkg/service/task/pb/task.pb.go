@@ -129,21 +129,21 @@ type Task struct {
 	// been assigned a rack; required to start.
 	Rack *uint32 `protobuf:"varint,2,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// name is a human-readable name for the task.
-	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
 	// Determines which hardware integration handles the task.
-	Type string `protobuf:"bytes,5,opt,name=type,proto3" json:"type,omitempty"`
+	Type string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
 	// config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config *structpb.Struct `protobuf:"bytes,6,opt,name=config,proto3" json:"config,omitempty"`
+	Config *structpb.Struct `protobuf:"bytes,5,opt,name=config,proto3" json:"config,omitempty"`
 	// config_hash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
-	ConfigHash string `protobuf:"bytes,7,opt,name=config_hash,json=configHash,proto3" json:"config_hash,omitempty"`
+	ConfigHash string `protobuf:"bytes,6,opt,name=config_hash,json=configHash,proto3" json:"config_hash,omitempty"`
 	// internal is true if this is an internal system task.
-	Internal bool `protobuf:"varint,8,opt,name=internal,proto3" json:"internal,omitempty"`
+	Internal bool `protobuf:"varint,7,opt,name=internal,proto3" json:"internal,omitempty"`
 	// status is the current execution status of the task.
-	Status        *pb.Status `protobuf:"bytes,9,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -498,11 +498,11 @@ type Where struct {
 	// on_rack matches the tasks on a rack, or the drafts on no rack when false.
 	OnRack *bool `protobuf:"varint,8,opt,name=on_rack,json=onRack,proto3,oneof" json:"on_rack,omitempty"`
 	// internal selects by internal.
-	Internal *pb1.Bool `protobuf:"bytes,10,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
+	Internal *pb1.Bool `protobuf:"bytes,9,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
 	// arcs matches the tasks that run any of the Arcs with the given keys.
-	Arcs *UuidList `protobuf:"bytes,11,opt,name=arcs,proto3" json:"arcs,omitempty"`
+	Arcs *UuidList `protobuf:"bytes,10,opt,name=arcs,proto3" json:"arcs,omitempty"`
 	// icds matches the tasks that use any of the ICDs with the given keys.
-	Icds          *UuidList `protobuf:"bytes,12,opt,name=icds,proto3" json:"icds,omitempty"`
+	Icds          *UuidList `protobuf:"bytes,11,opt,name=icds,proto3" json:"icds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -725,15 +725,16 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x04Task\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x17\n" +
 	"\x04rack\x18\x02 \x01(\rH\x00R\x04rack\x88\x01\x01\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\x12\x12\n" +
-	"\x04type\x18\x05 \x01(\tR\x04type\x12/\n" +
-	"\x06config\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x06config\x12\x1f\n" +
-	"\vconfig_hash\x18\a \x01(\tR\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04type\x18\x04 \x01(\tR\x04type\x12/\n" +
+	"\x06config\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x06config\x12\x1f\n" +
+	"\vconfig_hash\x18\x06 \x01(\tR\n" +
 	"configHash\x12\x1a\n" +
-	"\binternal\x18\b \x01(\bR\binternal\x126\n" +
-	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
+	"\binternal\x18\a \x01(\bR\binternal\x126\n" +
+	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\a\n" +
 	"\x05_rackB\t\n" +
-	"\a_statusJ\x04\b\x03\x10\x04\";\n" +
+	"\a_statusJ\x04\b\t\x10\n" +
+	"\";\n" +
 	"\tWhereList\x12.\n" +
 	"\x06values\x18\x01 \x03(\v2\x16.service.task.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -758,10 +759,10 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x04type\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04type\x88\x01\x01\x124\n" +
 	"\x04rack\x18\a \x01(\v2\x1b.service.task.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12\x1c\n" +
 	"\aon_rack\x18\b \x01(\bH\x05R\x06onRack\x88\x01\x01\x122\n" +
-	"\binternal\x18\n" +
-	" \x01(\v2\x11.x.filter.pb.BoolH\x06R\binternal\x88\x01\x01\x12-\n" +
-	"\x04arcs\x18\v \x01(\v2\x19.service.task.pb.UuidListR\x04arcs\x12-\n" +
-	"\x04icds\x18\f \x01(\v2\x19.service.task.pb.UuidListR\x04icdsB\x06\n" +
+	"\binternal\x18\t \x01(\v2\x11.x.filter.pb.BoolH\x06R\binternal\x88\x01\x01\x12-\n" +
+	"\x04arcs\x18\n" +
+	" \x01(\v2\x19.service.task.pb.UuidListR\x04arcs\x12-\n" +
+	"\x04icds\x18\v \x01(\v2\x19.service.task.pb.UuidListR\x04icdsB\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
@@ -769,8 +770,7 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\x05_rackB\n" +
 	"\n" +
 	"\b_on_rackB\v\n" +
-	"\t_internalJ\x04\b\t\x10\n" +
-	"\"\xa9\x01\n" +
+	"\t_internalJ\x04\b\f\x10\r\"\xa9\x01\n" +
 	"\aCommand\x12\x12\n" +
 	"\x04task\x18\x01 \x01(\tR\x04task\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x10\n" +

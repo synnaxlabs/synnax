@@ -112,12 +112,12 @@ type Where struct {
 	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
 	// OnRack matches the tasks on a rack, or the drafts on no rack when false.
 	OnRack *bool `json:"on_rack,omitzero" msgpack:"on_rack,omitempty"`
-	// Projects matches the tasks in any of the given projects.
-	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 	// Internal selects by internal.
 	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
 	// Arcs matches the tasks that run any of the Arcs with the given keys.
 	Arcs []uuid.UUID `json:"arcs,omitzero" msgpack:"arcs,omitempty"`
 	// ICDs matches the tasks that use any of the ICDs with the given keys.
 	ICDs []uuid.UUID `json:"icds,omitzero" msgpack:"icds,omitempty"`
+	// Projects matches the tasks in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

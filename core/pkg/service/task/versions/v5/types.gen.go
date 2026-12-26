@@ -62,8 +62,6 @@ type Task struct {
 	// Rack is the key of the rack this task deploys to. Absent for a draft that has not
 	// been assigned a rack; required to start.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
-	// Project is the project that holds the task. Absent when the task is Core-wide.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Name is a human-readable name for the task.
 	Name string `json:"name" msgpack:"name"`
 	// Type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
@@ -80,6 +78,8 @@ type Task struct {
 	Internal bool `json:"internal" msgpack:"internal"`
 	// Status is the current execution status of the task.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the task. Absent when the task is Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
