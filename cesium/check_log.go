@@ -420,19 +420,12 @@ func (e *engine) usersOf(
 	if err != nil {
 		return nil, err
 	}
+	chs := []*state.Channel{nil}
 	for _, u := range records {
-		i, ok := slices.BinarySearchFunc(
-			snap.Channels,
-			u.Key,
-			func(ch *state.Channel, key ChannelKey) int {
-				return cmp.Compare(ch.Key, key)
-			},
-		)
-		if !ok {
-			continue
-		}
-		ch, part := snap.Channels[i], u.Segment.Part
-		if ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
+		// A channel of a snapshot has no parts and no kills.
+		e.state.Load([]uint32{u.Key}, chs)
+		ch, part := chs[0], u.Segment.Part
+		if ch != nil && ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest &&
 			!slices.ContainsFunc(ch.Kills, func(k state.Kill) bool {
 				return k.Segment == u.Segment.ID
 			}) {

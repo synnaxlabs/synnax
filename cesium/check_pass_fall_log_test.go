@@ -888,6 +888,27 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 	})
 
 	It(
+		"Should cut a key whose records all lie in a part with the clock that falls",
+		func(
+			ctx SpecContext,
+		) {
+			db, disk, logs, _, _ := commitDuringPass(
+				ctx,
+				[]int64{10, 20, 30, 25, 40},
+				[2]int{0, 5},
+				true,
+			)
+			Expect(logs.FilterMessage(failedCheck).AllUntimed()).To(BeEmpty())
+			Expect(counted(logs, riseCut)()).To(Equal(1))
+			Expect(valuesAt(ctx, db, 25)).To(BeEmpty())
+			Expect(valuesAt(ctx, db, 30)).To(Equal([]int32{3}))
+			Expect(valuesAt(ctx, db, 40)).To(Equal([]int32{5}))
+			Expect(checkFiles(disk, 1, 2)).
+				To(Equal(map[cesium.ChannelKey]int{1: 1, 2: 1}))
+		},
+	)
+
+	It(
 		"Should refuse a delete that cuts a pointer above its last stamp until the pass "+
 			"checks the clock",
 		func(ctx SpecContext) {
