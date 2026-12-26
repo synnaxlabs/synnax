@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
+	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/union"
 	"github.com/synnaxlabs/x/validate"
@@ -29,7 +30,7 @@ var _ = Describe("Writer", func() {
 	// exercised. Reducer behavior is covered in actions_test.go.
 	seed := func(ctx SpecContext) table.Table {
 		GinkgoHelper()
-		s := table.Table{
+		s := defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "test",
 			Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{
@@ -37,7 +38,7 @@ var _ = Describe("Writer", func() {
 				cell("b", textCfg("B")),
 			}}},
 			Columns: []table.Column{{Key: "c0", Size: 80}, {Key: "c1", Size: 100}},
-		}
+		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
@@ -56,12 +57,12 @@ var _ = Describe("Writer", func() {
 	Describe("Create", func() {
 		It("Should create a Table", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			t := table.Table{
+			t := defaults.Fill(table.Table{
 				Project: &proj.Key,
 				Name:    "test",
 				Rows:    []table.Row{row("r0", 30, textCfg("hello"), "a")},
 				Columns: []table.Column{{Key: "c0", Size: 80}},
-			}
+			})
 			Expect(svc.NewWriter(tx).Create(ctx, &t)).To(Succeed())
 			Expect(t.Key).ToNot(Equal(uuid.Nil()))
 		})
@@ -70,7 +71,7 @@ var _ = Describe("Writer", func() {
 			"Should return a validation error when the name is empty",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
-				t := table.Table{Project: &proj.Key}
+				t := defaults.Fill(table.Table{Project: &proj.Key})
 				Expect(svc.NewWriter(tx).Create(ctx, &t)).
 					To(MatchError(ContainSubstring("name: required")))
 			},
@@ -78,7 +79,9 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a table whose key exists", func(ctx SpecContext) {
 			stored := seed(ctx)
-			again := table.Table{Key: stored.Key, Project: &proj.Key, Name: "refused"}
+			again := defaults.Fill(
+				table.Table{Key: stored.Key, Project: &proj.Key, Name: "refused"},
+			)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &again)
 			})).To(SatisfyAll(
@@ -92,7 +95,7 @@ var _ = Describe("Writer", func() {
 			"Should reject a table with no project",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
-				t := table.Table{Name: "test"}
+				t := defaults.Fill(table.Table{Name: "test"})
 				Expect(
 					svc.NewWriter(tx).Create(ctx, &t),
 				).To(MatchError(ContainSubstring(
@@ -105,12 +108,12 @@ var _ = Describe("Writer", func() {
 			"Should reject a table whose rows, columns, or cells share a key",
 			func(ctx SpecContext, rows []table.Row, cols []table.Column, msg string) {
 				tx := DeferClose(db.OpenTx())
-				t := table.Table{
+				t := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "test",
 					Rows:    rows,
 					Columns: cols,
-				}
+				})
 				Expect(svc.NewWriter(tx).Create(ctx, &t)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(msg),
@@ -143,7 +146,7 @@ var _ = Describe("Writer", func() {
 			"Should reject a row that does not hold one cell per column",
 			func(ctx SpecContext) {
 				tx := DeferClose(db.OpenTx())
-				t := table.Table{
+				t := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "test",
 					Rows: []table.Row{
@@ -157,7 +160,7 @@ var _ = Describe("Writer", func() {
 						{Key: "c0", Size: 80},
 						{Key: "c1", Size: 80},
 					},
-				}
+				})
 				Expect(svc.NewWriter(tx).Create(ctx, &t)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -173,7 +176,7 @@ var _ = Describe("Writer", func() {
 				tx := DeferClose(db.OpenTx())
 				rec := &Recorder[table.Key, table.Action]{}
 				DeferCleanup(svc.OnAction(rec.Record))
-				v := table.Table{Project: &proj.Key, Name: "broadcast"}
+				v := defaults.Fill(table.Table{Project: &proj.Key, Name: "broadcast"})
 				Expect(
 					svc.NewWriter(tx).WithDispatchKey("dk-1").Create(ctx, &v),
 				).To(Succeed())
@@ -194,7 +197,7 @@ var _ = Describe("Writer", func() {
 				rec := &Recorder[table.Key, table.Action]{}
 				DeferCleanup(svc.OnAction(rec.Record))
 				uncommitted := db.OpenTx()
-				v := table.Table{Project: &proj.Key, Name: "discarded"}
+				v := defaults.Fill(table.Table{Project: &proj.Key, Name: "discarded"})
 				Expect(
 					svc.NewWriter(uncommitted).Create(ctx, &v),
 				).To(Succeed())
@@ -213,10 +216,11 @@ var _ = Describe("Writer", func() {
 			edit(&v)
 			cfg.Variant = v
 			t := table.Table{
-				Project: &proj.Key,
-				Name:    "test",
-				Rows:    []table.Row{row("r0", 30, cfg, "a")},
-				Columns: []table.Column{{Key: "c0", Size: 80}},
+				Project:   &proj.Key,
+				Name:      "test",
+				Rows:      []table.Row{row("r0", 30, cfg, "a")},
+				Columns:   []table.Column{{Key: "c0", Size: 80}},
+				Gridlines: table.GridlinesAlways,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
@@ -241,8 +245,8 @@ var _ = Describe("Writer", func() {
 		It("Should create multiple tables", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			tables := []table.Table{
-				{Name: "table-1", Project: &proj.Key},
-				{Name: "table-2", Project: &proj.Key},
+				defaults.Fill(table.Table{Name: "table-1", Project: &proj.Key}),
+				defaults.Fill(table.Table{Name: "table-2", Project: &proj.Key}),
 			}
 			Expect(svc.NewWriter(tx).CreateMany(ctx, &tables)).To(Succeed())
 
@@ -260,7 +264,7 @@ var _ = Describe("Writer", func() {
 			tx := DeferClose(db.OpenTx())
 			dest := project.Project{Name: "destination"}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &dest)).To(Succeed())
-			v := table.Table{Project: &proj.Key, Name: "moved"}
+			v := defaults.Fill(table.Table{Project: &proj.Key, Name: "moved"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, v.Key, setProject(dest.Key))).
 				To(BeEmpty())
@@ -274,7 +278,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should reject a project that does not exist", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			v := table.Table{Project: &proj.Key, Name: "stuck"}
+			v := defaults.Fill(table.Table{Project: &proj.Key, Name: "stuck"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, v.Key, setProject(uuid.New()))).
 				Error().To(MatchError(ContainSubstring("does not exist")))
@@ -285,7 +289,7 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should reject an action that leaves the table invalid",
 			func(ctx SpecContext) {
-				s := table.Table{Project: &proj.Key, Name: "test"}
+				s := defaults.Fill(table.Table{Project: &proj.Key, Name: "test"})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &s)
 				})).To(Succeed())
@@ -325,12 +329,12 @@ var _ = Describe("Writer", func() {
 		DescribeTable(
 			"Should reject an action that sets a readout cell outside its bounds",
 			func(ctx SpecContext, field string, value any, msg string) {
-				s := table.Table{
+				s := defaults.Fill(table.Table{
 					Project: &proj.Key,
 					Name:    "test",
 					Rows:    []table.Row{row("r0", 30, valueCfg(""), "a")},
 					Columns: []table.Column{{Key: "c0", Size: 80}},
-				}
+				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &s)
 				})).To(Succeed())
@@ -406,11 +410,11 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should reject a create without changing the table it names",
 			func(ctx SpecContext) {
-				target := table.Table{Project: &proj.Key, Name: "target"}
+				target := defaults.Fill(table.Table{Project: &proj.Key, Name: "target"})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &target)
 				})).To(Succeed())
-				other := table.Table{Project: &proj.Key, Name: "other"}
+				other := defaults.Fill(table.Table{Project: &proj.Key, Name: "other"})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &other)
 				})).To(Succeed())
@@ -429,7 +433,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		It("Should rename a Table via a Rename action", func(ctx SpecContext) {
-			s := table.Table{Project: &proj.Key, Name: "test"}
+			s := defaults.Fill(table.Table{Project: &proj.Key, Name: "test"})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &s)
 			})).To(Succeed())

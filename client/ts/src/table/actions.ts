@@ -60,23 +60,27 @@ const move = <T>(items: T[], from: number, to: number): void => {
 };
 
 // expandTemplate returns count replicas of template with keys derived via deriveKey.
-// Each replica holds its own copy of the config, as an edit to one changes it in place.
+// Each replica is its own copy, as an edit to one changes it in place.
 const expandTemplate = (template: Cell, count: number): Cell[] =>
   Array.from({ length: count }, (_, i) => ({
+    ...structuredClone(template),
     key: deriveKey(template.key, i),
-    config: structuredClone(template.config),
   }));
 
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders"]);
 
-// A path into the rows goes into the config of one cell. The result targets the cell.
+// A path into the rows goes into the config, fill, or borders of one cell. The result
+// targets the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
   if (path[0] !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
-  if (path.length < 5 || path[2] !== CELLS_FIELD || path[4] !== CONFIG_FIELD)
-    throw new Error("[Table] - a path into rows must go into the config of one cell");
+  if (path.length < 5 || path[2] !== CELLS_FIELD || !CELL_FIELDS.has(path[4]))
+    throw new Error(
+      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+    );
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;
   return { ...result, targets: [path[3]] };

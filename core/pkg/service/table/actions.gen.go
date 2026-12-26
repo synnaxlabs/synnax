@@ -138,27 +138,28 @@ type MoveColPayload struct {
 	To  uint32 `json:"to" msgpack:"to"`
 }
 
-// SetCellPayload replaces the config of the cell with the key cell.key. No-op if no row
-// holds a cell with that key.
+// SetCellPayload replaces the config of the cell with the key cell.key, and keeps its
+// fill and borders. No-op if no row holds a cell with that key.
 type SetCellPayload struct {
 	Cell Cell `json:"cell" msgpack:"cell"`
 }
 
 // EraseCellsPayload erases the cells whose keys are in cells. Any row whose every cell
 // is in the selection is removed entirely; same for columns. Cells that survive that
-// row/column removal have their config replaced with the template, keeping their
-// original keys. Keys that no row holds are skipped.
+// row/column removal have their config replaced with the template, keeping their keys,
+// fills, and borders. Keys that no row holds are skipped.
 type EraseCellsPayload struct {
 	Cells    []string   `json:"cells" msgpack:"cells"`
 	Template CellConfig `json:"template" msgpack:"template"`
 }
 
-// SetPayload replaces the value at a path in the table's name, group, or project, or in
-// the config of a cell. No-op when no row holds the cell.
+// SetPayload replaces the value at a path in the table's name, group, project, or
+// gridlines, or in the config, fill, or borders of a cell. No-op when no row holds the
+// cell.
 type SetPayload patch.Set
 
-// RemovePayload removes the table's group or project, or an entry or field in the
-// config of a cell. No-op when no row holds the cell.
+// RemovePayload removes the table's group, project, or gridlines, or an entry or field
+// in the config, fill, or borders of a cell. No-op when no row holds the cell.
 type RemovePayload patch.Remove
 
 // InsertPayload adds an entry to a list in the config of a cell. No-op when no row

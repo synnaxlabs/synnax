@@ -57,13 +57,6 @@ CellConfig union on variant {
         align      FlexAlignment = FlexAlignmentCenter {
             @doc value "is the alignment of the cell text along the row axis."
         }
-        fill_color color.Ref?    {
-            @doc value """
-                is the background color of the cell, a named color or a fixed color.
-                When absent the theme picks the fill; a fully transparent value paints
-                nothing.
-            """
-        }
         text_color color.Ref?    {
             @doc value """
                 is the color of the cell text, a named color or a fixed color. When
@@ -77,7 +70,13 @@ CellConfig union on variant {
         level           text.Level = text.LevelH5 {
             @doc value "is the typography level of the displayed content."
         }
-        staleness_color color.Ref? {
+        location        spatial.LocationXY? {
+            @doc value """
+                is where the cell places its content. Absent places it in the center, or
+                at the left center beside a visible sparkline.
+            """
+        }
+        staleness_color color.Ref?          {
             @doc value """
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
@@ -118,11 +117,22 @@ CellConfig union on variant {
 }
 
 Cell struct {
-    key    string     {
+    key        string     {
         @doc value "is the unique identifier for this cell within the table."
     }
-    config CellConfig {
+    config     CellConfig {
         @doc value "is the content the cell draws and its settings."
+        @patch
+    }
+    fill_color color.Ref? {
+        @doc value """
+            is the fill behind the cell, a named color or a fixed color. Absent paints
+            no fill.
+        """
+        @patch
+    }
+    borders    Borders = {} {
+        @doc value "are the lines on the edges of the cell."
         @patch
     }
 
@@ -159,36 +169,40 @@ Column struct {
 }
 
 Table struct {
-    key     Key = create {
+    key       Key = create {
         @doc value "is the unique identifier for this table."
         @key
     }
-    name    string       {
+    name      string       {
         @doc value         "is a human-readable name for the table."
         @index sorted
         @patch
         @search
         @validate required
     }
-    rows    Row[] = [] {
+    rows      Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
         @patch
     }
-    columns Column[] = [] {
+    columns   Column[] = [] {
         @doc value "are the table columns in display order, left to right."
     }
-    group   group.Key?   {
+    group     group.Key?   {
         @doc value     "is the group the table sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project project.Key? {
+    project   project.Key? {
         @doc value     "is the project that holds the table."
         @patch
         @ref kind      place
         @ref on_delete cascade
+    }
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
     }
 
     action Create {
@@ -314,8 +328,8 @@ Table struct {
         cell Cell
 
         @doc value """
-            replaces the config of the cell with the key cell.key. No-op if no row holds
-            a cell with that key.
+            replaces the config of the cell with the key cell.key, and keeps its fill
+            and borders. No-op if no row holds a cell with that key.
         """
     }
 
@@ -327,21 +341,22 @@ Table struct {
             erases the cells whose keys are in cells. Any row whose every cell is in the
             selection is removed entirely; same for columns. Cells that survive that
             row/column removal have their config replaced with the template, keeping
-            their original keys. Keys that no row holds are skipped.
+            their keys, fills, and borders. Keys that no row holds are skipped.
         """
     }
 
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the table's name, group, or project, or in
-            the config of a cell. No-op when no row holds the cell.
+            replaces the value at a path in the table's name, group, project, or
+            gridlines, or in the config, fill, or borders of a cell. No-op when no row
+            holds the cell.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
-            removes the table's group or project, or an entry or field in the config of
-            a cell. No-op when no row holds the cell.
+            removes the table's group, project, or gridlines, or an entry or field in
+            the config, fill, or borders of a cell. No-op when no row holds the cell.
         """
     }
 
@@ -404,15 +419,6 @@ Sparkline struct {
     visible         bool = false {
         @doc value "is true when the cell draws the sparkline."
     }
-    value_location  spatial.LocationXY = {
-        x = spatial.XCenterLocationLeft,
-        y = spatial.YCenterLocationCenter
-    } {
-        @doc value """
-            is where the cell places its value while the sparkline is visible. A hidden
-            sparkline leaves the value in the center.
-        """
-    }
     overlaid        bool = false {
         @doc value """
             is true when the sparkline fills the cell behind the value. When false, it
@@ -442,4 +448,71 @@ Sparkline struct {
 
     @doc value  "is a small plot of recent samples, which a readout cell draws."
     @go marshal
+}
+
+LineStyle enum {
+    solid  = "solid" {
+        @doc value "draws an unbroken line."
+    }
+    dashed = "dashed" {
+        @doc value "draws a dashed line."
+    }
+    dotted = "dotted" {
+        @doc value "draws a dotted line."
+    }
+    none   = "none" {
+        @doc value "draws no line, and hides the gridline."
+    }
+
+    @doc value "is how a line is drawn."
+}
+
+Line struct {
+    style LineStyle = LineStyleSolid {
+        @doc value "is how the line is drawn."
+    }
+    width uint8 = 1 {
+        @doc value "is the width of the line in pixels."
+    }
+    color color.Ref? {
+        @doc value """
+            is the color of the line, a named color or a fixed color. Absent takes the
+            color from the theme.
+        """
+    }
+
+    @doc value  "is a line on one edge of a cell."
+    @go marshal
+}
+
+Borders struct {
+    top    Line? {
+        @doc value "is the line on the top edge. Absent shows the gridline."
+    }
+    right  Line? {
+        @doc value "is the line on the right edge. Absent shows the gridline."
+    }
+    bottom Line? {
+        @doc value "is the line on the bottom edge. Absent shows the gridline."
+    }
+    left   Line? {
+        @doc value "is the line on the left edge. Absent shows the gridline."
+    }
+
+    @doc value  "are the lines on the edges of a cell."
+    @go marshal
+}
+
+Gridlines enum {
+    always  = "always" {
+        @doc value "shows the gridlines at all times."
+    }
+    editing = "editing" {
+        @doc value "shows the gridlines only while a person edits the table."
+    }
+    never   = "never" {
+        @doc value "never shows the gridlines."
+    }
+
+    @doc value "is when a table shows the thin lines between its cells."
 }

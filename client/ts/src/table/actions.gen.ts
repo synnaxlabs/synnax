@@ -136,8 +136,8 @@ export const moveColPayloadZ = z.object({
 export type MoveColPayload = z.infer<typeof moveColPayloadZ>;
 
 /**
- * SetCell replaces the config of the cell with the key cell.key. No-op if no row holds
- * a cell with that key.
+ * SetCell replaces the config of the cell with the key cell.key, and keeps its fill and
+ * borders. No-op if no row holds a cell with that key.
  */
 export const setCellPayloadZ = z.object({
   cell: cellZ,
@@ -148,8 +148,8 @@ export type SetCellPayload = z.infer<typeof setCellPayloadZ>;
 /**
  * EraseCells erases the cells whose keys are in cells. Any row whose every cell is in
  * the selection is removed entirely; same for columns. Cells that survive that
- * row/column removal have their config replaced with the template, keeping their
- * original keys. Keys that no row holds are skipped.
+ * row/column removal have their config replaced with the template, keeping their keys,
+ * fills, and borders. Keys that no row holds are skipped.
  */
 export const eraseCellsPayloadZ = z.object({
   cells: z
@@ -162,16 +162,16 @@ export const eraseCellsPayloadZ = z.object({
 export type EraseCellsPayload = z.infer<typeof eraseCellsPayloadZ>;
 
 /**
- * Set replaces the value at a path in the table's name, group, or project, or in the
- * config of a cell. No-op when no row holds the cell.
+ * Set replaces the value at a path in the table's name, group, project, or gridlines,
+ * or in the config, fill, or borders of a cell. No-op when no row holds the cell.
  */
 export const setPayloadZ = patch.setZ;
 
 export type SetPayload = patch.Set;
 
 /**
- * Remove removes the table's group or project, or an entry or field in the config of a
- * cell. No-op when no row holds the cell.
+ * Remove removes the table's group, project, or gridlines, or an entry or field in the
+ * config, fill, or borders of a cell. No-op when no row holds the cell.
  */
 export const removePayloadZ = patch.removeZ;
 

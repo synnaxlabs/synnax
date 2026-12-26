@@ -37,7 +37,11 @@ const row = (
 ): table.Row => ({
   key,
   size,
-  cells: Object.entries(configs).map(([k, config]) => ({ key: k, config })),
+  cells: Object.entries(configs).map(([k, config]) => ({
+    key: k,
+    config,
+    borders: {},
+  })),
 });
 
 const keysOf = (r: table.Row): string[] => r.cells.map((c) => c.key);
@@ -142,17 +146,29 @@ describe("Table", () => {
                     ],
                     smooth: true,
                   },
-                  fillColor: { type: "fixed", value: [0, 255, 0, 255] },
                   units: "psi",
                   stalenessTimeout: TimeSpan.seconds(7).nanoseconds,
+                },
+                fillColor: { type: "fixed", value: [0, 255, 0, 255] },
+                borders: {
+                  top: { style: "dashed", width: 3 },
+                  left: { style: "none" },
                 },
               },
             ],
           },
         ],
         columns: [{}],
+        gridlines: "editing",
       });
       const retrieved = await client.tables.retrieve(t.key);
+      expect(retrieved.gridlines).toEqual("editing");
+      const [cell] = retrieved.rows[0].cells;
+      expect(cell.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });
+      expect(cell.borders).toEqual({
+        top: { style: "dashed", width: 3 },
+        left: { style: "none", width: 1 },
+      });
       const cfg = configOf(retrieved, "a");
       expect(cfg?.variant).toEqual("readout");
       if (cfg?.variant !== "readout") return;
@@ -172,7 +188,6 @@ describe("Table", () => {
         ],
         smooth: true,
       });
-      expect(cfg.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });
       expect(cfg.units).toEqual("psi");
       expect(cfg.stalenessTimeout).toEqual(TimeSpan.seconds(7).nanoseconds);
     });
@@ -351,6 +366,7 @@ describe("Table", () => {
       name,
       rows: [],
       columns: [],
+      gridlines: "always",
     });
 
     const createTable2x2 = (): table.Table => ({
@@ -364,6 +380,7 @@ describe("Table", () => {
         { key: "c0", size: 80 },
         { key: "c1", size: 100 },
       ],
+      gridlines: "always",
     });
 
     const createTable3x3 = (): table.Table => {
@@ -382,6 +399,7 @@ describe("Table", () => {
           { key: "c1", size: 80 },
           { key: "c2", size: 80 },
         ],
+        gridlines: "always",
       };
     };
 
@@ -513,6 +531,7 @@ describe("Table", () => {
       const template: table.Cell = {
         key: TEMPLATE_KEY,
         config: mkText("t"),
+        borders: {},
       };
 
       test("addRow replicates the template across existing columns", () => {

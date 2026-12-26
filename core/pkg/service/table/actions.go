@@ -52,10 +52,8 @@ func deriveKey(base string, index int) string {
 func expandTemplate(template Cell, count int) []Cell {
 	cells := make([]Cell, count)
 	for i := range cells {
-		cells[i] = Cell{
-			Key:    deriveKey(template.Key, i),
-			Config: template.Config,
-		}
+		cells[i] = template
+		cells[i].Key = deriveKey(template.Key, i)
 	}
 	return cells
 }
@@ -244,8 +242,9 @@ func cellPositions(rows []Row) map[string]cellPos {
 	return pos
 }
 
-// Handle replaces the config of the cell with the key p.Cell.Key. No-op if no row holds
-// a cell with that key.
+// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
+// and
+// borders. No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
 	pos, ok := cellPositions(state.Rows)[p.Cell.Key]
 	if !ok {
@@ -257,7 +256,7 @@ func (p SetCellPayload) Handle(state Table) (Table, error) {
 
 // Handle erases the selected cells. Fully-selected rows and columns are removed
 // entirely; surviving cells in the selection take the template's config, keeping their
-// original keys. Keys that no row holds are skipped.
+// keys, fills, and borders. Keys that no row holds are skipped.
 func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	if len(p.Cells) == 0 {
 		return state, nil
@@ -306,14 +305,14 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	return state, nil
 }
 
-// Handle applies the set to the table's name, group, or project, or to the config of a
-// cell.
+// Handle applies the set to the table's name, group, project, or gridlines, or to the
+// config, fill, or borders of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
-// Handle applies the remove to the table's group or project, or to the config of a
-// cell.
+// Handle applies the remove to the table's group, project, or gridlines, or to the
+// config, fill, or borders of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }
@@ -328,9 +327,9 @@ func (p MovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Move(p))
 }
 
-// apply applies a path action to the table's name, group, or project, or to the config
-// of a cell. Any other path fails, except that a path through a row or cell that does
-// not exist does nothing.
+// apply applies a path action to a field that the schema marks as editable. Any other
+// path fails, except that a path through a row or cell that does not exist does
+// nothing.
 func apply[A patch.Action](state Table, a A) (Table, error) {
 	c, err := patch.Begin(a)
 	if err != nil {

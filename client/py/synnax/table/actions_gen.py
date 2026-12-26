@@ -123,8 +123,8 @@ class MoveColPayload(BaseModel):
 
 
 class SetCellPayload(BaseModel):
-    """Replaces the config of the cell with the key cell.key. No-op if no row holds a
-    cell with that key.
+    """Replaces the config of the cell with the key cell.key, and keeps its fill and
+    borders. No-op if no row holds a cell with that key.
     """
 
     cell: Cell
@@ -133,21 +133,22 @@ class SetCellPayload(BaseModel):
 class EraseCellsPayload(BaseModel):
     """Erases the cells whose keys are in cells. Any row whose every cell is in the
     selection is removed entirely; same for columns. Cells that survive that row/column
-    removal have their config replaced with the template, keeping their original keys.
-    Keys that no row holds are skipped.
+    removal have their config replaced with the template, keeping their keys, fills, and
+    borders. Keys that no row holds are skipped.
     """
 
     cells: list[str] = Field(default_factory=list)
     template: CellConfig
 
 
-# Replaces the value at a path in the table's name, group, or project, or in
-# the config of a cell. No-op when no row holds the cell.
+# Replaces the value at a path in the table's name, group, project, or
+# gridlines, or in the config, fill, or borders of a cell. No-op when no row
+# holds the cell.
 SetPayload = patch.Set
 
 
-# Removes the table's group or project, or an entry or field in the config of
-# a cell. No-op when no row holds the cell.
+# Removes the table's group, project, or gridlines, or an entry or field in
+# the config, fill, or borders of a cell. No-op when no row holds the cell.
 RemovePayload = patch.Remove
 
 
