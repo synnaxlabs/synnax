@@ -9,11 +9,8 @@
 
 import "@/feature/core/Service.css";
 
-import {
-  DisconnectedError,
-  installation,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type Synnax as Client } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -162,8 +159,8 @@ const Facts = ({ info, refresh }: FactsProps): ReactElement => {
       {state.addresses.length > 0 && (
         <PlatformSettings.Entry label="Address">
           <Flex.Box y gap="tiny">
-            {state.addresses.map(({ host, port }) => {
-              const address = url.formatAddress(host, port);
+            {state.addresses.map(({ host, networkHost, port }) => {
+              const address = url.formatAddress(networkHost ?? host, port);
               return <Address key={address}>{address}</Address>;
             })}
           </Flex.Box>
@@ -222,6 +219,21 @@ const SupportFileEntry = (): ReactElement => {
   );
 };
 
+interface ReadFailureProps {
+  message: string;
+  error: Error | null;
+}
+
+const ReadFailure = ({ message, error }: ReadFailureProps): ReactElement | null =>
+  error && (
+    <Status.Summary
+      level="small"
+      variant="error"
+      message={message}
+      description={error.message}
+    />
+  );
+
 const Log = ({ state }: StateProps): ReactElement => {
   const { data, error } = usePoll(retrieveLog);
   const entries = data ?? [];
@@ -242,14 +254,7 @@ const Log = ({ state }: StateProps): ReactElement => {
           Copy logs
         </Button.Copy>
       </Flex.Box>
-      {error != null && (
-        <Status.Summary
-          level="small"
-          variant="error"
-          message="Failed to read the log"
-          description={error.message}
-        />
-      )}
+      <ReadFailure message="Failed to read the log" error={error} />
       <CoreLog.View
         entries={entries}
         showDate
@@ -265,10 +270,14 @@ const Log = ({ state }: StateProps): ReactElement => {
  * service.
  */
 export const Service = (): ReactElement | null => {
-  const { data: info, refresh } = usePoll(retrieveInfo);
-  if (info == null) return null;
+  const { data: info, error, refresh } = usePoll(retrieveInfo);
+  const failure = (
+    <ReadFailure message="Failed to read the state of the Core" error={error} />
+  );
+  if (info == null) return failure;
   return (
     <>
+      {failure}
       <Facts info={info} refresh={refresh} />
       <Log state={info.state} />
       <Page.Card>

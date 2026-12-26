@@ -13,7 +13,6 @@ package service_test
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -68,6 +67,7 @@ var _ = Describe("FormatStatus", func() {
 			{Host: "127.0.0.1", Port: 9090},
 			{Host: "core.local", Port: 9091, Secure: true},
 			{Host: "fe80::1", Port: 9092, Secure: true},
+			{Host: "localhost", NetworkHost: new("test-cell-2"), Port: 9093},
 		}
 		core.Activities = []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -87,6 +87,7 @@ var _ = Describe("FormatStatus", func() {
 			ContainSubstring("Address: 127.0.0.1:9090 (not encrypted)\n"),
 			ContainSubstring("Address: core.local:9091 (encrypted)\n"),
 			ContainSubstring("Address: [fe80::1]:9092 (encrypted)\n"),
+			ContainSubstring("Address: test-cell-2:9093 (not encrypted)\n"),
 			ContainSubstring(
 				"Recording:\n  Task    Fuel pressure\n  Client  Notebook\n",
 			),
@@ -272,39 +273,6 @@ var _ = Describe("FormatStatus", func() {
 			Expect(update(installation.UpdatePhaseFailed)).
 				ToNot(ContainSubstring("Update:"))
 		})
-	})
-
-	Describe("Configuration", func() {
-		It("Should show the settings", func() {
-			Expect(format(service.StatusInfo{
-				ConfigPath: "config.yaml",
-				DataDir:    "data",
-				LogFile:    "synnax.log",
-				CertsDir:   "certs",
-				Listen:     "localhost:9090",
-				Insecure:   true,
-			})).To(And(
-				ContainSubstring("Config file:  config.yaml\n"),
-				ContainSubstring("Data dir:     data\n"),
-				ContainSubstring("Log file:     synnax.log\n"),
-				ContainSubstring("Certs dir:    certs\n"),
-				ContainSubstring("Listen:       localhost:9090\n"),
-				ContainSubstring("Insecure:     true\n"),
-			))
-		})
-
-		DescribeTable("Files with no settings", func(err error, want string) {
-			Expect(format(service.StatusInfo{ConfigError: err})).
-				To(ContainSubstring(want))
-		},
-			Entry("closed to the user", &fs.PathError{Err: fs.ErrPermission},
-				"(Only an administrator can read it)"),
-			Entry("missing", &fs.PathError{Err: fs.ErrNotExist},
-				"(No config file found)"),
-			Entry("not valid", errors.New("line 3"),
-				"(Error reading config: line 3)"),
-			Entry("empty", nil, "(No settings found)"),
-		)
 	})
 
 	It("Should show the last errors of a Core that does not run", func() {

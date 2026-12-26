@@ -56,12 +56,16 @@ var _ = Describe("Files", func() {
 			Expect(state.Process).To(BeEquivalentTo(12))
 		})
 
-		It("Should keep the form that the management tool reads", func() {
-			sample := MustSucceed(os.ReadFile("../../testdata/manager/state.json"))
-			put("core.json", string(sample))
-			state := MustSucceed(installation.ReadState(dir))
-			Expect(json.Marshal(state)).To(MatchJSON(sample))
-		})
+		DescribeTable("Should keep the form that the management tool reads",
+			func(name string) {
+				sample := readSample(name)
+				put("core.json", string(sample))
+				state := MustSucceed(installation.ReadState(dir))
+				Expect(json.Marshal(state)).To(MatchJSON(sample))
+			},
+			Entry("a Core that serves", "state.json"),
+			Entry("a Core that failed", "state_failed.json"),
+		)
 
 		It("Should fail on a file that is not JSON", func() {
 			put("core.json", "{")
@@ -168,12 +172,16 @@ var _ = Describe("Files", func() {
 				To(HaveValue(Equal("disk full")))
 		})
 
-		It("Should keep the form that the management tool reads", func() {
-			sample := MustSucceed(os.ReadFile("../../testdata/manager/update.json"))
-			put("update.json", string(sample))
-			read := MustSucceed(installation.ReadUpdate(dir))
-			Expect(json.Marshal(read)).To(MatchJSON(sample))
-		})
+		DescribeTable("Should keep the form that the management tool reads",
+			func(name string) {
+				sample := readSample(name)
+				put("update.json", string(sample))
+				read := MustSucceed(installation.ReadUpdate(dir))
+				Expect(json.Marshal(read)).To(MatchJSON(sample))
+			},
+			Entry("an update that goes on", "update.json"),
+			Entry("an update that the Core refuses", "update_refused.json"),
+		)
 
 		It("Should reject an update with no phase", func() {
 			Expect(installation.WriteUpdate(dir, installation.Update{
