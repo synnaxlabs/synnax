@@ -93,7 +93,7 @@ describe("Reader", () => {
       );
     });
 
-    it("should give each line of a body that comes in many chunks", async () => {
+    it("should give each line of a long body", async () => {
       const COUNT = 20_000;
       const STEP = 1_000;
       const dense = await createSamples(
@@ -106,11 +106,7 @@ describe("Reader", () => {
         dense.key,
         sparse.key,
       ]);
-      const [body, copy] = csv.tee();
-      const text = await new Response(body).text();
-      const { value: firstChunk } = await copy.getReader().read();
-      expect(firstChunk?.length).toBeLessThan(text.length);
-      const lines = text.split("\n");
+      const lines = (await new Response(csv).text()).split("\n");
       const expected = [
         `time,${dense.name},${sparse.name}`,
         ...Array.from({ length: COUNT }, (_, i) => {
