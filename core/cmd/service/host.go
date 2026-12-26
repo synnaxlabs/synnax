@@ -229,12 +229,18 @@ func launchConfig() launch.Config {
 	}
 }
 
-// hold stops the Core service and blocks each start until startAndWait ends the hold.
-func hold() error {
+// readLog returns the end of the log in the file at path, up to limit bytes.
+func readLog(path string, limit int) ([]byte, error) {
+	return installation.ReadLog(path, limit)
+}
+
+// hold stops the Core service for the given administrator, and blocks each start until
+// startAndWait ends the hold.
+func hold(administrator string) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	if err := launch.Hold(StateDir(), core()); err != nil {
+	if err := launch.Hold(StateDir(), administrator, core()); err != nil {
 		return err
 	}
 	return Stop()
@@ -262,4 +268,14 @@ func Lookup() (installation.Installation, bool, error) {
 		Binary: binary,
 		Data:   v.GetString(cmdstart.FlagData),
 	}, true, nil
+}
+
+// CertsDir returns the certificate directory of the Core service on this host, or an
+// empty string when none is installed.
+func CertsDir() (string, error) {
+	if _, installed, err := Lookup(); err != nil || !installed {
+		return "", err
+	}
+	info := readConfigInfo()
+	return info.CertsDir, info.ConfigError
 }

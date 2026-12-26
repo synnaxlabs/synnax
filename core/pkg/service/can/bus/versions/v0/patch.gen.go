@@ -55,6 +55,8 @@ func (b *Bus) Patch(c patch.Cursor) error {
 			})
 		}
 		return patch.Map(&b.Writes, c)
+	case "project":
+		return patch.OptionalValue(&b.Project, c.Next())
 	default:
 		return c.UnknownField()
 	}

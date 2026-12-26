@@ -21,6 +21,7 @@ export * from "@/testutil/core";
 export * from "@/testutil/group";
 export * from "@/testutil/order";
 export * from "@/testutil/panels";
+export * from "@/testutil/project";
 export * from "@/testutil/proxy";
 export * from "@/testutil/query";
 export * from "@/testutil/recorder";

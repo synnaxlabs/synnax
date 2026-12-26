@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -71,7 +72,8 @@ var _ = Describe("Codec", func() {
 					Path:    "test_11",
 					Channel: channel.Key(13),
 				}},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 			}),
 			Entry("zero values", v0.Camera{
 				Key:       uuid.Nil(),
@@ -82,6 +84,7 @@ var _ = Describe("Codec", func() {
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
 				Group:     nil,
+				Project:   nil,
 			}),
 			Entry("empty collections", v0.Camera{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -92,6 +95,7 @@ var _ = Describe("Codec", func() {
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				Reads:     []v0.Read{},
 				Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -154,7 +158,8 @@ func BenchmarkEncodeDecodeCamera(b *testing.B) {
 			Path:    "test_11",
 			Channel: channel.Key(13),
 		}},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -248,7 +253,8 @@ func FuzzDecodeCamera(f *testing.F) {
 				Path:    "test_11",
 				Channel: channel.Key(13),
 			}},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -266,6 +272,7 @@ func FuzzDecodeCamera(f *testing.F) {
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
 			Group:     nil,
+			Project:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -283,6 +290,7 @@ func FuzzDecodeCamera(f *testing.F) {
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			Reads:     []v0.Read{},
 			Group:     new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

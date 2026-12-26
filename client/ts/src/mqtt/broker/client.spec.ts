@@ -19,6 +19,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -416,6 +417,13 @@ describe("MQTT broker", async () => {
         key,
         id: mqtt.broker.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a broker into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.mqtt.brokers, key });
     });
   });
 });

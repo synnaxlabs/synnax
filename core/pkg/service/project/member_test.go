@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -58,6 +59,76 @@ var _ = Describe("CheckMember", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("project: must belong to a project")),
 		))
+	})
+})
+
+var _ = Describe("Follow", func() {
+	// A schematic is a holder in a project, and a group with no parent is Core-wide.
+	hold := func(ctx SpecContext) (resource.ID, project.Key) {
+		GinkgoHelper()
+		p := createProject(ctx)
+		s := schematic.Schematic{Name: "Holder", Project: &p.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return schematicSvc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		return s.ResourceID(), p.Key
+	}
+	other, prev := uuid.New(), uuid.New()
+
+	DescribeTable("Should return the project of the holder",
+		func(ctx SpecContext, prev, next *project.Key) {
+			holder, held := hold(ctx)
+			Expect(project.Follow(ctx, db, holder, prev, next)).To(Equal(&held))
+		},
+		Entry("for a new record with no project", nil, nil),
+		Entry("for a write that leaves the project", &prev, &prev),
+	)
+
+	It("Should accept a write that names the project of the holder", func(
+		ctx SpecContext,
+	) {
+		holder, held := hold(ctx)
+		Expect(project.Follow(ctx, db, holder, &prev, &held)).To(Equal(&held))
+	})
+
+	DescribeTable("Should refuse a write that leaves the project of the holder",
+		func(ctx SpecContext, prev, next *project.Key) {
+			holder, _ := hold(ctx)
+			Expect(project.Follow(ctx, db, holder, prev, next)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"project: must be the project of schematic %s, which holds it",
+					holder.Key,
+				)),
+			))
+		},
+		Entry("for a new record in another project", nil, &other),
+		Entry("for a move to another project", &prev, &other),
+		Entry("for a move out of every project", &prev, nil),
+	)
+
+	DescribeTable("Should return the project of the write with a Core-wide holder",
+		func(ctx SpecContext, next *project.Key) {
+			holder := createGroup(ctx, nil, resource.TypeRack).ResourceID()
+			Expect(project.Follow(ctx, db, holder, &prev, next)).To(Equal(next))
+		},
+		Entry("in a project", &other),
+		Entry("in no project", nil),
+	)
+
+	It("Should return the project of the write when the holder does not exist", func(
+		ctx SpecContext,
+	) {
+		holder := resource.ID{Type: resource.TypeSchematic, Key: uuid.New().String()}
+		Expect(project.Follow(ctx, db, holder, nil, &other)).To(Equal(&other))
+	})
+
+	It("Should return no project with the error of a failed read", func(
+		ctx SpecContext,
+	) {
+		holder := resource.ID{Type: "unknown", Key: "1"}
+		Expect(project.Follow(ctx, db, holder, nil, &other)).Error().
+			To(MatchError(ContainSubstring(`no open table is named "unknown"`)))
 	})
 })
 
