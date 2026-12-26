@@ -51,6 +51,17 @@ describe("Panel", () => {
     expect(end.right).toBeCloseTo(right, 0);
   });
 
+  it("should show all of what to do about a full disk", async () => {
+    const { getByRole, getByText } = await renderPanel(
+      pretendSnapshot("running", { state: { diskFull: true } }),
+    );
+    const text = getByText(/^The disk that holds/).element();
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+    const panel = getByRole("menu").element();
+    expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  });
+
   it("should line up the recordings with its items", async () => {
     const { container } = await renderPanel(pretendSnapshot());
     const left = (selector: string): number => {

@@ -1047,6 +1047,14 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
 			return err
 		}
+		if v.FillColor != nil {
+			w.Bool(true)
+			if err := v.FillColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
 			if err := v.StrokeColor.EncodeOrc(w); err != nil {
@@ -1682,6 +1690,19 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
 			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.FillColor = &hv
+			}
 		}
 		{
 			present, err := r.Bool()

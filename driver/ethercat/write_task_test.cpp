@@ -748,6 +748,40 @@ TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
     );
 }
 
+/// @brief it should count the 5 s of a command from its arrival when the command waited
+/// in the pipeline before the engine took it.
+TEST_F(EtherCATWriteTest, CommandThatWaitedInThePipelineDropsFiveSecondsAfterArrival) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    auto parser = x::json::Parser(this->create_control_word_config(cmd_ch.key));
+    WriteTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto backlog = std::make_shared<pipeline::testutil::Backlog>();
+    common::WriteTask wt(
+        synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "waited_cmd",
+            .type = "ethercat_write"
+        },
+        this->ctx,
+        x::breaker::default_config("waited_cmd"),
+        std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg)),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        std::make_shared<pipeline::testutil::BacklogStreamerFactory>(backlog)
+    );
+    this->mock_master->set_slave_lost(1, true);
+    backlog->push({{cmd_ch.key, 9}}, 3 * x::telem::SECOND);
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int16_t>(0),
+        static_cast<int16_t>(9)
+    );
+    // The command is now over 5 s old, but the engine took it under 3 s ago.
+    jumped->fetch_add((x::telem::SECOND * 2).nanoseconds());
+    ASSERT_EVENTUALLY_EQ(this->mock_master->get_output<int16_t>(0), 0);
+}
+
 /// @brief it should set the state of an output back to the value that its slave took
 /// when the engine drops a later command, and then take the next command.
 TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
@@ -762,6 +796,7 @@ TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     const auto command = [&](const int16_t value) {
         x::telem::Frame frame(cmd_ch.key, x::telem::Series(value));
+        sink.arrived({.at = std::chrono::steady_clock::now()});
         ASSERT_NIL(sink.write(frame));
     };
     const auto state = [&] {

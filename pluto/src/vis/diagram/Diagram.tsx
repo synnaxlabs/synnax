@@ -73,6 +73,7 @@ import {
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
+import { useWriteZoom } from "@/vis/diagram/useWriteZoom";
 import {
   BOX_SELECTOR,
   calculateCursorPosition,
@@ -284,8 +285,6 @@ export interface DiagramProps
   onEditableChange: (v: boolean) => void;
   onViewportChange: (vp: diagram.Viewport) => void;
   viewport: diagram.Viewport;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -333,11 +332,6 @@ const ZOOMS = record.keys(ZOOM_COMMANDS);
 const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
 
 const NOOP = (): void => {};
-
-// Handles keep their size on screen up to 100% and grow with the square root of the
-// zoom above it, so they stay easy to see and hit when zoomed in.
-const handleScale = (zoom: number): number =>
-  zoom <= 1 ? 1 / zoom : 1 / Math.sqrt(zoom);
 
 export const create = ({
   node: nodeRenderer,
@@ -418,8 +412,6 @@ export const create = ({
     viewport,
     gestures = BaseViewport.ZOOM_GESTURES,
     onViewportChange,
-    fitViewOnResize,
-    setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
     minZoom = diagram.MIN_ZOOM,
@@ -464,13 +456,14 @@ export const create = ({
     const fitIfStale = (): void => {
       if (!editable && isFitStale()) fitView(fitViewOptions);
     };
-    const debouncedFitView = useDebouncedCallback(
+    const reveal = View.useReveal(editable);
+    const debouncedResize = useDebouncedCallback(
       () => {
-        if (fitViewOnResize) fitView(fitViewOptions);
-        else fitIfStale();
+        reveal();
+        fitIfStale();
       },
       FIT_VIEW_DEBOUNCE,
-      [fitView, fitViewOnResize, fitViewOptions, fitIfStale],
+      [reveal, fitIfStale],
     );
     // The pane can change size in edit mode, as when a toolbar opens and stays open.
     useEffect(fitIfStale, [editable]);
@@ -481,28 +474,24 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      debouncedFitView();
+      debouncedResize();
       setState((prev) => ({ ...prev, region }));
     });
 
     View.useInitialFit(visible && isSized, fitViewOptions);
 
     const flowRef = useRef<HTMLDivElement>(null);
+    const writeZoom = useWriteZoom(flowRef);
     const viewportRef = useRef<RFViewport | null>(null);
     const handleViewportChange = (vp: RFViewport): void => {
-      // Set before the dedupe: a remounted React Flow reports an unchanged viewport
-      // on a fresh element that has no variable yet.
-      const style = flowRef.current?.style;
-      style?.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
-      style?.setProperty(
-        CSS.variable("diagram-handle-scale"),
-        `${handleScale(vp.zoom)}`,
-      );
+      if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
+      // Before the dedupe: a remounted React Flow reports an unchanged viewport on a
+      // new element.
+      writeZoom(vp.zoom);
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;
       viewportRef.current = vp;
-      if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
       setState((prev) => ({ ...prev, position: vp, zoom: vp.zoom }));
       onViewportChange(diagram.translateViewportBackward(vp));
     };
@@ -693,8 +682,6 @@ export const create = ({
       visible,
       editable,
       onEditableChange,
-      fitViewOnResize,
-      setFitViewOnResize,
       fitViewOptions,
       viewportMode,
       onViewportModeChange,

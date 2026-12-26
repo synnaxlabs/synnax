@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -46,9 +45,6 @@ type Config struct {
 	// UpdateFS is the file system containing the desktop Console update: the Tauri
 	// updater manifest latest.json and the files that it names.
 	UpdateFS fs.FS
-	// Insecure is true when the Core serves HTTP without TLS. It sets the scheme of the
-	// download URLs in the update manifest when a request has no X-Forwarded-Proto.
-	Insecure *bool
 }
 
 var _ config.Config[Config] = Config{}
@@ -57,16 +53,11 @@ var _ config.Config[Config] = Config{}
 func (c Config) Override(other Config) Config {
 	c.FS = override.Nil(c.FS, other.FS)
 	c.UpdateFS = override.Nil(c.UpdateFS, other.UpdateFS)
-	c.Insecure = override.Nil(c.Insecure, other.Insecure)
 	return c
 }
 
 // Validate implements config.Config.
-func (c Config) Validate() error {
-	v := validate.New()
-	v.NotNil("insecure", c.Insecure)
-	return v.Error()
-}
+func (c Config) Validate() error { return nil }
 
 // Console serves the web-based console UI. When its FS holds the Console assets, it
 // serves them. Otherwise, it serves a fallback page indicating that the Console is not
@@ -74,7 +65,6 @@ func (c Config) Validate() error {
 type Console struct {
 	fs     fs.FS
 	update update
-	scheme string
 	mux    *http.ServeMux
 	// gzipped holds the gzipped body of each compressible file, by name, once a client
 	// that accepts gzip asks for it. The files never change, so neither do the bodies.
@@ -87,7 +77,7 @@ var _ http.Handler = (*Console)(nil)
 // New creates a new Console. A file system that the config leaves nil comes from the
 // files that the build embeds. Without the Console assets, the Console serves a
 // fallback page, and without an update manifest, it serves no update. New returns an
-// error if Insecure is nil or the update manifest cannot be parsed.
+// error if the update manifest cannot be parsed.
 func New(cfgs ...Config) (*Console, error) {
 	cfg, err := config.New(Config{FS: defaultFS, UpdateFS: defaultUpdateFS}, cfgs...)
 	if err != nil {
@@ -100,7 +90,6 @@ func New(cfgs ...Config) (*Console, error) {
 	c := &Console{
 		fs:      lo.Ternary[fs.FS](holdsAssets(cfg.FS), cfg.FS, fallbackFS),
 		update:  upd,
-		scheme:  lo.Ternary(*cfg.Insecure, "http", "https"),
 		gzipped: make(map[string]*gzippedFile),
 	}
 	c.mux = c.newMux()

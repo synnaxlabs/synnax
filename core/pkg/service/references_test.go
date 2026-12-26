@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -49,9 +49,7 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("References", Ordered, func() {
@@ -177,11 +175,7 @@ var _ = Describe("References", Ordered, func() {
 					gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &ch),
 				).
 					To(Succeed())
-				core, logs := observer.New(zapcore.WarnLevel)
-				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-					ZapLogger: zap.New(core),
-				}))
-				ins := alamos.New("test", alamos.WithLogger(logger))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return layer.Channel.UntypedDeleteMigration().Run(ctx, tx, ins)
 				})).To(Succeed())
@@ -838,7 +832,7 @@ var _ = Describe("References", Ordered, func() {
 			cell.SetDefaults()
 			cell.Channel = ch.Key()
 			cell.Sparkline.Channels = []channel.Key{ch.Key()}
-			t := table.Table{
+			t := defaults.Fill(table.Table{
 				Name:    "readings",
 				Project: &proj.Key,
 				Columns: []table.Column{{Key: "column", Size: 72}},
@@ -850,7 +844,7 @@ var _ = Describe("References", Ordered, func() {
 						Config: table.CellConfig{Variant: cell},
 					}},
 				}},
-			}
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Table.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())

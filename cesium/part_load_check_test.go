@@ -159,6 +159,8 @@ type partLoadRun struct {
 	// twin is true for the DB that reads each delete and each write back, so that a
 	// change which is wrong in both DBs of a pair shows.
 	twin bool
+	// writers counts the open writers, from which a delete keeps samples.
+	writers int
 }
 
 func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
@@ -306,7 +308,9 @@ func (p *partLoadWriter) config(start int) cesium.WriterConfig {
 }
 
 func (p *partLoadWriter) open(ctx context.Context) (err error) {
-	p.w, err = p.r.db.OpenWriter(ctx, p.config(p.start))
+	if p.w, err = p.r.db.OpenWriter(ctx, p.config(p.start)); err == nil {
+		p.r.writers++
+	}
 	return err
 }
 
@@ -339,6 +343,7 @@ func (p *partLoadWriter) close(ctx context.Context) error {
 	}
 	w := p.w
 	p.w = nil
+	p.r.writers--
 	return w.Close(ctx)
 }
 
@@ -360,6 +365,7 @@ func (p *partLoadWriter) takeover(
 		return errors.Join(err, w.Close(ctx))
 	}
 	err = p.close(ctx)
+	p.r.writers++
 	p.w, p.start, p.value = w, start, value
 	return err
 }
@@ -492,14 +498,18 @@ func partLoadDelete(start, n int, keys ...cesium.ChannelKey) partLoadPlan {
 		kind: "delete",
 		at:   start,
 		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
-			var err error
+			var (
+				err     error
+				records bool
+			)
 			return partLoadSteps{
 				load: func() error {
+					records = r.writers > 0
 					err = r.db.DeleteTimeRange(ctx, keys, nil, partLoadSpan(start, n))
 					return err
 				},
 				rest: func() error {
-					if !r.twin || partLoadOutcome(err) != "ok" {
+					if !r.twin || records || partLoadOutcome(err) != "ok" {
 						return nil
 					}
 					for _, key := range keys {

@@ -9,6 +9,7 @@
 
 import "schemas/synnax/group"
 import "schemas/synnax/node"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/control"
 import "schemas/x/filter"
@@ -41,15 +42,21 @@ LocalKey uint20 {
 }
 
 Tombstone struct {
-    key   Key        {
+    key     Key          {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name  string     {
+    name    string       {
         @doc value "is the name of the deleted channel."
     }
-    group group.Key? {
+    group   group.Key?   {
         @doc value "is the group of the deleted channel, if any."
+    }
+    project project.Key? {
+        @doc value """
+            is the project of a channel deleted from the top of the project. Absent for
+            a channel deleted from a group or from the Core-wide top.
+        """
     }
 
     @cpp omit

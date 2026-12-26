@@ -92,6 +92,53 @@ describe("Table tab content", () => {
     });
   });
 
+  describe("view", () => {
+    // "A" is the letter of the first column.
+    const letter = () => screen.queryByText("A");
+
+    const renderView = async (state: Partial<Session.Table.State>) => {
+      const { key, store } = await renderTable(inPointer(Content), {
+        table: createCellGrid(),
+        preloadedState: (key) => createPreloadedState(key, state),
+        additionalRegistry: {
+          ...POINTER_REGISTRY,
+          ...createControlRegistry(),
+          ...STUB_REGISTRY,
+        },
+      });
+      const editable = state.editable ?? Session.Table.ZERO_STATE.editable;
+      await findIconButton(document.body, editable ? "edit-off" : "edit");
+      return () => documentIn(store.getState()[Session.Table.SLICE_NAME], key);
+    };
+
+    it("shows the indicators in edit mode and hides them when it ends", async () => {
+      const state = await renderView({ editable: true });
+      expect(letter()).not.toBeNull();
+      expect(queryIconButton(document.body, "visible")).toBeNull();
+      fireEvent.click(getIconButton(document.body, "edit-off"));
+      await waitFor(() => expect(letter()).toBeNull());
+      expect(state()?.indicatorsVisible).toBe(false);
+    });
+
+    it("shows the indicators outside edit mode once a person turns them on", async () => {
+      const state = await renderView({ editable: false });
+      expect(letter()).toBeNull();
+      fireEvent.click(getIconButton(document.body, "visible"));
+      await waitFor(() => expect(letter()).not.toBeNull());
+      expect(state()?.indicatorsVisible).toBe(true);
+      fireEvent.click(getIconButton(document.body, "invisible"));
+      await waitFor(() => expect(letter()).toBeNull());
+    });
+
+    it("moves the table to the top left and back to the center", async () => {
+      const state = await renderView({ editable: false });
+      fireEvent.click(getIconButton(document.body, "align-box-center"));
+      await waitFor(() => expect(state()?.position).toBe("top_left"));
+      fireEvent.click(getIconButton(document.body, "align-box-top-left"));
+      await waitFor(() => expect(state()?.position).toBe("center"));
+    });
+  });
+
   describe("when the canvas has no GPU", () => {
     installMissingGPU();
 
