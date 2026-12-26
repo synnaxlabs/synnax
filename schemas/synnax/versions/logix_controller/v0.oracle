@@ -111,7 +111,7 @@ Controller struct {
     project project.Key? {
         @doc value """
             is the project that holds the controller. Absent when the controller is
-            Core-wide.
+            global.
         """
     }
 

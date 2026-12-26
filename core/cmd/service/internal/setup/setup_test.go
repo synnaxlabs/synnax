@@ -287,9 +287,7 @@ var _ = Describe("Finish", func() {
 		return func() (string, error) { return password, nil }
 	}
 	never := func() (string, error) {
-		defer GinkgoRecover()
-		Fail("Finish asked for a password")
-		return "", nil
+		return "", errors.New("Finish asked for a password")
 	}
 	logIn := func(ctx SpecContext, password string) error {
 		GinkgoHelper()

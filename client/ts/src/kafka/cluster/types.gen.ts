@@ -282,8 +282,7 @@ const clusterZSchema = z.object({
   /** group is the group the cluster sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
   /**
-   * project is the project that holds the cluster. Absent when the cluster is
-   * Core-wide.
+   * project is the project that holds the cluster. Absent when the cluster is global.
    */
   project: zod.nullToUndefined(project.keyZ),
 });

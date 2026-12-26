@@ -100,7 +100,7 @@ const handlesKeyOf = (config: Node.Config | undefined): string | null => {
   return `${Node.symbolKey(config)}:${orientation}:${mirrored}`;
 };
 
-const Parents = Store.createEntries<string>("Schematic.Parents");
+const { Parents } = Node.GroupBox;
 
 const Focus = Store.createPresence("Schematic.Focus");
 
@@ -489,20 +489,17 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
 
 const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
-  const members = Group.childrenOf(parentOf);
   const locked = useLocked();
   return (
-    <Node.GroupBox.MembersProvider value={members}>
-      <Parents.Context value={parentOf}>
-        <Locked.Context value={[...locked]}>
-          <HighlightProvider>
-            <DragScope>
-              <LinesProvider>{children}</LinesProvider>
-            </DragScope>
-          </HighlightProvider>
-        </Locked.Context>
-      </Parents.Context>
-    </Node.GroupBox.MembersProvider>
+    <Parents.Context value={parentOf}>
+      <Locked.Context value={[...locked]}>
+        <HighlightProvider>
+          <DragScope>
+            <LinesProvider>{children}</LinesProvider>
+          </DragScope>
+        </HighlightProvider>
+      </Locked.Context>
+    </Parents.Context>
   );
 };
 

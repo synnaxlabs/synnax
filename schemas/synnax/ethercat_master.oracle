@@ -94,7 +94,7 @@ Master struct {
     project      project.Key? {
         @cpp omit
         @doc value     """
-            is the project that holds the master. Absent when the master is Core-wide.
+            is the project that holds the master. Absent when the master is global.
         """
         @patch
         @pb omit

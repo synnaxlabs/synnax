@@ -11,7 +11,8 @@ import { schematic } from "@synnaxlabs/client";
 import { box, map, unique, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
-import { Group, hierarchy } from "@/schematic/group";
+import { Group } from "@/schematic/group";
+import { Node } from "@/schematic/node";
 import { rect } from "@/schematic/rect";
 import { Diagram } from "@/vis/diagram";
 
@@ -62,7 +63,7 @@ const shiftsOf = (
   const drawn = new Map(lines.map((l) => [l.key, l.points]));
   const straightenable = new Set(edges.map((e) => e.key));
   const depthOf = (group: string | null): number =>
-    group == null ? -1 : hierarchy.depthOf(group, parentOf);
+    group == null ? -1 : Node.GroupBox.depthOf(group, parentOf);
   // The lines inside a group come first. The group then moves whole, which keeps them
   // straight. Null stands for the lines in no group.
   const groups = unique.unique(edges.map((e) => Group.ownerOf(e, parentOf)));

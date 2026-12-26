@@ -196,7 +196,7 @@ const portZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the port sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /** project is the project that holds the port. Absent when the port is Core-wide. */
+  /** project is the project that holds the port. Absent when the port is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type PortZSchema = typeof portZSchema;

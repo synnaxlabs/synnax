@@ -601,7 +601,7 @@ ICD struct extends v0.ICD {
         @go marshal omit
     }
     project project.Key?   {
-        @doc value "is the project that holds the ICD. Absent when Core-wide."
+        @doc value "is the project that holds the ICD. Absent when global."
     }
 
     @go imex hand

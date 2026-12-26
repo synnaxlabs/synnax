@@ -251,8 +251,8 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   includePath: z.boolean().optional(),
   /**
    * project is the project to read each path of the where in, and each name of a strict
-   * where: from the top of the project and of the Core-wide part. An absent project
-   * reads them in every project. A project that does not exist fails as not found.
+   * where: from the top of the project and of the Global tier. An absent project reads
+   * them in every project. A project that does not exist fails as not found.
    */
   project: project.keyZ.optional(),
   /**

@@ -63,6 +63,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 			o.gcCfg.TryInterval,
 			changes.Notify,
 		),
+		scan: make(chan struct{}, 1),
 	}
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
