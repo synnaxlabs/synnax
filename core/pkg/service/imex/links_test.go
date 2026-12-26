@@ -45,6 +45,15 @@ var links = []imex.Link{
 	{Path: "named.*.color", Type: resource.TypeColor},
 }
 
+// drawn are the links of a record whose parts each draw a symbol: one that a user made,
+// or one that the Core does not have.
+var drawn = []imex.Link{{
+	Path:     "parts.*.symbol.key",
+	Type:     resource.TypeSchematicSymbol,
+	Union:    "parts.*.symbol.type",
+	Variants: []string{"custom"},
+}}
+
 var _ = Describe("Links", func() {
 	encoded := func(v linked, omit ...string) imex.Envelope {
 		GinkgoHelper()
@@ -125,6 +134,26 @@ var _ = Describe("Links", func() {
 			kept := full
 			kept.Color, kept.Labels = "", []string{"b"}
 			Expect(MustSucceed(got.Decode[linked]())).To(Equal(kept))
+		})
+
+		It("Should replace a link only in a variant that holds it", func() {
+			file := read(`{"version":1,"type":"drawn","name":"Feed","parts":[
+				{"key":"p1","symbol":{"type":"custom","key":"valve"}},
+				{"key":"p2","symbol":{"key":"valve","type":"missing"}},
+				{"key":"p3","symbol":{"key":"valve"}}
+			]}`)
+			got := MustSucceed(file.MapLinks(drawn, upper))
+			Expect(MustSucceed(got.Decode[map[string]any]())["parts"]).To(Equal([]any{
+				map[string]any{"key": "p1", "symbol": map[string]any{
+					"type": "custom", "key": "VALVE",
+				}},
+				map[string]any{"key": "p2", "symbol": map[string]any{
+					"type": "missing", "key": "valve",
+				}},
+				map[string]any{"key": "p3", "symbol": map[string]any{
+					"key": "valve",
+				}},
+			}))
 		})
 
 		It("Should leave a field that holds no text as it is", func() {
@@ -210,6 +239,30 @@ var _ = Describe("Links", func() {
 				{Key: "p1", Color: "blue", Note: "one"}, {Key: "p2", Note: "two"},
 			}))
 		})
+
+		DescribeTable("Should keep an unnamed link only in the same variant",
+			func(symbol string, want map[string]any) {
+				held := imex.Envelope{Version: testVersion, Type: "drawn", Name: "Feed"}
+				Expect(held.Encode(map[string]any{"parts": []any{map[string]any{
+					"key":    "p1",
+					"symbol": map[string]any{"type": "custom", "key": "valve"},
+				}}})).To(Succeed())
+				file := read(`{"version":1,"type":"drawn","name":"Feed","parts":[
+					{"key":"p1","symbol":` + symbol + `}
+				]}`)
+				got := MustSucceed(file.Keep(held, drawn, func(
+					imex.Link, string,
+				) (bool, error) {
+					return true, nil
+				}))
+				Expect(MustSucceed(got.Decode[map[string]any]())["parts"]).
+					To(Equal([]any{map[string]any{"key": "p1", "symbol": want}}))
+			},
+			Entry("which the file still holds", `{"type":"custom"}`,
+				map[string]any{"type": "custom", "key": "valve"}),
+			Entry("which the file replaces", `{"type":"builtin","name":"pump"}`,
+				map[string]any{"type": "builtin", "name": "pump"}),
+		)
 
 		It("Should return the error of unnamed", func() {
 			file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)

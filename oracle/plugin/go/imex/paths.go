@@ -10,6 +10,8 @@
 package imex
 
 import (
+	"slices"
+
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -28,6 +30,16 @@ type link struct {
 	Path string
 	// Type is the resource type of the record.
 	Type string
+	// Union is the path of the field that selects the variant of a union, when only
+	// some of its variants declare the link. It is "" for any other link.
+	Union string
+	// Variants are the values of the field at Union that declare the link.
+	Variants []string
+}
+
+func (l link) equal(other link) bool {
+	return l.Path == other.Path && l.Type == other.Type && l.Union == other.Union &&
+		slices.Equal(l.Variants, other.Variants)
 }
 
 // filePaths are the paths of the fields that an exported file treats apart.
@@ -40,8 +52,9 @@ type filePaths struct {
 
 // pathsOf returns the paths of the fields in typ, and in the types it holds, that an
 // exported file leaves out or that hold a link. It returns an error for a field that a
-// list of paths cannot state: one inside a type that holds itself, or one that the
-// variants of a union declare in different ways under one name.
+// list of paths cannot state: one inside a type that holds itself, one that only some
+// variants of a union mark, or one that two unions on its path declare in different
+// ways.
 func pathsOf(
 	typ resolution.Type,
 	table *resolution.Table,
@@ -59,11 +72,17 @@ func pathsOf(
 	return w.found, err
 }
 
-// use is how an exported file treats a field.
+// use is how an exported file treats the field at one path.
 type use struct {
-	omit bool
-	// link is the resource type that the field links to, or "".
-	link string
+	omit  bool
+	links []link
+}
+
+// member is a field of a type.
+type member struct {
+	resolution.Field
+	// variant is the variant of a union that declares the field, or "" in a struct.
+	variant string
 }
 
 type pathWalker struct {
@@ -87,16 +106,23 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 	if elem, ok := elemOf(ref); ok {
 		return w.walk(elem, path+".*")
 	}
-	var fields []resolution.Field
+	var (
+		members  []member
+		union    string
+		variants = 1
+	)
 	switch form := typ.Form.(type) {
 	case resolution.DistinctForm:
 		return w.walk(form.Base, path)
 	case resolution.StructForm:
-		fields = resolution.UnifiedFields(typ, w.table)
+		for _, f := range resolution.UnifiedFields(typ, w.table) {
+			members = append(members, member{Field: f})
+		}
 	case resolution.UnionForm:
+		union, variants = below(path, form.Discriminator), len(form.Variants)
 		for _, v := range form.Variants {
 			for _, of := range resolver.VariantFields(form, v, "go", w.table) {
-				fields = append(fields, of.Field)
+				members = append(members, member{Field: of.Field, variant: v.Name})
 			}
 		}
 	default:
@@ -110,13 +136,21 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 	defer w.onPath.Remove(typ.QualifiedName)
 	before := w.found
 	args := resolution.TypeArgMap(resolution.TypeParams(typ.Form), ref.TypeArgs)
-	for _, f := range fields {
-		at := casing.FieldSnake(f.Name)
-		if path != "" {
-			at = path + "." + at
+	var names []string
+	declared := make(map[string][]member)
+	for _, m := range members {
+		if !stored(m.Field) {
+			continue
 		}
-		f.Type = resolution.SubstituteTypeRef(f.Type, args)
-		if err := w.visit(f, at); err != nil {
+		m.Type = resolution.SubstituteTypeRef(m.Type, args)
+		if _, ok := declared[m.Name]; !ok {
+			names = append(names, m.Name)
+		}
+		declared[m.Name] = append(declared[m.Name], m)
+	}
+	for _, name := range names {
+		err := w.visit(below(path, name), declared[name], union, variants)
+		if err != nil {
 			return err
 		}
 	}
@@ -138,53 +172,115 @@ func (w *pathWalker) walk(ref resolution.TypeRef, path string) error {
 	return nil
 }
 
-// visit records the use of f, the field at the path at, and walks the fields below it.
-func (w *pathWalker) visit(f resolution.Field, at string) error {
-	now := use{omit: domain.GetStringFromField(f, "go", "imex") == omitMarker}
-	// No stored record holds a field that the codec omits, so no file does either.
-	if !now.omit && domain.GetStringFromField(f, "go", "marshal") == "omit" {
-		return nil
-	}
-	leaf, elem := at, f.Type
-	if !now.omit && refdomain.Declares(f) {
-		for next, ok := elemOf(elem); ok; next, ok = elemOf(elem) {
-			leaf, elem = leaf+".*", next
+// visit records the use of the field at the path at, which each of members declares,
+// and
+// walks the fields below it. union is the path of the field that selects one of the
+// variants, or "" when a struct declares the field.
+func (w *pathWalker) visit(
+	at string,
+	members []member,
+	union string,
+	variants int,
+) error {
+	var (
+		now  use
+		rest []resolution.TypeRef
+	)
+	for i, m := range members {
+		omit := omitted(m.Field)
+		if i > 0 && omit != now.omit {
+			return w.errPartlyOmitted(at)
 		}
-		if elem.Name == refdomain.IDType {
-			return errors.Newf(
-				"%s: @ref field %s holds resource IDs, which a file cannot state as paths",
-				w.root,
-				at,
-			)
+		if now.omit = omit; omit {
+			continue
 		}
-		types, err := w.targets.Of(f, elem)
+		if !refdomain.Declares(m.Field) {
+			rest = append(rest, m.Type)
+			continue
+		}
+		l, err := w.linkOf(m.Field, at)
 		if err != nil {
-			return errors.Newf("%s: @ref field %s %w", w.root, at, err)
+			return err
 		}
-		now.link = types[0]
+		same := slices.IndexFunc(now.links, func(o link) bool {
+			return o.Path == l.Path && o.Type == l.Type
+		})
+		if same < 0 {
+			same, l.Union = len(now.links), union
+			now.links = append(now.links, l)
+		}
+		now.links[same].Variants = append(now.links[same].Variants, m.variant)
 	}
-	held, again := w.seen[at]
-	if again && held.omit != now.omit {
+	if len(now.links) == 1 && len(now.links[0].Variants) == variants {
+		now.links[0].Union, now.links[0].Variants = "", nil
+	}
+	if held, again := w.seen[at]; !again {
+		w.seen[at] = now
+		if now.omit {
+			w.found.omit = append(w.found.omit, at)
+		}
+		w.found.links = append(w.found.links, now.links...)
+	} else if held.omit != now.omit {
+		return w.errPartlyOmitted(at)
+	} else if !slices.EqualFunc(held.links, now.links, link.equal) {
 		return errors.Newf(
-			"%s: only some variants mark the field %s with @go imex omit", w.root, at,
+			"%s: two variants hold the field %s, and link it in different ways",
+			w.root, at,
 		)
 	}
-	if again && held.link != now.link {
-		return errors.Newf(
-			"%s: the variants link the field %s to different types", w.root, at,
-		)
-	}
-	w.seen[at] = now
-	switch {
-	case !now.omit && now.link == "":
-		return w.walk(f.Type, at)
-	case again:
-	case now.omit:
-		w.found.omit = append(w.found.omit, at)
-	default:
-		w.found.links = append(w.found.links, link{Path: leaf, Type: now.link})
+	for _, typ := range rest {
+		if err := w.walk(typ, at); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func (w *pathWalker) errPartlyOmitted(at string) error {
+	return errors.Newf(
+		"%s: only some variants mark the field %s with @go imex omit", w.root, at,
+	)
+}
+
+// linkOf returns the link that f, the @ref field at the path at, holds.
+func (w *pathWalker) linkOf(f resolution.Field, at string) (link, error) {
+	leaf, elem := at, f.Type
+	for next, ok := elemOf(elem); ok; next, ok = elemOf(elem) {
+		leaf, elem = below(leaf, "*"), next
+	}
+	if elem.Name == refdomain.IDType {
+		return link{}, errors.Newf(
+			"%s: @ref field %s holds resource IDs, which a file cannot state as paths",
+			w.root, at,
+		)
+	}
+	types, err := w.targets.Of(f, elem)
+	if err != nil {
+		return link{}, errors.Newf("%s: @ref field %s %w", w.root, at, err)
+	}
+	return link{Path: leaf, Type: types[0]}, nil
+}
+
+// omitted reports whether f declares `@go imex omit`.
+func omitted(f resolution.Field) bool {
+	return domain.GetStringFromField(f, "go", "imex") == omitMarker
+}
+
+// stored reports whether a stored record can hold f, or f declares `@go imex omit`. No
+// record holds a field that the codec omits, so no file does either.
+func stored(f resolution.Field) bool {
+	return omitted(f) || domain.GetStringFromField(f, "go", "marshal") != "omit"
+}
+
+// below returns the path of the field name in the object at path.
+func below(path, name string) string {
+	if name != "*" {
+		name = casing.FieldSnake(name)
+	}
+	if path == "" {
+		return name
+	}
+	return path + "." + name
 }
 
 // elemOf returns the type of the items of a list, or of the entries of a map.

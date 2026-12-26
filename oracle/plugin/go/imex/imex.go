@@ -858,7 +858,16 @@ type chainData struct {
 // linksTemplate writes the elements of a []imex.Link literal.
 const linksTemplate = `{{define "links"}}
 {{- range .}}
+{{- if .Union}}
+	{
+		Path:     {{printf "%q" .Path}},
+		Type:     {{printf "%q" .Type}},
+		Union:    {{printf "%q" .Union}},
+		Variants: {{printf "%#v" .Variants}},
+	},
+{{- else}}
 	{Path: {{printf "%q" .Path}}, Type: {{printf "%q" .Type}}},
+{{- end}}
 {{- end}}
 {{- end}}`
 

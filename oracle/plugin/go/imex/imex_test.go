@@ -581,13 +581,97 @@ Log struct {
 						"// Links are the fields of an exported Log that name other records.",
 						"var Links = []imex.Link{",
 						`{Path: "color", Type: "color"},`,
-						`{Path: "entries.*.color.key", Type: "color"},`,
+						`		Path:     "entries.*.color.key",
+		Type:     "color",
+		Union:    "entries.*.color.type",
+		Variants: []string{"named"},`,
 						`{Path: "entries.*.labels.*", Type: "label"},`,
-						`{Path: "named.*.color.key", Type: "color"},`,
+						`		Path:     "named.*.color.key",
+		Type:     "color",
+		Union:    "named.*.color.type",
+		Variants: []string{"named"},`,
 						`{Path: "named.*.labels.*", Type: "label"},`,
 						`{Path: "by_name.*", Type: "label"},`,
 					).
 					ToBeValidGoSource()
+			})
+
+			It("Should give each link the variants of a union that declare it", func() {
+				resp := MustSucceed(generate(`
+Style union on type {
+	color {
+		key ColorKey {
+			@ref kind      use
+			@ref on_delete restrict
+		}
+	}
+	tint {
+		key ColorKey {
+			@ref kind      use
+			@ref on_delete restrict
+		}
+	}
+	label {
+		key LabelKey {
+			@ref kind      use
+			@ref on_delete restrict
+		}
+	}
+	missing {
+		key string
+	}
+}
+
+Log struct {
+	key   uuid @key
+	name  string
+	style Style
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain(`var Links = []imex.Link{
+	{
+		Path:     "style.key",
+		Type:     "color",
+		Union:    "style.type",
+		Variants: []string{"color", "tint"},
+	},
+	{
+		Path:     "style.key",
+		Type:     "label",
+		Union:    "style.type",
+		Variants: []string{"label"},
+	},
+}`).
+					ToBeValidGoSource()
+			})
+
+			It("Should name no variants for a link that every variant holds", func() {
+				resp := MustSucceed(generate(`
+Tinted struct {
+	color ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
+	}
+}
+
+Mark union on kind extends Tinted {
+	dot {}
+	bar {
+		width float64
+	}
+}
+
+Log struct {
+	key  uuid @key
+	name string
+	mark Mark
+	@go imex
+}
+`))
+				ExpectContent(resp, "core/pkg/service/log/versions/imex.gen.go").
+					ToContain(`{Path: "mark.color", Type: "color"},`)
 			})
 
 			It("Should leave out a place and a field that stays in the Core", func() {
@@ -704,29 +788,35 @@ Log struct {
 	@go imex
 }
 `, "log.Log: the @ref at root.color is inside log.Node, which holds itself"),
-				Entry("to another type in each variant of a union", `
-Style union on type {
-	color {
-		key ColorKey {
-			@ref kind      use
-			@ref on_delete restrict
-		}
+				Entry("in only one of two objects that share a path", `
+Plain struct {
+	key string
+}
+
+Linked struct {
+	key ColorKey {
+		@ref kind      use
+		@ref on_delete restrict
 	}
-	label {
-		key LabelKey {
-			@ref kind      use
-			@ref on_delete restrict
-		}
+}
+
+Mark union on type {
+	plain {
+		style Plain
+	}
+	linked {
+		style Linked
 	}
 }
 
 Log struct {
-	key   uuid @key
-	name  string
-	style Style
+	key  uuid @key
+	name string
+	mark Mark
 	@go imex
 }
-`, "log.Log: the variants link the field style.key to different types"),
+`, "log.Log: two variants hold the field mark.style.key, and link it in "+
+					"different ways"),
 				Entry("to the key of no resource", `
 Log struct {
 	key   uuid @key
