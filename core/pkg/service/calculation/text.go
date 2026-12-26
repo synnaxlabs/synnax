@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -143,8 +144,16 @@ func (w Writer) EditText(ctx context.Context, key Key, edits []text.Edit) error 
 	if err != nil {
 		return err
 	}
+	reads, primary := slices.Clone(c.Reads), c.Primary
 	c.Expression = text.Rewrite(c.Expression, edits)
-	return w.rewrite(ctx, c)
+	next, err := w.rewrite(ctx, c)
+	if err != nil {
+		return err
+	}
+	if !sameKeys(next.Reads, reads) || !samePrimary(next.Primary, primary) {
+		w.svc.recomputed.Add(w.tx, next.Output)
+	}
+	return nil
 }
 
 // read returns the calculation with key as snap holds it.

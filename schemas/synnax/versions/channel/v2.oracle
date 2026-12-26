@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/x/versions/control/v0"
 import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
@@ -88,15 +89,21 @@ Where filter Channel {
 }
 
 Tombstone struct {
-    key   Key        {
+    key     Key          {
         @doc value "is the key of the deleted channel."
         @key
     }
-    name  Name       {
+    name    Name         {
         @doc value "is the name of the deleted channel."
     }
-    group group.Key? {
+    group   group.Key?   {
         @doc value "is the group of the deleted channel, if any."
+    }
+    project project.Key? {
+        @doc value """
+            is the project of a channel deleted from the top of the project. Absent for
+            a channel deleted from a group or from the Core-wide top.
+        """
     }
 
     @doc value  """

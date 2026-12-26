@@ -1,0 +1,274 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+
+import synnax as sy
+from freighter.mock import MockUnaryClient
+from synnax.channel.retrieve import Retriever
+from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
+from tests.channel import create_stored
+from x.strings import random_name
+
+MISSING = UUID("7c1f0a52-4c8e-4a55-9b0e-0d6b1a4f2c11")
+TR = sy.TimeRange(1 * sy.TimeSpan.SECOND, 2 * sy.TimeSpan.SECOND)
+
+
+def in_folder(client: sy.Synnax) -> tuple[sy.Channel, str]:
+    """Creates a channel in a Core-wide folder, and returns it with its path."""
+    g = client.groups.create(random_name(), scope="channel")
+    ch = client.channels.create(
+        name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True, group=g.key
+    )
+    return ch, f"{g.name}.{ch.name}"
+
+
+@pytest.fixture
+def project(client: sy.Synnax) -> sy.project.Project:
+    return client.projects.create(name=f"Stand {random_name()}")
+
+
+@pytest.mark.channel
+class TestChannelProject:
+    """Tests of a channel path that a caller reads in one project."""
+
+    @pytest.mark.parametrize("by", ["key", "text", "name", "object"])
+    def test_retrieve(
+        self, client: sy.Synnax, project: sy.project.Project, by: str
+    ) -> None:
+        """Should find a Core-wide path in a project however the caller names it."""
+        lookups: dict[str, sy.project.Lookup] = {
+            "key": project.key,
+            "text": str(project.key),
+            "name": project.name,
+            "object": project,
+        }
+        lookup = lookups[by]
+        ch, path = in_folder(client)
+        assert client.channels.retrieve(path, project=lookup).key == ch.key
+        listed = client.channels.retrieve([path], project=lookup)
+        assert [c.key for c in listed] == [ch.key]
+        filtered = client.channels.retrieve(path=path, project=lookup)
+        assert [c.key for c in filtered] == [ch.key]
+
+    @pytest.mark.parametrize("in_project", [True, False])
+    def test_retrieve_list_keeps_the_path_option(
+        self, client: sy.Synnax, project: sy.project.Project, in_project: bool
+    ) -> None:
+        """Should return the path of a listed channel only when the caller asks."""
+        lookup = project if in_project else None
+        _, path = in_folder(client)
+        (without,) = client.channels.retrieve([path], project=lookup)
+        assert without.path is None
+        (with_path,) = client.channels.retrieve(
+            [path], project=lookup, include_path=True
+        )
+        assert with_path.path == path
+
+    def test_delete(self, client: sy.Synnax, project: sy.project.Project) -> None:
+        """Should delete a Core-wide path in a project."""
+        ch, path = in_folder(client)
+        client.channels.delete(path, project=project)
+        with pytest.raises(sy.NotFoundError):
+            client.channels.retrieve(ch.key)
+
+    def test_a_key_needs_no_project(self, client: sy.Synnax) -> None:
+        """Should not read the project of a lookup by key."""
+        ch, _ = in_folder(client)
+        missing = random_name()
+        assert client.channels.retrieve(ch.key, project=missing).key == ch.key
+        listed = client.channels.retrieve([ch.key], project=missing)
+        assert [c.key for c in listed] == [ch.key]
+        client.channels.delete(ch.key, project=missing)
+
+    def test_write_and_read(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should write and read a channel by its path in a project."""
+        data = create_stored(client, "float64")
+        start = sy.Timestamp.now()
+        client.write(start, data.name, 1.5, time=[start], project=project)
+        tr = sy.TimeRange(start, start + sy.TimeSpan.SECOND)
+        assert client.read(tr, data.name, project=project).to_numpy().tolist() == [1.5]
+        client.delete(data.name, tr, project=project)
+        assert len(client.read(tr, data.name, project=project)) == 0
+
+    def test_control(self, client: sy.Synnax, project: sy.project.Project) -> None:
+        """Should take and read the control of a channel by its path in a project."""
+        ch, path = in_folder(client)
+        with client.control.acquire(
+            "Fridge", read=None, write=path, project=project
+        ) as ctrl:
+            ctrl[path] = 1.5
+            state = client.control.retrieve(name=path, project=project)
+            assert state is not None
+            assert state.resource == ch.key
+            (listed,) = client.control.retrieve(names=[path], project=project)
+            assert listed.resource == ch.key
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda c, p: c.channels.retrieve(p, project=MISSING),
+            lambda c, p: c.channels.retrieve([p], project=MISSING),
+            lambda c, p: c.channels.retrieve(path=p, project=MISSING),
+            lambda c, p: c.channels.delete(p, project=MISSING),
+            lambda c, p: c.open_writer(1, p, project=MISSING),
+            lambda c, p: c.open_iterator(TR, p, project=MISSING),
+            lambda c, p: c.open_streamer(p, project=MISSING),
+            lambda c, p: c.write(1, p, 1, project=MISSING),
+            lambda c, p: c.read(TR, p, project=MISSING),
+            lambda c, p: c.read_latest(p, project=MISSING),
+            lambda c, p: c.times_with_data(TR, p, project=MISSING),
+            lambda c, p: c.delete(p, TR, project=MISSING),
+            lambda c, p: c.control.acquire("", read=p, write=None, project=MISSING),
+            lambda c, p: c.control.acquire("", read=None, write=p, project=MISSING),
+            lambda c, p: c.control.retrieve(name=p, project=MISSING),
+            lambda c, p: c.control.retrieve(names=[p], project=MISSING),
+        ],
+        ids=[
+            "retrieve",
+            "retrieve_list",
+            "retrieve_filter",
+            "delete",
+            "open_writer",
+            "open_iterator",
+            "open_streamer",
+            "write",
+            "read",
+            "read_latest",
+            "times_with_data",
+            "delete_samples",
+            "acquire_read",
+            "acquire_write",
+            "control_state",
+            "control_states",
+        ],
+    )
+    def test_missing_project(
+        self, client: sy.Synnax, call: Callable[[sy.Synnax, str], object]
+    ) -> None:
+        """Should fail each call that names a project that does not exist."""
+        _, path = in_folder(client)
+        with pytest.raises(sy.NotFoundError, match=f"project {MISSING} not found"):
+            call(client, path)
+
+    @pytest.mark.parametrize("file_type", ["csv", "tdms"])
+    def test_missing_project_of_a_file(
+        self, client: sy.Synnax, tmp_path: Path, file_type: str
+    ) -> None:
+        """Should fail a read into a file that names a project that does not exist."""
+        _, path = in_folder(client)
+        dest = tmp_path / f"out.{file_type}"
+        read = client.read_csv if file_type == "csv" else client.read_tdms
+        with pytest.raises(sy.NotFoundError, match=f"project {MISSING} not found"):
+            read(TR, path, dest=dest, project=MISSING)
+        assert not dest.exists()
+
+    @pytest.mark.asyncio
+    async def test_missing_project_async(self, client: sy.Synnax) -> None:
+        """Should fail each async open that names a project that does not exist."""
+        _, path = in_folder(client)
+        match = f"project {MISSING} not found"
+        with pytest.raises(sy.NotFoundError, match=match):
+            await client.open_async_writer(1, path, project=MISSING)
+        with pytest.raises(sy.NotFoundError, match=match):
+            await client.open_async_iterator(TR, path, project=MISSING)
+        with pytest.raises(sy.NotFoundError, match=match):
+            await client.open_async_streamer(path, project=MISSING)
+
+
+PATH = "pressure.pt_01"
+AT_PATH = [
+    sy.channel.Payload(key=k, name="pt_01", path=PATH, data_type=sy.DataType.INT8)
+    for k in (1, 2)
+]
+
+
+class TestTwoChannelsAtOnePath:
+    """Tests of a list that finds two channels at one path, in two projects."""
+
+    def test_path_with_no_project(self) -> None:
+        """Should look the path up alone, so the Core raises its own error."""
+        error = sy.MultipleFoundError(f"multiple channels found at {PATH}")
+        client = MockUnaryClient(
+            responses=[
+                RetrieveResponse(channels=AT_PATH),
+                RetrieveResponse(channels=[]),
+            ],
+            response_errors=[None, error],
+        )
+        with pytest.raises(sy.MultipleFoundError, match=re.escape(str(error))):
+            Retriever(client=client).retrieve([PATH])
+        alone = client.requests[1]
+        assert isinstance(alone, RetrieveRequest)
+        assert alone.strict
+
+    @pytest.mark.parametrize(
+        ("channels", "project"),
+        [([1, 2, "facility.pt_01"], None), ([2, PATH], MISSING)],
+    )
+    def test_keys(self, channels: list[int | str], project: UUID | None) -> None:
+        """Should return both when keys name them, or when the path has a project."""
+        client = MockUnaryClient(
+            responses=[RetrieveResponse(channels=AT_PATH)], response_errors=[None]
+        )
+        found = Retriever(client=client, project=project).retrieve(channels)
+        assert [ch.key for ch in found] == [1, 2]
+        assert len(client.requests) == 1
+
+
+def test_look_up_found_in_a_missing_project() -> None:
+    """Should raise the error of the Core, not leave out each path."""
+    error = sy.NotFoundError(f"project {MISSING} not found")
+    client = MockUnaryClient(
+        responses=[RetrieveResponse(channels=[])] * 2,
+        response_errors=[error, error],
+    )
+    with pytest.raises(sy.NotFoundError, match=str(error)):
+        Retriever(client=client, project=MISSING).look_up_found([PATH])
+
+
+@pytest.mark.project
+class TestProjectLookup:
+    """Tests of the name of a project as a caller gives it."""
+
+    def test_missing_name(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError that gives the name."""
+        _, path = in_folder(client)
+        name = f"Stand {random_name()}"
+        with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
+            client.channels.retrieve(path, project=name)
+        with pytest.raises(sy.NotFoundError, match=f"project {name} not found"):
+            client.control.acquire("", read=path, write=None, project=name)
+
+    def test_shared_name(self, client: sy.Synnax) -> None:
+        """Should raise MultipleFoundError that gives the key of each project."""
+        _, path = in_folder(client)
+        name = f"Stand {random_name()}"
+        keys = [client.projects.create(name=name).key for _ in range(2)]
+        with pytest.raises(sy.MultipleFoundError) as exc:
+            client.channels.retrieve(path, project=name)
+        assert all(str(key) in str(exc.value) for key in keys)
+
+    def test_retrieve_by_name(
+        self, client: sy.Synnax, project: sy.project.Project
+    ) -> None:
+        """Should retrieve one project by a plain name, and a list by a list."""
+        assert client.projects.retrieve(name=project.name).key == project.key
+        listed = client.projects.retrieve(name=[project.name])
+        assert [p.key for p in listed] == [project.key]
+        missing = f"Stand {random_name()}"
+        with pytest.raises(sy.NotFoundError, match=missing):
+            client.projects.retrieve(name=missing)

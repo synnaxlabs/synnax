@@ -463,6 +463,16 @@ func (s *Server) getCompletionItems(
 		return []protocol.CompletionItem{}
 	}
 
+	if completionCtx == contextImportPath {
+		// The modules that a document can import depend on the record that it edits.
+		root, _, err := s.documentRoot(ctx, doc.URI)
+		if err != nil {
+			s.cfg.L.Error("failed to build the root of an import path", zap.Error(err))
+			return []protocol.CompletionItem{}
+		}
+		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
+	}
+
 	var root *symbol.Symbol
 	if s.cfg.NewRoot != nil {
 		root = s.cfg.NewRoot()
@@ -470,10 +480,6 @@ func (s *Server) getCompletionItems(
 
 	if completionCtx == contextAuthorityEntry {
 		return s.getAuthorityEntryCompletions(ctx, doc, prefix, pos, root)
-	}
-
-	if completionCtx == contextImportPath {
-		return s.getImportPathCompletions(ctx, doc, prefix, pos, root)
 	}
 
 	// A block document is a func body, so a call in it takes positional arguments.
@@ -1183,7 +1189,17 @@ func (s *Server) getAuthorityEntryCompletions(
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
 	appendChanCompletions := func(scope, sym *symbol.Symbol) {
-		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
+		if existingSet.Contains(sym.Name) {
+			return
+		}
+		_, ok, err := sym.ChannelKey(ctx)
+		if err != nil {
+			s.cfg.L.Error(
+				"failed to find the channel of an authority completion",
+				zap.Error(err),
+			)
+		}
+		if !ok {
 			return
 		}
 		existingSet.Add(sym.Name)

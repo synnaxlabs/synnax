@@ -153,9 +153,10 @@ each command.
 
 ### Outputs with no state channel
 
-Modbus, OPC UA, HTTP, MQTT, Kafka, serial, TCP, UDP, WebSocket, and CAN write tasks have
-no state channels. To see the value of an output, read it back with a read task, such as
-a [Modbus read task](/reference/hardware/modbus/read-task) on the same register.
+Allen-Bradley, Modbus, OPC UA, HTTP, MQTT, Kafka, serial, TCP, UDP, WebSocket, and CAN
+write tasks have no state channels. To see the value of an output, read it back with a
+read task, such as a [Modbus read task](/reference/hardware/modbus/read-task) on the
+same register.
 
 For the names of command and state channels, see
 [channels that tasks create](/reference/channels#channels-that-tasks-create).
@@ -180,8 +181,8 @@ them:
 | Dropped command          | The last command waited more than 5 seconds. Check the hardware, then send the command again.                                     |
 | Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0. |
 
-These rules apply to CAN, EtherCAT, LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and
-WebSocket write tasks, with these limits:
+These rules apply to Allen-Bradley, CAN, EtherCAT, LabJack, Modbus, NI, OPC UA, serial,
+TCP, UDP, and WebSocket write tasks, with these limits:
 
 - A target with a period takes a command when the connection is open, and sends it at
   each period from then on, also after an outage. If the connection closes between the
@@ -216,8 +217,8 @@ reads them:
 - **Hardware timed** -> NI analog read, and LabJack read, except a LabJack T7 task with
   thermocouple channels.
 - **Software timed** -> NI digital read, NI counter read, LabJack T7 read with
-  thermocouple channels, EtherCAT read, Modbus read, OPC UA read, HTTP read, MQTT read,
-  Kafka read, and every write task.
+  thermocouple channels, Allen-Bradley read, EtherCAT read, Modbus read, OPC UA read,
+  HTTP read, MQTT read, Kafka read, and every write task.
 
 An HTTP read task can also take its timestamps from the server response. See
 [message formats](/reference/hardware/http/read-task#message-formats). An EtherCAT read
@@ -295,8 +296,8 @@ right-click the device and select **Remove device**.
 With **Data saving** off, a task sends live values to plots and other readers, but the
 Core does not store them. Turn data saving off to try a setup without storing its data.
 On a write task, data saving applies to the state channels. Read tasks and the NI,
-LabJack, and EtherCAT write tasks have **Data saving**. The Modbus and OPC UA write
-tasks have no state channels, so they do not have it.
+LabJack, and EtherCAT write tasks have **Data saving**. The Allen-Bradley, Modbus, and
+OPC UA write tasks have no state channels, so they do not have it.
 
 To change data saving for a task, use the **Data saving** toggle at the bottom of the
 task tab. You can also click the data saving button of the task in the tasks toolbar, or

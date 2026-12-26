@@ -405,4 +405,56 @@ describe("record", () => {
       expect(result).toEqual({});
     });
   });
+
+  describe("indexOfKey", () => {
+    const keyed = (keys: string): record.Keyed<string>[] =>
+      [...keys].map((key) => ({ key }));
+
+    it("should find an entry by key", () => {
+      const list = keyed("abcd");
+      expect([..."dax"].map((k) => record.indexOfKey(list, k))).toEqual([3, 0, -1]);
+    });
+
+    it("should find a string by its value", () => {
+      expect(record.indexOfKey(["a", "b"], "b")).toBe(1);
+    });
+
+    it("should skip an entry that has no key", () => {
+      expect(record.indexOfKey([null, 1, { name: "a" }, { key: "a" }], "a")).toBe(3);
+    });
+
+    it("should find the first of two entries with one key", () => {
+      const list = [{ key: "a" }, { key: "b" }, { key: "a" }];
+      expect(record.indexOfKey(list, "x")).toBe(-1);
+      expect(record.indexOfKey(list, "a")).toBe(0);
+    });
+
+    it("should find an entry by its new place after the list changes", () => {
+      const list = keyed("abcd");
+      expect(record.indexOfKey(list, "d")).toBe(3);
+      list.splice(0, 1);
+      list.push({ key: "e" });
+      const places = [..."abcde"].map((k) => record.indexOfKey(list, k));
+      expect(places).toEqual([-1, 0, 1, 2, 3]);
+      list[1] = { key: "f" };
+      expect(record.indexOfKey(list, "c")).toBe(-1);
+      expect(record.indexOfKey(list, "f")).toBe(1);
+    });
+
+    it("should read each entry once over many searches", () => {
+      let reads = 0;
+      const list = [..."abcd"].map((key) => ({
+        get key() {
+          reads++;
+          return key;
+        },
+      }));
+      record.indexOfKey(list, "b");
+      expect(reads).toBe(2);
+      record.indexOfKey(list, "d");
+      expect(reads).toBe(4);
+      record.indexOfKey(list, "c");
+      expect(reads).toBe(5);
+    });
+  });
 });

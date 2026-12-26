@@ -13,6 +13,7 @@ package v1
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	http "github.com/synnaxlabs/x/http/versions/v0"
@@ -541,6 +542,12 @@ func (icd ICD) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if icd.Project != nil {
+		w.Bool(true)
+		w.Write((*icd.Project)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -582,6 +589,19 @@ func (icd *ICD) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			icd.Framing = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv project.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			icd.Project = &hv
 		}
 	}
 	return nil

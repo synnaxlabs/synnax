@@ -18,7 +18,8 @@
         { "case": "driver/outage_spool_full" },
         { "case": "driver/outage_disk_full" },
         { "case": "driver/outage_new_minor" },
-        { "case": "driver/outage_restart" }
+        { "case": "driver/outage_restart" },
+        { "case": "driver/outage_slow_link" }
       ]
     },
     {

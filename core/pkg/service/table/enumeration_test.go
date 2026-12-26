@@ -50,14 +50,14 @@ var _ = Describe("Enumeration references", func() {
 	BeforeEach(func(ctx SpecContext) {
 		used = createEnumeration(ctx, "Breaker")
 		other = createEnumeration(ctx, "Valve")
-		t = table.Table{
+		t = defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "names",
 			Rows: []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
 				Variant: table.ReadoutCellConfig{Enumeration: &used.Key},
 			}), "a")},
 			Columns: []table.Column{{Key: "c0", Size: 80}},
-		}
+		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &t)
 		})).To(Succeed())
@@ -94,14 +94,14 @@ var _ = Describe("Enumeration references", func() {
 	It("Should list and hold the enumeration that a select sends", func(
 		ctx SpecContext,
 	) {
-		commands := table.Table{
+		commands := defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "commands",
 			Rows: []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
 				Variant: table.SelectCellConfig{Enumeration: &other.Key},
 			}), "a")},
 			Columns: []table.Column{{Key: "c0", Size: 80}},
-		}
+		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &commands)
 		})).To(Succeed())
