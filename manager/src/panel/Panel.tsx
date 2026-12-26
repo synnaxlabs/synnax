@@ -266,7 +266,7 @@ export const Panel = (): ReactElement => {
                 onClick={() => change({ type: "cancel_update" })}
               >
                 <Icon.Time />
-                Cancel update to {update?.to}…
+                Cancel update to {update?.to}
                 <Text.Text
                   el="span"
                   level="small"
@@ -275,6 +275,7 @@ export const Panel = (): ReactElement => {
                 >
                   Waiting
                 </Text.Text>
+                <Change.Lock />
               </Menu.Item>
             ) : (
               Core.canAsk("update", core) && (
