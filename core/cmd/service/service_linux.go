@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
@@ -405,7 +404,7 @@ func dataDir(args []string, workDir string) (string, error) {
 	if !data.Changed && *config != "" {
 		v := viper.New()
 		v.SetConfigFile(*config)
-		if err := v.ReadInConfig(); err != nil {
+		if err := cmdstart.ReadConfigFile(v); err != nil {
 			return "", errors.Wrap(err, "failed to read service configuration")
 		}
 		if v.IsSet(cmdstart.FlagData) {
@@ -452,13 +451,13 @@ func status() (StatusInfo, error) {
 	if _, err := os.Stat(info.ConfigPath); err == nil {
 		v := viper.New()
 		v.SetConfigFile(info.ConfigPath)
-		if err = v.ReadInConfig(); err != nil {
+		if err = cmdstart.ReadConfigFile(v); err != nil {
 			info.ConfigError = err
 		} else {
 			info.DataDir = v.GetString(cmdstart.FlagData)
 			info.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 			info.CertsDir = v.GetString(cert.FlagCertsDir)
-			info.Listen = v.GetString(listener.FlagListen)
+			info.Listen = listenAddress(v)
 			info.Insecure = v.GetBool(cmdstart.FlagInsecure)
 		}
 	}

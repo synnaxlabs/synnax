@@ -52,19 +52,29 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
         ::synnax::task::ScanConfig(::synnax::task::ScanConfig::parse(cfg)) {}
 };
 
+/// @brief reads the key of the server that a status is about.
+struct ServerKey {
+    template<typename Status>
+    const auto &operator()(const Status &status) const {
+        return status.details.server;
+    }
+};
+
 /// @brief sets statuses, named after their servers. It drops each status whose server
 /// is not in current, as a server can move or go away during a slow probe.
-template<typename Server, typename Status>
+/// @param key_of reads the key of the server that a status is about.
+template<typename Server, typename Status, typename KeyOf = ServerKey>
 x::errors::Error set_server_statuses(
     const synnax::status::Client &client,
     const std::vector<Server> &current,
-    std::vector<Status> &statuses
+    std::vector<Status> &statuses,
+    const KeyOf &key_of = {}
 ) {
     std::unordered_map<std::string, const Server *> by_key;
     for (const auto &server: current)
         by_key[server.key.to_string()] = &server;
-    std::erase_if(statuses, [&by_key](Status &status) {
-        const auto it = by_key.find(status.details.server.to_string());
+    std::erase_if(statuses, [&](Status &status) {
+        const auto it = by_key.find(key_of(status).to_string());
         if (it == by_key.end()) return true;
         status.name = it->second->name;
         return false;

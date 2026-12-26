@@ -629,8 +629,6 @@ var _ = Describe("storage", func() {
 			iCfg := storage.LayerConfig{
 				Perm:                 xfs.UserRWX,
 				InMemory:             new(false),
-				KVEngine:             storage.KVEnginePebble,
-				TSEngine:             storage.TSEngineCesium,
 				UpdateBackupDisabled: new(false),
 			}
 			iCfg.Dirname = "foo"
@@ -657,13 +655,6 @@ var _ = Describe("storage", func() {
 					return cfg
 				},
 				"",
-			),
-			Entry("Invalid key-value engine",
-				func(cfg storage.LayerConfig) storage.LayerConfig {
-					cfg.KVEngine = 12
-					return cfg
-				},
-				"key-value engine",
 			),
 			Entry("Negative Gorp wait warning",
 				func(cfg storage.LayerConfig) storage.LayerConfig {

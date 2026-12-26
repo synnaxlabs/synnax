@@ -72,13 +72,25 @@ describe("edge registry", () => {
   });
 });
 
-describe("renderedWidth", () => {
+describe("default config", () => {
+  it("should leave the color absent so the theme picks it", () => {
+    const config = Edge.resolveSpec("pipe").defaultConfig();
+    expect(config.variant).toBe("pipe");
+    expect(config.segments).toEqual([]);
+    expect(config.strokeColor).toBeUndefined();
+  });
+});
+
+const widthOf = (variant: Edge.Variant, strokeWidth: number): number =>
+  Edge.Lines.widthOf(Edge.REGISTRY[variant].draw, strokeWidth);
+
+describe("widthOf", () => {
   it.each(DRAWN)("should be the stroke width for a %s edge", (variant) => {
-    expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(6);
+    expect(widthOf(variant, 6)).toBe(6);
   });
 
   it("should draw power with a 3 px pen at the default width", () => {
-    expect(Edge.REGISTRY.power.renderedWidth(2)).toBe(3);
+    expect(widthOf("power", 2)).toBe(3);
   });
 
   it.each([
@@ -88,13 +100,13 @@ describe("renderedWidth", () => {
     "pneumatic",
     "vacuum",
   ] satisfies Edge.Variant[])("should be the tube width for a %s", (variant) => {
-    expect(Edge.REGISTRY[variant].renderedWidth(6)).toBe(Edge.Lines.tubeWidth(6));
+    expect(widthOf(variant, 6)).toBe(Edge.Lines.tubeWidth(6));
   });
 
   it.each([2, 8, 20])(
     "should be the jacket width for a jacketed edge at %i px",
     (strokeWidth) => {
-      const width = Edge.REGISTRY.jacketed.renderedWidth(strokeWidth);
+      const width = widthOf("jacketed", strokeWidth);
       expect(width).toBe(Edge.Lines.jacketWidth(strokeWidth));
       expect(width).toBeGreaterThan(Edge.Lines.tubeWidth(strokeWidth));
     },

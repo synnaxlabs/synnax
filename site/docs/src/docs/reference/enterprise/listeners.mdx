@@ -24,8 +24,7 @@ address, use `--listen` and [Set up TLS](/reference/enterprise/tls).
 ## Configure listeners
 
 1. Copy the certificate and key from your organization into the certificates folder as
-   `node.crt` and `node.key`. The certificate must cover `core01.example.com`. The Core
-   loads `node.crt` and `node.key` at start, whatever certificates the listeners use:
+   `node.crt` and `node.key`. The certificate must cover `core01.example.com`:
 
    ```bash
    sudo mkdir -p /usr/local/synnax/certs
@@ -73,8 +72,11 @@ Set `cert.source` on each listener. Listeners can use different sources.
 </Field.Item>
 
 <Field.Item name="auto" id="source-auto">
-  A certificate signed by the Core CA for the listener address. Do not set `cert` or
-  `key`.
+  A certificate that the Core signs with its own CA. It covers the host of the listener,
+  and each name and address of the computer. The Core makes the CA when there is none,
+  signs again when the computer gets a new address, and renews the certificate with no
+  restart. It also sends the CA certificate, so the Console can show its code. Do not
+  set `cert` or `key`.
 </Field.Item>
 
 <Field.Item name="tailscale" id="source-tailscale">
@@ -94,13 +96,41 @@ The embedded Driver connects to one address: the address of the advertised liste
 advertised. The Core also prints this address in `Synnax is running and available at`,
 and in the Console address of its warning when it has no license.
 
-The certificate of the advertised listener must cover its host, and must be signed by
-the Core CA or be the `node.crt` of the Core.
+The certificate of the advertised listener must cover its host. The embedded Driver
+verifies it, so it must also be signed by the Core CA or be the `node.crt` of the Core,
+and be valid at the time of the computer. This second rule does not apply:
+
+- With `--no-driver`.
+- With [`plain-loopback`](#accept-programs-on-the-same-computer-without-tls), when the
+  host is `localhost`, `127.0.0.1`, or `0.0.0.0`. The embedded Driver then connects
+  without TLS, on the computer of the Core.
 
 <Note.Note variant="warning">
   The advertised listener cannot use `tailscale`, because a Tailscale certificate is not
   signed by the Core CA. The exception is a Core that starts with `--no-driver`.
 </Note.Note>
+
+<Divider.Divider x />
+
+## Accept programs on the same computer without TLS
+
+With `plain-loopback: true`, a listener with TLS also accepts connections without TLS
+from programs on the same computer. These are the settings of a Core from the Windows or
+macOS installer, before you
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect):
+
+```yaml
+listen:
+  - address: localhost:9090
+    cert:
+      source: auto
+    loopback: true
+    plain-loopback: true
+```
+
+The Core looks at the address that a connection comes from. A reverse proxy or a tunnel
+on the computer of the Core therefore connects without TLS too, and so does each of its
+clients. Leave the field out when you use one.
 
 <Divider.Divider x />
 

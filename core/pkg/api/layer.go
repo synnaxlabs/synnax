@@ -52,12 +52,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -180,12 +182,21 @@ type Transport struct {
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
 	LicenseDeactivate freighter.UnaryServer[license.DeactivateRequest, license.DeactivateResponse]
+	// INSTALLATION
+	InstallationRetrieve     freighter.UnaryServer[installation.RetrieveRequest, installation.RetrieveResponse]
+	InstallationRetrieveLog  freighter.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]
+	InstallationSupportFile  freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
+	InstallationRestart      freighter.UnaryServer[installation.RestartRequest, struct{}]
+	InstallationUpdate       freighter.UnaryServer[installation.UpdateRequest, struct{}]
+	InstallationResumeUpdate freighter.UnaryServer[installation.ResumeUpdateRequest, struct{}]
+	InstallationCancelUpdate freighter.UnaryServer[installation.CancelUpdateRequest, struct{}]
 	// FRAME
-	FrameWriter   freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete   freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead     freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -414,6 +425,18 @@ type Transport struct {
 	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
 	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
+	// LOGIX CONTROLLER
+	LogixControllerCreate freighter.UnaryServer[
+		logixcontroller.CreateRequest,
+		logixcontroller.CreateResponse,
+	]
+	LogixControllerRetrieve freighter.UnaryServer[
+		logixcontroller.RetrieveRequest,
+		logixcontroller.RetrieveResponse,
+	]
+	LogixControllerDispatch freighter.UnaryServer[logixcontroller.DispatchRequest, struct{}]
+	LogixControllerDelete   freighter.UnaryServer[logixcontroller.DeleteRequest, struct{}]
+
 	// MODBUS SERVER
 	ModbusServerCreate freighter.UnaryServer[
 		modbusserver.CreateRequest,
@@ -566,6 +589,7 @@ type Layer struct {
 	Control      *control.Service
 	Connectivity *connectivity.Service
 	License      *license.Service
+	Installation *installation.Service
 	Resource     *apiresource.Service
 	Range        *ranger.Service
 	KV           *kv.Service
@@ -582,39 +606,40 @@ type Layer struct {
 	// Avatar sets, removes, resets, and reads the pictures of users.
 	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
-	OIDC           *oidc.Service
-	Schematic      *schematic.Service
-	Symbol         *symbol.Service
-	View           *view.Service
-	Secret         *secret.Service
-	Certificate    *certificate.Service
-	Table          *table.Service
-	Panel          *panel.Service
-	Label          *label.Service
-	Color          *color.Service
-	Enumeration    *enumeration.Service
-	Calculation    *calculation.Service
-	Rack           *rack.Service
-	Task           *task.Service
-	NIDevice       *nidevice.Service
-	NIChassis      *nichassis.Service
-	ModbusServer   *modbusserver.Service
-	OPCUAServer    *server.Service
-	HTTPServer     *httpserver.Service
-	LabJackDevice  *labjackdevice.Service
-	EtherCATMaster *ethercatmaster.Service
-	EtherCATSlave  *ethercatslave.Service
-	MQTTBroker     *mqttbroker.Service
-	KafkaCluster   *kafkacluster.Service
-	Policy         *policy.Service
-	Role           *role.Service
-	Arc            *arc.Service
-	Status         *status.Service
-	ImEx           *imex.Service
-	Batch          *batch.Service
-	binder         *bind.Service
-	namer          *channel.Namer
-	config         config.LayerConfig
+	OIDC            *oidc.Service
+	Schematic       *schematic.Service
+	Symbol          *symbol.Service
+	View            *view.Service
+	Secret          *secret.Service
+	Certificate     *certificate.Service
+	Table           *table.Service
+	Panel           *panel.Service
+	Label           *label.Service
+	Color           *color.Service
+	Enumeration     *enumeration.Service
+	Calculation     *calculation.Service
+	Rack            *rack.Service
+	Task            *task.Service
+	NIDevice        *nidevice.Service
+	NIChassis       *nichassis.Service
+	LogixController *logixcontroller.Service
+	ModbusServer    *modbusserver.Service
+	OPCUAServer     *server.Service
+	HTTPServer      *httpserver.Service
+	LabJackDevice   *labjackdevice.Service
+	EtherCATMaster  *ethercatmaster.Service
+	EtherCATSlave   *ethercatslave.Service
+	MQTTBroker      *mqttbroker.Service
+	KafkaCluster    *kafkacluster.Service
+	Policy          *policy.Service
+	Role            *role.Service
+	Arc             *arc.Service
+	Status          *status.Service
+	ImEx            *imex.Service
+	Batch           *batch.Service
+	binder          *bind.Service
+	namer           *channel.Namer
+	config          config.LayerConfig
 
 	SiftEnvironment *environment.Service
 	TCPServer       *tcpserver.Service
@@ -675,12 +700,20 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordSet,
 	)
 
-	// The license endpoints skip the gate so an unlicensed Core can be activated.
+	// The license endpoints skip the gate so an unlicensed Core can be activated, and
+	// the installation endpoints so an administrator can find out why it has none.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.LicenseRetrieve,
 		t.LicenseActivate,
 		t.LicenseDeactivate,
+		t.InstallationRetrieve,
+		t.InstallationRetrieveLog,
+		t.InstallationSupportFile,
+		t.InstallationRestart,
+		t.InstallationUpdate,
+		t.InstallationResumeUpdate,
+		t.InstallationCancelUpdate,
 	)
 
 	freighter.UseOnAll(
@@ -729,6 +762,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameStreamer,
 		t.FrameDelete,
 		t.FrameRead,
+		t.FrameTimesWithData,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -879,6 +913,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.KafkaClusterRetrieve,
 		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
+
+		// LOGIX CONTROLLER
+		t.LogixControllerCreate,
+		t.LogixControllerRetrieve,
+		t.LogixControllerDispatch,
+		t.LogixControllerDelete,
 
 		// MODBUS SERVER
 		t.ModbusServerCreate,
@@ -1095,6 +1135,15 @@ func (l *Layer) BindTo(t Transport) {
 	t.LicenseActivate.BindHandler(l.License.Activate)
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
 
+	// INSTALLATION
+	t.InstallationRetrieve.BindHandler(l.Installation.Retrieve)
+	t.InstallationRetrieveLog.BindHandler(l.Installation.RetrieveLog)
+	t.InstallationSupportFile.BindHandler(l.Installation.SupportFile)
+	t.InstallationRestart.BindHandler(l.Installation.Restart)
+	t.InstallationUpdate.BindHandler(l.Installation.Update)
+	t.InstallationResumeUpdate.BindHandler(l.Installation.ResumeUpdate)
+	t.InstallationCancelUpdate.BindHandler(l.Installation.CancelUpdate)
+
 	// USER
 	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
 	t.UserDelete.BindHandler(bind.Write(l.binder, l.User.Delete))
@@ -1133,6 +1182,7 @@ func (l *Layer) BindTo(t Transport) {
 	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
 	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
 	t.FrameRead.BindHandler(l.Framer.Read)
+	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
@@ -1181,7 +1231,9 @@ func (l *Layer) BindTo(t Transport) {
 
 	// PROJECT
 	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
-	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
+	t.ProjectDelete.BindHandler(
+		l.Impact.DeleteHandler(l.binder, project.DeleteRequest.Records),
+	)
 	bind.Retrieve(l.binder, t.ProjectRetrieve, l.Project.Retrieve)
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
 	bind.Retrieve(l.binder, t.ProjectExport, l.Project.Export)
@@ -1330,6 +1382,19 @@ func (l *Layer) BindTo(t Transport) {
 	bind.Retrieve(l.binder, t.KafkaClusterRetrieve, l.KafkaCluster.Retrieve)
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
+
+	// LOGIX CONTROLLER
+	bind.Create(
+		l.binder,
+		t.LogixControllerCreate,
+		l.LogixController.Create,
+		l.LogixController.Replay(),
+	)
+	bind.Retrieve(l.binder, t.LogixControllerRetrieve, l.LogixController.Retrieve)
+	t.LogixControllerDispatch.BindHandler(
+		bind.Write(l.binder, l.LogixController.Dispatch),
+	)
+	t.LogixControllerDelete.BindHandler(bind.Write(l.binder, l.LogixController.Delete))
 
 	// MODBUS SERVER
 	bind.Create(
@@ -1704,6 +1769,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.Installation, err = installation.NewService(installation.ServiceConfig{
+		Instrumentation: cfg.Child("installation"),
+		DB:              cfg.Distribution.DB,
+		RBAC:            cfg.Service.RBAC,
+		Installation:    cfg.Installation,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Resource, err = apiresource.NewService(apiresource.ServiceConfig{
 		Resource: cfg.Service.Resource,
 	}); err != nil {
@@ -1896,6 +1969,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Environment: cfg.Service.Sift.Environments,
 		Status:      cfg.Service.Status,
 	}); err != nil {
+		return nil, err
+	}
+	if l.LogixController, err = logixcontroller.NewService(
+		logixcontroller.ServiceConfig{
+			Controller: cfg.Service.Logix.Controllers,
+			Status:     cfg.Service.Status,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.ModbusServer, err = modbusserver.NewService(modbusserver.ServiceConfig{

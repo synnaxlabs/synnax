@@ -207,11 +207,12 @@ answer `Y` to "Connect without TLS?". Otherwise, give the host name of the certi
 not an IP address. For a certificate from a public authority, such as Let's Encrypt,
 answer `N`.
 
-For a certificate from your own authority, or from a Core that runs with `--auto-cert`,
-run `sudo synnax-driver login --ca-cert /path/to/ca.crt`. The Driver then uses TLS,
-trusts only the certificates in that file, and `login` does not ask about TLS. On Linux,
-NI Linux Real-Time, and Windows, you can instead add the CA certificate to the trust
-store of the operating system, then answer `N`. See
+For a certificate from your own authority, from a Core that runs with `--auto-cert`, or
+from a Core that the Windows or macOS installer set up, run
+`sudo synnax-driver login --ca-cert /path/to/ca.crt`. The Driver then uses TLS, trusts
+only the certificates in that file, and `login` does not ask about TLS. On Linux, NI
+Linux Real-Time, and Windows, you can instead add the CA certificate to the trust store
+of the operating system, then answer `N`. See
 [Install certificates](/reference/enterprise/certificates). The Driver does not read the
 macOS keychain.
 

@@ -74,7 +74,7 @@ var _ = Describe("Streamed series", func() {
 				Sync:           new(true),
 				ControlSubject: testSubject,
 			}))
-			clock := w.Clocks[data]
+			clock := w.Clocks()[data]
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{clock, data},
 				[]telem.Series{
@@ -125,7 +125,7 @@ var _ = Describe("Streamed series", func() {
 				values[i] = int64(s)
 			}
 			return frame.NewMulti(
-				channel.Keys{w.Clocks[source], source},
+				channel.Keys{w.Clocks()[source], source},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(seconds...), telem.NewSeries(values),
 				},
@@ -157,13 +157,13 @@ var _ = Describe("Streamed series", func() {
 			ctx SpecContext,
 		) {
 			s := openSource(ctx)
-			clock := s.Clocks[source]
+			clock := s.Clocks()[source]
 			Expect(s.Write(sourceAt(s, 10, 11, 12))).To(BeTrue())
 			MustCommit(s)
 			Expect(s.Close()).To(Succeed())
 			out := stream(ctx, channel.Keys{data})
 			w := openData(ctx)
-			Expect(w.Clocks[data]).To(Equal(clock))
+			Expect(w.Clocks()[data]).To(Equal(clock))
 			Expect(w.Write(dataAt(w))).To(BeTrue())
 			fr := receive(out)
 			written := fr.Get(data).Series
@@ -184,7 +184,7 @@ var _ = Describe("Streamed series", func() {
 			w := openData(ctx)
 			Expect(w.Write(dataAt(w))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			return s.Clocks[source]
+			return s.Clocks()[source]
 		}
 
 		It("Should give a streamer of the source each stamp once", func(
@@ -315,7 +315,7 @@ var _ = Describe("Streamed series", func() {
 			write := func(w *writer.Writer) {
 				GinkgoHelper()
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data], data},
+					channel.Keys{w.Clocks()[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(next, next+1, next+2),
 						telem.NewSeriesV(int64(next), int64(next+1), int64(next+2)),
@@ -429,7 +429,7 @@ var _ = Describe("Streamed series", func() {
 			const n = 50
 			for i := range telem.TimeStamp(n) {
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data], data},
+					channel.Keys{w.Clocks()[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10 + i), telem.NewSeriesV(int64(i)),
 					},
@@ -442,7 +442,7 @@ var _ = Describe("Streamed series", func() {
 					MatchSeriesDataV(i),
 				)
 				Expect(res.Frame.Get(data).Series[0].Alignment).To(Equal(
-					res.Frame.Get(w.Clocks[data]).Series[0].Alignment,
+					res.Frame.Get(w.Clocks()[data]).Series[0].Alignment,
 				))
 				Expect(
 					res.Frame.Get(data).Series[0].Alignment.SampleIndex(),

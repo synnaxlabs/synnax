@@ -91,6 +91,7 @@ func NewCmd() *cobra.Command {
 			Args: cobra.NoArgs,
 			RunE: runStatus,
 		},
+		newSupportFileCmd(),
 	)
 	return group
 }

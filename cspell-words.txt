@@ -5,12 +5,14 @@ actool
 addf
 addopts
 advapi
+advfirewall
 aexpression
 affordances
 airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -24,6 +26,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -31,6 +34,7 @@ apigroup
 apiicd
 apiimex
 apiimpact
+apiinstallation
 apikey
 apikv
 apilabel
@@ -85,8 +89,10 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
+basex
 bazelbuild
 bazelignore
 bazelrc
@@ -168,6 +174,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -234,6 +241,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -241,6 +249,7 @@ downsampler
 dpanic
 dprinter
 drawout
+driftv
 dsymutil
 dtestutil
 ecat
@@ -290,6 +299,7 @@ forbidigo
 formspree
 framecodec
 framertestutil
+frametimes
 freighterctx
 freighterctxkeep
 freightertestutil
@@ -308,6 +318,7 @@ genproto
 genrule
 getconf
 getfixturevalue
+getifaddr
 getrandom
 gexec
 gfni
@@ -320,6 +331,7 @@ gleak
 globex
 glog
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -329,6 +341,7 @@ gomega
 gomod
 goprimitives
 goproxy
+gopsutil
 goroutineleak
 gorptestutil
 gortsplib
@@ -339,13 +352,17 @@ gpgconf
 gpgga
 graphv
 greptile
+gridline
+gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -369,6 +386,7 @@ hotfire
 hotfires
 hotspot
 hotspots
+hresult
 htmls
 httprequest
 httptestutil
@@ -388,6 +406,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -432,6 +451,7 @@ libgcrypt
 liblto
 libmodbus
 libopenblas
+libplctag
 librsvg
 libwebkit
 lifecycles
@@ -448,12 +468,19 @@ llms
 llvmpipe
 loadgen
 localappdata
+localsubnet
+logix
+logixcontroller
+logixcontrollerversions
+logtext
 lookback
+lreal
 lsan
 lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
@@ -504,6 +531,7 @@ ndeath
 neondatabase
 nestif
 nethttp
+netsh
 networkidle
 nichassis
 nico
@@ -517,6 +545,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -525,6 +554,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap
@@ -537,11 +567,14 @@ nsis
 ntdll
 objcopy
 oici
+okalias
+okdot
 oldlayout
 olet
 omittable
 omitzero
 omron
+ondequeue
 onln
 onsi
 opcua
@@ -558,6 +591,7 @@ paho
 panelversions
 parsererror
 partitioner
+pastable
 pathconv
 pathed
 pathops
@@ -580,6 +614,7 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
 pointee
@@ -595,6 +630,7 @@ projectv
 projectversions
 protowire
 prrt
+prüfstand
 psapi
 pymodbus
 pypa
@@ -611,6 +647,7 @@ randn
 rangerv
 rawfile
 rbactestutil
+rcgen
 rdiv
 rdynamic
 readback
@@ -629,6 +666,7 @@ relinks
 relock
 relocks
 relogin
+remoteip
 renamable
 renameable
 renderable
@@ -639,6 +677,7 @@ repoint
 repointed
 repoints
 reportf
+repost
 reqwest
 rescanned
 respan
@@ -648,11 +687,13 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
@@ -677,6 +718,8 @@ scrollport
 sddl
 secrettestutil
 secretversions
+sectestutil
+securitycert
 sedosaur
 seldon
 selectables
@@ -685,12 +728,17 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
+shirou
+shownormal
 siftstack
 siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem
@@ -699,6 +747,7 @@ sparkline
 sparklines
 spatialv
 spctl
+splitn
 spsc
 srcs
 stageless
@@ -732,6 +781,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -810,9 +860,11 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
@@ -842,6 +894,7 @@ unhover
 unindexed
 unkeyed
 unlayered
+unlist
 unmarshalled
 unmarshals
 unmigrated
@@ -878,6 +931,7 @@ usbmodem
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype

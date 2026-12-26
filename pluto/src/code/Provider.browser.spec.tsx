@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { computed, renderThemed } from "@synnaxlabs/lyra/styletest";
+import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -76,24 +76,25 @@ describe("Code.useColorized", () => {
   it(
     "should take the colors of the new theme when the theme changes",
     async () => {
+      const palette = Arc.LANGUAGE.theme!.semanticTokenColors!;
+      // Brackets and spaces take the text color of the page, not one of the theme.
+      const colors = (): string[] =>
+        tokens()
+          .filter((t) => /[\w>]/.test(t.textContent))
+          .map((t) => computed(t, "color"));
+      const expected = ({ keyword, variable, operator, number }: typeof palette.dark) =>
+        [keyword, variable, operator, number, keyword, number].map((c) => resolve(c));
       const code = "if pressure > 1 { return 2 }";
-      const colors = (): string[] => tokens().map((t) => computed(t, "color"));
       const { rerender } = await renderThemed(render(code));
       await expect
-        .poll(() => new Set(colors()).size, { timeout: MONACO_TIMEOUT })
-        .toBeGreaterThan(1);
-      const light = colors();
+        .poll(colors, { timeout: MONACO_TIMEOUT })
+        .toEqual(expected(palette.light));
       await rerender(render(code, Theming.SYNNAX_DARK));
-      await expect.poll(colors).not.toEqual(light);
-      // Monaco changes its theme over several tasks, so code colored too early stays
-      // wrong. Code colored now that the theme is at rest shows the true colors.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      const changed = colors();
-      await rerender(render("a", Theming.SYNNAX_DARK));
-      await expect.poll(text).toBe("a");
-      await rerender(render(code, Theming.SYNNAX_DARK));
-      await expect.poll(text).toBe(code);
-      expect(changed).toEqual(colors());
+      // Monaco loads a theme on its first use, and the code keeps its old colors until
+      // then.
+      await expect
+        .poll(colors, { timeout: MONACO_TIMEOUT })
+        .toEqual(expected(palette.dark));
     },
     MONACO_TIMEOUT,
   );

@@ -26,9 +26,14 @@ import (
 )
 
 // MigrateTable lifts a v6 table to v7, which stores each cell color as a reference and
-// each staleness timeout as a span.
+// each staleness timeout as a span. The table always shows its gridlines, as v6 did.
 func MigrateTable(ctx context.Context, old v6.Table) (Table, error) {
-	return autoMigrateTable(ctx, old)
+	t, err := autoMigrateTable(ctx, old)
+	if err != nil {
+		return Table{}, err
+	}
+	t.Gridlines = GridlinesAlways
+	return t, nil
 }
 
 // Migration lifts stored tables from v6 to v7.
@@ -39,9 +44,23 @@ func MigrateRow(ctx context.Context, old v6.Row) (Row, error) {
 	return autoMigrateRow(ctx, old)
 }
 
-// MigrateCell lifts a v6 cell to v7.
+// MigrateCell lifts a v6 cell to v7, which holds the fill on the cell and not in its
+// config. A value cell with redline bands loses its fill: v6 painted it only below the
+// lowest band, and v7 paints a fill behind the whole cell.
 func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
-	return autoMigrateCell(ctx, old)
+	c, err := autoMigrateCell(ctx, old)
+	if err != nil {
+		return Cell{}, err
+	}
+	switch o := old.Config.Variant.(type) {
+	case v6.TextCellConfig:
+		c.FillColor = fixed(o.FillColor)
+	case v6.ValueCellConfig:
+		if len(o.Redline.Bands) == 0 {
+			c.FillColor = fixed(o.FillColor)
+		}
+	}
+	return c, nil
 }
 
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and
@@ -60,7 +79,6 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 	}
 	if o, ok := old.Variant.(v6.TextCellConfig); ok {
 		v := as[TextCellConfig](c.Variant)
-		v.FillColor = fixed(o.FillColor)
 		v.TextColor = fixed(o.TextColor)
 		c.Variant = v
 	}
@@ -70,9 +88,7 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 // migrateValue lifts a v6 value cell to a readout. A staleness timeout in seconds
 // becomes a span of at least 1 second, and one that is not a positive number becomes 5
 // seconds. A rolling average clamps to 1 through 65535, and a precision clamps to 0
-// through 17. The readout gets a hidden sparkline with the default settings. A cell
-// with redline bands loses its fill: v6 painted it only below the lowest band, and v7
-// paints a fill behind every value.
+// through 17. The readout gets a hidden sparkline with the default settings.
 func migrateValue(
 	ctx context.Context,
 	old v6.ValueCellConfig,
@@ -92,9 +108,6 @@ func migrateValue(
 		TextColor:        fixed(old.TextColor),
 		Level:            old.Level,
 		StalenessColor:   fixed(old.StalenessColor),
-	}
-	if len(old.Redline.Bands) == 0 {
-		r.FillColor = fixed(old.FillColor)
 	}
 	r.Sparkline.SetDefaults()
 	return r, nil
