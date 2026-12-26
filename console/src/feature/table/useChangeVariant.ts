@@ -8,66 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Text } from "@synnaxlabs/lyra/text";
 import { Table } from "@synnaxlabs/pluto";
-import { deep, strings } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
 
-import { Modals } from "@/platform/modals";
-
-/** What the cell at a position loses in a change to another type. */
-interface Loss {
-  x: number;
-  y: number;
-  lost: string[];
-}
-
-interface ConfirmChangeParams {
-  losses: Loss[];
-}
-
-// Cells that lose the same content share a line, so a whole column stays short.
-const linesOf = (losses: Loss[]): string[] =>
-  [...Map.groupBy(losses, ({ lost }) => strings.naturalLanguageJoin(lost))].map(
-    ([lost, cells]) => {
-      if (cells.length > 1) return `${cells.length} cells lose their ${lost}.`;
-      const [{ x, y }] = cells;
-      return `Cell ${Table.getCellColumn(x)}${y + 1} loses its ${lost}.`;
-    },
-  );
-
-const ConfirmChange = ({
-  close,
-  losses,
-}: Modals.ContentProps<ConfirmChangeParams, boolean>): ReactElement => (
-  <Modals.ConfirmLayout
-    title="Table.Cell.Change"
-    icon={<Icon.Table />}
-    message="Change the cell type?"
-    description="The change removes the content that the new type lacks."
-    confirm={{ label: "Change", variant: "warning" }}
-    onConfirm={() => close(true)}
-    onCancel={() => close(false)}
-  >
-    <Flex.Box y gap="tiny">
-      {linesOf(losses).map((line) => (
-        <Text.Text key={line} level="small" color={9}>
-          {line}
-        </Text.Text>
-      ))}
-    </Flex.Box>
-  </Modals.ConfirmLayout>
-);
-
-const useConfirm = Modals.createPrompt<boolean, ConfirmChangeParams>(ConfirmChange);
+import { useConfirmChange } from "@/feature/table/useConfirmLosses";
 
 const lossesIn = (
   { rows }: table.Table,
   cellKeys: string[],
   variant: Table.Cell.Variant,
-): Loss[] =>
+): Table.Drop.Loss[] =>
   rows.flatMap(({ cells }, y) =>
     cells.flatMap(({ key, config }, x) => {
       if (!cellKeys.includes(key)) return [];
@@ -106,19 +55,15 @@ export const useChangeVariant = (): ((
 ) => Promise<boolean>) => {
   const getCurrent = Table.useGetCurrent({ key: Table.useKey() });
   const dispatch = Table.useSingleDispatch();
-  const confirm = useConfirm();
+  const confirm = useConfirmChange();
   return async (cellKeys, variant) => {
-    let current = getCurrent();
+    const read = () => {
+      const current = getCurrent();
+      return current == null ? [] : lossesIn(current, cellKeys, variant);
+    };
+    if (!(await confirm(read))) return false;
+    const current = getCurrent();
     if (current == null) return false;
-    let losses = lossesIn(current, cellKeys, variant);
-    while (losses.length > 0) {
-      if ((await confirm({ losses })) !== true) return false;
-      current = getCurrent();
-      if (current == null) return false;
-      const now = lossesIn(current, cellKeys, variant);
-      if (deep.equal(losses, now)) break;
-      losses = now;
-    }
     const actions = changeActions(current, cellKeys, variant);
     if (actions.length > 0) dispatch(actions);
     return true;

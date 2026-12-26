@@ -185,9 +185,12 @@ between text and a readout, and asks first when it loses content.
 
 A drop fills one cell for each channel, down from the cell under the pointer. In a
 selection of one row it fills to the right, and beside or below the table it adds rows
-at the end. In an empty row, the channel's name goes in the first column. A cell whose
-type fits the channel keeps its type and look. The table draws every result before the
-release, and asks when a drop would replace content.
+at the end. In an empty row, the channel's name goes in the first column. A new cell
+takes the type that its channel makes and the look of the one beside it, but not its
+units, redline, or enumeration, which describe another channel. A cell whose type fits
+the channel keeps its type and look, and takes the channel with no question, as a symbol
+does. The table draws every result before the release, and asks when a cell would lose
+text or other content that the new type lacks.
 
 A command and its state make one control. `<base>_cmd` pairs with `<base>_state`, and
 with `<base>` when there is no `<base>_state`. The rule moves from
@@ -228,5 +231,5 @@ Phases 2 to 6 are a stack, because each one edits the same panel, menu, and clip
 | 2     | Give table cells borders and fills             | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src/table`, `pluto/src/vis/value`, `pluto/src/schematic/node`, `console/src/feature/table`, `docs/agents/ux`, `site/docs` | -          |
 | 3     | Size and style several table cells at once     | `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                                                                    | 1, 2       |
 | 4     | Add a cell types tab and properties to paste   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`, `docs/agents/ux`, `site/docs`                                                                       | 3          |
-| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                | 4          |
+| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                   | 4          |
 | 6     | Continue a series of channels with a handle    | `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                                                                 | 5          |

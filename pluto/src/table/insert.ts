@@ -23,6 +23,8 @@ export interface InsertOptions {
   count?: number;
   /** The index of the row or column to take the format from. The last when absent. */
   like?: number;
+  /** Clears what a new cell does not copy. The content when absent. */
+  clear?: (config: Cell.Config) => Cell.Config;
 }
 
 const copyCell = (
@@ -30,7 +32,7 @@ const copyCell = (
   sides: location.Outer[],
 ): table.Cell => ({
   key: id.create(),
-  config: Cell.clearContent(config),
+  config,
   fillColor,
   borders: Object.fromEntries(
     sides.flatMap((side) => (borders[side] == null ? [] : [[side, borders[side]]])),
@@ -64,15 +66,21 @@ const takeLines = (
  */
 export const addRows = (
   { rows, columns }: table.Table,
-  { index = math.MAX_UINT32, count = 1, like }: InsertOptions,
+  {
+    index = math.MAX_UINT32,
+    count = 1,
+    like,
+    clear = Cell.clearContent,
+  }: InsertOptions,
 ): table.Action[] => {
   const source = rows.at(like ?? -1);
   if (source == null || columns.length === 0)
     return Array.from({ length: count }, () =>
       table.addRow({ index, size: BASE_ROW_SIZE, cellTemplate: defaultCell() }),
     );
+  const cleared = source.cells.map((c) => ({ ...c, config: clear(c.config) }));
   const added = Array.from({ length: count }, () =>
-    source.cells.map((cell) => copyCell(cell, ["left", "right"])),
+    cleared.map((cell) => copyCell(cell, ["left", "right"])),
   );
   const cellsOf = ({ key, cells }: table.Row) =>
     cells.map((cell) => ({ row: key, cell }));
@@ -104,16 +112,24 @@ export const addRows = (
  */
 export const addCols = (
   { rows, columns }: table.Table,
-  { index = math.MAX_UINT32, count = 1, like = columns.length - 1 }: InsertOptions,
+  {
+    index = math.MAX_UINT32,
+    count = 1,
+    like = columns.length - 1,
+    clear = Cell.clearContent,
+  }: InsertOptions,
 ): table.Action[] => {
   const source = columns.at(like);
   if (source == null || rows.length === 0)
     return Array.from({ length: count }, () =>
       table.addCol({ index, size: BASE_COL_SIZE, cellTemplate: defaultCell() }),
     );
+  const cleared = rows.map(({ cells: { [like]: c } }) =>
+    c == null ? null : { ...c, config: clear(c.config) },
+  );
   const added = Array.from({ length: count }, () =>
-    rows.map(({ cells }) =>
-      cells[like] == null ? defaultCell() : copyCell(cells[like], ["top", "bottom"]),
+    cleared.map((cell) =>
+      cell == null ? defaultCell() : copyCell(cell, ["top", "bottom"]),
     ),
   );
   const cellsOf = (x: number) =>

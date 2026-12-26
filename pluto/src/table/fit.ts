@@ -68,6 +68,22 @@ const measureWith = (t: theme.ThemeSpec, probe: HTMLElement): Measure => {
   };
 };
 
+const withMeasure = <R>(t: theme.ThemeSpec, fn: (measure: Measure) => R): R => {
+  const probe = document.createElement("span");
+  probe.className = CSS.BE("table", "probe");
+  document.body.append(probe);
+  try {
+    return fn(measureWith(t, probe));
+  } finally {
+    probe.remove();
+  }
+};
+
+const textWidth = (
+  { value, level, weight }: Cell.ConfigOf<"text">,
+  { theme: { sizes }, measure }: Pick<Context, "theme" | "measure">,
+): number => measure(value, { level, weight }) + TEXT_ROOM * sizes.base;
+
 /** What readouts show that their configs only point at. */
 interface References {
   entries: Map<enumeration.Key, enumeration.Entry[]>;
@@ -150,11 +166,8 @@ const contentWidth = (
   if (config.variant === "readout") return readoutWidth(config, context);
   const { measure } = context;
   const { base } = context.theme.sizes;
-  if (config.variant === "text") {
-    const { value, level, weight } = config;
-    if (value === "") return undefined;
-    return measure(value, { level, weight }) + TEXT_ROOM * base;
-  }
+  if (config.variant === "text")
+    return config.value === "" ? undefined : textWidth(config, context);
   const { minWidth } = Cell.REGISTRY[config.variant];
   if (config.variant !== "button") return minWidth;
   const label = measure(config.label, { level: "small" });
@@ -180,21 +193,18 @@ const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
     // The table can change while the references load.
     const current = getCurrent();
     if (current == null) return;
-    const probe = document.createElement("span");
-    probe.className = CSS.BE("table", "probe");
-    document.body.append(probe);
-    const measure = measureWith(t, probe);
-    const actions = current.columns.flatMap(({ key, size }) => {
-      if (!keys.includes(key)) return [];
-      const context = { ...references, theme: t, measure, size };
-      const widths = cellsIn(current, [key])
-        .map((config) => contentWidth(config, context))
-        .filter((width) => width != null);
-      if (widths.length === 0) return [];
-      const next = Math.max(table.MIN_CELL_DIM, Math.ceil(Math.max(...widths)));
-      return next === size ? [] : [table.resizeCol({ key, size: next })];
-    });
-    probe.remove();
+    const actions = withMeasure(t, (measure) =>
+      current.columns.flatMap(({ key, size }) => {
+        if (!keys.includes(key)) return [];
+        const context = { ...references, theme: t, measure, size };
+        const widths = cellsIn(current, [key])
+          .map((config) => contentWidth(config, context))
+          .filter((width) => width != null);
+        if (widths.length === 0) return [];
+        const next = Math.max(table.MIN_CELL_DIM, Math.ceil(Math.max(...widths)));
+        return next === size ? [] : [table.resizeCol({ key, size: next })];
+      }),
+    );
     if (actions.length > 0) dispatch({ key, actions });
   };
 
@@ -206,3 +216,10 @@ const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
  * empty column keeps its size.
  */
 export const useFit = Scope.bindHook(useFitBase);
+
+/** @returns a function that measures the width in px that a column needs for text. */
+export const useTextWidth = (): ((config: Cell.ConfigOf<"text">) => number) => {
+  const t = Theming.use();
+  return (config) =>
+    withMeasure(t, (measure) => Math.ceil(textWidth(config, { theme: t, measure })));
+};

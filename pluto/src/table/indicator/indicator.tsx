@@ -63,17 +63,13 @@ export const Columns = ({
   onMovePress,
   shifts,
 }: ColumnsProps): ReactElement => {
-  // cellToCol indexes the rows once per layout change so selectedCols can
-  // resolve each selected cell to its column in O(1).
-  const map = new Map<string, number>();
-  for (const row of rows) row.cells.forEach((k, i) => map.set(k, i));
-  const cellToCol = map;
-  const cols = new Set<number>();
+  const cellToCol = new Map<string, number>();
+  for (const row of rows) row.cells.forEach((k, i) => cellToCol.set(k, i));
+  const selectedCols = new Set<number>();
   for (const k of selected) {
     const idx = cellToCol.get(k);
-    if (idx !== undefined) cols.add(idx);
+    if (idx !== undefined) selectedCols.add(idx);
   }
-  const selectedCols = cols;
   const selectedSet = new Set(selected);
   const allSelected =
     rows.some((r) => r.cells.length > 0) &&

@@ -1,0 +1,37 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* Above the canvas, which draws the values of the cells that the preview covers. */
+.pluto-table-preview {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.pluto-table-preview__cell {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 1rem;
+    background: color-mix(in srgb, var(--pluto-gray-l8) 40%, var(--pluto-gray-l0));
+
+    /* Outside the cell, so two cells share the line between them. */
+    box-shadow: 0 0 0 var(--pluto-border-width) var(--haul-over-border-color);
+}
+
+/* New rows and columns show where the add controls sit. */
+.pluto-table-surface:has(.pluto-table-preview__cell) {
+    & .pluto-table-frame__add-row,
+    & .pluto-table-frame__add-col {
+        visibility: hidden;
+    }
+}
