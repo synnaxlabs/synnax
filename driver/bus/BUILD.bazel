@@ -87,7 +87,6 @@ cc_test(
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
-        "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],

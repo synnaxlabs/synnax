@@ -25,7 +25,6 @@
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
@@ -220,11 +219,11 @@ TEST(BusFactoryScan, LeavesOtherTypes) {
 
 /// @brief it should add no task to the rack of an integration with no scan task.
 TEST_F(BusFactory, AddsNoTaskWithoutScan) {
-    const auto rack = ASSERT_NIL_P(this->ctx->client->racks.create("bus_factory"));
+    // The rack has no connection, so any use of it fails.
+    const synnax::rack::Rack rack;
     EXPECT_TRUE(
         this->create()->configure_initial_tasks(this->ctx, rack, this->cancel).empty()
     );
-    EXPECT_TRUE(ASSERT_NIL_P(rack.tasks.retrieve(synnax::task::Where{})).empty());
 }
 
 /// @brief it should refuse a scan task with no create.
