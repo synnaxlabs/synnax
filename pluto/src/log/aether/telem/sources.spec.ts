@@ -1822,7 +1822,12 @@ describe("StreamMultiChannelLog with a Core", () => {
     const feed = c.openFeed();
     closers.push(async () => await feed.close());
     const log = new StreamMultiChannelLog(
-      { feed, channels: c.channels, now: () => TimeStamp.now() },
+      {
+        feed,
+        channels: c.channels,
+        timesWithData: async (tr, key) => await c.timesWithData(tr, key),
+        now: () => TimeStamp.now(),
+      },
       { channels: keys },
     );
     closers.push(() => log.cleanup());

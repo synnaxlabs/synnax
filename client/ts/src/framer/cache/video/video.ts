@@ -9,7 +9,6 @@
 
 import {
   type breaker,
-  DataType,
   isVideoKeyframe,
   MultiSeries,
   type Series,
@@ -23,6 +22,7 @@ import type { ChannelRetriever } from "@/framer/adapter";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { checkType } from "@/framer/cache/video/type";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
@@ -56,13 +56,6 @@ const timeOf = (frame: Frame, series: Series): Series | undefined => {
   const stamps = new cacheStamps.Stamps();
   stamps.record(series);
   return stamps.timeOf(series.alignmentBounds);
-};
-
-const checkType = (key: channel.Key, dataType: DataType): void => {
-  if (!dataType.equals(DataType.VIDEO))
-    throw new UnsupportedError(
-      `channel ${key} holds ${dataType.toString()}, not video`,
-    );
 };
 
 /**

@@ -106,7 +106,7 @@ const laneOffset = (lane: number): number =>
   Math.max(0, lane - NAMED_LANES) * (THIN_LANE_HEIGHT + LANE_GAP);
 
 /** @returns the height of a strip with the given number of lanes. */
-export const stripHeight = (lanes: number): number =>
+export const height = (lanes: number): number =>
   lanes === 0 ? 0 : 2 * PADDING + laneOffset(lanes) - LANE_GAP;
 
 const widen = (lo: number, hi: number): [number, number] => {
@@ -225,9 +225,9 @@ const cut = (
 };
 
 const barBox = (bar: Bar, region: box.Box, lanes: number): box.Box => {
-  const y = box.top(region) - stripHeight(lanes) + PADDING + laneOffset(bar.lane);
-  const height = isThin(bar.lane) ? THIN_LANE_HEIGHT : LANE_HEIGHT;
-  return box.construct({ x: bar.x0, y }, { x: bar.x1, y: y + height });
+  const y = box.top(region) - height(lanes) + PADDING + laneOffset(bar.lane);
+  const bottom = y + (isThin(bar.lane) ? THIN_LANE_HEIGHT : LANE_HEIGHT);
+  return box.construct({ x: bar.x0, y }, { x: bar.x1, y: bottom });
 };
 
 /** @returns the narrowest bar under the cursor, or null. */
@@ -481,6 +481,21 @@ const drawHead = (
   canvas.strokeStyle = color.hex(c);
   canvas.lineWidth = HEAD_WIDTH;
   canvas.stroke();
+};
+
+// Redraw delays in milliseconds: each second for T+, and 15 Hz while a head pulses. A
+// faster pulse repaints the whole canvas more often for no visible gain.
+const CLOCK_PERIOD = 1000;
+/** The shortest delay between two draws of a strip that changes on its own. */
+export const HEAD_PERIOD = 66;
+
+/** @returns the milliseconds until a running bar changes, or undefined with none. */
+export const runningDelay = (bars: Bar[], region: box.Box): number | undefined => {
+  const running = bars.filter((b) => b.running);
+  if (running.length === 0) return undefined;
+  // A seam that cuts a running bar hides its head, so that piece does not pulse.
+  const pulses = running.some((b) => !b.endCut && b.end <= box.right(region));
+  return pulses ? HEAD_PERIOD : CLOCK_PERIOD;
 };
 
 const DAY = 86_400_000_000_000n;

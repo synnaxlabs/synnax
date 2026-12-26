@@ -187,11 +187,12 @@ type Transport struct {
 	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
 	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
 	// FRAME
-	FrameWriter   freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete   freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead     freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -741,6 +742,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameStreamer,
 		t.FrameDelete,
 		t.FrameRead,
+		t.FrameTimesWithData,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -1151,6 +1153,7 @@ func (l *Layer) BindTo(t Transport) {
 	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
 	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
 	t.FrameRead.BindHandler(l.Framer.Read)
+	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)

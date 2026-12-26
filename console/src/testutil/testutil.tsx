@@ -386,7 +386,12 @@ const createRemoteFactory = (client: Client): telem.Factory => {
   const feed = client.openFeed();
   onTestFinished(async () => await feed.close());
   const { channels } = client;
-  return new telem.RemoteFactory({ feed, channels, now: () => TimeStamp.now() });
+  return new telem.RemoteFactory({
+    feed,
+    channels,
+    timesWithData: async (tr, key) => await client.timesWithData(tr, key),
+    now: () => TimeStamp.now(),
+  });
 };
 
 export interface CreateConsoleWrapperParams {

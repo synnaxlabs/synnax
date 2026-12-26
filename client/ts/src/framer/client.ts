@@ -41,6 +41,7 @@ import {
   type ReadShape,
 } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
+import { timesWithData } from "@/framer/timesWithData";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
 
@@ -381,6 +382,28 @@ export class Client {
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
+  }
+
+  /**
+   * Reads when a channel holds stored samples, and none of the samples. A new time
+   * range starts where the storage of the channel was interrupted: a new writer opened,
+   * a device went offline, or a delete took samples. A pause inside one recording does
+   * not start one.
+   *
+   * @param tr - the time range to look in.
+   * @param channel - the channel, by key or by name.
+   * @returns the time ranges in time order, cut to tr, with none that overlap or touch.
+   * It is empty when the channel stores nothing in tr.
+   * @throws {NotFoundError} if the channel does not exist.
+   * @throws {AccessDeniedError} if the caller may not read the channel.
+   * @throws {ValidationError} if the channel is calculated, since it stores no samples.
+   */
+  async timesWithData(
+    tr: CrudeTimeRange,
+    channel: channel.Key | channel.Name,
+  ): Promise<TimeRange[]> {
+    const { unary, retrieveChannels } = this.cfg;
+    return await timesWithData(unary, retrieveChannels, tr, channel);
   }
 
   private async readLatestNFrame(
