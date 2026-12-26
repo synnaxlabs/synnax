@@ -823,15 +823,15 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
       },
     ];
   };
-  const draw = (
+  const create = (
+    height: number,
+    spacing: number,
     tubes?: Custom.Tubes,
     scale?: number,
-    config?: schematic.SymbolNodeConfig,
   ): schematic.symbol.Spec => {
     const tube = Custom.widest(tubes);
     const px = Primitive.resolveScale(scale);
     const a = radius(tube, px);
-    const { height, spacing } = size(config);
     const edge = spacing / 2;
     const y = -a - height + 9;
     const base = y - 4;
@@ -884,6 +884,14 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
       y1: tube == null ? outer / (2 * px) : a,
     };
     return build(Sketch.layoutOnLine(sketch, ports, MARGIN), "reading");
+  };
+  const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale, config) => {
+    const { height, spacing } = size(config);
+    const widths = [Custom.widest(tubes), ...ports.map(([key]) => tubes?.get(key))];
+    return cached([scale, height, spacing, ...widths].join(), () =>
+      create(height, spacing, tubes, scale),
+    );
   };
   return {
     spec: draw(),

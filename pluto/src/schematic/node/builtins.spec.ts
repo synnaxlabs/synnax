@@ -498,13 +498,13 @@ describe("Schematic.Node.BUILTINS", () => {
       ).toEqual(["immersion_coil", "strainer"]);
     });
 
-    it("should keep the drawing for the same pipes and scale, but for one", () => {
+    it("should keep the drawing for the same pipes and scale", () => {
       expect(
         failing(
           FITTED,
           ({ spec, draw }) => draw(pipesOn(spec, 20), 2) === draw(pipesOn(spec, 20), 2),
         ),
-      ).toEqual(["differential_pressure_transmitter"]);
+      ).toEqual([]);
     });
 
     it("should draw with finite numbers on each pipe at a small and a large scale", () => {

@@ -923,8 +923,7 @@ export const fit = (
     : { size, portSize, fillet: fillet / 2, reach: fillet };
 
 /** taper joins a constant-width stroke inside a drawing to a pipe at the port, TAPER
- * long.
- * Overlap both ends by a pixel and the bore by one more to hide the join. */
+ * long. Overlap both ends by a pixel and the bore by one more to hide the join. */
 export const taper = (
   at: Point,
   side: location.Outer,

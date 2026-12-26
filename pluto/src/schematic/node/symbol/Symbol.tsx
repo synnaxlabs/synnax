@@ -26,7 +26,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
 import { Readout, type ReadoutProps } from "@/schematic/node/symbol/Readout";
 import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
@@ -49,7 +49,7 @@ const DEFAULT_CONTROL = Control.stateConfigZ.parse({});
 // measure the symbol again.
 const useBound = ({ spec, ...rest }: Resolved, states: Config["states"]): Resolved => ({
   ...rest,
-  spec: spec == null ? undefined : bind.spec(spec, states),
+  spec: spec == null ? undefined : Bind.spec(spec, states),
 });
 
 const placeAt = (
@@ -271,14 +271,14 @@ const resolveClick = (
   symbol: schematic.symbol.Spec | undefined,
   spec: schematic.symbol.Spec | undefined,
   { disabled, states, commands }: Pick<Config, "disabled" | "states" | "commands">,
-  { readings, commanded }: Pick<bind.UseReturn, "readings" | "commanded">,
+  { readings, commanded }: Pick<Bind.UseReturn, "readings" | "commanded">,
   { send, ask }: ClickActions,
 ): (() => void) | undefined => {
   if (symbol == null || spec == null || interaction == null || disabled)
     return undefined;
   if (interaction.type === "fire") {
     const command = spec.commands.find(({ key }) => key === interaction.command);
-    const target = command == null ? undefined : bind.target(command, states, commands);
+    const target = command == null ? undefined : Bind.target(command, states, commands);
     if (command == null || target == null) return undefined;
     if (command.value.type === "fixed") {
       const s = { command, value: command.value.value, target };
@@ -291,7 +291,7 @@ const resolveClick = (
   const [a, b] = interaction.commands.map((key): Sendable | undefined => {
     const command = spec.commands.find((c) => c.key === key);
     if (command?.value.type !== "fixed") return undefined;
-    const target = bind.target(command, states, commands);
+    const target = Bind.target(command, states, commands);
     return target == null ? undefined : { command, value: command.value.value, target };
   });
   const state = spec.states.find(({ key }) => key === a?.command.state);
@@ -339,10 +339,10 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
   const commandChannels =
-    bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
+    bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
   const { lost: taken, guard } = Control.usePart(nodeKey, name, controlled);
-  const { readings, commanded, deleted, set } = bind.use({
+  const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
     commands: commandChannels,
@@ -391,8 +391,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   }
   const entries = Custom.useEntries(bound.spec, readings);
   const found = Array.from(entries.values()).filter((f) => f.enumeration != null);
-  const staleIndicated = bind.stale(readings);
-  const unknown = bind.missing(readings) || found.some(({ entry }) => entry === null);
+  const staleIndicated = Bind.stale(readings);
+  const unknown = Bind.missing(readings) || found.some(({ entry }) => entry === null);
   Lens.useReport(nodeKey, {
     active:
       bound.spec != null &&
@@ -455,7 +455,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         mirrored={mirrored}
         scale={scale}
         motionDisabled={motionDisabled}
-        defaulted={bind.defaulted(states)}
+        defaulted={Bind.defaulted(states)}
         readings={readings}
         onClick={onClick}
         partClicks={deleted ? undefined : partClicks}
@@ -508,7 +508,7 @@ const DrawingPreview = (config: PreviewProps<Config>): ReactElement => {
       motionDisabled={motionDisabled}
       still
       readings={Custom.NO_READINGS}
-      defaulted={bind.defaulted(states)}
+      defaulted={Bind.defaulted(states)}
     />
   );
 };

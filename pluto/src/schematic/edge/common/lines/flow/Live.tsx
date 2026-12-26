@@ -22,7 +22,7 @@ import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
 import { Indicator } from "@/schematic/node/common/indicator";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 
 interface LostDataProps {
   points: xy.XY[];
@@ -79,7 +79,7 @@ export const Live = ({
   parts,
 }: LiveProps): ReactElement => {
   const { states, stalenessTimeout } = config;
-  const { readings, deleted } = bind.use({
+  const { readings, deleted } = Bind.use({
     aetherKey: `line-${line.key}`,
     states,
     stalenessTimeout,
@@ -96,7 +96,7 @@ export const Live = ({
     (channel != null && dataType == null) ||
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
-  const stale = bind.stale(readings);
+  const stale = Bind.stale(readings);
   const { draw } = line;
   const vacuum = draw === "vacuum";
   const empty = contents === 0;

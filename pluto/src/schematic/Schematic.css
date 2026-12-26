@@ -46,8 +46,8 @@
     --xy-resize-background-color: var(--pluto-primary-z);
 
     /* A member of a selected group leaves its fill, its ring, and its grips to the
-       group box. A tank and a box tint their own outlines, which a box shadow cannot follow, and a
-       symbol drawn smaller than the box it keeps fills its drawing. */
+       group box. A tank and a box tint their own outlines, which a box shadow cannot
+       follow, and a symbol drawn smaller than the box it keeps fills its drawing. */
     .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered)) {
         :is(
             .pluto-symbol-primitive:not(

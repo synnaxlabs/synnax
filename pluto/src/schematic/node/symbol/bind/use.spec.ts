@@ -13,16 +13,16 @@ import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
 const client = createTestClient();
 
-describe("bind.use", () => {
+describe("Bind.use", () => {
   const renderBind = async (
-    props: Omit<bind.UseProps, "aetherKey">,
+    props: Omit<Bind.UseProps, "aetherKey">,
     values: Record<number, number> = {},
   ) => {
     const channels = TelemTest.createChannels(values);
@@ -32,10 +32,11 @@ describe("bind.use", () => {
       telemFactories: [channels.factory],
       controlled: true,
     });
-    const { result } = renderHook(() => bind.use({ ...props, aetherKey: "symbol" }), {
-      wrapper,
-    });
-    return { result, ...channels };
+    const { result, rerender } = renderHook(
+      () => Bind.use({ ...props, aetherKey: "symbol" }),
+      { wrapper },
+    );
+    return { result, rerender, ...channels };
   };
 
   it("should follow the channel of each state, and keep a local value", async () => {
@@ -58,6 +59,16 @@ describe("bind.use", () => {
     );
     act(() => sources.get(1)?.setValue(0));
     await waitFor(() => expect(result.current.readings.get("active")?.value).toBe(0));
+  });
+
+  it("should keep its values on a render that changes none of them", async () => {
+    const { result, rerender } = await renderBind({
+      states: [{ key: "level", source: { type: "local", value: 3 } }],
+    });
+    const { readings, commanded } = result.current;
+    rerender();
+    expect(result.current.readings).toBe(readings);
+    expect(result.current.commanded).toBe(commanded);
   });
 
   it("should write a command to its channel", async () => {

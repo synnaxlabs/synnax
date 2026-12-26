@@ -36,7 +36,7 @@ import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
-import { bind } from "@/schematic/node/symbol/bind";
+import { Bind } from "@/schematic/node/symbol/bind";
 import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
 import {
   readoutShown,
@@ -142,7 +142,7 @@ const EnumerationFields = ({
   // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
-    { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
+    { builtin, sourced: Bind.sourced(binding), defaulted: binding.default != null },
   );
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });

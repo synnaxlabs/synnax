@@ -46,13 +46,12 @@ export const use = ({
   commands = NO_COMMANDS,
   ...rest
 }: UseProps): UseReturn => {
-  const bound = channels(states);
   const { readings, set } = SymbolNode.use({
     ...rest,
-    sources: sources(bound),
+    sources: sources(channels(states)),
     sinks: sinks(commands),
   });
-  const deleted = Channel.useAnyDeleted([...bound, ...commands]);
+  const deleted = Channel.useAnyDeleted([...channels(states), ...commands]);
   return {
     readings: read(states, readings),
     commanded: commanded(states, readings),
