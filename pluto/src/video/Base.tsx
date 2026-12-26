@@ -13,7 +13,7 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, TimeSpan } from "@synnaxlabs/x";
+import { box, type TimeRange, TimeSpan } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithoutRef,
   type ReactElement,
@@ -75,13 +75,14 @@ const missingDecoder = (): NoticeProps | null => {
 
 export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
   aetherKey?: string;
-  /** The source of the live pictures. Without one, the view shows `emptyContent`. */
-  telem?: VideoSourceSpec;
   /**
-   * The player of the recorded pictures. When it has a recording, the view shows a time
-   * strip under the picture.
+   * The source of the live pictures, and the player of the recorded ones. When the
+   * player has a recording, the view shows a time strip under the picture. Without
+   * `telem`, the view shows `emptyContent`.
    */
-  recording?: VideoPlayerSpec;
+  telem?: { live: VideoSourceSpec; player: VideoPlayerSpec };
+  /** The time range that the strip spans at first. Absent follows now. */
+  range?: TimeRange;
   /** Whether the view is on screen. A hidden view does not decode. */
   visible?: boolean;
   /** Shows in place of the picture until the first one arrives. */
@@ -101,7 +102,7 @@ export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
 export const Base = ({
   aetherKey,
   telem,
-  recording,
+  range,
   visible = true,
   emptyContent,
   extraContextMenuItems,
@@ -112,8 +113,9 @@ export const Base = ({
 }: BaseProps): ReactElement => {
   const missing = missingDecoder();
   const memoProps = useMemoDeepEqual({
-    telem: missing == null ? telem : undefined,
-    recording: missing == null ? recording : undefined,
+    telem: missing == null ? telem?.live : undefined,
+    player: missing == null ? telem?.player : undefined,
+    range,
     visible,
     stalenessTimeout: STALENESS_TIMEOUT,
   });
@@ -130,7 +132,7 @@ export const Base = ({
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
 
   const { empty, unsupported, stale, pictureTime, playback, stripHeight } = state;
-  const { playing, recorded, gap } = playback;
+  const { playing, hasRecording, gap } = playback;
   let content: ReactNode;
   if (missing != null) content = <Notice {...missing} />;
   else if (unsupported != null)
@@ -176,7 +178,7 @@ export const Base = ({
         {...rest}
       >
         {telem != null && <Shortcut.Handler command={PAUSE_COMMAND} onRun={toggle} />}
-        {recorded && (
+        {hasRecording && (
           <>
             <Shortcut.Handler
               command={STEP_BACK_COMMAND}
@@ -199,7 +201,7 @@ export const Base = ({
         <div ref={resizeRef} className={CSS.BE("video", "picture")}>
           {content}
         </div>
-        {recorded && (
+        {hasRecording && (
           <Strip
             height={stripHeight}
             methods={methods}

@@ -62,6 +62,10 @@ pub enum Change {
     SetOtherComputers {
         on: bool,
     },
+    /// Lets the Console update the Core, or ends that.
+    SetConsoleUpdates {
+        on: bool,
+    },
     Log,
     SupportFile,
     /// Installs a release now, or once nothing records.
@@ -76,6 +80,8 @@ pub enum Change {
     /// Installs the update that waits now.
     ResumeUpdate,
     CancelUpdate,
+    /// Lets the Core install the version that failed again.
+    RetryUpdate,
     /// Undoes the last update.
     GoBack,
     /// Sets the first password. The password itself is never a part of a change, because
@@ -170,6 +176,15 @@ impl Snapshot {
         state["data"].as_str()
     }
 
+    /// Returns the newest release, unless the Core went back from it and refuses it now.
+    pub fn offer(&self) -> Option<Version> {
+        self.latest.filter(|latest| {
+            self.update.as_ref().is_none_or(|update| {
+                update["refused"] != true || update["to"] != latest.to_string()
+            })
+        })
+    }
+
     /// Returns whether a Core that works still has the password that it made itself.
     pub fn is_setup_left(&self) -> bool {
         self.condition == Condition::Running
@@ -226,13 +241,6 @@ pub struct Report {
     cause: Option<Cause>,
 }
 
-impl Report {
-    /// Returns what a firewall rule applies to: the process and its addresses.
-    pub fn listens(&self) -> (u32, &[Address]) {
-        (self.process, &self.addresses)
-    }
-}
-
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
 /// that size.
 fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
@@ -242,6 +250,11 @@ fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
 }
 
 impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
+
     /// What a Core that starts does. A Core that starts again after a failure keeps the
     /// cause of that failure, so it does not change between the two again and again.
     fn start(&self) -> Condition {
