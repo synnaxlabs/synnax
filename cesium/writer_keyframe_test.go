@@ -1006,6 +1006,47 @@ var _ = Describe("Video files", func() {
 			return frames, w
 		}
 
+		DescribeTable("Should keep the keyframe that the first frame after each time "+
+			"range needs",
+			func(ctx SpecContext, times func() []telem.TimeRange, cut ...int) {
+				db := mustOpenDBOnFS(ctx, fs)
+				frames := recording(0, 60, 10)
+				record(ctx, db, 60, frames)
+				Expect(db.DeleteTimeRange(
+					ctx, []cesium.ChannelKey{video}, nil, times()...,
+				)).To(Succeed())
+				for bounds := range slices.Chunk(cut, 2) {
+					frames = without(frames, bounds[0], bounds[1])
+				}
+				Expect(stored(ctx, db, video)).To(Equal(frames))
+			},
+			Entry("with frames between them", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(15)),
+					stamp(23).Range(stamp(37)),
+				}
+			}, 3, 10, 23, 30),
+			Entry("with one of them in a group", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(10)),
+					stamp(22).Range(stamp(27)),
+				}
+			}, 3, 10),
+			Entry("with no frame between them", func() []telem.TimeRange {
+				return []telem.TimeRange{
+					stamp(3).Range(stamp(14) + 1),
+					(stamp(15) - 1).Range(stamp(23)),
+				}
+			}, 3, 20),
+			Entry("with no frame between them and the keyframe in the older one",
+				func() []telem.TimeRange {
+					return []telem.TimeRange{
+						stamp(3).Range(stamp(14) + 1),
+						(stamp(15) - 1).Range(stamp(17)),
+					}
+				}, 3, 10),
+		)
+
 		DescribeTable("Should keep them for a frame that an open writer did not sync",
 			func(ctx SpecContext, n, until int, endDomain bool) {
 				db := mustOpenDBOnFS(ctx, fs)

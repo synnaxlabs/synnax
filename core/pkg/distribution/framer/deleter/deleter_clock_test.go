@@ -110,6 +110,34 @@ var _ = Describe("The end of a clock", func() {
 		Eventually(stored).ShouldNot(ContainElement(uint32(clock)))
 	})
 
+	It("Should delete each of several time ranges with its stamps, and nothing with "+
+		"none", func(ctx SpecContext) {
+		values := func(key channel.Key) []float64 {
+			GinkgoHelper()
+			out := []float64{}
+			for _, s := range MustSucceed(node.Storage.TS.Read(
+				ctx,
+				telem.TimeRangeMax,
+				uint32(key),
+			)).Get(uint32(key)).Series {
+				out = append(out, s.Unmarshal[float64]()...)
+			}
+			return out
+		}
+		before := clockSize()
+		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a, b})).To(Succeed())
+		Expect(values(a)).To(Equal([]float64{1, 2, 3}))
+		Expect(node.Framer.DeleteTimeRange(
+			ctx,
+			channel.Keys{a, b},
+			telem.NewRangeSeconds(1, 2),
+			telem.NewRangeSeconds(3, 4),
+		)).To(Succeed())
+		Expect(values(a)).To(Equal([]float64{2}))
+		Expect(values(b)).To(Equal([]float64{2}))
+		Expect(clockSize()).To(Equal(before / 3))
+	})
+
 	It(
 		"Should keep the stamps of a clock that something holds",
 		func(ctx SpecContext) {
