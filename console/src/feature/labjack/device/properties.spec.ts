@@ -31,7 +31,7 @@ describe("LabJack.Device properties with typed devices", async () => {
   const create = async (model: "t4" | "t7" = "t7") =>
     await client.labjack.devices.create({
       rack: rack.key,
-      name: "Bench",
+      name: uniqueName("Bench"),
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model,

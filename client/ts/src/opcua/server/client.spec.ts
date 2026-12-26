@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -32,7 +33,7 @@ const ENDPOINT = "opc.tcp://localhost:4840";
 describe("OPC UA server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "opcua-server-test" });
-  const create = async (name = "PLC"): Promise<opcua.server.Server> =>
+  const create = async (name = uniqueName("PLC")): Promise<opcua.server.Server> =>
     await client.opcua.servers.create({
       rack: rack.key,
       name,
@@ -54,11 +55,12 @@ describe("OPC UA server", async () => {
     });
 
     it("should create several servers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const servers = await client.opcua.servers.create([
-        { rack: rack.key, name: "A", connection: { endpoint: ENDPOINT } },
-        { rack: rack.key, name: "B", connection: { endpoint: ENDPOINT } },
+        { rack: rack.key, name: a, connection: { endpoint: ENDPOINT } },
+        { rack: rack.key, name: b, connection: { endpoint: ENDPOINT } },
       ]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should throw a ValidationError for an endpoint without opc.tcp", async () => {
@@ -71,19 +73,25 @@ describe("OPC UA server", async () => {
       ).rejects.toSatisfy(ValidationError.matches);
     });
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.opcua.servers.create(
-        { key, rack: rack.key, name: "PLC", connection: { endpoint: ENDPOINT } },
+        {
+          key,
+          rack: rack.key,
+          name: uniqueName("PLC"),
+          connection: { endpoint: ENDPOINT },
+        },
         { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
       );
       const renamed = client.opcua.servers.dispatch(
         key,
-        opcua.server.set({ path: ["name"], value: "Right after" }),
+        opcua.server.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.opcua.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
     it("should refuse a server whose key exists", async () => {
       const s = await create();
@@ -226,10 +234,11 @@ describe("OPC UA server", async () => {
 
   describe("dispatch", () => {
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.opcua.servers.dispatch(
         s.key,
-        opcua.server.set({ path: ["name"], value: "Renamed" }),
+        opcua.server.set({ path: ["name"], value: name }),
       );
       await client.opcua.servers.dispatch(
         s.key,
@@ -239,7 +248,7 @@ describe("OPC UA server", async () => {
         }),
       );
       const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.connection.endpoint).toBe("opc.tcp://other:4840");
       expect(retrieved.rack).toBe(s.rack);
     });
@@ -328,12 +337,14 @@ describe("OPC UA server", async () => {
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
       const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
-      await rename(s, "Streamed");
-      await expect.poll(() => seen).toContain("Streamed");
+      const name = uniqueName("Streamed");
+      await rename(s, name);
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 
     it("should receive a dispatch from another client", async () => {
+      const name = uniqueName("Dispatched");
       const s = await create();
       await other.opcua.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -341,9 +352,9 @@ describe("OPC UA server", async () => {
       const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
       await client.opcua.servers.dispatch(
         s.key,
-        opcua.server.set({ path: ["name"], value: "Dispatched" }),
+        opcua.server.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Dispatched");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 

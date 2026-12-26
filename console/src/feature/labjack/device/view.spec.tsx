@@ -28,7 +28,7 @@ describe("LabJack.Device.useView", async () => {
   ): Promise<labjack.device.Device> =>
     await client.labjack.devices.create({
       rack: rack.key,
-      name: "Bench",
+      name: uniqueName("Bench"),
       serial: (serial += 1),
       connection: "LJM_ctUSB",
       model,
@@ -55,7 +55,7 @@ describe("LabJack.Device.useView", async () => {
       expect(result.current).toEqual({
         key: dev.key,
         rack: rack.key,
-        name: "Bench",
+        name: dev.name,
         model: LabJack.Device.T7_MODEL,
         identifier: "bench",
         configured: true,

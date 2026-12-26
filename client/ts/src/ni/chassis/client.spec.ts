@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -43,7 +44,7 @@ describe("NI chassis", async () => {
   await client.connect();
   await other.connect();
   const rack = await client.racks.create({ name: "ni-chassis-test" });
-  const create = async (name = "PXI1"): Promise<ni.chassis.Chassis> =>
+  const create = async (name = uniqueName("PXI1")): Promise<ni.chassis.Chassis> =>
     await client.ni.chassis.create({
       rack: rack.key,
       name,
@@ -53,12 +54,13 @@ describe("NI chassis", async () => {
 
   describe("create", () => {
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.ni.chassis.create(
         {
           key,
           rack: rack.key,
-          name: "PXI1",
+          name: uniqueName("PXI1"),
           resourceName: id.create(),
           model: "PXIe-1083",
         },
@@ -66,11 +68,11 @@ describe("NI chassis", async () => {
       );
       const renamed = client.ni.chassis.dispatch(
         key,
-        ni.chassis.set({ path: ["name"], value: "Right after" }),
+        ni.chassis.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
-      expect((await client.ni.chassis.retrieve({ key })).name).toBe("Right after");
+      expect((await client.ni.chassis.retrieve({ key })).name).toBe(name);
     });
 
     it("should mint a key and store the chassis", async () => {
@@ -108,11 +110,12 @@ describe("NI chassis", async () => {
     });
 
     it("should create several chassis", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const chassis = await client.ni.chassis.create([
-        { rack: rack.key, name: "A", resourceName: id.create(), model: "cDAQ-9178" },
-        { rack: rack.key, name: "B", resourceName: id.create(), model: "cDAQ-9178" },
+        { rack: rack.key, name: a, resourceName: id.create(), model: "cDAQ-9178" },
+        { rack: rack.key, name: b, resourceName: id.create(), model: "cDAQ-9178" },
       ]);
-      expect(chassis.map((c) => c.name)).toEqual(["A", "B"]);
+      expect(chassis.map((c) => c.name)).toEqual([a, b]);
     });
   });
 
@@ -124,7 +127,7 @@ describe("NI chassis", async () => {
     const createNew = (): ni.chassis.New => ({
       key: uuid.create(),
       rack: rack.key,
-      name: "Optimistic",
+      name: uniqueName("Optimistic"),
       resourceName: id.create(),
       model: "PXIe-1083",
     });
@@ -178,13 +181,14 @@ describe("NI chassis", async () => {
     });
 
     it("should include the status of a chassis the stream cached", async () => {
+      const name = uniqueName("Cached");
       const c = await create();
       await other.ni.chassis.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      await client.ni.chassis.dispatch(c.key, rename("Cached"));
+      await client.ni.chassis.dispatch(c.key, rename(name));
       await expect
         .poll(async () => (await other.ni.chassis.retrieve({ key: c.key })).name)
-        .toBe("Cached");
+        .toBe(name);
       const retrieved = await other.ni.chassis.retrieve({
         key: c.key,
         includeStatus: true,
@@ -254,25 +258,27 @@ describe("NI chassis", async () => {
     });
 
     it("should rename and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const d = await create();
-      await client.ni.chassis.rename(d.key, "Renamed");
+      await client.ni.chassis.rename(d.key, name);
       const retrieved = await client.ni.chassis.retrieve({ key: d.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.resourceName).toBe(d.resourceName);
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const d = await create();
       await client.ni.chassis.dispatch(
         d.key,
-        ni.chassis.set({ path: ["name"], value: "Renamed" }),
+        ni.chassis.set({ path: ["name"], value: name }),
       );
       await client.ni.chassis.dispatch(
         d.key,
         ni.chassis.set({ path: ["model"], value: "Rev B" }),
       );
       const retrieved = await client.ni.chassis.retrieve({ key: d.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.model).toBe("Rev B");
       expect(retrieved.resourceName).toBe(d.resourceName);
     });
@@ -301,35 +307,33 @@ describe("NI chassis", async () => {
       "should resolve once the Core stores the actions, with no retrieve",
       { retry: RECONCILE_RETRY },
       async () => {
+        const name = uniqueName("Stored");
         const d = await create();
         await client.ni.chassis.retrieve({ key: d.key });
         const count = await countRequests(client);
         await client.ni.chassis.dispatch(
           d.key,
-          ni.chassis.set({ path: ["name"], value: "Stored" }),
+          ni.chassis.set({ path: ["name"], value: name }),
         );
         expect(count.to("/ni/chassis/retrieve")).toEqual([]);
-        expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
-          "Stored",
-        );
+        expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(name);
       },
     );
 
     it("should keep the last of several dispatches after the echoes arrive", async () => {
+      const name = uniqueName("Second");
       const d = await create();
       await other.ni.chassis.retrieve({ key: d.key });
       await client.ni.chassis.retrieve({ key: d.key });
       await waitForStreamLive(other.connection);
       await Promise.all([
-        client.ni.chassis.dispatch(d.key, rename("First")),
-        client.ni.chassis.dispatch(d.key, rename("Second")),
+        client.ni.chassis.dispatch(d.key, rename(uniqueName("First"))),
+        client.ni.chassis.dispatch(d.key, rename(name)),
       ]);
       await expect
         .poll(() => expectLive(other.ni.chassis.watch(d.key).getCached()).name)
-        .toBe("Second");
-      expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
-        "Second",
-      );
+        .toBe(name);
+      expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(name);
     });
   });
 
@@ -339,7 +343,7 @@ describe("NI chassis", async () => {
       await waitForStreamLive(client.connection);
       const module = await client.ni.devices.create({
         rack: rack.key,
-        name: "Module",
+        name: uniqueName("Module"),
         resourceName: id.create(),
         model: "PXIe-4300",
         chassis: c.key,
@@ -371,13 +375,14 @@ describe("NI chassis", async () => {
     });
 
     it("should receive a chassis another client updates", async () => {
+      const name = uniqueName("Streamed");
       const c = await create();
       await other.ni.chassis.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
       const stop = other.ni.chassis.onSet((chassis) => seen.push(chassis.name));
-      await client.ni.chassis.dispatch(c.key, rename("Streamed"));
-      await expect.poll(() => seen).toContain("Streamed");
+      await client.ni.chassis.dispatch(c.key, rename(name));
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 

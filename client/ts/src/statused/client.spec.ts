@@ -23,14 +23,14 @@ describe("statused.Client", async () => {
   const createPort = async (): Promise<serial.port.Port> =>
     await client.serial.ports.create({
       rack: rack.key,
-      name: "Scale",
+      name: uniqueName("Scale"),
       path: "/dev/ttyUSB0",
       line: { baudRate: 9600 },
     });
   const createServer = async (): Promise<http.server.Server> =>
     await client.http.servers.create({
       rack: rack.key,
-      name: "Weather API",
+      name: uniqueName("Weather API"),
       address: { host: "weather.example.com" },
     });
 

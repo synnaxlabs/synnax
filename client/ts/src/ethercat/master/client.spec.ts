@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -32,25 +33,24 @@ describe("EtherCAT master", async () => {
   await client.connect();
   await other.connect();
   const rack = await client.racks.create({ name: "ethercat-master-test" });
-  const create = async (name = "Bus"): Promise<ethercat.master.Master> =>
+  const create = async (name = uniqueName("Bus")): Promise<ethercat.master.Master> =>
     await client.ethercat.masters.create({ rack: rack.key, name, interface: token() });
 
   describe("create", () => {
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.ethercat.masters.create(
-        { key, rack: rack.key, name: "Bus", interface: token() },
+        { key, rack: rack.key, name: uniqueName("Bus"), interface: token() },
         { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
       );
       const renamed = client.ethercat.masters.dispatch(
         key,
-        ethercat.master.set({ path: ["name"], value: "Right after" }),
+        ethercat.master.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
-      expect((await client.ethercat.masters.retrieve({ key })).name).toBe(
-        "Right after",
-      );
+      expect((await client.ethercat.masters.retrieve({ key })).name).toBe(name);
     });
 
     it("should mint a key and store the master", async () => {
@@ -62,11 +62,12 @@ describe("EtherCAT master", async () => {
     });
 
     it("should create several masters", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const masters = await client.ethercat.masters.create([
-        { rack: rack.key, name: "A", interface: token() },
-        { rack: rack.key, name: "B", interface: token() },
+        { rack: rack.key, name: a, interface: token() },
+        { rack: rack.key, name: b, interface: token() },
       ]);
-      expect(masters.map(({ name }) => name)).toEqual(["A", "B"]);
+      expect(masters.map(({ name }) => name)).toEqual([a, b]);
     });
 
     it("should refuse a master whose key exists", async () => {
@@ -100,7 +101,7 @@ describe("EtherCAT master", async () => {
     const createNew = (): ethercat.master.New => ({
       key: uuid.create(),
       rack: rack.key,
-      name: "Optimistic",
+      name: uniqueName("Optimistic"),
       interface: token(),
     });
 
@@ -195,17 +196,18 @@ describe("EtherCAT master", async () => {
 
   describe("dispatch", () => {
     it("should keep edits to different fields from separate dispatches", async () => {
+      const name = uniqueName("Renamed");
       const m = await create();
       await client.ethercat.masters.dispatch(
         m.key,
-        ethercat.master.set({ path: ["name"], value: "Renamed" }),
+        ethercat.master.set({ path: ["name"], value: name }),
       );
       await client.ethercat.masters.dispatch(
         m.key,
         ethercat.master.set({ path: ["network_name"], value: "Ethernet 2" }),
       );
       const retrieved = await client.ethercat.masters.retrieve({ key: m.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.networkName).toBe("Ethernet 2");
       expect(retrieved.interface).toBe(m.interface);
     });
@@ -223,19 +225,20 @@ describe("EtherCAT master", async () => {
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
+      const name = uniqueName("Remote");
       const created = await create();
       await other.ethercat.masters.retrieve({ key: created.key });
       await waitForStreamLive(other.connection);
       await client.ethercat.masters.dispatch(
         created.key,
-        ethercat.master.set({ path: ["name"], value: "Remote" }),
+        ethercat.master.set({ path: ["name"], value: name }),
       );
       await expect
         .poll(
           async () =>
             (await other.ethercat.masters.retrieve({ key: created.key })).name,
         )
-        .toBe("Remote");
+        .toBe(name);
     });
 
     it("should throw a ValidationError for an invalid result", async () => {

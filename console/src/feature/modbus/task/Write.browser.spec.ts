@@ -502,6 +502,10 @@ describe("Write", () => {
     it("should number a generated name whose channel another server binds", async () => {
       const first = await createModbusServer(client);
       const bound = await deployCoil(await coilDraft(first.key));
+      await client.modbus.servers.dispatch(
+        first.key,
+        modbus.server.set({ path: ["name"], value: uniqueName("modbus_server") }),
+      );
       const second = await client.modbus.servers.create({
         rack: first.rack,
         name: first.name,

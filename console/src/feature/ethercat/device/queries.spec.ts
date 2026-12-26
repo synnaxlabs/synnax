@@ -81,10 +81,10 @@ describe("useToggleEnabled", () => {
   };
 
   it("should disable a slave and keep its other fields", async () => {
-    const slave = await createSlaveDevice(rack.key, { name: "Toggle Test Device" });
+    const slave = await createSlaveDevice(rack.key);
     await toggle([slave.key], false);
     expect(await retrieveSlave(slave.key)).toMatchObject({
-      name: "Toggle Test Device",
+      name: slave.name,
       identifier: slave.identifier,
       master: slave.master,
       disabled: true,
@@ -374,7 +374,7 @@ describe("useReplace", () => {
   it("should give the old slave the module of the new slave, then delete the new slave", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
     const old = await createOld(r, {
-      name: "Thermocouples",
+      name: uniqueName("Thermocouples"),
       identifier: "tc",
       serial: 0,
       switchedAt: TimeStamp.seconds(5),
@@ -386,7 +386,7 @@ describe("useReplace", () => {
     });
     const kept = await retrieveSlave(old.key);
     expect(kept).toMatchObject({
-      name: "Thermocouples",
+      name: old.name,
       identifier: "tc",
       master: slave.master,
       serial: 77,
@@ -468,7 +468,10 @@ describe("useConfigureMany", () => {
     const master = await createMaster(client, rack.key);
     const name = createIdentifier();
     const first = await createBusSlave(client, master, { name, identifier: "" });
-    const second = await createBusSlave(client, master, { name, identifier: "" });
+    const second = await createBusSlave(client, master, {
+      name: name.toUpperCase(),
+      identifier: "",
+    });
     const configured = await createBusSlave(client, master, { identifier: "kept" });
     const analytics = createTestSink();
     const { result } = renderHook(() => EtherCAT.Device.useConfigureMany(), {

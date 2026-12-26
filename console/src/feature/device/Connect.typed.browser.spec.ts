@@ -44,7 +44,10 @@ describe("Device.useConnectModal with Modbus servers", () => {
       [{ integration: "modbus", rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
       target: { value: host },
     });
     const { answered } = await answerNextCommand(client, scan, {

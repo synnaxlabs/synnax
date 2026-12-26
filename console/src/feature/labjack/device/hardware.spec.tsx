@@ -78,6 +78,7 @@ describe("ADAPTER", () => {
   });
 
   it("should save the name and identifier and keep the ports", async () => {
+    const name = uniqueName("Bench T7");
     const dev = await createDevice();
     let save: ReturnType<typeof LabJack.Device.ADAPTER.useSave> | undefined;
     const Save = () => {
@@ -86,11 +87,11 @@ describe("ADAPTER", () => {
     };
     await renderMenuItem(<Save />, { client });
     await act(async () => {
-      await save?.updateAsync({ key: dev.key, name: "Bench T7", identifier: "bench" });
+      await save?.updateAsync({ key: dev.key, name, identifier: "bench" });
     });
     await waitFor(async () => {
       const got = await client.labjack.devices.retrieve({ key: dev.key });
-      expect(got.name).toBe("Bench T7");
+      expect(got.name).toBe(name);
       expect(got.identifier).toBe("bench");
       expect(got.ports).toEqual(dev.ports);
     });

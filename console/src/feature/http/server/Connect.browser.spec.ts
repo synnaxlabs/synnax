@@ -66,7 +66,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     pressSubmit();
@@ -259,7 +262,10 @@ describe("HTTP.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByLabelText(/^Host/), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("http_server") },
+    });
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "weather.example.com" },
     });
     fireEvent.click(screen.getByText("Basic"));

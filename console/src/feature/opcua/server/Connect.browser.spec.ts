@@ -49,9 +49,7 @@ const DEPRECATED_POLICY_WARNING =
   "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
 
 const openOnRunningRack = async (
-  createParams: (key: rack.Key) => Promise<Device.ConnectParams> = async (key) => ({
-    rack: key,
-  }),
+  createParams?: (key: rack.Key) => Promise<Device.ConnectParams>,
 ) => {
   const running = await createRunningRack(client, "opc");
   const scan = await running.createTask({
@@ -61,11 +59,15 @@ const openOnRunningRack = async (
   });
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
-    [await createParams(running.key)],
+    [(await createParams?.(running.key)) ?? { rack: running.key }],
     { client },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
+  if (createParams == null)
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: uniqueName("opcua_server") },
+    });
   return { scan, result };
 };
 

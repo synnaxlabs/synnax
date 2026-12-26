@@ -80,7 +80,10 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
       target: { value: "gateway.local" },
     });
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("255"), "12");
@@ -238,7 +241,10 @@ describe("Modbus.Server.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(await screen.findByPlaceholderText("localhost"), {
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: uniqueName("modbus_server") },
+    });
+    fireEvent.change(screen.getByPlaceholderText("localhost"), {
       target: { value: "tested.local" },
     });
     const cmd = await testAndSubmit(scan);

@@ -9,6 +9,7 @@
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
 import { DataType, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -56,7 +57,7 @@ const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
   const device = await client.modbus.servers.create({
     rack: rack.key,
-    name: "plc",
+    name: uniqueName("plc"),
     connection: { transport: "tcp", address: { host: "127.0.0.1" } },
   });
   return await rack.createTask({

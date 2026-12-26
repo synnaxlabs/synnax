@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { group } from "@/group";
@@ -29,7 +30,7 @@ const other = createTestClient();
 describe("WebSocket server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "websocket-server-test" });
-  const createNew = (name = "Feed"): websocket.server.New => ({
+  const createNew = (name = uniqueName("Feed")): websocket.server.New => ({
     rack: rack.key,
     name,
     address: { host: "feed.example.com" },
@@ -76,14 +77,16 @@ describe("WebSocket server", async () => {
     });
 
     it("should create several servers", async () => {
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
       const servers = await client.websocket.servers.create([
-        createNew("A"),
-        createNew("B"),
+        createNew(a),
+        createNew(b),
       ]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.websocket.servers.create(
         { ...createNew(), key },
@@ -91,12 +94,12 @@ describe("WebSocket server", async () => {
       );
       const renamed = client.websocket.servers.dispatch(
         key,
-        websocket.server.set({ path: ["name"], value: "Right after" }),
+        websocket.server.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.websocket.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another server holds", async () => {
@@ -162,9 +165,10 @@ describe("WebSocket server", async () => {
   describe("order", () => {
     it("should retrieve servers by name, ignoring case", async () => {
       const r = await client.racks.create({ name: "websocket-order" });
+      const base = uniqueName("websocket");
       await client.websocket.servers.create(
         ["beta", "Alpha", "gamma"].map((name): websocket.server.New => ({
-          ...createNew(name),
+          ...createNew(`${base} ${name}`),
           rack: r.key,
         })),
       );
@@ -172,7 +176,11 @@ describe("WebSocket server", async () => {
         rack: r.key,
         order: { field: "name" },
       });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
+      expect(servers.map(({ name }) => name)).toEqual([
+        `${base} Alpha`,
+        `${base} beta`,
+        `${base} gamma`,
+      ]);
     });
   });
 

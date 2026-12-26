@@ -97,6 +97,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
   });
 
   it("should save the name and identifier and keep the other fields", async () => {
+    const name = uniqueName("Inlet");
     const identifier = createIdentifier();
     const slave = await createSlave(client, await createMaster(client, rack.key));
     let save: ReturnType<typeof EtherCAT.Slave.ADAPTER.useSave> | undefined;
@@ -106,11 +107,11 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
     };
     await renderMenuItem(<Save />, { client });
     await act(async () => {
-      await save?.updateAsync({ key: slave.key, name: "Inlet", identifier });
+      await save?.updateAsync({ key: slave.key, name, identifier });
     });
     await waitFor(async () => {
       const got = await client.ethercat.slaves.retrieve({ key: slave.key });
-      expect(got.name).toBe("Inlet");
+      expect(got.name).toBe(name);
       expect(got.identifier).toBe(identifier);
       expect(got.serial).toBe(slave.serial);
     });

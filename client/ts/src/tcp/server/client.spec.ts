@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -30,7 +31,7 @@ const other = createTestClient();
 describe("TCP server", async () => {
   await other.connect();
   const rack = await client.racks.create({ name: "tcp-server-test" });
-  const createNew = (name = "PLC"): tcp.server.New => ({
+  const createNew = (name = uniqueName("PLC")): tcp.server.New => ({
     rack: rack.key,
     name,
     address: { host: "10.0.0.2", port: 502 },
@@ -46,11 +47,13 @@ describe("TCP server", async () => {
     });
 
     it("should create several servers", async () => {
-      const servers = await client.tcp.servers.create([createNew("A"), createNew("B")]);
-      expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+      const [a, b] = [uniqueName("A"), uniqueName("B")];
+      const servers = await client.tcp.servers.create([createNew(a), createNew(b)]);
+      expect(servers.map((s) => s.name)).toEqual([a, b]);
     });
 
     it("should apply a dispatch sent right after the create", async () => {
+      const name = uniqueName("Right after");
       const key = uuid.create();
       const created = client.tcp.servers.create(
         { ...createNew(), key },
@@ -58,12 +61,12 @@ describe("TCP server", async () => {
       );
       const renamed = client.tcp.servers.dispatch(
         key,
-        tcp.server.set({ path: ["name"], value: "Right after" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
       await created;
       await renamed;
       const retrieved = await client.tcp.servers.retrieve({ key });
-      expect(retrieved.name).toBe("Right after");
+      expect(retrieved.name).toBe(name);
     });
 
     it("should throw a ValidationError for a key that another server holds", async () => {
@@ -181,15 +184,14 @@ describe("TCP server", async () => {
 
   describe("dispatch", () => {
     it("should apply the actions to the cached server before the Core replies", async () => {
+      const name = uniqueName("Pending");
       const s = await create();
       await client.tcp.servers.retrieve({ key: s.key });
       const sent = client.tcp.servers.dispatch(
         s.key,
-        tcp.server.set({ path: ["name"], value: "Pending" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
-      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(
-        "Pending",
-      );
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(name);
       await sent;
     });
 
@@ -218,13 +220,14 @@ describe("TCP server", async () => {
     });
 
     it("should apply the actions and keep the other fields", async () => {
+      const name = uniqueName("Renamed");
       const s = await create();
       await client.tcp.servers.dispatch(s.key, [
-        tcp.server.set({ path: ["name"], value: "Renamed" }),
+        tcp.server.set({ path: ["name"], value: name }),
         tcp.server.set({ path: ["address", "port"], value: 503 }),
       ]);
       const retrieved = await client.tcp.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.name).toBe(name);
       expect(retrieved.address).toEqual({ host: "10.0.0.2", port: 503 });
       expect(retrieved.rack).toBe(rack.key);
     });
@@ -299,6 +302,7 @@ describe("TCP server", async () => {
     });
 
     it("should receive a server another client renames", async () => {
+      const name = uniqueName("Streamed");
       const s = await create();
       await other.tcp.servers.retrieve({ key: s.key });
       await waitForStreamLive(other.connection);
@@ -306,9 +310,9 @@ describe("TCP server", async () => {
       const stop = other.tcp.servers.onSet((server) => seen.push(server.name));
       await client.tcp.servers.dispatch(
         s.key,
-        tcp.server.set({ path: ["name"], value: "Streamed" }),
+        tcp.server.set({ path: ["name"], value: name }),
       );
-      await expect.poll(() => seen).toContain("Streamed");
+      await expect.poll(() => seen).toContain(name);
       stop();
     });
 
