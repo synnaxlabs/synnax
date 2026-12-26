@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -35,8 +36,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *Arc, string]
-	search *gorp.SearchIndex[Key, *Arc]
+	name    *gorp.SortedIndex[Key, *Arc, string]
+	project *gorp.KeyReference[Key, *Arc, project.Key]
+	search  *gorp.SearchIndex[Key, *Arc]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -48,6 +50,64 @@ func newIndexes() indexes {
 			"name",
 			func(e *Arc) string { return compare.TextKey(string(e.Base().Name)) },
 		),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Arc) []project.Key {
+				var targets []project.Key
+				switch v1 := e.Variant.(type) {
+				case AutomationArc:
+					if v1.Project != nil {
+						targets = append(targets, *v1.Project)
+					}
+				case ModuleArc:
+					if v1.Project != nil {
+						targets = append(targets, *v1.Project)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Arc, t project.Key) {
+				switch v2 := e.Variant.(type) {
+				case AutomationArc:
+					if v2.Project != nil && *v2.Project == t {
+						v2.Project = nil
+					}
+					e.Variant = v2
+				case ModuleArc:
+					if v2.Project != nil && *v2.Project == t {
+						v2.Project = nil
+					}
+					e.Variant = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Arc,
+				to map[project.Key]project.Key,
+			) error {
+				switch v3 := e.Variant.(type) {
+				case AutomationArc:
+					if v3.Project != nil {
+						if t, ok := to[*v3.Project]; ok {
+							*v3.Project = t
+						}
+					}
+					e.Variant = v3
+				case ModuleArc:
+					if v3.Project != nil {
+						if t, ok := to[*v3.Project]; ok {
+							*v3.Project = t
+						}
+					}
+					e.Variant = v3
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Arc](
 			"search",
 			func(e *Arc) []string {
@@ -63,6 +123,14 @@ func (i indexes) all() []gorp.Index[Key, *Arc] {
 	return []gorp.Index[Key, *Arc]{
 		i.name,
 		i.search,
+	}
+}
+
+// references returns the references packaged for registration via
+// gorp.TableConfig.References when opening the underlying table.
+func (i indexes) references() []gorp.Reference[Key, *Arc] {
+	return []gorp.Reference[Key, *Arc]{
+		i.project,
 	}
 }
 
@@ -173,6 +241,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Base().Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for arcs
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for arcs whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Arc] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

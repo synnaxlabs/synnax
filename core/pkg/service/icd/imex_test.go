@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/payload"
@@ -427,6 +428,42 @@ var _ = Describe("ImEx", func() {
 			second := statesOf(importFile(ctx, env, opts), 0)
 			Expect(second.Enumeration).To(Equal(breaker.Key))
 			Expect(count(ctx)).To(Equal(before + 1))
+		})
+
+		It("Should import the ICD and enumeration of a project as Core-wide", func(
+			ctx SpecContext,
+		) {
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
+			)
+			proj := project.Project{Name: "stand_3"}
+			commit(ctx, func(tx gorp.Tx) error {
+				return projects.NewWriter(tx).Create(ctx, &proj)
+			})
+			commit(ctx, func(tx gorp.Tx) error {
+				if err := apply(set(proj.Key, "project"))(ctx, tx); err != nil {
+					return err
+				}
+				return exportSvc.NewWriter(tx).Apply(ctx, plant.Key, icd.NewSetAction(
+					icd.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))
+			})
+			Expect(retrieveICD(ctx, exportSvc, exportDB, plant.Key).Project).
+				To(Equal(&proj.Key))
+			env := export(ctx, plant)
+			c := MustSucceed(env.Decode[struct {
+				carried
+				Project *project.Key `json:"project"`
+			}]())
+			Expect(c.Project).To(BeNil())
+			Expect(c.Enumerations).To(HaveExactElements(HaveField("Project", BeNil())))
+			ic := importFile(ctx, env, imex.ImportOptions{Retrievable: retrievable})
+			Expect(ic.Project).To(BeNil())
+			copied := statesOf(ic, 0).Enumeration
+			Expect(copied).ToNot(Equal(breaker.Key))
+			Expect(retrieveEnumeration(ctx, copied).Project).To(BeNil())
+			Expect(retrieveEnumeration(ctx, breaker.Key).Project).
+				To(Equal(&proj.Key))
 		})
 
 		It("Should give each field the copy or stored record of its enumeration", func(

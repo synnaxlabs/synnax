@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -345,6 +346,39 @@ var _ = Describe("Export", func() {
 		Expect(members).ToNot(ContainElement(lp.ResourceID()))
 	})
 
+	It("Should leave the shared items of a project out", func(ctx SpecContext) {
+		proj := createProject(ctx, "Shared items")
+		l := createLog(ctx, proj.Key, "Kept")
+		palette := group.Group{
+			Name:   "Coolants",
+			Scope:  resource.TypeColor,
+			Parent: new(proj.ResourceID()),
+		}
+		coolant := color.Named{
+			Name:  "Helium",
+			Light: xcolor.Color{B: 255, A: 255},
+			Group: &palette.Key,
+		}
+		flowMeter := icd.ICD{Name: "Flow meter", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := groupSvc.NewWriter(tx).Create(ctx, &palette); err != nil {
+				return err
+			}
+			if err := colorSvc.NewWriter(tx).Create(ctx, &coolant); err != nil {
+				return err
+			}
+			return icdSvc.NewWriter(tx).Create(ctx, &flowMeter)
+		})).To(Succeed())
+		Expect(projectSvc.Children(ctx, db, proj.Key)).
+			To(ContainElements(coolant.ResourceID(), flowMeter.ResourceID()))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
+		Expect(slices.Collect(maps.Keys(files))).
+			To(ConsistOf("manifest.json", "kept.json"))
+		Expect(members).To(ConsistOf(l.ResourceID()))
+	})
+
 	It("Should export the tasks a panel's tabs reference beside it", func(
 		ctx SpecContext,
 	) {
@@ -390,6 +424,46 @@ var _ = Describe("Export", func() {
 			HaveKeyWithValue("resource", "startup.json"),
 		))
 		Expect(members).To(ConsistOf(a.ResourceID(), p.ResourceID()))
+	})
+
+	It("Should leave out the tasks and Arcs of the project that no panel shows", func(
+		ctx SpecContext,
+	) {
+		proj := createProject(ctx, "Panel Tier")
+		shown, hidden := createTask(ctx), createTask(ctx)
+		for _, key := range []task.Key{shown.Key, hidden.Key} {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
+					task.SetPayload{Path: []string{"project"}, Value: proj.Key},
+				))
+				return err
+			})).To(Succeed())
+		}
+		a := createArc(ctx, "purge", "")
+		var root directory.Directory
+		Expect(arcSvc.NewDirectoryRetrieve().
+			Where(directory.MatchNested(false)).
+			Entry(&root).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := arcSvc.NewWriter(tx)
+			d := directory.Directory{Name: "interlocks", Project: &proj.Key}
+			if err := w.CreateDirectory(ctx, &d, root.Key); err != nil {
+				return err
+			}
+			return w.Apply(ctx, a.Base().Key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"project"}, Value: proj.Key},
+			))
+		})).To(Succeed())
+		p := createPanel(
+			ctx, "Controls", proj.Key, leaf(resourceTab(shown.ResourceID())),
+		)
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
+		Expect(files).To(HaveLen(3))
+		Expect(files).To(HaveKey("sequence.json"))
+		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
 	})
 
 	It("Should place a task referenced by two panels once", func(ctx SpecContext) {

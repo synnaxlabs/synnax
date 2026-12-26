@@ -36,13 +36,12 @@ const REST = TimeSpan.milliseconds(60);
 // A recording whose newest sample is younger than this still goes on.
 const TAIL = TimeSpan.seconds(5);
 const TAIL_PERIOD = TimeSpan.milliseconds(200);
-// The step of the numbers that stand in for the times of the samples in the decoder. A
-// seek back then needs no other decoder, and each picture gets its exact time.
-const TICK = 1000;
 
 const playVideoPropsZ = z.object({
   /** The channel to play. Zero plays nothing. */
   channel: channel.keyZ,
+  /** The time to open at, paused. Absent opens at live. */
+  start: TimeStamp.z.optional(),
 });
 
 export type PlayVideoProps = z.input<typeof playVideoPropsZ>;
@@ -127,9 +126,7 @@ export class PlayVideo
   // changed wakes the reads that wait for the subscription.
   private readonly changed = new sync.Notifier();
   private rest: sync.Notifier | null = null;
-  private decoder: decoder.Decoder | null = null;
-  private tick = 0;
-  private readonly decoding = new Map<number, Sample>();
+  private decoder: decoder.Decoder<Sample> | null = null;
   private onPicture: (picture: Picture) => void = drop;
   // landed is true once a seek gave the picture of its time, or found none.
   private landed = false;
@@ -159,6 +156,7 @@ export class PlayVideo
         else this.recordedFailures.report(e, "Failed to find recorded video");
       },
     });
+    this.rewind();
   }
 
   get recorded(): TimeRange[] {
@@ -180,7 +178,7 @@ export class PlayVideo
     };
   }
 
-  hold(time: TimeStamp): void {
+  pauseAt(time: TimeStamp): void {
     this.live();
     this.position = time;
     this.observer.notify();
@@ -211,8 +209,10 @@ export class PlayVideo
 
   play(): void {
     if (this.position == null || this.playing) return;
-    // With nothing recorded, a pause only held the live picture.
-    if (this.recorded.length === 0) return this.live();
+    // The recorded time ranges can load after the picture. With neither, a pause only
+    // held the live picture.
+    if (this.recorded.length === 0 && this.picture == null && !this.seeking)
+      return this.live();
     this.playing = true;
     this.observer.notify();
     this.roll();
@@ -259,6 +259,7 @@ export class PlayVideo
     this.held = held;
     if (this.open) this.stored.setOpen(!held);
     if (held) this.halt();
+    else if (this.waiting) void this.work();
     else this.roll();
   }
 
@@ -269,6 +270,15 @@ export class PlayVideo
     this.stored.setOpen(false);
     this.recordedFailures.reset();
     this.open = false;
+    this.rewind();
+  }
+
+  // Stands at the time that the player opens at. The first read looks for its picture.
+  private rewind(): void {
+    const { start } = this.props;
+    if (start == null) return;
+    this.position = start;
+    this.target = { time: start, exact: true };
   }
 
   private start(): void {
@@ -278,6 +288,7 @@ export class PlayVideo
       this.stored.invalidate(),
     );
     this.stored.setOpen(!this.held);
+    if (this.waiting && !this.held) void this.work();
   }
 
   // Whether a seek or a step waits for the one in work.
@@ -295,9 +306,9 @@ export class PlayVideo
   // pictures even when they come slower than the pointer moves. The steps that wait
   // become one move, so a held key stops when it is released.
   private async work(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || !this.open) return;
     this.busy = true;
-    while (this.waiting)
+    while (this.open && this.waiting)
       try {
         const { target, steps } = this;
         if (target == null) {
@@ -359,8 +370,8 @@ export class PlayVideo
     }
   }
 
-  // Returns the time of the picture that shows. A pause holds a live picture, whose
-  // exact time comes from a read.
+  // Returns the time of the picture that shows. After a pause of live, the player has
+  // no picture, and its position can be between two, so a read gives the time.
   private async standing(current: () => boolean): Promise<TimeStamp | null> {
     const { picture, position } = this;
     if (picture != null || position == null) return picture?.sample.time ?? null;
@@ -385,7 +396,6 @@ export class PlayVideo
     if (this.decoder !== decoder || this.position == null)
       return picture?.frame.close();
     this.onPicture = drop;
-    this.decoding.clear();
     this.landed = true;
     this.show(picture);
   }
@@ -399,26 +409,20 @@ export class PlayVideo
 
   private decode(sample: Sample): void {
     this.decoder ??= new decoder.Decoder({
-      onPicture: (frame) => {
-        const sample = this.decoding.get(frame.timestamp);
-        if (sample == null) return frame.close();
-        this.decoding.delete(frame.timestamp);
+      onPicture: (frame, sample) => {
         this.unsupported = undefined;
         this.decodeFailures.reset();
         this.onPicture({ frame, sample });
       },
       onError: (error, unsupported) => {
         this.unsupported = unsupported;
-        this.decoding.clear();
         if (unsupported == null)
           this.decodeFailures.report(error, "Failed to decode video");
         this.observer.notify();
       },
       onDequeue: () => this.run?.room.notify(),
     });
-    this.tick += TICK;
-    this.decoding.set(this.tick, sample);
-    this.decoder.decode(sample.bytes, this.tick);
+    this.decoder.decode(sample.bytes, sample);
   }
 
   // Reads the samples from the keyframe of the last picture at or before start, up to
@@ -517,7 +521,6 @@ export class PlayVideo
     this.onPicture = drop;
     this.decoder?.close();
     this.decoder = null;
-    this.decoding.clear();
   }
 
   private anchor(run: Run, at: TimeStamp): void {

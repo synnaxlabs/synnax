@@ -66,8 +66,8 @@ type carried struct {
 }
 
 // Export retrieves the ICD identified by id from snap and serializes it with each
-// enumeration that its fields link, stamping versions.Latest. It returns
-// query.ErrNotFound if no ICD has id.Key.
+// enumeration that its fields link, stamping versions.Latest. The file leaves out the
+// project of each record. Export returns query.ErrNotFound if no ICD has id.Key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -90,25 +90,29 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	for i := range f.Enumerations {
+		f.Enumerations[i].Project = nil
+	}
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
 	}
-	if err := env.Encode(f); err != nil {
+	if err := env.Encode(f, "project"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
 }
 
-// Decode decodes env into an ICD that its Write persists. The key on the wire is
-// discarded: a new ICD gets a new key, and opts.Record keeps its own. Message and field
-// keys are kept, so references to them survive. Each field links a stored enumeration:
-// the one with the key that the file gives it, when opts.Retrievable allows it and it
-// holds each entry that a word names with the same key and value, and otherwise a new
-// copy of the enumeration that the file carries. Each number and boolean field of a v0
-// file with enum values gets a new enumeration, as at upgrade, shared with equal values
-// of the same file. Decode returns a path-scoped validation error when a field links an
-// enumeration that the file does not carry, or two carried enumerations share a key.
-// The Write ignores opts.Parent and opts.Group: an ICD has no parent and no group.
+// Decode decodes env into an ICD that its Write persists. The key and the project on
+// the wire are discarded: a new ICD is Core-wide and gets a new key, and opts.Record
+// keeps its own key and project. Message and field keys are kept, so references to them
+// survive. Each field links a stored Core-wide enumeration: the one with the key that
+// the file gives it, when opts.Retrievable allows it and it holds each entry that a
+// word names with the same key and value, and otherwise a new copy of the enumeration
+// that the file carries. Each number and boolean field of a v0 file with enum values
+// gets a new enumeration, as at upgrade, shared with equal values of the same file.
+// Decode returns a path-scoped validation error when a field links an enumeration that
+// the file does not carry, or two carried enumerations share a key. The Write ignores
+// opts.Parent and opts.Group: an ICD has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	ic, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -130,6 +134,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
+		ic.Project = nil
 		if err := s.linkEnumerations(
 			ctx, tx, &ic, enumerations, opts.Retrievable,
 		); err != nil {
@@ -267,6 +272,7 @@ func (s *Service) linkEnumerations(
 		if held {
 			en.Key = uuid.Nil()
 		}
+		en.Project = nil
 		if err := s.enumerations.DropDangling(ctx, tx, &en); err != nil {
 			return err
 		}
@@ -283,15 +289,16 @@ func (s *Service) linkEnumerations(
 }
 
 // reusable reports whether retrievable allows stored, the enumeration with the key of
-// en, and stored holds each entry in used with the key and value that en gives it. A
-// nil retrievable allows none.
+// en, stored is Core-wide, and it holds each entry in used with the key and value that
+// en gives it. A nil retrievable allows none.
 func reusable(
 	en enumeration.Enumeration,
 	stored enumeration.Enumeration,
 	used set.Set[string],
 	retrievable func(resource.ID) bool,
 ) bool {
-	if retrievable == nil || !retrievable(enumeration.ResourceID(en.Key)) {
+	if stored.Project != nil || retrievable == nil ||
+		!retrievable(enumeration.ResourceID(en.Key)) {
 		return false
 	}
 	inFile, inStore := entryValues(en), entryValues(stored)

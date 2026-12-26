@@ -255,7 +255,7 @@ var _ = Describe("Import plans", func() {
 				tx gorp.Tx,
 				keys []channel.Key,
 			) (resource.ID, error) {
-				t := table.Table{Name: "Pressures", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "Pressures", Project: &proj.Key})
 				t.Columns = []table.Column{{Key: "column", Size: 72}}
 				for i, k := range keys {
 					var cell table.ReadoutCellConfig

@@ -10,12 +10,15 @@
 import { connection } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Panel } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/feature/core";
 import { answerAsService, createInfo, json } from "@/feature/core/testutil";
 import { Modals } from "@/platform/modals";
+import { Session } from "@/session";
 import {
   captureBrowserDownloads,
   renderWithStatus,
@@ -31,14 +34,36 @@ const CONNECTED: connection.Status = {
 /** Longer than the wait between two reads, in milliseconds. */
 const READ_AGAIN = 6_000;
 
-const renderService = async (): Promise<StatusHarness> =>
-  await renderWithStatus(
+const PANEL = uuid.create();
+const TAB = uuid.create();
+const OTHER_TAB = uuid.create();
+
+/** @param tabKey - The tab that holds the page. None by default. */
+const renderService = async (tabKey?: string): Promise<StatusHarness> => {
+  let page = <Core.Service />;
+  if (tabKey != null)
+    page = <Panel.TabScope.Provider value={tabKey}>{page}</Panel.TabScope.Provider>;
+  return await renderWithStatus(
     <>
-      <Core.Service />
+      {page}
       <Modals.Stack />
     </>,
     { client: createTestClient(), status: CONNECTED },
   );
+};
+
+/** Makes the tab the only one that the window shows. */
+const showTab = ({ store }: StatusHarness, tabKey: string): void =>
+  act(() => {
+    store.dispatch(Session.Panel.select({ key: PANEL }));
+    store.dispatch(
+      Session.Panel.internalSelectTab({
+        key: PANEL,
+        tabKey,
+        otherTabKeys: [TAB, OTHER_TAB],
+      }),
+    );
+  });
 
 /** Drops the connection for a moment, so the Console reads from the Core again. */
 const reconnect = ({ setStatus }: StatusHarness): void => {
@@ -128,14 +153,32 @@ describe("Core.Service", () => {
     retrieveLog.mockClear().mockImplementation(fail);
     reconnect(harness);
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
-    await waitFor(() => expect(retrieve).toHaveResolved());
-    await act(async () => {});
+    expect(
+      await screen.findByText("Failed to read the state of the Core"),
+    ).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
     expect(log.textContent).toContain("opened the store");
   });
 
+  it("should say why it cannot read the state", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => new Response("no file", { status: 500 }),
+    });
+    const harness = await renderService();
+    const message = "Failed to read the state of the Core";
+    expect(await screen.findByText(message)).toBeTruthy();
+    retrieve.mockImplementation(() => json(createInfo()));
+    reconnect(harness);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
   it("should wait for an answer before it reads again", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
     onTestFinished(() => {
       vi.useRealTimers();
     });
@@ -143,7 +186,9 @@ describe("Core.Service", () => {
     const { retrieve } = answerAsService({ retrieve: () => promise });
     await renderService();
     await waitFor(() => expect(retrieve).toHaveBeenCalledOnce());
-    retrieve.mockImplementation(() => json(createInfo({ host: "test-cell-3" })));
+    retrieve.mockImplementation(() =>
+      json(createInfo({ hosts: { host: "test-cell-3" } })),
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(READ_AGAIN);
     });
@@ -155,6 +200,26 @@ describe("Core.Service", () => {
     });
     expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
     expect(screen.queryByText("test-cell-2:9090")).toBeNull();
+  });
+
+  it("should read nothing while its tab is hidden", async () => {
+    const { retrieve, retrieveLog } = answerAsService();
+    const harness = await renderService(TAB);
+    showTab(harness, OTHER_TAB);
+    reconnect(harness);
+    await act(async () => {});
+    expect(retrieve).not.toHaveBeenCalled();
+    showTab(harness, TAB);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    await waitFor(() => expect(retrieveLog).toHaveResolved());
+    showTab(harness, OTHER_TAB);
+    retrieve.mockClear();
+    retrieveLog.mockClear();
+    reconnect(harness);
+    await act(async () => {});
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(retrieveLog).not.toHaveBeenCalled();
+    expect(screen.getByText("Running")).toBeTruthy();
   });
 
   it("should show nothing of the last Core after a change of the Core", async () => {
@@ -169,7 +234,7 @@ describe("Core.Service", () => {
     act(() => setClient(createTestClient()));
     expect(screen.queryByText("test-cell-2:9090")).toBeNull();
     expect(screen.queryByText(/opened the store/)).toBeNull();
-    resolve(json(createInfo({ host: "test-cell-3" })));
+    resolve(json(createInfo({ hosts: { host: "test-cell-3" } })));
     expect(await screen.findByText("test-cell-3:9090")).toBeTruthy();
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
     expect(screen.queryByText(/opened the store/)).toBeNull();
@@ -223,6 +288,8 @@ describe("Core.Service", () => {
     retrieve.mockImplementation(() => json(createInfo({ activities: [] })));
     const dialog = within(await openRestart());
     expect(dialog.getByText("Restart the Core?")).toBeTruthy();
+    const { className } = dialog.getByRole("button", { name: /^Restart/ });
+    expect(className).toContain("lyra--status-error");
   });
 
   it("should name a recording that starts while the question is open", async () => {

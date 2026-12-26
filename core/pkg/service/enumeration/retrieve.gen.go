@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -38,6 +39,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name            *gorp.SortedIndex[Key, *Enumeration, string]
+	project         *gorp.KeyReference[Key, *Enumeration, project.Key]
 	entriesColorKey *gorp.KeyReference[Key, *Enumeration, color.Key]
 	search          *gorp.SearchIndex[Key, *Enumeration]
 }
@@ -51,6 +53,31 @@ func newIndexes() indexes {
 			"name",
 			func(e *Enumeration) string { return compare.TextKey(string(e.Name)) },
 		),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Enumeration, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Enumeration) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Enumeration,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		entriesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Enumeration, color.Key]{
 			Name:     "entries.color.key",
 			Table:    "color",
@@ -158,6 +185,7 @@ func (i indexes) all() []gorp.Index[Key, *Enumeration] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Enumeration] {
 	return []gorp.Reference[Key, *Enumeration]{
+		i.project,
 		i.entriesColorKey,
 	}
 }
@@ -269,6 +297,23 @@ func MatchNames(vals ...string) Filter {
 				return want.Contains(e.Name), nil
 			}),
 		)
+	}
+}
+
+// MatchProjects returns a filter for enumerations
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Enumeration] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for enumerations whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Enumeration] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

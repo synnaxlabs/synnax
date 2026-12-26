@@ -46,15 +46,19 @@ func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	return w.write(ctx, ic, w.table.NewCreate().Exclusive().Entry(ic).Exec)
 }
 
-// replace gives ic the key of the stored ICD id and writes ic in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// replace gives ic the key and the project of the stored ICD id and writes ic in its
+// place, by the rules of Create. It returns an error wrapping query.ErrNotFound when
+// there is none.
 func (w Writer) replace(ctx context.Context, id resource.ID, ic *ICD) (err error) {
 	if ic.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
 	return w.write(ctx, ic, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *ICD](ic.Key)).
-		Change(func(gorp.Context, *ICD) *ICD { return ic }).
+		Change(func(_ gorp.Context, stored *ICD) *ICD {
+			ic.Project = stored.Project
+			return ic
+		}).
 		Exec)
 }
 
