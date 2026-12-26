@@ -167,6 +167,9 @@ const browserProject = ({
     test: {
       name,
       setupFiles: ["src/testutil/browser.ts"],
+      // The setup file moves the pointer once per spec file, in a hook. WebKit can draw
+      // no frame for nearly the whole 15 s spec timeout after that move.
+      hookTimeout: 30_000,
       include,
       exclude,
       ...(ci ? { sequence: { groupOrder: 1 } } : {}),
