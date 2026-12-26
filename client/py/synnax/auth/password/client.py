@@ -117,7 +117,8 @@ class Client:
             or the subject already has a password.
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises ValidationError: if the username breaks the username rule of the Core,
+            or the password is too common.
         :raises pydantic.ValidationError: if the username is empty, has more than 64
             characters, or holds a space, a control character, or an invisible
             character, or if the password does not have 15 to 256 characters.
@@ -148,7 +149,8 @@ class Client:
             one.
         :raises AccessDenied: if the caller may not update the subject.
         :raises NotFoundError: if the subject has no password.
-        :raises ValidationError: if the caller sets its own without the current one.
+        :raises ValidationError: if the caller sets its own without the current one, or
+            the new password is too common.
         :raises pydantic.ValidationError: if the password does not have 15 to 256
             characters.
         :raises Unreachable: if the connection fails. The Core may have set the

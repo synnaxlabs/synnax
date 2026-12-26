@@ -479,22 +479,25 @@ var _ = Describe("OIDC invites", func() {
 			Expect(redeemWithPassword(ctx, "syi_wrong", "dave-"+uuid.New().String())).
 				Error().To(MatchError(auth.ErrInvalidCredentials))
 		})
-		It("Should refuse a short password and keep the invite", func(ctx SpecContext) {
-			token := inviteDave(ctx)
-			username := "dave-" + uuid.New().String()
-			Expect(apiSvc.RedeemInviteWithPassword(
-				requestCtx(ctx),
-				apioidc.RedeemInviteWithPasswordRequest{
-					Token: token,
-					Credentials: auth.Credentials{
-						Username: username,
-						Password: "short",
+		DescribeTable("Should refuse a password that breaks a rule and keep the invite",
+			func(ctx SpecContext, password, problem string) {
+				token := inviteDave(ctx)
+				username := "dave-" + uuid.New().String()
+				Expect(apiSvc.RedeemInviteWithPassword(
+					requestCtx(ctx),
+					apioidc.RedeemInviteWithPasswordRequest{
+						Token: token,
+						Credentials: auth.Credentials{
+							Username: username,
+							Password: password,
+						},
 					},
-				},
-			)).Error().
-				To(MatchError(ContainSubstring("must be at least 15 characters")))
-			MustSucceed(redeemWithPassword(ctx, token, username))
-		})
+				)).Error().To(MatchError(ContainSubstring(problem)))
+				MustSucceed(redeemWithPassword(ctx, token, username))
+			},
+			Entry("short", "short", "must be at least 15 characters"),
+			Entry("common", "ManchesterUnited", "is too common"),
+		)
 		It("Should refuse a taken username and keep the invite", func(ctx SpecContext) {
 			token := inviteDave(ctx)
 			Expect(redeemWithPassword(ctx, token, bob.Name)).Error().
