@@ -34,7 +34,7 @@ beforeAll(async () => {
   rackKey = (
     await client.racks.create({
       name: `Rack ${id.create()}`,
-      integrations: ["kafka", "mqtt", "rtsp", "sift"],
+      integrations: ["kafka", "logix", "mqtt", "rtsp", "sift"],
     })
   ).key;
   master = (
@@ -117,6 +117,11 @@ const CREATES: Record<string, Create> = {
         model: "t7",
         ports: { model: "t7" },
       },
+      opts,
+    ),
+  "Logix controller": async (name, opts) =>
+    await client.logix.controllers.create(
+      { name, rack: rackKey, address: { host: "plc.example.com" } },
       opts,
     ),
   lineplot: async (name, opts) =>

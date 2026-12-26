@@ -361,10 +361,10 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Entry("Logix controller", &deviceCalls[
 			logix.Key, logix.Controller, logix.Writer, logix.Retrieve,
 		]{
-			record: func(p *project.Key) logix.Controller {
+			record: func(name string, p *project.Key) logix.Controller {
 				return defaults.Fill(logix.Controller{
 					Rack:    rk,
-					Name:    "Fridge",
+					Name:    name,
 					Project: p,
 					Address: address,
 				})
@@ -372,7 +372,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			writer: func(tx gorp.Tx) logix.Writer {
 				return layer.Logix.Controllers.NewWriter(tx)
 			},
-			set: func(
+			apply: func(
 				ctx context.Context, w logix.Writer, key logix.Key, s patch.Set,
 			) error {
 				return w.Apply(ctx, key, logix.NewSetAction(logix.SetPayload(s)))

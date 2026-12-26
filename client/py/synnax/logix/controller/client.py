@@ -32,6 +32,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     controllers: list[Controller]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -47,23 +48,35 @@ class Client:
         self._client = client
 
     @overload
-    def create(self, controllers: Controller) -> Controller: ...
+    def create(
+        self, controllers: Controller, *, rename_if_taken: bool = ...
+    ) -> Controller: ...
 
     @overload
-    def create(self, controllers: list[Controller]) -> list[Controller]: ...
+    def create(
+        self, controllers: list[Controller], *, rename_if_taken: bool = ...
+    ) -> list[Controller]: ...
 
     def create(
-        self, controllers: Controller | list[Controller]
+        self,
+        controllers: Controller | list[Controller],
+        *,
+        rename_if_taken: bool = False,
     ) -> Controller | list[Controller]:
         """Creates controllers. The Core gives each new controller a pending status.
 
         :param controllers: The controllers to create.
+        :param rename_if_taken: Whether a controller whose name is taken gets the first
+            free number, such as ``"PLC (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The stored controllers, without their statuses.
         :raises ValidationError: If a controller is invalid, its rack does not exist or
             does not run Logix, or another controller holds its key.
         """
         is_single = not isinstance(controllers, list)
-        req = _CreateRequest(controllers=normalize(controllers))
+        req = _CreateRequest(
+            controllers=normalize(controllers), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/logix/controller/create", req, _CreateResponse)
         return res.controllers[0] if is_single else res.controllers
 

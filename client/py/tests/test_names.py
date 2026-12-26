@@ -20,6 +20,7 @@ from tests.bus import new_bus, new_port, new_server, new_socket, new_websocket_s
 from tests.test_certificate import PEM
 from tests.test_ethercat_client import _create_master
 from tests.test_labjack_device import new_device
+from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
 from tests.test_opcua_server import new_server as new_opcua_server
 from x import net
@@ -33,9 +34,11 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
     """The create of each record type whose names are unique, in one new project."""
     project = client.projects.create(name=f"Stand 3 {uuid4()}").key
     role = client.access.roles.create(sy.Role(name=f"Holder {uuid4()}")).key
-    # Kafka, MQTT, RTSP, and Sift records need a rack that runs their integration.
+    # These records need a rack that runs their integration.
     rack = client.racks.create(
-        sy.Rack(name=str(uuid4()), integrations=["kafka", "mqtt", "rtsp", "sift"])
+        sy.Rack(
+            name=str(uuid4()), integrations=["kafka", "logix", "mqtt", "rtsp", "sift"]
+        )
     )
     host = net.Address(host="127.0.0.1")
     return {
@@ -84,6 +87,9 @@ def creates(client: sy.Synnax) -> dict[str, Create]:
             name=name, project=project, **kw
         ),
         "log": lambda name, **kw: client.logs.create(name=name, project=project, **kw),
+        "logix_controller": lambda name, **kw: client.logix.controllers.create(
+            new_controller(rack, name), **kw
+        ),
         "modbus_server": lambda name, **kw: client.modbus.servers.create(
             new_modbus_server(rack, name), **kw
         ),
@@ -173,6 +179,7 @@ TYPES = [
     "labjack_device",
     "line_plot",
     "log",
+    "logix_controller",
     "modbus_server",
     "mqtt_broker",
     "ni_chassis",

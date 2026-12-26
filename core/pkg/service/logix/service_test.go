@@ -122,7 +122,7 @@ var _ = Describe("Service", func() {
 		) {
 			c := controller.Controller{
 				Rack:    racks.EmbeddedKey,
-				Name:    "Pump PLC",
+				Name:    uuid.New().String(),
 				Address: net.Address{Host: "localhost"},
 				Path:    "1,0",
 			}
@@ -291,7 +291,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				return svc.Controllers.NewWriter(tx).Create(ctx, &controller.Controller{
 					Key:     key,
 					Rack:    rack,
-					Name:    "Pump PLC",
+					Name:    uuid.New().String(),
 					Address: net.Address{Host: "localhost"},
 					Path:    "1,0",
 				})

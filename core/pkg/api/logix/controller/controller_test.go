@@ -10,6 +10,7 @@
 package controller_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -262,6 +263,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		testutil.ItRenamesIfTaken(func(
+			ctx context.Context, name string, renameIfTaken bool,
+		) (string, error) {
+			testutil.GrantWrites(
+				ctx, db, svc, u, controllerType, svc.Rack.EmbeddedKey.ResourceID(),
+			)
+			c := newController()
+			c.Key, c.Name = uuid.Nil(), name
+			res, err := create(testutil.AuthedCtx(ctx, u), apicontroller.CreateRequest{
+				Controllers:   []controller.Controller{c},
+				RenameIfTaken: renameIfTaken,
+			})
+			if err != nil {
+				return "", err
+			}
+			return res.Controllers[0].Name, nil
+		})
+
 		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
