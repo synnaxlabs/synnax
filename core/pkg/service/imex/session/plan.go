@@ -38,7 +38,8 @@ type File struct {
 	// its type that has its name, in Options.Group and in the project Options.Parent,
 	// and makes a new record there when none has it. Two such records are a validation
 	// error. An update keeps the fields that an export leaves out. The file must be at
-	// the version that an export writes.
+	// the version that an export writes. The caller refuses a plan with a record that
+	// the subject cannot read.
 	Tree bool
 }
 
