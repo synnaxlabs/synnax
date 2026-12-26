@@ -14,6 +14,33 @@ The control cells of a table are in `symbols.md`.
 - A click on the empty space around the table clears the selection, as on a schematic.
 - The buttons that add rows and columns are outlined.
 
+## Sizes and selection
+
+- A drag on the edge of one of several selected rows or columns resizes all of them in
+  proportion, from their sizes at the start of the drag.
+- A column that fits its content has room for a wide number in the format of each
+  readout, so a new value never needs a new width.
+- Several cells use the tabs of the schematic, with **Arrange** first. A field shows
+  **Mixed** when the stored values differ. Text that is **Auto** in every cell shows
+  **Auto**, even where the fills give it different colors.
+- A touch drag scrolls the table, and a mouse drag across cells selects them.
+
+## Cell types and the menu
+
+Tables and schematics share these mechanics, so what a person learns on one works on the
+other.
+
+- The **Cells** tab sits beside **Properties**, as **Symbols** does. It shows a picture
+  of each type, with no line of help text.
+- A type lands on the cell under the pointer, or on the whole selection when that cell
+  is a part of it.
+- A click changes the selected cells, with the chip and the highlight of a symbol
+  change.
+- A change asks first only when a cell loses content, and it names the content.
+- The right-click menu has the order of the schematic's menu and acts on every selected
+  cell.
+- **Paste properties** never changes text, a channel, units, or an enumeration.
+
 ## Fills and lines
 
 A table works like a spreadsheet made for instruments. A person can style every cell,
