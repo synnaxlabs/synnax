@@ -511,18 +511,27 @@ describe("table queries", () => {
       });
     });
 
-    it("should coalesce successive set_cell dispatches on the same cell into one undo step", async () => {
-      const { created, result } = await renderDispatch();
-      // Sent at once: a wait for each round trip can outlast the coalesce window.
+    // Types each text into cell a in turn. The edits are sent at once: a wait for each
+    // round trip can outlast the coalesce window.
+    const type = (
+      { created, result }: Awaited<ReturnType<typeof renderDispatch>>,
+      ...values: string[]
+    ): Promise<boolean>[] => {
+      const [row] = created.rows;
+      let base = configOf(result.current.retrieve, "a") ?? mkText("");
+      return values.map((value) => {
+        const next = mkText(value);
+        const actions = table.setChanged({ row: row.key, key: "a", base, next });
+        base = next;
+        return result.current.dispatch.dispatchAsync({ key: created.key, actions });
+      });
+    };
+
+    it("should undo what a person types into one cell in one step", async () => {
+      const rendered = await renderDispatch();
+      const { result } = rendered;
       await act(async () => {
-        await Promise.all(
-          ["A1", "A2", "A3"].map((value) =>
-            result.current.dispatch.dispatchAsync({
-              key: created.key,
-              actions: [table.setCell({ cell: { key: "a", config: mkText(value) } })],
-            }),
-          ),
-        );
+        await Promise.all(type(rendered, "A1", "A2", "A3"));
       });
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A3" }),
@@ -530,6 +539,25 @@ describe("table queries", () => {
       await act(async () => result.current.undo.undo());
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A" }),
+      );
+    });
+
+    it("should undo a new cell type apart from the text typed before it", async () => {
+      const rendered = await renderDispatch();
+      const { created, result } = rendered;
+      const replace = table.setCell({ cell: { key: "a", config: mkValue("psi") } });
+      await act(async () => {
+        await Promise.all([
+          ...type(rendered, "A1"),
+          result.current.dispatch.dispatchAsync({ key: created.key, actions: replace }),
+        ]);
+      });
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("readout"),
+      );
+      await act(async () => result.current.undo.undo());
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A1" }),
       );
     });
 
@@ -780,7 +808,7 @@ describe("table queries", () => {
       await waitFor(() => expect(result.current.cell?.config.variant).toBe("readout"));
       expect(result.current.formats).toBe(initial);
       const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
-      await write(Table.setFill(initial, ["a", "d"], fill));
+      await write(Table.setFillColor(initial, ["a", "d"], fill));
       await waitFor(() =>
         expect(
           result.current.formats.map((r) => r.cells.map((c) => c.fillColor)),
@@ -790,9 +818,9 @@ describe("table queries", () => {
         ]),
       );
       expect(result.current.cell?.fillColor).toEqual(fill);
-      await write(Table.setFill(result.current.formats, ["a", "b"]));
+      await write(Table.setFillColor(result.current.formats, ["a", "b"]));
       await waitFor(() => expect(result.current.cell?.fillColor).toBeUndefined());
-      expect(Table.setFill(result.current.formats, ["a", "b"])).toEqual([]);
+      expect(Table.setFillColor(result.current.formats, ["a", "b"])).toEqual([]);
     });
 
     it("useGridlines returns the setting and updates after an edit", async () => {
@@ -1029,119 +1057,5 @@ describe("table queries", () => {
       });
       expect(await fetchStoredCell(created.key, "a")).toMatchObject({ value: "A" });
     });
-  });
-});
-
-describe("findCellPosition", () => {
-  const rows: Table.RowLayout[] = [
-    { key: "r0", size: 30, cells: ["a", "b", "c"] },
-    { key: "r1", size: 30, cells: ["d", "e", "f"] },
-  ];
-
-  it("returns the (x, y) coordinates of a known cell", () => {
-    expect(Table.findCellPosition(rows, "a")).toEqual({ x: 0, y: 0 });
-    expect(Table.findCellPosition(rows, "e")).toEqual({ x: 1, y: 1 });
-    expect(Table.findCellPosition(rows, "f")).toEqual({ x: 2, y: 1 });
-  });
-
-  it("returns null when the cell is absent from every row", () => {
-    expect(Table.findCellPosition(rows, "ghost")).toBeNull();
-  });
-
-  it("returns null for empty rows", () => {
-    expect(Table.findCellPosition([], "a")).toBeNull();
-  });
-});
-
-describe("nextCellPosition", () => {
-  const rows: Table.RowLayout[] = [
-    { key: "r0", size: 30, cells: ["a", "b"] },
-    { key: "r1", size: 30, cells: ["c", "d"] },
-  ];
-
-  it("steps forward within a row", () => {
-    expect(Table.nextCellPosition(rows, { x: 0, y: 0 }, 1)).toEqual({ x: 1, y: 0 });
-  });
-
-  it("wraps forward to the start of the next row at row-end", () => {
-    expect(Table.nextCellPosition(rows, { x: 1, y: 0 }, 1)).toEqual({ x: 0, y: 1 });
-  });
-
-  it("returns null when stepping forward past the last cell", () => {
-    expect(Table.nextCellPosition(rows, { x: 1, y: 1 }, 1)).toBeNull();
-  });
-
-  it("steps backward within a row", () => {
-    expect(Table.nextCellPosition(rows, { x: 1, y: 1 }, -1)).toEqual({ x: 0, y: 1 });
-  });
-
-  it("wraps backward to the end of the previous row at row-start", () => {
-    expect(Table.nextCellPosition(rows, { x: 0, y: 1 }, -1)).toEqual({ x: 1, y: 0 });
-  });
-
-  it("returns null when stepping backward past the first cell", () => {
-    expect(Table.nextCellPosition(rows, { x: 0, y: 0 }, -1)).toBeNull();
-  });
-
-  it("returns null when pos's row is out of range", () => {
-    expect(Table.nextCellPosition(rows, { x: 0, y: 5 }, 1)).toBeNull();
-  });
-
-  it("skips empty neighbor rows when wrapping", () => {
-    const ragged: Table.RowLayout[] = [
-      { key: "r0", size: 30, cells: ["a"] },
-      { key: "r1", size: 30, cells: [] },
-    ];
-    expect(Table.nextCellPosition(ragged, { x: 0, y: 0 }, 1)).toBeNull();
-  });
-});
-
-describe("cellsInRegion", () => {
-  const rows: Table.RowLayout[] = [
-    { key: "r0", size: 30, cells: ["a", "b", "c"] },
-    { key: "r1", size: 30, cells: ["d", "e", "f"] },
-    { key: "r2", size: 30, cells: ["g", "h", "i"] },
-  ];
-
-  it("returns the inclusive rectangle of cell keys", () => {
-    expect(Table.cellsInRegion(rows, { x: 0, y: 0 }, { x: 1, y: 1 })).toEqual([
-      "a",
-      "b",
-      "d",
-      "e",
-    ]);
-  });
-
-  it("normalizes start and end so order does not matter", () => {
-    expect(Table.cellsInRegion(rows, { x: 2, y: 2 }, { x: 1, y: 1 })).toEqual([
-      "e",
-      "f",
-      "h",
-      "i",
-    ]);
-  });
-
-  it("returns a single cell when start equals end", () => {
-    expect(Table.cellsInRegion(rows, { x: 1, y: 1 }, { x: 1, y: 1 })).toEqual(["e"]);
-  });
-
-  it("skips rows past the bottom of the table", () => {
-    expect(Table.cellsInRegion(rows, { x: 0, y: 0 }, { x: 0, y: 10 })).toEqual([
-      "a",
-      "d",
-      "g",
-    ]);
-  });
-
-  it("skips column slots past the right of a ragged row", () => {
-    const ragged: Table.RowLayout[] = [
-      { key: "r0", size: 30, cells: ["a", "b"] },
-      { key: "r1", size: 30, cells: ["c"] },
-    ];
-    expect(Table.cellsInRegion(ragged, { x: 0, y: 0 }, { x: 1, y: 1 })).toEqual([
-      "a",
-      "b",
-      "c",
-    ]);
   });
 });

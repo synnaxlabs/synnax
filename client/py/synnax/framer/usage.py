@@ -12,6 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 import synnax.channel.payload as channel
+from synnax import project as project_
 from synnax.telem import Size, TimeRange
 
 
@@ -101,4 +102,5 @@ class DiskUsage(BaseModel):
 class DiskUsageRequest(BaseModel):
     keys: list[channel.Key]
     names: list[str]
+    project: project_.Key | None = None
     time_ranges: list[TimeRange]

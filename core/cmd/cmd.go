@@ -66,7 +66,7 @@ func NewCmd(opts start.Options) *cobra.Command {
 	addFlags(root)
 	root.AddCommand(
 		version.NewCmd(),
-		cert.NewCmd(),
+		cert.NewCmd(service.CertsDir),
 		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),

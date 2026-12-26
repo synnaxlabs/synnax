@@ -20,6 +20,7 @@ from freighter import (
     StreamClient,
     UnaryClient,
 )
+from synnax import project as project_
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import (
@@ -142,6 +143,7 @@ class Client:
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
+        project: project_.Lookup | None = None,
     ) -> Writer:
         """Opens a new writer on the given channels.
 
@@ -189,13 +191,17 @@ class Client:
         the time of each sample, as frame.time(channel) returns it, and fails when
         time_of has no stored sample at one of them. While the disk of the Core is full,
         a write fails with a DiskFullError.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         :raises ValidationError: If channels or time_groups names "time", which holds
         the time of a write. Open the writer on the key of a channel named "time".
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
         adapter = WriteFrameAdapter(
-            retriever=self._channels,
+            retriever=self._channels.in_project(project),
             err_on_extra_chans=err_on_extra_chans,
             strict_data_types=strict,
             suppress_warnings=suppress_warnings,
@@ -239,6 +245,7 @@ class Client:
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
         err_on_extra_chans: bool = True,
+        project: project_.Lookup | None = None,
     ) -> AsyncWriter:
         """Opens a new writer for asyncio code on the given channels. The parameters are
         those of open_writer.
@@ -249,7 +256,7 @@ class Client:
         if channels is None:
             raise ValidationError("open_async_writer requires channels")
         adapter = WriteFrameAdapter(
-            retriever=self._channels,
+            retriever=self._channels.in_project(project),
             err_on_extra_chans=err_on_extra_chans,
             strict_data_types=strict,
             suppress_warnings=suppress_warnings,
@@ -289,6 +296,7 @@ class Client:
         *,
         chunk_size: int = 100000,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> Iterator:
         """Opens a new iterator over the given channels within the provided time range.
 
@@ -300,10 +308,16 @@ class Client:
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
+        :param project: The project to read each channel name in: its key, its name, or
+            the project. A name starts at the top of the project or of the Core-wide
+            part. Without it, a name that several projects hold fails with a
+            MultipleFoundError. A channel key needs no project.
         :returns: An Iterator over the given channels within the provided time
         range. See the Iterator documentation for more.
         """
-        return self._open_iterator(tr, channels, chunk_size, reduction, untimed=False)
+        return self._open_iterator(
+            tr, channels, chunk_size, reduction, untimed=False, project=project
+        )
 
     def _open_iterator(
         self,
@@ -313,9 +327,10 @@ class Client:
         reduction: Reduction | None,
         *,
         untimed: bool,
+        project: project_.Lookup | None,
     ) -> Iterator:
         adapter = ReadFrameAdapter(
-            self._channels,
+            self._channels.in_project(project),
             reduction=reduction,
         )
         adapter.update(channels)
@@ -336,6 +351,7 @@ class Client:
         *,
         chunk_size: int = 100000,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> AsyncIterator:
         """Opens a new iterator for asyncio code over the given channels within the
         provided time range.
@@ -350,11 +366,15 @@ class Client:
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
+        :param project: The project to read each channel name in: its key, its name, or
+            the project. A name starts at the top of the project or of the Core-wide
+            part. Without it, a name that several projects hold fails with a
+            MultipleFoundError. A channel key needs no project.
         :returns: An AsyncIterator over the given channels within the provided time
             range. See the AsyncIterator documentation for more.
         """
         adapter = ReadFrameAdapter(
-            self._channels,
+            self._channels.in_project(project),
             reduction=reduction,
         )
         # The channel retrieve is a blocking request, so it runs off the event loop.
@@ -377,6 +397,7 @@ class Client:
         *,
         arrival_timed: bool = False,
         strict: bool = False,
+        project: project_.Lookup | None = None,
     ) -> None: ...
 
     @overload
@@ -387,6 +408,7 @@ class Client:
         *,
         arrival_timed: bool = False,
         strict: bool = False,
+        project: project_.Lookup | None = None,
     ) -> None: ...
 
     @overload
@@ -399,6 +421,7 @@ class Client:
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
         strict: bool = False,
+        project: project_.Lookup | None = None,
     ) -> None: ...
 
     def write(
@@ -410,6 +433,7 @@ class Client:
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
         strict: bool = False,
+        project: project_.Lookup | None = None,
     ) -> None:
         """Writes telemetry to the channels and commits it before it returns.
 
@@ -425,6 +449,10 @@ class Client:
         so the write holds no time.
         :param strict: When True, the write fails if the type of a series is not the
         data type of its channel. When False, the series is converted.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         :raises ValidationError: If time is given for a write of more than one channel,
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.
@@ -439,7 +467,7 @@ class Client:
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
             timed = {TIME: time, channels: series}
-        check_labels_of_write(self._channels, channels)
+        check_labels_of_write(self._channels.in_project(project), channels)
         with self.open_writer(
             start=start,
             channels=channels_of_write(channels),
@@ -448,6 +476,7 @@ class Client:
             mode=WriterMode.PERSIST,
             err_on_unauthorized=True,
             auto_index_persist_interval=TimeSpan.MAX,
+            project=project,
         ) as w:
             if isinstance(channels, (Mapping, Frame, FramePayload)) or is_dataframe(
                 channels
@@ -467,6 +496,7 @@ class Client:
         channels: channel.Key | str,
         *,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> MultiSeries: ...
 
     @overload
@@ -476,6 +506,7 @@ class Client:
         channels: _FrameParams,
         *,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> Frame: ...
 
     @overload
@@ -485,6 +516,7 @@ class Client:
         channels: list[channel.Key | str],
         *,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> Frame: ...
 
     @deprecate_positional("reduction")
@@ -494,6 +526,7 @@ class Client:
         channels: channel.Params,
         *,
         reduction: Reduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> MultiSeries | Frame:
         """Reads telemetry from the channels between the two timestamps.
 
@@ -504,6 +537,10 @@ class Client:
         :param reduction: How the Core reduces the samples of each channel. A
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item. A Frame holds the time of each channel: get it with
         time, as in ``frame.time("temperature")``. A channel with no data in the time
@@ -515,6 +552,7 @@ class Client:
             channels,
             reduction=reduction,
             untimed=single,
+            project=project,
         )
         if not isinstance(channels, (channel.Key, str)):
             return frame
@@ -525,6 +563,8 @@ class Client:
         self,
         tr: CrudeTimeRange,
         channel: channel.Key | str,
+        *,
+        project: project_.Lookup | None = None,
     ) -> list[TimeRange]:
         """Reads when a channel holds stored samples, and none of the samples. A new
         time range starts where the storage of the channel was interrupted: a new writer
@@ -533,6 +573,10 @@ class Client:
 
         :param tr: The time range to look in.
         :param channel: The key or name of the channel.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         :returns: The time ranges in time order, cut to tr, with none that overlap or
         touch. It is empty when the channel stores nothing in tr.
         :raises NotFoundError: If the channel does not exist.
@@ -540,7 +584,9 @@ class Client:
         :raises ValidationError: If the channel is calculated, since it stores no
         samples.
         """
-        return times_with_data(self._unary_client, self._channels, tr, channel)
+        return times_with_data(
+            self._unary_client, self._channels.in_project(project), tr, channel
+        )
 
     @deprecate_positional("dest", "reduction")
     def read_csv(
@@ -550,6 +596,7 @@ class Client:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """
         Reads telemetry from the channels between the two timestamps into a CSV file.
@@ -561,8 +608,14 @@ class Client:
         :param dest: The path of the CSV file to write. It must end in .csv.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         """
-        self._reader.read_csv(tr, channels, dest=dest, reduction=reduction)
+        self._reader.read_csv(
+            tr, channels, dest=dest, reduction=reduction, project=project
+        )
 
     @deprecate_positional("dest", "reduction")
     def read_tdms(
@@ -572,6 +625,7 @@ class Client:
         *,
         dest: FilePath,
         reduction: StrideReduction | None = None,
+        project: project_.Lookup | None = None,
     ) -> None:
         """
         Reads telemetry from the channels between the two timestamps into an NI TDMS
@@ -584,8 +638,14 @@ class Client:
         :param dest: The path of the TDMS file to write. It must end in .tdms.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
         keeping every sample.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         """
-        self._reader.read_tdms(tr, channels, dest=dest, reduction=reduction)
+        self._reader.read_tdms(
+            tr, channels, dest=dest, reduction=reduction, project=project
+        )
 
     @overload
     def read_latest(
@@ -593,6 +653,7 @@ class Client:
         channels: channel.Key | str,
         *,
         n: int = 1,
+        project: project_.Lookup | None = None,
     ) -> MultiSeries: ...
 
     @overload
@@ -601,6 +662,7 @@ class Client:
         channels: _FrameParams,
         *,
         n: int = 1,
+        project: project_.Lookup | None = None,
     ) -> Frame: ...
 
     @overload
@@ -609,6 +671,7 @@ class Client:
         channels: list[channel.Key | str],
         *,
         n: int = 1,
+        project: project_.Lookup | None = None,
     ) -> Frame: ...
 
     @deprecate_positional("n")
@@ -617,6 +680,7 @@ class Client:
         channels: channel.Params,
         *,
         n: int = 1,
+        project: project_.Lookup | None = None,
     ) -> Frame | MultiSeries:
         """Reads the latest n samples from the given channels. If fewer than n samples
         are available, returns only the samples that exist.
@@ -625,6 +689,10 @@ class Client:
         names.
         :param n: The maximum number of samples to read from each channel. A read of
             all channels over 256 MiB fails.
+        :param project: The project to read each channel name in: its key, its name, or
+            the project. A name starts at the top of the project or of the Core-wide
+            part. Without it, a name that several projects hold fails with a
+            MultipleFoundError. A channel key needs no project.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """
@@ -632,7 +700,7 @@ class Client:
         aggregate = Frame()
         if n > 0:
             with self._open_iterator(
-                TimeRange.MAX, channels, n, None, untimed=single
+                TimeRange.MAX, channels, n, None, untimed=single, project=project
             ) as i:
                 i.seek_last()
                 i.prev(AUTO_SPAN)
@@ -653,6 +721,7 @@ class Client:
         exclude_groups: list[int] | None = None,
         keep_alive: CrudeTimeSpan | None = None,
         on_missed: Callable[[], None] | None = None,
+        project: project_.Lookup | None = None,
     ) -> Streamer:
         """Opens a new streamer on the given channels. The streamer will immediately
         being receiving frames of data from the given channels.
@@ -671,9 +740,13 @@ class Client:
         changed. Called once for each run of drops, and once each time the Core finds
         that the access changed, which can cover several access changes. Called after
         a logged warning. The stream continues, and the missed changes never arrive.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
-        adapter = ReadFrameAdapter(self._channels)
+        adapter = ReadFrameAdapter(self._channels.in_project(project))
         adapter.update(channels)
         return Streamer(
             adapter=adapter,
@@ -696,9 +769,10 @@ class Client:
         exclude_groups: list[int] | None = None,
         keep_alive: CrudeTimeSpan | None = None,
         on_missed: Callable[[], None] | None = None,
+        project: project_.Lookup | None = None,
     ) -> AsyncStreamer:
         _warn_streamer_keep_alive(keep_alive, stacklevel=3)
-        adapter = ReadFrameAdapter(self._channels)
+        adapter = ReadFrameAdapter(self._channels.in_project(project))
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         s = AsyncStreamer(
@@ -717,6 +791,7 @@ class Client:
         channels: channel.Params,
         tr: CrudeTimeRange,
         *,
+        project: project_.Lookup | None = None,
         keep_ranges: bool = False,
     ) -> None:
         """
@@ -727,16 +802,21 @@ class Client:
         time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
+        :param project: The project to read each channel name in: its key, its name, or
+        the project. A name starts at the top of the project or of the Core-wide part.
+        Without it, a name that several projects hold fails with a MultipleFoundError. A
+        channel key needs no project.
         :param keep_ranges: keeps the data inside every range that exists when the
             delete starts, also a range that the user cannot see.
         """
-        self._deleter.delete(channels, tr, keep_ranges=keep_ranges)
+        self._deleter.delete(channels, tr, project=project, keep_ranges=keep_ranges)
 
     def preview_delete(
         self,
         channels: channel.Params,
         tr: CrudeTimeRange,
         *,
+        project: project_.Lookup | None = None,
         keep_ranges: bool = False,
     ) -> DeletePreview:
         """
@@ -744,22 +824,28 @@ class Client:
         sizes are estimates, because the Core reads no samples for them.
         :param channels: channels the delete would take data from.
         :param tr: time range the delete would take data from.
+        :param project: The project to read each channel name in, as in delete.
         :param keep_ranges: true for a delete that keeps the data inside every range.
         :returns: the size of the data, the disk space that comes back, and the ranges
             that lose data.
         """
-        return self._deleter.preview(channels, tr, keep_ranges=keep_ranges)
+        return self._deleter.preview(
+            channels, tr, project=project, keep_ranges=keep_ranges
+        )
 
     def disk_usage(
         self,
         channels: channel.Params | None = None,
         time_ranges: Sequence[CrudeTimeRange] = (),
+        *,
+        project: project_.Lookup | None = None,
     ) -> DiskUsage:
         """
         Returns the disk space that the data of channels uses.
         :param channels: channels to measure. By default, every channel that the user
             can read.
         :param time_ranges: time ranges to measure. By default, all time.
+        :param project: The project to read each channel name in, as in delete.
         :returns: the usage of each channel, and the size in each time range.
         """
         refs = [] if channels is None else channel.lookups(channels)
@@ -771,11 +857,17 @@ class Client:
                 time_ranges=[Size(0) for _ in time_ranges],
                 unread=[],
             )
+        names = [r for r in refs if isinstance(r, str)]
         return self._unary_client.send(
             "/frame/disk-usage",
             DiskUsageRequest(
                 keys=[r for r in refs if not isinstance(r, str)],
-                names=[r for r in refs if isinstance(r, str)],
+                names=names,
+                project=(
+                    None
+                    if project is None or len(names) == 0
+                    else project_.look_up_key(self._unary_client, project)
+                ),
                 time_ranges=[TimeRange(tr) for tr in time_ranges],
             ),
             DiskUsage,

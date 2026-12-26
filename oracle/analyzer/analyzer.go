@@ -16,6 +16,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -334,13 +335,26 @@ func matchGroupImports(
 			continue
 		}
 		for i, iu := range group {
-			if t.FilePath == paths.EnsureOracleExtension(iu.path) {
+			if importDeclares(iu.path, t) {
 				matched[i] = true
 				anyMatch = true
 			}
 		}
 	}
 	return matched, anyMatch
+}
+
+// importDeclares reports whether an import of path brings t in: the file declares t, or
+// it is a version file and an earlier version of its chain declares t.
+func importDeclares(path string, t resolution.Type) bool {
+	path = paths.EnsureOracleExtension(path)
+	if t.FilePath == path {
+		return true
+	}
+	_, pin, isVersion := paths.VersionFile(path)
+	_, definer, defined := paths.VersionFile(t.FilePath)
+	return isVersion && defined && definer < pin &&
+		filepath.Dir(t.FilePath) == filepath.Dir(path)
 }
 
 func analyze(c *analysisCtx) {

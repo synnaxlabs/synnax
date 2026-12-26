@@ -92,6 +92,9 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.Nested; l != nil {
 		fs = append(fs, MatchNested(*l))
 	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
+	}
 	return And(fs...), nil
 }
 

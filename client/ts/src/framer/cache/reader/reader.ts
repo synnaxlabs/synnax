@@ -25,6 +25,7 @@ import { isConnectionError, NotFoundError, UnexpectedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
+import { DEFAULT_BATCH_DEBOUNCE } from "@/framer/cache/reader/shared";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { Frame } from "@/framer/frame";
 
@@ -36,7 +37,23 @@ export interface Remote {
   (tr: TimeRange, keys: channel.Key[], reduction?: Reduction): Promise<Frame>;
 }
 
-export const DEFAULT_BATCH_DEBOUNCE = TimeSpan.milliseconds(50);
+export const DEFAULT_FETCH_TIMEOUT = TimeSpan.seconds(30);
+
+/**
+ * @returns the answer of the call. A late answer never resumes the caller, so it
+ * changes no block.
+ * @throws {Unreachable} if the call, which name describes, outlasts the timeout.
+ */
+export const withDeadline = async <T>(
+  call: Promise<T>,
+  timeout: TimeSpan,
+  name: string,
+): Promise<T> =>
+  await sync.withTimeout(
+    call,
+    timeout,
+    () => new Unreachable({ message: `${name} timed out after ${timeout.toString()}` }),
+  );
 
 /**
  * Samples stamped this close to a fetch may commit after it answers, so a fetch never
@@ -121,7 +138,7 @@ export class Reader {
       retrieveChannels,
       store,
       batchDebounce = DEFAULT_BATCH_DEBOUNCE,
-      fetchTimeout = TimeSpan.seconds(30),
+      fetchTimeout = DEFAULT_FETCH_TIMEOUT,
       now = () => TimeStamp.now(),
     } = props;
     this.props = { readRemote, retrieveChannels, store, fetchTimeout, now };
@@ -266,7 +283,7 @@ export class Reader {
     { first, last, start, catchUp, entries }: Group,
     tr: TimeRange,
   ): Promise<Set<Request>> {
-    const { readRemote, retrieveChannels, store, now } = this.props;
+    const { readRemote, retrieveChannels, store, now, fetchTimeout } = this.props;
     const startedAt = now();
     const requested = Map.groupBy(
       entries.map(({ req }) => req),
@@ -275,8 +292,9 @@ export class Reader {
     const channels = [...requested.keys()];
     const pins = entries.flatMap(({ req }) => (req.pinned == null ? [] : [req.pinned]));
     const refetch = new Set<Request>();
-    const payloads = await this.timed(
+    const payloads = await withDeadline(
       retrieveChannels(channels),
+      fetchTimeout,
       `retrieve of channels ${channels.join(", ")}`,
     );
     if (this.closed) return refetch;
@@ -300,8 +318,9 @@ export class Reader {
     });
     let frame: Frame;
     try {
-      frame = await this.timed(
+      frame = await withDeadline(
         readRemote(tr, channels),
+        fetchTimeout,
         `block read for ${tr.toString()}`,
       );
     } finally {
@@ -371,20 +390,6 @@ export class Reader {
     // read with them holds them once.
     stamps.forEach(([clock, t]) => store.addStamps(clock, t));
     return refetch;
-  }
-
-  // Rejects with Unreachable once the call outlasts the fetch timeout. A late answer
-  // never resumes the fetch, so it changes no block.
-  private async timed<T>(call: Promise<T>, name: string): Promise<T> {
-    const { fetchTimeout } = this.props;
-    return await sync.withTimeout(
-      call,
-      fetchTimeout,
-      () =>
-        new Unreachable({
-          message: `${name} timed out after ${fetchTimeout.toString()}`,
-        }),
-    );
   }
 
   /**

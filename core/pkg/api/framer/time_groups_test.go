@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -65,29 +64,12 @@ var _ = Describe("Writer time groups", func() {
 		nodeDB = node.DB
 		l = MustOpenContext(layer.Open(ctx, node))
 		StartRun(l.Framer.Run)
-		api = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
-				DB:      nodeDB,
-				Channel: l.Channel,
-				RBAC:    l.RBAC,
-			})),
-			DB:          nodeDB,
-			Framer:      l.Framer,
-			Channel:     l.Channel,
-			Calculation: l.Calculation,
-			RBAC:        l.RBAC,
+		api = openService(l, nodeDB, apiframer.ServiceConfig{
 			Errors: errors.NewCodec(
 				auth.ErrorProvider(),
 				validate.ErrorProvider(),
 			),
-			User:     l.User,
-			APIKey:   l.APIKey,
-			Password: l.Password,
-			Rack:     l.Rack,
-			Task:     l.Task,
-			Activity: l.Activity,
-			Ranger:   l.Ranger,
-		}))
+		})
 		create := func() channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Int64T}

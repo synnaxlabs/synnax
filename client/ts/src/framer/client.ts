@@ -31,7 +31,7 @@ import {
   channelsOfWrite,
   type CrudeSamples,
 } from "@/framer/adapter";
-import { type DeleteOptions, Deleter, splitLookups } from "@/framer/deleter";
+import { type Channels, type DeleteOptions, Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
@@ -50,13 +50,14 @@ import {
   diskUsageZ,
 } from "@/framer/types.gen";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
+import type { project } from "@/project";
 import { resource } from "@/resource";
 
 export const resourceID = resource.createIDFactory<string>("framer");
 export const TYPE_RESOURCE_ID = resourceID("");
 
 /** Options for a write that opens, commits, and closes its own writer. */
-export interface WriteOptions {
+export interface WriteOptions extends channel.ProjectOptions {
   /**
    * When true, the Core stamps the samples when they arrive, so the write holds no
    * time. The start is then where the time range that the write claims begins, so pass
@@ -88,10 +89,16 @@ export interface ClientConfig {
   file: FileTransport;
   retrieveChannels: ChannelRetriever;
   /**
-   * Retrieves the channels of names that are in no group. It leaves out a name that
-   * finds no channel, or one that the caller cannot retrieve.
+   * Retrieves the channels of names that are in no group, in the project and the
+   * Core-wide part, or in every project without one. It leaves out a name that finds no
+   * channel, or one that the caller cannot retrieve.
    */
-  retrieveTopLevel: (names: channel.Name[]) => Promise<channel.Payload[]>;
+  retrieveTopLevel: (
+    names: channel.Name[],
+    project?: project.Lookup,
+  ) => Promise<channel.Payload[]>;
+  /** Looks up the key of a project. See {@link project.Client.lookUpKey}. */
+  lookUpProject: (lookup: project.Lookup) => Promise<project.Key>;
   /** Receives each failed reconnect attempt of a feed's stream. */
   onRetry?: (error: Error) => void;
   /** The key of the Core node the client connects to, once known. */
@@ -228,20 +235,21 @@ export class Client {
     opts?: WriteChannelOptions,
   ): Promise<void> {
     const isRecord = !z.validate(channel.paramsZ, channels);
-    const { time, arrivalTimed }: WriteChannelOptions =
+    const { time, arrivalTimed, project }: WriteChannelOptions =
       (isRecord ? (dataOrOpts as WriteChannelOptions | undefined) : opts) ?? {};
     const data = dataOrOpts as CrudeSamples | CrudeSamples[] | undefined;
     if (time != null && (isRecord || Array.isArray(channels)))
       throw new ValidationError(
         'time is only for a write of one channel. Put "time" in the data.',
       );
-    if (isRecord) await this.checkProperties(Object.keys(channels));
+    if (isRecord) await this.checkProperties(Object.keys(channels), project);
     const w = await this.openWriter({
       start,
       channels: channelsOfWrite(
         isRecord ? Object.keys(channels).map(propertyLookup) : channels,
       ),
       arrivalTimed,
+      project,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
@@ -262,13 +270,16 @@ export class Client {
 
   // Fails when a property that a one-shot write reads as a key is also the name of
   // another channel, since the data could go to the wrong one.
-  private async checkProperties(properties: string[]): Promise<void> {
+  private async checkProperties(
+    properties: string[],
+    project?: project.Lookup,
+  ): Promise<void> {
     const digits = properties.filter((p) => {
       const lookup = propertyLookup(p);
       return typeof lookup === "number" && lookup !== 0;
     });
     if (digits.length === 0) return;
-    const named = await this.cfg.retrieveTopLevel(digits);
+    const named = await this.cfg.retrieveTopLevel(digits, project);
     named.forEach(({ name, key }) => {
       if (channel.recordLookup(name) === key) return;
       throw new ValidationError(
@@ -365,27 +376,32 @@ export class Client {
   async readLatest(
     channel: channel.Key | channel.Name,
     n: number,
+    opts?: channel.ProjectOptions,
   ): Promise<MultiSeries>;
 
-  async readLatest(channels: channel.Params, n: number): Promise<Frame>;
+  async readLatest(
+    channels: channel.Params,
+    n: number,
+    opts?: channel.ProjectOptions,
+  ): Promise<Frame>;
 
   /**
    * Reads the latest n samples from the given channel(s). If fewer than n samples are
    * available, returns only the samples that exist.
    * @param channels - A single channel key/name or an array of channel keys/names.
    * @param n - The maximum number of samples to read. Defaults to 1.
+   * @param opts - see {@link channel.ProjectOptions}.
    * @returns A MultiSeries when a single channel is provided, or a Frame when multiple
    * channels are provided.
    */
   async readLatest(
     channels: channel.Params,
     n: number = 1,
+    { project }: channel.ProjectOptions = {},
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
-    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, {
-      untimed: single,
-      contiguous: true,
-    });
+    const shape = { untimed: single, contiguous: true };
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, shape, project);
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -399,6 +415,7 @@ export class Client {
    *
    * @param tr - the time range to look in.
    * @param channel - the channel, by key or by name.
+   * @param opts - see {@link channel.ProjectOptions}.
    * @returns the time ranges in time order, cut to tr, with none that overlap or touch.
    * It is empty when the channel stores nothing in tr.
    * @throws {NotFoundError} if the channel does not exist.
@@ -408,9 +425,10 @@ export class Client {
   async timesWithData(
     tr: CrudeTimeRange,
     channel: channel.Key | channel.Name,
+    { project }: channel.ProjectOptions = {},
   ): Promise<TimeRange[]> {
     const { unary, retrieveChannels } = this.cfg;
-    return await timesWithData(unary, retrieveChannels, tr, channel);
+    return await timesWithData(unary, retrieveChannels, tr, channel, project);
   }
 
   private async readLatestNFrame(
@@ -418,22 +436,25 @@ export class Client {
     n: number,
     tr: TimeRange,
     shape?: ReadShape,
+    project?: project.Lookup,
   ): Promise<Frame> {
     if (n <= 0) return new Frame();
-    return await this.reader.read(tr, channels, { latest: n }, shape);
+    return await this.reader.read(tr, channels, { latest: n, project }, shape);
   }
 
   /**
    * Deletes every sample in the time range from the given channels. Deletion is
    * permanent. In a video channel, a delete keeps the frames that the first frame after
    * the time range needs, back to its keyframe.
+   * @param opts - see {@link channel.ProjectOptions}.
    */
   async delete(
     channels: channel.Params,
     timeRange: CrudeTimeRange,
-    options?: DeleteOptions,
+    { project, keepRanges = false }: DeleteOptions = {},
   ): Promise<void> {
-    await this.deleter.delete(channels, timeRange, options);
+    const requested = await this.channelsOf(channels, project);
+    await this.deleter.delete(requested, timeRange, keepRanges);
   }
 
   /**
@@ -445,9 +466,10 @@ export class Client {
   async previewDelete(
     channels: channel.Params,
     timeRange: CrudeTimeRange,
-    options?: DeleteOptions,
+    { project, keepRanges = false }: DeleteOptions = {},
   ): Promise<DeletePreview> {
-    return await this.deleter.preview(channels, timeRange, options);
+    const requested = await this.channelsOf(channels, project);
+    return await this.deleter.preview(requested, timeRange, keepRanges);
   }
 
   /**
@@ -456,13 +478,15 @@ export class Client {
    * @param channels - The channels to measure. Defaults to every channel that the user
    * can read.
    * @param timeRanges - The time ranges to measure. Defaults to all time.
+   * @param opts - see {@link channel.ProjectOptions}.
    */
   async diskUsage(
     channels?: channel.Params,
     timeRanges: CrudeTimeRange[] = [],
+    { project }: channel.ProjectOptions = {},
   ): Promise<DiskUsage> {
-    const { keys, names } = splitLookups(channels ?? []);
-    if (channels != null && keys.length === 0 && names.length === 0)
+    const requested = await this.channelsOf(channels ?? [], project);
+    if (channels != null && requested.keys.length === 0 && requested.names.length === 0)
       // The Core reads a request with no channels as one for every channel.
       return {
         channels: [],
@@ -472,9 +496,26 @@ export class Client {
       };
     return await this.cfg.unary.send(
       "/frame/disk-usage",
-      { keys, names, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
+      { ...requested, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
       diskUsageRequestZ,
       diskUsageZ,
     );
+  }
+
+  /** @returns the channels of params, as the Core takes them in a request. */
+  private async channelsOf(
+    params: channel.Params,
+    project?: project.Lookup,
+  ): Promise<Channels> {
+    const lookups = channel.lookups(params);
+    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
+    return {
+      keys: lookups.filter((l): l is channel.Key => typeof l === "number"),
+      names,
+      project:
+        project == null || names.length === 0
+          ? undefined
+          : await this.cfg.lookUpProject(project),
+    };
   }
 }

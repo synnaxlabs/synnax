@@ -51,7 +51,7 @@ func (s *Service) delete(
 		keys channel.Keys
 		keep []telem.TimeRange
 	)
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if keys, err = s.deletable(ctx, snap, req); err != nil || !keepRanges {
 			return err
 		}
@@ -61,7 +61,7 @@ func (s *Service) delete(
 	}); err != nil {
 		return err
 	}
-	return s.internal.DeleteTimeRange(ctx, keys, req.Bounds, keep...)
+	return s.cfg.Framer.DeleteTimeRange(ctx, keys, req.Bounds, keep...)
 }
 
 // PreviewDelete returns what a Delete of req would take, or a DeleteOutsideRanges when
@@ -75,14 +75,14 @@ func (s *Service) PreviewDelete(
 		ranges  []ranger.Range
 		visible func(resource.ID) bool
 	)
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if keys, err = s.deletable(ctx, snap, req.DeleteRequest); err != nil {
 			return err
 		}
 		if ranges, err = s.rangesIn(ctx, snap, req.Bounds); err != nil {
 			return err
 		}
-		visible, err = s.access.NewEnforcer(snap).
+		visible, err = s.cfg.RBAC.NewEnforcer(snap).
 			Allowed(ctx, auth.GetSubject(ctx), access.ActionRetrieve)
 		return err
 	}); err != nil {
@@ -96,7 +96,7 @@ func (s *Service) PreviewDelete(
 	if req.KeepRanges {
 		keep = merged
 	}
-	p, err := s.internal.PreviewDelete(
+	p, err := s.cfg.Framer.PreviewDelete(
 		ctx, keys, req.Bounds, keep, slices.Concat(inside, merged),
 	)
 	if err != nil {
@@ -128,11 +128,13 @@ func (s *Service) deletable(
 	snap gorp.Snapshot,
 	req DeleteRequest,
 ) (channel.Keys, error) {
-	keys, err := s.lookUp(ctx, snap, access.ActionDelete, req.Keys, req.Names)
+	keys, err := s.lookUp(
+		ctx, snap, access.ActionDelete, req.Project, req.Keys, req.Names,
+	)
 	if err != nil {
 		return nil, err
 	}
-	return keys, s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+	return keys, s.cfg.RBAC.NewEnforcer(snap).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
 		Objects: framer.ResourceIDs(keys),
@@ -146,7 +148,7 @@ func (s *Service) rangesIn(
 	tr telem.TimeRange,
 ) ([]ranger.Range, error) {
 	var ranges []ranger.Range
-	if err := s.ranger.NewRetrieve().
+	if err := s.cfg.Ranger.NewRetrieve().
 		Where(ranger.MatchOverlaps(tr)).
 		Entries(&ranges).
 		Exec(ctx, snap); err != nil {

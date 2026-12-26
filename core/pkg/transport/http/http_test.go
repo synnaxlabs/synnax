@@ -255,6 +255,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/retrieve",
 			),
 			Entry(
+				"unary Logix controller create",
+				http.MethodPost,
+				"/api/v1/logix/controller/create",
+			),
+			Entry(
+				"unary Logix controller retrieve",
+				http.MethodPost,
+				"/api/v1/logix/controller/retrieve",
+			),
+			Entry(
 				"unary Modbus server create",
 				http.MethodPost,
 				"/api/v1/modbus/server/create",
@@ -520,6 +530,16 @@ var _ = Describe("HTTP", func() {
 				"unary Kafka cluster delete",
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",
+			),
+			Entry(
+				"unary Logix controller dispatch",
+				http.MethodPost,
+				"/api/v1/logix/controller/dispatch",
+			),
+			Entry(
+				"unary Logix controller delete",
+				http.MethodPost,
+				"/api/v1/logix/controller/delete",
 			),
 			Entry(
 				"unary Modbus server dispatch",

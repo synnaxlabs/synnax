@@ -16,19 +16,21 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
+import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Access,
   Color,
   Panel as PPanel,
-  type Properties,
+  Properties,
   Staleness,
   Table,
 } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Category } from "@/feature/table/category";
+import { Cells } from "@/feature/table/Cells";
 import {
   BordersSection,
   colorRefs,
@@ -36,6 +38,8 @@ import {
   setColors,
   TableForm,
 } from "@/feature/table/Format";
+import { SizeSection } from "@/feature/table/Size";
+import { useChanging } from "@/feature/table/useChanging";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -62,81 +66,90 @@ const Internal = (): ReactElement => {
   const selectedCellPos = Table.useCellPosition({ cellKey: singleSelectedKey ?? "" });
   const variants = new Set(Array.from(cellsByKey.values(), ({ variant }) => variant));
   const variant = variants.size === 1 ? variants.values().next().value : undefined;
+  const dispatch = Session.useDispatch();
+  const tab = Session.Table.useSelectToolbarTab();
+  const changing = useChanging();
+  const handleTabChange = (next: string): void => {
+    dispatch(
+      Session.Table.selectToolbarTab({
+        key,
+        tab: Session.Table.toolbarTabZ.parse(next),
+      }),
+    );
+  };
   return (
     <Base.Content>
-      <Base.Header>
-        <Flex.Box x align="center">
-          <Breadcrumb.Breadcrumb>
-            <Base.TitleSegment>
-              <Icon.Table />
-              {name}
-            </Base.TitleSegment>
-            {selectedCellPos != null && (
-              <Breadcrumb.Segment color={9}>
-                Cell {Table.getCellColumn(selectedCellPos.x)}
-                {selectedCellPos.y + 1}
-              </Breadcrumb.Segment>
+      <Tabs.Frame value={tab} onChange={handleTabChange} grow>
+        <Base.Header>
+          <Flex.Box x align="center">
+            <Breadcrumb.Breadcrumb>
+              <Base.TitleSegment>
+                <Icon.Table />
+                {name}
+              </Base.TitleSegment>
+              {selectedCellPos != null && (
+                <Breadcrumb.Segment color={9}>
+                  Cell {Table.getCellColumn(selectedCellPos.x)}
+                  {selectedCellPos.y + 1}
+                </Breadcrumb.Segment>
+              )}
+              {liveCellCount > 1 && (
+                <Breadcrumb.Segment color={9}>{liveCellCount} cells</Breadcrumb.Segment>
+              )}
+            </Breadcrumb.Breadcrumb>
+            {canEdit && liveCellCount > 0 && (
+              <Base.Change
+                noun="cell type"
+                name={variant == null ? "Mixed" : Table.Cell.REGISTRY[variant].name}
+                changing={changing}
+                onChangingChange={(changing) =>
+                  handleTabChange(changing ? "cells" : "properties")
+                }
+              />
             )}
-            {liveCellCount > 1 && (
-              <Breadcrumb.Segment color={9}>{liveCellCount} cells</Breadcrumb.Segment>
+          </Flex.Box>
+          <Flex.Box x align="center" empty>
+            <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
+              <Export.ToolbarButton id={table.resourceID(key)} />
+              <Core.CopyLinkToolbarButton
+                name={name}
+                resourceID={table.resourceID(key)}
+              />
+            </Flex.Box>
+            {canEdit && (
+              <Tabs.Selector>
+                <Tabs.Tab itemKey="cells">Cells</Tabs.Tab>
+                <Tabs.Tab itemKey="properties">Properties</Tabs.Tab>
+              </Tabs.Selector>
             )}
-          </Breadcrumb.Breadcrumb>
-          {canEdit && liveCellCount > 0 && (
-            <Variant value={variant} cells={cellsByKey} />
-          )}
-        </Flex.Box>
-        <Flex.Box x className={CSS.BE("table", "toolbar-buttons")} gap="small">
-          <Export.ToolbarButton id={table.resourceID(key)} />
-          <Core.CopyLinkToolbarButton name={name} resourceID={table.resourceID(key)} />
-        </Flex.Box>
-      </Base.Header>
-      <Flex.Box full className={CSS.BE("table", "toolbar-content")}>
-        {!canEdit ? (
-          <NotEditableContent name={name} />
-        ) : liveCellCount === 0 ? (
-          <TableForm />
-        ) : singleSelectedKey != null ? (
-          // A variant's form holds that variant's config, so a swap remounts it.
-          <CellForm
-            key={`${singleSelectedKey}:${variant}`}
-            cellKey={singleSelectedKey}
-          />
-        ) : (
-          <MultiCellForm cellKeys={selectedCellKeys} />
-        )}
-      </Flex.Box>
-    </Base.Content>
-  );
-};
-
-interface VariantProps {
-  /** The shared variant of the selected cells, or undefined when they disagree. */
-  value?: Table.Cell.Variant;
-  /** The selected cells by key. */
-  cells: ReadonlyMap<string, Table.Cell.Config>;
-}
-
-const Variant = ({ value, cells }: VariantProps): ReactElement => {
-  const rows = Table.useRows();
-  const columns = Table.useColumns();
-  const dispatch = Table.useSingleDispatch();
-  const handleChange = (next: Table.Cell.Variant): void =>
-    dispatch(buildVariantSwapActions(cells, next, rows, columns));
-  const spec = value == null ? null : Table.Cell.REGISTRY[value];
-  return (
-    <Flex.Box x align="center" gap="small" className={CSS.BE("table", "variant")}>
-      <Text.Text level="p" weight={500} color={10}>
-        {spec == null ? (
-          "Mixed"
-        ) : (
+          </Flex.Box>
+        </Base.Header>
+        {canEdit ? (
           <>
-            <spec.Icon />
-            {spec.name}
+            <Tabs.Content itemKey="cells">
+              <Cells />
+            </Tabs.Content>
+            <Tabs.Content itemKey="properties">
+              {liveCellCount === 0 ? (
+                <TableForm />
+              ) : singleSelectedKey != null ? (
+                // A variant's form holds that variant's config, so a swap remounts it.
+                <CellForm
+                  key={`${singleSelectedKey}:${variant}`}
+                  cellKey={singleSelectedKey}
+                />
+              ) : (
+                <MultiCellForm cellKeys={selectedCellKeys} />
+              )}
+            </Tabs.Content>
           </>
+        ) : (
+          <Tabs.Content>
+            <NotEditableContent name={name} />
+          </Tabs.Content>
         )}
-      </Text.Text>
-      <Table.Cell.ChangeVariant value={value} onChange={handleChange} />
-    </Flex.Box>
+      </Tabs.Frame>
+    </Base.Content>
   );
 };
 
@@ -151,40 +164,19 @@ export const Toolbar: Panel.Toolbar = () => {
   );
 };
 
-// buildVariantSwapActions returns one setCell action per cell whose variant
-// differs from the target. Compatible fields survive the swap. A column that is too
-// narrow for the target widens.
-const buildVariantSwapActions = (
-  cells: Iterable<[string, Table.Cell.Config]>,
-  variant: Table.Cell.Variant,
-  rows: Table.RowLayout[],
-  columns: table.Column[],
-): table.Action[] => {
-  const actions: table.Action[] = [];
-  const { minWidth } = Table.Cell.REGISTRY[variant];
-  const widened = new Set<string>();
-  for (const [key, cell] of cells) {
-    if (cell.variant === variant) continue;
-    const position = Table.findCellPosition(rows, key);
-    const column = position == null ? undefined : columns.at(position.x);
-    if (
-      minWidth != null &&
-      column != null &&
-      column.size < minWidth &&
-      !widened.has(column.key)
-    ) {
-      widened.add(column.key);
-      actions.push(table.resizeCol({ key: column.key, size: minWidth }));
-    }
-    const config = Table.Cell.changeConfig(cell, variant);
-    actions.push(table.setCell({ cell: { key, config } }));
-  }
-  return actions;
-};
-
 const useFormatOf = (cellKey: string): Table.CellFormat | undefined => {
   const rows = Table.useFormats();
   return rows.flatMap(({ cells }) => cells).find(({ key }) => key === cellKey);
+};
+
+// The selected tab belongs to the table, so it stays when the selection changes.
+const usePropertiesTab = (): Properties.SelectionProps => {
+  const key = Table.useKey();
+  const dispatch = Session.useDispatch();
+  const tab = Session.Table.useSelectPropertiesTab({ key });
+  const onTabChange = (tab: Properties.TabKey) =>
+    dispatch(Session.Table.setPropertiesTab({ key, tab }));
+  return { tab, onTabChange };
 };
 
 interface CellFormProps {
@@ -192,11 +184,7 @@ interface CellFormProps {
 }
 
 const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
-  const key = Table.useKey();
-  const sessionDispatch = Session.useDispatch();
-  const tab = Session.Table.useSelectPropertiesTab({ key });
-  const handleTabChange = (tab: Properties.TabKey) =>
-    sessionDispatch(Session.Table.setPropertiesTab({ key, tab }));
+  const tabProps = usePropertiesTab();
   const { form } = Table.useCellForm({ cellKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
   const C = Table.Cell.REGISTRY[variant];
@@ -206,11 +194,11 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
   return (
     <Form.Form<typeof Table.Cell.configZ> {...form}>
       <C.Form
-        tab={tab}
-        onTabChange={handleTabChange}
+        {...tabProps}
         fill={resolve(format?.fillColor)}
         fillField={<FillField cellKeys={cellKeys} />}
         bordersSection={<BordersSection cellKeys={cellKeys} />}
+        sizeSection={<SizeSection cellKeys={cellKeys} />}
       />
     </Form.Form>
   );
@@ -235,8 +223,6 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
   );
 };
 
-const FIELDS = MultiEdit.fieldsByVariant(table.CELL_CONFIG_SCHEMAS);
-
 // Every stored color field that Selection lists.
 const COLOR_FIELDS = ["textColor", "fillColor", "stalenessColor"] as const;
 
@@ -248,6 +234,7 @@ interface MultiCellFormProps {
 
 const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const cellsByKey = Table.useCells({ cellKeys });
+  const tabProps = usePropertiesTab();
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
   const theme = Theming.use();
@@ -265,7 +252,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   // One dispatch per change so undo collapses to one step.
   const selection = MultiEdit.selection({
     configs: cellsByKey,
-    fields: FIELDS,
+    fields: Category.FIELDS,
     onChange: (updates) => dispatch(toActions(updates)),
   });
 
@@ -279,7 +266,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     const actions = setColors(formats, cellKeys, refs, value);
     MultiEdit.selection({
       configs: cellsByKey,
-      fields: FIELDS,
+      fields: Category.FIELDS,
       onChange: (updates) => actions.push(...toActions(updates)),
     }).setColors(
       refs.filter(({ path }) => COLOR_FIELDS.some((field) => field === path)),
@@ -288,68 +275,117 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     dispatch(actions);
   };
 
+  // Auto text suits the fill of its cell, so cells all on Auto share one fallback and
+  // read as Auto, not Mixed.
+  const textColors = selection
+    .colors("textColor", (_, key) =>
+      Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
+    )
+    .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const timeouts = selection.values("stalenessTimeout");
+  const precisions = selection.values("precision").map((p) => p ?? 2);
+  const levels = selection.values("level");
+  const tabs: Properties.TabKey[] = ["arrange", "style"];
+  if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
+  const reach = ({ length }: unknown[]): ReactElement => (
+    <MultiEdit.Reach count={length} total={cellsByKey.size} />
+  );
   return (
-    <Form.Sections x>
-      <MultiEdit.ColorsSection>
-        {selection.has("textColor") && (
-          <MultiEdit.ColorField
-            label="Text"
-            values={selection.colors("textColor", (_, key) =>
-              Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
+    <Properties.Tabs tabs={tabs} {...tabProps}>
+      <Tabs.Content itemKey="arrange">
+        <Form.Sections x>
+          <SizeSection cellKeys={cellKeys} />
+        </Form.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="style">
+        <Form.Sections x>
+          <MultiEdit.ColorsSection>
+            {selection.has("textColor") && (
+              <MultiEdit.ColorField
+                label="Text"
+                values={textColors}
+                onChange={(c) => selection.set("textColor", c)}
+              />
             )}
-            onChange={(c) => selection.set("textColor", c)}
-          />
-        )}
-        <FillField cellKeys={cellKeys} />
-        {selection.has("fillColor") && (
-          <MultiEdit.ColorField
-            label="Control"
-            values={selection.colors("fillColor", () =>
-              Table.Cell.colorFallbacks.controlColor(theme),
+            <FillField cellKeys={cellKeys} />
+            {selection.has("fillColor") && (
+              <MultiEdit.ColorField
+                label="Control"
+                values={selection.colors("fillColor", () =>
+                  Table.Cell.colorFallbacks.controlColor(theme),
+                )}
+                onChange={(c) => selection.set("fillColor", c)}
+              />
             )}
-            onChange={(c) => selection.set("fillColor", c)}
-          />
-        )}
-        <MultiEdit.SelectionColors
-          refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
-          onChange={handleColors}
-        />
-      </MultiEdit.ColorsSection>
-      <BordersSection cellKeys={cellKeys} />
-      {selection.has("level") && (
-        <Form.Section title="Text">
-          <Input.Item label="Size" padHelpText={false}>
-            <Select.Text.Level
-              value={MultiEdit.common(selection.values("level"))}
-              onChange={(level: text.Level) => selection.set("level", level)}
+            <MultiEdit.SelectionColors
+              refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
+              onChange={handleColors}
             />
-          </Input.Item>
-        </Form.Section>
-      )}
-      {selection.has("stalenessTimeout") && (
-        <MultiEdit.StalenessSection
-          timeout={selection.first("stalenessTimeout")}
-          onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        >
-          {selection.has("stalenessColor") && (
-            <MultiEdit.ColorField
-              label="Color"
-              values={selection.colors("stalenessColor", () =>
-                Staleness.resolveColor(undefined, theme),
+          </MultiEdit.ColorsSection>
+          <BordersSection cellKeys={cellKeys} />
+          {levels.length > 0 && (
+            <Form.Section title="Text" actions={reach(levels)}>
+              <Input.Item label="Size" padHelpText={false}>
+                <Select.Text.Level
+                  value={MultiEdit.common(levels)}
+                  onChange={(level: text.Level) => selection.set("level", level)}
+                />
+              </Input.Item>
+              {selection.has("weight") && (
+                <Input.Item label="Weight" padHelpText={false}>
+                  <Select.Text.Weight
+                    value={MultiEdit.common(selection.values("weight"))}
+                    onChange={(weight: number) => selection.set("weight", weight)}
+                  />
+                </Input.Item>
               )}
-              onChange={(c) => selection.set("stalenessColor", c)}
+              {selection.has("align") && (
+                <Input.Item label="Alignment" padHelpText={false}>
+                  <Select.Flex.Alignment
+                    value={MultiEdit.common(selection.values("align"))}
+                    onChange={(align: Flex.Alignment) => selection.set("align", align)}
+                  />
+                </Input.Item>
+              )}
+            </Form.Section>
+          )}
+        </Form.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="telemetry">
+        <Form.Sections x>
+          {timeouts.length > 0 && (
+            <MultiEdit.StalenessSection
+              actions={reach(timeouts)}
+              mixed={MultiEdit.common(timeouts) == null}
+              timeout={selection.first("stalenessTimeout")}
+              onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
+            >
+              {selection.has("stalenessColor") && (
+                <MultiEdit.ColorField
+                  label="Color"
+                  values={selection.colors("stalenessColor", () =>
+                    Staleness.resolveColor(undefined, theme),
+                  )}
+                  onChange={(c) => selection.set("stalenessColor", c)}
+                />
+              )}
+            </MultiEdit.StalenessSection>
+          )}
+          {precisions.length > 0 && (
+            <MultiEdit.NumberFormatSection
+              actions={reach(precisions)}
+              mixed={{
+                notation: MultiEdit.common(selection.values("notation")) == null,
+                precision: MultiEdit.common(precisions) == null,
+              }}
+              notation={selection.first("notation")}
+              precision={selection.first("precision")}
+              onNotationChange={(v) => selection.set("notation", v)}
+              onPrecisionChange={(v) => selection.set("precision", v)}
             />
           )}
-        </MultiEdit.StalenessSection>
-      )}
-      {selection.has("precision") && (
-        <MultiEdit.NumberFormatSection
-          notation={selection.first("notation")}
-          precision={selection.first("precision")}
-          onNotationChange={(v) => selection.set("notation", v)}
-          onPrecisionChange={(v) => selection.set("precision", v)}
-        />
-      )}
-    </Form.Sections>
+        </Form.Sections>
+      </Tabs.Content>
+    </Properties.Tabs>
   );
 };

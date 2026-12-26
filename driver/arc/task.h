@@ -113,8 +113,7 @@ inline ExitStatus exit_status(const program::Exit &e) {
 }
 
 /// @brief returns the digest of ch that an Arc runtime loads.
-inline ::arc::runtime::state::ChannelDigest
-digest_of(const synnax::channel::Channel &ch) {
+inline ::arc::stl::channels::Digest digest_of(const synnax::channel::Channel &ch) {
     return {
         .key = ch.key,
         .data_type = ch.data_type,
@@ -1122,16 +1121,15 @@ public:
             .retrieve_channels = [client = ctx->client](
                                      const std::vector<::arc::types::ChannelKey> &keys
                                  )
-                -> std::pair<
-                    std::vector<::arc::runtime::state::ChannelDigest>,
-                    x::errors::Error> {
-                auto [channels, err] = client->channels.retrieve(keys);
-                if (err) return {{}, err};
-                std::vector<::arc::runtime::state::ChannelDigest> digests;
-                for (const auto &ch: channels)
-                    digests.push_back(digest_of(ch));
-                return {digests, x::errors::NIL};
-            },
+                -> std::
+                    pair<std::vector<::arc::stl::channels::Digest>, x::errors::Error> {
+                        auto [channels, err] = client->channels.retrieve(keys);
+                        if (err) return {{}, err};
+                        std::vector<::arc::stl::channels::Digest> digests;
+                        for (const auto &ch: channels)
+                            digests.push_back(digest_of(ch));
+                        return {digests, x::errors::NIL};
+                    },
             .loop = cfg.loop,
             .factories =
                 {
@@ -1211,7 +1209,7 @@ public:
             .on_error = on_calc_error,
             .read =
                 [client = ctx->client](
-                    const ::arc::runtime::state::ChannelDigest &ch,
+                    const ::arc::stl::channels::Digest &ch,
                     const x::telem::Timestamp at,
                     const x::telem::Timestamp before,
                     const size_t count

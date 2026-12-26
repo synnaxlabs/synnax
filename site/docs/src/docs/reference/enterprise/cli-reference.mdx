@@ -345,11 +345,11 @@ a service, because a service has no standard input.
 <Field.Item name="--disable-integrations" type="list" env="SYNNAX_DISABLE_INTEGRATIONS">
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
-default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
-`ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux and Windows have `can`,
-and macOS has no `ni`. The Core logs a warning for, and ignores, an integration that the
-embedded Driver does not have on your platform. The Core does not start when the list
-names a value that is not an integration. You cannot use it with
+default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `logix`,
+`modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. Only Linux and Windows
+have `can`, and macOS has no `ni`. The Core logs a warning for, and ignores, an
+integration that the embedded Driver does not have on your platform. The Core does not
+start when the list names a value that is not an integration. You cannot use it with
 `--enable-integrations`.
 
 </Field.Item>
@@ -734,10 +734,9 @@ the same code when it connects to the Core for the first time. See
 synnax cert code
 ```
 
-For a service, give its
-[certificate folder](/reference/enterprise/certificates#copy-the-ca-certificate) in
-`--certs-dir`, and run the command as an administrator. The file `ca.crt` is enough, so
-the command also works on a copy of it.
+When the Core runs as a service, the command reads the certificate folder of the
+service, so run it as an administrator. To read another folder, give it in
+`--certs-dir`. The file `ca.crt` is enough, so the command also works on a copy of it.
 
 <Divider.Divider x />
 
@@ -837,14 +836,17 @@ synnax update history
 ### update retry
 
 After a failed update, the Core does not start the failed version on the data. Fix the
-cause, stop the Core, then run this command, and the next start of that version updates
-the data again:
+cause, then run this command, and the next start of that version updates the data again.
+The old Core can run meanwhile:
 
 ```bash
 synnax update retry
 ```
 
-See [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
+On Windows and macOS, a button in the
+[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
+the same. See
+[When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
 
@@ -1091,7 +1093,8 @@ synnax service restart
 
 ### service set
 
-On Windows and macOS, changes a setting in `config.yaml` and restarts the Core with it:
+On Windows and macOS, changes a setting in `config.yaml`. The Core restarts with it,
+except for `console-updates`:
 
 ```bash
 synnax service set port 9091
@@ -1106,6 +1109,9 @@ synnax service set port 9091
 - `other-computers` -> `on` or `off`. With `off`, only programs on this computer can
   connect. On Windows, `on` also adds rules for the Core to Windows Firewall, and `off`
   removes them.
+- `console-updates` -> `on` or `off`. With `on`, an administrator can
+  [update the Core from the Console](/reference/enterprise/service#update-from-the-console)
+  over a connection with TLS. Default `off`. The Core does not restart.
 
 The command refuses a value that the Core cannot use, such as the port of another
 program. When the Core does not start with the new value, the command puts the old one

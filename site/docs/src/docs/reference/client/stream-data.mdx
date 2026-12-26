@@ -353,8 +353,14 @@ declared with `await using` closes when its block ends.
 
 <Field.List>
 
-<Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
-  The names or keys of the channels to stream.
+<Field.Item
+  name="channels"
+  id="typescript-channels"
+  type="Channel | string | number | (Channel | string | number)[]"
+>
+  The channels to stream, as channel objects, names, or keys. One list can mix them.
+  When the first entry is a name, each frame uses channel names. Otherwise, it uses
+  channel keys.
 </Field.Item>
 
 <Field.Item

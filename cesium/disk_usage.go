@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -105,7 +106,7 @@ func (db *DB) DiskUsage(
 // addFiles counts in c the files of each of keys, whose samples no record tells of.
 func (db *DB) addFiles(c *usageCount, keys []ChannelKey) error {
 	for _, key := range keys {
-		size, err := db.dirSize(keyToDirName(key), mayHoldSamples)
+		size, err := db.dirSize(names.Dir(key), mayHoldSamples)
 		if err != nil {
 			return err
 		}
