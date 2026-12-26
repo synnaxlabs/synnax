@@ -51,15 +51,20 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 }
 
 // replace gives s the key of the stored symbol id and writes s in its place, by the
-// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+// rules of Create. In the same transaction, it removes the node bindings and overrides
+// that s orphans. It returns an error wrapping query.ErrNotFound when there is no
+// stored symbol.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Symbol) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	return w.write(ctx, s, w.table.NewUpdate().
+	if err = w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Symbol](s.Key)).
 		Change(func(gorp.Context, *Symbol) *Symbol { return s }).
-		Exec)
+		Exec); err != nil {
+		return err
+	}
+	return w.removeOrphans(ctx, w.tx, *s)
 }
 
 // write checks s, then writes it through store.

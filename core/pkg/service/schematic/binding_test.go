@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -468,6 +469,26 @@ var _ = Describe("Symbol node bindings", func() {
 				func() types.GomegaMatcher { return BeEmpty() },
 			),
 		)
+
+		It("Should remove the bindings that an import over the symbol orphans", func(
+			ctx SpecContext,
+		) {
+			next := sym
+			next.Data.States = sym.Data.States[:1]
+			env := imex.Envelope{
+				Version: svc.Symbol.Format("schematic_symbol").Version,
+				Type:    "schematic_symbol",
+				Name:    sym.Name,
+			}
+			Expect(env.Encode(next, "group")).To(Succeed())
+			opts := imex.ImportOptions{Record: new(symbol.ResourceID(sym.Key))}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(ctx, tx, WireRoundTrip(env), opts)
+				return err
+			})).To(Succeed())
+			cfg := as[schematic.SymbolNodeConfig](stored(ctx).Nodes[0].Config.Variant)
+			Expect(cfg.States).To(HaveExactElements(HaveField("Key", "active")))
+		})
 
 		It("Should send a set node action for each node that it changes", func(
 			ctx SpecContext,
