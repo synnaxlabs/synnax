@@ -117,8 +117,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
-	// Clock is the clock that the time-series engine and the watch of the free space
-	// read the time from. It also times the messages of a conversion and an undo.
+	// Clock is the clock that the time-series engine and the watches of the free space
+	// and of the size of the telemetry read the time from. It also times the messages
+	// of
+	// a conversion and an undo.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -319,7 +321,8 @@ type Layer struct {
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
 	// disk is nil when nothing watches the free space.
-	disk *disk
+	disk   *disk
+	tsSize *sizeWatch
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -460,17 +463,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
 	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
+	l.tsSize = newSizeWatch(cfg, ts)
 	return l, nil
 }
 
-// Run runs the time-series engine, the Gorp DB, and the watch of the free space until
-// ctx ends or one of them fails, then waits for all to stop and returns the first
-// error. Writes to the engine, its streamers, and the opening of Gorp tables with
+// Run runs the time-series engine, the Gorp DB, and the watches of the free space and
+// of
+// the size of the telemetry until ctx ends or one of them fails, then waits for all to
+// stop and returns the first error. Writes to the engine, its streamers, and the
+// opening of Gorp tables with
 // indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
+	g.Go(func() error { return s.tsSize.run(ctx) })
 	if s.disk != nil {
 		g.Go(func() error { return s.disk.run(ctx) })
 	}
@@ -498,8 +505,17 @@ func (s *Layer) Close(ctx context.Context) error {
 // KVSize returns the disk space used by the key-value store in bytes.
 func (s *Layer) KVSize() telem.Size { return s.KV.Size() }
 
-// TSSize returns the disk space used by the time-series store in bytes.
-func (s *Layer) TSSize() telem.Size { return s.TS.Metrics().DiskSize }
+// TSSize returns the disk space of the files of the time-series store. Run measures it
+// at its start, then each minute, or less often in a store with many files. TSSize
+// returns false before the first measure. It never blocks and is safe for concurrent
+// use.
+func (s *Layer) TSSize() (telem.Size, bool) {
+	size := s.tsSize.size.Load()
+	if size == nil {
+		return 0, false
+	}
+	return *size, true
+}
 
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
 	kvFS, tsFS := cfg.KVFS, cfg.TSFS
