@@ -38,7 +38,7 @@ import (
 // The configs start a Core that touches no other Core on the computer.
 const (
 	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-		"password: synnax-test-password\n"
+		"password: synnax-password\n"
 	valid = onDisk + "mem: true\n"
 )
 
@@ -145,7 +145,7 @@ var _ = Describe("Run", func() {
 	}, SpecTimeout(2*time.Minute))
 
 	Describe("Requests of an administrator", func() {
-		const secret = "synnax-test-password"
+		const secret = "synnax-password"
 		logIn := func() testutil.Client {
 			GinkgoHelper()
 			address := read().Addresses[0]
