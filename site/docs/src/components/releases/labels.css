@@ -15,10 +15,6 @@
     }
 
     .no-breaking-changes {
-        /* The darkest green of the theme is just too faint for text on a light page. */
-        color: light-dark(
-            color-mix(in srgb, var(--pluto-success-m2) 85%, black),
-            var(--pluto-success-z)
-        );
+        color: var(--pluto-primary-text);
     }
 }
