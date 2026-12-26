@@ -155,6 +155,30 @@ describe("Table.Menu", () => {
   });
 
   it.each([
+    ["column", [["a"], ["b"]], ["Delete 2 rows", "Delete column A"]],
+    ["row", [["a", "b"]], ["Delete row 1", "Delete 2 columns"]],
+  ])("should offer rows and columns for all of a table of one %s", async (...args) => {
+    const [, rows, expected] = args;
+    const { project } = await client.tables.retrieve({ key });
+    const created = await client.tables.create({
+      project,
+      name: "menu_table",
+      rows: rows.map((cells) => ({ size: 36, cells: cells.map(textCell) })),
+      columns: rows[0].map(() => ({ size: 72 })),
+    });
+    key = created.key;
+    await renderResolved(() => Table.useEnsure({ key }), wrapper);
+    renderMenu({ cells: rows.flat() });
+    expect(itemNames()).toEqual(
+      expect.arrayContaining([
+        ...expected,
+        rows.length === 1 ? "Add row above" : "Add 2 rows above",
+        rows[0].length === 1 ? "Add column left" : "Add 2 columns left",
+      ]),
+    );
+  });
+
+  it.each([
     ["Cut", "cut"],
     ["Copy", "copy"],
     ["Paste", "paste"],

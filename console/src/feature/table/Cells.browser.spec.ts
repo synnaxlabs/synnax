@@ -141,10 +141,15 @@ describe("Table cell types", () => {
     expect((await itemOf("Text")).classList).not.toContain("lyra--selected");
   });
 
-  it("should mark no type once the selected cells are gone", async () => {
-    await renderCells(TEXTS, ["gone"]);
+  it("should end a change once the selected cells are gone", async () => {
+    const { state, variants } = await renderCells(TEXTS, ["gone"]);
     fireEvent.click(await screen.findByRole("tab", { name: "Cells" }));
-    expect((await itemOf("Text")).classList).not.toContain("lyra--selected");
+    const text = await itemOf("Text");
+    expect(text.classList).not.toContain("lyra--selected");
+    expect((await palette()).classList).not.toContain("console--changing");
+    fireEvent.click(text);
+    expect(await variants()).toEqual(["text", "text"]);
+    expect(state().toolbarTab).toBe("cells");
   });
 
   it("should change every selected cell in one step and show its properties", async () => {

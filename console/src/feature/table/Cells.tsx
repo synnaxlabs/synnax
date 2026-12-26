@@ -16,6 +16,7 @@ import { Table } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useChanging } from "@/feature/table/useChanging";
 import { CSS } from "@/platform/css";
 import { Toolbar } from "@/platform/toolbar";
 import { Session } from "@/session";
@@ -36,7 +37,7 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
   const key = Table.useKey();
   const item = List.useItem<string, Item>(props.itemKey);
   const selected = Session.Table.useSelectSelectedCellKeys();
-  const changing = Session.Table.useSelectChanging();
+  const changing = useChanging();
   const cells = Table.useCells({ cellKeys: selected });
   const changeVariant = useChangeVariant();
   const dispatch = Session.useDispatch();
@@ -85,7 +86,7 @@ const cellItem = Component.renderProp(CellItem);
  */
 export const Cells = (): ReactElement => {
   const { data, getItem } = List.useStaticData<string, Item>({ data: ITEMS });
-  const changing = Session.Table.useSelectChanging();
+  const changing = useChanging();
   return (
     <Toolbar.Palette y full changing={changing} className={CSS.BE("table", "cells")}>
       <List.Frame<string, Item> data={data} getItem={getItem}>
