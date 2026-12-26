@@ -8,19 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, type destructor, type scale, text, xy } from "@synnaxlabs/x";
+import { box, color, type scale, text, xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-export const stateZ = staleness.stateZ.extend({
-  ...fade.stateZ.shape,
+export const stateZ = live.stateZ.extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
@@ -59,14 +57,8 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
-  fade: fade.Fade;
-  theme: theme.Theme;
-  renderCtx: render.Context;
-  source: telem.StringSource;
-  stopListening?: destructor.Destructor;
-  requestRender: render.Requestor;
+  live: live.Live<string>;
   fontString: string;
-  staleness: staleness.Registration;
 }
 
 /**
@@ -86,33 +78,15 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.fade ??= new fade.Fade();
-    i.fade.update(this.state.faded);
-    i.renderCtx = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx, this.key);
-    i.fontString = theme.fontString(i.theme, {
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    i.fontString = theme.fontString(i.live.theme, {
       level: this.state.level,
       variant: "numeric",
     });
-    i.source = telem.useSource(ctx, this.state.telem, i.source);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source, () =>
-      i.requestRender("data"),
-    );
-    i.stopListening?.();
-    i.stopListening = i.source.onChange(() => {
-      i.staleness.received();
-      i.requestRender("data");
-    });
-    i.requestRender("layout");
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.source.cleanup?.();
-    i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
   get box(): box.Box {
@@ -122,16 +96,17 @@ export class StringValue
   private get textColor(): color.Color {
     const { stale, stalenessColor, color } = this.state;
     if (stale && stalenessColor != null) return stalenessColor;
-    return color ?? this.internal.theme.colors.text;
+    return color ?? this.internal.live.theme.colors.text;
   }
 
   private get placeholderColor(): color.Color {
-    return theme.mutedTextOn(this.internal.theme, this.state.fill);
+    return theme.mutedTextOn(this.internal.live.theme, this.state.fill);
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
-    this.internal.fade.step();
-    const { renderCtx, source, fontString, theme } = this.internal;
+    const { fontString, live } = this.internal;
+    const { renderCtx, source, theme } = live;
+    live.fade.step();
     const { box: b } = this.state;
     if (box.areaIsZero(b)) return null;
     const value = source.value().data;
@@ -164,16 +139,17 @@ export class StringValue
 
   draw(layout: Layout | null): void {
     if (layout == null) return;
-    const canvas = this.internal.renderCtx.upper2d;
+    const { renderCtx, fade } = this.internal.live;
+    const canvas = renderCtx.upper2d;
     canvas.setTransform(layout.transform);
-    canvas.globalAlpha = this.internal.fade.opacity;
+    canvas.globalAlpha = fade.opacity;
     // Color glyphs such as emoji ignore the fade, so the box clips them.
     if (layout.clip != null) canvas.scissor(layout.clip);
     canvas.text(layout.text);
   }
 
   afterDraw(): void {
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    this.internal.live.continueFade();
   }
 }
 

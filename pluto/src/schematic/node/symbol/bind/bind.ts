@@ -12,7 +12,7 @@ import { unique } from "@synnaxlabs/x";
 
 import type { Custom } from "@/schematic/node/common/custom";
 import { telem } from "@/telem/aether";
-import { Command } from "@/vis/command";
+import { control } from "@/telem/control/aether";
 import type { symbolNode } from "@/vis/symbolNode/aether";
 
 /**
@@ -102,7 +102,9 @@ export const commandChannels = (
 
 /** @returns a number sink for each channel in channels, by its key. */
 export const sinks = (channels: channel.Key[]): Record<string, telem.NumberSinkSpec> =>
-  Object.fromEntries(channels.map((key) => [key, Command.numberSink(key)]));
+  Object.fromEntries(
+    channels.map((key) => [key, control.setChannelValue({ channel: key })]),
+  );
 
 /** @returns a number source for each channel in channels, by its key. */
 export const sources = (
