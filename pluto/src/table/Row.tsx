@@ -20,7 +20,10 @@ import { useCell, useDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 import { Shift } from "@/table/shift";
 
-export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMovePress"> {
+export interface RowProps extends Pick<
+  Indicator.ItemProps,
+  "itemKey" | "onMovePress" | "onResizeStart"
+> {
   index: number;
   size: number;
   /** The x position of the row's first cell in the table. */
@@ -38,7 +41,6 @@ export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMoveP
   /** The height that the line under each cell takes from it. */
   bottomInsets: number[];
   showIndicator?: boolean;
-  onResize: (size: number, key: string) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
   onCellSelect: (cellKey: string, ev: React.MouseEvent) => void;
   /** How far the row slides while a move previews where it lands. */
@@ -62,7 +64,7 @@ export const Row = memo(
     corners,
     bottomInsets,
     showIndicator = true,
-    onResize,
+    onResizeStart,
     onSelect,
     onCellSelect,
     onMovePress,
@@ -75,7 +77,6 @@ export const Row = memo(
       cellXs.push(xCursor);
       xCursor += columns[i];
     }
-    // Only the values are stable: each render of the table makes a new corners object.
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
     const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
@@ -98,7 +99,7 @@ export const Row = memo(
             itemKey={itemKey}
             value={size}
             editable={editable}
-            onChange={onResize}
+            onResizeStart={onResizeStart}
             onSelect={onSelect}
             onMovePress={onMovePress}
             shift={shift}

@@ -9,6 +9,16 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-table-cell-change-variant__dialog {
-    width: 30rem;
+.pluto-table-cell-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 15rem;
+    height: 6rem;
+    pointer-events: none;
+
+    & .pluto-table__field {
+        width: 100%;
+    }
 }

@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -74,7 +74,7 @@ func (r *segmentRoom) give(name string) {
 	delete(r.sizes, name)
 }
 
-// segmentRoomFS fails each write of a segment file past its room with ENOSPC. The
+// segmentRoomFS fails each write of a segment file past its room with ErrDiskFull. The
 // removal of a file gives its space back.
 type segmentRoomFS struct {
 	xfs.FS
@@ -122,7 +122,7 @@ type segmentRoomFile struct {
 
 func (f segmentRoomFile) WriteAt(p []byte, off int64) (int, error) {
 	if !f.room.take(f.name, off+int64(len(p))) {
-		return 0, syscall.ENOSPC
+		return 0, ErrDiskFull
 	}
 	return f.File.WriteAt(p, off)
 }
@@ -204,7 +204,7 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 			Range(telem.TimeStamp(end) * telem.SecondTS)
 		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 	}
-	noRoom := MatchError(syscall.ENOSPC)
+	noRoom := MatchError(ErrDiskFull)
 
 	It("Should copy the smallest file first, and the next one once the disk has the "+
 		"space of the first", func(ctx SpecContext) {
