@@ -14,7 +14,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,7 +24,6 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 // segmentRoom is the disk space that segment files share.
@@ -72,6 +70,14 @@ func (r *segmentRoom) give(name string) {
 	defer r.mu.Unlock()
 	r.left += r.sizes[name]
 	delete(r.sizes, name)
+}
+
+// gave reports whether the room has the space of the removed file name back.
+func (r *segmentRoom) gave(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, holds := r.sizes[name]
+	return !holds
 }
 
 // segmentRoomFS fails each write of a segment file past its room with ErrDiskFull. The
@@ -163,32 +169,19 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 			stamps[i] = telem.TimeStamp(first+i) * telem.SecondTS
 			values[i] = int64(first + i)
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Types: testutil.Types(
-				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				testutil.Channel{Key: key, Index: idx, DataType: telem.Int64T},
+		Expect(commitOn(
+			ctx, db, idx, stamps[0],
+			testutil.Types(withIndex(idx, key, telem.Int64T)...),
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 			),
-			Clock: idx,
-			Start: stamps[0],
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		)).To(Succeed())
 	}
 	// files returns the size of each segment file of key.
 	files := func(key cesium.ChannelKey) map[string]int64 {
 		GinkgoHelper()
-		out := make(map[string]int64)
-		for _, info := range MustSucceed(mem.List(channelKeyToPath(key))) {
-			if strings.HasSuffix(info.Name(), ".seg") {
-				out[info.Name()] = info.Size()
-			}
-		}
-		return out
+		return segmentFiles(mem, key)
 	}
 	// file returns the name in room of the one segment file of key.
 	file := func(key cesium.ChannelKey) string {
@@ -229,13 +222,13 @@ var _ = Describe("Deletes that free less than a copy needs", func() {
 		"before the pass ends", func(ctx SpecContext) {
 		write(ctx, large, 1, 4*block)
 		write(ctx, small, 8*block, 3*block)
-		// The copy of large fits once the file of small is gone. The removal of that
-		// file starts before the copy, which it would wait for otherwise.
-		room.set(10_000, file(small), func() {
+		// The copy of large fits once the room has the space of small back. The removal
+		// of that file starts before the copy, which it would wait for otherwise.
+		held := file(small)
+		room.set(10_000, held, func() {
 			defer GinkgoRecover()
 			release()
-			Eventually(func() map[string]int64 { return files(small) }).
-				Should(BeEmpty())
+			Eventually(func() bool { return room.gave(held) }).Should(BeTrue())
 		})
 		remove(ctx, 8*block, 11*block, small)
 		Eventually(room.removing).Should(BeClosed())

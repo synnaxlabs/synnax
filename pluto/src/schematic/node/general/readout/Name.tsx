@@ -20,6 +20,7 @@ import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { telem } from "@/telem/aether";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
 import { Value } from "@/vis/value";
@@ -53,9 +54,9 @@ const Unnamed = ({
     fill,
     box,
     location: location.CENTER,
-    telem: Value.stringSource({ channel }),
+    telem: telem.streamChannelValue({ channel }),
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   return (
     <div
@@ -129,7 +130,9 @@ export const Name = ({
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder level={level} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}

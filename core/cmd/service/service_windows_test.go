@@ -81,6 +81,15 @@ var _ = Describe("The status command", func() {
 	)
 })
 
+var _ = Describe("CertsDir", func() {
+	It("Should return no directory when there is no service", func() {
+		if _, installed, err := service.Lookup(); installed || err != nil {
+			Skip("this computer has a Core service")
+		}
+		Expect(service.CertsDir()).To(BeEmpty())
+	})
+})
+
 var _ = Describe("WriteConfig", func() {
 	var (
 		tmpDir     string
@@ -329,7 +338,7 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(11))
+		Expect(checked).To(Equal(13))
 	})
 
 	It("Should not follow the folder that the user set", func() {

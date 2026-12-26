@@ -354,7 +354,7 @@ func BenchmarkStreamerCalc_WithCalculation(b *testing.B) {
 		100*time.Millisecond,
 	)
 	defer p.close(b)
-	keys = append(channel.Keys{p.w.Clocks[keys[0]]}, keys...)
+	keys = append(channel.Keys{p.w.Clocks()[keys[0]]}, keys...)
 
 	const samplesPerFrame = 100
 	b.ReportAllocs()
@@ -423,7 +423,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				100*time.Millisecond,
 			)
 			defer p.close(b)
-			keys = append(channel.Keys{p.w.Clocks[keys[0]]}, keys...)
+			keys = append(channel.Keys{p.w.Clocks()[keys[0]]}, keys...)
 
 			const samplesPerFrame = 100
 			b.ReportAllocs()

@@ -90,7 +90,7 @@ var _ = Describe("Writes across a handoff", func() {
 	) frame.Frame {
 		var fr frame.Frame
 		for _, key := range keys {
-			clock, stored := w.Clocks[key]
+			clock, stored := w.Clocks()[key]
 			if stored && len(fr.Get(clock).Series) == 0 {
 				fr = fr.Append(clock, telem.NewSeriesSecondsTSV(s))
 			}

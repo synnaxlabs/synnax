@@ -24,6 +24,7 @@ import { Label } from "@/schematic/node/common/label";
 import { Scale as BaseScale } from "@/schematic/node/common/scale";
 import { Scale } from "@/schematic/node/general/scale/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { telem } from "@/telem/aether";
 import { Scale as VisScale } from "@/vis/scale";
 
 export const Symbol = ({
@@ -52,12 +53,11 @@ export const Symbol = ({
     dir === "y"
       ? { width: dims.width + gutter, height: dims.height }
       : { width: dims.width, height: dims.height + gutter };
-  const telem = BaseScale.source({ channel, rollingAverage });
   const faded = Lens.useFaded(nodeKey);
   const { stale, received } = VisScale.use({
     faded,
     ...vis,
-    telem,
+    telem: telem.streamChannelValue({ channel, rollingAverage }),
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, outer),
     direction: dir,

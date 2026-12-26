@@ -151,11 +151,6 @@ const readoutCellConfigZSchema = vis.readoutConfigZ.extend({
    * places it at the left center. A cell with no sparkline centers its content.
    */
   location: zod.nullToUndefined(spatial.locationXYZ),
-  /**
-   * stalenessColor is the color applied when the value is stale, a named color or a
-   * fixed color. When absent the value renders with the theme warning color.
-   */
-  stalenessColor: zod.nullToUndefined(color.refZ),
   /** sparkline is the plot of recent samples that the cell draws. */
   sparkline: sparklineZ.prefault({}),
 });

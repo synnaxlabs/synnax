@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, patch } from "@synnaxlabs/x";
+import { map, patch, record } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -50,9 +50,6 @@ const deriveKey = (base: string, index: number): string => {
   if (base.length < 36) return `${base}-${suffix}`;
   return base.slice(0, 32) + suffix;
 };
-
-const findIndex = (items: Array<{ key: string }>, key: string): number =>
-  items.findIndex((item) => item.key === key);
 
 // move relocates the element at from to index to, shifting the elements between them by
 // one.
@@ -108,7 +105,7 @@ const setConfig = (
   config: CellConfig,
 ): CellConfig | undefined => {
   for (const row of state.rows) {
-    const i = findIndex(row.cells, key);
+    const i = record.indexOfKey(row.cells, key);
     if (i === -1) continue;
     const prev = actions.snapshotDraft(row.cells[i].config);
     row.cells[i].config = config;
@@ -166,7 +163,7 @@ const handlers: Handlers = {
   },
 
   removeRow: (state, { key }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size, cells } = actions.snapshotDraft(state.rows[index]);
     state.rows.splice(index, 1);
@@ -211,7 +208,7 @@ const handlers: Handlers = {
   },
 
   removeCol: (state, { key }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const { size } = state.columns[index];
     state.columns.splice(index, 1);
@@ -224,7 +221,7 @@ const handlers: Handlers = {
   },
 
   resizeRow: (state, { key, size }) => {
-    const index = findIndex(state.rows, key);
+    const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.rows[index].size;
     state.rows[index].size = Math.max(size, MIN_CELL_DIM);
@@ -232,7 +229,7 @@ const handlers: Handlers = {
   },
 
   resizeCol: (state, { key, size }) => {
-    const index = findIndex(state.columns, key);
+    const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
     const oldSize = state.columns[index].size;
     state.columns[index].size = Math.max(size, MIN_CELL_DIM);
@@ -240,14 +237,14 @@ const handlers: Handlers = {
   },
 
   moveRow: (state, { key, to }) => {
-    const from = findIndex(state.rows, key);
+    const from = record.indexOfKey(state.rows, key);
     if (from === -1) return actions.NO_OP_RESULT;
     move(state.rows, from, Math.min(to, state.rows.length - 1));
     return { inverse: [moveRow({ key, to: from })], targets: [key] };
   },
 
   moveCol: (state, { key, to }) => {
-    const from = findIndex(state.columns, key);
+    const from = record.indexOfKey(state.columns, key);
     if (from === -1) return actions.NO_OP_RESULT;
     const clamped = Math.min(to, state.columns.length - 1);
     move(state.columns, from, clamped);
@@ -360,8 +357,8 @@ export const encode = (state: Table, action: Action): Action => {
 export const createOf = (action: Action) =>
   action.type === "create" ? action.create.table : undefined;
 
-const cellOf = (action: Action): string | undefined => {
-  if (action.type === "set_cell") return action.setCell.cell.key;
+// editedCellOf returns the key of the cell whose field the action writes.
+const editedCellOf = (action: Action): string | undefined => {
   if (action.type !== "set" && action.type !== "remove") return undefined;
   const [root, , , cell] = patch.pathOf(action);
   return root === ROWS_FIELD ? cell : undefined;
@@ -369,16 +366,17 @@ const cellOf = (action: Action): string | undefined => {
 
 // kindOf classifies an action batch for the undoable store's per-kind coalesce window.
 // Continuous resize gestures (a stream of resize_row or resize_col actions) collapse
-// into a single undo step; successive edits to the same cell coalesce per-cell so
+// into a single undo step; successive edits to the fields of one cell coalesce, so
 // typing inside one cell collapses to one undo step but switching cells starts a fresh
-// entry; everything else is treated as a discrete user action.
+// entry; everything else, such as a paste that replaces a cell, is treated as a
+// discrete user action.
 export const kindOf = (actions: Action[]): string => {
   if (actions.length === 0) return "default";
   if (actions.every((a) => a.type === "resize_row" || a.type === "resize_col"))
     return "resize";
-  const cell = cellOf(actions[0]);
-  if (cell != null && actions.every((a) => cellOf(a) === cell))
-    return `set_cell:${cell}`;
+  const cell = editedCellOf(actions[0]);
+  if (cell != null && actions.every((a) => editedCellOf(a) === cell))
+    return `edit_cell:${cell}`;
   if (actions.length === 1) return actions[0].type;
   return "transaction";
 };

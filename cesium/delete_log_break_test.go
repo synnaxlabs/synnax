@@ -12,8 +12,6 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
-	"strconv"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,24 +35,14 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(fs), heldIdentity(fs),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
-		StartRun(db.Run)
+		db = mustOpenDBOnFS(ctx, fs, cesium.WithRandom(rand.NewPCG(1, 2)))
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
 		open(ctx)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		types = testutil.Types(
-			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)
+		types = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 	write := func(ctx context.Context, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
@@ -71,25 +59,14 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
-		out := make([]int64, 0, len(series))
-		for _, s := range series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return readValues[int64](ctx, db, key)
 	}
 	span := func(start, end telem.TimeStamp) telem.TimeRange {
 		return (start * telem.SecondTS).Range(end * telem.SecondTS)
 	}
 	segments := func(key cesium.ChannelKey) []string {
 		GinkgoHelper()
-		var out []string
-		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
-			if strings.HasSuffix(e.Name(), ".seg") {
-				out = append(out, e.Name())
-			}
-		}
-		return out
+		return segments(fs, key)
 	}
 
 	It("Should unlink a segment that a delete empties while an idle read of it stays "+

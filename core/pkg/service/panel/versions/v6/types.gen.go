@@ -16,7 +16,7 @@ import (
 	"encoding/json/v2"
 	"reflect"
 
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"

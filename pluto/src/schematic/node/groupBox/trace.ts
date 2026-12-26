@@ -7,63 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { dimensions, observe, xy } from "@synnaxlabs/x";
 import { createContext, type RefObject, use, useLayoutEffect } from "react";
 
 import type { Ring, Trace } from "@/schematic/node/groupBox/outline";
 import { shapesOf } from "@/schematic/node/groupBox/shapes";
-
-const sameRing = (a: Ring, b: Ring): boolean =>
-  a.points.length === b.points.length &&
-  a.halves.length === b.halves.length &&
-  a.points.every((p, i) => xy.equals(p, b.points[i])) &&
-  a.halves.every((h, i) => h === b.halves[i]);
-
-/** same returns whether two traces hold the same rings at the same size. */
-const same = (a: Trace, b: Trace): boolean =>
-  dimensions.equals(a.size, b.size) &&
-  a.rings.length === b.rings.length &&
-  a.rings.every((r, i) => sameRing(r, b.rings[i]));
-
-/**
- * TraceStore holds the trace of each container whose custom outline is drawn, by the
- * key of its node, for the schematic's lines to read.
- */
-export interface TraceStore {
-  subscribe: (onChange: () => void) => () => void;
-  get: () => ReadonlyMap<string, Trace>;
-  /** report sets the trace of a node, and notifies when it changed. */
-  report: (node: string, trace: Trace) => void;
-  delete: (node: string) => void;
-}
-
-/** createTraceStore creates an empty store. */
-export const createTraceStore = (): TraceStore => {
-  let current = new Map<string, Trace>();
-  const listeners = new observe.Observer<void>();
-  const publish = (next: Map<string, Trace>): void => {
-    current = next;
-    listeners.notify();
-  };
-  return {
-    subscribe: (onChange) => listeners.onChange(onChange),
-    get: () => current,
-    report: (node, trace) => {
-      const prev = current.get(node);
-      if (prev != null && same(prev, trace)) return;
-      publish(new Map(current).set(node, trace));
-    },
-    delete: (node) => {
-      if (!current.has(node)) return;
-      const next = new Map(current);
-      next.delete(node);
-      publish(next);
-    },
-  };
-};
+import type { Reported } from "@/schematic/reported";
 
 /** TraceContext holds the store of the schematic a container draws in. */
-export const TraceContext = createContext<TraceStore | null>(null);
+export const TraceContext = createContext<Reported.Store<Trace> | null>(null);
 TraceContext.displayName = "GroupBox.TraceContext";
 
 /** WALL is the width of the wall along a shape that draws no stroke. */
@@ -124,7 +75,7 @@ export const useTrace = (
     if (store == null || node == null) return;
     const trace = traced && svg.current != null ? traceOf(svg.current) : null;
     if (trace == null) store.delete(node);
-    else store.report(node, trace);
+    else store.set(node, trace);
   }, [store, node, svg, drawn, traced]);
   useLayoutEffect(() => {
     if (store == null || node == null) return;

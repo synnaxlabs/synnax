@@ -18,7 +18,7 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
@@ -324,9 +324,6 @@ type ReadoutCellConfig struct {
 	// Location is where the cell places a number beside a visible sparkline. Absent
 	// places it at the left center. A cell with no sparkline centers its content.
 	Location *spatial.LocationXY `json:"location,omitzero" msgpack:"location,omitempty"`
-	// StalenessColor is the color applied when the value is stale, a named color or a
-	// fixed color. When absent the value renders with the theme warning color.
-	StalenessColor *color.Ref `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
 	// Sparkline is the plot of recent samples that the cell draws.
 	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
 }
@@ -348,9 +345,6 @@ func (r ReadoutCellConfig) Validate() error {
 	v.Exec(r.ReadoutConfig.Validate)
 	if r.Location != nil {
 		v.Exec(func() error { return validate.PathedError(r.Location.Validate(), "location") })
-	}
-	if r.StalenessColor != nil {
-		v.Exec(func() error { return validate.PathedError(r.StalenessColor.Validate(), "staleness_color") })
 	}
 	v.Exec(func() error { return validate.PathedError(r.Sparkline.Validate(), "sparkline") })
 	return v.Error()

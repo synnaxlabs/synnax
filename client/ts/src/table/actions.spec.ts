@@ -164,7 +164,7 @@ describe("table path actions", () => {
       set(cellPath("a", "fill_color"), { type: "fixed", value: "#ff0000" }),
       set(cellPath("a", "borders", "top"), { style: "none" }),
     ];
-    expect(table.kindOf(actions)).toEqual("set_cell:a");
+    expect(table.kindOf(actions)).toEqual("edit_cell:a");
   });
 
   it("should do nothing when no row holds the cell", () => {
@@ -360,10 +360,17 @@ describe("table setChanged", () => {
       base,
       next: text("Flow", { fillColor: RED }),
     });
+    expect(table.kindOf(single)).toEqual("edit_cell:a");
+    expect(table.kindOf(both)).toEqual("edit_cell:a");
+  });
+
+  it("should classify an action that replaces a cell apart from edits to it", () => {
+    const base = text("Pressure");
     const whole = table.setCell({ cell: { key: "a", config: base } });
-    expect(table.kindOf(single)).toEqual("set_cell:a");
-    expect(table.kindOf(both)).toEqual("set_cell:a");
-    expect(table.kindOf([whole])).toEqual("set_cell:a");
+    const edit = table.setChanged({ row: "r0", key: "a", base, next: text("Flow") });
+    expect(table.kindOf([whole])).toEqual("set_cell");
+    expect(table.kindOf([whole, ...edit])).toEqual("transaction");
+    expect(table.kindOf([...edit, whole])).toEqual("transaction");
   });
 
   it("should not classify edits to two cells as one kind", () => {

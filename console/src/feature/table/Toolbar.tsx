@@ -25,7 +25,6 @@ import {
   Panel as PPanel,
   Properties,
   Readout,
-  Staleness,
   Table,
   Value,
 } from "@synnaxlabs/pluto";
@@ -228,7 +227,7 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
 };
 
 // Every stored color field that Selection lists.
-const COLOR_FIELDS = ["textColor", "fillColor", "stalenessColor"] as const;
+const COLOR_FIELDS = ["textColor", "fillColor"] as const;
 
 type ConfigUpdate = MultiEdit.Update<Table.Cell.Config>;
 
@@ -371,17 +370,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
               mixed={MultiEdit.common(timeouts) == null}
               timeout={selection.first("stalenessTimeout")}
               onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-            >
-              {selection.has("stalenessColor") && (
-                <MultiEdit.ColorField
-                  label="Color"
-                  values={selection.colors("stalenessColor", () =>
-                    Staleness.resolveColor(undefined, theme),
-                  )}
-                  onChange={(c) => selection.set("stalenessColor", c)}
-                />
-              )}
-            </MultiEdit.StalenessSection>
+            />
           )}
           {precisions.length > 0 && (
             <MultiEdit.NumberFormatSection

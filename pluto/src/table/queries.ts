@@ -9,12 +9,13 @@
 
 import { type project, query, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, grid, id, map, verbs, type xy } from "@synnaxlabs/x";
+import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
+import { findCellPosition, layoutOf } from "@/table/layout";
 import { Scope } from "@/table/scope";
 
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
@@ -56,18 +57,10 @@ export interface KeyParams {
   key: table.Key;
 }
 
+/** @returns the whole table. The caller renders again on every change to it. */
+export const useCurrent = Scope.bindHook(createSelector((t) => t));
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
-
-/** The key, size, and cell keys of a row: what the grid lays out. */
-export interface RowLayout {
-  key: string;
-  size: number;
-  cells: string[];
-}
-
-/** @returns the layout of each row, without the cell configs. */
-export const layoutOf = (rows: table.Row[]): RowLayout[] =>
-  rows.map(({ key, size, cells }) => ({ key, size, cells: cells.map((c) => c.key) }));
 
 // Value equality keeps the layout's reference stable across edits that change only a
 // cell config.
@@ -276,66 +269,6 @@ export const {
 export const useSingleDispatch = Scope.bindHook(useSingleDispatchBase);
 export const useUndo = Scope.bindHook(useUndoBase);
 export const useRedo = Scope.bindHook(useRedoBase);
-
-// findCellPosition returns the (x, y) grid coordinates of the cell with the given key
-// in the given rows, or null if the cell isn't referenced by any row.
-export const findCellPosition = (rows: RowLayout[], cellKey: string): xy.XY | null => {
-  for (let y = 0; y < rows.length; y++) {
-    const x = rows[y].cells.indexOf(cellKey);
-    if (x !== -1) return { x, y };
-  }
-  return null;
-};
-
-// nextCellPosition returns the (x, y) grid coordinates of the cell one step forward
-// (dir=1) or backward (dir=-1) from pos in row-major order. At a row's end (forward)
-// the position wraps to the start of the next row; (backward) to the end of the
-// previous row. Returns null when the move would step past the first or last cell of
-// the table, when pos's row is out of range, or when the resulting row has no cells
-// (e.g. a ragged asymmetric state).
-export const nextCellPosition = (
-  rows: RowLayout[],
-  pos: xy.XY,
-  dir: 1 | -1,
-): xy.XY | null => {
-  if (rows[pos.y] == null) return null;
-  const x = pos.x + dir;
-  if (x >= 0 && x < rows[pos.y].cells.length) return { x, y: pos.y };
-  const y = pos.y + dir;
-  if (y < 0 || y >= rows.length) return null;
-  const row = rows[y];
-  if (row.cells.length === 0) return null;
-  return { x: dir === 1 ? 0 : row.cells.length - 1, y };
-};
-
-// cellsInRegion returns the cell keys inside the inclusive axis-aligned rectangle
-// defined by start and end. Rows or row slots outside the rectangle are skipped
-// silently; ragged rows produce a sparse region.
-export const cellsInRegion = (rows: RowLayout[], start: xy.XY, end: xy.XY): string[] =>
-  grid
-    .region(start, end)
-    .map(({ x, y }) => rows[y]?.cells[x])
-    .filter((cellKey) => cellKey != null);
-
-/** A block of cells, from its top left to its bottom right. */
-export interface Block {
-  start: xy.XY;
-  end: xy.XY;
-}
-
-/** @returns the block that the cells fill, or null when they do not fill one. */
-export const blockOf = (rows: RowLayout[], cellKeys: string[]): Block | null => {
-  const keys = new Set(cellKeys);
-  const at = rows.flatMap(({ cells }, y) =>
-    cells.flatMap((key, x) => (keys.has(key) ? [{ x, y }] : [])),
-  );
-  if (at.length === 0) return null;
-  const xs = at.map(({ x }) => x);
-  const start = { x: Math.min(...xs), y: at[0].y };
-  const end = { x: Math.max(...xs), y: at[at.length - 1].y };
-  const size = (end.x - start.x + 1) * (end.y - start.y + 1);
-  return size === at.length ? { start, end } : null;
-};
 
 const useCellPositionBase = ({ key, cellKey }: CellParams): xy.XY | null => {
   const rows = useRows({ key });
