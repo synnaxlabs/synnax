@@ -12,6 +12,7 @@ import re
 from playwright.sync_api import Locator, expect
 
 import synnax as sy
+from console.channels import ChannelClient
 from console.layout import LayoutClient
 from console.multiedit import Colors
 from console.notifications import click_past
@@ -458,6 +459,19 @@ class Table(ConsolePage):
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Cells", exact=True).click()
         self._cell_type(variant).drag_to(self._get_cell(row, col))
+
+    def drop_channel(
+        self, name: str, *, channels: ChannelClient, row: int, col: int
+    ) -> None:
+        """Drag a channel from the sidebar onto a cell with text, and replace it."""
+        channels.show_channels()
+        # The channel tree is windowed, so the item must scroll into the DOM first.
+        item = channels.tree.wait_for_name("channel:", name)
+        self.layout.drag(item, self._get_cell(row, col))
+        dialog = self.page.locator(self.layout.MODAL_SELECTOR)
+        dialog.get_by_role("button", name="Replace", exact=True).click()
+        self.layout.wait_for_hidden(dialog)
+        channels.hide_channels()
 
     def _cell_type(self, variant: str) -> Locator:
         """Get a type of cell on the cells tab."""

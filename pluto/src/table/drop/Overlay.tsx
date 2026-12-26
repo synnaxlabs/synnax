@@ -13,6 +13,7 @@ import { math } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import type { Borders } from "@/table/borders";
 import { type Block, blockOf, findCellPosition, type RowLayout } from "@/table/queries";
 
 export interface OverlayProps {
@@ -21,6 +22,7 @@ export interface OverlayProps {
   targets: string[];
   rowSizes: number[];
   colSizes: number[];
+  corners: Borders.Corners;
   /** How far the cells start from the corner of the table. */
   inset: number;
 }
@@ -44,6 +46,7 @@ export const Overlay = ({
   targets,
   rowSizes,
   colSizes,
+  corners: { topLeft, topRight, bottomRight, bottomLeft },
   inset,
 }: OverlayProps): ReactElement => {
   const block = blockOf(rows, targets);
@@ -59,6 +62,7 @@ export const Overlay = ({
     top: inset,
     width: math.sum(colSizes),
     height: math.sum(rowSizes),
+    borderRadius: `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`,
   };
   return (
     <div className={CSS.B("table-drop")} style={style} aria-hidden>

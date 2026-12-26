@@ -135,7 +135,11 @@ describe("Core.Service", () => {
   });
 
   it("should wait for an answer before it reads again", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The client compares the clock with the one of the Core, so the clock stays real.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
     onTestFinished(() => {
       vi.useRealTimers();
     });
