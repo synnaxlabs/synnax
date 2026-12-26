@@ -111,32 +111,18 @@ var _ = Describe("Compaction on the pointer log", func() {
 			stamps[i] = stamp(first + i)
 		}
 		keys := []cesium.ChannelKey{idx, key}
-		w := MustSucceed(db.OpenWriter(
-			ctx,
-			cesium.WriterConfig{
-				Channels: keys,
-				Types:    chTypes,
-				Clock:    idx,
-				Start:    stamp(first),
-			},
-		))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			keys,
-			[]telem.Series{telem.NewSeries(stamps), s},
-		), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		Expect(commitOn(
+			ctx, db, idx, stamp(first), chTypes,
+			telem.MultiFrame(
+				keys,
+				[]telem.Series{telem.NewSeries(stamps), s},
+			),
+		)).To(Succeed())
 	}
 	// files returns the sizes of the segment files of key, by name.
 	files := func(key cesium.ChannelKey) map[string]int64 {
 		GinkgoHelper()
-		out := make(map[string]int64)
-		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
-			if strings.HasSuffix(e.Name(), ".seg") {
-				out[e.Name()] = e.Size()
-			}
-		}
-		return out
+		return segmentFiles(fs, key)
 	}
 	// encoded waits, when the clock holds n stamps, 2 blocks or more, until the
 	// compactor stores them as progressions in one block. It advances the fake clock of
@@ -193,14 +179,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	}
 	values := func(ctx context.Context) []int64 {
 		GinkgoHelper()
-		var out []int64
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
-			Get(data).Series {
-			for i := range int(s.Len()) {
-				out = append(out, s.ValueAt[int64](i))
-			}
-		}
-		return out
+		return readValues[int64](ctx, db, data)
 	}
 	count := func(n int) []int64 {
 		out := make([]int64, n)
