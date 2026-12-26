@@ -498,22 +498,23 @@ var _ = Describe("Disk usage", func() {
 
 		It("Should scan whole parts for one call at a time", func(ctx SpecContext) {
 			p := createPartRoot(ctx)
-			p.reopen(ctx)
+			p.close(ctx)
+			gate := newOpGateFS(p.FS)
+			p.FS = gate
+			p.open(ctx)
 			many := []cesium.ChannelKey{1, 2, 3}
 			for key := range cesium.ChannelKey(100) {
 				many = append(many, 1_000+key)
 			}
-			// The error handler takes p.mu, so the scan that fails a read waits for it.
-			p.mu.Lock()
-			release := sync.OnceFunc(p.mu.Unlock)
+			gate.arm("read", ".part")
+			release := sync.OnceFunc(func() { close(gate.release) })
 			defer release()
-			p.failReads(".part", 1)
 			first := make(chan error, 1)
 			go func() {
 				_, err := p.db.DiskUsage(ctx, many)
 				first <- err
 			}()
-			Eventually(p.readsLeft).Should(BeZero())
+			Eventually(gate.waiting).Should(Receive())
 			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 			defer cancel()
 			Expect(p.db.DiskUsage(short, many)).Error().
