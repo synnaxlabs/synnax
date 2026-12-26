@@ -264,6 +264,18 @@ describe("enumeration.Client", () => {
       }
     });
 
+    it("should number a taken name with renameIfTaken", async () => {
+      const { name } = await createEnumeration();
+      const create = client.enumerations.createRequest(
+        { name, entries: [] },
+        { renameIfTaken: true },
+      );
+      const [{ key }] = create.payload.enumerations;
+      await client.batch.send([create]);
+      for (const c of [client, createTestClient()])
+        expect((await c.enumerations.retrieve(key)).name).toBe(`${name} (1)`);
+    });
+
     it("should create no enumeration when a later request fails", async () => {
       const refused = await client.icds.create({
         name: `Refused ${id.create()}`,

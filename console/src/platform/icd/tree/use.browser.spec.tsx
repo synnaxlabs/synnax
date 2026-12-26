@@ -15,7 +15,7 @@ import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
@@ -468,7 +468,11 @@ describe("ICD.Tree.use", () => {
       const alarm = createMessage("Alarm", ["level"]);
       const ic = await createICD(status, alarm);
       await renderSources([ic, status], [ic, alarm]);
-      await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value: " " }));
+      const rename = async (value: string) =>
+        await dispatchElsewhere(ic.key, icd.set({ path: ["name"], value }));
+      await rename(" ");
+      // The specs of the next browser take the same blank name on this Core.
+      onTestFinished(async () => await rename(ic.name));
       const [temperature] = await findField("temperature");
       const [level] = await findField("level");
       await openMenu(temperature, level);

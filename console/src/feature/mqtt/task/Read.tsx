@@ -733,8 +733,10 @@ const addTopics = async ({
   const requests: batch.Request[] = [
     ...(enumerations.length === 0
       ? []
-      : [client.enumerations.createRequest(enumerations)]),
-    ...(created == null ? [] : [client.icds.createRequest(created.icd)]),
+      : [client.enumerations.createRequest(enumerations, { renameIfTaken: true })]),
+    ...(created == null
+      ? []
+      : [client.icds.createRequest(created.icd, { renameIfTaken: true })]),
     ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
   ];
   if (requests.length > 0) await client.batch.send(requests);
