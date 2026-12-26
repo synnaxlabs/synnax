@@ -27,17 +27,22 @@ import { type Columns, formatsOf, searchedText } from "@/log/aether/format";
 import {
   type Anchors,
   anchorsOf,
+  charAt,
   copyLines,
+  dragTo,
   follow,
+  holdsNothing,
+  LINE_END,
   locate,
   pastEdge,
+  type Point,
+  pointsOf,
   pressAt,
   reanchor,
   rebase,
   rowAt,
   type ScrollState,
   SELECT_ALL_END,
-  selectedOf,
   type Selection,
   type SelectionState,
   selectionZ,
@@ -68,7 +73,19 @@ import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { render } from "@/vis/render";
 
-export type { Line, Selection } from "@/log/aether/input";
+export type { Line, Point, Selection } from "@/log/aether/input";
+
+// The state that sets the text of a line, so a change of it moves the characters of a
+// selection.
+const LINE_TEXT_KEYS = [
+  "channels",
+  "timestampPrecision",
+  "channelNamesHidden",
+  "timestampsHidden",
+  "timeZone",
+  "channelNames",
+  "channelDataTypes",
+] as const;
 
 export const logStateZ = log.logZ
   .pick({
@@ -110,6 +127,12 @@ export const logStateZ = log.logZ
     position: z.string().default(""),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
+    // The characters of the start and end lines where a selection starts and ends. A
+    // negative character selects the whole lines.
+    selectionStartChar: z.number().default(-1),
+    selectionEndChar: z.number().default(-1),
+    // Whether the ends of a selection hold no character between them.
+    selectionEmpty: z.boolean().default(false),
   });
 
 const VOID = z.void();
@@ -127,7 +150,8 @@ export const methodsZ = {
   /**
    * Presses at a position in the region and starts a drag. A click selects its line,
    * or clears it when it alone is selected. A shift-click moves the end of the
-   * selection to its line.
+   * selection to its line. A drag from a click selects characters, and a drag from a
+   * shift-click selects whole lines.
    */
   press: z.function({ input: z.tuple([xy.xyZ, z.boolean()]), output: VOID }),
   /** Moves the end of the selection to the line at a position. Past an edge, it
@@ -191,6 +215,8 @@ const filterOf = (s: z.infer<typeof logStateZ>): Filter => {
   return { search, formats, names: nameColumnsOf(s) };
 };
 
+const WHOLE = { selectionStartChar: -1, selectionEndChar: -1 };
+
 // What one frame draws.
 interface Layout {
   lines: Lines;
@@ -224,9 +250,14 @@ export class Log
   private readonly matches = new WeakMap<LogEntry, Matches & { pattern: RegExp }>();
   // Whether a press drags the end of the selection.
   private dragging = false;
-  // The entry of each row the last draw showed. Entries that streamed in after the draw
-  // are not on screen yet.
+  // The character a click pressed, while its drag selects characters.
+  private down: Point | null = null;
+  // Whether the press cleared the line it hit.
+  private cleared = false;
+  // The entry of each row the last draw showed, and the row. Entries that streamed in
+  // after the draw are not on screen yet.
   private drawn: LogEntry[] = [];
+  private drawnRows: Row[] = [];
 
   get lineHeight(): number {
     return this.internal.lineHeight;
@@ -288,6 +319,12 @@ export class Log
     if (String(pattern) !== String(i.pattern)) i.pattern = pattern;
     i.formats = formatsOf(s.channels, s.channelDataTypes);
     i.names = nameColumnsOf(s);
+    // A selection of characters keeps its whole lines when their text changes.
+    if (
+      s.selectionStartChar >= 0 &&
+      LINE_TEXT_KEYS.some((key) => !deep.equal(s[key], prev[key]))
+    )
+      this.setState((p) => ({ ...p, selectionStartChar: -1, selectionEndChar: -1 }));
     if (
       s.channels !== prev.channels ||
       s.channelNames !== prev.channelNames ||
@@ -344,54 +381,85 @@ export class Log
     this.moved();
   }
 
-  press({ y }: xy.XY, shift: boolean): void {
-    const entry = this.entryAt(y);
-    if (entry == null) return;
+  press(position: xy.XY, shift: boolean): void {
+    const point = this.pointAt(position);
+    if (point == null) return;
     this.dragging = true;
-    this.select(pressAt(this.state, entry, shift));
+    this.down = shift ? null : point;
+    const next = pressAt(this.state, point.entry, shift);
+    this.cleared = next.selectionStart < 0;
+    this.select(next);
   }
 
   // Past an edge, a drag scrolls a step toward the pointer and ends on the top or the
   // bottom row. Main repeats the drag each frame while the pointer stays there.
-  drag({ y }: xy.XY): void {
+  drag(position: xy.XY): void {
     if (!this.dragging) return;
-    const past = pastEdge(this.state.region, y);
+    const past = pastEdge(this.state.region, position.y);
     if (past < 0 && !this.state.scrolling) this.pause();
     const scrolls = past !== 0 && this.state.scrolling;
     if (scrolls) this.scrollBy(past * EDGE_SCROLL_RATE);
-    const { selectionStart, selectionEnd } = this.state;
-    // A click that cleared the selection drags nothing.
-    const entry = selectionStart < 0 ? null : this.entryAt(y);
-    if (entry != null && entry !== selectionEnd)
-      this.select({ selectionStart, selectionEnd: entry });
+    const { down } = this;
+    const point = this.pointAt(position);
+    // A click that cleared its line starts a drag once the pointer leaves the character
+    // it pressed. A selection the worker cleared drags nothing.
+    const cleared = this.state.selectionStart < 0;
+    if (cleared && !this.cleared) return;
+    const s: SelectionState =
+      cleared && down != null
+        ? { ...WHOLE, selectionStart: down.entry, selectionEnd: down.entry }
+        : this.state;
+    const stays =
+      cleared &&
+      (down == null || (point?.entry === down.entry && point.char === down.char));
+    const next =
+      point == null || stays
+        ? null
+        : down == null
+          ? { ...WHOLE, selectionStart: s.selectionStart, selectionEnd: point.entry }
+          : dragTo(s, down, point);
+    const changed =
+      next != null &&
+      (next.selectionStart !== this.state.selectionStart ||
+        next.selectionEnd !== this.state.selectionEnd ||
+        next.selectionStartChar !== this.state.selectionStartChar ||
+        next.selectionEndChar !== this.state.selectionEndChar);
+    if (changed) this.select(next);
     else if (scrolls) this.moved();
   }
 
-  // Returns the entry under y, or null when there is none. Inside the region it is the
-  // row the last draw showed. Past an edge it is the edge row of the view the next draw
-  // shows, so a drag reaches the rows it scrolls in.
-  private entryAt(y: number): number | null {
+  // Returns the character under a position, or null when there is none. Inside the
+  // region it is on the row the last draw showed. Past an edge it is the start of the
+  // top row or the end of the bottom row of the view the next draw shows, so a drag
+  // reaches the rows it scrolls in.
+  private pointAt({ x, y }: xy.XY): Point | null {
     const past = pastEdge(this.state.region, y);
     if (past !== 0) {
       const rows = this.viewRows();
-      return (past < 0 ? rows.at(0) : rows.at(-1))?.entry ?? null;
+      const row = past < 0 ? rows.at(0) : rows.at(-1);
+      if (row == null) return null;
+      return { entry: row.entry, char: past < 0 ? 0 : LINE_END };
     }
-    const row = rowAt(this.lines, this.drawn.length, y);
-    if (row == null) return null;
-    const entry = locate(this.entries, this.drawn[row]);
-    return entry < 0 ? null : entry;
+    const index = rowAt(this.lines, this.drawn.length, y);
+    if (index == null) return null;
+    const drawn = this.drawn[index];
+    const entry = locate(this.entries, drawn);
+    if (entry < 0) return null;
+    return { entry, char: charAt(this.lines, this.drawnRows[index], drawn, x) };
   }
 
   release(): void {
     this.dragging = false;
+    this.down = null;
+    this.cleared = false;
   }
 
   selectAll(): void {
-    this.select({ selectionStart: 0, selectionEnd: SELECT_ALL_END });
+    this.select({ ...WHOLE, selectionStart: 0, selectionEnd: SELECT_ALL_END });
   }
 
   clearSelection(): void {
-    this.select({ selectionStart: -1, selectionEnd: -1 });
+    this.select({ ...WHOLE, selectionStart: -1, selectionEnd: -1 });
   }
 
   private select(next: SelectionState): void {
@@ -461,15 +529,25 @@ export class Log
     const empty = this.entries.length === 0 && !loading;
     const blank = this.entries.length === 0 && loading;
     const searchedTo = this.searchedTo();
+    const points = pointsOf(this.state);
+    const selectionEmpty = points != null && holdsNothing(this.lines, points);
     const s = this.state;
     if (
       empty === s.empty &&
       loading === s.loading &&
       blank === s.blank &&
-      searchedTo === s.searchedTo
+      searchedTo === s.searchedTo &&
+      selectionEmpty === s.selectionEmpty
     )
       return;
-    this.setState((p) => ({ ...p, empty, loading, blank, searchedTo }));
+    this.setState((p) => ({
+      ...p,
+      empty,
+      loading,
+      blank,
+      searchedTo,
+      selectionEmpty,
+    }));
   }
 
   private searchedTo(): string {
@@ -544,8 +622,8 @@ export class Log
   draw({ lines, rows, scrollbar }: Layout): void {
     const { internal: paint } = this;
     const canvas = paint.render[CANVAS];
-    const selected = selectedOf(this.state);
-    if (selected != null) drawSelection(canvas, lines, paint, rows, selected);
+    const points = pointsOf(this.state);
+    if (points != null) drawSelection(canvas, lines, paint, rows, points);
     const { pattern } = paint;
     if (pattern != null)
       drawMatches(canvas, lines, paint, rows, (row) => this.matchesOf(row, pattern));
@@ -566,6 +644,7 @@ export class Log
 
   afterDraw({ rows, position }: Layout): void {
     this.drawn = rows.map((row) => this.entries[row.entry]);
+    this.drawnRows = rows;
     if (this.state.position === position) return;
     this.setState((p) => ({ ...p, position }));
   }
@@ -625,15 +704,15 @@ export class Log
   }
 
   selection(): Selection {
-    const selected = selectedOf(this.state);
-    if (selected == null) return { lines: [], partial: false };
+    const points = pointsOf(this.state);
+    if (points == null) return { lines: [], partial: false };
     const { valueColors, telem } = this.internal;
     const { exhausted, live } = telem.wrapped;
     const partial =
-      selected[0] === 0 &&
-      selected[1] === SELECT_ALL_END &&
+      points.start.entry === 0 &&
+      points.end.entry === SELECT_ALL_END &&
       (exhausted === false || live === false);
-    return { lines: copyLines(this.lines, selected, valueColors), partial };
+    return { lines: copyLines(this.lines, points, valueColors), partial };
   }
 }
 
