@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -20,7 +19,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -78,22 +76,12 @@ var _ = Describe("Channel", Ordered, func() {
 	}
 })
 
-// syncHold holds each file sync from its arm until its release. With dirs, it holds
-// only the syncs of the files below a directory named in dirs.
+// syncHold holds each file sync from its arm until its release.
 type syncHold struct {
 	armed   atomic.Bool
 	once    sync.Once
-	dirs    []string
 	held    chan struct{}
 	release chan struct{}
-}
-
-// holds reports whether h holds the syncs of the file at name.
-func (h *syncHold) holds(name string) bool {
-	return len(h.dirs) == 0 || slices.ContainsFunc(
-		strings.Split(name, "/"),
-		func(dir string) bool { return slices.Contains(h.dirs, dir) },
-	)
 }
 
 func (h *syncHold) wait() {
@@ -104,35 +92,14 @@ func (h *syncHold) wait() {
 	<-h.release
 }
 
-type holdSyncFile struct {
-	fs.File
-	h *syncHold
-}
-
-func (f holdSyncFile) Sync() error {
-	f.h.wait()
-	return f.File.Sync()
-}
-
-// holdSyncFS holds every file sync of the file system that it wraps with h.
-type holdSyncFS struct {
-	fs.FS
-	h   *syncHold
-	dir string
-}
-
-func (f holdSyncFS) Sub(name string) (fs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	return holdSyncFS{FS: sub, h: f.h, dir: path.Join(f.dir, name)}, err
-}
-
-func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
+// syncsIn matches the sync of each file below a directory of one of keys.
+func syncsIn(keys ...cesium.ChannelKey) Match {
+	return func(c *Call) bool {
+		return c.Op == OpSync && slices.ContainsFunc(
+			keys,
+			func(k cesium.ChannelKey) bool {
+				return strings.HasPrefix(c.Path, channelKeyToPath(k)+"/")
+			},
+		)
 	}
-	if !f.h.holds(path.Join(f.dir, name)) {
-		return file, nil
-	}
-	return holdSyncFile{File: file, h: f.h}, nil
 }

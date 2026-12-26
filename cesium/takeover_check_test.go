@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -1134,31 +1135,19 @@ var _ = Describe("Takeover check", func() {
 		It("Should recover the segments that a switch sealed after a crash in the "+
 			"next session", func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			// The segment syncs of a writer call onEvent from several goroutines.
+			// The segment syncs of a writer take images from several goroutines.
 			var (
 				mu       sync.Mutex
 				images   []*fault.FS
-				armed    bool
 				crashErr error
 			)
-			fs := &snapFS{inner: disk, onEvent: func() {
+			fs := fstestutil.Intercept(disk)
+			take := func() {
 				mu.Lock()
 				defer mu.Unlock()
-				if !armed || crashErr != nil {
-					return
-				}
-				var image *fault.FS
-				if image, crashErr = disk.Crash(fault.CrashConfig{}); crashErr == nil {
-					images = append(images, image)
-				}
-			}}
-			// arm sets armed, and returns the images and the error of the crashes so
-			// far.
-			arm := func(on bool) ([]*fault.FS, error) {
-				mu.Lock()
-				defer mu.Unlock()
-				armed = on
-				return images, crashErr
+				image, err := disk.Crash(fault.CrashConfig{})
+				images = append(images, image)
+				crashErr = errors.Join(crashErr, err)
 			}
 			clk := newClock(1)
 			e := MustSucceed(
@@ -1171,11 +1160,11 @@ var _ = Describe("Takeover check", func() {
 			}
 			Expect(session(ctx, e.db, records[0])).To(Succeed())
 			switchAt(clk, fs)
-			MustSucceed(arm(true))
+			rule := fs.After(fstestutil.Changes, take)
 			Expect(session(ctx, e.db, records[1])).To(Succeed())
-			taken := MustSucceed(arm(false))
-			Expect(taken).ToNot(BeEmpty())
-			for i, image := range taken {
+			rule.Stop()
+			Expect(crashErr).ToNot(HaveOccurred())
+			for i, image := range images {
 				re := MustSucceed(
 					newTakeoverEngine(ctx, image, crash.Durable, options(clk)...),
 				)
