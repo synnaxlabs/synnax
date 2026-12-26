@@ -39,17 +39,17 @@ func CheckMember(proj *Key) error {
 // cannot hold t.
 func GroupProject(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	key *group.Key,
 	t resource.Type,
 ) (*Key, error) {
 	if key == nil {
 		return nil, nil
 	}
-	if err := group.CheckMember(ctx, tx, key, t, nil); err != nil {
+	if err := group.CheckMember(ctx, snap, key, t, nil); err != nil {
 		return nil, err
 	}
-	top, err := group.TopParent(ctx, tx, *key)
+	top, err := group.TopParent(ctx, snap, *key)
 	if err != nil {
 		return nil, validate.PathedError(err, "group")
 	}
@@ -94,14 +94,14 @@ type Placement struct {
 // hold t.
 func Place[A any](
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	t resource.Type,
 	prev, next Placement,
 	set func(patch.Set) A,
 	remove func(patch.Remove) A,
 ) (Placement, []A, error) {
 	if !groupsEqual(prev.Group, next.Group) {
-		p, err := GroupProject(ctx, tx, next.Group, t)
+		p, err := GroupProject(ctx, snap, next.Group, t)
 		if err != nil {
 			return Placement{}, nil, err
 		}

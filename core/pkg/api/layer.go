@@ -668,6 +668,12 @@ func (l *Layer) BindTo(t Transport) {
 			l.config.Service.RBAC,
 			l.config.Service.TaskHolders,
 		)
+		clash = clashMiddleware(
+			l.config.Distribution.DB,
+			l.config.Service.Resource,
+			l.config.Service.RBAC,
+			l.config.Instrumentation,
+		)
 		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
 		secureMiddleware   = append(slices.Clone(insecureMiddleware), tk)
@@ -675,6 +681,7 @@ func (l *Layer) BindTo(t Transport) {
 			slices.Clone(secureMiddleware),
 			gate,
 			restrict,
+			clash,
 			names,
 		)
 	)

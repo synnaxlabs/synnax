@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
@@ -37,6 +38,10 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Group != nil {
 		v := r.Group.String()
 		pb.Group = &v
+	}
+	if r.Project != nil {
+		v := r.Project.String()
+		pb.Project = &v
 	}
 	return pb, nil
 }
@@ -62,6 +67,13 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Group = &v
+	}
+	if pb.Project != nil {
+		v, err := uuid.Parse(*pb.Project)
+		if err != nil {
+			return channel.Channel{}, err
+		}
+		r.Project = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -467,6 +479,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Projects != nil {
+		pb.Projects = &ProjectKeyList{Values: lo.Map(r.Projects, func(u project.Key, _ int) string { return uuid.UUID(u).String() })}
+	}
 	return pb, nil
 }
 
@@ -588,6 +603,23 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 			return channel.Where{}, err
 		}
 		r.Used = &val
+	}
+	if pb.Projects != nil {
+		vals, err := func() ([]project.Key, error) {
+			result := make([]project.Key, len(pb.Projects.Values))
+			for i, s := range pb.Projects.Values {
+				parsed, err := uuid.Parse(s)
+				if err != nil {
+					return nil, err
+				}
+				result[i] = project.Key(parsed)
+			}
+			return result, nil
+		}()
+		if err != nil {
+			return channel.Where{}, err
+		}
+		r.Projects = xpb.ListValues(vals)
 	}
 	return r, nil
 }

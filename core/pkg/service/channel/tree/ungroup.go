@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -317,7 +318,10 @@ func (s *Service) addNamesNear(
 	parent := channel.MatchHasGroup(false)
 	if f.Parent != nil {
 		siblings = group.MatchParents(*f.Parent)
-		if f.Parent.Type == resource.TypeGroup {
+		if f.Parent.Type != resource.TypeGroup {
+			// A name at the top of a project clashes with a Core-wide one.
+			siblings = group.Or(siblings, group.MatchHasParent(false))
+		} else {
 			k, err := group.KeyFromResourceID(*f.Parent)
 			if err != nil {
 				return err
@@ -424,39 +428,42 @@ func (s *Service) PrepareUngroup(
 	ctx context.Context,
 	groups []group.Key,
 ) (*TextPass, error) {
-	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
 		folders, _, err := s.channelFolders(ctx, snap, groups)
 		if err != nil {
-			return change{}, err
+			return nil, err
 		}
 		_, moves, err := ungroupMoves(folders)
 		if err != nil {
-			return change{}, err
+			return nil, err
 		}
 		dropped, err := s.cfg.Channel.DroppedTombstones(ctx, snap, moves)
 		if err != nil {
-			return change{}, err
+			return nil, err
 		}
 		return s.ungroupPaths(ctx, snap, moves, dropped)
 	})
 }
 
 // ungroupPaths returns the change of an ungroup that moves the members of each folder
-// of moves to the folder that it maps to, or to the top for nil, as snap sees it. The
-// tombstones of dropped stay at their paths.
+// of moves to the folder that it maps to, or for nil to the top of its tree, as snap
+// sees it. The tombstones of dropped stay at their paths.
 func (s *Service) ungroupPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[group.Key]*group.Key,
 	dropped []channel.Tombstone,
-) (change, error) {
-	to := make(map[group.Key]string, len(moves))
+) (*changes, error) {
+	to := make(map[group.Key]place, len(moves))
 	for k, target := range moves {
-		dir, err := folderPath(ctx, snap, target)
+		p, err := folderPlace(ctx, snap, lo.FromPtrOr(target, k))
 		if err != nil {
-			return change{}, err
+			return nil, err
 		}
-		to[k] = dir
+		if target == nil {
+			p.path = ""
+		}
+		to[k] = p
 	}
 	gone := make(set.Set[channel.Key], len(dropped))
 	for _, t := range dropped {

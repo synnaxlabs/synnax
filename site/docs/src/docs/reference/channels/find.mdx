@@ -112,6 +112,59 @@ long-running programs because a rename does not change the key.
 
 </Client.Tabs>
 
+### In a project
+
+Two [projects](/reference/channels#channels-in-a-project) can each have a channel at the
+same path. To choose one, pass `project`: the key of the project, its name, or the
+project itself. The path then finds a channel of that project or a Core-wide channel.
+With no `project`, a path that several projects hold fails with a `MultipleFoundError`
+that names those projects. A key needs no project.
+
+To get all the channels that belong to a project, pass its key as `projects`. This
+leaves out the Core-wide channels.
+
+<Client.Tabs
+  unavailable={{
+    console: 'See "Find a channel in the Console" for the Console steps.',
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+# The channel that "Stand 3" has at this path
+pt_01 = client.channels.retrieve("pressure.pt_01", project="Stand 3")
+
+# Every channel in the project
+stand_3 = client.projects.retrieve(name="Stand 3")
+channels = client.channels.retrieve(projects=stand_3.key)
+```
+
+`read`, `write`, `delete`, `open_writer`, `open_streamer`, and `open_iterator` take the
+same `project` for the paths that you pass them.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+// The channel that "Stand 3" has at this path
+const pt01 = await client.channels.retrieve("pressure.pt_01", {
+  project: "Stand 3",
+});
+
+// Every channel in the project
+const stand3 = await client.projects.retrieve({ name: "Stand 3" });
+const channels = await client.channels.retrieve({ projects: [stand3.key] });
+```
+
+`read`, `write`, `delete`, `openWriter`, `openStreamer`, and `openIterator` take the
+same `project` for the paths that you pass them.
+
+  </Fragment>
+
+</Client.Tabs>
+
 ### By pattern
 
 A `name` filter selects channels by a pattern in their name. Set one or more operators.
@@ -194,11 +247,12 @@ calculated = client.channels.retrieve(calculated=True)
 ```
 
 Filters include `search_term`, `data_types`, `not_data_types`, `virtual`, `calculated`,
-`builtin`, `used`, `path`, `groups`, `within`, `grouped`, `node_key`, and `limit`.
-Results match all the filters. `used=True` keeps the channels that a record reads or
-writes, and `used=False` keeps the channels that no record uses. `calculated=True` keeps
-only the channels that calculations write. `virtual=True` keeps all virtual channels,
-including calculated channels. `grouped=False` keeps only channels outside all groups.
+`builtin`, `used`, `path`, `groups`, `within`, `grouped`, `projects`, `node_key`, and
+`limit`. Results match all the filters. `used=True` keeps the channels that a record
+reads or writes, and `used=False` keeps the channels that no record uses.
+`calculated=True` keeps only the channels that calculations write. `virtual=True` keeps
+all virtual channels, including calculated channels. `grouped=False` keeps only channels
+outside all groups.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:
@@ -243,8 +297,9 @@ const calculated = await client.channels.retrieve({ calculated: true });
 | `after`      | Come after this position in the order.     |
 
 A `where` filter can match `key`, `name`, `dataType`, `virtual`, `calculated`,
-`builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, and `grouped`. You can
-also pass these fields at the top level. Use `and`, `or`, and `not` to combine filters.
+`builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, `grouped`, and `projects`.
+You can also pass these fields at the top level. Use `and`, `or`, and `not` to combine
+filters.
 
 Use `calculated: true` for the outputs of calculations. Use `virtual: true` for all
 virtual channels, including those outputs. To include stored channels and calculated

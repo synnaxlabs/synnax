@@ -64,7 +64,7 @@ var _ = Describe("Module clash upgrade", func() {
 				"Synnax.",
 		))
 		root := func() *symbol.Symbol {
-			return symboltestutil.NewRoot(resolver.New(l.Channel, n.DB))
+			return symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil))
 		}
 		text := MustSucceed(arc.CompileText(
 			ctx,

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -33,6 +34,7 @@ const tableName = "channel"
 type indexes struct {
 	name    *gorp.SortedIndex[Key, *Channel, string]
 	group   *gorp.KeyReference[Key, *Channel, group.Key]
+	project *gorp.KeyReference[Key, *Channel, project.Key]
 	search  *gorp.SearchIndex[Key, *Channel]
 	sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]
 }
@@ -72,6 +74,31 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Channel) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Channel,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewWeightedSearchIndex[Key, *Channel](
 			"search",
 			func(e *Channel) []string {
@@ -90,6 +117,9 @@ func newIndexes() indexes {
 				var s group.Sibling
 				if e.Group != nil {
 					s.Parent = *e.Group
+				}
+				if e.Group == nil && e.Project != nil {
+					s.Project = *e.Project
 				}
 				s.Name = e.Name
 				return s
@@ -113,6 +143,7 @@ func (i indexes) all() []gorp.Index[Key, *Channel] {
 func (i indexes) references() []gorp.Reference[Key, *Channel] {
 	return []gorp.Reference[Key, *Channel]{
 		i.group,
+		i.project,
 	}
 }
 
@@ -268,6 +299,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for channels
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for channels whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Channel] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

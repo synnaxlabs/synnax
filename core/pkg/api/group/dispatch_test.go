@@ -113,7 +113,7 @@ var _ = Describe("Dispatch", func() {
 		}))
 		src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 		Expect(ok).To(BeTrue())
-		Expect(src).To(Equal(fn(name)))
+		Expect(src.Source).To(Equal(fn(name)))
 	})
 
 	DescribeTable(
@@ -146,7 +146,7 @@ var _ = Describe("Dispatch", func() {
 			})).Error().To(match)
 			src, ok := MustSucceed2(svc.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(fn(g.Name)))
+			Expect(src.Source).To(Equal(fn(g.Name)))
 		},
 		Entry("a subject that cannot retrieve the Arc", false),
 		Entry("a subject that can retrieve the Arc", true),

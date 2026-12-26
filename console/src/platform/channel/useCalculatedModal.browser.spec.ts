@@ -283,6 +283,32 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expect(getExpressionEditorURI()).toMatch(/^arc:\/\/block\/[^/#]+#/),
       );
     });
+
+    it("should open the expression of a new channel at its folder, and keep the text when the folder changes", async () => {
+      const folder = await client.groups.create({
+        name: uniqueName("folder"),
+        scope: "channel",
+      });
+      await openModal({ group: folder.key });
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(
+          new RegExp(`^arc://block/group:${folder.key}/[^/#]+#`),
+        ),
+      );
+      const editor = document.querySelector<HTMLElement>(".pluto-editor .view-lines");
+      if (editor == null) throw new Error("expression editor not found");
+      await userEvent.click(editor);
+      await userEvent.keyboard("return 1");
+      fireEvent.click(await screen.findByText(folder.name));
+      fireEvent.click(await screen.findByText("No folder"));
+      await waitFor(() =>
+        expect(getExpressionEditorURI()).toMatch(/^arc:\/\/block\/[^/#]+#/),
+      );
+      await waitFor(() => {
+        const shown = document.querySelector(".pluto-editor .view-lines")?.textContent;
+        expect(shown?.replace(/\u00a0/g, " ")).toBe("return 1");
+      });
+    });
   });
 
   describe("edit mode", () => {

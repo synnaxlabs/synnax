@@ -17,17 +17,16 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/set"
-	"golang.org/x/text/unicode/norm"
 )
 
 // TextHolder reads, analyzes, and edits the text of one type of record that names
@@ -49,7 +48,7 @@ type TextHolder struct {
 		ctx context.Context,
 		snap gorp.Snapshot,
 		id resource.ID,
-	) (string, bool, error)
+	) (resolver.Text, bool, error)
 	// Analyze parses and analyzes src, the text of the record id, against snap, records
 	// each lookup in lookups, and returns the scope at a line and column and whether
 	// src parses. For src that does not parse, every position gets a root that holds
@@ -71,89 +70,6 @@ type TextHolder struct {
 	// Edit applies edits to the text of the record id in tx, through the record's
 	// action log.
 	Edit func(ctx context.Context, tx gorp.Tx, id resource.ID, edits []text.Edit) error
-}
-
-// pathMove is the path of a channel before and after a change, as dotted text.
-type pathMove struct{ from, to string }
-
-// change is what a change does to the paths that text names.
-type change struct {
-	// channels maps to its move each live channel whose path changes on its own.
-	channels map[channel.Key]pathMove
-	// prefixes maps the path of each folder whose path changes to its new path. Every
-	// channel below it moves with it.
-	prefixes map[string]string
-	// tombstones maps the path of each tombstone that the change moves to its new path.
-	tombstones map[string]string
-	// gone holds each channel in a folder that loses its name.
-	gone names
-}
-
-func (c change) equal(o change) bool {
-	return maps.Equal(c.channels, o.channels) &&
-		maps.Equal(c.prefixes, o.prefixes) &&
-		maps.Equal(c.tombstones, o.tombstones) &&
-		maps.EqualFunc(c.gone, o.gone, set.Set[channel.Key].Equal)
-}
-
-// empty reports whether c changes no path.
-func (c change) empty() bool {
-	return len(c.channels) == 0 && len(c.prefixes) == 0 && len(c.tombstones) == 0
-}
-
-// prefixed returns the new path of path when it sits below a folder that c moves.
-func (c change) prefixed(path string) (string, bool) {
-	best := ""
-	for from := range c.prefixes {
-		if len(from) > len(best) && strings.HasPrefix(path, from+".") {
-			best = from
-		}
-	}
-	if best == "" {
-		return "", false
-	}
-	return join(c.prefixes[best], path[len(best)+1:]), true
-}
-
-// to returns the new path of ref, which binds ch, or nil when no symbol takes it, as
-// text.EditPaths asks.
-func (c change) to(ref text.Reference, ch *symbol.Symbol) (string, bool) {
-	path := ref.Name.String()
-	if ch == nil {
-		to, ok := c.tombstones[path]
-		return to, ok
-	}
-	if m, ok := c.channels[channel.Key(ch.ID)]; ok {
-		return m.to, true
-	}
-	return c.prefixed(path)
-}
-
-// touches returns a function that reports whether a holder whose text holds the
-// reference texts refs can take an entry from c. It reads each ref in constant time in
-// the count of channels that c moves.
-func (c change) touches() func(refs []string) bool {
-	moved := make(set.Set[string], len(c.channels))
-	for _, m := range c.channels {
-		moved.Add(m.from)
-	}
-	return func(refs []string) bool {
-		for _, r := range refs {
-			if _, ok := c.tombstones[r]; ok {
-				return true
-			}
-			if _, ok := c.gone[r]; ok {
-				return true
-			}
-			if moved.Contains(r) {
-				return true
-			}
-			if _, ok := c.prefixed(r); ok {
-				return true
-			}
-		}
-		return false
-	}
 }
 
 // textIndex holds the reference texts of the text of every holder record, as of the
@@ -245,12 +161,12 @@ func (s *Service) Refresh(ctx context.Context) error {
 			}
 			now = n
 			for _, id := range ids {
-				src, ok, err := h.Read(ctx, snap, id)
+				t, ok, err := h.Read(ctx, snap, id)
 				if err != nil {
 					return err
 				}
 				if ok {
-					texts[id] = &src
+					texts[id] = &t.Source
 				} else {
 					texts[id] = nil
 				}
@@ -274,9 +190,10 @@ func (s *Service) Refresh(ctx context.Context) error {
 
 // holderText is the text plan of one holder record.
 type holderText struct {
-	// lookups records the channel lookups of the analysis of src.
+	// lookups records the read of the projects of the record, and the channel lookups
+	// of the analysis of its text.
 	lookups *resolver.Lookups
-	// edits are the edits that the plan makes to src.
+	// edits are the edits that the plan makes to the text.
 	edits []text.Edit
 	// notes are what the plan notes about the record, sorted.
 	notes []impact.Note
@@ -286,7 +203,7 @@ type holderText struct {
 // or apply under the lock redoes only what changed since. With a nil TextPass, the plan
 // or apply reads and plans under the lock each record that the reference index finds.
 type TextPass struct {
-	change  change
+	change  *changes
 	stamps  map[resource.Type]uint64
 	holders map[resource.ID]holderText
 }
@@ -295,7 +212,7 @@ type TextPass struct {
 // and plans the text of each holder record that the change touches.
 func (s *Service) prepare(
 	ctx context.Context,
-	compute func(snap gorp.Snapshot) (change, error),
+	compute func(snap gorp.Snapshot) (*changes, error),
 ) (*TextPass, error) {
 	if err := s.Refresh(ctx); err != nil {
 		return nil, err
@@ -323,7 +240,7 @@ func (s *Service) prepare(
 func (s *Service) planTexts(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	c change,
+	c *changes,
 	ids []resource.ID,
 ) (map[resource.ID]holderText, error) {
 	holders := make(map[resource.ID]holderText, len(ids))
@@ -344,26 +261,41 @@ func (s *Service) planTexts(
 func (s *Service) planText(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	c change,
+	c *changes,
 	id resource.ID,
 ) (holderText, bool, error) {
-	h := s.cfg.TextHolders[id.Type]
-	src, ok, err := h.Read(ctx, snap, id)
+	t, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, snap, id)
 	if err != nil || !ok {
 		return holderText{}, false, err
 	}
-	return s.planSource(ctx, snap, c, id, src)
+	return s.planSource(ctx, snap, c, id, t)
 }
 
-// planSource plans src, the text of the record id, for c, against snap.
+// planSource plans t, the text of the record id, for all, against snap.
 func (s *Service) planSource(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	c change,
+	all *changes,
 	id resource.ID,
-	src string,
+	t resolver.Text,
 ) (holderText, bool, error) {
 	ht := holderText{lookups: &resolver.Lookups{}}
+	r, err := s.readersOf(ctx, snap, all, t)
+	if err != nil {
+		return holderText{}, false, err
+	}
+	ht.lookups.Record(func(ctx context.Context, snap gorp.Snapshot) (bool, error) {
+		t, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, snap, id)
+		if err != nil || !ok {
+			return false, err
+		}
+		again, err := s.readersOf(ctx, snap, all, t)
+		return again == r, err
+	})
+	c, src := all.of(r), t.Source
+	if c.empty() {
+		return ht, true, nil
+	}
 	scopeAt, parsed, err := s.cfg.TextHolders[id.Type].Analyze(
 		ctx,
 		snap,
@@ -417,6 +349,41 @@ func (s *Service) planSource(
 	}
 	ht.notes = slices.Sorted(maps.Keys(notes))
 	return ht, true, nil
+}
+
+// readersOf returns the project of the record that holds t before and after c, as snap
+// sees it. An output that c moves takes the record with it.
+func (s *Service) readersOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c *changes,
+	t resolver.Text,
+) (readers, error) {
+	r := readers{before: lo.FromPtr(t.Project), after: lo.FromPtr(t.Project)}
+	if t.Output == 0 {
+		return r, nil
+	}
+	if m, ok := c.channels[t.Output]; ok {
+		r.after = m.to.project
+		return r, nil
+	}
+	if len(c.folders) == 0 {
+		return r, nil
+	}
+	byKey, err := s.retrieve(ctx, snap, []channel.Key{t.Output})
+	if err != nil {
+		return readers{}, err
+	}
+	paths, err := channel.Paths(ctx, snap, slices.Collect(maps.Values(byKey)))
+	if err != nil {
+		return readers{}, err
+	}
+	for _, p := range paths {
+		if to, ok := c.above(p.Folders, p.Name); ok {
+			r.after = to.project
+		}
+	}
+	return r, nil
 }
 
 // misread returns each top-level channel that c moves and whose name in src, the text
@@ -521,7 +488,7 @@ func movedReads(
 func (s *Service) checkTexts(
 	ctx context.Context,
 	tx gorp.Snapshot,
-	c change,
+	c *changes,
 	p *TextPass,
 ) (map[resource.ID]holderText, error) {
 	if c.empty() {
@@ -553,7 +520,7 @@ func (s *Service) checkTexts(
 // startTexts returns the holders that p planned and p's stamps when p plans c, and
 // otherwise no holders, the index's stamps, and the records that the index finds for c.
 func (s *Service) startTexts(
-	c change,
+	c *changes,
 	p *TextPass,
 ) (map[resource.ID]holderText, map[resource.Type]uint64, []resource.ID) {
 	if p != nil && p.change.equal(c) {
@@ -568,7 +535,7 @@ func (s *Service) startTexts(
 func (s *Service) planWritten(
 	ctx context.Context,
 	tx gorp.Snapshot,
-	c change,
+	c *changes,
 	holders map[resource.ID]holderText,
 	stamps map[resource.Type]uint64,
 ) (set.Set[resource.ID], error) {
@@ -586,7 +553,7 @@ func (s *Service) planWritten(
 			if err != nil {
 				return nil, err
 			}
-			if !ok || !touches(referenceTexts(src)) {
+			if !ok || !touches(referenceTexts(src.Source)) {
 				continue
 			}
 			if holders[id], _, err = s.planSource(ctx, tx, c, id, src); err != nil {
@@ -601,7 +568,7 @@ func (s *Service) planWritten(
 func (s *Service) planChanged(
 	ctx context.Context,
 	tx gorp.Snapshot,
-	c change,
+	c *changes,
 	holders map[resource.ID]holderText,
 ) error {
 	for id, ht := range holders {
@@ -634,7 +601,7 @@ type texting struct {
 func (s *Service) mergeTexts(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	c change,
+	c *changes,
 	p *TextPass,
 	entries []impact.Entry,
 	chosen *impact.Picks,
@@ -690,215 +657,6 @@ func (t texting) apply(
 	return nil
 }
 
-// folderPath returns the dotted path of the folder with key, or "" for none.
-func folderPath(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key *group.Key,
-) (string, error) {
-	if key == nil {
-		return "", nil
-	}
-	paths, err := group.Paths(ctx, snap, *key)
-	if err != nil {
-		return "", err
-	}
-	names := make([]string, len(paths[*key]))
-	for i, g := range paths[*key] {
-		names[i] = g.Name
-	}
-	return strings.Join(names, "."), nil
-}
-
-// join returns the path of name in the folder at path, "" for the top.
-func join(path, name string) string {
-	if path == "" {
-		return name
-	}
-	return path + "." + name
-}
-
-// renamePaths returns the change of the rename of the channel key to name, as snap sees
-// it.
-func (s *Service) renamePaths(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key channel.Key,
-	name string,
-) (change, error) {
-	var ch channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(key)).
-		Entry(&ch).
-		Exec(ctx, snap); err != nil {
-		return change{}, err
-	}
-	name = norm.NFC.String(name)
-	if name == ch.Name {
-		return change{}, nil
-	}
-	dir, err := folderPath(ctx, snap, ch.Group)
-	if err != nil {
-		return change{}, err
-	}
-	c := change{channels: map[channel.Key]pathMove{
-		key: {from: join(dir, ch.Name), to: join(dir, name)},
-	}}
-	if ch.Group != nil {
-		c.gone = make(names)
-		c.gone.add(ch)
-	}
-	return c, nil
-}
-
-// movePaths returns the change of the move of the channels keys to the folder to, or to
-// the top for nil, as snap sees it.
-func (s *Service) movePaths(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-	to *group.Key,
-) (change, error) {
-	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
-		return change{}, err
-	}
-	dirs := make(map[group.Key]string)
-	dirOf := func(k *group.Key) (string, error) {
-		if k == nil {
-			return "", nil
-		}
-		if d, ok := dirs[*k]; ok {
-			return d, nil
-		}
-		d, err := folderPath(ctx, snap, k)
-		dirs[*k] = d
-		return d, err
-	}
-	c := change{channels: make(map[channel.Key]pathMove, len(channels))}
-	for _, ch := range channels {
-		from, err := dirOf(ch.Group)
-		if err != nil {
-			return change{}, err
-		}
-		next, err := dirOf(to)
-		if err != nil {
-			return change{}, err
-		}
-		m := pathMove{from: join(from, ch.Name), to: join(next, ch.Name)}
-		if m.from != m.to {
-			c.channels[ch.Key()] = m
-		}
-	}
-	return c, nil
-}
-
-// folderPaths returns the change of moving each folder of to to the path that it maps
-// to, with every channel and tombstone below it, as snap sees it. dropped holds the
-// tombstones that the change deletes instead of moving.
-func (s *Service) folderPaths(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	to map[group.Key]string,
-	dropped set.Set[channel.Key],
-) (change, error) {
-	c := change{prefixes: make(map[string]string, len(to))}
-	for k, next := range to {
-		from, err := folderPath(ctx, snap, &k)
-		if err != nil {
-			return change{}, err
-		}
-		if from == next {
-			continue
-		}
-		c.prefixes[from] = next
-	}
-	if len(c.prefixes) == 0 {
-		return change{}, nil
-	}
-	below, err := s.subtree(ctx, snap, slices.Collect(maps.Keys(to)))
-	if err != nil {
-		return change{}, err
-	}
-	tombstones, err := s.cfg.Channel.Tombstones(ctx, snap, below...)
-	if err != nil {
-		return change{}, err
-	}
-	paths, err := s.paths(ctx, snap, tombstones)
-	if err != nil {
-		return change{}, err
-	}
-	for i, t := range tombstones {
-		if dropped.Contains(t.Key) {
-			continue
-		}
-		if next, ok := c.prefixed(paths[i]); ok {
-			if c.tombstones == nil {
-				c.tombstones = make(map[string]string)
-			}
-			c.tombstones[paths[i]] = next
-		}
-	}
-	return c, nil
-}
-
-// subtree returns the keys of groups and of every folder below them, as snap sees them.
-// It reads each folder once, as a folder of a stored cycle sits below itself.
-func (s *Service) subtree(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	groups []group.Key,
-) ([]group.Key, error) {
-	all, passed := slices.Clone(groups), set.New(groups...)
-	for level := groups; len(level) > 0; {
-		var children []group.Group
-		if err := s.cfg.Group.NewRetrieve().
-			Where(group.MatchParents(group.ResourceIDs(level)...)).
-			Entries(&children).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		level = level[:0:0]
-		for _, g := range children {
-			if !passed.Contains(g.Key) {
-				passed.Add(g.Key)
-				level = append(level, g.Key)
-			}
-		}
-		all = append(all, level...)
-	}
-	return all, nil
-}
-
-// names maps channel names to the keys of the channels that hold them.
-type names map[string]set.Set[channel.Key]
-
-// add adds ch to n.
-func (n names) add(ch channel.Channel) {
-	if n[ch.Name] == nil {
-		n[ch.Name] = make(set.Set[channel.Key])
-	}
-	n[ch.Name].Add(ch.Key())
-}
-
-// references returns the references of src that hold a name of n without a folder, bare
-// or in quotes.
-func (n names) references(src string) []text.Reference {
-	if len(n) == 0 {
-		return nil
-	}
-	return slices.DeleteFunc(
-		text.References(src, parser.Config{}),
-		func(r text.Reference) bool {
-			_, ok := n[r.Name.String()]
-			return !ok
-		},
-	)
-}
-
 // deleteRebinds returns each record of the holders of weak that rebinds reports for the
 // delete of the channels of deleted that are in a folder.
 func (s *Service) deleteRebinds(
@@ -925,15 +683,17 @@ func (s *Service) deleteRebinds(
 			continue
 		}
 		seen.Add(id)
-		src, ok, err := h.Read(ctx, snap, id)
+		t, ok, err := h.Read(ctx, snap, id)
 		if err != nil {
 			return nil, err
 		}
-		refs := gone.references(src)
+		refs := gone.references(t.Source)
 		if !ok || len(refs) == 0 {
 			continue
 		}
-		scopeAt, _, err := h.Analyze(ctx, snap, &resolver.Lookups{}, id, src)
+		scopeAt, _, err := h.Analyze(
+			ctx, snap, &resolver.Lookups{}, id, t.Source,
+		)
 		if err != nil {
 			return nil, err
 		}

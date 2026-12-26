@@ -79,7 +79,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			svc,
 			db,
 			lookups,
-			resolver.NewChecked(svc, db, lookups),
+			resolver.NewChecked(svc, db, nil, lookups),
 			keys,
 			allowed,
 		))
@@ -145,7 +145,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 			svc,
 			db,
 			&resolver.Lookups{},
-			resolver.NewSubject(svc, db, subject),
+			resolver.NewSubject(svc, db, nil, subject),
 			keys,
 			nil,
 		))
@@ -470,7 +470,7 @@ var _ = Describe("BareGuard", Ordered, func() {
 				svc,
 				db,
 				lookups,
-				resolver.NewChecked(svc, db, lookups),
+				resolver.NewChecked(svc, db, nil, lookups),
 				[]channel.Key{kept},
 				nil,
 			))

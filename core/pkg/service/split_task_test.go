@@ -128,7 +128,7 @@ func importFile(
 	l *service.Layer,
 	env imex.Envelope,
 ) (resource.ID, error) {
-	imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+	imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 	write, err := imp.Decode(env, "weather.json")
 	if err = errors.Combine(err, imp.Err()); err != nil {
 		return resource.ID{}, err

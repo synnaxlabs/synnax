@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
@@ -226,6 +227,45 @@ var _ = Describe("Calculation", func() {
 			Expect(output.Description).To(Equal("Twice one"))
 		})
 
+		Describe("In a project", func() {
+			var stand project.Project
+			BeforeEach(func(ctx SpecContext) {
+				stand = project.Project{Name: "stand_" + uuid.New().String()[:8]}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Project.NewWriter(tx).Create(ctx, &stand)
+				})).To(Succeed())
+			})
+			made := func() apicalculation.Input {
+				return apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Name:        "made_" + uuid.New().String()[:8],
+					Project:     &stand.Key,
+				}
+			}
+
+			It("Should make an output at the top of the project", func(
+				ctx SpecContext,
+			) {
+				grant(ctx, []access.Action{access.ActionUpdate}, u.ResourceID(),
+					stand.ResourceID())
+				res := MustSucceed(createInput(ctx, made()))
+				output := retrieveChannel(ctx, res.Calculations[0].Output)
+				Expect(output.Project).To(HaveValue(Equal(stand.Key)))
+				Expect(output.Group).To(BeNil())
+			})
+
+			It("Should refuse an output in a project that the subject cannot update",
+				func(ctx SpecContext) {
+					in := made()
+					Expect(createInput(ctx, in)).Error().
+						To(MatchError(access.ErrDenied))
+					Expect(svc.Channel.NewRetrieve().
+						Where(channel.MatchNames(in.Name)).
+						Exists(ctx, db)).To(BeFalse())
+				},
+			)
+		})
+
 		DescribeTable(
 			"Should refuse an input that names its output and sets a field of "+
 				"one to make",
@@ -247,6 +287,7 @@ var _ = Describe("Calculation", func() {
 				"description",
 				apicalculation.Input{Description: "Twice one"},
 			),
+			Entry("project", "project", apicalculation.Input{Project: new(uuid.New())}),
 		)
 
 		It("Should refuse an input that names no output and no name", func(

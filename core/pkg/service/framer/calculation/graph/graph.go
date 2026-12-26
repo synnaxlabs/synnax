@@ -642,7 +642,7 @@ func (g *Graph) compile(
 	// An expression that analyzes can still fail to compile, and a change to a channel
 	// it reads can repair it.
 	if result, analyzeErr := compiler.NewAnalyzer(
-		resolver.New(g.cfg.Channel, g.cfg.DB),
+		resolver.ByReader(g.cfg.Channel, g.cfg.DB),
 		g.cfg.DB,
 	).WithChannels(g.cfg.Channel, nil).AnalyzeExpression(
 		ctx,

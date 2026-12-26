@@ -330,7 +330,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				`, virtCh.Name),
 				}
 
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				compiled := MustSucceed(
 					arc.CompileText(ctx, prog, symboltestutil.NewRoot(symbols)),
 				)
@@ -365,7 +365,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				`, valveCh.Name, triggerCh.Name),
 				}
 
-				symbols := resolver.New(channelSvc, db)
+				symbols := resolver.New(channelSvc, db, nil)
 				compiled := MustSucceed(
 					arc.CompileText(ctx, prog, symboltestutil.NewRoot(symbols)),
 				)

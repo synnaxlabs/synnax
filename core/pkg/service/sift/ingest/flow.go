@@ -207,7 +207,8 @@ func validateName(name string) error {
 }
 
 // validateNames returns a validation error that holds the paths of two channels with
-// one name. Sift knows a channel by its name alone, and folders can hold equal names.
+// one name, and the project of each. Sift knows a channel by its name alone, and
+// folders and projects can hold equal names.
 func validateNames(
 	ctx context.Context,
 	db *gorp.DB,
@@ -220,14 +221,17 @@ func validateNames(
 			byName[ch.Name] = ch
 			continue
 		}
-		var paths []channel.Path
-		if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-			paths, err = channel.Paths(ctx, snap, []channel.Channel{first, ch})
+		var texts []string
+		if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			paths, err := channel.Paths(ctx, snap, []channel.Channel{first, ch})
+			if err != nil {
+				return err
+			}
+			texts, err = channel.PlaceTexts(ctx, snap, nil, paths)
 			return err
 		}); err != nil {
 			return err
 		}
-		texts := channel.PathTexts(paths)
 		return validate.Errorf(
 			"channels %s and %s have one name, and Sift would store them as one "+
 				"channel. Rename one of them, or send only one",

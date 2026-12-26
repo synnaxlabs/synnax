@@ -22,14 +22,15 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
 )
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
-// with dispatchKey on their broadcast. When the actions change the path of the channel,
-// it edits the text that names the old path, and heals the tombstone at each new path
-// with the defaults, as an apply of the rename or move with no picks does. pass is what
-// PrepareDispatch prepared, or nil.
+// with dispatchKey on their broadcast. When the actions change the path or the project
+// of the channel, it edits the text that names the old path, and heals the tombstone at
+// the new place with the defaults, as an apply of the rename or move with no picks
+// does. pass is what PrepareDispatch prepared, or nil.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -71,7 +72,7 @@ func (s *Service) PrepareDispatch(
 	key channel.Key,
 	acts ...channel.Action,
 ) (*TextPass, error) {
-	p, err := s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+	p, err := s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
 		return s.dispatchChannelPaths(ctx, snap, key, acts)
 	})
 	if errors.Is(err, query.ErrNotFound) {
@@ -87,45 +88,28 @@ func (s *Service) dispatchChannelPaths(
 	snap gorp.Snapshot,
 	key channel.Key,
 	acts []channel.Action,
-) (change, error) {
+) (*changes, error) {
 	var prev channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
 		Where(channel.MatchKeys(key)).
 		Entry(&prev).
 		Exec(ctx, snap); err != nil {
-		return change{}, err
+		return nil, err
 	}
 	next, err := channel.Reduce(prev, acts...)
 	if err != nil {
-		return change{}, err
+		return nil, err
 	}
-	name := norm.NFC.String(next.Name)
-	if sameGroup(prev.Group, next.Group) {
-		return s.renamePaths(ctx, snap, key, name)
+	next.Name = norm.NFC.String(next.Name)
+	next, _, err = s.cfg.Channel.Place(ctx, snap, prev, next)
+	if errors.Is(err, validate.ErrValidation) {
+		// The channel writer refuses the move with this error.
+		return &changes{}, nil
 	}
-	if next.Group != nil {
-		exists, err := s.cfg.Group.NewRetrieve().
-			Where(group.MatchKeys(*next.Group)).
-			Exists(ctx, snap)
-		if err != nil || !exists {
-			// The channel writer refuses a move into a folder that does not exist.
-			return change{}, err
-		}
-	}
-	c, err := s.movePaths(ctx, snap, []channel.Key{key}, next.Group)
-	if err != nil || name == prev.Name {
-		return c, err
-	}
-	from, err := folderPath(ctx, snap, prev.Group)
 	if err != nil {
-		return change{}, err
+		return nil, err
 	}
-	to, err := folderPath(ctx, snap, next.Group)
-	if err != nil {
-		return change{}, err
-	}
-	c.channels[key] = pathMove{from: join(from, prev.Name), to: join(to, name)}
-	return c, nil
+	return s.channelPaths(ctx, snap, channelEdit{prev: prev, next: next})
 }
 
 // sameGroup reports whether a and b name the same folder, or both name none.

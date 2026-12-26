@@ -72,7 +72,7 @@ var _ = Describe("Dispatch text checks", func() {
 			Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
 			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, a.Base().Key))
 			Expect(ok).To(BeTrue())
-			Expect(src).To(Equal(raw))
+			Expect(src.Source).To(Equal(raw))
 		},
 		Entry("a rename to its own name", func(ch channel.Channel) channel.Action {
 			return channel.NewRenameAction(channel.RenamePayload{Name: ch.Name})

@@ -12,6 +12,7 @@ package channel_test
 import (
 	"encoding/json/v2"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,7 +60,7 @@ var _ = Describe("Link checks", func() {
 	}
 	load := func(ctx SpecContext, data []byte) (checkFile, error) {
 		GinkgoHelper()
-		r := svc.NewLinkReader(ctx, db, nil)
+		r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
 		var f checkFile
 		Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
 		return f, r.Err()

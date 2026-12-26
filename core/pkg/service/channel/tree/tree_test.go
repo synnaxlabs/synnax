@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -199,11 +201,11 @@ var _ = Describe("Service", Ordered, func() {
 					context.Context,
 					gorp.Snapshot,
 					resource.ID,
-				) (string, bool, error) {
+				) (resolver.Text, bool, error) {
 					if failing.Load() {
-						return "", false, errRead
+						return resolver.Text{}, false, errRead
 					}
-					return "x := " + ch.Name, true, nil
+					return resolver.Text{Source: "x := " + ch.Name}, true, nil
 				},
 			}
 			failingSvc := MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
@@ -421,6 +423,33 @@ var _ = Describe("Service", Ordered, func() {
 				[]resource.ID{channel.ResourceID(live.Key())},
 				effects,
 			)).To(Equal([]impact.Entry{entryOf(dead, g.Name+"."+dead.Name)}))
+		})
+	})
+
+	Describe("TombstoneEntries", func() {
+		It("Should list each tombstone with its path", func(ctx SpecContext) {
+			outer := createFolder(ctx, nil)
+			inner := createFolder(ctx, &outer)
+			dead := create(ctx, UniqueChannelName(), inner)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			Expect(svc.TombstoneEntries(ctx, db, dead.Key())).
+				To(Equal([]impact.Entry{{
+					Record: dead.ResourceID(),
+					Effect: impact.EffectDelete,
+					Path:   new(outer.Name + "." + inner.Name + "." + dead.Name),
+				}}))
+		})
+
+		It("Should list nothing for no keys", func(ctx SpecContext) {
+			Expect(svc.TombstoneEntries(ctx, db)).To(BeEmpty())
+		})
+
+		It("Should fail for a channel with no tombstone", func(ctx SpecContext) {
+			live := create(ctx, UniqueChannelName(), createFolder(ctx, nil))
+			Expect(svc.TombstoneEntries(ctx, db, live.Key())).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

@@ -87,7 +87,7 @@ func (i programImport) open(
 		snap:          snap,
 		clocks:        clocks,
 		names: importNames{
-			Resolver: resolver.New(i.channels, snap),
+			Resolver: resolver.New(i.channels, snap, nil),
 			gone:     make(map[string]channel.Key),
 			stands:   make(map[channel.Key]channel.Key),
 			shared:   make(set.Set[string]),

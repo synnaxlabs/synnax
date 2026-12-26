@@ -191,6 +191,8 @@ A channel of any data type can store its samples or be virtual.
 - Each name is unique in its group. Two channels in different groups can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
+- A name at the top level of a project cannot be at the top level of the Core-wide part.
+  Two projects can have the same name at their top levels.
 
 The Core stores each name in Unicode Normalization Form C (NFC), so two names that
 differ only in their Unicode form are the same name.
@@ -219,6 +221,23 @@ such as `next`. For example, `'PT-01'`.
   <Problem.Cause>
     Another channel or a group in the same group has this name. The top level counts as
     one group.
+  </Problem.Cause>
+  <Problem.Fix>
+    Select a different name, or put the channel or the group in another group.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "a channel named <name> already exists in the Core-wide part",
+    "a channel named <name> already exists in the project <project>",
+    "a group named <name> already exists in the Core-wide part",
+    "a group named <name> already exists in the project <project>",
+  ]}
+>
+  <Problem.Cause>
+    A project and the Core-wide part cannot have the same name at their top levels. The
+    error says which one has the name.
   </Problem.Cause>
   <Problem.Fix>
     Select a different name, or put the channel or the group in another group.

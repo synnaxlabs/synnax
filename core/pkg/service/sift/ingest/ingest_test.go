@@ -31,6 +31,7 @@ import (
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
@@ -756,6 +757,33 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Validate", func() {
+		It("Should name the projects of two channels at one path", func(
+			ctx SpecContext,
+		) {
+			var keys channel.Keys
+			var stands []string
+			for range 2 {
+				p := project.Project{
+					Key: uuid.New(), Name: "stand_" + uuid.New().String()[:8],
+				}
+				Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+					To(Succeed())
+				ch := channel.Channel{
+					Name: "pt_01", DataType: telem.Float64T, Project: &p.Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				keys = append(keys, ch.Key())
+				stands = append(stands, "pt_01 in project "+p.Name)
+			}
+			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(MatchError(SatisfyAll(
+				ContainSubstring(stands[0]),
+				ContainSubstring(stands[1]),
+				ContainSubstring("have one name"),
+			)))
+		})
+
 		It("Should refuse two channels with one name, by their paths", func(
 			ctx SpecContext,
 		) {

@@ -187,7 +187,7 @@ var _ = Describe("Text holder", func() {
 				Expect(healed.Reads).To(Equal([]channel.Key{live.Key()}))
 				text, ok := MustSucceed2(svc.ReadText(ctx, db, c.Key))
 				Expect(ok).To(BeTrue())
-				Expect(text).To(Equal("return " + data.Name))
+				Expect(text.Source).To(Equal("return " + data.Name))
 			},
 		)
 
@@ -303,14 +303,14 @@ var _ = Describe("Text holder", func() {
 			c := create(ctx, "return "+data.Name)
 			got, ok := MustSucceed2(svc.ReadText(ctx, db, c.Key))
 			Expect(ok).To(BeTrue())
-			Expect(got).To(Equal("return " + data.Name))
+			Expect(got.Source).To(Equal("return " + data.Name))
 		})
 
 		It("Should hold no text for a calculation that does not exist", func(
 			ctx SpecContext,
 		) {
 			got, ok := MustSucceed2(svc.ReadText(ctx, db, uuid.New()))
-			Expect(got).To(BeEmpty())
+			Expect(got).To(BeZero())
 			Expect(ok).To(BeFalse())
 		})
 	})
@@ -448,7 +448,7 @@ var _ = Describe("Text holder", func() {
 			GinkgoHelper()
 			src, ok := MustSucceed2(svc.ReadText(ctx, db, k))
 			Expect(ok).To(BeTrue())
-			return src
+			return src.Source
 		}
 		output := func(ctx SpecContext, c calculation.Calculation) channel.Channel {
 			GinkgoHelper()

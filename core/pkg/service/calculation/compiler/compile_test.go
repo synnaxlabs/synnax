@@ -644,7 +644,7 @@ var _ = Describe("Check", func() {
 		c calculation.Calculation,
 	) error {
 		GinkgoHelper()
-		a := compiler.NewAnalyzer(resolver.New(channelSvc, db), db)
+		a := compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db)
 		result := MustSucceed(a.AnalyzeExpression(
 			ctx,
 			out,
@@ -719,8 +719,10 @@ var _ = Describe("Check", func() {
 			Expression: target.Name + " = 1.0\nreturn 2.0",
 			Output:     out.Key(),
 		}
-		result := MustSucceed(compiler.NewAnalyzer(resolver.New(channelSvc, db), db).
-			AnalyzeExpression(ctx, out, c.Expression, false))
+		result := MustSucceed(
+			compiler.NewAnalyzer(resolver.ByReader(channelSvc, db), db).
+				AnalyzeExpression(ctx, out, c.Expression, false),
+		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).
 				Rename(ctx, target.Key(), target.Name+"x", false)

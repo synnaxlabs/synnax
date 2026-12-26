@@ -62,7 +62,10 @@ func (s *Server) Hover(
 	// A dotted name is a channel or a member of an imported module, which the word
 	// hovers. A segment alone names neither.
 	if p, ok := d.pathAt(params.Position); ok {
-		scope := s.hoverScope(d, params.Position)
+		scope, err := s.hoverScope(ctx, d, params.Position)
+		if err != nil {
+			return nil, err
+		}
 		if h := s.channelHover(ctx, scope, p.name); h != nil {
 			return h, nil
 		}
@@ -137,14 +140,12 @@ func (s *Server) Hover(
 		contents = s.getHoverContents(word)
 	}
 	if contents == "" {
-		var scopeAtCursor *symbol.Symbol
-		if d.IR.Symbols != nil {
-			scopeAtCursor = d.findScopeAtPosition(params.Position)
-		} else {
-			scopeAtCursor = s.cfg.NewRoot()
+		scope, err := s.hoverScope(ctx, d, params.Position)
+		if err != nil {
+			return nil, err
 		}
 		contents = s.getUserSymbolHover(
-			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+			ctx, scope, qualifiedWord, d.calleeAt(params.Position),
 		)
 	}
 
@@ -610,12 +611,17 @@ func variableTypeDetail(sym *symbol.Symbol) string {
 	}
 }
 
-// hoverScope returns the scope at pos, or a new root for a document with no symbols.
-func (s *Server) hoverScope(d *document, pos protocol.Position) *symbol.Symbol {
+// hoverScope returns the scope at pos, or the root of a document with no symbols.
+func (s *Server) hoverScope(
+	ctx context.Context,
+	d *document,
+	pos protocol.Position,
+) (*symbol.Symbol, error) {
 	if d.IR.Symbols != nil {
-		return d.findScopeAtPosition(pos)
+		return d.findScopeAtPosition(pos), nil
 	}
-	return s.cfg.NewRoot()
+	root, _, err := s.documentRoot(ctx, d.URI)
+	return root, err
 }
 
 // channelHover returns the hover of the channel that n names in scope, or nil when n

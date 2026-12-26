@@ -166,7 +166,7 @@ var _ = Describe("CompileConsistent", func() {
 			lookups *resolver.Lookups,
 		) (*symbol.Symbol, error) {
 			compiles++
-			sym, err := resolver.NewChecked(svc, snap, lookups).
+			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
 				Resolve(ctx, "checked_rename_ch")
 			if compiles == 1 {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -192,7 +192,7 @@ var _ = Describe("CompileConsistent", func() {
 			lookups *resolver.Lookups,
 		) (*symbol.Symbol, error) {
 			compiles++
-			sym, err := resolver.NewChecked(svc, snap, lookups).
+			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
 				ResolveKey(ctx, uint32(ch.Key()))
 			if compiles == 1 {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -218,7 +218,7 @@ var _ = Describe("CompileConsistent", func() {
 			lookups *resolver.Lookups,
 		) (*symbol.Symbol, error) {
 			compiles++
-			sym, err := resolver.NewChecked(svc, snap, lookups).
+			sym, err := resolver.NewChecked(svc, snap, nil, lookups).
 				Resolve(ctx, "checked_later_ch")
 			if compiles == 1 {
 				ch = createChannel(ctx, "checked_later_ch")

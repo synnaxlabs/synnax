@@ -109,25 +109,63 @@ var _ = Describe("NewDocumentRoot", func() {
 		Entry("a function block", blockURI, "return sensor"),
 	)
 
-	It("Should not build a document root for hover or for completion of a name", func(
-		ctx SpecContext,
-	) {
-		var calls atomic.Int32
-		server, _, _ := SetupTestServerWithClient(lsp.Config{
-			NewRoot: newRoot,
-			NewDocumentRoot: func(
-				context.Context,
-				uri.URI,
-			) (*symbol.Symbol, lsp.Check, error) {
-				calls.Add(1)
-				return newRoot(), nil, nil
+	Describe("Completion and hover of a name", func() {
+		// unparsed holds a body that does not close, so an analysis gives no symbols.
+		const unparsed = "func f() f32 { return stand.sensor"
+		var failed atomic.Bool
+		setup := func(ctx SpecContext, content string) *lsp.Server {
+			GinkgoHelper()
+			failed.Store(false)
+			server, _, _ := SetupTestServerWithClient(lsp.Config{
+				NewRoot: func() *symbol.Symbol { return NewRoot(StaticResolver{sensor}) },
+				NewDocumentRoot: func(
+					_ context.Context,
+					doc uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					Expect(doc).To(Equal(programURI))
+					if failed.Load() {
+						return nil, nil, errors.New("record read failed")
+					}
+					return newRoot(), nil, nil
+				},
+			})
+			OpenArcDocument(server, ctx, programURI, content)
+			return server
+		}
+
+		DescribeTable(
+			"Should offer the channels of the root of the document",
+			func(ctx SpecContext, content string) {
+				server := setup(ctx, content)
+				items := Completion(server, ctx, programURI, 0, 27).Items
+				Expect(HasCompletion(items, "stand.sensor")).To(BeTrue())
 			},
+			Entry("in a text that parses", "func f() f32 { return stand.sensor }"),
+			Entry("in a text that does not parse", unparsed),
+		)
+
+		It("Should hover a channel of the root of a document that does not parse", func(
+			ctx SpecContext,
+		) {
+			server := setup(ctx, unparsed)
+			Expect(HoverContents(Hover(server, ctx, programURI, 0, 30))).
+				To(ContainSubstring("stand.sensor"))
 		})
-		OpenArcDocument(server, ctx, programURI, "func f() f32 { return sensor }")
-		Expect(calls.Load()).To(BeEquivalentTo(1))
-		Completion(server, ctx, programURI, 0, 25)
-		Hover(server, ctx, programURI, 0, 25)
-		Expect(calls.Load()).To(BeEquivalentTo(1))
+
+		It(
+			"Should offer nothing and fail a hover when the root of the document fails",
+			func(
+				ctx SpecContext,
+			) {
+				server := setup(ctx, unparsed)
+				failed.Store(true)
+				Expect(Completion(server, ctx, programURI, 0, 27).Items).To(BeEmpty())
+				Expect(server.Hover(ctx, &protocol.HoverParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: programURI},
+					Position:     protocol.Position{Line: 0, Character: 30},
+				})).Error().To(MatchError("record read failed"))
+			},
+		)
 	})
 
 	Describe("Completion of an import path", func() {

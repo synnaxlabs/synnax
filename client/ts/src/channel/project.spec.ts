@@ -11,8 +11,8 @@ import { DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { NotFoundError, ValidationError } from "@/index";
-import type { project } from "@/project";
+import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
+import { project } from "@/project";
 import {
   countRequests,
   createTestClient,
@@ -24,15 +24,29 @@ import {
 
 const client = createTestClient();
 
-const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
-  const folder = await client.groups.create({ name: id.create(), scope: "channel" });
-  const ch = await client.channels.create({
-    name: `ch_${id.create()}`,
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    group: folder.key,
+const virtual = (name: string): channel.New => ({
+  name,
+  dataType: DataType.FLOAT32,
+  virtual: true,
+});
+
+/** Creates a channel in a new folder, at the top of the project when one is given. */
+const createAt = async (
+  folder: string,
+  name: string,
+  parent?: project.Project,
+): Promise<channel.Channel> => {
+  const { key: group } = await client.groups.create({
+    name: folder,
+    scope: "channel",
+    parent: parent == null ? undefined : project.resourceID(parent.key),
   });
-  return { ch, path: `${folder.name}.${ch.name}` };
+  return await client.channels.create({ ...virtual(name), group });
+};
+
+const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
+  const [folder, name] = [id.create(), `ch_${id.create()}`];
+  return { ch: await createAt(folder, name), path: `${folder}.${name}` };
 };
 
 describe("a channel lookup in a project", () => {
@@ -116,6 +130,108 @@ describe("a channel lookup in a project", () => {
         expect(named).toHaveLength(0);
       },
     );
+  });
+
+  describe("channels of two projects", () => {
+    const [pressure, facility] = [`pressure_${id.create()}`, `facility_${id.create()}`];
+    const path = `${pressure}.pt_01`;
+    let stand3: project.Project;
+    let stand4: project.Project;
+    let in3: channel.Channel;
+    let in4: channel.Channel;
+    let coreWide: channel.Channel;
+    beforeAll(async () => {
+      stand3 = await client.projects.create({ name: `stand_3_${id.create()}` });
+      stand4 = await client.projects.create({ name: `stand_4_${id.create()}` });
+      in3 = await createAt(pressure, "pt_01", stand3);
+      in4 = await createAt(pressure, "pt_01", stand4);
+      coreWide = await createAt(facility, "pt_01");
+    });
+
+    it("should find a different channel at each path", async () => {
+      const at3 = await client.channels.retrieve(path, { project: stand3 });
+      const at4 = await client.channels.retrieve(path, { project: stand4 });
+      const wide = await client.channels.retrieve(`${facility}.pt_01`);
+      expect([at3.key, at4.key, wide.key]).toEqual([in3.key, in4.key, coreWide.key]);
+      expect(new Set([in3.key, in4.key, coreWide.key]).size).toEqual(3);
+    });
+
+    it("should return the project of each channel", async () => {
+      const keys = [in3.key, in4.key, coreWide.key];
+      const found = await createTestClient().channels.retrieve(keys);
+      expect(found.map((ch) => ch.project)).toEqual([
+        stand3.key,
+        stand4.key,
+        undefined,
+      ]);
+    });
+
+    it("should refuse a path in two projects when no project is given", async () => {
+      await expect(client.channels.retrieve(path)).rejects.toThrow(MultipleFoundError);
+    });
+
+    it("should refuse a Core-wide folder of a name that a project holds", async () => {
+      await expect(
+        client.groups.create({ name: pressure, scope: "channel" }),
+      ).rejects.toThrow(/a group named .* already exists in the project stand_/);
+    });
+
+    it("should create a channel at the top of a project", async () => {
+      const name = `ch_${id.create()}`;
+      const ch = await client.channels.create({
+        ...virtual(name),
+        project: stand3.key,
+      });
+      expect(ch.project).toEqual(stand3.key);
+      const found = await client.channels.retrieve(name, { project: stand3 });
+      expect(found.key).toEqual(ch.key);
+      await expect(client.channels.retrieve(name, { project: stand4 })).rejects.toThrow(
+        NotFoundError,
+      );
+    });
+
+    it("should look up each cached path in its own project", async () => {
+      for (const [project, ch] of [
+        [stand3, in3],
+        [stand4, in4],
+      ] as const) {
+        const [found] = await client.channels.lookUp([path], { project });
+        expect(found.key).toEqual(ch.key);
+      }
+    });
+
+    it("should make the output of a calculation at the top of a project", async () => {
+      const name = `calc_${id.create()}`;
+      const { output } = await client.calculations.create({
+        name,
+        expression: `return ${path} * 2`,
+        project: stand3.key,
+      });
+      const found = await client.channels.retrieve(name, { project: stand3 });
+      expect(found.key).toEqual(output);
+      expect(found.project).toEqual(stand3.key);
+    });
+
+    it("should keep a live list of the channels of a project", async () => {
+      await waitForStreamLive(client.connection);
+      const list = client.channels.watch({ where: { projects: [stand4.key] } });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const keys = () => (list.getCached()?.records ?? []).map(({ key }) => key);
+        await expect.poll(keys).toEqual([in4.key]);
+        const other = createTestClient();
+        const ch = await other.channels.create({
+          ...virtual(`ch_${id.create()}`),
+          project: stand4.key,
+        });
+        await expect.poll(keys).toContain(ch.key);
+        await other.channels.delete(ch.key);
+        await expect.poll(keys).toEqual([in4.key]);
+      } finally {
+        off();
+      }
+    });
   });
 
   describe("a project that does not exist", () => {

@@ -10,24 +10,41 @@
 package impact_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// tombstoneKeys returns the key of each deleted channel that db keeps a tombstone of.
+func tombstoneKeys(ctx context.Context, db *gorp.DB) []channel.Key {
+	GinkgoHelper()
+	var dead []channel.Tombstone
+	Expect(gorp.BindValues(
+		gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &dead,
+	).Exec(ctx, db)).To(Succeed())
+	return lo.Map(dead, func(t channel.Tombstone, _ int) channel.Key { return t.Key })
+}
 
 var _ = Describe("Delete of a project", Ordered, func() {
 	var (
@@ -281,6 +298,151 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		))
 		Expect(plan.Entries).To(BeEmpty())
 		Expect(apply(ctx, id, impact.ApplyOptions{})).To(Succeed())
+	})
+
+	Describe("Channels", func() {
+		createFolder := func(ctx SpecContext, name string, parent resource.ID) group.Group {
+			GinkgoHelper()
+			g := group.Group{Name: name, Scope: resource.TypeChannel, Parent: &parent}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Group.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			return g
+		}
+		create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+			GinkgoHelper()
+			ch.DataType = telem.Float32T
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		// show creates a log in the project p that shows ch.
+		show := func(ctx SpecContext, p *project.Key, ch channel.Channel) log.Key {
+			GinkgoHelper()
+			l := defaults.Fill(log.Log{
+				Name:     channeltestutil.UniqueChannelName(),
+				Project:  p,
+				Channels: []log.ChannelEntry{{Channel: ch.Key()}},
+			})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Log.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+			return l.Key
+		}
+		// deleteShown creates ch, shows it in a log of the project p, and deletes it,
+		// which leaves a tombstone of its path.
+		deleteShown := func(
+			ctx SpecContext,
+			p *project.Key,
+			ch channel.Channel,
+		) channel.Channel {
+			GinkgoHelper()
+			ch = create(ctx, ch)
+			show(ctx, p, ch)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Expect(tombstoneKeys(ctx, db)).To(ContainElement(ch.Key()))
+			return ch
+		}
+		channelExists := func(ctx SpecContext, k channel.Key) bool {
+			GinkgoHelper()
+			return MustSucceed(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(k)).
+				Exists(ctx, db))
+		}
+
+		It("Should delete a task of the project before the channel that it holds", func(
+			ctx SpecContext,
+		) {
+			stand3 := createProject(ctx)
+			held := create(ctx, channel.Channel{Name: "pt_01", Project: stand3})
+			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+			tsk := modbustestutil.NewReadTask(dev.Key, held.Key())
+			tsk.Project = stand3
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Modbus.Servers.NewWriter(tx).
+					Create(ctx, &dev); err != nil {
+					return err
+				}
+				return layer.Task.NewWriter(tx).Create(ctx, &tsk)
+			})).To(Succeed())
+			Expect(apply(ctx, project.ResourceID(*stand3), impact.ApplyOptions{})).
+				To(Succeed())
+			Expect(taskExists(ctx, tsk.Key)).To(BeFalse())
+			Expect(channelExists(ctx, held.Key())).To(BeFalse())
+		})
+
+		DescribeTable(
+			"Should delete the channels, folders, and tombstones of the project",
+			func(ctx SpecContext, planned bool) {
+				stand3 := createProject(ctx)
+				stand4 := createProject(ctx)
+				id := project.ResourceID(*stand3)
+				outer := createFolder(ctx, "pressure", id)
+				inner := createFolder(ctx, "tank", outer.ResourceID())
+				held := create(ctx, channel.Channel{Name: "pt_01", Group: &inner.Key})
+				shown := show(ctx, stand4, held)
+				top := create(ctx, channel.Channel{Name: "pt_02", Project: stand3})
+				deadIn := deleteShown(
+					ctx, stand4, channel.Channel{Name: "pt_03", Group: &inner.Key},
+				)
+				deadTop := deleteShown(
+					ctx, stand4, channel.Channel{Name: "pt_04", Project: stand3},
+				)
+				other := create(ctx, channel.Channel{Name: "pt_02", Project: stand4})
+				var opts impact.ApplyOptions
+				if planned {
+					plan := MustSucceed(layer.Impact.Plan(
+						ctx, db, []resource.ID{id}, impact.PlanOptions{},
+					))
+					Expect(effects(plan)).To(SatisfyAll(
+						HaveKeyWithValue(held.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(top.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(outer.ResourceID(), impact.EffectCascade),
+						HaveKeyWithValue(inner.ResourceID(), impact.EffectCascade),
+						Not(ContainElement(impact.EffectRestrict)),
+						Not(HaveKey(other.ResourceID())),
+					))
+					Expect(plan.Entries).To(ContainElements(
+						impact.Entry{
+							Record: deadIn.ResourceID(),
+							Effect: impact.EffectDelete,
+							Path:   new("pressure.tank.pt_03"),
+						},
+						impact.Entry{
+							Record: deadTop.ResourceID(),
+							Effect: impact.EffectDelete,
+							Path:   new("pt_04"),
+						},
+					))
+					opts.Token = plan.Token
+				}
+				Expect(apply(ctx, id, opts)).To(Succeed())
+				Expect(projectExists(ctx, *stand3)).To(BeFalse())
+				Expect(channelExists(ctx, held.Key())).To(BeFalse())
+				Expect(channelExists(ctx, top.Key())).To(BeFalse())
+				Expect(channelExists(ctx, other.Key())).To(BeTrue())
+				Expect(MustSucceed(layer.Group.NewRetrieve().
+					Where(group.MatchKeys(outer.Key, inner.Key)).
+					Count(ctx, db))).To(BeZero())
+				Expect(tombstoneKeys(ctx, db)).ToNot(ContainElement(
+					BeElementOf(held.Key(), deadIn.Key(), deadTop.Key()),
+				))
+				// The log of the other project keeps its link and shows a deleted
+				// channel.
+				var l log.Log
+				Expect(layer.Log.NewRetrieve().
+					Where(log.MatchKeys(shown)).
+					Entry(&l).
+					Exec(ctx, db)).To(Succeed())
+				Expect(l.Channels).
+					To(ConsistOf(HaveField("Channel", Equal(held.Key()))))
+			},
+			Entry("with the token of a plan", true),
+			Entry("with no plan", false),
+		)
 	})
 
 	Describe("A program", func() {

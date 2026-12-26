@@ -89,13 +89,44 @@ func SiblingError(err error) error {
 	case s.Project != uuid.Nil() && held.Project == uuid.Nil():
 		where = " in the Core-wide part"
 	}
-	return validate.PathedError(validate.WithCause(
-		err,
+	return validate.PathedError(siblingText(err, clash, s, where), "name")
+}
+
+// siblingText returns the validation error of cause, the clash of s, whose holder is at
+// where.
+func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) error {
+	return validate.WithCause(
+		cause,
 		"%s named %s already exists%s",
 		kindOf(resource.Type(clash.Holder.Table)),
 		s.Name,
 		where,
-	), "name")
+	)
+}
+
+// NameProject returns err, an error of SiblingError for a Core-wide name that a project
+// holds, with the name of the project in its text. name returns that name, or false to
+// leave the text as it is. NameProject returns any other error unchanged, and calls
+// name for none.
+func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
+	var (
+		clash gorp.UniqueError
+		path  validate.PathError
+	)
+	if !errors.As(err, &clash) || !errors.As(err, &path) {
+		return err
+	}
+	s, ok := clash.Value.(Sibling)
+	held, _ := clash.Held.(Sibling)
+	if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
+		return err
+	}
+	project, ok := name(held.Project)
+	if !ok {
+		return err
+	}
+	path.Err = siblingText(err, clash, s, " in the project "+project)
+	return path
 }
 
 // kindOf returns the words for a record of type t, with their article.
@@ -243,9 +274,10 @@ func (s *Service) CheckRename(
 }
 
 // CheckMove returns the error that Writer.SetParent of the groups keys to the group
-// parent, or to the top for nil, returns for a name that a member or a group in parent
-// holds, or that two of the groups share, as seen by snap. It passes over a name whose
-// holder allowed refuses, as CheckRename does. A nil allowed accepts each record.
+// parent, or for nil to the TopParent of each, returns for a name that a member or a
+// group there holds, or that two of the groups share, as seen by snap. It passes over a
+// name whose holder allowed refuses, as CheckRename does. A nil allowed accepts each
+// record.
 func (s *Service) CheckMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -261,9 +293,13 @@ func (s *Service) CheckMove(
 		return err
 	}
 	for i := range moving {
-		moving[i].Parent = nil
 		if parent != nil {
 			moving[i].Parent = new(ResourceID(*parent))
+			continue
+		}
+		var err error
+		if moving[i].Parent, err = topParent(ctx, snap, moving[i]); err != nil {
+			return err
 		}
 	}
 	return SiblingError(

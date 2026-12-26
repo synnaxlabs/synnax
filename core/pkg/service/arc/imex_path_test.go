@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -98,6 +99,28 @@ var _ = Describe("ImEx paths", func() {
 		expected := "func f() f32 { return " + folder + "." + name + " }"
 		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 		Expect(rawOf(b)).To(Equal(expected))
+	})
+
+	It("Should read a bare name past a channel of a project, since an import is "+
+		"Core-wide", func(ctx SpecContext) {
+		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		createIn(ctx, folder, name)
+		stand := project.Project{Name: "stand_" + rand.Text()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projectSvc.NewWriter(tx).Create(ctx, &stand); err != nil {
+				return err
+			}
+			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Project:  &stand.Key,
+			})
+		})).To(Succeed())
+		text := func(name string) string { return "func f() f32 { return " + name + " }" }
+		b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text(name))
+		Expect(rawOf(b)).To(Equal(text(folder + "." + name)))
+		Expect(warnings(ctx, b.Name)).To(BeEmpty())
 	})
 
 	It("Should write in quotes the path of a channel in a folder with a space", func(

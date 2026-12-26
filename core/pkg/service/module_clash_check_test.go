@@ -43,7 +43,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 		Expect(arc.CompileText(
 			ctx,
 			arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
-			symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)),
+			symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)),
 		)).Error().ToNot(HaveOccurred())
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
 	})
@@ -64,7 +64,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 					Body: ir.Body{Raw: sourceOf(ctx, n, arcs[0])},
 				},
 			},
-		}, symboltestutil.NewRoot(resolver.New(l.Channel, n.DB)))).
+		}, symboltestutil.NewRoot(resolver.New(l.Channel, n.DB, nil)))).
 			Error().ToNot(HaveOccurred())
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math_2"))
 	})
