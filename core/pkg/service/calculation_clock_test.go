@@ -520,7 +520,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Expect(description).To(ContainSubstring(use))
 		}
 		for _, view := range []string{
-			"lineplot",
+			"line plot",
 			"log ",
 			"nodes.config.channel",
 			"rows.cells.config.state channel",
@@ -1183,7 +1183,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Description).To(ContainSubstring(
 			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
 				"it. These use it: Arc \"automation\" at line 4, column 1, " +
-				"channel \"shared\" (index), lineplot \"plot\" (channels).",
+				"channel \"shared\" (index), line plot \"plot\" (channels).",
 		))
 	})
 

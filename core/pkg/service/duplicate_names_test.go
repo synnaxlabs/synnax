@@ -234,10 +234,9 @@ var _ = Describe("Duplicate names of an older release", func() {
 		l := MustOpenContext(layer.Open(ctx, n))
 		description := told(ctx, l)[0].Description
 		for _, t := range types {
-			noun := strings.ReplaceAll(string(t), "_", " ")
-			Expect(description).To(ContainSubstring(
-				fmt.Sprintf("\n- %s `Fridge` is now `Fridge (1)`", noun),
-			))
+			Expect(description).To(ContainSubstring(fmt.Sprintf(
+				"\n- %s `Fridge` is now `Fridge (1)`", resource.Noun(t),
+			)))
 		}
 	})
 })

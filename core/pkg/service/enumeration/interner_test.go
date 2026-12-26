@@ -90,6 +90,7 @@ var _ = Describe("Interner", func() {
 			}))
 			second := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{other}))
 			Expect(second.Key).ToNot(Equal(first.Key))
+			Expect(second.Name).To(Equal("Valve (1)"))
 			Expect(added(ctx)).To(Equal(2))
 		},
 		Entry("in value", enumeration.Entry{Key: "off", Value: 1, Name: "Off"}),
