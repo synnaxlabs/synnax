@@ -1360,6 +1360,7 @@ TEST_F(DrainerTest, DrainsTimeGroupsOlderThanTheStoredSamples) {
     const auto other = create_stored_channel(*this->client);
     this->store_timed({this->data.key}, {start + 10 * x::telem::SECOND}, 9);
     std::vector<Spooled> frames;
+    frames.reserve(3);
     for (int i = 0; i < 3; i++)
         frames.push_back(this->split_frame(
             other,
@@ -1386,6 +1387,7 @@ TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     // The Core stores the time of the first group of the last frame, not of its second.
     this->store_timed({this->data.key}, {start + 3 * x::telem::SECOND}, 39);
     std::vector<Spooled> frames;
+    frames.reserve(4);
     for (int i = 0; i < 4; i++)
         frames.push_back(this->split_frame(
             other,
