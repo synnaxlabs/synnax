@@ -33,6 +33,11 @@ func NewCmd(serviceDir func() (string, error)) *cobra.Command {
 See each sub-command's help for details on how to use them.`,
 		Args: cobra.NoArgs,
 	}
+	group.AddCommand(newCACmd(), newNodeCmd(), newCodeCmd(serviceDir))
+	return group
+}
+
+func newCACmd() *cobra.Command {
 	caCmd := &cobra.Command{
 		Use:   "ca",
 		Short: "Generate a self-signed CA certificate",
@@ -59,6 +64,11 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateCAPair()
 		},
 	}
+	AddFlags(caCmd)
+	return caCmd
+}
+
+func newNodeCmd() *cobra.Command {
 	nodeCmd := &cobra.Command{
 		Use:   "node",
 		Short: "Generate a self-signed node certificate",
@@ -96,6 +106,11 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateNodePair()
 		},
 	}
+	AddFlags(nodeCmd)
+	return nodeCmd
+}
+
+func newCodeCmd(serviceDir func() (string, error)) *cobra.Command {
 	codeCmd := &cobra.Command{
 		Use:   "code",
 		Short: "Show the code of the CA certificate",
@@ -125,11 +140,8 @@ See each sub-command's help for details on how to use them.`,
 			return err
 		},
 	}
-	AddFlags(caCmd)
-	AddFlags(nodeCmd)
 	AddFlags(codeCmd)
-	group.AddCommand(caCmd, nodeCmd, codeCmd)
-	return group
+	return codeCmd
 }
 
 // readCode returns the code of the CA certificate in the certificates folder.
