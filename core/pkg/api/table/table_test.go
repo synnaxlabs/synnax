@@ -312,7 +312,11 @@ var _ = Describe("Create in a group", func() {
 			return create(AuthedCtx(ctx, u), apitable.CreateRequest{
 				Tables: []table.Table{
 					defaults.Fill(
-						table.Table{Project: carried, Name: "Elsewhere", Group: &g.Key},
+						table.Table{
+							Project: carried,
+							Name:    uuid.New().String(),
+							Group:   &g.Key,
+						},
 					),
 				},
 			})

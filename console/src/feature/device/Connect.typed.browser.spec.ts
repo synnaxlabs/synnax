@@ -103,6 +103,13 @@ describe("Device.useConnectModal for RTSP", () => {
   });
 });
 
+describe("Device.useConnectModal for Allen-Bradley", () => {
+  it("should open the controller form from the picker", async () => {
+    await openPicker("logix");
+    expect(await screen.findByPlaceholderText("Controller name")).toBeTruthy();
+  });
+});
+
 describe("Device.useConnectModal for Sift", () => {
   it("should open the typed environment form from the picker", async () => {
     await openPicker("sift");

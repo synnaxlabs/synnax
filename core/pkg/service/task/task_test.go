@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -2640,9 +2641,9 @@ var _ = Describe("SyncConfigs", func() {
 		defer func() { Expect(svc.Close()).To(Succeed()) }()
 		f(svc, watched)
 	}
-	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+	createTask := func(ctx context.Context, t task.Task) task.Task {
 		GinkgoHelper()
-		t := task.Task{Type: watchedType, Name: name, Config: cfg}
+		t.Type = watchedType
 		start(
 			ctx,
 			func(svc *task.Service, _ *config.Service[kafka.WriteConfig, *kafka.WriteConfig]) {
@@ -2652,6 +2653,10 @@ var _ = Describe("SyncConfigs", func() {
 			},
 		)
 		return t
+	}
+	create := func(ctx context.Context, name string, cfg msgpack.EncodedJSON) task.Task {
+		GinkgoHelper()
+		return createTask(ctx, task.Task{Name: name, Config: cfg})
 	}
 	sync := func(ctx context.Context) {
 		GinkgoHelper()
@@ -2747,14 +2752,25 @@ var _ = Describe("SyncConfigs", func() {
 			description string,
 		) {
 			setStatus(ctx, db, stat, device, detachMessage)
-			create(
-				ctx, "Pump", msgpack.EncodedJSON{"device": device, "targets": targets},
+			projects := MustOpen(
+				project.OpenService(ctx, project.ServiceConfig{DB: db}),
 			)
+			stand3, stand4 := project.Project{Name: "stand_3"},
+				project.Project{Name: "stand_4"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := projects.NewWriter(tx)
+				return errors.Combine(w.Create(ctx, &stand3), w.Create(ctx, &stand4))
+			})).To(Succeed())
+			createTask(ctx, task.Task{
+				Name:    "Pump",
+				Project: &stand3.Key,
+				Config:  msgpack.EncodedJSON{"device": device, "targets": targets},
+			})
 			cfg := msgpack.EncodedJSON{"device": device}
 			if repaired {
 				cfg["targets"] = targets
 			}
-			create(ctx, other, cfg)
+			createTask(ctx, task.Task{Name: other, Project: &stand4.Key, Config: cfg})
 			sync(ctx)
 			Expect(reports(ctx)).To(HaveLen(reported))
 			Expect(reports(ctx)).To(HaveEach(SatisfyAll(

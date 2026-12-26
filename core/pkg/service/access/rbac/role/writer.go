@@ -43,8 +43,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 }
 
 // Create creates a new role in the database. It returns an error wrapping
-// validate.ErrValidation when a role with the key exists. The commit carries a create
-// action that holds the stored role.
+// validate.ErrValidation when a role with the key or the name exists. The commit
+// carries a create action that holds the stored role.
 func (w Writer) Create(ctx context.Context, r *Role) error {
 	if r.Key == uuid.Nil() {
 		r.Key = uuid.New()

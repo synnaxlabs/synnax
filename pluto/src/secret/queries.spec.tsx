@@ -248,15 +248,16 @@ describe("queries", () => {
           }),
         { wrapper },
       );
+      const name = `new secret ${id.create()}`;
       await act(async () => {
         await result.current.updateAsync({
-          name: "new secret",
+          name,
           source: "stored",
           value: "hunter2",
         });
       });
       assert(created != null);
-      expect(created).toMatchObject({ name: "new secret", source: "stored" });
+      expect(created).toMatchObject({ name, source: "stored" });
       expect(await client.secrets.retrieve(created.key)).toEqual(created);
     });
 

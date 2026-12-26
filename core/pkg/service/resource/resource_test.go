@@ -18,6 +18,32 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = DescribeTable("Noun", func(t resource.Type, noun string) {
+	Expect(resource.Noun(t)).To(Equal(noun))
+},
+	Entry("a CAN bus", resource.TypeCANBus, "CAN bus"),
+	Entry("an EtherCAT master", resource.TypeEtherCATMaster, "EtherCAT master"),
+	Entry("an EtherCAT slave", resource.TypeEtherCATSlave, "EtherCAT slave"),
+	Entry("an HTTP server", resource.TypeHTTPServer, "HTTP server"),
+	Entry("an ICD", resource.TypeICD, "ICD"),
+	Entry("a Kafka cluster", resource.TypeKafkaCluster, "Kafka cluster"),
+	Entry("a LabJack device", resource.TypeLabjackDevice, "LabJack device"),
+	Entry("a line plot", resource.TypeLineplot, "line plot"),
+	Entry("a Logix controller", resource.TypeLogixController, "Logix controller"),
+	Entry("a Modbus server", resource.TypeModbusServer, "Modbus server"),
+	Entry("an MQTT broker", resource.TypeMqttBroker, "MQTT broker"),
+	Entry("an NI chassis", resource.TypeNIChassis, "NI chassis"),
+	Entry("an NI device", resource.TypeNIDevice, "NI device"),
+	Entry("an OPC UA server", resource.TypeOPCUAServer, "OPC UA server"),
+	Entry("an RTSP camera", resource.TypeRTSPCamera, "RTSP camera"),
+	Entry("a Sift environment", resource.TypeSiftEnvironment, "Sift environment"),
+	Entry("a TCP server", resource.TypeTCPServer, "TCP server"),
+	Entry("a UDP socket", resource.TypeUDPSocket, "UDP socket"),
+	Entry("a WebSocket server", resource.TypeWebsocketServer, "WebSocket server"),
+	Entry("a type of one word", resource.TypeLog, "log"),
+	Entry("a type with an underscore", resource.Type("a_b"), "a b"),
+)
+
 var _ = Describe("ID", func() {
 	Describe("ParseUUIDKey", func() {
 		It("Should parse the key of an ID as a UUID", func() {

@@ -88,7 +88,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 	GinkgoHelper()
 	certPEM, keyPEM := certtestutil.NewPair()
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Plant"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -606,7 +606,7 @@ var _ = Describe("Service", func() {
 			t := task.Task{
 				Type:   sift.ScanTaskType,
 				Rack:   new(rk),
-				Name:   "Scanner",
+				Name:   "Scanner " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"rate": 1},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -639,7 +639,7 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:           certificate.Base{Name: "Client"},
+				Base:           certificate.Base{Name: uuid.New().String()},
 				Path:           "/pki/client.pem",
 				PrivateKeyFile: new("client.key"),
 				Rack:           r,
@@ -719,7 +719,7 @@ var _ = Describe("Service", func() {
 				Expect(grantCertificates(ctx, c)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
-						"certificate \"Client\" is a file of rack %d, not of %s",
+						" is a file of rack %d, not of %s",
 						other.Key,
 						rk.ResourceID(),
 					))),
@@ -732,9 +732,10 @@ var _ = Describe("Service", func() {
 			c := createCertificate(ctx)
 			Expect(grantCertificates(ctx, c.Base().Key)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"certificate \"Plant\" is stored: name its private key in secrets",
-				)),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"certificate %q is stored: name its private key in secrets",
+					c.Base().Name,
+				))),
 			))
 		})
 		It("Should return not found for a grant of a missing certificate", func(

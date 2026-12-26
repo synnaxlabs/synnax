@@ -93,7 +93,7 @@ var _ = Describe("Service", func() {
 	createRoutingKey := func(ctx SpecContext) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Routing key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))

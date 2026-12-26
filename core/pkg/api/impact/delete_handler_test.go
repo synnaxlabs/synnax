@@ -12,6 +12,7 @@ package impact_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -60,7 +61,7 @@ var _ = Describe("DeleteHandler", Ordered, func() {
 	})
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, layer)
-		proj = project.Project{Name: "stand_3"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())

@@ -331,7 +331,7 @@ var _ = Describe("Dispatch", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u, t = createUser(ctx), createDraft(ctx)
-			proj = project.Project{Name: "stand_3"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())
@@ -690,7 +690,7 @@ var _ = Describe("Retrieve", func() {
 		}
 		createICD := func() icd.ICD {
 			GinkgoHelper()
-			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{{
+			ic := icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 				Key:     uuid.New(),
 				Name:    "Setpoint",
 				Payload: icd.Payload{Variant: icd.JSONPayload{}},

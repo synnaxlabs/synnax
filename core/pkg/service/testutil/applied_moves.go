@@ -496,7 +496,7 @@ func (m Moves[K, E, A, W]) createEntry(ctx context.Context, name string) K {
 
 func (m Moves[K, E, A, W]) createProject(ctx context.Context) project.Project {
 	ginkgo.GinkgoHelper()
-	p := project.Project{Name: "destination"}
+	p := project.Project{Name: uuid.New().String()}
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.Projects.NewWriter(tx).Create(ctx, &p)
 	})).To(gomega.Succeed())

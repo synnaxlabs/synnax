@@ -171,7 +171,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a panel whose key exists", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "ignored"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			stored := panel.Panel{Name: "first", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &stored)).To(Succeed())
@@ -238,7 +238,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should give each panel its own project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "other-project"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			ps := []panel.Panel{
 				{Name: "a", Project: &proj.Key},
@@ -289,7 +289,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the panel into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			other := project.Project{Name: "destination"}
+			other := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			p := panel.Panel{Name: "moved", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())

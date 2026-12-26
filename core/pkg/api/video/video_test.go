@@ -348,7 +348,7 @@ var _ = Describe("Create in a group", func() {
 		) (apivideo.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apivideo.CreateRequest{
 				Videos: []video.Video{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				},
 			})
 		}

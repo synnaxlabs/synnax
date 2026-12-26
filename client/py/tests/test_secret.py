@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -15,7 +14,7 @@ import pytest
 import synnax as sy
 from synnax import certificate, rack, secret
 from x import filter
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 
 
 @pytest.mark.secret
@@ -64,7 +63,7 @@ class TestSecret:
         ],
     )
     def test_create_from_invalid_keywords(
-        self, client: sy.Synnax, kwargs: dict[str, Any]
+        self, client: sy.Synnax, kwargs: dict[str, str]
     ) -> None:
         """Should reject keyword arguments without a name and one value or file."""
         with pytest.raises(
@@ -74,7 +73,7 @@ class TestSecret:
                 r"and rack\."
             ),
         ):
-            client.secrets.create(**kwargs)
+            untyped(client.secrets.create)(**kwargs)
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple secrets."""

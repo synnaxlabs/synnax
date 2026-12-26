@@ -31,7 +31,7 @@ var _ = Describe("Dispatch", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		p = project.Project{Name: "Before"}
+		p = project.Project{Name: uuid.New().String()}
 		Expect(write(ctx, func(w project.Writer) error {
 			return w.Create(ctx, &p)
 		})).To(Succeed())
@@ -63,8 +63,9 @@ var _ = Describe("Dispatch", func() {
 	}
 
 	It("Should store the edited name", func(ctx SpecContext) {
-		Expect(apply(ctx, set("name", "After"))).To(Succeed())
-		Expect(retrieve(ctx)).To(Equal(project.Project{Key: p.Key, Name: "After"}))
+		name := uuid.New().String()
+		Expect(apply(ctx, set("name", name))).To(Succeed())
+		Expect(retrieve(ctx)).To(Equal(project.Project{Key: p.Key, Name: name}))
 	})
 
 	It("Should refuse a path outside the editable fields", func(ctx SpecContext) {
@@ -87,11 +88,12 @@ var _ = Describe("Dispatch", func() {
 
 	It("Should broadcast a create and an applied batch", func(ctx SpecContext) {
 		rec := record()
-		created := project.Project{Name: "Created"}
+		created := project.Project{Name: uuid.New().String()}
+		name := uuid.New().String()
 		Expect(write(ctx, func(w project.Writer) error {
 			return w.Create(ctx, &created)
 		})).To(Succeed())
-		Expect(apply(ctx, set("name", "After"))).To(Succeed())
+		Expect(apply(ctx, set("name", name))).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(Equal([]frame{
 			{
@@ -108,18 +110,19 @@ var _ = Describe("Dispatch", func() {
 				DispatchKey: "dk",
 				Seq:         frames[1].Seq,
 				ID:          frames[1].ID,
-				Actions:     []project.Action{set("name", "After")},
+				Actions:     []project.Action{set("name", name)},
 			},
 		}))
 	})
 
 	It("Should broadcast the set of a rename", func(ctx SpecContext) {
 		rec := record()
+		name := uuid.New().String()
 		Expect(write(ctx, func(w project.Writer) error {
-			return w.Rename(ctx, p.Key, "After")
+			return w.Rename(ctx, p.Key, name)
 		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].Actions).To(Equal([]project.Action{set("name", "After")}))
+		Expect(frames[0].Actions).To(Equal([]project.Action{set("name", name)}))
 	})
 })

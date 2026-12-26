@@ -324,7 +324,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // A project group with no parent is a validation error, as a project group sits only
 // under a project. The commit carries a create action that holds the stored group.
 // Create returns an error wrapping validate.ErrValidation when a group with g.Key
-// exists.
+// exists, or another one has its name in its parent.
 func (w Writer) Create(ctx context.Context, g *Group) error {
 	if g.Key == uuid.Nil() {
 		g.Key = uuid.New()
@@ -536,6 +536,7 @@ func (w Writer) parentScope(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough

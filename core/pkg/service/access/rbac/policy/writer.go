@@ -46,9 +46,10 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 }
 
 // Create creates a policy, and its commit carries a create action that holds the stored
-// policy. It returns a validation error when a policy with the key exists or the
-// policy's role does not exist. A writer that does not allow internal writes also
-// returns a validation error for an internal policy and a policy of a built-in role.
+// policy. It returns a validation error when a policy with the key or the name exists,
+// or the policy's role does not exist. A writer that does not allow internal writes
+// also returns a validation error for an internal policy and a policy of a built-in
+// role.
 func (w Writer) Create(ctx context.Context, p *Policy) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()

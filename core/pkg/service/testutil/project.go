@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -27,7 +28,7 @@ func CreateGroupInNewProject(
 	groups *group.Service,
 ) group.Group {
 	ginkgo.GinkgoHelper()
-	p := project.Project{Name: "other"}
+	p := project.Project{Name: uuid.New().String()}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projects.NewWriter(tx).Create(ctx, &p)
 	})).To(gomega.Succeed())

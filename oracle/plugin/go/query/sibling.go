@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	groupdomain "github.com/synnaxlabs/oracle/domain/group"
+	"github.com/synnaxlabs/oracle/domain/group"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
@@ -54,7 +54,7 @@ type siblingPlace struct {
 func placeOf(
 	typ resolution.Type,
 	tableName string,
-	groups *groupdomain.Data,
+	groups *group.Data,
 	ctx *resolver.Context,
 	table *resolution.Table,
 	imps *imports.Manager,
@@ -189,6 +189,13 @@ func exemption(
 	var conditions []string
 	for i, value := range exempt.Values {
 		if value.Kind == resolution.ValueKindString {
+			if i == 0 || exempt.Values[i-1].Kind == resolution.ValueKindString {
+				return "", errors.Newf(
+					"%s: @index exempt takes the name of a field before the value %q",
+					typ.QualifiedName,
+					value.StringValue,
+				)
+			}
 			continue
 		}
 		var equals *string

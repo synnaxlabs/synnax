@@ -18,6 +18,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
 import * as z from "zod";
@@ -154,7 +155,7 @@ export const renderTable = async (
 ) => {
   const created = await client.tables.create({
     project: await project(),
-    name: "Test Table",
+    name: uniqueName("Test Table"),
     ...overrides,
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({

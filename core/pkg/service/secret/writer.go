@@ -40,8 +40,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
-// a free name, such as "Overview (1)", to a secret whose name is taken.
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates and
+// its renames give a free name, such as "Overview (1)", to a secret whose name is
+// taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
 	return w
@@ -50,8 +51,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // Create creates the secret. For a stored secret, value is the plain text, which Create
 // encrypts and must not be empty. For a file secret, value must be empty. Create gives
 // a secret without a key a new one, and sets Updated. It returns an error wrapping
-// validate.ErrValidation when a secret with the key exists. The commit carries a create
-// action that holds the secret without its value.
+// validate.ErrValidation when a secret with the key or the name exists. The commit
+// carries a create action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
@@ -142,7 +143,7 @@ func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 }
 
 // Rename renames the secret with the given key by applying a set of the name. It keeps
-// the value. A writer from WithRenameIfTaken numbers a taken name.
+// the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	if w.named.RenameIfTaken {
 		free, err := w.named.FreeName(ctx, w.tx, group.Sibling{Name: name})

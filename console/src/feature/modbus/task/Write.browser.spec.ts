@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { modbus, type Synnax, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { countRequests, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
@@ -30,7 +30,12 @@ import {
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
-import { awaitTextEditingElement, commitTextEdit, getIconButton } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  getIconButton,
+  selectTestProject,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -497,6 +502,22 @@ describe("Write", () => {
         },
       ]);
       expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
+    });
+
+    it("should look up a generated name in the open project", async () => {
+      const dev = await createModbusServer(client);
+      const draft = await coilDraft(dev.key);
+      const { container, store } = await renderWrite({ client, taskKey: draft.key });
+      const project = await act(async () => await selectTestProject(store, client));
+      const count = await countRequests(client);
+      await deployAndAwaitTask(client, container, draft.key, Modbus.Task.WRITE_SCHEMAS);
+      const name = `${dev.name}_coil_output_0_cmd`;
+      const lookups = count
+        .to("/channel/retrieve")
+        // The search for a free name holds the name inside a regex.
+        .filter((req) => JSON.stringify(req).includes(`"${name}"`));
+      expect(lookups.length).toBeGreaterThan(0);
+      lookups.forEach((req) => expect(req).toMatchObject({ project }));
     });
 
     it("should number a generated name whose channel another server binds", async () => {

@@ -53,7 +53,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 }
 
 // Create creates the certificate and writes its expiry status. It returns a validation
-// error for an invalid certificate or key, or when a certificate with the key exists.
+// error for an invalid certificate or key, or when a certificate with the key or the
+// name exists.
 //
 // For a stored certificate, Create reads the details from the PEM and keeps only its
 // certificate blocks. An optional PEM privateKey must match the leaf, and Create saves

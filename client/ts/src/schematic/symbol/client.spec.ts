@@ -490,7 +490,6 @@ describe("Symbol Client", () => {
     it.runIf(runtime.RUNTIME === "node")(
       "should report a 413 without guessing the limit for a streamed bundle",
       async () => {
-        const name = `Inlet ${id.create()}`;
         const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
         const result = client.schematics.symbols.importGroup(file.stream());
         await expect(result).rejects.toBeInstanceOf(TooLargeError);
@@ -502,6 +501,7 @@ describe("Symbol Client", () => {
     );
 
     it("should import an exported bundle back as a fresh group", async () => {
+      const name = `Inlet ${id.create()}`;
       const exported = await createSymbolGroup();
       await client.schematics.symbols.create({
         name,

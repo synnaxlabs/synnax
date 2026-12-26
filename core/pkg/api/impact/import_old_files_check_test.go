@@ -121,9 +121,10 @@ var _ = Describe("Import of an old Console file", Ordered, ContinueOnFailure, fu
 			file: apiimpact.ImportFile(file),
 			params: apiimpact.ImportApplyParams{
 				ImportPlanParams: apiimpact.ImportPlanParams{
-					Filename: "Old.json",
-					Parent:   new(project.ResourceID(proj.Key)),
-					Picks:    picks,
+					Filename:      "Old.json",
+					Parent:        new(project.ResourceID(proj.Key)),
+					RenameIfTaken: true,
+					Picks:         picks,
 				},
 			},
 		}

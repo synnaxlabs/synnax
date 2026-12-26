@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -87,7 +89,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			if err := layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",

@@ -272,8 +272,8 @@ var _ = Describe("Calculation clock upgrade", func() {
 	}
 	// holder returns the text by which the warning names the record of type noun named
 	// record, which loses the channel named name that it holds through ref.
-	holder := func(noun resource.Type, record, ref, name string) string {
-		return string(noun) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
+	holder := func(t resource.Type, record, ref, name string) string {
+		return resource.Noun(t) + " \"" + record + "\" (" + ref + ", `" + name + "`)"
 	}
 	const (
 		deletedMessage = "Retired the time channels of calculated channels"
@@ -520,7 +520,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Expect(description).To(ContainSubstring(use))
 		}
 		for _, view := range []string{
-			"lineplot",
+			"line plot",
 			"log ",
 			"nodes.config.channel",
 			"rows.cells.config.state channel",
@@ -1183,7 +1183,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(ws[0].Description).To(ContainSubstring(
 			"The upgrade kept `temp_f_time`, but the calculation no longer writes to " +
 				"it. These use it: Arc \"automation\" at line 4, column 1, " +
-				"channel \"shared\" (index), lineplot \"plot\" (channels).",
+				"channel \"shared\" (index), line plot \"plot\" (channels).",
 		))
 	})
 

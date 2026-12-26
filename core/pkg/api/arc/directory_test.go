@@ -356,7 +356,7 @@ var _ = Describe("Directories", func() {
 	Describe("A move between a project and the Core-wide Arcs", func() {
 		var proj project.Project
 		BeforeEach(func(ctx SpecContext) {
-			proj = project.Project{Name: "stand_3"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Project.NewWriter(tx).Create(ctx, &proj)
 			})).To(Succeed())

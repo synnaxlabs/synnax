@@ -455,7 +455,7 @@ var _ = Describe("Channel links", func() {
 	) []any {
 		GinkgoHelper()
 		l := defaults.Fill(log.Log{
-			Name:    "Links",
+			Name:    uuid.New().String(),
 			Project: new(proj.Key),
 			Channels: []log.ChannelEntry{defaults.Fill(log.ChannelEntry{
 				Channel:  ch,

@@ -1,0 +1,155 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { logix } from "@synnaxlabs/client";
+import { Component } from "@synnaxlabs/lyra/component";
+import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
+import { List } from "@synnaxlabs/lyra/list";
+import type { Select } from "@synnaxlabs/lyra/select";
+import { Telem } from "@synnaxlabs/pluto";
+import { DataType, deep } from "@synnaxlabs/x";
+import type { FC, ReactElement } from "react";
+
+import { Controller } from "@/feature/logix/controller";
+import { newChannelName, planChannels } from "@/feature/logix/task/configure";
+import type { Side } from "@/feature/logix/task/side";
+import type { Channel } from "@/feature/logix/task/types";
+import { Device } from "@/platform/device";
+import { Task } from "@/platform/task";
+
+const COLUMNS: List.Column[] = [
+  { name: "Tag", width: "minmax(40rem, 1.5fr)", field: true },
+  { name: "Data type", width: "24rem", field: true },
+];
+
+interface FieldProps {
+  path: deep.Path<Channel>;
+}
+
+const TagField = ({ path }: FieldProps): ReactElement => {
+  const field = PForm.useField(path.tag);
+  PForm.useStatusDisplay(path.tag);
+  return (
+    <Input.Item
+      showLabel={false}
+      showHelpText={false}
+      status={field.status.variant}
+      helpText={field.status.message}
+    >
+      <Input.Text
+        value={field.value}
+        onChange={(tag) => field.onChange(tag.trim())}
+        onlyChangeOnBlur
+        preview={field.preview}
+        variant="shadow"
+        placeholder="No tag"
+        aria-label="Tag"
+      />
+    </Input.Item>
+  );
+};
+
+const dataTypeZ = logix.readChannelZ.shape.dataType;
+
+const UNSUPPORTED_DATA_TYPES = DataType.ALL.filter(
+  (d) => !dataTypeZ.safeParse(d.toString()).success,
+);
+
+const TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
+
+const DataTypeField = ({ path }: FieldProps): ReactElement => {
+  const field = PForm.useField(path.dataType);
+  return (
+    <Telem.SelectDataType
+      value={field.value}
+      onChange={(dataType: string) => field.onChange(dataTypeZ.parse(dataType))}
+      preview={field.preview}
+      hideDataTypes={UNSUPPORTED_DATA_TYPES}
+      location="bottom"
+      triggerProps={TRIGGER_PROPS}
+    />
+  );
+};
+
+export interface CreateFormParams<C extends Channel> {
+  /** The path of the channels in the task form. */
+  path: deep.Path<C[]>;
+  side: Side<C>;
+  createChannel: (channels: C[], copy?: string) => C;
+  tareable?: boolean;
+}
+
+/** @returns the channel list of a task, with a tag and a data type for each channel. */
+export const createForm = <C extends Channel>({
+  path,
+  side,
+  createChannel,
+  tareable,
+}: CreateFormParams<C>): FC => {
+  const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
+    const entry = path[itemKey];
+    const fields = deep.widen<Channel>(entry);
+    const channel = PForm.useFieldValue<C>(entry);
+    const planned = Task.usePlannedName(channel.key);
+    const name = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
+    return (
+      <Task.Views.ListChannelItem
+        {...rest}
+        itemKey={itemKey}
+        path={entry}
+        channel={side.get(channel)}
+        defaultName={planned ?? name}
+      >
+        <List.Cell>
+          <TagField path={fields} />
+        </List.Cell>
+        <List.Cell>
+          <DataTypeField path={fields} />
+        </List.Cell>
+      </Task.Views.ListChannelItem>
+    );
+  };
+  const listItem = Component.renderProp(ChannelListItem);
+
+  const Content = ({
+    device: controller,
+  }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
+    const channels = PForm.useFieldValue<C[]>(path);
+    const [plan] = Task.useChannelPlans(
+      [{ key: controller.key, bindings: controller[side.bindings], channels }],
+      (planner) => [planChannels(planner, controller, channels, side)],
+    );
+    const resolve = (c: C): Partial<C> | null =>
+      plan == null || c.disabled ? null : side.set(plan.channels.get(c.key) ?? 0);
+    return (
+      <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
+        <Task.Views.List
+          path={path}
+          createChannel={createChannel}
+          contextMenuItems={Task.readChannelContextMenuItem}
+          tareable={tareable}
+          listItem={listItem}
+          resolve={resolve}
+          columns={COLUMNS}
+          checkable
+        />
+      </Task.PlannedNames>
+    );
+  };
+  return Device.wrapTaskForm({
+    use: Controller.useConfigured,
+    resourceID: logix.controller.resourceID,
+    useConfigure: Controller.useConnectModal,
+    useNoneSelected: Controller.useNoneSelected,
+    Content,
+  });
+};
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();

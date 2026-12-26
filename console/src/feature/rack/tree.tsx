@@ -196,6 +196,7 @@ const DROPPABLE_TYPES = new Set<resource.Type>([
   "http_server",
   "ethercat_master",
   "labjack_device",
+  "logix_controller",
   "modbus_server",
   "tcp_server",
   "serial_port",
@@ -254,6 +255,11 @@ const TreeItem = Tree.createItem({
       client.labjack.devices,
       { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("labjack_device"),
+    ),
+    Tree.createSource(
+      client.logix.controllers,
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
+      Tree.toResource("logix_controller"),
     ),
     Tree.createSource(
       client.modbus.servers,

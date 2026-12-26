@@ -32,7 +32,7 @@ import {
   type UngroupGroupsChange,
 } from "@/impact/types.gen";
 import { type Cached, sendAndWrite } from "@/impact/write";
-import { type query } from "@/query";
+import type { query } from "@/query";
 import { resource } from "@/resource";
 
 /** A pick for the record of an entry of a plan. */

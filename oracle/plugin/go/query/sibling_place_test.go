@@ -247,7 +247,13 @@ func siblingOf(e *Schematic) (group.Sibling, bool) {
 			"an exemption by a value alone",
 			`@index sibling
 			@index exempt "Draft"`,
-			"@index exempt takes the name of a field",
+			`@index exempt takes the name of a field before the value "Draft"`,
+		),
+		Entry(
+			"an exemption by a second value of one field",
+			`@index sibling
+			@index exempt title "Draft" "Old"`,
+			`@index exempt takes the name of a field before the value "Old"`,
 		),
 		Entry(
 			"an exemption by the value of an optional field",

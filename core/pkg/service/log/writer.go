@@ -70,7 +70,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates the given log, assigning a new key when l.Key is zero. The log must
 // belong to a project. A log in a group belongs to the project that holds the group.
-// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists.
+// Create returns an error wrapping validate.ErrValidation when a log with l.Key exists,
+// or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, l *Log) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()

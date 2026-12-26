@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -111,8 +110,7 @@ type Rename struct {
 
 // String returns the rename in Markdown, such as "NI device `PLC` is now `PLC (1)`".
 func (r Rename) String() string {
-	_, noun, _ := strings.Cut(kindOf(r.ID.Type), " ")
-	return fmt.Sprintf("%s `%s` is now `%s`", noun, r.From, r.To)
+	return fmt.Sprintf("%s `%s` is now `%s`", resource.Noun(r.ID.Type), r.From, r.To)
 }
 
 // NumberDuplicates gives a free name, as Create does, to each stored entry whose name

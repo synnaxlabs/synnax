@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, NotFoundError, video } from "@synnaxlabs/client";
+import { DataType, NotFoundError, query, video } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createAsyncSynnaxWrapper,
@@ -74,6 +74,20 @@ describe("video queries", () => {
       async () => await result.current.updateAsync({ key, project, name: "Pad" }),
     );
     expect((await client.videos.retrieve(key)).name).toBe("Pad");
+  });
+
+  it("should number a taken name and cache the stored one", async () => {
+    const { key: project } = await createProject();
+    await client.videos.create({ name: "taken", project });
+    const { result } = renderHook(() => Video.useCreate(), { wrapper });
+    const key = uuid.create();
+    await act(
+      async () => await result.current.updateAsync({ key, project, name: "taken" }),
+    );
+    expect(result.current.data?.name).toEqual("taken (1)");
+    const cached = client.videos.watch(key).getCached();
+    assert(query.isLive(cached));
+    expect(cached.name).toEqual("taken (1)");
   });
 
   it("should rename a view", async () => {

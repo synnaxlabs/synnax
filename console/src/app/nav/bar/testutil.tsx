@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Synnax } from "@synnaxlabs/client";
-import { id } from "@synnaxlabs/x";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { act, render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 
