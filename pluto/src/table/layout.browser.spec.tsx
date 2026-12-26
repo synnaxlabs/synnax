@@ -11,7 +11,8 @@ import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { box, color, id } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, color, id, text } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { type ReactElement, Suspense } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -281,6 +282,13 @@ describe("Table layout", () => {
     });
   });
 
+  it("should open the menu for the clicked cell of a selected block", async () => {
+    const Layout = await setup();
+    await renderThemed(<Layout editable selected={["top-left", "top-right"]} />);
+    await userEvent.click(page.getByText("top right"), { button: "right" });
+    await expect.element(page.getByText("Delete column B")).toBeInTheDocument();
+  });
+
   describe("fit to content", () => {
     const LONG = "Oxidizer tank pressure, upstream";
     const LABEL = "Open the main vent valve";
@@ -318,34 +326,64 @@ describe("Table layout", () => {
     };
     const width = (cell: string): number => box.width(box.construct(get(`#${cell}`)));
 
-    const TEXT = table.cellConfigZ.parse({ variant: "text", value: LONG, weight: 600 });
-    const BUTTON = table.cellConfigZ.parse({ variant: "button", label: LABEL });
+    const textOf = (level: text.Level, weight = 400) =>
+      table.cellConfigZ.parse({ variant: "text", value: LONG, level, weight });
+    const TEXT = textOf("p");
 
-    it.each([
-      ["text", TEXT, LONG],
-      ["a button", BUTTON, LABEL],
-    ])("should show all of the content of %s", async (_, config, content) => {
+    /** @returns the width of text in the font of the page. */
+    const measure = (value: string, style: Partial<CSSStyleDeclaration>): number => {
+      const el = document.createElement("span");
+      el.textContent = value;
+      Object.assign(el.style, { position: "absolute", whiteSpace: "nowrap", ...style });
+      document.body.append(el);
+      const { width } = el.getBoundingClientRect();
+      el.remove();
+      return width;
+    };
+
+    it.each<[string, table.CellConfig, string]>([
+      ["a heading", textOf("h2"), LONG],
+      ["bold text", textOf("p", 700), LONG],
+      ["small text", textOf("small"), LONG],
+      ["a button", table.cellConfigZ.parse({ variant: "button", label: LABEL }), LABEL],
+    ])("should show the content of %s on one line", async (_, config, content) => {
       await renderNarrow([config]);
       await fit("A");
       await expect.poll(() => width("c0")).toBeGreaterThan(50);
-      const text = page.getByText(content).element();
-      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      const el = page.getByText(content).element();
       const range = document.createRange();
-      range.selectNodeContents(text);
-      const drawn = box.width(box.construct(range.getBoundingClientRect()));
+      range.selectNodeContents(el);
+      expect(range.getClientRects()).toHaveLength(1);
+      expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
       // The rest is the padding of the cell and the parts beside the text.
+      const drawn = range.getBoundingClientRect().width;
       expect(width("c0") - drawn).toBeLessThan(100);
     });
 
-    it("should leave room for the number and the units of a readout", async () => {
+    it("should leave room for the digits, the sign, and the units", async () => {
       const readout = (units: string) =>
-        table.cellConfigZ.parse({ variant: "readout", units, precision: 2 });
-      await renderNarrow([readout(""), readout("psi")]);
+        table.cellConfigZ.parse({
+          variant: "readout",
+          units,
+          precision: 2,
+          level: "p",
+        });
+      await renderNarrow([readout(""), readout("degC")]);
       await fit("A");
       await fit("B");
-      await expect.poll(() => width("c0")).toBeGreaterThan(60);
-      await expect.poll(() => width("c1")).toBeGreaterThan(width("c0"));
-      expect(width("c1")).toBeLessThan(150);
+      const { typography, sizes } = Theming.SYNNAX_LIGHT;
+      const fontOf = (level: text.Level): Partial<CSSStyleDeclaration> => ({
+        fontFamily: typography.family,
+        fontSize: `${typography[level].size * sizes.base}px`,
+      });
+      const digits = measure("-8888.80-", {
+        ...fontOf("p"),
+        fontVariantNumeric: "tabular-nums",
+      });
+      await expect.poll(() => width("c0")).toBeGreaterThan(digits);
+      expect(width("c0")).toBeLessThan(digits + 4 * sizes.base);
+      const units = measure("degC", fontOf(text.downLevel("p")));
+      await expect.poll(() => width("c1")).toBeGreaterThan(width("c0") + units);
     });
 
     it("should keep the size of a column with no content", async () => {
