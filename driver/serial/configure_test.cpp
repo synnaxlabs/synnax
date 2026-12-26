@@ -16,11 +16,13 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/rack.h"
 #include "client/cpp/serial/json.gen.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -266,5 +268,26 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
     EXPECT_EQ(status.details.port, this->port.key);
     EXPECT_EQ(status.details.rack, this->port.rack);
     EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(SerialConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->port.rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }

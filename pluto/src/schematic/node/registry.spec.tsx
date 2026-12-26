@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep, location, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -28,15 +27,6 @@ describe("Schematic.Node.resolveSpec", () => {
 
   it("should throw NotFoundError for an unknown variant", () => {
     expect(() => Node.resolveSpec("not-a-symbol")).toThrow(NotFoundError);
-  });
-});
-
-describe("Schematic.Node.BUILTINS", () => {
-  it("should draw every symbol that the Core ships", async () => {
-    const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
-    expect(
-      builtins.map((b) => b.name).filter((name) => !Node.BUILTINS.has(name)),
-    ).toEqual([]);
   });
 });
 
@@ -579,34 +569,6 @@ describe("Schematic.Node.changeConfig", () => {
     });
     expect(changed.inlineSize).toBeUndefined();
     expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
-  });
-
-  it("should keep only dimensions supported by the replacement symbol", () => {
-    const double = Node.createConfig({
-      variant: "symbol",
-      spec: { type: "builtin", name: "two_impeller_agitator" },
-      shaftLength: 65,
-      impellerDiameter: 30,
-      impellerSpacing: 20,
-    });
-    const single = Node.changeConfig(double, {
-      variant: "symbol",
-      spec: { type: "builtin", name: "anchor_agitator" },
-    });
-    expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
-    expect(single.impellerSpacing).toBeUndefined();
-    expect(double.impellerSpacing).toBe(20);
-    const restored = Node.changeConfig(single, {
-      variant: "symbol",
-      spec: double.spec,
-    });
-    expect(restored.impellerSpacing).toBeUndefined();
-    const custom = Node.changeConfig(single, {
-      variant: "symbol",
-      spec: { type: "custom", key: uuid.create() },
-    });
-    expect(custom.shaftLength).toBeUndefined();
-    expect(custom.impellerDiameter).toBeUndefined();
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {

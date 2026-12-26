@@ -42,7 +42,7 @@ const namedZSchema = z.object({
   dark: zod.nullToUndefined(color.colorZ),
   /** group is the palette that holds the color, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /** project is the project that holds the color. Absent when Core-wide. */
+  /** project is the project that holds the color. Absent when global. */
   project: zod.nullToUndefined(project.keyZ),
   /**
    * position is where the color sits in its palette, as a fractional index. A palette

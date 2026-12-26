@@ -136,26 +136,6 @@
         }
     }
 
-    .pluto-table__row:not(.pluto-table__col-resizer) {
-        &:has(.lyra--selected) {
-            .pluto-table__resizer {
-                background: var(--pluto-primary-z-30);
-
-                .lyra-text {
-                    /* stylelint-disable-next-line declaration-no-important -- a
-                       selected row's resizer text keeps this color whatever the text
-                       sets */
-                    color: var(--pluto-gray-l11) !important;
-                }
-            }
-        }
-    }
-
-    .pluto-table__row:not(.pluto-table__col-resizer):has(.lyra--selected)
-        .pluto-table__resizer {
-        background: var(--pluto-primary-z-15);
-    }
-
     .pluto-table__resizer {
         position: relative;
         background: var(--pluto-gray-l2);
@@ -168,6 +148,10 @@
 
         &.lyra--selected {
             background: var(--pluto-primary-z-15);
+        }
+
+        &.lyra--direction-y.lyra--selected .pluto-table__label {
+            color: var(--pluto-gray-l11);
         }
 
         &.lyra--direction-y {

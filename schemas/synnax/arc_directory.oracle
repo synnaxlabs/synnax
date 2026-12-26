@@ -41,7 +41,7 @@ Directory struct {
     project project.Key? {
         @doc value     """
             is the project that holds the directory. Absent when the directory is
-            Core-wide.
+            global.
         """
         @ref kind      place
         @ref on_delete cascade

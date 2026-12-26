@@ -135,7 +135,7 @@ class Client:
         :param name: The name of the ICD to create when ``icds`` is omitted.
         :param messages: The messages of the ICD to create when ``icds`` is omitted.
         :param project: The key of the project that holds the ICD when ``icds`` is
-            omitted. When None, the ICD is Core-wide.
+            omitted. When None, the ICD is global.
         :param rename_if_taken: Whether an ICD whose name is taken gets the first
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
