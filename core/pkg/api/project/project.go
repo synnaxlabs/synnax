@@ -35,6 +35,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Carriers returns the tables of the records that take the records placed in them into
+// their own project, as bind.ServiceConfig.Carriers maps them.
+func Carriers() map[string]string {
+	return map[string]string{
+		string(resource.TypeNIChassis):      string(resource.TypeProject),
+		string(resource.TypeEtherCATMaster): string(resource.TypeProject),
+	}
+}
+
 // ServiceConfig is the configuration for the project API service.
 type ServiceConfig struct {
 	// Project stores and retrieves projects.
@@ -331,15 +340,15 @@ func parseImportParams(ctx context.Context) (string, error) {
 	return filename, nil
 }
 
+// DeleteRequest deletes the projects with Keys, and the records that each one holds.
 type DeleteRequest struct {
+	// Keys are the keys of the projects.
 	Keys []project.Key `json:"keys"`
 }
 
-// Delete deletes the projects with the given keys, and the records each one holds.
-func (s *Service) Delete(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DeleteRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
+// Records returns the resource ID of each project in r.
+func (r DeleteRequest) Records() []resource.ID {
+	return lo.Map(r.Keys, func(k project.Key, _ int) resource.ID {
+		return project.ResourceID(k)
+	})
 }

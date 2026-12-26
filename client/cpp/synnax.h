@@ -32,6 +32,7 @@
 #include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/logix/client.h"
 #include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
@@ -329,6 +330,8 @@ public:
     ::synnax::opcua::Client opcua;
     /// @brief Clients for managing HTTP servers.
     ::synnax::http::Client http;
+    /// @brief Clients for managing Logix controllers.
+    ::synnax::logix::Client logix;
     /// @brief Clients for managing Modbus servers.
     ::synnax::modbus::Client modbus;
     /// @brief Clients for managing TCP servers.
@@ -495,6 +498,12 @@ public:
             .servers = ::synnax::http::server::Client(
                 std::move(this->t.http_server_create),
                 std::move(this->t.http_server_retrieve)
+            ),
+        },
+        logix{
+            .controllers = ::synnax::logix::controller::Client(
+                std::move(this->t.logix_controller_create),
+                std::move(this->t.logix_controller_retrieve)
             ),
         },
         modbus{

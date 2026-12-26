@@ -67,7 +67,7 @@ var _ = Describe("Stored samples of an input", func() {
 			ControlSubject: control.Subject{Name: "stored_samples"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
@@ -254,7 +254,7 @@ var _ = Describe("Stored samples of an input", func() {
 				Authorities:    []control.Authority{auth},
 				ControlSubject: control.Subject{Name: name},
 			}))
-			clock := w.Clocks[data.Key()]
+			clock := w.Clocks()[data.Key()]
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{clock, data.Key()},
 				[]telem.Series{

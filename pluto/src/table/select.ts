@@ -18,7 +18,7 @@ import {
   findCellPosition,
   nextCellPosition,
   type RowLayout,
-} from "@/table/queries";
+} from "@/table/layout";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -28,7 +28,7 @@ const ARROWS: Record<string, xy.XY> = {
 };
 
 // The two corners of a selected block. Shift moves the head and keeps the anchor.
-interface Block {
+interface Ends {
   anchor: string;
   head: string;
 }
@@ -82,10 +82,10 @@ export const useSelect = ({
   const rowsRef = useSyncedRef(rows);
   const selectedRef = useSyncedRef(selected);
   const columnsRef = useSyncedRef(columns);
-  const blockRef = useRef<Block | null>(null);
+  const blockRef = useRef<Ends | null>(null);
   const pressedRef = useRef("");
 
-  const commit = (cells: string[], block: Block | null): void => {
+  const commit = (cells: string[], block: Ends | null): void => {
     ref.current?.focus({ preventScroll: true });
     blockRef.current = block;
     onChange?.(cells);
@@ -97,7 +97,7 @@ export const useSelect = ({
     commit(cells, anchor == null || head == null ? null : { anchor, head });
   };
 
-  const selectBlock = (block: Block): boolean => {
+  const selectBlock = (block: Ends): boolean => {
     const from = findCellPosition(rowsRef.current, block.anchor);
     const to = findCellPosition(rowsRef.current, block.head);
     if (from == null || to == null) return false;

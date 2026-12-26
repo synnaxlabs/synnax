@@ -70,7 +70,6 @@ describe("Table cell types", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells,
-          lastSelected: selectedCells.at(-1) ?? null,
         }),
       additionalRegistry: {
         ...POINTER_REGISTRY,
@@ -302,19 +301,16 @@ describe("Table cell types", () => {
       expect(layer.querySelector(".lyra-haul-preview")).toBeNull();
     });
 
-    it("should change the cell it lands on, and keep the cell types open", async () => {
+    it("should change the cell it lands on, and open its properties", async () => {
       const { state, variants } = await renderCells(TEXTS);
       await drop("Button", "b");
       await waitFor(async () => expect(await variants()).toEqual(["text", "button"]));
-      expect(state()).toMatchObject({ selectedCells: ["b"], toolbarTab: "cells" });
-    });
-
-    it("should show that a click after a drop changes the cell again", async () => {
-      const { variants } = await renderCells(TEXTS);
-      await drop("Button", "b");
-      expect(await screen.findByText("Changing Button")).toBeDefined();
-      fireEvent.click(await itemOf("Switch"));
-      await waitFor(async () => expect(await variants()).toEqual(["text", "switch"]));
+      expect(state()).toMatchObject({
+        selectedCells: ["b"],
+        toolbarTab: "properties",
+      });
+      expect(await screen.findByRole("tab", { name: "Control" })).toBeDefined();
+      expect(screen.queryByText(/^Changing/)).toBeNull();
     });
 
     it("should change the whole selection when it lands on one of its cells", async () => {

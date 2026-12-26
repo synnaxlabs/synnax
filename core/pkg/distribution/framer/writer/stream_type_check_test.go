@@ -37,7 +37,7 @@ var _ = Describe("Stream only type check", func() {
 				Sync:           new(true),
 			}))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{w.Clocks[data], data},
+				channel.Keys{w.Clocks()[data], data},
 				[]telem.Series{
 					telem.NewSeriesV[float32](1, 2, 3),
 					telem.NewSeriesV[float32](1, 2, 3),
