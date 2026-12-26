@@ -50,18 +50,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		name string,
 		opts impact.ApplyOptions,
 	) (impact.Plan, error) {
-		var applied impact.Plan
-		err := e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = e.svc.Apply(
-				ctx,
-				tx,
-				e.svc.RenameGroup(g.Key, name),
-				nil,
-				opts,
-			)
-			return err
-		})
-		return applied, err
+		return e.apply(ctx, e.svc.RenameGroup(g.Key, name), opts)
 	}
 	move := func(
 		ctx SpecContext,
@@ -69,18 +58,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		parent *group.Key,
 		opts impact.ApplyOptions,
 	) (impact.Plan, error) {
-		var applied impact.Plan
-		err := e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = e.svc.Apply(
-				ctx,
-				tx,
-				e.svc.MoveGroups(keys, parent),
-				nil,
-				opts,
-			)
-			return err
-		})
-		return applied, err
+		return e.apply(ctx, e.svc.MoveGroups(keys, parent), opts)
 	}
 	notChannelFolder := SatisfyAll(
 		MatchError(validate.ErrValidation),
@@ -93,11 +71,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 		) {
 			g := e.createFolder(ctx, nil)
 			planned := MustSucceed(
-				e.svc.Plan(
+				e.plan(
 					ctx,
-					e.db,
 					e.svc.RenameGroup(g.Key, UniqueChannelName()),
-					nil,
 					impact.PlanOptions{},
 				),
 			)
@@ -114,16 +90,17 @@ var _ = Describe("Folder edits", Ordered, func() {
 			) {
 				parent := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &parent)
-				Expect(e.svc.Plan(
-					ctx,
-					e.db,
-					e.svc.RenameGroup(g.Key, nameIn(ctx, parent)),
-					nil,
-					impact.PlanOptions{},
-				)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(MatchRegexp(text)),
-				))
+				Expect(
+					e.plan(
+						ctx,
+						e.svc.RenameGroup(g.Key, nameIn(ctx, parent)),
+						impact.PlanOptions{},
+					),
+				).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(MatchRegexp(text)),
+					))
 			},
 			Entry(
 				"a name that a folder holds",
@@ -160,13 +137,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			plan := func(name string) string {
 				GinkgoHelper()
 				return MustSucceed(
-					e.svc.Plan(
-						ctx,
-						e.db,
-						e.svc.RenameGroup(g.Key, name),
-						nil,
-						impact.PlanOptions{},
-					),
+					e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
 				).Token
 			}
 			Expect(plan("a")).To(Equal(plan("a")))
@@ -179,26 +150,14 @@ var _ = Describe("Folder edits", Ordered, func() {
 			g := e.createFolder(ctx, nil)
 			name := UniqueChannelName()
 			byDefault := MustSucceed(
-				e.svc.Plan(
-					ctx,
-					e.db,
-					e.svc.RenameGroup(g.Key, name),
-					nil,
-					impact.PlanOptions{},
-				),
+				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
 			)
 			picked := MustSucceed(
-				e.svc.Plan(
-					ctx,
-					e.db,
-					e.svc.RenameGroup(g.Key, name),
-					nil,
-					impact.PlanOptions{
-						Picks: map[resource.ID]impact.Effect{
-							g.ResourceID(): impact.EffectKeep,
-						},
+				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{
+					Picks: map[resource.ID]impact.Effect{
+						g.ResourceID(): impact.EffectKeep,
 					},
-				),
+				}),
 			)
 			Expect(picked).To(Equal(byDefault))
 		})
@@ -209,13 +168,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			g := e.createFolder(ctx, nil)
 			name := UniqueChannelName()
 			planned := MustSucceed(
-				e.svc.Plan(
-					ctx,
-					e.db,
-					e.svc.RenameGroup(g.Key, name),
-					nil,
-					impact.PlanOptions{},
-				),
+				e.plan(ctx, e.svc.RenameGroup(g.Key, name), impact.PlanOptions{}),
 			)
 			applied := MustSucceed(rename(ctx, g, name, impact.ApplyOptions{
 				Token: planned.Token,
@@ -269,11 +222,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 				parent := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, nil)
 				planned := MustSucceed(
-					e.svc.Plan(
+					e.plan(
 						ctx,
-						e.db,
 						e.svc.MoveGroups([]group.Key{g.Key}, &parent.Key),
-						nil,
 						impact.PlanOptions{},
 					),
 				)
@@ -292,11 +243,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 			parent := e.createFolder(ctx, nil)
 			g := e.createFolder(ctx, &parent)
 			planned := MustSucceed(
-				e.svc.Plan(
+				e.plan(
 					ctx,
-					e.db,
 					e.svc.MoveGroups([]group.Key{g.Key}, nil),
-					nil,
 					impact.PlanOptions{},
 				),
 			)
@@ -310,13 +259,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			plan := func(keys []group.Key, parent *group.Key) string {
 				GinkgoHelper()
 				return MustSucceed(
-					e.svc.Plan(
-						ctx,
-						e.db,
-						e.svc.MoveGroups(keys, parent),
-						nil,
-						impact.PlanOptions{},
-					),
+					e.plan(ctx, e.svc.MoveGroups(keys, parent), impact.PlanOptions{}),
 				).Token
 			}
 			both := plan([]group.Key{a.Key, b.Key}, nil)
@@ -334,13 +277,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			a, b := e.createFolder(ctx, nil), e.createFolder(ctx, nil)
 			keys := []group.Key{a.Key, b.Key}
 			planned := MustSucceed(
-				e.svc.Plan(
-					ctx,
-					e.db,
-					e.svc.MoveGroups(keys, &parent.Key),
-					nil,
-					impact.PlanOptions{},
-				),
+				e.plan(ctx, e.svc.MoveGroups(keys, &parent.Key), impact.PlanOptions{}),
 			)
 			applied := MustSucceed(move(ctx, keys, &parent.Key, impact.ApplyOptions{
 				Token: planned.Token,

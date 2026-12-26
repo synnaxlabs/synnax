@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -165,6 +166,26 @@ func (e env) renameFolder(ctx context.Context, k group.Key, name string) {
 	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return e.groups.NewWriter(tx).Rename(ctx, k, name)
 	})).To(Succeed())
+}
+
+func (e env) plan(
+	ctx context.Context,
+	edit tree.Edit,
+	opts impact.PlanOptions,
+) (impact.Plan, error) {
+	return e.svc.Plan(ctx, e.db, edit, nil, opts)
+}
+
+func (e env) apply(
+	ctx context.Context,
+	edit tree.Edit,
+	opts impact.ApplyOptions,
+) (applied impact.Plan, err error) {
+	err = e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		applied, err = e.svc.Apply(ctx, tx, edit, nil, opts)
+		return err
+	})
+	return applied, err
 }
 
 // records are the folders and the channels of an env.
