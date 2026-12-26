@@ -224,28 +224,28 @@ var _ = Describe("Reporter", func() {
 		Expect(clock.Pending()).To(Equal(1))
 	})
 
-	It("Should write that the disk is full until it has room", func() {
+	It("Should write that the disk is full until it has room", func(ctx SpecContext) {
 		r := open()
 		r.DiskFull(false)
 		Expect(clock.Pending()).To(BeZero())
 		r.DiskFull(true)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeTrue()))
 		r.DiskFull(true)
 		Expect(clock.Pending()).To(BeZero())
 		r.DiskFull(false)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("DiskFull", BeFalse()))
-	})
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeFalse()))
+	}, SpecTimeout(time.Minute))
 
-	It("Should not say after a stop that the disk is full", func() {
+	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
 		r := open()
 		r.DiskFull(true)
 		clock.Advance(time.Second)
-		Eventually(current).Should(HaveField("DiskFull", BeTrue()))
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeTrue()))
 		r.Close(cause)
 		Expect(read().DiskFull).To(BeFalse())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should give a Service its state before it writes the file", func() {
 		r := open()

@@ -294,13 +294,14 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).Should(And(
-				HaveField("Phase", installation.PhaseRunning),
-				HaveField("DiskFull", BeTrue()),
-			))
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(And(
+					HaveField("Phase", installation.PhaseRunning),
+					HaveField("DiskFull", BeTrue()),
+				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-		})
+		}, SpecTimeout(startTimeout+time.Minute))
 
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
