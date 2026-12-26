@@ -130,8 +130,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		return heads[len(heads)-1]
 	}
 	// expectSuffix expects each file of the earlier undos to keep its bytes, every
-	// other
-	// undone file to have the suffix want, and the old layout to open.
+	// other undone file to have the suffix want, and the old layout to open.
 	expectSuffix := func(
 		ctx SpecContext,
 		fs xfs.FS,
