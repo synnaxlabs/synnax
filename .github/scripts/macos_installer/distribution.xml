@@ -18,6 +18,7 @@
         enable_currentUserHome="false"
         enable_localSystem="true"
     />
+    <!-- Under the list of steps. Each picture sets its own size in points. -->
     <background
         file="logo.png"
         mime-type="image/png"
