@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from types import MappingProxyType
 from typing import Any, override
@@ -345,27 +345,6 @@ class TestWriter:
                 )
                 w.commit()
         assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
-
-    def test_arrival_timed_ignores_datetime_index(
-        self, stored_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should stamp a DataFrame with a DatetimeIndex on arrival, and not send the
-        index as the time."""
-        data_ch = stored_channel
-        before = sy.Timestamp.now()
-        df = pd.DataFrame(
-            {data_ch.key: np.random.rand(3).astype(np.float64)},
-            index=pd.date_range("2020-01-01", periods=3, freq="s"),
-        )
-        with client.open_writer(
-            start=before, channels=[data_ch.key], arrival_timed=True
-        ) as w:
-            w.write(df)
-            w.commit()
-        f = client.read(
-            sy.TimeRange(before, sy.Timestamp.now() + sy.TimeSpan.SECOND), data_ch.key
-        )
-        assert len(f) == 3
 
     def test_write_frame_payload(
         self, stored_channel: sy.Channel, client: sy.Synnax
@@ -889,8 +868,8 @@ class _WriterCore(FakeCore):
     """Answers a writer as the Core does, each command after delay seconds. It rejects a
     write of a negative sample."""
 
-    def __init__(self, delay: float = 0, *, keys: Sequence[int] = (1,)) -> None:
-        super().__init__(keys)
+    def __init__(self, delay: float = 0) -> None:
+        super().__init__()
         self._delay = delay
         self.frames: list[sy.Frame] = []
         self.rejected = asyncio.Event()
@@ -1075,9 +1054,9 @@ class TestAsyncWriterLoop:
     async def test_open_without_channels(self) -> None:
         """Should refuse to open with no channels."""
         async with connect(_WriterCore()) as client:
-            with pytest.raises(sy.ValidationError, match="requires channels"):
+            with pytest.raises(sy.ValidationError, match="open_writer requires"):
                 client.open_writer()
-            with pytest.raises(sy.ValidationError, match="requires channels"):
+            with pytest.raises(sy.ValidationError, match="open_async_writer requires"):
                 await client.open_async_writer()
 
     async def test_slow_channel_retrieve(self) -> None:

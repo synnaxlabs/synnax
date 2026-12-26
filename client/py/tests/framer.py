@@ -71,7 +71,7 @@ class ChannelUnaryClient:
 
 class SlowUnaryClient(ChannelUnaryClient):
     """Waits for the event loop to answer before it answers. answers holds whether the
-    loop answered, for each request.
+    loop answered, for each request. Its channels have names, and the keys from 1.
     """
 
     def __init__(self, *names: str) -> None:
@@ -100,7 +100,7 @@ class SlowUnaryClient(ChannelUnaryClient):
 
 class HeldUnaryClient(ChannelUnaryClient):
     """Holds the lookup of one channel until release is set, and sets started when that
-    lookup comes.
+    lookup comes. Its channels are a, with key 1, and b, with key 2.
     """
 
     def __init__(self, held: int | str) -> None:

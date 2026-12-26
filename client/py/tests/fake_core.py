@@ -33,7 +33,7 @@ from x.telem import DataType
 class FakeCore:
     """Plays the Core for the one stream that a spec opens on it. It shares the event
     loop of the spec, so it cannot answer a call that blocks. Its frames hold samples of
-    the float64 channels keys.
+    the float64 channels in keys.
     """
 
     def __init__(self, keys: Sequence[int] = (1,)) -> None:
