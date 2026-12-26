@@ -50,15 +50,15 @@ class TestLogixTasks:
 
     def test_accepts_a_data_type(self) -> None:
         """Should take a data type as a DataType or as its name."""
-        types = [sy.DataType.INT32, "int32"]
+        types = [sy.DataType.INT32, "int32", sy.DataType.BOOLEAN]
         chs = [
             sy.logix.WriteChannel.model_validate({"tag": "Speed", "data_type": t})
             for t in types
         ]
-        assert [c.data_type for c in chs] == ["int32", "int32"]
+        assert [c.data_type for c in chs] == ["int32", "int32", "boolean"]
 
     @pytest.mark.parametrize("data_type", ["string", "timestamp", "json"])
-    def test_refuses_a_data_type_that_is_not_a_number(self, data_type: str) -> None:
+    def test_refuses_a_data_type_that_no_tag_has(self, data_type: str) -> None:
         with pytest.raises(ValidationError, match="data_type"):
             sy.logix.ReadChannel.model_validate({"data_type": data_type})
 
@@ -220,27 +220,6 @@ class TestLogixBindings:
             a.key: "Stop",
             b.key: "Start",
         }
-
-    def test_fills_in_the_data_types(
-        self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
-    ) -> None:
-        """Should store the data type of each Synnax channel in the task."""
-        a, b = (create_stored(client, t) for t in ("int32", "uint8"))
-        read = sy.logix.ReadTask(
-            device=logix_controller,
-            channels=[
-                sy.logix.ReadChannel(tag="Count", channel=a.key),
-                sy.logix.ReadChannel(tag="Level", data_type="float64"),
-            ],
-        )
-        write = sy.logix.WriteTask(
-            device=logix_controller,
-            channels=[sy.logix.WriteChannel(tag="Start", cmd_channel=b.key)],
-        )
-        for task in (read, write):
-            task.write_bindings(client._transport.unary)
-        assert [c.data_type for c in read.config.channels] == ["int32", "float64"]
-        assert [c.data_type for c in write.config.channels] == ["uint8"]
 
     def test_skips_unset_channels(
         self, client: sy.Synnax, logix_controller: sy.logix.controller.Key

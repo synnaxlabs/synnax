@@ -7,18 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Iterable, Mapping, Sequence
-from typing import get_args
+from collections.abc import Iterable, Sequence
 
 from freighter import UnaryClient
 from synnax import channel
 from synnax.logix import controller
 from synnax.logix.types_gen import ReadChannel, WriteChannel
-from x import telem
-
-_NUMERIC_DATA_TYPES: Mapping[str, telem.NumericDataType] = {
-    data_type: data_type for data_type in get_args(telem.NumericDataType)
-}
 
 
 def _bind(
@@ -83,23 +77,3 @@ def write(
         actions += _bind("writes", write, same)
     if actions:
         controllers.dispatch(key, actions)
-
-
-def fill_data_types(
-    client: UnaryClient,
-    reads: Sequence[ReadChannel] = (),
-    writes: Sequence[WriteChannel] = (),
-) -> None:
-    """Gives each channel of a task the data type of its Synnax channel. The Console
-    creates a new channel for a tag when the two differ. A channel that does not exist
-    or that holds no numbers keeps its data type.
-    """
-    keyed = [*((r.channel, r) for r in reads), *((w.cmd_channel, w) for w in writes)]
-    keys = [key for key, _ in keyed if key != 0]
-    found = {ch.key: ch for ch in channel.Retriever(client=client).retrieve(keys)}
-    for key, task_channel in keyed:
-        if key not in found:
-            continue
-        data_type = _NUMERIC_DATA_TYPES.get(str(found[key].data_type))
-        if data_type is not None:
-            task_channel.data_type = data_type
