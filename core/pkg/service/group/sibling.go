@@ -125,7 +125,9 @@ func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
 	if !ok {
 		return err
 	}
-	path.Err = siblingText(err, clash, s, " in the project "+project)
+	// With err as the cause, an errors.Codec sends the path error in it in place of the
+	// new text.
+	path.Err = siblingText(path.Err, clash, s, " in the project "+project)
 	return path
 }
 
