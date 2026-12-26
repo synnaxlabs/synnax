@@ -167,6 +167,7 @@ export const renderTable = async (
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientTable.resourceID(created.key),
+    created.project,
   );
   await primePanel(Wrapper, panelKey);
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves

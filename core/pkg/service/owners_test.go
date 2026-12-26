@@ -43,8 +43,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// The records of a table with no owner count as Core-wide, so their links to records of
-// a project are refused. A new table that forgets its owner fails here.
+// The records of a table with no owner count as global, so their links to records of a
+// project are refused. A new table that forgets its owner fails here.
 var _ = Describe("Tables with links to records of a project", func() {
 	It("Should each have an owner, except labels and ranges", func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -250,7 +250,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 			To(crossedLink(channel.ResourceID(input.Key()), stand3))
 	})
 
-	It("Should refuse a Core-wide record that uses a record of a project", func(
+	It("Should refuse a global record that uses a record of a project", func(
 		ctx SpecContext,
 	) {
 		n := createColor(ctx, &stand3.Key, nil)

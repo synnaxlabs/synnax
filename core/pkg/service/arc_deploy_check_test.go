@@ -106,7 +106,7 @@ var _ = Describe("Arc deploy check", func() {
 				To(Equal([2][]channel.Key{{in.Key()}, {out.Key()}}))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 	},
-		Entry("Core-wide", false),
+		Entry("in Global", false),
 		Entry("in a project", true),
 	)
 })

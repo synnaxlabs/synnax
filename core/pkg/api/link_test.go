@@ -221,6 +221,22 @@ var _ = Describe("Restrict", func() {
 			))
 		})
 
+		It("Should say that a refused holder is in Global", func() {
+			global := inStand3(open(color.NamedRef{Key: helium.Key}))
+			global.Project = nil
+			Expect(post(
+				rootToken,
+				"/api/v1/enumeration/create",
+				apienumeration.CreateRequest{
+					Enumerations: []enumeration.Enumeration{global},
+				},
+				nil,
+			)).To(MatchError(ContainSubstring(
+				"the enumeration is in Global, so it cannot use color Helium of project " +
+					stand4.Name,
+			)))
+		})
+
 		It("Should name the holder of a refused edit", func(ctx SpecContext) {
 			stored := []enumeration.Enumeration{inStand3(open(color.FixedRef{}))}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

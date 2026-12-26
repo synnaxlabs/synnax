@@ -120,7 +120,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, lineplot.resourceID(plot.key));
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
     });
     fireEvent.click(await screen.findByText("Add to plot"));
     await waitFor(async () =>
@@ -146,7 +146,7 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     const store = await renderChannelPane(ch);
     await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
+      await focusResource(client, store, log.resourceID(doc.key), doc.project);
     });
     fireEvent.click(await screen.findByText("Add to log"));
     await waitFor(async () => {

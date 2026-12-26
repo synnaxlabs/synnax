@@ -23,9 +23,9 @@ export type OpenResourceAsync = (
 
 /**
  * Returns a callback that opens a resource in a tab. A panel holds only resources of
- * its own project and Core-wide ones, so a resource of another project first selects
- * that project. {@link useOpenPending} then opens the tab there, without the options,
- * which describe the panel that the user left.
+ * its own project and global ones, so a resource of another project first selects that
+ * project. {@link useOpenPending} then opens the tab there, without the options, which
+ * describe the panel that the user left.
  */
 export const useOpenResourceAsync = (): OpenResourceAsync => {
   const client = Synnax.use();

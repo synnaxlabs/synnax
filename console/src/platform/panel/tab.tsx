@@ -92,7 +92,7 @@ export interface Tab {
   restore?: (params: RestoreParams) => Promise<void>;
   /**
    * Retrieves the project that holds the tab's resource, or undefined when the
-   * resource is Core-wide. Absent for types that no project holds.
+   * resource is global. Absent for types that no project holds.
    */
   retrieveProject?: (params: RetrieveProjectParams) => Promise<project.Key | undefined>;
   /**

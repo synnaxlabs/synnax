@@ -132,7 +132,7 @@ func (d linkDescriber) describeOwner(
 		} else if _, stored := names.names[holder]; stored {
 			name = names.of(holder)
 		}
-		place := "is Core-wide"
+		place := "is in Global"
 		if l.HolderOwner != (gorp.Target{}) {
 			place = "is in " + names.of(recordID(l.HolderOwner))
 		}

@@ -28,17 +28,20 @@ import {
 export const getMosaicLeaf = (): HTMLElement =>
   getBySelector<HTMLElement>(document, ".pluto-mosaic__leaf");
 
-/** Persists a panel with the given tree to the Core, parented to a throwaway project.
- * */
+/**
+ * Persists a panel with the given tree to the Core, in the given project or in a new
+ * one. A panel refuses a tab for a record of another project.
+ */
 export const createServerPanel = async (
   client: Synnax,
   root: panel.New["root"],
+  project?: project.Key,
 ): Promise<panel.Panel> =>
   await client.panels.create({
     key: uuid.create(),
     name: uniqueName("panel"),
     root,
-    project: await createPanelProject(client),
+    project: project ?? (await createPanelProject(client)),
   });
 
 export interface ResourceTab {
@@ -48,21 +51,20 @@ export interface ResourceTab {
 
 /**
  * Creates a single-leaf panel holding one resource tab for the given resource, so the
- * panel scope hooks a mounted tab content reads (useTabResource) resolve to it.
+ * panel scope hooks a mounted tab content reads (useTabResource) resolve to it. Pass the
+ * project of the resource, unless it belongs to the whole Core.
  */
 export const createResourceTab = async (
   client: Synnax,
   id: resource.ID,
+  project?: project.Key,
 ): Promise<ResourceTab> => {
   const tabKey = uuid.create();
-  const { key: panelKey } = await client.panels.create({
-    name: uniqueName("panel"),
-    root: {
-      variant: "leaf",
-      tabs: [{ variant: "resource", key: tabKey, resource: id }],
-    },
-    project: await createPanelProject(client),
-  });
+  const { key: panelKey } = await createServerPanel(
+    client,
+    { variant: "leaf", tabs: [{ variant: "resource", key: tabKey, resource: id }] },
+    project,
+  );
   return { panelKey, tabKey };
 };
 
@@ -147,8 +149,9 @@ export const focusResource = async (
   client: Synnax,
   store: TestStore,
   id: resource.ID,
+  project?: project.Key,
 ): Promise<ResourceTab> => {
-  const tab = await createResourceTab(client, id);
+  const tab = await createResourceTab(client, id, project);
   focusTab(store, tab.panelKey, tab.tabKey);
   return tab;
 };

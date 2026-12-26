@@ -60,7 +60,7 @@ const focusLog = async (store: TestStore): Promise<log.Key> => {
   const doc = await client.logs.create({ project: proj.key, name: uniqueName("log") });
   store.dispatch(Session.Project.select(proj.key));
   await act(async () => {
-    await focusResource(client, store, log.resourceID(doc.key));
+    await focusResource(client, store, log.resourceID(doc.key), doc.project);
   });
   return doc.key;
 };
@@ -157,7 +157,7 @@ describe("channel/search", () => {
     );
     store.dispatch(Session.Project.select(proj.key));
     await act(async () => {
-      await focusResource(client, store, lineplot.resourceID(plot.key));
+      await focusResource(client, store, lineplot.resourceID(plot.key), plot.project);
     });
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     await waitFor(async () => {
@@ -198,7 +198,7 @@ describe("channel/search", () => {
     );
     store.dispatch(Session.Project.select(proj.key));
     await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
+      await focusResource(client, store, log.resourceID(doc.key), doc.project);
     });
     fireEvent.click(await screen.findByText(ch.name), { detail: 0 });
     await waitFor(async () => {
@@ -322,7 +322,7 @@ describe("channel/search pane", () => {
     });
     const store = await renderChannelPane(ch, viewer);
     await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
+      await focusResource(client, store, log.resourceID(doc.key), doc.project);
     });
     // The new log goes in the selected project.
     store.dispatch(Session.Project.select(proj));
