@@ -416,25 +416,20 @@ TEST(RuntimeLifecycleTest, StopForgetsTheSamplesOfAChannel) {
         {{.key = 1, .data_type = x::telem::INT64_T}}
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    auto loop = std::make_unique<testutil::MockLoop>();
-    auto &waits = loop->wait_count;
     Runtime runtime(
         runtime_config(),
         testutil::empty_module(),
         ASSERT_NIL_P(state::State::open(prog)),
         channels,
         std::make_unique<scheduler::Scheduler>(prog, node_impls),
-        std::move(loop),
+        std::make_unique<testutil::MockLoop>(),
         make_time_module(),
         std::vector<arc::types::ChannelKey>{1},
         std::vector<arc::types::ChannelKey>{}
     );
+    channels->ingest(x::telem::Frame(1, x::telem::Series(std::int64_t{42})));
+    ASSERT_TRUE(channels->read_value(1).second);
     ASSERT_TRUE(runtime.start());
-    x::defer::defer stop([&] { runtime.stop(); });
-    ASSERT_NIL(runtime.write(x::telem::Frame(1, x::telem::Series(std::int64_t{42}))));
-    // A whole cycle after the write takes the frame.
-    const int before = waits.load();
-    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
     ASSERT_TRUE(runtime.stop());
     EXPECT_FALSE(channels->read_value(1).second);
 }
