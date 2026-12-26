@@ -1117,46 +1117,70 @@ var _ = Describe("Pause moves", func() {
 			Expect(stored[len(stored)-1]).To(Equal(int64(next - 1)))
 		})
 
-		It("Should leave the time before a session with no start free on the clock of "+
-			"a key that moves at its first write", func(ctx SpecContext) {
-			shut(ctx)
-			// A writer with no start opens at the time of the clock.
-			start(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(1000, 0))))
-			cfg := cesium.WriterConfig{
-				Types:  chTypes,
-				Groups: []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
-			}
-			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			step(ctx, w, d1, d2)
-			for range 70 {
-				step(ctx, w, d2)
+		DescribeTable(
+			"Should go on with the stretch of the clock of a key that moves at "+
+				"its first write only in a session with a start",
+			func(ctx SpecContext, started bool) {
+				shut(ctx)
+				// A writer with no start opens at the time of the clock.
+				start(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(1000, 0))))
+				session := func() *cesium.Writer {
+					cfg := cesium.WriterConfig{
+						Types:  chTypes,
+						Groups: []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
+					}
+					if started {
+						cfg.Start = next * telem.SecondTS
+					}
+					return MustSucceed(db.OpenWriter(ctx, cfg))
+				}
+				alignment := func(at telem.TimeStamp) telem.Alignment {
+					GinkgoHelper()
+					tr := (at * telem.SecondTS).SpanRange(telem.Second)
+					series := read(ctx, tr, d1).Series
+					Expect(series).To(HaveLen(1))
+					return series[0].Alignment
+				}
+				w := session()
 				step(ctx, w, d1, d2)
-			}
-			mustCommit(ctx, w)
-			moved := clockOf(step(ctx, w, d1, d2), d1)
-			Expect(moved).To(Equal(firstLeased + 1))
-			next += 29
-			step(ctx, w, d1, d2)
-			mustCommit(ctx, w)
-			Expect(w.Close(ctx)).To(Succeed())
-			late := next + 9
-			next += 29
-			w = MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(clockOf(step(ctx, w, d1, d2), d1)).To(Equal(moved))
-			mustCommit(ctx, w)
-			Expect(w.Close(ctx)).To(Succeed())
-			backlog := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:   chTypes,
-				Groups:  []cesium.Group{{Keys: keys(d1)}},
-				Start:   late * telem.SecondTS,
-				Bounded: true,
-			}))
-			mustWrite(ctx, backlog, frameAt(backlog.Clocks()[0], late, d1))
-			mustCommit(ctx, backlog)
-			Expect(backlog.Close(ctx)).To(Succeed())
-			Expect(all(ctx, d1)).To(ContainElement(int64(late)))
-			Expect(handled.list()).To(BeEmpty())
-		})
+				for range 70 {
+					step(ctx, w, d2)
+					step(ctx, w, d1, d2)
+				}
+				mustCommit(ctx, w)
+				moved := clockOf(step(ctx, w, d1, d2), d1)
+				Expect(moved).To(Equal(firstLeased + 1))
+				next += 29
+				step(ctx, w, d1, d2)
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				last, late := next-1, next+9
+				next += 29
+				w = session()
+				Expect(clockOf(step(ctx, w, d1, d2), d1)).To(Equal(moved))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				if started {
+					Expect(alignment(next - 1)).To(Equal(alignment(last).AddSamples(1)))
+					return
+				}
+				Expect(alignment(next - 1).DomainIndex()).
+					ToNot(Equal(alignment(last).DomainIndex()))
+				backlog := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:   chTypes,
+					Groups:  []cesium.Group{{Keys: keys(d1)}},
+					Start:   late * telem.SecondTS,
+					Bounded: true,
+				}))
+				mustWrite(ctx, backlog, frameAt(backlog.Clocks()[0], late, d1))
+				mustCommit(ctx, backlog)
+				Expect(backlog.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(ContainElement(int64(late)))
+				Expect(handled.list()).To(BeEmpty())
+			},
+			Entry("and so with a start", true),
+			Entry("and not with no start, so a late sample finds its time free", false),
+		)
 
 		It("Should let a session that waits for a moved key take it after a close "+
 			"right after the move", func(ctx SpecContext) {
