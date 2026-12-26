@@ -52,8 +52,9 @@ other.
 - In a row with no content, the first column takes the name.
 - A cell of a type that the channel fits keeps its type and look, and takes the channel
   with no question. A drop asks first only when a cell loses other content.
-- A new row takes the look of the last one, without its units, redline, and enumeration.
-  They describe another channel, so a copy could show a wrong unit.
+- A new row takes the look of the last one, and its channel makes the type of the cell.
+  It leaves out units, redline, and enumeration. They describe another channel, so a
+  copy could show a wrong unit.
 - The table draws each result, new rows included, before the release.
 
 ## Fills and lines

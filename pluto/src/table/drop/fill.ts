@@ -12,8 +12,8 @@ import { DataType } from "@synnaxlabs/x";
 import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 
-// variantOf returns the type of a cell that the entry does not fit.
-const variantOf = ({ state, command }: Channel.DropEntry): Cell.Variant => {
+/** @returns the type of cell that the entry makes. */
+export const variantOf = ({ state, command }: Channel.DropEntry): Cell.Variant => {
   if (state == null || command == null) return "readout";
   return state.dataType.equals(DataType.UINT8) ? "switch" : "setpoint";
 };

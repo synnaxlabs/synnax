@@ -51,20 +51,27 @@ const tableOf = (rows: Content[][]): table.Table =>
     })),
   });
 
+// A plan, with the table after its actions.
+interface Planned extends Drop.Plan {
+  next: table.Table;
+}
+
 const drop = (
   t: table.Table,
   channels: Channel.Dropped[],
   target: string | null,
   selected: string[] = [],
-): Drop.Plan =>
-  Drop.planOf(t, Channel.dropEntriesOf(channels), {
+): Planned => {
+  const plan = Drop.planOf(t, Channel.dropEntriesOf(channels), {
     target,
     selected,
     widthOf: () => NAME_WIDTH,
   });
+  return { ...plan, next: table.reduceAll(t, plan.actions).next };
+};
 
 // What each cell shows: its text, or its type and the channels it holds.
-const shown = ({ next }: Drop.Plan): string[][] =>
+const shown = ({ next }: Pick<Planned, "next">): string[][] =>
   next.rows.map(({ cells }) =>
     cells.map(({ config }) => {
       switch (config.variant) {
@@ -129,9 +136,43 @@ describe("a drop of channels on a table", () => {
       expect(lost(plan)).toEqual([]);
     });
 
+    it.each<[string, Content, Channel.Dropped[], string]>([
+      ["one channel under a switch", { variant: "switch" }, [PRESSURE], "readout 1"],
+      [
+        "a command and state under a select",
+        { variant: "select" },
+        [HEATER_CMD, HEATER],
+        "setpoint 7 6",
+      ],
+      [
+        "a uint8 pair under a setpoint",
+        { variant: "setpoint" },
+        [VALVE_CMD, VALVE_STATE],
+        "switch 5 4",
+      ],
+    ])("should make the type of %s in a new row", (_, above, channels, expected) => {
+      const config = { ...above, stateChannel: 9, commandChannel: 10 };
+      const plan = drop(tableOf([[NOTE, config]]), channels, null);
+      expect(shown(plan)[1][1]).toBe(expected);
+      expect(lost(plan)).toEqual([]);
+    });
+
+    it("should plan the sizes that the table has after it", () => {
+      const t = tableOf([[NOTE, TEXT]]);
+      const plans = [
+        drop(t, [VALVE_CMD, VALVE_STATE, PRESSURE], null),
+        drop(t, [PRESSURE, HEATER_CMD, HEATER], "b1", ["a1", "b1"]),
+      ];
+      plans.forEach(({ grown, next }) => {
+        const sizesOf = ({ rows, columns }: table.Table) =>
+          [rows, columns].map((items) => items.map(({ key, size }) => [key, size]));
+        expect(sizesOf(grown)).toEqual(sizesOf(next));
+      });
+    });
+
     it("should clear the units of the cells that it adds and does not fill", () => {
       const readout: Content = { variant: "readout", channel: 9, units: "psi" };
-      const unitsOf = ({ next }: Drop.Plan): string[][] =>
+      const unitsOf = ({ next }: Planned): string[][] =>
         next.rows.map(({ cells }) =>
           cells.map(({ config }) => (config.variant === "readout" ? config.units : "")),
         );
@@ -200,7 +241,7 @@ describe("a drop of channels on a table", () => {
         ["when the first cell is not text", [{ variant: "readout" }, TEXT, TEXT]],
       ])("should not show %s", (_, row) => {
         const t = tableOf([row]);
-        const [[before]] = shown({ next: t, actions: [], cells: [] });
+        const [[before]] = shown({ next: t });
         expect(shown(drop(t, [PRESSURE], "b1"))).toEqual([[before, "readout 1", ""]]);
       });
 
@@ -212,7 +253,7 @@ describe("a drop of channels on a table", () => {
 
       it("should widen the first column, and never make it narrower", () => {
         const t = tableOf([[TEXT, TEXT]]);
-        const sizes = ({ next }: Drop.Plan) => next.columns.map(({ size }) => size);
+        const sizes = ({ next }: Planned) => next.columns.map(({ size }) => size);
         expect(sizes(drop(t, [PRESSURE], "b1"))).toEqual([NAME_WIDTH, WIDTH]);
         const wide = {
           ...t,

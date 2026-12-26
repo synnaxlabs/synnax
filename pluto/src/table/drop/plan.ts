@@ -12,7 +12,7 @@ import type { xy } from "@synnaxlabs/x";
 
 import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
-import { fill } from "@/table/drop/fill";
+import { fill, variantOf } from "@/table/drop/fill";
 import { addCols, addRows } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/queries";
 
@@ -28,8 +28,8 @@ export interface PlannedCell extends xy.XY {
 /** What a drop does to a table. */
 export interface Plan {
   actions: table.Action[];
-  /** The table after the drop. */
-  next: table.Table;
+  /** The table with the new rows, columns, and widths, before any cell is filled. */
+  grown: table.Table;
   cells: PlannedCell[];
 }
 
@@ -79,8 +79,9 @@ const clearCopy = (config: Cell.Config): Cell.Config =>
  * from the cell under the pointer, and adds the rows it needs at the end. Several
  * entries on a selected block start at its first cell, and go to the right when the
  * block is one row. In an empty row, the first column takes the name. A new cell takes
- * the look of the one beside it, without its units, redline, and enumeration. A column
- * widens for a name, or for a new cell type, that needs the room.
+ * the type that its channel makes and the look of the one beside it, without its units,
+ * redline, and enumeration. A column widens for a name, or for a new cell type, that
+ * needs the room.
  */
 export const planOf = (
   t: table.Table,
@@ -124,7 +125,8 @@ export const planOf = (
     const row = rows[at.y];
     const isNew = at.y >= t.rows.length || at.x >= t.columns.length;
     const { config: old } = row.cells[at.x];
-    const { config, lost } = fill(old, entry);
+    const base = isNew ? Cell.changeConfig(old, variantOf(entry)) : old;
+    const { config, lost } = fill(base, entry);
     const { minWidth = 0, name } = Cell.REGISTRY[config.variant];
     const [{ config: first }] = row.cells;
     const isNamed = at.x > 0 && first.variant === "text" && takesName(row);
@@ -142,6 +144,12 @@ export const planOf = (
   widths.forEach((size, x) =>
     changes.push(table.resizeCol({ key: columns[x].key, size })),
   );
-  const { next } = table.reduceAll(grown, changes);
-  return { actions: [...added, ...changes], next, cells };
+  return {
+    actions: [...added, ...changes],
+    grown: {
+      ...grown,
+      columns: columns.map((col, x) => ({ ...col, size: widths.get(x) ?? col.size })),
+    },
+    cells,
+  };
 };
