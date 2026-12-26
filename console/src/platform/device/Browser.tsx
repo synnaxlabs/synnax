@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 import "@/platform/device/Browser.css";
 
 import { status, type Synnax as Client } from "@synnaxlabs/client";
@@ -24,13 +25,14 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { array, strings } from "@synnaxlabs/x";
 import {
   type DragEvent,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -134,15 +136,33 @@ const filterNodes = (
 
 export interface BrowseResult<N extends BrowserNode> {
   nodes: N[];
+  /** What is under some of the nodes, by key. They open without another browse. */
+  children?: ReadonlyMap<string, N[]>;
+  /** Whether nodes stops at a limit. A status then says so. */
+  truncated?: boolean;
   /** Why nodes are missing. The parent shows it. */
   warning?: string;
 }
 
+const createTreeNodes = <N extends BrowserNode>(
+  nodes: N[],
+  children?: ReadonlyMap<string, N[]>,
+): Tree.Node[] =>
+  nodes.map(({ key, leaf = false }) =>
+    leaf ? { key } : { key, children: createTreeNodes(children?.get(key) ?? []) },
+  );
+
 export interface BrowserProps<N extends BrowserNode> {
   /** Loads the nodes under parent, or the first ones without it. */
   browse: (client: Client, parent?: N) => Promise<BrowseResult<N>>;
+  /** The name of the device. */
+  name: string;
   /** What a browse that fails says, such as "Failed to browse tags". */
   failureMessage: string;
+  /** The singular noun for a node, such as "tag". */
+  noun: string;
+  /** Says how to use a node that a limit leaves out. */
+  truncatedNote: string;
   /** @returns whether the node matches a search, which is in lowercase. */
   matches: (node: N, search: string) => boolean;
   placeholder: string;
@@ -161,7 +181,10 @@ export interface BrowserProps<N extends BrowserNode> {
 /** Shows what a device holds as a tree that loads each level when it opens. */
 export const Browser = <N extends BrowserNode>({
   browse,
+  name,
   failureMessage,
+  noun,
+  truncatedNote,
   matches,
   placeholder,
   unmatchedMessage,
@@ -178,7 +201,10 @@ export const Browser = <N extends BrowserNode>({
   const [failure, setFailure] = useState<status.Status | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
+  // The nodes that came with their children, so opening one loads nothing.
+  const loadedRef = useRef<ReadonlySet<string>>(new Set());
   const client = Synnax.use();
+  const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const load = (parent?: Entry<N>) => {
     if (client == null) return;
@@ -198,11 +224,18 @@ export const Browser = <N extends BrowserNode>({
         if (parent == null) setFailure(failure);
         return;
       }
+      if (result.truncated === true)
+        addStatus({
+          variant: "warning",
+          name: parent?.name ?? name,
+          message: `Showing the first ${strings.count(result.nodes.length, noun)}`,
+          description: `The list stops at a limit. ${truncatedNote}`,
+        });
       store.setItem(result.nodes);
-      const additions = result.nodes.map(
-        ({ key, leaf = false }): Tree.Node => (leaf ? { key } : { key, children: [] }),
-      );
+      result.children?.forEach((nodes) => store.setItem(nodes));
+      const additions = createTreeNodes(result.nodes, result.children);
       if (parent == null) {
+        loadedRef.current = new Set(result.children?.keys());
         setLoading(false);
         setTreeNodes(additions);
         return;
@@ -221,7 +254,8 @@ export const Browser = <N extends BrowserNode>({
   const treeProps = Tree.use({
     nodes: treeNodes,
     onExpand: ({ clicked, action }) => {
-      if (action === "expand") load(store.getItem(clicked));
+      if (action === "expand" && !loadedRef.current.has(clicked))
+        load(store.getItem(clicked));
     },
     onSelectedChange: onSelect,
   });

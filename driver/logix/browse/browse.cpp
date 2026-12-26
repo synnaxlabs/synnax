@@ -32,6 +32,9 @@ namespace {
 constexpr std::string_view PROGRAM = "program:";
 /// @brief starts the name of each tag and member that Rockwell's tools make themselves.
 constexpr std::string_view INTERNAL = "__";
+/// @brief the number that each controller gives the layout of the STRING type.
+constexpr std::uint16_t STRING_LAYOUT = 0xFCE;
+
 /// @brief starts the name of the hidden integer that holds the BOOLs of a structure.
 constexpr std::string_view BOOL_HOST = "ZZZZZZZZZZ";
 
@@ -62,6 +65,7 @@ bool read_type(x::json::Parser type, Item &item) {
     const auto kind = type.field<std::string>("kind");
     if (kind == "udt") {
         item.structure = type.field<std::uint16_t>("udt_id");
+        if (item.structure == STRING_LAYOUT) item.type = "STRING";
         return true;
     }
     if (kind != "atomic") return false;

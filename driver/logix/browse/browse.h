@@ -30,7 +30,7 @@ struct Item {
     /// name of a member alone.
     std::string name;
     /// @brief the type of one element, as Rockwell's tools name it, such as "DINT".
-    /// Empty for a structure.
+    /// Empty for a structure, unless it is a "STRING".
     std::string type;
     /// @brief the data type of a channel that holds one element. Empty for a structure
     /// and for a type that Synnax does not read.

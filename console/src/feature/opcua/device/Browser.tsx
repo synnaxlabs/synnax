@@ -9,7 +9,6 @@
 
 import { status, type Synnax as Client } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { unique } from "@synnaxlabs/x";
 import { useState } from "react";
@@ -66,7 +65,6 @@ const isNodeID = (value: string): boolean => value.includes("=");
 export const Browser = ({ target }: BrowserProps) => {
   const [lookup, setLookup] = useState<string | null>(null);
   const [detailsCollapsed, setDetailsCollapsed] = useState(false);
-  const addStatus = Status.useAdder();
   const browse = async (
     client: Client,
     parent?: ScannedNode,
@@ -95,16 +93,12 @@ export const Browser = ({ target }: BrowserProps) => {
       })),
       ({ key }) => key,
     );
-    if (truncated)
-      addStatus({
-        variant: "warning",
-        name: parent?.name ?? target.name,
-        message: `Showing the first ${nodes.length.toLocaleString()} nodes`,
-        description:
-          "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
-      });
     // The warning says why the children leave out the members of the node's structure.
-    return { nodes, warning: res.variant === "warning" ? res.description : undefined };
+    return {
+      nodes,
+      truncated,
+      warning: res.variant === "warning" ? res.description : undefined,
+    };
   };
   const handleSearchEnter = (query: string) => {
     // A string identifier can end with spaces, so only the start is trimmed.
@@ -129,6 +123,9 @@ export const Browser = ({ target }: BrowserProps) => {
   return (
     <Device.Browser<ScannedNode>
       browse={browse}
+      name={target.name}
+      noun="node"
+      truncatedNote="Enter a node ID in the search to open a node that is not shown."
       failureMessage="Failed to browse OPC UA nodes"
       matches={matches}
       placeholder="Filter, or enter a node ID"

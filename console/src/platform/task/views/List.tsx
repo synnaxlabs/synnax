@@ -38,6 +38,12 @@ export interface ListProps<C extends Channel>
       | "emptyContent"
       | "addLabel"
       | "tareable"
+      | "onDragOver"
+      | "onDrop"
+      | "onDragEnter"
+      | "onDragLeave"
+      | "data-droppable"
+      | "data-drag-over"
     >,
     Required<Pick<ChannelListProps<C>, "createChannel">> {
   /**
