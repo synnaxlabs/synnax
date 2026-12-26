@@ -12,7 +12,13 @@ import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/core";
-import { PRETEND_GO_BACK, pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import {
+  PRETEND_ENCRYPTED,
+  PRETEND_GO_BACK,
+  PRETEND_SHARED,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 
 const task = (name: string, autoStart: boolean): installation.Activity => ({
   type: "task",
@@ -30,7 +36,7 @@ const writer: installation.Activity = {
 const ask = (
   question: Core.Question,
   activities: installation.Activity[],
-): Core.Prompt =>
+): installation.Prompt =>
   Core.describeQuestion(
     question,
     pretendSnapshot("running", { state: { activities } }),
@@ -46,6 +52,11 @@ describe("questions", () => {
       ["restart", [writer], "Interrupt 1 recording to restart the Core?"],
       ["uninstall", [], "Uninstall the Core?"],
       ["uninstall", [writer], "Stop 1 recording and uninstall the Core?"],
+      [
+        "uninstall",
+        [writer, task("A", true)],
+        "Stop 2 recordings and uninstall the Core?",
+      ],
     ])("should count what a %s interrupts", (question, activities, message) => {
       expect(ask(question, activities).message).toBe(message);
     });
@@ -99,8 +110,87 @@ describe("questions", () => {
       );
     });
 
+    describe("connections", () => {
+      const askWith = (
+        question: Core.Question,
+        state: Partial<installation.State>,
+        snapshot?: Partial<Core.Snapshot>,
+      ): installation.Prompt =>
+        Core.describeQuestion(
+          question,
+          pretendSnapshot("running", { state: { activities: [], ...state }, snapshot }),
+        );
+
+      it.each<[Core.Question, string, string]>([
+        [
+          "encryption_on",
+          "Encrypt connections?",
+          "Interrupt 1 recording to encrypt connections?",
+        ],
+        [
+          "encryption_off",
+          "Stop encrypting connections?",
+          "Interrupt 1 recording to stop encrypting connections?",
+        ],
+        [
+          "other_computers_on",
+          "Let other computers connect?",
+          "Interrupt 1 recording to let other computers connect?",
+        ],
+        [
+          "other_computers_off",
+          "Let only this computer connect?",
+          "Interrupt 1 recording to let in only this computer?",
+        ],
+      ])(
+        "should ask about %s, and count what it interrupts",
+        (question, idle, busy) => {
+          const asked = askWith(question, {});
+          expect(asked.message).toBe(idle);
+          expect(asked.detail).toMatch(/^The Core restarts\. /);
+          const interrupted = ask(question, [task("A", false)]);
+          expect(interrupted.message).toBe(busy);
+          expect(interrupted.detail).toMatch(
+            /^Recording stops when the Core restarts\. After that, one task stays stopped/,
+          );
+        },
+      );
+
+      it("should say what other computers need after the encryption", () => {
+        expect(askWith("encryption_on", {}).detail).toBe(
+          "The Core restarts. Consoles, scripts, and Drivers on other computers must then use TLS, and trust the certificate of this Core. On this computer, `localhost` works as before.",
+        );
+      });
+
+      it("should say who can read what without the encryption", () => {
+        expect(askWith("encryption_off", PRETEND_SHARED).detail).toContain(
+          "anyone on the network can read the passwords and the data",
+        );
+        expect(askWith("encryption_off", PRETEND_ENCRYPTED).detail).toContain(
+          "Only this computer can connect now.",
+        );
+      });
+
+      it("should name the license that other computers need", () => {
+        const { detail } = askWith("other_computers_on", PRETEND_ENCRYPTED);
+        expect(detail).toBe(
+          "The Core restarts. A Desktop license works only on this computer. Other computers need an Enterprise license.",
+        );
+      });
+
+      it("should name the firewall on Windows, and a Core that does not encrypt", () => {
+        const [address] = PRETEND_ENCRYPTED.addresses ?? [];
+        const plain = { addresses: [{ ...address, secure: false }] };
+        const { detail } = askWith("other_computers_on", plain, {
+          firewallOpen: false,
+        });
+        expect(detail).toContain("Windows Firewall gets a rule for them.");
+        expect(detail).toContain("Connections are not encrypted, so anyone");
+      });
+    });
+
     describe("go back", () => {
-      const askGoBack = (goBack: Partial<installation.GoBack>): Core.Prompt =>
+      const askGoBack = (goBack: Partial<installation.GoBack>): installation.Prompt =>
         Core.describeQuestion(
           "go_back",
           pretendSnapshot("running", {
@@ -160,6 +250,20 @@ describe("questions", () => {
       const full = pretendSnapshot("failed", { state: { cause } });
       expect(Core.canAsk("port", full)).toBe(false);
       expect(Core.canAsk("port", pretendSnapshot("running"))).toBe(false);
+    });
+
+    it.each<[Core.Question, Partial<installation.State>, boolean]>([
+      ["encryption_on", {}, true],
+      ["encryption_off", {}, false],
+      ["encryption_on", PRETEND_ENCRYPTED, false],
+      ["encryption_off", PRETEND_ENCRYPTED, true],
+      ["other_computers_on", PRETEND_ENCRYPTED, true],
+      ["other_computers_off", PRETEND_ENCRYPTED, false],
+      ["other_computers_on", PRETEND_SHARED, false],
+      ["other_computers_off", PRETEND_SHARED, true],
+    ])("should ask about %s only when that changes it", (question, state, asks) => {
+      expect(Core.canAsk(question, pretendSnapshot("running", { state }))).toBe(asks);
+      expect(Core.canAsk(question, pretendSnapshot("stopped", { state }))).toBe(false);
     });
 
     it("should offer an update only with a newer release", () => {

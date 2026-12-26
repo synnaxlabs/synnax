@@ -10,16 +10,19 @@
 package cert
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 )
 
-// NewCmd returns the command that generates self-signed certificates, with its ca and
-// node subcommands.
+// NewCmd returns the command that generates self-signed certificates, with its ca,
+// node, and code subcommands.
 func NewCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "cert",
@@ -43,7 +46,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
@@ -69,7 +72,7 @@ See each sub-command's help for details on how to use them.`,
 				return err
 			}
 			defer func() { err = errors.Combine(err, closeLog()) }()
-			cfg := BuildCertFactoryConfig(ins)
+			cfg := BuildCertFactoryConfig(viper.GetViper(), ins)
 			if err = CheckDir(cfg.LoaderConfig); err != nil {
 				return err
 			}
@@ -91,8 +94,47 @@ See each sub-command's help for details on how to use them.`,
 			return factory.CreateNodePair()
 		},
 	}
+	codeCmd := &cobra.Command{
+		Use:   "code",
+		Short: "Show the code of the CA certificate",
+		Long: "Show the code of the CA certificate. When the Console connects to this " +
+			"Core for the first time, it shows the code that it got. If both codes " +
+			"are the same, the Console reached this Core.",
+		Args: cobra.NoArgs,
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			return viper.BindPFlags(cmd.Flags())
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceUsage = true
+			code, err := readCode()
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), code)
+			return err
+		},
+	}
 	AddFlags(caCmd)
 	AddFlags(nodeCmd)
-	group.AddCommand(caCmd, nodeCmd)
+	AddFlags(codeCmd)
+	group.AddCommand(caCmd, nodeCmd, codeCmd)
 	return group
+}
+
+// readCode returns the code of the CA certificate in the certificates folder.
+func readCode() (string, error) {
+	l, err := cert.NewLoader(
+		BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
+	)
+	if err != nil {
+		return "", err
+	}
+	cas, err := l.LoadCAs()
+	if err != nil {
+		return "", errors.Wrap(err, "failed to read the CA certificate")
+	}
+	if len(cas) == 0 {
+		return "", errors.New("the CA certificate file holds no certificate")
+	}
+	return cert.Code(cert.Fingerprint(cas[0]))
 }

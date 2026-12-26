@@ -24,7 +24,9 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/config"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
 	"github.com/synnaxlabs/x/errors"
@@ -50,6 +52,8 @@ type FactoryConfig struct {
 	KeySize int
 	// KeyAlgorithm is the algorithm the generated private keys use.
 	KeyAlgorithm KeyAlgorithm
+	// Now is the clock that dates the certificates.
+	Now func() time.Time
 }
 
 var _ config.Config[FactoryConfig] = FactoryConfig{}
@@ -61,6 +65,7 @@ func DefaultFactoryConfig() FactoryConfig {
 		KeySize:       3072,
 		KeyAlgorithm:  KeyAlgorithmRSA,
 		AllowKeyReuse: new(false),
+		Now:           time.Now,
 	}
 }
 
@@ -70,6 +75,7 @@ func (f FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	f.KeyAlgorithm = override.String(f.KeyAlgorithm, other.KeyAlgorithm)
 	f.Hosts = override.Slice(f.Hosts, other.Hosts)
 	f.AllowKeyReuse = override.Nil(f.AllowKeyReuse, other.AllowKeyReuse)
+	f.Now = override.Nil(f.Now, other.Now)
 	f.LoaderConfig = f.LoaderConfig.Override(other.LoaderConfig)
 	return f
 }
@@ -80,6 +86,7 @@ func (f FactoryConfig) Validate() error {
 	v.Positive("key_size", f.KeySize)
 	v.Exec(f.KeyAlgorithm.validate)
 	v.NotNil("allow_key_reuse", f.AllowKeyReuse)
+	v.NotNil("now", f.Now)
 	v.Exec(f.LoaderConfig.Validate)
 	return v.Error()
 }
@@ -119,18 +126,20 @@ func (f *Factory) CreateCAPair() error {
 	if err != nil {
 		return err
 	}
-	b, err := signCACert(key)
+	b, err := f.signCACert(key)
 	if err != nil {
 		return err
 	}
-	return f.writePEM(f.cfg.CACertPath, xpem.FromCertBytes(b) /* multi */, true)
+	return f.writePEM(f.cfg.CACertPath, true, xpem.FromCertBytes(b))
 }
 
-func signCACert(key crypto.Signer) ([]byte, error) {
-	base, err := newBasex509()
+func (f *Factory) signCACert(key crypto.Signer) ([]byte, error) {
+	now := f.cfg.Now()
+	base, err := newBasex509(now)
 	if err != nil {
 		return nil, err
 	}
+	base.NotAfter = now.AddDate(caYears, 0, 0)
 	base.BasicConstraintsValid = true
 	base.IsCA = true
 	base.MaxPathLen = 1
@@ -159,7 +168,7 @@ func (f *Factory) caKey() (crypto.Signer, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = f.writePEM(f.cfg.CAKeyPath, p /* multi */, false); err != nil {
+		if err = f.writePEM(f.cfg.CAKeyPath, false, p); err != nil {
 			return nil, err
 		}
 		return key, nil
@@ -213,11 +222,11 @@ func (f *Factory) CreateCAPairIfMissing() error {
 		if rErr != nil {
 			return rErr
 		}
-		b, sErr := signCACert(key)
+		b, sErr := f.signCACert(key)
 		if sErr != nil {
 			return sErr
 		}
-		return f.writePEM(f.cfg.CACertPath, xpem.FromCertBytes(b) /* multi */, true)
+		return f.writePEM(f.cfg.CACertPath, true, xpem.FromCertBytes(b))
 	}
 	if keyExists {
 		f.cfg.L.Warn(
@@ -233,7 +242,7 @@ func (f *Factory) writeCAPair(certPath, keyPath string) error {
 	if err != nil {
 		return err
 	}
-	b, err := signCACert(key)
+	b, err := f.signCACert(key)
 	if err != nil {
 		return err
 	}
@@ -256,6 +265,55 @@ func (f *Factory) CreateAll() error {
 		return errors.Mark(err, ErrInvalid)
 	}
 	return errors.Mark(f.CreateNodePairIfStale(), ErrInvalid)
+}
+
+// CreateMissing creates the CA pair and the node pair where neither file of a pair
+// exists. It never changes a file on disk, so a caller that does not own the files can
+// use it. When only one file of a pair exists, it creates nothing and returns an error
+// that names both files. Each error wraps ErrInvalid.
+func (f *Factory) CreateMissing() error {
+	return errors.Mark(f.createMissing(), ErrInvalid)
+}
+
+func (f *Factory) createMissing() error {
+	if err := f.CheckCAPair(); err != nil {
+		return err
+	}
+	exists, err := f.wholePair(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
+	if err != nil {
+		return err
+	}
+	if err = f.CreateCAPairIfMissing(); err != nil || exists {
+		return err
+	}
+	return f.replaceNodePair()
+}
+
+// CheckCAPair returns an error that wraps ErrInvalid and names both files when only one
+// of the CA certificate and its private key exists.
+func (f *Factory) CheckCAPair() error {
+	_, err := f.wholePair(f.cfg.CACertPath, f.cfg.CAKeyPath)
+	return errors.Mark(err, ErrInvalid)
+}
+
+// wholePair returns whether both files exist, and an error when only one does.
+func (f *Factory) wholePair(certPath, keyPath string) (bool, error) {
+	certExists, err := f.cfg.FS.Exists(certPath)
+	if err != nil {
+		return false, err
+	}
+	keyExists, err := f.cfg.FS.Exists(keyPath)
+	if err != nil || certExists == keyExists {
+		return certExists && keyExists, err
+	}
+	has, lacks := certPath, keyPath
+	if keyExists {
+		has, lacks = keyPath, certPath
+	}
+	return false, errors.Newf(
+		"%s has %s but not %s. Put %s back, or move %s to another folder",
+		f.cfg.CertsDir, has, lacks, lacks, has,
+	)
 }
 
 // CreateNodePairIfStale creates the node certificate and its private key if either does
@@ -370,64 +428,87 @@ func (f *Factory) CreateNodePair() error {
 }
 
 // writeNodePair generates a key, signs a certificate for Hosts with the CA, and writes
-// both to the given paths.
+// both to the given paths. The CA follows in the file of the certificate, so a Core
+// that serves the file sends both.
 func (f *Factory) writeNodePair(certPath, keyPath string) error {
+	ca, caPrivate, err := f.Loader.LoadCAPair()
+	if err != nil {
+		return err
+	}
 	nodeKey, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
 	if err != nil {
 		return err
 	}
-	b, err := f.signNodeCert(nodeKey, f.cfg.Hosts)
+	b, err := f.signNodeCert(ca, caPrivate, nodeKey, f.cfg.Hosts)
 	if err != nil {
 		return err
 	}
-	return f.writeKeyAndCert(certPath, keyPath, nodeKey, b)
+	return f.writeKeyAndCert(certPath, keyPath, nodeKey, b, ca.Raw)
 }
 
+// writeKeyAndCert writes the key, and the certificates in the order given to one file.
 func (f *Factory) writeKeyAndCert(
 	certPath, keyPath string,
 	key crypto.Signer,
-	cert []byte,
+	certs ...[]byte,
 ) error {
 	keyP, err := xpem.FromPrivateKey(key)
 	if err != nil {
 		return err
 	}
-	if err = f.writePEM(keyPath, keyP, false); err != nil {
+	if err = f.writePEM(keyPath, false, keyP); err != nil {
 		return err
 	}
-	return f.writePEM(certPath, xpem.FromCertBytes(cert) /* multi */, false)
+	return f.writePEM(certPath, false, lo.Map(
+		certs,
+		func(b []byte, _ int) *pem.Block { return xpem.FromCertBytes(b) },
+	)...)
 }
 
 // SignNodeCert signs an in-memory node certificate for the given hosts using the CA,
 // without touching the filesystem. The caller supplies the hosts because they vary per
-// listener; the factory supplies the CA the certificate chains to.
+// listener. The chain of the certificate ends with the CA, so a client that has never
+// seen the Core can read it.
 func (f *Factory) SignNodeCert(hosts []string) (*tls.Certificate, error) {
-	nodeKey, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
-	if err != nil {
-		return nil, err
-	}
-	b, err := f.signNodeCert(nodeKey, hosts)
-	if err != nil {
-		return nil, err
-	}
-	return &tls.Certificate{Certificate: [][]byte{b}, PrivateKey: nodeKey}, nil
-}
-
-func (f *Factory) signNodeCert(
-	nodeKey crypto.Signer,
-	hosts []string,
-) ([]byte, error) {
+	// A missing CA fails before the key, which takes much longer to make.
 	ca, caPrivate, err := f.Loader.LoadCAPair()
 	if err != nil {
 		return nil, err
 	}
-	if len(hosts) == 0 {
-		return nil, errors.Wrap(validate.ErrValidation, "no hosts provided")
-	}
-	base, err := newBasex509()
+	nodeKey, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
 	if err != nil {
 		return nil, err
 	}
+	b, err := f.signNodeCert(ca, caPrivate, nodeKey, hosts)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := x509.ParseCertificate(b)
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Certificate{
+		Certificate: [][]byte{b, ca.Raw},
+		PrivateKey:  nodeKey,
+		Leaf:        leaf,
+	}, nil
+}
+
+func (f *Factory) signNodeCert(
+	ca *x509.Certificate,
+	caPrivate crypto.PrivateKey,
+	nodeKey crypto.Signer,
+	hosts []string,
+) ([]byte, error) {
+	if len(hosts) == 0 {
+		return nil, errors.Wrap(validate.ErrValidation, "no hosts provided")
+	}
+	now := f.cfg.Now()
+	base, err := newBasex509(now)
+	if err != nil {
+		return nil, err
+	}
+	base.NotAfter = now.Add(nodeLifetime)
 	base.Subject = pkix.Name{CommonName: "Synnax Node"}
 	base.ExtKeyUsage = []x509.ExtKeyUsage{
 		x509.ExtKeyUsageServerAuth,
@@ -454,13 +535,13 @@ func (f *Factory) readPEM(p string) (*pem.Block, error) {
 	return b, nil
 }
 
-func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
+func (f *Factory) writePEM(p string, multi bool, blocks ...*pem.Block) error {
 	var existing []*pem.Block
 	if err := f.withFile(p, f.writeFlag(), func(file xfs.File) (err error) {
 		if existing, err = xpem.ReadMany(file); err != nil || len(existing) > 0 {
 			return err
 		}
-		return xpem.Write(file, block)
+		return xpem.Write(file, blocks...)
 	}); err != nil || len(existing) == 0 {
 		return err
 	}
@@ -470,7 +551,7 @@ func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
 			p,
 		)
 	}
-	return f.replacePEM(p, slices.Concat(existing, []*pem.Block{block}))
+	return f.replacePEM(p, slices.Concat(existing, blocks))
 }
 
 // replacePEM writes blocks beside p and renames them over p, so a failed write leaves

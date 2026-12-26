@@ -116,6 +116,13 @@ FunctionEnd
     Pop $0
     Pop $1
     ${If} $0 == "error"
+        ; The rules that `synnax service set other-computers on` adds.
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+        Pop $0
+        Pop $1
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+        Pop $0
+        Pop $1
         ; The tool takes itself off the Start menu and the list of programs that start at
         ; a login.
         nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
@@ -263,9 +270,9 @@ Section "MainSection" SEC01
 
             ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --encrypt'
             ${Else}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --encrypt'
             ${EndIf}
             Pop $0
             Pop $1

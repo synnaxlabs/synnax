@@ -18,6 +18,7 @@ import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import { Primitive } from "@/schematic/node/general/line/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Diagram } from "@/vis/diagram";
 
 // Absolute endpoints when the drag began, and which one is moving.
 interface Drag {
@@ -92,7 +93,12 @@ export const Symbol = ({
           <div
             key={i}
             data-index={i}
-            className={CSS.cls("nodrag", Cursor.DRAG_CLASS, CSS.BE("line", "end"))}
+            className={CSS.cls(
+              "nodrag",
+              Cursor.DRAG_CLASS,
+              CSS.BE("line", "end"),
+              Diagram.LIVE_ZOOM_CLASS,
+            )}
             style={{ left: p.x, top: p.y }}
             onPointerDown={startDrag}
           />

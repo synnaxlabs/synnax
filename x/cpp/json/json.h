@@ -30,6 +30,7 @@
 #include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/strings/strings.h"
 /// @brief general utilities for parsing configurations.
 namespace x::json {
 
@@ -42,6 +43,32 @@ using nlohmann::json;
     return std::ranges::count_if(s, [](const char c) {
         return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
     });
+}
+
+/// @brief writes JSON as text that keeps every string exact.
+/// @param j the JSON to write.
+/// @returns the text, or VALIDATION when a string in j is not valid UTF-8.
+[[nodiscard]] inline std::pair<std::string, errors::Error> encode(const json &j) {
+    try {
+        return {j.dump(), errors::NIL};
+    } catch (const json::type_error &e) {
+        return {{}, errors::Error(errors::VALIDATION, e.what())};
+    }
+}
+
+/// @brief writes JSON as text for display.
+/// @param j the JSON to write.
+/// @returns the text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string encode_display(const json &j) {
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+/// @brief makes text valid UTF-8 for display.
+/// @param text the text to convert.
+/// @returns text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string display_text(const std::string &text) {
+    if (strings::valid_utf8(text)) return text;
+    return json::parse(encode_display(text)).get<std::string>();
 }
 
 /// @brief Type trait to detect std::vector types

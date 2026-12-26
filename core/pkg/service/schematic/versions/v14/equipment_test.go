@@ -279,6 +279,19 @@ var _ = Describe("InternLights", func() {
 		Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
 	})
 
+	It("Should keep the side of a label that a person moved", func(ctx SpecContext) {
+		pump := defaults.Fill(v13.LightNodeConfig{OnColor: shade(1)})
+		pump.Label.Orientation = spatial.LocationRight
+		s, old := lift(ctx, pump)
+		Expect(v14.InternLights(ctx, &s, old, intern)).To(Succeed())
+		n, ok := s.Nodes[0].Config.Variant.(v14.SymbolNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
+		Expect(n.Places.Items).To(Equal([]v14.PlacedItem{
+			{Item: v14.ItemKindLabel, Side: spatial.LocationRight},
+		}))
+	})
+
 	It("Should leave a light with no on color", func(ctx SpecContext) {
 		s, old := lift(ctx, v13.LightNodeConfig{})
 		before := s.Nodes[0]
