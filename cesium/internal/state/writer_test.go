@@ -1163,6 +1163,19 @@ var _ = Describe("Writer", func() {
 			Expect(w.ClaimFor(ctx, 201, 210)).To(Equal(telem.TimeStampMax))
 			Expect(w.ClaimFor(ctx, 100, 199)).To(Equal(telem.TimeStamp(200)))
 		})
+
+		It("Should return no room when ctx ends during the wait for a delete, and "+
+			"the room once the delete ends", func(ctx SpecContext) {
+			w := open(clockWriter(300, false, 5))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 150, 180))
+			stored()
+			short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			Expect(w.ClaimFor(short, 100, 120)).Error().
+				To(MatchError(context.DeadlineExceeded))
+			Expect(d.Release()).To(Succeed())
+			Expect(w.ClaimFor(ctx, 100, 120)).To(Equal(telem.TimeStamp(200)))
+		})
 	})
 
 	Describe("ClaimFrom", func() {

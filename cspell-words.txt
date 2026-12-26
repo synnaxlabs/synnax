@@ -401,6 +401,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -469,6 +470,7 @@ lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
@@ -533,6 +535,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -541,6 +544,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap

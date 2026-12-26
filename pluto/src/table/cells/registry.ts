@@ -37,6 +37,8 @@ export type Variant = table.CellConfigType;
 export const configZ = table.cellConfigZ;
 export type Config = table.CellConfig;
 export type ConfigOf<V extends Variant> = Extract<Config, { variant: V }>;
+// A field that some type of cell has.
+type Field = { [V in Variant]: keyof ConfigOf<V> }[Variant];
 
 export interface Spec<V extends Variant = Variant> {
   key: V;
@@ -215,11 +217,15 @@ export const clearContent = (config: Config): Config =>
   );
 
 // The settings that describe the values of one channel.
-const CHANNEL_FACTS = ["units", "redline", "enumeration"];
+const CHANNEL_FACTS: ReadonlySet<string> = new Set<Field>([
+  "units",
+  "redline",
+  "enumeration",
+]);
 
 /** @returns the config without the settings that describe the values of one channel. */
 export const clearChannelFacts = (config: Config): Config => {
-  const kept = Object.entries(config).filter(([k]) => !CHANNEL_FACTS.includes(k));
+  const kept = Object.entries(config).filter(([k]) => !CHANNEL_FACTS.has(k));
   return deep.overrideValidItems(
     defaultConfig(config.variant),
     Object.fromEntries(kept),
@@ -260,7 +266,7 @@ export const changeConfig = <V extends Variant>(
 };
 
 // The fields that hold what a person put into a cell, with the words for them.
-const CONTENT = new Map([
+const CONTENT = new Map<Field, string>([
   ["value", "text"],
   ["label", "label"],
   ["channel", "channel"],

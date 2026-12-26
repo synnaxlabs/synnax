@@ -22,7 +22,7 @@ const KEY_TEXTS = [
   { name: "a zero-led text of a key", text: (k: number) => `00${k}` },
 ];
 
-describe.each(KEY_TEXTS)("Check: a lookup by $name", ({ text }) => {
+describe.each(KEY_TEXTS)("channel lookup by $name", ({ text }) => {
   it("should refuse a read, alone and beside a channel it finds", async () => {
     const [other, data] = await Promise.all([
       newStoredChannel(client),

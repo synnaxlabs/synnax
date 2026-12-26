@@ -213,7 +213,7 @@ func (e *handoffEngine) frame(
 ) frame.Frame {
 	keys := e.channels.keys()
 	return frame.NewMulti(
-		channel.Keys{w.Clocks[keys[0]], keys[0], keys[1]},
+		channel.Keys{w.Clocks()[keys[0]], keys[0], keys[1]},
 		[]telem.Series{
 			telem.NewSeries(stampsFrom(start, len(payload))),
 			telem.NewSeries(slices.Clone(payload)),
