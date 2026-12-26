@@ -178,12 +178,18 @@ describe("Version.Guard", () => {
     await page.viewport(1280, 800);
     await renderGuard(INCOMPATIBLE_STATUS);
     const card = getBySelector<HTMLElement>(document, ".console-shell__card");
-    expect(card.scrollHeight).toBe(card.clientHeight);
-    await page.viewport(1280, 425);
-    expect(card.scrollHeight).toBeGreaterThan(card.clientHeight);
+    // Code can scroll a card that hides its overflow, but a person cannot.
+    const scrolls = (): boolean =>
+      getComputedStyle(card).overflowY !== "hidden" &&
+      card.scrollHeight > card.clientHeight;
+    expect(scrolls()).toBe(false);
+    // the update check can end during the resize
+    await act(async () => await page.viewport(1280, 425));
+    expect(scrolls()).toBe(true);
     const mark = getBySelector(card, ".lyra-logo-mark");
-    const top = (): number => card.getBoundingClientRect().top;
-    expect(mark.getBoundingClientRect().top).toBeGreaterThanOrEqual(top());
+    expect(mark.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      card.getBoundingClientRect().top,
+    );
     card.scrollTop = card.scrollHeight;
     const button = findButton("Choose another Core");
     expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(
