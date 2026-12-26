@@ -1,0 +1,14 @@
+[
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/time",
+    "name": "Delay",
+    "caller": "sy-8220-command-age-wire"
+  },
+  {
+    "module": "x/go",
+    "package": "github.com/synnaxlabs/x/time",
+    "name": "Uptime",
+    "caller": "sy-8220-command-age-wire"
+  }
+]
