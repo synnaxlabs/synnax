@@ -220,9 +220,10 @@ export const replace = (
   });
 
 /** A line that the selected cells draw. */
-export interface DrawnLine extends table.Line {
+export interface DrawnLine {
   /** Identifies the edge. It stays the same when the line changes. */
   edge: string;
+  line: table.Line;
 }
 
 /** What the borders of the selected cells are. */
@@ -249,7 +250,7 @@ export const summarize = (rows: RowFormat[], selected: string[]): Summary => {
     none: all.length > 0 && all.every((edge) => lineOf(edge)?.style === "none"),
     lines: all.flatMap((edge) => {
       const line = lineOf(edge);
-      return isDrawn(line) ? [{ ...line, edge: idOf(edge) }] : [];
+      return isDrawn(line) ? [{ edge: idOf(edge), line }] : [];
     }),
   };
 };

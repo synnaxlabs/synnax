@@ -43,86 +43,96 @@ const defaultCell = (): table.Cell => ({
   borders: {},
 });
 
+// takeLines moves the lines on one side of a table's outer cells to the new cells that
+// are now outside them.
+const takeLines = (
+  from: { row: string; cell?: table.Cell }[],
+  to: table.Cell[],
+  side: location.Outer,
+): table.Action[] =>
+  from.flatMap(({ row, cell }, i) => {
+    const line = cell?.borders[side];
+    if (cell == null || line == null || to[i] == null) return [];
+    to[i].borders[side] = line;
+    return setCellLine(row, cell, side);
+  });
+
 /**
  * @returns the actions that add rows. Each takes the types, the fills, and the left and
  * right lines of the row it is like, so a line under a header does not repeat. A row
- * added at the end of the table takes over its bottom line.
+ * added at the top or the end of the table takes over its outer line.
  */
 export const addRows = (
   { rows, columns }: table.Table,
-  { index, count = 1, like }: InsertOptions,
+  { index = math.MAX_UINT32, count = 1, like }: InsertOptions,
 ): table.Action[] => {
   const source = rows.at(like ?? -1);
   if (source == null || columns.length === 0)
     return Array.from({ length: count }, () =>
-      table.addRow({
-        index: index ?? math.MAX_UINT32,
-        size: BASE_ROW_SIZE,
-        cellTemplate: defaultCell(),
-      }),
+      table.addRow({ index, size: BASE_ROW_SIZE, cellTemplate: defaultCell() }),
     );
-  const at = index ?? rows.length;
   const added = Array.from({ length: count }, () =>
     source.cells.map((cell) => copyCell(cell, ["left", "right"])),
   );
+  const cellsOf = ({ key, cells }: table.Row) =>
+    cells.map((cell) => ({ row: key, cell }));
   const moved: table.Action[] = [];
-  const last = rows.at(-1);
+  if (index === 0) moved.push(...takeLines(cellsOf(rows[0]), added[0], "top"));
   // The bottom line of a table with one row is under its header, so it stays there.
-  if (at >= rows.length && rows.length > 1 && last != null)
-    last.cells.forEach((cell, x) => {
-      const { bottom } = cell.borders;
-      const end = added.at(-1)?.[x];
-      if (bottom == null || end == null) return;
-      end.borders.bottom = bottom;
-      moved.push(...setCellLine(last.key, cell, "bottom"));
-    });
+  else if (index >= rows.length && rows.length > 1)
+    moved.push(
+      ...takeLines(cellsOf(rows[rows.length - 1]), added[count - 1], "bottom"),
+    );
   return [
     ...moved,
     ...added.map((cells, i) =>
-      table.addRow({ index: at + i, size: source.size, cells }),
+      table.addRow({
+        index: Math.min(index + i, math.MAX_UINT32),
+        size: source.size,
+        cells,
+        // Fills a column that someone else adds before this row arrives.
+        cellTemplate: defaultCell(),
+      }),
     ),
   ];
 };
 
 /**
  * @returns the actions that add columns. Each takes the types, the fills, and the top
- * and bottom lines of the column it is like. A column added at the end of the table
- * takes over its right line.
+ * and bottom lines of the column it is like. A column added at the start or the end of
+ * the table takes over its outer line.
  */
 export const addCols = (
   { rows, columns }: table.Table,
-  { index, count = 1, like = columns.length - 1 }: InsertOptions,
+  { index = math.MAX_UINT32, count = 1, like = columns.length - 1 }: InsertOptions,
 ): table.Action[] => {
   const source = columns.at(like);
   if (source == null || rows.length === 0)
     return Array.from({ length: count }, () =>
-      table.addCol({
-        index: index ?? math.MAX_UINT32,
-        size: BASE_COL_SIZE,
-        cellTemplate: defaultCell(),
-      }),
+      table.addCol({ index, size: BASE_COL_SIZE, cellTemplate: defaultCell() }),
     );
-  const at = index ?? columns.length;
   const added = Array.from({ length: count }, () =>
     rows.map(({ cells }) =>
       cells[like] == null ? defaultCell() : copyCell(cells[like], ["top", "bottom"]),
     ),
   );
+  const cellsOf = (x: number) =>
+    rows.map(({ key, cells }) => ({ row: key, cell: cells.at(x) }));
   const moved: table.Action[] = [];
+  if (index === 0) moved.push(...takeLines(cellsOf(0), added[0], "left"));
   // The right line of a table with one column is beside its header, so it stays there.
-  if (at >= columns.length && columns.length > 1)
-    rows.forEach(({ key, cells }, y) => {
-      const cell = cells.at(-1);
-      const right = cell?.borders.right;
-      const end = added.at(-1)?.[y];
-      if (cell == null || right == null || end == null) return;
-      end.borders.right = right;
-      moved.push(...setCellLine(key, cell, "right"));
-    });
+  else if (index >= columns.length && columns.length > 1)
+    moved.push(...takeLines(cellsOf(-1), added[count - 1], "right"));
   return [
     ...moved,
     ...added.map((cells, i) =>
-      table.addCol({ index: at + i, size: source.size, cells }),
+      table.addCol({
+        index: Math.min(index + i, math.MAX_UINT32),
+        size: source.size,
+        cells,
+        // Fills a row that someone else adds before this column arrives.
+        cellTemplate: defaultCell(),
+      }),
     ),
   ];
 };

@@ -28,8 +28,8 @@ and there is no fixed set of looks.
 - A line is drawn over the edge, so it never moves the content of a cell.
 - A fill and lines stay when the type of a cell changes or its content is deleted, and
   they move with their row or column. A new row or column copies them from the one
-  beside it, but not the line between the two. At the end of the table it takes the
-  outer line, unless the table had one row or one column, which is its header.
+  beside it, but not the line between the two. At an edge of the table it takes the
+  outer line. The line after the only row or column stays, as that one is the header.
 - Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
   readout. A picked color never changes, except a number that would not be readable.
 - The format controls sit in the component toolbar, as on a schematic. With no cell

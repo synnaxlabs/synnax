@@ -67,6 +67,17 @@ const expandTemplate = (template: Cell, count: number): Cell[] =>
     key: deriveKey(template.key, i),
   }));
 
+// fitCells returns the cells for a new row or column across an axis of count entries. A
+// template fills the entries that cells does not reach, and with one, extra cells are
+// dropped. Another client can change the axis after the cells were made.
+const fitCells = (cells: Cell[], template: Cell | undefined, count: number): Cell[] =>
+  template == null
+    ? cells
+    : [
+        ...cells.slice(0, count),
+        ...expandTemplate(template, Math.max(0, count - cells.length)),
+      ];
+
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
@@ -124,14 +135,12 @@ const handlers: Handlers = {
   },
 
   addRow: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.columns.length === 0 && state.rows.length === 0
-            ? 1
-            : state.columns.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.columns.length,
+    );
     const inverse: Action[] = [removeRow({ key: payload.key })];
     if (state.columns.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {
@@ -167,12 +176,12 @@ const handlers: Handlers = {
   },
 
   addCol: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.rows.length,
+    );
     const inverse: Action[] = [removeCol({ key: payload.key })];
     if (state.rows.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {

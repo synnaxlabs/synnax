@@ -89,7 +89,7 @@ export const BordersSection = ({ cellKeys }: SelectionProps): ReactElement => {
   // The fields hold the line to draw next while the cells have none.
   const [next, setNext] = useState(DEFAULT_LINE);
   const { has, none, lines } = Table.Borders.summarize(rows, cellKeys);
-  const shown = lines.length > 0 ? lines : [next];
+  const shown = lines.length > 0 ? lines.map(({ line }) => line) : [next];
   // A new side takes the line that the cells already have.
   const [line] = shown;
   const set = (group: Table.Borders.Group, line?: table.Line): void =>
@@ -208,8 +208,8 @@ export const colorRefs = (
         ? []
         : [{ key, path: FILL, value: fillColor }],
     ),
-  ...Table.Borders.summarize(rows, cellKeys).lines.flatMap(({ edge, color }) =>
-    color == null ? [] : [{ key: edge, path: LINE, value: color }],
+  ...Table.Borders.summarize(rows, cellKeys).lines.flatMap(({ edge, line }) =>
+    line.color == null ? [] : [{ key: edge, path: LINE, value: line.color }],
   ),
 ];
 

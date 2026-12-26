@@ -256,6 +256,20 @@ describe("table edits after an insert in one batch", () => {
     expect(next.rows[2].cells.map((c) => c.config)).toEqual([text("New"), text("Old")]);
   });
 
+  it.each([
+    ["fill the gap after", ["x"], ["x", "t-0000"]],
+    ["drop the extra of", ["x", "y", "z"], ["x", "y"]],
+  ])("should %s the given cells when there is a template", (_, given, want) => {
+    const cells = given.map((key) => ({ key, config: text(key) }));
+    const cellTemplate = { key: "t", config: text("") };
+    const keys = (row: table.Row): string[] => row.cells.map(({ key }) => key);
+    const row = table.addRow({ index: 2, key: "r2", size: 36, cells, cellTemplate });
+    expect(keys(table.reduceAll(create(), [row]).next.rows[2])).toEqual(want);
+    const col = table.addCol({ index: 2, key: "k2", size: 72, cells, cellTemplate });
+    const { rows } = table.reduceAll(create(), [col]).next;
+    expect(rows.map((r) => keys(r)[2])).toEqual(want);
+  });
+
   it("should give each replica of a cell template its own fill and lines", () => {
     const template: table.Cell = table.cellZ.parse({
       key: "t",
