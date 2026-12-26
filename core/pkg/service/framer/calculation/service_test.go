@@ -2926,54 +2926,96 @@ var _ = Describe("Calculation", Ordered, func() {
 			return st, err
 		}
 
-		It(
-			"Should take an edit that a reader refused once the reader stops",
-			func(ctx SpecContext) {
-				setUp(ctx)
-				compileErr.Store(nil)
-				reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					Expression: fmt.Sprintf("return i64(1) + %s", calc.Name),
-				}))
-				rm, reading := request(ctx), svc.OpenRequestManager()
-				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
-				Expect(reading.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
-				expectOutput(1, 2)
-				// The reader cannot add an int64 and the float64 that calc now writes.
-				setExpression(ctx, fmt.Sprintf("return f64(%s) * 3.0", base.Name))
-				Eventually(reported, 5*time.Second).WithContext(ctx).
-					Should(HaveField("Message", "Failed to compile calculation"))
+		// refuseEdit requests calc and a reader of it, then saves an edit of calc that
+		// the reader cannot compile with. It returns the reader and its requests.
+		refuseEdit := func(
+			ctx context.Context,
+		) (channel.Channel, *calculation.RequestManager) {
+			GinkgoHelper()
+			setUp(ctx)
+			compileErr.Store(nil)
+			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: fmt.Sprintf("return i64(1) + %s", calc.Name),
+			}))
+			rm, reading := request(ctx), svc.OpenRequestManager()
+			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+			Expect(reading.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
+			expectOutput(1, 2)
+			// The reader cannot add an int64 and the float64 that calc now writes.
+			setExpression(ctx, fmt.Sprintf("return f64(%s) * 3.0", base.Name))
+			Eventually(reported, 5*time.Second).WithContext(ctx).
+				Should(HaveField("Message", "Failed to compile calculation"))
+			return reader, reading
+		}
+		// expectEdited waits until calc gives the output of the edit of refuseEdit.
+		expectEdited := func() {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(w.Write(
+					frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
+				)).To(BeTrue())
+				var res framer.StreamerResponse
+				g.Eventually(outlet.Outlet(), 200*time.Millisecond).
+					Should(Receive(&res))
+				g.Expect(res.Frame.Get(calc.Key()).Series[0]).
+					To(MatchSeriesDataV(3.0))
+			}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+		}
+
+		DescribeTable(
+			"Should take an edit that a reader refused once the reader",
+			func(
+				ctx SpecContext,
+				release func(context.Context, channel.Channel, *calculation.RequestManager),
+			) {
+				reader, reading := refuseEdit(ctx)
+				release(ctx, reader, reading)
+				expectEdited()
 				Expect(reading.Close()).To(Succeed())
-				Eventually(func(g Gomega) {
-					g.Expect(w.Write(
-						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
-					)).To(BeTrue())
-					var res framer.StreamerResponse
-					g.Eventually(outlet.Outlet(), 200*time.Millisecond).
-						Should(Receive(&res))
-					g.Expect(res.Frame.Get(calc.Key()).Series[0]).
-						To(MatchSeriesDataV(3.0))
-				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
 			},
+			Entry("stops", func(
+				_ context.Context,
+				_ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Close()).To(Succeed())
+			}),
+			Entry("no longer reads it", func(
+				ctx context.Context,
+				reader channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				Expect(creator.Apply(
+					ctx,
+					reader.Key(),
+					calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+						Expression: fmt.Sprintf("return %s", base.Name),
+					}),
+				)).To(Succeed())
+			}),
+			Entry("is deleted", func(
+				ctx context.Context,
+				reader channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, reader.Key(), false)
+				})).To(Succeed())
+			}),
 		)
 
 		It(
-			"Should report a request that fails again with the same error once",
+			"Should not compile a refused request again for a change that it does not "+
+				"read",
 			func(ctx SpecContext) {
 				setUp(ctx)
 				rm := request(ctx)
 				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
-				Eventually(reported, 5*time.Second).WithContext(ctx).
-					Should(HaveField("Message", "Failed to request calculation"))
-				first := MustSucceed(reported(ctx))
-				Expect(failures.Load()).To(BeEquivalentTo(1))
-				createDouble(ctx, base)
-				Eventually(failures.Load).Should(BeEquivalentTo(2))
-				// The next request runs after the try that failed again.
-				next := svc.OpenRequestManager()
-				Expect(next.Set(ctx, channel.Keys{base.Key()})).To(Succeed())
-				Expect(next.Close()).To(Succeed())
-				Expect(MustSucceed(reported(ctx)).Time).To(Equal(first.Time))
+				Eventually(failures.Load).Should(BeEquivalentTo(1))
+				createDouble(ctx, createVirtual(ctx, telem.Int64T))
+				Consistently(failures.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
 			},
 		)
 	})

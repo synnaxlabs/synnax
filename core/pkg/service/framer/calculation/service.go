@@ -181,8 +181,10 @@ type refusal struct {
 	requests int
 	// stale is true while the graph runs an older calculation than the stored one.
 	stale bool
-	// reason is the last error that the status of the channel reports.
-	reason string
+	// examined holds the channels that the graph read before it refused the work. Only
+	// a
+	// change to one of them, or to the channel itself, can make the graph take it.
+	examined set.Set[channel.Key]
 }
 
 // job is work that Run does on its own goroutine. Run sends the error of do to done.
@@ -324,17 +326,21 @@ func (s *Service) acceptDefinition(ctx context.Context, key channel.Key) {
 func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	// Don't stop calculating if the channel is deleted. The calculation will be
 	// automatically shut down when it is no longer needed.
-	var changed []channel.Channel
+	var (
+		stored  []channel.Channel
+		changed = make(set.Set[channel.Key])
+	)
 	for cg := range reader {
+		changed.Add(cg.Key)
 		if cg.Kind != gorp.ChangeDelete {
-			changed = append(changed, *cg.Value)
+			stored = append(stored, *cg.Value)
 		}
 	}
 	if len(changed) == 0 {
 		return
 	}
 	err := s.do(ctx.Done(), func(ctx context.Context) error {
-		return s.applyChanges(ctx, changed)
+		return s.applyChanges(ctx, stored, changed)
 	})
 	// A change after Run stops changes no running calculation.
 	if err != nil && !errors.Is(err, errStopped) {
@@ -342,23 +348,27 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	}
 }
 
-// applyChanges makes the graph follow the stored calculations of changed. It holds the
-// requests of a channel whose calculation was deleted until a new one writes it. It
+// applyChanges makes the graph follow the stored calculations of the channels in
+// stored,
+// then tries the refused work that a change to a channel in changed can help. It holds
+// the requests of a channel whose calculation was deleted until a new one writes it. It
 // runs on the goroutine of Run, so a request that runs before it cannot keep a deleted
 // calculation.
-func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
-	keys := channel.VirtualKeys(changed)
+func (s *Service) applyChanges(
+	ctx context.Context,
+	stored []channel.Channel,
+	changed set.Set[channel.Key],
+) error {
+	keys := channel.VirtualKeys(stored)
 	calcs, err := s.cfg.Calculation.Outputs(ctx, s.cfg.DB, keys...)
 	if err != nil {
 		return err
 	}
 	running := s.state.graph.CalculatedKeys()
-	deleted := false
 	for _, key := range keys {
 		r := s.state.refused[key]
 		if _, ok := calcs[key]; ok {
 			r.stale = s.state.graph.Contains(key)
-			r.reason = ""
 		} else if s.state.graph.Contains(key) {
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(key)
@@ -366,19 +376,10 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 				s.state.graph.Remove(key)
 			}
 			r = refusal{requests: r.requests + n}
-			deleted = true
 		}
 		s.keep(key, r)
 	}
-	// A change of a channel that no calculation writes also comes with the calculations
-	// that read it, so without one it cannot help a refused calculation.
-	if len(calcs) == 0 && !deleted {
-		return nil
-	}
-	return errors.Join(
-		s.settle(ctx, lo.Keys(s.state.refused)),
-		s.start(ctx, running),
-	)
+	return errors.Join(s.settle(ctx, changed), s.start(ctx, running))
 }
 
 // keep stores r as the refused work for the channel with key, or drops the channel when
@@ -391,40 +392,54 @@ func (s *Service) keep(key channel.Key, r refusal) {
 	s.state.refused[key] = r
 }
 
-// settle tries the refused work for the channels with keys again, until a pass over
-// them gets none of it into the graph. The graph can refuse one calculation until it
-// takes another, so one pass is not enough.
-func (s *Service) settle(ctx context.Context, keys []channel.Key) error {
-	if len(keys) == 0 {
-		return nil
-	}
-	var (
-		channels []channel.Channel
-		calcs    map[channel.Key]calculation.Calculation
-	)
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if calcs, err = s.cfg.Calculation.Outputs(ctx, snap, keys...); err != nil {
-			return err
+// settle tries the refused work that a change to a channel in changed can help. Work
+// that the graph takes is a change too, so settle goes on until the graph takes none.
+func (s *Service) settle(ctx context.Context, changed set.Set[channel.Key]) error {
+	for len(changed) > 0 {
+		var keys []channel.Key
+		for key, r := range s.state.refused {
+			if r.requests == 0 && !s.state.graph.Contains(key) {
+				delete(s.state.refused, key)
+			} else if changed.Contains(key) || overlap(changed, r.examined) {
+				keys = append(keys, key)
+			}
 		}
-		if len(calcs) == 0 {
+		if len(keys) == 0 {
 			return nil
 		}
-		return s.cfg.Channel.NewRetrieve().
-			Where(channel.MatchKeys(lo.Keys(calcs)...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
-		return err
-	}
-	for took := true; took; {
-		took = false
+		var (
+			channels []channel.Channel
+			calcs    map[channel.Key]calculation.Calculation
+		)
+		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+			if calcs, err = s.cfg.Calculation.Outputs(ctx, snap, keys...); err != nil {
+				return err
+			}
+			return s.cfg.Channel.NewRetrieve().
+				Where(channel.MatchKeys(lo.Keys(calcs)...)).
+				Entries(&channels).
+				Exec(ctx, snap)
+		}); err != nil {
+			return err
+		}
+		changed = make(set.Set[channel.Key])
 		for _, ch := range channels {
 			if s.apply(ctx, ch, calcs[ch.Key()]) {
-				took = true
+				changed.Add(ch.Key())
 			}
 		}
 	}
 	return nil
+}
+
+// overlap returns true when a and b have a key in common.
+func overlap(a, b set.Set[channel.Key]) bool {
+	for key := range a {
+		if b.Contains(key) {
+			return true
+		}
+	}
+	return false
 }
 
 // apply gives the graph the refused work for ch, whose stored calculation is c, and
@@ -437,14 +452,16 @@ func (s *Service) apply(
 ) (took bool) {
 	key := ch.Key()
 	r := s.state.refused[key]
-	defer func() { s.keep(key, r) }()
+	defer func() {
+		r.examined = s.state.graph.TakeExamined()
+		s.keep(key, r)
+	}()
 	refuse := func(message string, err error) {
 		switch {
 		case errors.Is(err, resolver.ErrLookupsChanged):
 			s.retryLater(key)
 		// A cancelled compile says nothing about the definition of ch.
-		case ctx.Err() == nil && r.reason != err.Error():
-			r.reason = err.Error()
+		case ctx.Err() == nil:
 			s.rejectDefinition(ctx, ch, message, err)
 		}
 	}
@@ -493,11 +510,12 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 	return s.rebuildGroups(ctx)
 }
 
-// retry tries the refused work again after the channels that the one with key reads
-// changed during each of its compiles.
+// retry tries the refused work for the channel with key again after the channels that
+// it
+// reads changed during each of its compiles.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	running := s.state.graph.CalculatedKeys()
-	if err := s.settle(ctx, lo.Keys(s.state.refused)); err != nil {
+	if err := s.settle(ctx, set.New(key)); err != nil {
 		if ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
 				zap.Error(err), zap.Stringer("channel", key))
@@ -929,8 +947,9 @@ func (s *Service) applyRequests(
 		r := s.state.refused[key]
 		s.state.refused[key] = refusal{requests: r.requests + 1, stale: r.stale}
 	}
-	err := s.settle(ctx, requested)
+	err := s.settle(ctx, set.New(requested...))
 	// The removes come last, so a calculation that an added one reads keeps running.
+	left := make(set.Set[channel.Key])
 	for _, key := range removed {
 		if r := s.state.refused[key]; r.requests > 0 {
 			r.requests--
@@ -938,12 +957,14 @@ func (s *Service) applyRequests(
 			continue
 		}
 		s.state.graph.Remove(key)
+		left.Add(key)
 	}
-	// A calculation that left the graph can be the one that refused another.
-	if len(removed) > 0 {
-		err = errors.Join(err, s.settle(ctx, s.staleKeys()))
-	}
-	if err = errors.Join(err, s.start(ctx, running)); err != nil {
+	// The graph can refuse work because of a calculation that now left it.
+	if err = errors.Join(
+		err,
+		s.settle(ctx, left),
+		s.start(ctx, running),
+	); err != nil {
 		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {
@@ -958,14 +979,6 @@ func (s *Service) applyRequests(
 		)
 	}
 	return nil
-}
-
-// staleKeys returns the channels whose running calculation is older than the stored
-// one.
-func (s *Service) staleKeys() []channel.Key {
-	return lo.Keys(lo.PickBy(s.state.refused, func(_ channel.Key, r refusal) bool {
-		return r.stale
-	}))
 }
 
 func (s *Service) OpenRequestManager() *RequestManager {
