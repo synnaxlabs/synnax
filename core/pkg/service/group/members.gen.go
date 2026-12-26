@@ -35,6 +35,7 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeLabjackDevice:   {scope: resource.TypeDevice, pinned: true},
 	resource.TypeLineplot:        {scope: resource.TypeProject},
 	resource.TypeLog:             {scope: resource.TypeProject},
+	resource.TypeLogixController: {scope: resource.TypeDevice, pinned: true},
 	resource.TypeModbusServer:    {scope: resource.TypeDevice, pinned: true},
 	resource.TypeMqttBroker:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeNIChassis:       {scope: resource.TypeDevice, pinned: true},

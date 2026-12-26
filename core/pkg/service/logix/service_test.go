@@ -1,0 +1,296 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package logix_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
+	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
+	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func openRack(ctx context.Context, statusSvc *status.Service) *rack.Service {
+	GinkgoHelper()
+	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:         db,
+		HostKey:    node.Identity.HostKey,
+		Status:     statusSvc,
+		DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		// No Driver reports for the rack, so a check would overwrite statuses.
+		HealthCheckInterval: telem.Hour,
+	}))
+}
+
+var _ = Describe("Service", func() {
+	var (
+		svc        *logix.Service
+		channelSvc *svcchannel.Service
+		tasks      *tasktestutil.Tasks
+		racks      *rack.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		groupSvc := channeltestutil.OpenGroups(ctx, db)
+		racks = openRack(ctx, statusSvc)
+		channelSvc = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
+			DB:      db,
+			HostKey: node.Identity.HostKey,
+			Status:  statusSvc,
+			Group:   groupSvc,
+		}))
+		svc = MustOpen(logix.OpenService(ctx, hardware.Config{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     db,
+			Status: statusSvc,
+			Rack:   racks,
+			Stores: svc.Stores(),
+		}))
+	})
+
+	Describe("OpenService", func() {
+		DescribeTable("Should reject a config missing a required field",
+			func(ctx SpecContext, field string) {
+				Expect(logix.OpenService(ctx, hardware.Config{})).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db"),
+			Entry("status", "status"),
+		)
+	})
+
+	Describe("Stores", func() {
+		It("Should expose one store per Logix task type", func() {
+			stores := svc.Stores()
+			types := make([]string, len(stores))
+			for i, s := range stores {
+				types[i] = s.Type()
+			}
+			Expect(types).To(ConsistOf("logix_read", "logix_write", "logix_scan"))
+		})
+	})
+
+	Describe("Write", func() {
+		It("Should store a decoded read config under the given key", func(
+			ctx SpecContext,
+		) {
+			c := controller.Controller{
+				Rack:    racks.EmbeddedKey,
+				Name:    "Pump PLC",
+				Address: net.Address{Host: "localhost"},
+				Path:    "1,0",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Controllers.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"device":      c.Key.String(),
+				"sample_rate": 25,
+				"channels": []any{map[string]any{
+					"key":     "chan-1",
+					"tag":     "Program:Main.Pump.Speed",
+					"channel": ch,
+				}},
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["key"]).To(Equal(key.String()))
+			Expect(data["device"]).To(Equal(c.Key.String()))
+			Expect(data["sample_rate"]).To(BeNumerically("==", 25))
+			Expect(data["channels"]).To(HaveExactElements(
+				HaveKeyWithValue("tag", "Program:Main.Pump.Speed"),
+			))
+		})
+
+		It("Should apply read config schema defaults to absent fields", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{"key": "chan-1"}},
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 5))
+			Expect(data["nan_fill_enabled"]).To(BeFalse())
+			Expect(data["channels"]).To(HaveExactElements(SatisfyAll(
+				HaveKeyWithValue("tag", ""),
+				HaveKeyWithValue("data_type", "float32"),
+			)))
+		})
+
+		It("Should apply write channel schema defaults to absent fields", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{"key": "chan-1"}},
+			}))
+			data := MustSucceed(svc.Write.Read(ctx, db, key))
+			Expect(data["channels"]).To(HaveExactElements(
+				HaveKeyWithValue("data_type", "float32"),
+			))
+		})
+
+		It("Should apply scan config schema defaults to absent fields", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			data := MustSucceed(svc.Scan.Read(ctx, db, key))
+			Expect(data["rate"]).To(BeNumerically("==", 0.2))
+		})
+
+		DescribeTable("Should refuse a channel data type that is no number",
+			func(ctx SpecContext, store func() config.Store, dataType string) {
+				Expect(store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					"channels": []any{map[string]any{
+						"key":       "chan-1",
+						"data_type": dataType,
+					}},
+				})).Error().To(MatchError(ContainSubstring("channels.0.data_type")))
+			},
+			Entry("string read", func() config.Store { return svc.Read }, "string"),
+			Entry("time read", func() config.Store { return svc.Read }, "timestamp"),
+			Entry("string write", func() config.Store { return svc.Write }, "string"),
+		)
+	})
+
+	Describe("References", func() {
+		It("Should refuse a config that names a channel that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{"key": "chan-1", "channel": 4242}},
+			})).Error().To(MatchError(
+				ContainSubstring("channels.0.channel: channel 4242 does not exist"),
+			))
+		})
+
+		It("Should refuse a config that names a controller that does not exist", func(
+			ctx SpecContext,
+		) {
+			missing := uuid.New()
+			Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"device": missing.String(),
+			})).Error().To(MatchError(SatisfyAll(
+				ContainSubstring("device:"),
+				ContainSubstring(missing.String()+" does not exist"),
+			)))
+		})
+	})
+
+	It("Should bound the samples that one read holds", func(ctx SpecContext) {
+		in := msgpack.EncodedJSON{
+			"sample_rate": 1e9,
+			"stream_rate": 1,
+			"channels": []any{
+				map[string]any{"key": "a"},
+				map[string]any{"key": "b", "disabled": true},
+			},
+		}
+		var parsed logix.ReadConfig
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+		Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+			"sample_rate: must be at most 100,000,000 times the stream rate",
+		)))
+		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", in)).Error().To(MatchError(
+			ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			),
+		))
+	})
+
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"rate": rate,
+			})).Error().To(MatchError(ContainSubstring(msg)))
+		},
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
+	)
+
+	DescribeTable("Should reject a read config with an invalid rate",
+		func(ctx SpecContext, sampleRate, streamRate float64, msg string) {
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				"sample_rate": sampleRate,
+				"stream_rate": streamRate,
+			})).Error().To(MatchError(ContainSubstring(msg)))
+		},
+		Entry("zero sample rate", 0.0, 0.0, "sample_rate: must be greater than 0"),
+		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
+	)
+})
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		svc := MustOpen(logix.OpenService(ctx, hardware.Config{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		return bustestutil.Devices{
+			Services: bustestutil.Services{
+				DB:     db,
+				Status: statusSvc,
+				Rack:   openRack(ctx, statusSvc),
+			},
+			Stores: []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				return svc.Controllers.NewWriter(tx).Create(ctx, &controller.Controller{
+					Key:     key,
+					Rack:    rack,
+					Name:    "Pump PLC",
+					Address: net.Address{Host: "localhost"},
+					Path:    "1,0",
+				})
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := controller.NewSetAction(controller.SetPayload(set))
+				return svc.Controllers.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"path"}, Value: "1,3"},
+)
