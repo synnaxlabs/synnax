@@ -151,6 +151,7 @@ describe("Multiplexed", () => {
       expect(handler.mock.calls.map(([grouped]) => grouped)).toEqual(
         frames.map(({ series }) => new Map([[1, series]])),
       );
+      sub.close();
       expect(sub.status(1).variant).toEqual("success");
     });
 
