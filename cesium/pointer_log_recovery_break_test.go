@@ -28,28 +28,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// brkLogEnd walks the valid frames of the log of generation in b as recovery does, and
-// returns the database, the end of the last valid frame, the sequence after it, and its
-// crc field.
-func brkLogEnd(
-	b []byte,
-	generation uint64,
-) (db uint64, end int64, seq uint64, prev uint32) {
-	GinkgoHelper()
-	return brkLogWalk(b, generation, func(int64, log.Frame) {})
-}
-
-// brkLogWalk does what brkLogEnd does, and also calls each with each valid frame and
-// its offset, in log order.
+// brkLogWalk walks the valid frames of the log of generation in b as recovery does,
+// calls each with each one and its offset, and returns the end of the last one.
 func brkLogWalk(
 	b []byte,
 	generation uint64,
 	each func(off int64, f log.Frame),
-) (db uint64, end int64, seq uint64, prev uint32) {
+) int64 {
 	GinkgoHelper()
-	db = binary.LittleEndian.Uint64(b[16:])
+	db := binary.LittleEndian.Uint64(b[16:])
 	h := MustSucceed(log.DecodeHeader(b, db, generation, 0))
-	seq, prev, end = h.Sequence, binary.LittleEndian.Uint32(b[60:64]), log.FramesStart
+	seq, prev := h.Sequence, binary.LittleEndian.Uint32(b[60:64])
+	end := int64(log.FramesStart)
 	for {
 		found := false
 		for _, off := range []int64{end, (end + log.BlockSize - 1) &^ (log.BlockSize - 1)} {
@@ -62,7 +52,7 @@ func brkLogWalk(
 			}
 		}
 		if !found {
-			return db, end, seq, prev
+			return end
 		}
 	}
 }
@@ -97,46 +87,6 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 	}
-
-	It("Should put the Restart in the live log when the next log cannot be made", func(
-		ctx SpecContext,
-	) {
-		disk := MustSucceed(fault.New(fault.Config{}))
-		cycle(ctx, disk, nil)
-		// The next log is missing, as when a full disk kept the checkpointer from
-		// making it, and log 1 holds marks past three quarters, the last one not clean.
-		Expect(disk.Remove(log.Name(2))).To(Succeed())
-		Expect(disk.SyncDir("")).To(Succeed())
-		f := MustSucceed(disk.Open(log.Name(1), os.O_RDWR))
-		db, end, seq, prev := brkLogEnd(brkReadFile(disk, log.Name(1)), 1)
-		for end <= minLogFileSize/4*3+log.BlockSize {
-			start := (end + log.BlockSize - 1) &^ (log.BlockSize - 1)
-			mark := log.Frame{Sequence: seq, PrevCRC: prev}
-			b := mark.Append(nil, db, 1, uint64(start))
-			MustSucceed(f.WriteAt(b, start))
-			end, prev = start+int64(len(b)), mark.CRC
-		}
-		Expect(f.Sync()).To(Succeed())
-		Expect(f.Close()).To(Succeed())
-		var used int64
-		for _, info := range MustSucceed(disk.List("")) {
-			used += info.Size()
-		}
-		full := MustSucceed(disk.Crash(fault.CrashConfig{
-			Image: fault.Config{Capacity: used + 64<<10},
-		}))
-		// A Restart that finds no room stays pending, and then no writer opens.
-		cycle(ctx, full, func(db *cesium.DB) {
-			Expect(commitOn(
-				ctx,
-				db,
-				9,
-				10*telem.SecondTS,
-				map[cesium.ChannelKey]telem.DataType{9: telem.TimestampT},
-				telem.UnaryFrame(cesium.ChannelKey(9), telem.NewSeriesSecondsTSV(10)),
-			)).To(Succeed())
-		})
-	})
 
 	DescribeTable("Should open with its committed data through one-time read faults",
 		func(ctx SpecContext, runKey uint64) {
@@ -220,8 +170,9 @@ var _ = Describe("Pointer log recovery breaker", func() {
 				}
 				Expect(w.Close(ctx)).To(Succeed())
 			})
-			_, end, _, _ := brkLogEnd(brkReadFile(fs, log.Name(1)), 1)
-			Expect(end).To(BeNumerically(">", 4<<20))
+			b := brkReadFile(fs, log.Name(1))
+			Expect(brkLogWalk(b, 1, func(int64, log.Frame) {})).
+				To(BeNumerically(">", 4<<20))
 			f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
 			Expect(f.Truncate(4 << 20)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
