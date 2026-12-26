@@ -80,6 +80,7 @@ const layoutOf = async (key: table.Key) => {
       ...stringValue.REGISTRY,
     },
     telemFactories: [],
+    controlled: true,
     renderContext: canvasTest.record(),
   });
   const Layout = (props: Omit<Table.TableProps, "visible">): ReactElement => (

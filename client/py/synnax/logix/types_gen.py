@@ -11,14 +11,50 @@
 
 from __future__ import annotations
 
-from typing import Self, override as _override
+from typing import Literal, Self, override as _override
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
 from synnax import channel as channel_, task
 from synnax.logix import controller
-from x import telem
+
+DATA_TYPE_FLOAT64: Literal["float64"] = "float64"
+
+DATA_TYPE_FLOAT32: Literal["float32"] = "float32"
+
+DATA_TYPE_INT64: Literal["int64"] = "int64"
+
+DATA_TYPE_INT32: Literal["int32"] = "int32"
+
+DATA_TYPE_INT16: Literal["int16"] = "int16"
+
+DATA_TYPE_INT8: Literal["int8"] = "int8"
+
+DATA_TYPE_UINT64: Literal["uint64"] = "uint64"
+
+DATA_TYPE_UINT32: Literal["uint32"] = "uint32"
+
+DATA_TYPE_UINT16: Literal["uint16"] = "uint16"
+
+DATA_TYPE_UINT8: Literal["uint8"] = "uint8"
+
+DATA_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
+
+
+DataType = Literal[
+    "float64",
+    "float32",
+    "int64",
+    "int32",
+    "int16",
+    "int8",
+    "uint64",
+    "uint32",
+    "uint16",
+    "uint8",
+    "boolean",
+]
 
 
 class BaseChannel(BaseModel):
@@ -31,14 +67,15 @@ class BaseChannel(BaseModel):
         tag: Is the name of the tag as Studio 5000 shows it: a controller tag, or
             Program:<name>.<tag> for a program tag. Members follow a dot, array indexes
             go in brackets, and a bit number comes last, as in Flags.4.
-        data_type: Is the data type of the Synnax channel.
+        data_type: Is the data type of the channel that a deploy creates for the tag. A
+            channel that exists keeps its own.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     tag: str = ""
-    data_type: telem.NumericDataType = "float32"
+    data_type: DataType = "float32"
 
     @_override
     def __hash__(self) -> int:
