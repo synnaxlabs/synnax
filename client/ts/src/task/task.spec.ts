@@ -1229,7 +1229,7 @@ describe("Task", async () => {
       });
       await expect(
         t.executeCommandSync({ type: "test", timeout: TimeSpan.milliseconds(1) }),
-      ).rejects.toThrow(new Error("Command to test timed out after 1ms"));
+      ).rejects.toThrow(new Error(`Command to ${t.name} timed out after 1ms`));
     });
     it("should name the task by key when its name lookup fails", async () => {
       const t = await testRack.createTask({

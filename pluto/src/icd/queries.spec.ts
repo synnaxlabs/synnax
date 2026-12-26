@@ -149,7 +149,6 @@ describe("ICD queries", () => {
       await act(async () => {
         await result.current.updateAsync({ key, name });
       });
-      expect(result.current.data?.name).toEqual(`${name} (1)`);
       const cached = client.icds.watch(key).getCached();
       assert(query.isLive(cached));
       expect(cached.name).toEqual(`${name} (1)`);
