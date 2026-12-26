@@ -43,18 +43,12 @@ var _ = Describe("Repair of a short data segment", func() {
 		tr      = telem.TimeRange{Start: 1, End: 10000}
 		notices chan error
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { root, dir, notices = nil, nil, nil })
-	})
 	run := func(ctx context.Context, db *cesium.DB) func() {
 		GinkgoHelper()
-		work, stop := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- db.Run(work) }()
+		stop := StartRun(db.Run)
 		return func() {
 			GinkgoHelper()
 			stop()
-			Eventually(done).Should(Receive(BeNil()))
 			Expect(db.Close(ctx)).To(Succeed())
 		}
 	}

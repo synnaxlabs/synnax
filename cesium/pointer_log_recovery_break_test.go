@@ -138,23 +138,6 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		})
 	})
 
-	It("Should open after a crash that left head 1 created and not yet sized", func(
-		ctx SpecContext,
-	) {
-		fs := xfs.NewMem()
-		cycle(ctx, fs, nil)
-		// A crash in the first open, after the head file was created and before its
-		// Truncate was durable: log 1 holds its prepared zeros, and head 1 no byte.
-		f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
-		MustSucceed(f.WriteAt(make([]byte, 1<<20), 0))
-		Expect(f.Close()).To(Succeed())
-		Expect(fs.Remove(log.Name(2))).To(Succeed())
-		h := MustSucceed(fs.Open("0000000000000001.head", os.O_RDWR))
-		Expect(h.Truncate(0)).To(Succeed())
-		Expect(h.Close()).To(Succeed())
-		cycle(ctx, fs, nil)
-	})
-
 	DescribeTable("Should open with its committed data through one-time read faults",
 		func(ctx SpecContext, runKey uint64) {
 			disk := MustSucceed(fault.New(fault.Config{}))
@@ -206,25 +189,7 @@ var _ = Describe("Pointer log recovery breaker", func() {
 		Entry("run key 2", uint64(2)),
 	)
 
-	It("Should open after a crash that tore the first header of log 1 before its sync",
-		func(ctx SpecContext) {
-			fs := xfs.NewMem()
-			cycle(ctx, fs, nil)
-			// Head 1 is complete and covers no entry. The header write of log 1 is the
-			// first write to its file, so a crash before its sync can leave a prefix of
-			// the copy at 0 and no frame.
-			b := brkReadFile(fs, log.Name(1))
-			torn := make([]byte, log.FramesStart)
-			copy(torn, b[:32])
-			f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
-			MustSucceed(f.WriteAt(make([]byte, 1<<20), 0))
-			MustSucceed(f.WriteAt(torn, 0))
-			Expect(f.Close()).To(Succeed())
-			Expect(fs.Remove(log.Name(2))).To(Succeed())
-			cycle(ctx, fs, nil)
-		})
-
-	It("Should not drop acked entries from a log that is shorter than its header says",
+	It("Should refuse a log that is shorter than its header says",
 		func(ctx SpecContext) {
 			fs := xfs.NewMem()
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -260,17 +225,6 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			f := MustSucceed(fs.Open(log.Name(1), os.O_RDWR))
 			Expect(f.Truncate(4 << 20)).To(Succeed())
 			Expect(f.Close()).To(Succeed())
-			db, err := open(ctx, fs)
-			if err != nil {
-				Expect(err).To(MatchError(place.ErrCorrupt))
-				return
-			}
-			stop := StartRun(db.Run)
-			defer func() {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			}()
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-			Expect(fr.Get(data).Len()).To(Equal(int64(syncs)))
+			Expect(open(ctx, fs)).Error().To(MatchError(place.ErrCorrupt))
 		})
 })

@@ -843,34 +843,6 @@ func (c headerCase) failures(ctx context.Context, list []headerImage) []string {
 	return out
 }
 
-// heldNextFS holds each open of log 2 until release closes, while the step that opens
-// it parks, as a checkpointer that starts late does.
-type heldNextFS struct {
-	xfs.FS
-	park    func()
-	release <-chan struct{}
-}
-
-func (f heldNextFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return heldNextFS{FS: sub, park: f.park, release: f.release}, nil
-}
-
-func (f heldNextFS) Open(name string, flag int) (xfs.File, error) {
-	if name == log.Name(2) {
-		select {
-		case <-f.release:
-		default:
-			f.park()
-			<-f.release
-		}
-	}
-	return f.FS.Open(name, flag)
-}
-
 var _ = Describe("Check: a full disk at the header of the next log", func() {
 	DescribeTable("Should open with every acked sample after the process dies at any "+
 		"later call, the DB opens again on the full disk, and the power fails",
@@ -1121,11 +1093,21 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			release := make(chan struct{})
 			free := sync.OnceFunc(func() { close(release) })
 			DeferCleanup(free)
-			db = MustSucceed(openHeaderDB(ctx, heldNextFS{
-				FS:      headerFaultFS{FS: disk, h: h},
-				park:    e.park,
-				release: release,
-			}, cesium.WithExecutor(e.run)))
+			// Each open of log 2 waits for release, while the step that opens it parks, as
+			// a checkpointer that starts late does.
+			held := fstestutil.Intercept(headerFaultFS{FS: disk, h: h})
+			held.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpOpen && c.Path == log.Name(2)
+			}, func(_ *fstestutil.Call, next func() error) error {
+				select {
+				case <-release:
+				default:
+					e.park()
+					<-release
+				}
+				return next()
+			})
+			db = MustSucceed(openHeaderDB(ctx, held, cesium.WithExecutor(e.run)))
 			stop = GoRun(ctx, db.Run)
 			var acked int64
 			refused := commitHeaderClock(
