@@ -168,7 +168,7 @@ edges, with **None** first, then type, width, and color. With nothing selected, 
 panel shows the table's own settings. No format control sits in the toolbar header.
 
 The menu uses the schematic's order and its **Copy properties** and **Paste
-properties**.
+properties**. Cut (Cmd+X) and bold (Cmd+B) work on the selected cells.
 
 ### 3.9 Cell types
 
