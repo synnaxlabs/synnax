@@ -12,12 +12,13 @@ import {
   DataType,
   lineplot as lineplotClient,
   NotFoundError,
+  query,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id, color, uuid } from "@synnaxlabs/x";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 import { LinePlot } from "@/lineplot";
@@ -165,6 +166,22 @@ describe("lineplot queries", () => {
 
       const retrieved = await client.lineplots.retrieve(key);
       expect(retrieved.name).toEqual("created_plot");
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.lineplots.create({ name: "taken", project });
+      const { result } = renderHook(() => LinePlot.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      expect(result.current.data?.name).toEqual("taken (1)");
+      const cached = client.lineplots.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
     });
 
     it("should store created line plot in flux store", async () => {

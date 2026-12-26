@@ -58,7 +58,7 @@ const client = createTestClient();
 const createTestSchematic = async (projectKey: string): Promise<schematic.Schematic> =>
   await client.schematics.create({
     project: projectKey,
-    name: "test_schematic",
+    name: `test_schematic_${uuid.create()}`,
     nodes: [
       { key: "n1", position: { x: 0, y: 0 }, config: { variant: "tank" } },
       { key: "n2", position: { x: 10, y: 10 }, config: { variant: "tank" } },
@@ -114,7 +114,7 @@ describe("schematic queries", () => {
       const utils = await renderSuspendable(<Display />, Wrapper);
 
       await waitFor(() =>
-        expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic"),
+        expect(utils.queryByTestId("name")?.textContent).toBe(schem.name),
       );
     });
 
@@ -134,7 +134,7 @@ describe("schematic queries", () => {
       );
 
       expect(utils.queryByTestId("fallback")).toBeNull();
-      expect(utils.queryByTestId("name")?.textContent).toBe("test_schematic");
+      expect(utils.queryByTestId("name")?.textContent).toBe(schem.name);
     });
   });
 
@@ -184,7 +184,7 @@ describe("schematic queries", () => {
       expect(result.current).toBeNull();
 
       await client.schematics.delete(doomed.key);
-      await waitFor(() => expect(result.current?.name).toBe("test_schematic"));
+      await waitFor(() => expect(result.current?.name).toBe(doomed.name));
 
       // Restoring re-creates from the corpse, which keeps the original key.
       // The read heals off the cache alone: no boundary reset, no refetch.
@@ -234,7 +234,7 @@ describe("schematic queries", () => {
       await waitFor(() => expect(caught.length).toBeGreaterThan(0));
       const error = caught[0];
       assert(Flux.DeletedError.matches(error));
-      expect(error.corpseName).toBe("test_schematic");
+      expect(error.corpseName).toBe(doomed.name);
       const corpse = query.requireCorpse(
         client.schematics.watch(doomed.key).getCached(),
       );
@@ -516,6 +516,20 @@ describe("schematic queries", () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.name).toBe("created_schematic");
     });
+
+    it("numbers a taken name and caches the stored one", async () => {
+      const name = `taken_${uuid.create()}`;
+      await client.schematics.create({ name, project: proj.key });
+      const { result } = renderHook(() => Schematic.useCreate(), { wrapper: Wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name, project: proj.key });
+      });
+      expect(result.current.data?.name).toBe(`${name} (1)`);
+      const cached = client.schematics.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toBe(`${name} (1)`);
+    });
   });
 
   describe("useRename", () => {
@@ -670,7 +684,7 @@ describe("schematic queries", () => {
       });
       const schem = await client.schematics.create({
         project: proj.key,
-        name: "test_schematic",
+        name: `test_schematic_${uuid.create()}`,
         nodes: [
           { key: "g", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
           {

@@ -299,6 +299,18 @@ describe("queries", () => {
       expect((await createTestClient().colors.retrieve(name)).name).toBe(name);
     });
 
+    it.each([
+      ["with a position", "a0"],
+      ["with no position", undefined],
+    ])("should number a taken name %s", async (_, position) => {
+      const { name } = await createNamed();
+      const { result } = renderHook(Color.useCreate, { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ name, light: "#FF0000", position });
+      });
+      expect(result.current.data?.name).toBe(`${name} (1)`);
+    });
+
     it("should keep a given position", async () => {
       const palette = await createPalette();
       const key = await append(palette, "a0");
@@ -334,12 +346,13 @@ describe("queries", () => {
     it("should rename a named color", async () => {
       const named = await createNamed();
       const { result } = renderHook(Color.useRename, { wrapper });
+      const renamed = `Anomaly ${id.create()}`;
       await act(async () => {
-        await result.current.updateAsync({ key: named.key, name: "Anomaly" });
+        await result.current.updateAsync({ key: named.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const stored = await createTestClient().colors.retrieve(named.key);
-      expect(stored.name).toBe("Anomaly");
+      expect(stored.name).toBe(renamed);
     });
 
     it("should fail for an empty name", async () => {

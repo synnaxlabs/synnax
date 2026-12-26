@@ -38,4 +38,20 @@ describe("Video.TABS restore", () => {
     const restored = await createTestClient().videos.retrieve(created.key);
     expect(restored.project).toEqual(to.key);
   });
+
+  it("should number a restored video view whose name another one took", async () => {
+    const { restore } = Video.TABS[video.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.videos.create({ project, name: "taken" });
+    await client.videos.retrieve(key);
+    await client.videos.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.videos.watch(key).getCached())).toBe(true),
+    );
+    await client.videos.create({ project, name: "taken" });
+    await restore({ client, project, resource: video.resourceID(key) });
+    const restored = await createTestClient().videos.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
+  });
 });
