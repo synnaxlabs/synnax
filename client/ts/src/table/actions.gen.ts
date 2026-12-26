@@ -28,16 +28,17 @@ export type CreatePayload = z.infer<typeof createPayloadZ>;
 /**
  * AddRow inserts a row with the given key at the given index. Three flows:
  *
- * 1. User gesture with cell_template against a non-empty table: replicate the template
- * once per existing column. 2. User gesture with cell_template against a fully-empty
+ * 1. User gesture with cell_template against a non-empty table: use cells for the first
+ * columns, and replicate the template for the rest. Cells whose index exceeds the
+ * column count are dropped. 2. User gesture with cell_template against a fully-empty
  * table: seed a 1x1 grid (one template replica plus one default-sized column). 3. Undo
  * replay of RemoveRow (cell_template is null, cells is non-empty): use cells as-is. If
  * the original RemoveRow had stripped the table down to no columns, the explicit cells
  * trigger the same column-bootstrap as flow 2.
  *
  * Derived replica keys come from the template's key with the last four hex digits
- * replaced by the column index. Bootstrapped columns derive their keys from the row's
- * key the same way. Out-of-range indices clamp to the end.
+ * replaced by the replica's index. Bootstrapped columns derive their keys from the
+ * row's key the same way. Out-of-range indices clamp to the end.
  */
 export const addRowPayloadZ = z.object({
   index: z.uint32(),
@@ -62,17 +63,17 @@ export type RemoveRowPayload = z.infer<typeof removeRowPayloadZ>;
 /**
  * AddCol inserts a column with the given key at the given index. Three flows:
  *
- * 1. User gesture with cell_template against a non-empty table: replicate the template
- * once per existing row. 2. User gesture with cell_template against a fully-empty
- * table: seed a 1x1 grid (one template replica plus one default-sized row). 3. Undo
- * replay of RemoveCol (cell_template is null, cells is non-empty): use cells as-is. If
- * the original RemoveCol had stripped the table down to no rows, the explicit cells
- * trigger the same row-bootstrap as flow 2.
+ * 1. User gesture with cell_template against a non-empty table: use cells for the first
+ * rows, and replicate the template for the rest. 2. User gesture with cell_template
+ * against a fully-empty table: seed a 1x1 grid (one template replica plus one
+ * default-sized row). 3. Undo replay of RemoveCol (cell_template is null, cells is
+ * non-empty): use cells as-is. If the original RemoveCol had stripped the table down to
+ * no rows, the explicit cells trigger the same row-bootstrap as flow 2.
  *
  * Derived replica keys come from the template's key with the last four hex digits
- * replaced by the row index. Bootstrapped rows derive their keys from the column's key
- * the same way. Cells whose index exceeds the row count are dropped. Out-of-range
- * indices clamp to the end of every row's cells list.
+ * replaced by the replica's index. Bootstrapped rows derive their keys from the
+ * column's key the same way. Cells whose index exceeds the row count are dropped.
+ * Out-of-range indices clamp to the end of every row's cells list.
  */
 export const addColPayloadZ = z.object({
   index: z.uint32(),

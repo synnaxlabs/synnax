@@ -58,6 +58,19 @@ func expandTemplate(template Cell, count int) []Cell {
 	return cells
 }
 
+// fitCells returns the cells for a new row or column across an axis of n entries. A
+// template fills the entries that cells does not reach, and with one, extra cells are
+// dropped. Another client can change the axis after the cells were made.
+func fitCells(cells []Cell, template *Cell, n int) []Cell {
+	if template == nil {
+		return cells
+	}
+	if len(cells) >= n {
+		return cells[:n]
+	}
+	return slices.Concat(cells, expandTemplate(*template, n-len(cells)))
+}
+
 // rowIndex returns the index of the row with the given key, or -1 if no row has it.
 func rowIndex(rows []Row, key string) int {
 	return slices.IndexFunc(rows, func(r Row) bool { return r.Key == key })
@@ -76,23 +89,20 @@ func (CreatePayload) Handle(Table) (Table, error) {
 }
 
 // Handle inserts a row with the given key at the given index. When CellTemplate is
-// non-nil it replaces Cells with one replica per existing column (or one when the table
-// is empty, which also creates a default column keyed from the row's key). When both
-// are absent against a column-less table, the new row is inserted with no cells. Sizes
-// clamp up to minCellDim; indices clamp down to the end of the rows slice. Returns a
-// validation error if the key is empty.
+// non-nil, Cells is cut or filled with replicas to hold one cell per existing column,
+// or at least one when the table is empty. An empty table also gets default columns
+// keyed from the row's key. When both are absent against a column-less table, the new
+// row is inserted with no cells. Sizes clamp up to minCellDim; indices clamp down to
+// the end of the rows slice. Returns a validation error if the key is empty.
 func (p AddRowPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "row key is required")
 	}
-	cells := p.Cells
-	if p.CellTemplate != nil {
-		n := len(state.Columns)
-		if n == 0 && len(state.Rows) == 0 {
-			n = 1
-		}
-		cells = expandTemplate(*p.CellTemplate, n)
+	n := len(state.Columns)
+	if n == 0 && len(state.Rows) == 0 {
+		n = max(1, len(p.Cells))
 	}
+	cells := fitCells(p.Cells, p.CellTemplate, n)
 	if len(state.Columns) == 0 && len(cells) > 0 {
 		state.Columns = make([]Column, len(cells))
 		for i := range state.Columns {
@@ -122,14 +132,11 @@ func (p AddColPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "column key is required")
 	}
-	cells := p.Cells
-	if p.CellTemplate != nil {
-		n := len(state.Rows)
-		if n == 0 && len(state.Columns) == 0 {
-			n = 1
-		}
-		cells = expandTemplate(*p.CellTemplate, n)
+	n := len(state.Rows)
+	if n == 0 && len(state.Columns) == 0 {
+		n = max(1, len(p.Cells))
 	}
+	cells := fitCells(p.Cells, p.CellTemplate, n)
 	if len(state.Rows) == 0 && len(cells) > 0 {
 		state.Rows = make([]Row, len(cells))
 		for i := range state.Rows {

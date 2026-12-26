@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -342,6 +343,41 @@ var _ = Describe("Reducer", func() {
 				}),
 				[]string{"a", "b", "11111111-2222-4333-8444-555555550000"},
 			),
+		)
+
+		DescribeTable("fits the given cells to the opposing axis",
+			func(given, want []string) {
+				cells := lo.Map(given, func(key string, _ int) table.Cell {
+					return cell(key, textCfg(key))
+				})
+				short := cell("t", textCfg(""))
+				row := MustSucceed(
+					table.Reduce(create2x2(), table.NewAddRowAction(table.AddRowPayload{
+						Index:        2,
+						Key:          "r2",
+						Size:         36,
+						Cells:        cells,
+						CellTemplate: &short,
+					})),
+				)
+				Expect(keysOf(row.Rows[2])).To(Equal(want))
+				col := MustSucceed(
+					table.Reduce(create2x2(), table.NewAddColAction(table.AddColPayload{
+						Index:        2,
+						Key:          "c2",
+						Size:         72,
+						Cells:        cells,
+						CellTemplate: &short,
+					})),
+				)
+				Expect(lo.Map(col.Rows, func(r table.Row, _ int) string {
+					return keysOf(r)[2]
+				})).To(Equal(want))
+			},
+			Entry("fills the gap after too few cells",
+				[]string{"x"}, []string{"x", "t-0000"}),
+			Entry("drops the extra of too many cells",
+				[]string{"x", "y", "z"}, []string{"x", "y"}),
 		)
 
 		It(

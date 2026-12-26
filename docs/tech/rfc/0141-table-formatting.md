@@ -103,11 +103,12 @@ fill counts as no fill.
 
 A new row takes the types, the fills, and the left and right lines of the row beside it,
 so the line under a header does not repeat. A new column takes the top and bottom lines.
-At the end of the table, the outer line moves to the new row or column. A table with one
-row or one column keeps that line, because it sits under a header. The client sends
-these cells in `AddRow` and `AddCol`, as a paste does today. `SetCell` and `EraseCells`
-replace only `config`, so they keep the format. The Go and TypeScript `expandTemplate`
-copy only the key and the config, and must copy the whole cell.
+At an edge of the table, the outer line moves to the new row or column. The line after
+the only row or column stays, because it sits under or beside a header. The client sends
+these cells in `AddRow` and `AddCol`, as a paste does today, with a template that fills
+a column or row that someone else adds first. `SetCell` and `EraseCells` replace only
+`config`, so they keep the format. The Go and TypeScript `expandTemplate` copy only the
+key and the config, and must copy the whole cell.
 
 ### 3.3 Drawing
 

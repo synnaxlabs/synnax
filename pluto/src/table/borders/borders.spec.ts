@@ -253,7 +253,7 @@ describe("Borders", () => {
     it("should read a line that the cell beside it holds", () => {
       const { has, lines } = summarize(createTable({ b1: { bottom: THICK } }), ["b2"]);
       expect(has("top")).toBe(true);
-      expect(lines).toMatchObject([THICK]);
+      expect(lines.map(({ line }) => line)).toEqual([THICK]);
     });
 
     it("should tell when every edge is hidden", () => {
@@ -268,7 +268,9 @@ describe("Borders", () => {
       const t = createTable({ b1: { bottom: SOLID } });
       const [{ edge }] = summarize(t, ["b2"]).lines;
       const next = apply(t, Borders.restyle(t.rows, ["b2"], { style: "dotted" }));
-      expect(summarize(next, ["b2"]).lines).toMatchObject([{ edge, style: "dotted" }]);
+      expect(summarize(next, ["b2"]).lines).toEqual([
+        { edge, line: line({ style: "dotted" }) },
+      ]);
     });
   });
 });
