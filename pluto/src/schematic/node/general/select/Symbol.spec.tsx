@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
-import { settleAfter } from "@/schematic/lens/testutil";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
 import { telemTest } from "@/telem/aether/testutil";
@@ -76,6 +76,8 @@ const StaleWrapper = createSynnaxWrapper({
 });
 
 describe("Select.Symbol under the active lens", () => {
+  fakeRest();
+
   const client = createTestClient();
   const Probe = (): ReactElement => <output>{String(Lens.useFaded(NODE_KEY))}</output>;
 

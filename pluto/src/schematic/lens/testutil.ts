@@ -9,20 +9,33 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 import { act } from "@testing-library/react";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 // Longer than a part stays bright after it comes to rest.
 const REST = TimeSpan.milliseconds(1500);
 
-/** Makes the change, and gives each part that it brings to rest the time to fade. */
-export const settleAfter = async (change: () => void): Promise<void> => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  try {
-    await act(async () => {
-      change();
-      await vi.advanceTimersByTimeAsync(REST.milliseconds);
+/**
+ * Fakes the timers of each spec in the describe block from before its render, so
+ * {@link settleAfter} also ends a rest that started before it. The timers still move
+ * with real time, so a wait for the page works.
+ */
+export const fakeRest = (): void => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
     });
-  } finally {
+  });
+  afterEach(() => {
     vi.useRealTimers();
-  }
+  });
+};
+
+/** Makes the change, and gives each part that is at rest the time to fade. */
+export const settleAfter = async (change: () => void): Promise<void> => {
+  if (!vi.isFakeTimers()) throw new Error("call fakeRest in the describe block");
+  await act(async () => {
+    change();
+    await vi.advanceTimersByTimeAsync(REST.milliseconds);
+  });
 };

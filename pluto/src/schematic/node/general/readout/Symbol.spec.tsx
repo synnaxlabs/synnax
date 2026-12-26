@@ -33,7 +33,7 @@ import {
   createEnumeration as createEnumerationOf,
 } from "@/enumeration/testutil";
 import { Lens } from "@/schematic/lens";
-import { settleAfter } from "@/schematic/lens/testutil";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -98,6 +98,8 @@ const renderNode = async (
 };
 
 describe("Readout under the active lens", () => {
+  fakeRest();
+
   const BANDS = [
     { key: "low", threshold: 0, color: "#00ff00", normal: true },
     { key: "high", threshold: 50, color: "#ff0000" },
@@ -136,6 +138,8 @@ describe("Readout under the active lens", () => {
 });
 
 describe("Readout of a name under the active lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each([
@@ -171,6 +175,8 @@ describe("Readout of a name under the active lens", () => {
 });
 
 describe("Readout under the controls lens", () => {
+  fakeRest();
+
   const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
 
   it.each<[string, DataType, () => Promise<Config>]>([

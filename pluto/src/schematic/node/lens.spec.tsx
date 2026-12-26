@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
+import { waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Lens } from "@/schematic/lens";
-import { settleAfter } from "@/schematic/lens/testutil";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
 import { TelemTest } from "@/telem/testutil";
@@ -81,8 +82,14 @@ const isFaded = async (
       config={schematic.nodeConfigZ.parse({ variant, ...config })}
     />,
   );
-  // Lets the node connect to its sources before the sample.
-  await settleAfter(() => {});
+  const channels = [config.channel, config.stateChannel].filter(
+    (key): key is channel.Key => typeof key === "number",
+  );
+  await waitFor(() =>
+    channels.forEach((key) =>
+      expect(sources.has(key) || textSources.has(key)).toBe(true),
+    ),
+  );
   await settleAfter(() => {
     sources.get(STATE)?.setValue(40);
     textSources.get(STATE)?.setValue("Chilldown");
@@ -91,6 +98,8 @@ const isFaded = async (
 };
 
 describe("Node lens facts", () => {
+  fakeRest();
+
   describe.each<Node.Variant>(["button", "input", "setpoint", "select"])(
     "%s under the controls lens",
     (variant) => {

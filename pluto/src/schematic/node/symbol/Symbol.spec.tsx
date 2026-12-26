@@ -23,7 +23,7 @@ import type { z } from "zod";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
-import { settleAfter } from "@/schematic/lens/testutil";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
@@ -181,6 +181,8 @@ describe("Symbol node", () => {
   );
 
   describe("lens", () => {
+    fakeRest();
+
     const CHANNEL = 5;
     const RATE_CHANNEL = 6;
     const COMMAND = 7;
