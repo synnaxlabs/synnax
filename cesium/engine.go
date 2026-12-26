@@ -605,8 +605,8 @@ func (e *engine) retryRestart(ctx context.Context) error {
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
 
-// durable hands a durable entry to the state, tells the compactor which records of old
-// data files changed, and signals it for a record that may make a candidate. A refusal
+// durable hands a durable entry to the state, tells the compactor which records a
+// delete changed, and signals it for a record that may make a candidate. A refusal
 // fails the state, whose later calls return the error, so the hook only hands it to the
 // error handler. Once the stop of run starts, the state stops before the log and run
 // returns its error, so the hooks of the log hand no error of the state to the error
@@ -629,9 +629,6 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 			})
 		case *log.Seal:
 			rewrites = true
-		case *log.Check:
-			at := telem.TimeStamp(r.At)
-			e.compact.changed(r.Key, at.SpanRange(1))
 		case *log.Drop:
 			e.compact.changed(r.Key, telem.TimeRangeMax)
 		}
@@ -1259,7 +1256,7 @@ func mayHold(p state.Part, ch *state.Channel) bool {
 // hold. It cuts each other segment file to the size that named gives its identity.
 // stored is true when the head or a part holds a segment of key, and olds holds the old
 // data files that a segment names, true for a live one. With WithVersion0Rewritable, it
-// logs each other old data file, which no later open removes. The conversion skipped
+// logs each other old data file with bytes, which no later open removes. The conversion skipped
 // the directory of any
 // other key, or found no sample in it, so the pass changes no leftover there, and only
 // the open that converts logs them. It returns copies with the copies of old truncates
@@ -1290,9 +1287,10 @@ func (e *engine) orphansOf(
 			}
 		}
 		if !names.IsSegmentOrCheck(name) {
-			_, old := names.ParseNumber(info.Name(), ".domain")
-			_, uses := olds[name]
-			if old && !uses && stored && !e.converted && e.compact.olds.room != nil {
+			_, old := names.ParseOldData(info.Name())
+			_, used := olds[name]
+			if old && !used && info.Size() > 0 && stored && !e.converted &&
+				e.compact.olds.room != nil {
 				e.L.Warn(
 					"an old data file that no record names stays on the disk",
 					zap.String("file", name),

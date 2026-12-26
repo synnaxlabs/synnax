@@ -11,29 +11,36 @@ package cesium_test
 
 import (
 	"context"
-	"maps"
+	"fmt"
 	"math"
+	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
-// oldFilesOf returns the paths of the old data files under fs.
+// oldFilesOf returns the paths of the old data files under fs that hold bytes.
 func oldFilesOf(fs xfs.FS) []string {
 	GinkgoHelper()
 	var olds []string
-	for name := range filesOf(fs) {
+	for name, b := range filesOf(fs) {
 		n, ok := strings.CutSuffix(path.Base(name), ".domain")
-		if _, err := strconv.ParseUint(n, 10, 16); ok && err == nil {
+		if _, err := strconv.ParseUint(n, 10, 16); ok && err == nil && len(b) > 0 {
 			olds = append(olds, name)
 		}
 	}
@@ -45,33 +52,62 @@ var _ = Describe("Copies of old data files", func() {
 	const (
 		oldIndex cesium.ChannelKey = 1
 		oldData  cesium.ChannelKey = 2
-		// oldSamples is a count whose Float64 samples take 8 blocks.
+		// oldSamples is a count whose samples take 8 blocks.
 		oldSamples = 8 * blockSamples
+		// oldBound is the most pointers of a segment, so a file with more of them holds
+		// several segments.
+		oldBound = 4096
 	)
 	var (
-		disk xfs.FS
+		disk *fault.FS
 		errs *errorLog
+		keys = []cesium.ChannelKey{oldIndex, oldData}
 	)
-	BeforeEach(func() { disk, errs = xfs.NewMem(), &errorLog{} })
+	BeforeEach(func() {
+		disk, errs = MustSucceed(fault.New(fault.Config{})), &errorLog{}
+	})
 	roomy := func() telem.Size { return math.MaxInt64 }
-	// open opens disk with fast copies, and with the option when room is not nil.
+	// options returns opts after those of a DB with fast copies, and with
+	// WithVersion0Rewritable when room is not nil.
+	options := func(room func() telem.Size, opts ...cesium.Option) []cesium.Option {
+		all := []cesium.Option{
+			cesium.WithGCConfig(cesium.GCConfig{Rate: math.MaxInt64}),
+			errs.handler(),
+		}
+		if room != nil {
+			all = append(all, cesium.WithVersion0Rewritable(room))
+		}
+		return append(all, opts...)
+	}
 	open := func(
 		ctx context.Context,
 		room func() telem.Size,
 		opts ...cesium.Option,
 	) (*cesium.DB, func()) {
 		GinkgoHelper()
-		opts = append(
-			[]cesium.Option{
-				cesium.WithGCConfig(cesium.GCConfig{Rate: math.MaxInt64}),
-				errs.handler(),
-			},
-			opts...,
-		)
-		if room != nil {
-			opts = append(opts, cesium.WithVersion0Rewritable(room))
-		}
-		return openConverted(ctx, disk, opts...)
+		return openConverted(ctx, disk, options(room, opts...)...)
+	}
+	// check opens disk without the option and closes it once each of keys has n checked
+	// segments, and returns the samples of keys.
+	check := func(
+		ctx context.Context,
+		n int,
+		opts ...cesium.Option,
+	) map[cesium.ChannelKey][]byte {
+		GinkgoHelper()
+		db, closeDB := open(ctx, nil, opts...)
+		Eventually(func() (map[cesium.ChannelKey]int, error) {
+			return checkFiles(disk, keys...)
+		}).Should(HaveEach(n))
+		held := bytesOf(ctx, db, keys)
+		closeDB()
+		return held
+	}
+	olds := func() []string { return oldFilesOf(disk) }
+	copyOf := func() *fault.FS {
+		GinkgoHelper()
+		disk.Writeback()
+		return MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
 	}
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
 	// write writes to disk, in the old layout, the index and the data channel with a
@@ -109,29 +145,55 @@ var _ = Describe("Copies of old data files", func() {
 			Files:    map[uint16][]byte{1: telem.NewSeries(values).Data},
 		})).To(Succeed())
 	}
-	keys := []cesium.ChannelKey{oldIndex, oldData}
 
 	It("Should replace each old data file with files of new data and keep each sample",
 		func(ctx SpecContext) {
 			write(oldSamples)
-			db, closeDB := open(ctx, nil)
-			held := bytesOf(ctx, db, keys)
-			closeDB()
-			Expect(oldFilesOf(disk)).To(Equal([]string{"1/1.domain", "2/1.domain"}))
-			db, closeDB = open(ctx, roomy)
-			Eventually(func() []string { return oldFilesOf(disk) }).Should(BeEmpty())
+			held := check(ctx, 1)
+			Expect(olds()).To(Equal([]string{"1/1.domain", "2/1.domain"}))
+			db, closeDB := open(ctx, roomy)
+			Eventually(olds).Should(BeEmpty())
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, keys...)
+			}).Should(HaveEach(0))
 			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
 			closeDB()
-			db, closeDB = open(ctx, roomy)
-			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-			closeDB()
+			// The replay of the copies does not depend on the option.
+			for _, room := range []func() telem.Size{nil, roomy} {
+				db, closeDB = open(ctx, room)
+				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+				closeDB()
+			}
 			Expect(errs.sent()).To(BeEmpty())
 		})
+
+	DescribeTable("Should keep each sample of a root that Core 0.62.0 wrote", func(
+		ctx SpecContext,
+		name string,
+	) {
+		root := oldRootOf(name)
+		held := heldBy(ctx, root)
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		Expect(olds()).ToNot(BeEmpty())
+		// The conversion, the checks, and the copies are one start here.
+		db, closeDB := open(ctx, roomy)
+		Eventually(olds).Should(BeEmpty())
+		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+		closeDB()
+		db, closeDB = open(ctx, roomy, cesium.WithReadsChecked())
+		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+		closeDB()
+		Expect(errs.sent()).To(BeEmpty())
+	},
+		Entry("one writer", "one-writer"),
+		Entry("two writers", "two-writers"),
+		Entry("three samples", "three-samples"),
+	)
 
 	It("Should change no file of the old layout without the option",
 		func(ctx SpecContext) {
 			write(oldSamples)
-			before := filesOf(disk)
+			before := MustSucceed(oldFiles(disk))
 			db, closeDB := open(ctx, nil)
 			Expect(db.DeleteTimeRange(
 				ctx,
@@ -142,18 +204,15 @@ var _ = Describe("Copies of old data files", func() {
 			closeDB()
 			_, closeDB = open(ctx, nil)
 			closeDB()
-			after := filesOf(disk)
-			maps.DeleteFunc(after, func(name string, _ []byte) bool {
-				_, old := before[name]
-				return !old
-			})
-			Expect(after).To(Equal(before))
+			Expect(sameOld(disk, before)).To(Succeed())
 		})
 
 	It("Should give back the space of a delete from an old data file",
 		func(ctx SpecContext) {
 			write(oldSamples)
-			db, closeDB := open(ctx, nil)
+			check(ctx, 1)
+			db, _ := open(ctx, func() telem.Size { return 0 })
+			before := MustSucceed(db.DiskSize(ctx))
 			Expect(db.DeleteTimeRange(
 				ctx,
 				keys,
@@ -161,12 +220,334 @@ var _ = Describe("Copies of old data files", func() {
 				stamp(0).Range(stamp(oldSamples/2)),
 			)).To(Succeed())
 			held := bytesOf(ctx, db, keys)
-			before := MustSucceed(db.DiskSize(ctx))
-			closeDB()
-			db, _ = open(ctx, roomy)
-			Eventually(func() []string { return oldFilesOf(disk) }).Should(BeEmpty())
+			Eventually(olds).Should(BeEmpty())
 			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-			Eventually(func() telem.Size { return MustSucceed(db.DiskSize(ctx)) }).
-				Should(BeNumerically("<", before*3/4))
+			Expect(MustSucceed(db.DiskSize(ctx))).To(BeNumerically("<", before*6/10))
 		})
+
+	Describe("Files with several segments", func() {
+		const n = 2*oldBound + 1
+		var stamps []telem.TimeStamp
+		BeforeEach(func() {
+			keys = []cesium.ChannelKey{oldIndex}
+			DeferCleanup(func() { keys = []cesium.ChannelKey{oldIndex, oldData} })
+			stamps = writeOldIndex(disk, n)
+		})
+
+		It("Should replace the segments that a part holds, and replay the copies",
+			func(ctx SpecContext) {
+				// The part size of 1 byte moves each sealed record to a part at the
+				// first switch, which the open asks for.
+				part := cesium.WithPartSize(1)
+				held := check(ctx, 3, part)
+				_, closeDB := open(ctx, nil, part)
+				Eventually(disk.Exists).WithArguments(partFile).Should(BeTrue())
+				closeDB()
+				db, closeDB := open(ctx, roomy, part)
+				Eventually(olds).Should(BeEmpty())
+				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+				closeDB()
+				for range 2 {
+					db, closeDB = open(ctx, nil, part)
+					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+					closeDB()
+				}
+				Expect(errs.sent()).To(BeEmpty())
+			})
+
+		It("Should replace the live segments of a file with a deleted one", func(
+			ctx SpecContext,
+		) {
+			check(ctx, 3)
+			db, closeDB := open(ctx, nil)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				keys,
+				nil,
+				stamps[0].Range(stamps[oldBound]),
+			)).To(Succeed())
+			held := bytesOf(ctx, db, keys)
+			closeDB()
+			Expect(olds()).To(Equal([]string{"1/1.domain"}))
+			db, _ = open(ctx, roomy)
+			Eventually(olds).Should(BeEmpty())
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+		})
+	})
+
+	It("Should keep an old data file with a block that went bad after its check, and "+
+		"report it once", func(ctx SpecContext) {
+		write(oldSamples)
+		check(ctx, 1)
+		zero(disk, "1/1.domain", 3*blockSamples*8, 8)
+		_, closeDB := open(ctx, roomy)
+		// The files go in rising order of key.
+		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
+		closeDB()
+		Expect(errs.sent()).To(ConsistOf(MatchError(place.ErrCorrupt)))
+		Expect(segFiles(disk, oldIndex)).To(BeEmpty())
+	})
+
+	It("Should keep an old data file whose segment failed its check", func(
+		ctx SpecContext,
+	) {
+		write(oldSamples)
+		flip := &flipFS{FS: disk}
+		_, closeDB := startPass(
+			ctx,
+			flip,
+			func() { flip.arm("1/1.domain", 1, 2, 3) },
+			options(roomy)...,
+		)
+		Eventually(olds).Should(Equal([]string{"1/1.domain"}))
+		closeDB()
+		Expect(errs.sent()).To(ConsistOf(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("stays unchecked")),
+		)))
+	})
+
+	Describe("Room on the disk", func() {
+		var (
+			room atomic.Int64
+			// asked counts the calls of free.
+			asked atomic.Int64
+			free  = func() telem.Size {
+				defer asked.Add(1)
+				return telem.Size(room.Load())
+			}
+		)
+		BeforeEach(func(ctx SpecContext) {
+			room.Store(0)
+			asked.Store(0)
+			write(oldSamples)
+			check(ctx, 1)
+		})
+
+		It("Should copy a file that frees nothing only when the copy fits", func(
+			ctx SpecContext,
+		) {
+			probe := copyOf()
+			_, closeDB := openConverted(ctx, probe, options(roomy)...)
+			Eventually(func() []string { return oldFilesOf(probe) }).Should(BeEmpty())
+			closeDB()
+			size := int64(0)
+			for name, b := range filesOf(probe) {
+				if strings.HasPrefix(name, "2/") && strings.HasSuffix(name, ".seg") {
+					size += int64(len(b))
+				}
+			}
+			Expect(size).To(BeNumerically(">", 8*oldSamples))
+			room.Store(size - 1)
+			_, closeDB = open(ctx, free)
+			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			closeDB()
+			Expect(olds()).To(Equal([]string{"1/1.domain", "2/1.domain"}))
+			room.Store(size)
+			open(ctx, free)
+			Eventually(olds).Should(BeEmpty())
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
+		It("Should copy a file with deleted samples with no room, and try the others "+
+			"again once it is gone", func(ctx SpecContext) {
+			db, _ := open(ctx, free)
+			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			before := asked.Load()
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{oldData},
+				nil,
+				stamp(0).Range(stamp(oldSamples/2)),
+			)).To(Succeed())
+			Eventually(olds).Should(Equal([]string{"1/1.domain"}))
+			Eventually(asked.Load).Should(BeNumerically(">", before))
+			room.Store(math.MaxInt64)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{oldData},
+				nil,
+				stamp(0).Range(stamp(oldSamples)),
+			)).To(Succeed())
+			Eventually(olds).Should(BeEmpty())
+		})
+	})
+
+	DescribeTable("Should preview the space that a delete frees", func(
+		ctx SpecContext,
+		end int,
+		room func() telem.Size,
+	) {
+		write(oldSamples)
+		check(ctx, 1)
+		data := []cesium.ChannelKey{oldData}
+		tr := []telem.TimeRange{stamp(0).Range(stamp(end))}
+		// sizeAfter returns the size of a copy of disk after the copies, and the
+		// delete when del is true, and its preview.
+		sizeAfter := func(del bool) (size, freed telem.Size) {
+			GinkgoHelper()
+			fs := copyOf()
+			var hold atomic.Bool
+			hold.Store(true)
+			opts := options(nil)
+			if room != nil {
+				opts = options(func() telem.Size {
+					if hold.Load() {
+						return 0
+					}
+					return room()
+				})
+			}
+			db, closeDB := openConverted(ctx, fs, opts...)
+			freed = MustSucceed(db.PreviewDelete(ctx, data, nil, tr, nil)).Freed
+			if del {
+				Expect(db.DeleteTimeRange(ctx, data, nil, tr[0])).To(Succeed())
+			}
+			closeDB()
+			hold.Store(false)
+			db, closeDB = openConverted(ctx, fs, opts...)
+			if room != nil {
+				Eventually(func() []string { return oldFilesOf(fs) }).Should(BeEmpty())
+			}
+			size = MustSucceed(db.DiskSize(ctx))
+			closeDB()
+			return size, freed
+		}
+		whole, freed := sizeAfter(false)
+		left, _ := sizeAfter(true)
+		Expect(freed).To(Equal(whole - left))
+	},
+		Entry("of half a file that is copied", oldSamples/2, roomy),
+		Entry("of a whole file that is copied", oldSamples, roomy),
+		Entry("of half a file that is not copied", oldSamples/2, nil),
+	)
+
+	It("Should drop the copy of a segment that a delete cuts during the copy, and copy "+
+		"what is left", func(ctx SpecContext) {
+		write(oldSamples)
+		check(ctx, 1)
+		gate := newOpGateFS(disk)
+		gate.arm("read", "2/1.domain")
+		db, _ := openConverted(ctx, gate, options(roomy)...)
+		Eventually(gate.waiting).Should(Receive())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{oldData},
+			nil,
+			stamp(0).Range(stamp(10)),
+		)).To(Succeed())
+		gate.release <- struct{}{}
+		Eventually(olds).Should(BeEmpty())
+		held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
+		Expect(held).To(HaveLen(8 * (oldSamples - 10)))
+		Expect(segFiles(disk, oldData)).To(HaveLen(1))
+		Expect(errs.sent()).To(BeEmpty())
+	})
+
+	It("Should open each crash image of a copy with every sample, and copy the rest", func(
+		ctx SpecContext,
+	) {
+		write(blockSamples + 1)
+		held := check(ctx, 1)
+		disk.Writeback()
+		im := &rewriteImages{disk: disk}
+		// The values only turn the images on.
+		im.expect([]float64{0})
+		_, closeDB := openConverted(
+			ctx,
+			&rewriteFS{FS: disk, im: im},
+			options(roomy)...,
+		)
+		Eventually(olds).Should(BeEmpty())
+		im.expect()
+		closeDB()
+		Expect(im.err).ToNot(HaveOccurred())
+		Expect(len(im.list)).To(BeNumerically(">", 20))
+		gone := 0
+		for i, image := range im.list {
+			for _, fs := range []*fault.FS{image.strict, image.lossy} {
+				By(fmt.Sprintf("image %d, lossy %v", i, fs == image.lossy))
+				if len(oldFilesOf(fs)) < 2 {
+					gone++
+				}
+				db, closeDB := openConverted(ctx, fs, options(nil)...)
+				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+				closeDB()
+				db, closeDB = openConverted(ctx, fs, options(roomy)...)
+				Eventually(func() []string { return oldFilesOf(fs) }).Should(BeEmpty())
+				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+				Expect(segFiles(fs, oldData)).To(HaveLen(1))
+				closeDB()
+			}
+			im.list[i] = rewriteImage{}
+		}
+		Expect(gone).To(BeNumerically(">", 0))
+		Expect(errs.sent()).To(BeEmpty())
+	})
+
+	It("Should open when the replay of a copy cannot read the part that holds the old "+
+		"record, and show no sample twice once it reads", func(ctx SpecContext) {
+		write(oldSamples)
+		part := cesium.WithPartSize(1)
+		held := check(ctx, 1, part)
+		_, closeDB := open(ctx, nil, part)
+		Eventually(disk.Exists).WithArguments(partFile).Should(BeTrue())
+		closeDB()
+		_, closeDB = open(ctx, roomy, part)
+		Eventually(olds).Should(BeEmpty())
+		closeDB()
+		unread := &unreadFS{FS: disk}
+		unread.fail(".part")
+		_, closeDB = openConverted(ctx, unread, options(nil, part)...)
+		closeDB()
+		Expect(errs.sent()).To(SatisfyAll(
+			HaveEach(MatchError(cesium.ErrPartReadFailed)),
+			ContainElement(MatchError(ContainSubstring(
+				"ended the record of a copied segment unread",
+			))),
+		))
+		for range 2 {
+			db, closeDB := open(ctx, nil, part)
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+			closeDB()
+		}
+	})
+
+	It("Should log an old data file that no record names", func(ctx SpecContext) {
+		write(oldSamples)
+		check(ctx, 1)
+		_, closeDB := open(ctx, roomy)
+		Eventually(olds).Should(BeEmpty())
+		closeDB()
+		put := func(name string, size int) {
+			GinkgoHelper()
+			f := MustSucceed(disk.Open(name, os.O_CREATE|os.O_RDWR))
+			MustSucceed(f.WriteAt(make([]byte, size), 0))
+			Expect(f.Close()).To(Succeed())
+		}
+		put("1/7.domain", 5)
+		put("1/8.domain", 0)
+		const message = "an old data file that no record names stays on the disk"
+		ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+		// sweep opens disk and closes it once the open went through each directory, in
+		// rising order of key.
+		sweep := func(room func() telem.Size) {
+			GinkgoHelper()
+			last := "2/00000000000fffff.seg"
+			put(last, 1)
+			_, closeDB := open(ctx, room, cesium.WithInstrumentation(ins))
+			Eventually(disk.Exists).WithArguments(last).Should(BeFalse())
+			closeDB()
+		}
+		sweep(nil)
+		Expect(counted(logs, message)()).To(BeZero())
+		sweep(roomy)
+		Expect(logs.FilterMessage(message).All()).To(ConsistOf(
+			WithTransform(
+				func(e observer.LoggedEntry) map[string]any { return e.ContextMap() },
+				Equal(map[string]any{"file": "1/7.domain", "size": int64(5)}),
+			),
+		))
+		Expect(olds()).To(Equal([]string{"1/7.domain"}))
+	})
 })

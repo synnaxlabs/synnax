@@ -193,6 +193,8 @@ func (c *checker) run(ctx context.Context) error {
 		again, err := c.round(ctx)
 		if err == nil {
 			c.l.Debug("finished a round of the check pass")
+			// It copies an old data file only once each of its segments is checked.
+			c.e.compact.signal()
 			if !again {
 				return nil
 			}
@@ -823,6 +825,9 @@ func (c *checker) logCheck(key ChannelKey, seg state.Segment) error {
 		last = max(last, p.Last)
 	}
 	err := c.e.state.Check(&log.Check{Segment: seg.ID, Key: key, At: int64(last)})
+	if err == nil {
+		c.e.compact.changed(key, last.SpanRange(1))
+	}
 	if errors.Is(err, state.ErrStale) {
 		if rmErr := c.e.fs.Remove(name); rmErr != nil &&
 			!errors.Is(rmErr, os.ErrNotExist) {

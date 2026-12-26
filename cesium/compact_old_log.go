@@ -127,8 +127,8 @@ func (o *oldFiles) search(f oldFile) (int, bool) {
 	})
 }
 
-// changed tells c that a durable record changed the segments of key in tr, and returns
-// at once. The state must have the record first. The next pass reads them again.
+// changed tells c that the state changed segments of key in tr, and returns at once.
+// The next pass reads them again.
 func (c *compactor) changed(key ChannelKey, tr telem.TimeRange) {
 	c.olds.mu.Lock()
 	defer c.olds.mu.Unlock()
