@@ -277,26 +277,25 @@ func undefine(ctx context.Context, tx gorp.Tx, output channel.Channel) error {
 func settle(ctx context.Context) {
 	GinkgoHelper()
 	for range 2 {
-		var (
-			ch = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Int64T,
-				Virtual:  true,
-			}
-			seen = make(chan struct{})
-		)
+		// The observer runs beside Create, which writes the channel, so it reads a name
+		// of its own.
+		name, seen := UniqueChannelName(), make(chan struct{})
 		disconnect := svcs.ChannelGraph.Observe().OnChange(func(
 			_ context.Context,
 			changes calcgraph.Changes,
 		) {
 			for change := range changes {
-				if change.Value.Name == ch.Name {
+				if change.Value.Name == name {
 					close(seen)
 				}
 			}
 		})
 		commit(ctx, func(tx gorp.Tx) error {
-			return svcs.Channel.NewWriter(tx).Create(ctx, &ch)
+			return svcs.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     name,
+				DataType: telem.Int64T,
+				Virtual:  true,
+			})
 		})
 		Eventually(seen).Should(BeClosed())
 		disconnect()

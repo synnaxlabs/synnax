@@ -319,8 +319,7 @@ var _ = Describe("Request", func() {
 	})
 
 	// The service can hold the old reads of a calculation, and with them a cycle that
-	// no
-	// stored calculation has. It handles each commit before the next.
+	// no stored calculation has. It handles each commit before the next.
 	DescribeTable("Should calculate a channel that reads its old reader after another "+
 		"calculation stops to compile",
 		func(ctx SpecContext, stop func(context.Context, channel.Channel)) {
