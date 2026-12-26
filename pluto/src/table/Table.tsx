@@ -196,11 +196,13 @@ export const Table = ({
     x: Move.arrange(sizes.x, movedColumns),
     y: Move.arrange(sizes.y, movedRows),
   };
-  const drawnFormats = Move.arrange(formats, movedRows).map((row) => ({
-    ...row,
-    cells: Move.arrange(row.cells, movedColumns),
-  }));
-  const drawnStrokes = strokesOf(drawnFormats);
+  const drawnFormats = isMoving
+    ? Move.arrange(formats, movedRows).map((row) => ({
+        ...row,
+        cells: Move.arrange(row.cells, movedColumns),
+      }))
+    : formats;
+  const drawnStrokes = isMoving ? strokesOf(drawnFormats) : strokes;
 
   // The canvas does not slide, so what the cells that a move displaces draw on it hides
   // until the move ends.

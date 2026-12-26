@@ -1347,12 +1347,14 @@ describe("Table", () => {
     });
 
     // Each row takes the corners, so new ones render every row again.
-    it("should not work out the corners again for a new selection", async () => {
+    it("should not work out the lines or the corners again for a new selection", async () => {
       const c = await renderSelectable();
       fireEvent.click(c.getByText("cell b2"));
+      const construct = vi.spyOn(Borders, "construct");
       const corners = vi.spyOn(Borders, "corners");
       c.press("ArrowDown");
       c.expectSelected("b3");
+      expect(construct).not.toHaveBeenCalled();
       expect(corners).not.toHaveBeenCalled();
     });
 
