@@ -211,9 +211,11 @@ describe("Live lines", () => {
       eased.forEach((el) =>
         expect(eased.some((other) => other !== el && other.contains(el))).toBe(false),
       );
+      eased.length = 0;
       await rerender(view(true, true));
       await rerender(view(false, true));
       expect(easing().length).toBe(0);
+      expect(eased).toHaveLength(0);
     });
   });
 
