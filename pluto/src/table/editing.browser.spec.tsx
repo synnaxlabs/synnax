@@ -264,9 +264,16 @@ describe("Table editing", () => {
       startDrag();
       await expect.poll(overlay).not.toBeNull();
       expect(targets()).toHaveLength(0);
-      expect(computed(get(".pluto-table-drop"), "background-color")).toBe(
+      const light = get(".pluto-table-drop");
+      expect(computed(light, "background-color")).toBe(
         resolve("var(--haul-background)"),
       );
+      const [topLeft, bottomRight] = [
+        "border-top-left-radius",
+        "border-bottom-right-radius",
+      ];
+      expect(computed(light, topLeft)).toBe(computed(cellOf("a1"), topLeft));
+      expect(computed(light, bottomRight)).toBe(computed(cellOf("b3"), bottomRight));
       over("b2");
       await expect.poll(targets).toHaveLength(1);
       const [target] = targets();
@@ -424,7 +431,7 @@ describe("Table editing", () => {
       const { cells } = (await retrieve()).rows[3];
       expect(cells.map(({ config }) => config)).toMatchObject([
         { variant: "text", value: channels[0].name },
-        { variant: "readout", channel: channels[0].key, units: "u3" },
+        { variant: "readout", channel: channels[0].key, units: "" },
       ]);
       const [name, readout] = cells.map(({ key }) => key);
       expect(onSelectionChange).toHaveBeenLastCalledWith([readout, name]);

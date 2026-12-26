@@ -20,18 +20,20 @@ const KEY = "0d3c9a2e-5b7f-4c1d-8e6a-1f2b3c4d5e6f";
 const parse = (config: Record<string, unknown>): table.CellConfig =>
   table.cellConfigZ.parse(config);
 
+const READOUT = table.CELL_CONFIG_SCHEMAS.readout.parse({
+  variant: "readout",
+  channel: 5,
+  units: "psi",
+  level: "h3",
+  enumeration: KEY,
+  stalenessTimeout: 7_000_000_000,
+  textColor: RED,
+});
+
 /** A config of each variant with a value in every field that another variant has. */
 const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
   text: parse({ variant: "text", value: "Heater", level: "h3", textColor: RED }),
-  readout: parse({
-    variant: "readout",
-    channel: 5,
-    units: "psi",
-    level: "h3",
-    enumeration: KEY,
-    stalenessTimeout: 7_000_000_000,
-    textColor: RED,
-  }),
+  readout: READOUT,
   button: parse({
     variant: "button",
     commandChannel: 6,
@@ -195,6 +197,34 @@ describe("Cell.clearContent", () => {
       level: "h3",
       textColor: RED,
     });
+  });
+});
+
+describe("Cell.clearChannelFacts", () => {
+  it("should clear the units, the redline, and the enumeration of a readout", () => {
+    const bands = [{ key: "a", threshold: 80, color: "#ff0000" }];
+    const redline = xcolor.scaleZ.parse({ bands });
+    const { redline: none } = Cell.defaultConfig("readout");
+    const config = Cell.clearChannelFacts({ ...READOUT, redline });
+    expect(config).toEqual({
+      ...READOUT,
+      units: "",
+      redline: none,
+      enumeration: undefined,
+    });
+  });
+
+  it.each(VARIANTS)("should keep the other settings of a %s", (variant) => {
+    const cleared: Record<string, unknown> = {
+      ...Cell.clearChannelFacts(CONFIGS[variant]),
+    };
+    for (const [field, value] of Object.entries(CONFIGS[variant]))
+      if (!["units", "redline", "enumeration"].includes(field))
+        expect(cleared[field]).toEqual(value);
+  });
+
+  it("should clear the enumeration of a select", () => {
+    expect(Cell.clearChannelFacts(CONFIGS.select)).not.toHaveProperty("enumeration");
   });
 });
 
