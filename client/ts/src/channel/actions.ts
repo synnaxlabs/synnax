@@ -13,6 +13,7 @@ import * as z from "zod";
 import { actions } from "@/actions";
 import { keyZ, nameZ } from "@/channel/types.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 
 /** The channel as the Core stores it, which a create action carries. */
 export const storedZ = z.object({
@@ -21,6 +22,7 @@ export const storedZ = z.object({
   dataType: z.string(),
   virtual: z.boolean(),
   description: z.string().default(""),
+  project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
 });
 
