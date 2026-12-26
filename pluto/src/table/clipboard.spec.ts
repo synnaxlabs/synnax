@@ -458,7 +458,7 @@ describe("table clipboard", () => {
       await client.tables.dispatch(key, [
         table.resizeRow({ key: rows[2].key, size: 50 }),
         table.resizeCol({ key: columns[2].key, size: 120 }),
-        ...Table.setFillColor(rows, ["h"], RED),
+        ...Table.setFillColor(rows, ["h", "i"], RED),
         ...Table.Borders.set(rows, all, "outside", LINE),
       ]);
       await waitFor(() =>
@@ -481,10 +481,10 @@ describe("table clipboard", () => {
       const { rows, columns } = await pasteAtEnd();
       expect(rows.map(({ size }) => size)).toEqual([30, 30, 50, 50]);
       expect(columns.map(({ size }) => size)).toEqual([80, 80, 120, 120]);
-      const [first, second] = rows[3].cells;
-      expect(second.fillColor).toEqual(RED);
-      expect(first.fillColor).toBeUndefined();
-      expect(first.config).toEqual(valueCfg(""));
+      // The last two cells are pasted ones, which bring no fill.
+      const fills = rows[3].cells.map(({ fillColor }) => fillColor);
+      expect(fills).toEqual([undefined, RED, undefined, undefined]);
+      expect(rows[3].cells[0].config).toEqual(valueCfg(""));
       expect(rows[1].cells[3].config).toEqual(textCfg(""));
     });
 

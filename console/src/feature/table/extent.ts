@@ -29,8 +29,8 @@ export const useExtent = (cellKeys: string[]): Extent => {
   const columns = Table.useColumns();
   const { touched } = Table.coverageOf(rows, cellKeys);
   return {
-    rows: touched.rows.map((y) => rows[y]),
-    columns: touched.columns.map((x) => columns[x]),
+    rows: rows.filter((_, y) => touched.rows.includes(y)),
+    columns: columns.filter((_, x) => touched.columns.includes(x)),
   };
 };
 

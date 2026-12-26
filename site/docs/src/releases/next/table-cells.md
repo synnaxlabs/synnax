@@ -12,4 +12,5 @@ section: minor
   delete several rows or columns, and to make their sizes equal. A menu that is taller
   than the window now scrolls.
 - With several table cells selected, the component toolbar has the same tabs as a
-  schematic, and tells you how many cells each group changes.
+  schematic. It tells you how many cells each group changes, and sets the weight and the
+  alignment of every text cell.

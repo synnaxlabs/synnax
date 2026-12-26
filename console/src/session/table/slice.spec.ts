@@ -293,6 +293,7 @@ describe("Table Slice", () => {
           [KEY]: {
             editable: false,
             selectedCells: [],
+            lastSelected: null,
             hideIndicators: false,
             centered: false,
             propertiesTab: "redline",

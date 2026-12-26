@@ -35,7 +35,10 @@ export interface PlannedCell extends xy.XY {
 }
 
 /** What a fill does to a table. */
-export interface Plan extends Growth {
+export interface Plan {
+  actions: table.Action[];
+  /** The table with the rows and columns that the fill adds. */
+  grown: table.Table;
   cells: PlannedCell[];
   /** The names of the channels that could fit, for the caller to look up. */
   names: string[];

@@ -72,6 +72,11 @@ const NONE_HIDDEN: string[] = [];
 const REGULAR = 400;
 const BOLD = 600;
 
+// keysAt returns the keys of the rows or columns at the indices. Until the Core refuses
+// an undo, a row can hold more cells than the table has columns.
+const keysAt = (items: Sized[], indices: number[]): string[] =>
+  items.flatMap(({ key }, i) => (indices.includes(i) ? [key] : []));
+
 // displacedCells returns the keys of the cells a move shifts out of place.
 const displacedCells = (
   rows: RowLayout[],
@@ -352,8 +357,8 @@ export const Table = ({
   const columnsRef = useSyncedRef(columns);
 
   const { whole } = coverageOf(rows, selected);
-  const selectedRows = whole.rows.map((y) => rows[y].key);
-  const selectedCols = whole.columns.map((x) => columns[x].key);
+  const selectedRows = keysAt(rows, whole.rows);
+  const selectedCols = keysAt(columns, whole.columns);
 
   // A move selects what it moved. Cell keys travel with their row or column, so the
   // keys read before the dispatch name the cells at their new position.
@@ -439,7 +444,7 @@ export const Table = ({
   const handleRowResizeStart = (rowKey: string) => {
     const start = rowsRef.current;
     const { whole } = coverageOf(start, selectedRef.current);
-    const selected = whole.rows.map((y) => start[y].key);
+    const selected = keysAt(start, whole.rows);
     const group = selected.includes(rowKey) ? selected : [rowKey];
     const sizes = start.filter(({ key }) => group.includes(key));
     return (size: number) =>
@@ -449,7 +454,7 @@ export const Table = ({
   // An edge of a selected column acts on every selected column.
   const colsOfEdge = (colKey: string): string[] => {
     const { whole } = coverageOf(rowsRef.current, selectedRef.current);
-    const selected = whole.columns.map((x) => columnsRef.current[x].key);
+    const selected = keysAt(columnsRef.current, whole.columns);
     return selected.includes(colKey) ? selected : [colKey];
   };
   const handleColResizeStart = (colKey: string) => {

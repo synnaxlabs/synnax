@@ -168,7 +168,8 @@ export const addCols = (
 
 /**
  * @returns what gives a table at least a number of rows and columns. The new ones go at
- * the end and take the look of the last ones, for cells that get a channel.
+ * the end and take the look of the last ones, but not the settings that describe a
+ * channel.
  */
 export const growTo = (t: table.Table, rows: number, columns: number): Growth => {
   const addedRows =

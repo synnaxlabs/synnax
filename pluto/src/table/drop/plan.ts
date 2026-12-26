@@ -13,7 +13,7 @@ import type { xy } from "@synnaxlabs/x";
 import type { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
 import { bindEntry, variantOf } from "@/table/drop/bind";
-import { type Growth, growTo } from "@/table/insert";
+import { growTo } from "@/table/insert";
 import { blockOf, findCellPosition, layoutOf } from "@/table/layout";
 import { type Need, widen } from "@/table/sizing";
 
@@ -27,7 +27,10 @@ export interface PlannedCell extends xy.XY {
 }
 
 /** What a drop does to a table. */
-export interface Plan extends Growth {
+export interface Plan {
+  actions: table.Action[];
+  /** The table with the new rows, columns, and widths, before any cell is filled. */
+  grown: table.Table;
   cells: PlannedCell[];
 }
 

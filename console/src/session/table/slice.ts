@@ -104,7 +104,6 @@ export interface CopyPropertiesPayload {
   cells: CopiedCell[][];
 }
 
-// Without a selection, Properties holds the settings of the whole table, so it stays.
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
 
@@ -122,6 +121,8 @@ export const { actions, reducer } = createSlice({
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
       (state, { payload: { editable } }) => {
         state.editable = editable ?? !state.editable;
+        // Without a selection, Properties holds the settings of the whole table, so the
+        // toolbar tab stays.
         if (!state.editable) state.selectedCells = [];
       },
     ),

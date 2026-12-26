@@ -542,7 +542,7 @@ describe("table queries", () => {
       );
     });
 
-    it("should keep the text typed just before a cell was replaced on undo", async () => {
+    it("should undo a new cell type apart from the text typed before it", async () => {
       const rendered = await renderDispatch();
       const { created, result } = rendered;
       const replace = table.setCell({ cell: { key: "a", config: mkValue("psi") } });

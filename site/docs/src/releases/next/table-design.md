@@ -10,7 +10,7 @@ like a spreadsheet, and it knows your channels.
 - **Drag channels in.** Select channels in the **Channels** toolbar and drop them on a
   table. Each one gets a readout, new rows appear as the table needs them, and the names
   fill the first column. A `<name>_cmd` and a `<name>_state` channel make one switch or
-  setpoint, ready to use. See
+  setpoint, ready to use. The table shows the result before you let go. See
   [show a live value in a cell](/reference/visualize/tables#show-a-live-value-in-a-cell).
 - **Continue a series.** Drag the handle at the corner of a selected block, and a
   readout of `ht_1` becomes `ht_1` to `ht_20`, with the labels, the setpoints, and the
