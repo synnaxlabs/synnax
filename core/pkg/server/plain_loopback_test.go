@@ -240,8 +240,7 @@ var _ = Describe("PlainLoopback", func() {
 		return req
 	}
 	// forward sets the headers of a proxy that claims TLS on this computer. A client
-	// can
-	// write each of them itself, so none of them can count.
+	// can write each of them itself, so none of them can count.
 	forward := func(req *http.Request) {
 		req.Header.Set("Forwarded", "for=127.0.0.1;host=localhost;proto=https")
 		req.Header.Set("X-Forwarded-For", "127.0.0.1")
