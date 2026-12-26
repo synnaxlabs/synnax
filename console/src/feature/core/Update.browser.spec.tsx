@@ -170,17 +170,17 @@ describe("Core.Service update", () => {
     expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
     for (const text of texts) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update the Core" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Upgrade guide" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Update guide" })).toBeNull();
   });
 
-  it("should lead to the upgrade guide on a system with no updates", async () => {
+  it("should lead to the update guide on a system with no updates", async () => {
     const retrieve = (): Response => json(createInfo({ updateBlocks: ["no_service"] }));
     answerAsService({ retrieve, latest });
     await renderService();
     expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
     expect(screen.getByText(/as a service on Windows or macOS/)).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "Upgrade guide" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Update guide" }).getAttribute("href"),
     ).toBe("https://docs.synnaxlabs.com/reference/enterprise/upgrade");
   });
 
@@ -191,7 +191,7 @@ describe("Core.Service update", () => {
     await renderService();
     expect(await screen.findByText("Can't check for a new version")).toBeTruthy();
     expect(screen.getByText(/select Update from a file\.$/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Upgrade guide" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Update guide" })).toBeNull();
     service.latest.mockImplementation(latest);
     await click("Check again");
     expect(await screen.findByText("Version v0.64.0 available")).toBeTruthy();
@@ -206,7 +206,7 @@ describe("Core.Service update", () => {
     await renderService();
     expect(await screen.findByText("Can't check for a new version")).toBeTruthy();
     expect(screen.queryByText(/Synnax Core tool/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Upgrade guide" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Update guide" })).toBeTruthy();
   });
 
   it("should show what an update waits for, and install it now", async () => {

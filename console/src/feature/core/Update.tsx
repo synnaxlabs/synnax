@@ -30,15 +30,13 @@ import { CSS } from "@/platform/css";
 import { Settings } from "@/platform/settings";
 import { Version } from "@/platform/version";
 
-const UPGRADE_URL = "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
-
 const NO_SERVICE = "no_service" satisfies installation.UpdateBlock;
 
 // Each text also fits a person at the computer of the Core, where a plain connection is
 // normal but does not count.
 const BLOCKS: Record<installation.UpdateBlock, string> = {
   no_service:
-    "The Console can update only a Core that runs as a service on Windows or macOS. Follow the upgrade guide to update this one.",
+    "The Console can update only a Core that runs as a service on Windows or macOS. Follow the update guide for this one.",
   setting_off:
     "Updates from the Console are off. On the computer of the Core, open the Synnax Core tool. Update there, or turn on Allow updates from the Console.",
   not_encrypted:
@@ -69,10 +67,10 @@ const Note = ({ children }: NoteProps): ReactElement => (
   </Text.Text>
 );
 
-const UpgradeGuide = (): ReactElement => (
-  <Button.Button variant="outlined" href={UPGRADE_URL} target="_blank">
+const UpdateGuide = (): ReactElement => (
+  <Button.Button variant="outlined" href={Version.UPDATE_GUIDE_URL} target="_blank">
     <Icon.OpenExternal />
-    Upgrade guide
+    Update guide
   </Button.Button>
 );
 
@@ -199,12 +197,12 @@ const NoCheck = ({ blocks, onCheck }: NoCheckProps): ReactElement => {
       label="Can't check for a new version"
       description={`This Console can't reach docs.synnaxlabs.com. ${
         guide
-          ? "Without internet access, follow the upgrade guide."
+          ? "Without internet access, follow the update guide."
           : "Without internet access, open the Synnax Core tool on the computer of the Core, and select Update from a file."
       }`}
     >
       <Flex.Box x gap="small">
-        {guide && <UpgradeGuide />}
+        {guide && <UpdateGuide />}
         <Button.Button variant="outlined" onClick={onCheck}>
           <Icon.Refresh />
           Check again
@@ -250,7 +248,7 @@ const Available = ({
           Update the Core
         </Button.Button>
       )}
-      {blocks.includes(NO_SERVICE) && <UpgradeGuide />}
+      {blocks.includes(NO_SERVICE) && <UpdateGuide />}
     </Settings.Entry>
   );
 };

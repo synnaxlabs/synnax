@@ -18,7 +18,9 @@ import { format } from "@/platform/version/format";
 import { fetchNewerCore } from "@/platform/version/latestCore";
 import { Session } from "@/session";
 
-const UPGRADE_URL = "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
+/** The page of the docs that says how to update a Core on each system. */
+export const UPDATE_GUIDE_URL =
+  "https://docs.synnaxlabs.com/reference/enterprise/upgrade";
 
 /** The start of the key of a status about a Core that the Console can update. */
 export const CORE_UPDATE_KEY_PREFIX = "coreUpdateFromConsole";
@@ -70,7 +72,7 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         message: `Version ${format(latest)} available`,
         description: here
           ? "Install it on the Core page in Settings."
-          : `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
+          : `Run ${Status.inlineCode(`synnax update ${latest}`)} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the update guide at ${UPDATE_GUIDE_URL}.`,
       });
     },
     [client, target?.endpoint, target?.version, target?.latestGranted],
