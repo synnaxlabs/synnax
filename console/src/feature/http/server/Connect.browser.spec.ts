@@ -146,6 +146,17 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address.host).toBe("gateway.example.com");
   });
 
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
   it("should show the default port of the transport", async () => {
     const rack = await createRunningRack(client, "http");
     await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {

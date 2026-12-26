@@ -125,7 +125,7 @@ const Connect = ({
               <PlatformHTTP.AuthField
                 path={formPath.auth}
                 rack={rack}
-                name={name || INITIAL_VALUES.name}
+                name={name || NETWORK_TITLE}
               />
             </Form.Section>
             <HealthCheckSection />
@@ -169,10 +169,14 @@ const Connect = ({
   );
 };
 
+const NETWORK_TITLE = "HTTP server";
+
+const HEADER = ["Device", "Connect", NETWORK_TITLE];
+
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "HTTP",
-  title: "HTTP server",
+  title: NETWORK_TITLE,
   description: "Poll and send messages to an HTTP API.",
   icon: <Icon.Logo.HTTP />,
   make: Device.MAKE,
@@ -185,8 +189,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
 );
-
-const HEADER = ["Device", "Connect", "HTTP server"];
 
 const NAME_INPUT_PROPS = {
   level: "h2",

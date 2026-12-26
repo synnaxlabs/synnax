@@ -270,6 +270,29 @@ describe("OPCUA.Server.useConnectModal", () => {
     expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
   });
 
+  it("should ask for a name when a new server has none", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
+  it("should suggest a password name for a server with no name", async () => {
+    const rack = await createRunningRack(client, "opc");
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.click(await screen.findByText("User name"));
+    fireEvent.click(await findDialogTriggerByText("No secret"));
+    fireEvent.click(await screen.findByText("New secret"));
+    const input = await screen.findByLabelText("Secret name");
+    expect(input).toHaveProperty("value", "OPC UA server password");
+  });
+
   it("should log in with a user name", async () => {
     const { scan, result } = await openOnRunningRack();
     fireEvent.click(screen.getByText("User name"));

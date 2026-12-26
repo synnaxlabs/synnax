@@ -290,6 +290,17 @@ describe("Modbus.Server.useConnectModal", () => {
     ).toEqual([]);
   });
 
+  it("should ask for a name when a new server has none", async () => {
+    const { rack } = await createScanRack();
+    await renderModalOpener(Modbus.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    const name = await screen.findByLabelText<HTMLInputElement>("Name");
+    expect(name.value).toBe("");
+    pressSubmit();
+    expect(await screen.findByText("Name is required")).toBeTruthy();
+  });
+
   it("should not show diagnostics for a new server", async () => {
     await renderModalOpener(Modbus.Server.useConnectModal, [{}], { client });
     await screen.findByText("Timing");
