@@ -8,10 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import random
-from typing import Self, cast
+from typing import Self
 
 import pytest
-from playwright.sync_api import Locator
 
 from console.project import ProjectClient
 
@@ -44,37 +43,8 @@ class Element:
 class Layout:
     def __init__(self) -> None:
         self.page = Element()
-        self.ctx_menu = None
-        self.notifications = None
-        self.tree = None
 
     def command_palette(self, _: str) -> None:
-        pass
-
-    def press_escape(self) -> None:
-        pass
-
-
-class FakeProjectClient(ProjectClient):
-    """Shows the Console, not the Splash screen, and switches to the projects it
-    selects."""
-
-    def __init__(self, active: str) -> None:
-        super().__init__(Layout())  # type: ignore[arg-type]
-        self._active_project = active
-        self.switched_to: list[str] = []
-
-    def on_splash(self) -> bool:
-        return False
-
-    def exists(self, name: str) -> bool:
-        return False
-
-    def get_item(self, name: str) -> Locator:
-        self.switched_to.append(name)
-        return cast(Locator, Element())
-
-    def wait_for_active(self, name: str) -> None:
         pass
 
 
@@ -85,11 +55,23 @@ class TestCreate:
     ) -> None:
         """The create modal selects the project it creates, so the project that was
         active before needs a switch."""
+        opened: list[str] = []
+
+        def get_item(name: str) -> Element:
+            opened.append(name)
+            return Element()
+
         monkeypatch.setattr(random, "choice", lambda _: from_palette)
-        projects = FakeProjectClient("Bootstrap")
+        projects = ProjectClient.__new__(ProjectClient)
+        monkeypatch.setattr(projects, "layout", Layout(), raising=False)
+        monkeypatch.setattr(projects, "_active_project", "Bootstrap", raising=False)
+        monkeypatch.setattr(projects, "on_splash", lambda: False)
+        monkeypatch.setattr(projects, "exists", lambda _: False)
+        monkeypatch.setattr(projects, "get_item", get_item)
+        monkeypatch.setattr(projects, "wait_for_active", lambda _: None)
         projects.create("Created")
         assert projects.active == "Created"
-        projects.switched_to.clear()
+        opened.clear()
         projects.select("Bootstrap")
-        assert projects.switched_to == ["Bootstrap"]
+        assert opened == ["Bootstrap"]
         assert projects.active == "Bootstrap"
