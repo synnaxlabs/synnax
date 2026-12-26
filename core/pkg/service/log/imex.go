@@ -46,10 +46,10 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Log that its Write creates under opts.Parent, which must be
-// a project. A group must be in the parent project. The key on the wire is discarded so
-// every import mints a new resource. The log drops each channel that the Core
-// never issued and each named color that it does not hold. An unknown envelope version
-// is a path-scoped validation error.
+// a project. A group must be in the parent project. The key on the wire is discarded: a
+// new record gets a new key, and opts.Record keeps its own. The log drops each channel
+// that the Core never issued and each named color that it does not hold. An unknown
+// envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	l, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

@@ -194,8 +194,7 @@ func (w *pathWalker) objectOf(typ resolution.Type, path string) (o object, ok bo
 }
 
 // visit records the use of the field at the path at, which each of members declares,
-// and
-// walks the fields below it. union is the path of the field that selects one of the
+// and walks the fields below it. union is the path of the field that selects one of the
 // variants, or "" when a struct declares the field.
 func (w *pathWalker) visit(
 	at string,

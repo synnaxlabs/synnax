@@ -42,9 +42,10 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Video that its Write creates under opts.Parent, which must
-// be a project. A group must be in the parent project. The key on the wire is discarded
-// so every import mints a new resource. A channel that the Core never issued is
-// cleared. An unknown envelope version is a path-scoped validation error.
+// be a project. A group must be in the parent project. The key on the wire is
+// discarded: a new record gets a new key, and opts.Record keeps its own. A channel that
+// the Core never issued is cleared. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	v, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

@@ -105,7 +105,7 @@ func (s *Service) Format(typ string) imex.Format {
 // version dispatches through the type's config store: legacy versions upgrade through
 // the same rewrites as the boot migration, and a version newer than the store's returns
 // a validation error. A file with no version header is a legacy Console export at
-// version zero.
+// version zero. With opts.Record, the Write replaces only the config of that task.
 //
 // The Write takes no parent and no group from its options: a task always parents under
 // its config record and the task group.

@@ -258,7 +258,7 @@ func (s *Service) PlanMove(
 }
 
 // Import decodes envelope as Decode does, with opts.Filename, then persists it on tx
-// and returns the created resource's ID.
+// and returns the ID of the resource.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,

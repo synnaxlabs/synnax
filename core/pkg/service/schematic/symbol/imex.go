@@ -48,9 +48,10 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Symbol that its Write creates in opts.Group. opts.Parent is
-// ignored: a symbol has no parent. The key on the wire is discarded so every import
-// mints a new resource. A state keeps an enumeration that the Core has and clears one
-// that it lacks. An unknown envelope version is a path-scoped validation error.
+// ignored: a symbol has no parent. The key on the wire is discarded: a new record gets
+// a new key, and opts.Record keeps its own. A state keeps an enumeration that the Core
+// has and clears one that it lacks. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sym, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

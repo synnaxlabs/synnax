@@ -99,14 +99,14 @@ func (s *Service) Export(
 	return env, nil
 }
 
-// Decode decodes env into a new ICD that its Write persists. The key on the wire is
-// discarded so every import mints a new resource; message and field keys are kept, so
-// references to them survive. Each field links a stored enumeration: the one with the
-// key that the file gives it, when opts.Retrievable allows it and it holds each entry
-// that a word names with the same key and value, and otherwise a new copy of the
-// enumeration that the file carries. Each number and boolean field of a v0 file with
-// enum values gets a new enumeration, as at upgrade, shared with equal values of the
-// same file. Decode returns a path-scoped validation error when a field links an
+// Decode decodes env into an ICD that its Write persists. The key on the wire is
+// discarded: a new ICD gets a new key, and opts.Record keeps its own. Message and field
+// keys are kept, so references to them survive. Each field links a stored enumeration:
+// the one with the key that the file gives it, when opts.Retrievable allows it and it
+// holds each entry that a word names with the same key and value, and otherwise a new
+// copy of the enumeration that the file carries. Each number and boolean field of a v0
+// file with enum values gets a new enumeration, as at upgrade, shared with equal values
+// of the same file. Decode returns a path-scoped validation error when a field links an
 // enumeration that the file does not carry, or two carried enumerations share a key.
 // The Write ignores opts.Parent and opts.Group: an ICD has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
