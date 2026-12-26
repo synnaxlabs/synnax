@@ -949,6 +949,19 @@ describe("Table", () => {
             ["h", "i", "g"],
           ],
         },
+        {
+          name: "an erased row and column when the other columns moved",
+          action: table.eraseCells({
+            cells: ["a", "b", "c", "d", "g"],
+            template: textTemplate,
+          }),
+          remote: table.moveCol({ key: "c1", to: 1 }),
+          expected: [
+            ["a", "c", "b"],
+            ["d", "f", "e"],
+            ["g", "i", "h"],
+          ],
+        },
       ])("brings back $name", ({ action, remote, expected }) => {
         const before = createTable3x3();
         const { next, inverse } = table.reduceAll(before, [action]);
