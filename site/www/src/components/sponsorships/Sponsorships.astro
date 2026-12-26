@@ -46,6 +46,7 @@ import logoTAMUSRT from "@/components/sponsorships/tamu-srt.png";
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
 import { Picture } from "astro:assets";
 import { cdn } from "@/cdn";
+import { contactHref } from "@/components/contact/link";
 
 const teams = [
     { name: "Rocket Project at UCLA", image: logoUCLA },
@@ -114,7 +115,12 @@ const teams = [
             software licenses and support to help them build the hardware that pushes
             boundaries.
         </Text.Text>
-        <Button.Button href="/#contact" level="p" size="large" variant="filled">
+        <Button.Button
+            href={contactHref("sponsorships")}
+            level="p"
+            size="large"
+            variant="filled"
+        >
             Become a Sponsored Team -&gt;
         </Button.Button>
     </Flex.Box>
@@ -143,7 +149,10 @@ const teams = [
                     </Text.Text>
                 </div>
             ))}
-            <a class="sponsorships-cell sponsorships-cell--cta" href="/#contact">
+            <a
+                class="sponsorships-cell sponsorships-cell--cta"
+                href={contactHref("sponsorships_grid")}
+            >
                 <span class="sponsorships-cta-label">+ Your team</span>
             </a>
         </div>
