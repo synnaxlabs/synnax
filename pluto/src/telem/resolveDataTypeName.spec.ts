@@ -20,6 +20,7 @@ describe("resolveDataTypeName", () => {
     [DataType.STRING, "String"],
     [DataType.UUID, "UUID"],
     [DataType.JSON, "JSON"],
+    // A data type as a string.
     ["uuid", "UUID"],
   ])("should write %s as %s", (dataType, name) => {
     expect(Telem.resolveDataTypeName(dataType)).toBe(name);

@@ -32,6 +32,7 @@ describe("resolveDataTypeIcon", () => {
     [DataType.STRING, Icon.String],
     [DataType.UUID, Icon.String],
     [DataType.TIMESTAMP, Icon.Time],
+    // A data type as a string.
     ["float64", Icon.Decimal],
     [new DataType(""), undefined],
   ])("should give the icon of %s", (dataType, icon) => {

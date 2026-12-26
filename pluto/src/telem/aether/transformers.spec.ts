@@ -95,14 +95,14 @@ describe("WithinBounds", () => {
 
 // Staleness counts arrivals, so a window above 1 must not stretch the countdown, and a
 // sample that leaves the boolean unchanged must still reach the listener.
-describe("a sample that changes no result", () => {
+describe("notifications", () => {
   it.each([
     ["RollingAverage", () => connect(new telem.RollingAverage({ windowSize: 5 }), 10)],
     [
       "WithinBounds",
       () => connect(new telem.WithinBounds({ trueBound: { lower: 5, upper: 15 } }), 10),
     ],
-  ])("should notify through %s", (_, create) => {
+  ])("should notify for each sample of %s", (_, create) => {
     const { source, handler } = create();
     [11, 12, 13].forEach((v) => source.setValue(v));
     expect(handler).toHaveBeenCalledTimes(3);

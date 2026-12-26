@@ -12,7 +12,7 @@ import { type control, TimeStamp } from "@synnaxlabs/x";
 import { afterEach } from "vitest";
 
 /** Takes a channel for another writer. */
-export type Hold = (
+type Hold = (
   key: channel.Key,
   config?: { authorities?: number; controlSubject?: Partial<control.Subject> },
 ) => Promise<framer.Writer>;

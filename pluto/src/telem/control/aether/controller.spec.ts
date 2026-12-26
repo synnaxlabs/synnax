@@ -20,11 +20,12 @@ import {
   FAST_RETRY,
   isRetrieveOf,
   newStoredChannel,
+  newVirtualChannel,
   rejectRequests,
   testClientParams,
 } from "@synnaxlabs/client/testutil";
 import { EOF, StreamClosed } from "@synnaxlabs/freighter";
-import { DataType, id, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, type Mock, vi } from "vitest";
 import type { z } from "zod";
 
@@ -271,14 +272,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     async (_, stored, virtual) => {
       const data = stored ? [await createStored(), await createStored()] : [];
       const channels = [...data];
-      if (virtual)
-        channels.push(
-          await client.channels.create({
-            name: `control_${id.create()}`,
-            dataType: DataType.FLOAT64,
-            virtual: true,
-          }),
-        );
+      if (virtual) channels.push(await newVirtualChannel(client));
       const configs: framer.WriterConfig[] = [];
       const { controller } = await setup([], async (_client, config) => {
         configs.push(config);
@@ -334,7 +328,13 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     await expect.poll(statuses).toEqual(expected);
   });
 
-  it("should send the commands given just before it is deleted, and release", async () => {
+  it("should release the control it holds when it is deleted", async () => {
+    const { handle, holder } = await setupHeld();
+    handle.deleteChild(CONTROLLER_KEY);
+    await expect.poll(holder).toBeNull();
+  });
+
+  it("should send the commands given just before it is deleted", async () => {
     const { command, holder, handle, stored } = await setupHeld();
     command.set(1);
     command.set(0);
@@ -649,12 +649,13 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
     };
 
     it.each([
+      ["a free channel with no authority of its own", {}, 1],
       ["a free channel at its own authority", { own: 5 }, 5],
       ["one step above the holder", { held: 100 }, 101],
       ["all but absolute control", { own: 255 }, 254],
       ["absolute control", { held: 254, absolute: true }, 255],
     ])("should take %s, and leave the other channel", async (_, args, expected) => {
-      const { own, held, absolute } = { own: 1, held: null, absolute: false, ...args };
+      const { own, held, absolute } = { own: 0, held: null, absolute: false, ...args };
       const { controller, a, authorities, holdFirst, setAuthority } = await setupPair();
       setAuthority(own);
       if (held != null) await holdFirst(held);
@@ -937,8 +938,12 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
 
   describe("disabled", () => {
     it("should give up the control it holds only once it is disabled", async () => {
-      const { holder, setState, status } = await setupHeld();
+      const { openWriter, close } = countWriters();
+      const { holder, setState, status } = await setupHeld(openWriter);
       setState({ disabled: false });
+      // A round trip to the Core gives a wrong release the time to call close.
+      expect(await holder()).toEqual(CONTROLLER_NAME);
+      expect(close).not.toHaveBeenCalled();
       expect(status()).toEqual("acquired");
       setState({ disabled: true });
       await expect.poll(status).toEqual("released");
@@ -976,7 +981,7 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       finishOpen();
       await sent;
       if (!asked) expect(write).not.toHaveBeenCalled();
-      await expect.poll(status).toEqual(expected);
+      expect(status()).toEqual(expected);
     });
   });
 });

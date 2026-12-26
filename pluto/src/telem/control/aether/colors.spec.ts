@@ -38,8 +38,9 @@ interface Holder {
 }
 
 /**
- * Mounts Colors on a client that never connects. The client keeps each subject of the
- * Core that takes a channel, so another spec on the Core would take colors here.
+ * Mounts Colors, and holds channels only in the cache of its client. That client
+ * connects in the background, and then each subject of another spec on the Core takes a
+ * color too, so a case that depends on which color is free must not await.
  */
 const setup = (palette: string[] = PALETTE) => {
   const h = renderAether(control.Colors, {
@@ -220,6 +221,7 @@ describe("control/aether/Colors", () => {
   it("should prefer an override over the assigned color", () => {
     const { colors, hold } = setup();
     const holder = hold();
+    expect(PALETTE).toContain(holder.color());
     colors.setOverrides({ [holder.subject.key]: color.construct(OTHER) });
     expect(holder.color()).toEqual(OTHER);
   });
