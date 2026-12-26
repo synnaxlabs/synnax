@@ -15,18 +15,19 @@ import { render } from "vitest-browser-react";
 import { contrast } from "@/testutil/contrast";
 
 describe("release labels", () => {
-  // The darkest green of the theme reads at 4.1 to 1 on the page.
-  it.each([
-    ["breaking-changes", 4.5],
-    ["no-breaking-changes", 4],
-  ])("should keep %s readable", async (name, ratio) => {
-    const { container } = await render(
-      <div className="release" style={{ background: "var(--pluto-gray-l0)" }}>
-        <small className={name}>Breaking changes</small>
-      </div>,
-    );
-    const { color } = getComputedStyle(container.querySelector("small")!);
-    const { backgroundColor } = getComputedStyle(container.querySelector(".release")!);
-    expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(ratio);
-  });
+  it.each(["breaking-changes", "no-breaking-changes"])(
+    "should keep %s readable",
+    async (name) => {
+      const { container } = await render(
+        <div className="release" style={{ background: "var(--pluto-gray-l0)" }}>
+          <small className={name}>Breaking changes</small>
+        </div>,
+      );
+      const { color } = getComputedStyle(container.querySelector("small")!);
+      const { backgroundColor } = getComputedStyle(
+        container.querySelector(".release")!,
+      );
+      expect(contrast(color, backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });
