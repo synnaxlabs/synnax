@@ -35,7 +35,7 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     return client.http.servers.create(
         sy.http.server.Server(
             rack=task_targets.rack,
-            name="Weather API",
+            name=random_name(),
             address=net.Address(host="127.0.0.1", port=8080),
         )
     ).key

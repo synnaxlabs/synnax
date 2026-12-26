@@ -381,7 +381,7 @@ class TestChannel:
         device = client.modbus.servers.create(
             sy.modbus.server.Server(
                 rack=rack.key,
-                name="plc",
+                name=f"plc {uuid4()}",
                 connection=sy.modbus.server.TCPConnection(
                     address=net.Address(host="127.0.0.1")
                 ),

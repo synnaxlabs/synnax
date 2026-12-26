@@ -88,40 +88,46 @@ def create_write_target(
     )
 
 
-def new_socket(rack: sy.Rack, name: str = "Telemetry") -> udp.socket.Socket:
+def new_socket(rack: sy.Rack, name: str | None = None) -> udp.socket.Socket:
     """Returns a socket. It holds the only endpoint values of the tests."""
     return udp.socket.Socket(
         rack=rack.key,
-        name=name,
+        name=name or random_name(),
         local=net.BindAddress(host="0.0.0.0", port=5000),
         remote=net.Endpoint(host="10.0.0.2", port=5001),
     )
 
 
-def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
+def new_server(rack: sy.Rack, name: str | None = None) -> tcp.server.Server:
     return tcp.server.Server(
         rack=rack.key,
-        name=name,
+        name=name or random_name(),
         address=net.Endpoint(host="10.0.0.2", port=502),
     )
 
 
-def new_websocket_server(rack: sy.Rack, name: str = "Feed") -> websocket.server.Server:
+def new_websocket_server(
+    rack: sy.Rack, name: str | None = None
+) -> websocket.server.Server:
     return websocket.server.Server(
-        rack=rack.key, name=name, address=net.Address(host="feed.example.com")
+        rack=rack.key,
+        name=name or random_name(),
+        address=net.Address(host="feed.example.com"),
     )
 
 
-def new_bus(rack: sy.Rack, name: str = "Engine bus") -> can.bus.Bus:
+def new_bus(rack: sy.Rack, name: str | None = None) -> can.bus.Bus:
     return can.bus.Bus(
-        rack=rack.key, name=name, adapter=can.bus.SocketcanAdapter(interface="can0")
+        rack=rack.key,
+        name=name or random_name(),
+        adapter=can.bus.SocketcanAdapter(interface="can0"),
     )
 
 
-def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:
+def new_port(rack: sy.Rack, name: str | None = None) -> serial.port.Port:
     return serial.port.Port(
         rack=rack.key,
-        name=name,
+        name=name or random_name(),
         path="/dev/ttyUSB0",
         line=serial.port.Line(baud_rate=9600),
     )

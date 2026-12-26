@@ -45,7 +45,8 @@ class NPortSerialLoopback(HardwareCase):
                 name="HITL NPort Port 1",
                 path=PORT,
                 line=serial.port.Line(),
-            )
+            ),
+            rename_if_taken=True,
         )
         self.track_test_serial_ports([device.key])
         field = sy.icd.DelimitedTextField(name="setpoint", position=1)

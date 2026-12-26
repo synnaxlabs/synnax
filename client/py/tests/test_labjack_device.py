@@ -17,10 +17,10 @@ import synnax as sy
 from synnax import labjack
 
 
-def new_device(rack: sy.Rack, name: str = "T7") -> labjack.device.Device:
+def new_device(rack: sy.Rack, name: str | None = None) -> labjack.device.Device:
     return labjack.device.Device(
         rack=rack.key,
-        name=name,
+        name=name or f"T7 {uuid4()}",
         serial=random.randint(1, 2**32 - 1),
         connection=labjack.device.CONNECTION_USB,
         model=labjack.device.MODEL_T7,
@@ -37,10 +37,9 @@ class TestDeviceClient:
 
     def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create several devices in one call."""
-        devices = client.labjack.devices.create(
-            [new_device(rack, "A"), new_device(rack, "B")]
-        )
-        assert [d.name for d in devices] == ["A", "B"]
+        names = [f"A {uuid4()}", f"B {uuid4()}"]
+        devices = client.labjack.devices.create([new_device(rack, n) for n in names])
+        assert [d.name for d in devices] == names
 
     def test_retrieve_by_serial(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the devices with a serial number."""
@@ -70,17 +69,20 @@ class TestDeviceClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.labjack.devices.create(new_device(rack))
+        name = f"Renamed {uuid4()}"
         client.labjack.devices.dispatch(
             created.key,
             [
-                labjack.device.set(labjack.device.SetPayload(path=["name"], value="R")),
+                labjack.device.set(
+                    labjack.device.SetPayload(path=["name"], value=name)
+                ),
                 labjack.device.set(
                     labjack.device.SetPayload(path=["identifier"], value="lj")
                 ),
             ],
         )
         stored = client.labjack.devices.retrieve(created.key)
-        assert stored.name == "R"
+        assert stored.name == name
         assert stored.identifier == "lj"
         assert stored.serial == created.serial
 
@@ -108,9 +110,10 @@ class TestDeviceClient:
     def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should rename a device and keep the other fields."""
         created = client.labjack.devices.create(new_device(rack))
-        client.labjack.devices.rename(created.key, "Renamed")
+        name = f"Renamed {uuid4()}"
+        client.labjack.devices.rename(created.key, name)
         retrieved = client.labjack.devices.retrieve(created.key)
-        assert retrieved.name == "Renamed"
+        assert retrieved.name == name
         assert retrieved.serial == created.serial
 
     def test_rename_empty(self, client: sy.Synnax, rack: sy.Rack) -> None:
@@ -149,21 +152,19 @@ class TestDeviceClient:
 
     def test_retrieve_by_keys(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the devices with one of the keys."""
-        a, b = client.labjack.devices.create(
-            [new_device(rack, "A"), new_device(rack, "B")]
-        )
+        a, b = client.labjack.devices.create([new_device(rack), new_device(rack)])
         devices = client.labjack.devices.retrieve(keys=[a.key, b.key])
         assert {d.key for d in devices} == {a.key, b.key}
 
     def test_retrieve_one_of_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise a MultipleFoundError when one device is wanted and two match."""
-        client.labjack.devices.create([new_device(rack, "A"), new_device(rack, "B")])
+        client.labjack.devices.create([new_device(rack), new_device(rack)])
         with pytest.raises(sy.MultipleFoundError):
             client.labjack.devices.retrieve(rack=rack.key, one=True)
 
     def test_retrieve_pages(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should page through the devices with a limit and a cursor."""
-        client.labjack.devices.create([new_device(rack, "A"), new_device(rack, "B")])
+        client.labjack.devices.create([new_device(rack), new_device(rack)])
         first = client.labjack.devices.retrieve(rack=rack.key, limit=1)
         assert len(first) == 1
         rest = client.labjack.devices.retrieve(

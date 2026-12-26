@@ -33,12 +33,12 @@ def _create(
     client: sy.Synnax,
     rack: sy.Rack,
     api_key: secret.Secret,
-    name: str = "Production",
+    name: str | None = None,
 ) -> environment.Environment:
     return client.sift.environments.create(
         environment.Environment(
             rack=rack.key,
-            name=name,
+            name=name or f"Production {uuid4()}",
             address=net.Address(host="api.siftstack.com"),
             api_key=api_key.key,
         )
@@ -66,7 +66,7 @@ class TestSiftEnvironmentClient:
         created = client.sift.environments.create(
             environment.Environment(
                 rack=rack.key,
-                name="No key",
+                name=f"No key {uuid4()}",
                 address=net.Address(host="api.siftstack.com"),
             )
         )
@@ -103,6 +103,7 @@ class TestSiftEnvironmentClient:
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
         """Should create a list of environments and return them as a list."""
+        names = [f"A {uuid4()}", f"B {uuid4()}"]
         created = client.sift.environments.create(
             [
                 environment.Environment(
@@ -111,10 +112,10 @@ class TestSiftEnvironmentClient:
                     address=net.Address(host="api.siftstack.com"),
                     api_key=api_key.key,
                 )
-                for name in ("A", "B")
+                for name in names
             ]
         )
-        assert [e.name for e in created] == ["A", "B"]
+        assert [e.name for e in created] == names
 
     def test_retrieve_one_by_name(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
@@ -130,23 +131,25 @@ class TestSiftEnvironmentClient:
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
         """Should sort the environments by name and page through them in that order."""
-        for name in ("C", "A", "B"):
+        suffix = uuid4()
+        a, b, c = f"A {suffix}", f"B {suffix}", f"C {suffix}"
+        for name in (c, a, b):
             _create(client, rack, api_key, name)
         order = environment.Order(field="name", descending=True)
         first = client.sift.environments.retrieve(rack=rack.key, order=order, limit=2)
-        assert [e.name for e in first] == ["C", "B"]
+        assert [e.name for e in first] == [c, b]
         after = environment.Cursor(key=first[-1].key, name=first[-1].name)
         rest = client.sift.environments.retrieve(
             rack=rack.key, order=order, after=after
         )
-        assert [e.name for e in rest] == ["A"]
+        assert [e.name for e in rest] == [a]
 
     def test_retrieve_where_joins_fields(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
         """Should match a where tree and the filter fields together."""
-        first = _create(client, rack, api_key, "First")
-        _create(client, rack, api_key, "Second")
+        first = _create(client, rack, api_key)
+        _create(client, rack, api_key)
         where = environment.Where(
             key=filter.Set[environment.Key](in_=[first.key, uuid4()])
         )
@@ -157,8 +160,8 @@ class TestSiftEnvironmentClient:
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
         """Should retrieve the environments that a filter field selects."""
-        first = _create(client, rack, api_key, "First")
-        second = _create(client, rack, api_key, "Second")
+        first = _create(client, rack, api_key)
+        second = _create(client, rack, api_key)
         got = client.sift.environments.retrieve(rack=rack.key)
         assert {e.key for e in got} == {first.key, second.key}
 
@@ -166,7 +169,7 @@ class TestSiftEnvironmentClient:
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:
         """Should page through every environment once with a limit and a cursor."""
-        created = {_create(client, rack, api_key, n).key for n in ("A", "B", "C")}
+        created = {_create(client, rack, api_key).key for _ in range(3)}
         first = client.sift.environments.retrieve(rack=rack.key, limit=2)
         assert len(first) == 2
         after = environment.Cursor(key=first[-1].key)
@@ -191,10 +194,11 @@ class TestSiftEnvironmentClient:
     ) -> None:
         """Should apply set actions in order and keep the other fields."""
         created = _create(client, rack, api_key)
+        name = f"Staging {uuid4()}"
         client.sift.environments.dispatch(
             created.key,
             [
-                environment.set(environment.SetPayload(path=["name"], value="Staging")),
+                environment.set(environment.SetPayload(path=["name"], value=name)),
                 environment.set(
                     environment.SetPayload(
                         path=["transport"], value={"type": "plaintext"}
@@ -203,7 +207,7 @@ class TestSiftEnvironmentClient:
             ],
         )
         got = client.sift.environments.retrieve(created.key)
-        assert got.name == "Staging"
+        assert got.name == name
         assert got.transport.type == "plaintext"
         assert got.address == created.address
 

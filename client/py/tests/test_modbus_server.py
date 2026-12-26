@@ -17,10 +17,10 @@ from x import net, patch
 from x.testutil import untyped
 
 
-def new_server(rack: sy.Rack, name: str = "PLC") -> modbus.server.Server:
+def new_server(rack: sy.Rack, name: str | None = None) -> modbus.server.Server:
     return modbus.server.Server(
         rack=rack.key,
-        name=name,
+        name=name or f"PLC {uuid4()}",
         connection=modbus.server.TCPConnection(
             address=net.Address(host="localhost", port=502)
         ),
@@ -41,10 +41,9 @@ class TestServerClient:
         assert retrieved.connection.unit_id == 255
 
     def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        servers = client.modbus.servers.create(
-            [new_server(rack, "A"), new_server(rack, "B")]
-        )
-        assert [s.name for s in servers] == ["A", "B"]
+        names = [f"A {uuid4()}", f"B {uuid4()}"]
+        servers = client.modbus.servers.create([new_server(rack, n) for n in names])
+        assert [s.name for s in servers] == names
 
     def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.modbus.servers.create(new_server(rack))
@@ -81,13 +80,14 @@ class TestServerClient:
         self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         created = client.modbus.servers.create(new_server(rack))
-        client.modbus.servers.dispatch(created.key, rename("Renamed"))
+        name = f"Renamed {uuid4()}"
+        client.modbus.servers.dispatch(created.key, rename(name))
         client.modbus.servers.dispatch(
             created.key,
             modbus.server.set(patch.Set(path=["connection", "unit_id"], value=7)),
         )
         stored = client.modbus.servers.retrieve(created.key)
-        assert stored.name == "Renamed"
+        assert stored.name == name
         assert isinstance(stored.connection, modbus.server.TCPConnection)
         assert stored.connection.unit_id == 7
 

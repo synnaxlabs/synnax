@@ -16,10 +16,10 @@ import synnax as sy
 from synnax import opcua
 
 
-def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
+def new_server(rack: sy.Rack, name: str | None = None) -> opcua.server.Server:
     return opcua.server.Server(
         rack=rack.key,
-        name=name,
+        name=name or f"PLC {uuid4()}",
         connection=opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
     )
 
@@ -55,10 +55,9 @@ class TestServerClient:
         assert isinstance(retrieved.connection.auth, opcua.server.AnonymousAuth)
 
     def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        servers = client.opcua.servers.create(
-            [new_server(rack, "A"), new_server(rack, "B")]
-        )
-        assert [s.name for s in servers] == ["A", "B"]
+        names = [f"A {uuid4()}", f"B {uuid4()}"]
+        servers = client.opcua.servers.create([new_server(rack, n) for n in names])
+        assert [s.name for s in servers] == names
 
     def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.opcua.servers.create(new_server(rack))
@@ -112,15 +111,16 @@ class TestServerClient:
         """Should apply each action of a dispatch to the server."""
         created = client.opcua.servers.create(new_server(rack))
         unresolved, park = new_parked_write(client)
+        name = f"Moved {uuid4()}"
         client.opcua.servers.dispatch(
             created.key,
             [
-                opcua.server.set(opcua.server.SetPayload(path=["name"], value="Moved")),
+                opcua.server.set(opcua.server.SetPayload(path=["name"], value=name)),
                 park,
             ],
         )
         retrieved = client.opcua.servers.retrieve(created.key)
-        assert retrieved.name == "Moved"
+        assert retrieved.name == name
         assert retrieved.unresolved == [unresolved]
 
     def test_dispatch_resolve(self, client: sy.Synnax, rack: sy.Rack) -> None:

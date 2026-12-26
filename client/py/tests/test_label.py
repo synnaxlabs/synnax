@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pydantic
@@ -50,7 +51,7 @@ class TestLabelClient:
 
     @pytest.mark.parametrize("kwargs", [{"name": "Nominal"}, {"color": "#FF0000"}, {}])
     def test_create_requires_name_and_color(
-        self, client: sy.Synnax, kwargs: dict[str, str]
+        self, client: sy.Synnax, kwargs: dict[str, Any]
     ) -> None:
         """Should reject a keyword create that leaves out the name or the color."""
         with pytest.raises(sy.ValidationError, match="name and a color"):

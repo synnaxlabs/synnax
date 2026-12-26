@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -63,7 +64,7 @@ class TestSecret:
         ],
     )
     def test_create_from_invalid_keywords(
-        self, client: sy.Synnax, kwargs: dict[str, str]
+        self, client: sy.Synnax, kwargs: dict[str, Any]
     ) -> None:
         """Should reject keyword arguments without a name and one value or file."""
         with pytest.raises(

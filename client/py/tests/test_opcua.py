@@ -25,7 +25,7 @@ def opc_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.opcua.server.
     return client.opcua.servers.create(
         sy.opcua.server.Server(
             rack=task_targets.rack,
-            name="PLC",
+            name=random_name(),
             connection=sy.opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
         )
     ).key

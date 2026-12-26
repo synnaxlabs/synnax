@@ -19,7 +19,7 @@ def _create_device(client: sy.Synnax, rack: sy.Rack) -> ni.device.Device:
     return client.ni.devices.create(
         ni.device.Device(
             rack=rack.key,
-            name="NI 9205",
+            name=f"NI 9205 {uuid4()}",
             resource_name=str(uuid4()),
             model="9205",
         )
@@ -32,7 +32,7 @@ class TestNIDeviceClient:
         """Should create a device and retrieve it by key with its status."""
         dev = _create_device(client, rack)
         got = client.ni.devices.retrieve(dev.key, include_status=True)
-        assert got.name == "NI 9205"
+        assert got.name == dev.name
         assert got.rack == rack.key
         assert got.status is not None
         assert got.status.details is not None
@@ -54,7 +54,7 @@ class TestNIDeviceClient:
         module = client.ni.devices.create(
             ni.device.Device(
                 rack=rack.key,
-                name="NI 9205",
+                name=f"NI 9205 {uuid4()}",
                 resource_name=str(uuid4()),
                 model="9205",
                 chassis=chassis.key,
@@ -71,15 +71,16 @@ class TestNIDeviceClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         dev = _create_device(client, rack)
+        name = f"Renamed {uuid4()}"
         client.ni.devices.dispatch(
             dev.key,
             [
-                ni.device.set(ni.device.SetPayload(path=["name"], value="R")),
+                ni.device.set(ni.device.SetPayload(path=["name"], value=name)),
                 ni.device.set(ni.device.SetPayload(path=["identifier"], value="tc")),
             ],
         )
         got = client.ni.devices.retrieve(dev.key)
-        assert got.name == "R"
+        assert got.name == name
         assert got.identifier == "tc"
         assert got.resource_name == dev.resource_name
 
@@ -98,7 +99,7 @@ class TestNIDeviceClient:
                     ),
                 ],
             )
-        assert client.ni.devices.retrieve(dev.key).name == "NI 9205"
+        assert client.ni.devices.retrieve(dev.key).name == dev.name
 
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a key no device has."""
@@ -110,9 +111,10 @@ class TestNIDeviceClient:
     def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should rename a device and keep its other fields."""
         dev = _create_device(client, rack)
-        client.ni.devices.rename(dev.key, "Renamed")
+        name = f"Renamed {uuid4()}"
+        client.ni.devices.rename(dev.key, name)
         got = client.ni.devices.retrieve(dev.key)
-        assert got.name == "Renamed"
+        assert got.name == name
         assert got.resource_name == dev.resource_name
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
@@ -131,7 +133,7 @@ class TestNIDeviceClient:
         )
         got = client.ni.devices.retrieve(dev.key)
         assert got.serial == serial
-        assert got.name == "NI 9205"
+        assert got.name == dev.name
 
     def test_retrieve_one_by_name(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return one device for a plain name, and refuse two matches."""
@@ -143,6 +145,7 @@ class TestNIDeviceClient:
                     name=name,
                     resource_name=str(uuid4()),
                     model="9205",
+                    project=client.projects.create(name=f"Stand 3 {uuid4()}").key,
                 )
                 for _ in range(2)
             ]
@@ -158,7 +161,7 @@ def _create_chassis(client: sy.Synnax, rack: sy.Rack) -> ni.chassis.Chassis:
     return client.ni.chassis.create(
         ni.chassis.Chassis(
             rack=rack.key,
-            name="NI cDAQ-9189",
+            name=f"NI cDAQ-9189 {uuid4()}",
             resource_name=str(uuid4()),
             model="cDAQ-9189",
         )
@@ -173,7 +176,7 @@ class TestNIChassisClient:
         """Should retrieve a chassis by key with its status."""
         chassis = _create_chassis(client, rack)
         got = client.ni.chassis.retrieve(chassis.key, include_status=True)
-        assert got.name == "NI cDAQ-9189"
+        assert got.name == chassis.name
         assert got.status is not None
         assert got.status.details is not None
         assert got.status.details.chassis == chassis.key
@@ -206,20 +209,21 @@ class TestNIChassisClient:
         )
         got = client.ni.chassis.retrieve(chassis.key)
         assert got.serial == "01A"
-        assert got.name == "NI cDAQ-9189"
+        assert got.name == chassis.name
 
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         chassis = _create_chassis(client, rack)
+        name = f"Renamed {uuid4()}"
         client.ni.chassis.dispatch(
             chassis.key,
             [
-                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
+                ni.chassis.set(ni.chassis.SetPayload(path=["name"], value=name)),
                 ni.chassis.set(ni.chassis.SetPayload(path=["model"], value="Rev B")),
             ],
         )
         got = client.ni.chassis.retrieve(chassis.key)
-        assert got.name == "R"
+        assert got.name == name
         assert got.model == "Rev B"
         assert got.resource_name == chassis.resource_name
 
@@ -247,9 +251,10 @@ class TestNIChassisClient:
     def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should rename a chassis and keep its other fields."""
         chassis = _create_chassis(client, rack)
-        client.ni.chassis.rename(chassis.key, "Renamed")
+        name = f"Renamed {uuid4()}"
+        client.ni.chassis.rename(chassis.key, name)
         got = client.ni.chassis.retrieve(chassis.key)
-        assert got.name == "Renamed"
+        assert got.name == name
         assert got.resource_name == chassis.resource_name
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:

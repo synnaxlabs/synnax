@@ -92,7 +92,7 @@ class NoDevice(HardwareCase, ConsoleCase):
             name="new_channel",
             chan_type=analog_input.Voltage,
             device=dev_name,
-            dev_name="usb_6000",
+            dev_name=dev_name.replace("-", "_"),
         )
 
         self.log("Deploying task")

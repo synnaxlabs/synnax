@@ -57,7 +57,8 @@ class ModbusUnits(SimulatorCase):
             [
                 self.units_sim.create_server(self.client, rack.key, unit_id=2),
                 self.units_sim.create_server(self.client, rack.key, unit_id=3),
-            ]
+            ],
+            rename_if_taken=True,
         )
         self.track_test_modbus_servers([unit_2.key, unit_3.key])
         self.units = {1: unit_1.key, 2: unit_2.key, 3: unit_3.key}
