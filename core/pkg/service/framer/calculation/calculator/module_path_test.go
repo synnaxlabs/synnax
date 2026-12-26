@@ -108,11 +108,10 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 	It("Should fail a module member that no channel holds the same way at save and at "+
 		"compile", func(ctx SpecContext) {
 		calc := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
-			Virtual:     true,
-			Leaseholder: 1,
-			LocalKey:    1,
+			RawKey:   channel.FreeKey + 9001,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
 		}
 		const expression = "return math.nan * 2.0"
 		_, saveErr := compiler.NewAnalyzer(resolver.New(channels, db), db).
