@@ -143,8 +143,8 @@ export const useSelect = ({
     anchorOf: (at: xy.XY) => xy.XY,
   ): void => {
     if (!editable || cells.length === 0) return;
-    // On macOS, a ⌃ click also sends a contextmenu event, which selects as a right click
-    // does.
+    // On macOS, a ⌃ click also sends a contextmenu event, which selects as a right
+    // click does.
     if (e.type !== "contextmenu" && Select.opensMenu(e, os)) return;
     const current = new Set(selectedRef.current);
     const allSelected = cells.every((k) => current.has(k));
