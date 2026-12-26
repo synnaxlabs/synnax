@@ -633,8 +633,8 @@ class TableLifecycle(ConsoleCase):
     def test_undo_redo_text_edit(self, table: Table) -> None:
         """Test that Cmd+Z reverts a text edit and Cmd+Shift+Z re-applies it.
 
-        Successive set_cell dispatches on the same cell coalesce into one
-        undo entry (that's the "typing in a cell is one undo" feature). To
+        Successive edits to the text of one cell coalesce into one undo
+        entry (that's the "typing in a cell is one undo" feature). To
         verify a single-edit undo, an edit on a different cell sits between
         the two edits on cell (0,0) and breaks the coalesce chain.
         """

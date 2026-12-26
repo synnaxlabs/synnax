@@ -511,18 +511,27 @@ describe("table queries", () => {
       });
     });
 
-    it("should coalesce successive set_cell dispatches on the same cell into one undo step", async () => {
-      const { created, result } = await renderDispatch();
-      // Sent at once: a wait for each round trip can outlast the coalesce window.
+    // Types each text into cell a in turn. The edits are sent at once: a wait for each
+    // round trip can outlast the coalesce window.
+    const type = (
+      { created, result }: Awaited<ReturnType<typeof renderDispatch>>,
+      ...values: string[]
+    ): Promise<boolean>[] => {
+      const [row] = created.rows;
+      let base = configOf(result.current.retrieve, "a") ?? mkText("");
+      return values.map((value) => {
+        const next = mkText(value);
+        const actions = table.setChanged({ row: row.key, key: "a", base, next });
+        base = next;
+        return result.current.dispatch.dispatchAsync({ key: created.key, actions });
+      });
+    };
+
+    it("should undo what a person types into one cell in one step", async () => {
+      const rendered = await renderDispatch();
+      const { result } = rendered;
       await act(async () => {
-        await Promise.all(
-          ["A1", "A2", "A3"].map((value) =>
-            result.current.dispatch.dispatchAsync({
-              key: created.key,
-              actions: [table.setCell({ cell: { key: "a", config: mkText(value) } })],
-            }),
-          ),
-        );
+        await Promise.all(type(rendered, "A1", "A2", "A3"));
       });
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A3" }),
@@ -530,6 +539,25 @@ describe("table queries", () => {
       await act(async () => result.current.undo.undo());
       await waitFor(() =>
         expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A" }),
+      );
+    });
+
+    it("should keep the text typed just before a cell was replaced on undo", async () => {
+      const rendered = await renderDispatch();
+      const { created, result } = rendered;
+      const replace = table.setCell({ cell: { key: "a", config: mkValue("psi") } });
+      await act(async () => {
+        await Promise.all([
+          ...type(rendered, "A1"),
+          result.current.dispatch.dispatchAsync({ key: created.key, actions: replace }),
+        ]);
+      });
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "a")?.variant).toEqual("readout"),
+      );
+      await act(async () => result.current.undo.undo());
+      await waitFor(() =>
+        expect(configOf(result.current.retrieve, "a")).toMatchObject({ value: "A1" }),
       );
     });
 
