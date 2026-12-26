@@ -28,6 +28,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
@@ -115,7 +116,7 @@ func (r readResolver) importInline(
 		return err
 	}
 	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {
-		return opts.Report(ctx, tx, r.statuses, r.ins, warning)
+		return report.Write(ctx, tx, opts, r.statuses, r.ins, warning)
 	}
 	return nil
 }

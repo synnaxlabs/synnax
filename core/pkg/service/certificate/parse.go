@@ -381,22 +381,22 @@ func pemError(format string, args ...any) error {
 	)
 }
 
-// checkPrivateKey returns a validation error unless key holds a PEM private key that
-// matches leaf. It skips the blocks before the key, such as EC PARAMETERS.
-func checkPrivateKey(leaf *x509.Certificate, key []byte) error {
+// checkPrivateKey returns a validation error on field unless key holds a PEM private
+// key that matches leaf. It skips the blocks before the key, such as EC PARAMETERS.
+func checkPrivateKey(leaf *x509.Certificate, key []byte, field string) error {
 	block, rest := pem.Decode(key)
 	for block != nil && !strings.HasSuffix(block.Type, "PRIVATE KEY") {
 		block, rest = pem.Decode(rest)
 	}
 	if block == nil {
-		return keyError("is not a PEM private key")
+		return keyError(field, "is not a PEM private key")
 	}
 	priv, ok := parsePrivateKey(block)
 	if !ok {
-		return keyError("is a key type Synnax cannot read")
+		return keyError(field, "is a key type Synnax cannot read")
 	}
 	if !samePublicKey(priv.Public(), leaf.PublicKey) {
-		return keyError("does not match the certificate")
+		return keyError(field, "does not match the certificate")
 	}
 	return nil
 }
@@ -410,11 +410,8 @@ func parsePrivateKey(block *pem.Block) (crypto.Signer, bool) {
 	return signer, ok
 }
 
-func keyError(msg string) error {
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, msg),
-		"private_key_pem",
-	)
+func keyError(field, msg string) error {
+	return validate.PathedError(errors.Wrap(validate.ErrValidation, msg), field)
 }
 
 // samePublicKey reports whether a and b are the same public key.

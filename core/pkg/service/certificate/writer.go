@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"context"
+	"crypto/x509"
 	"slices"
 	"uuid"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding"
@@ -65,11 +67,6 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 		v.Ternary("source", true, "required")
 		return v.Error()
 	}
-	base := c.Base()
-	if base.Key == uuid.Nil() {
-		base.Key = uuid.New()
-		c.SetBase(base)
-	}
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -85,11 +82,75 @@ func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) e
 			return err
 		}
 	}
+	return w.create(ctx, c)
+}
+
+// create writes c, which the caller checked, with its expiry status. It gives c a key
+// when it has none.
+func (w Writer) create(ctx context.Context, c *Certificate) error {
+	base := c.Base()
+	if base.Key == uuid.Nil() {
+		base.Key = uuid.New()
+		c.SetBase(base)
+	}
 	if err := w.named.Create(ctx, w.tx, c); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
 	return w.writeStatus(ctx, Certificate{}, *c)
+}
+
+// replace gives c, which the caller checked, the key of the stored certificate id, and
+// writes c in its place with its expiry status. A file certificate keeps its rack, and
+// it keeps its details while its path stays. The secret of the private key keeps its
+// name. It returns an error wrapping query.ErrNotFound when there is no such
+// certificate, and one wrapping validate.ErrValidation when c has another source.
+func (w Writer) replace(ctx context.Context, id resource.ID, c *Certificate) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	base := c.Base()
+	base.Key = key
+	c.SetBase(base)
+	var prev Certificate
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Certificate](key)).
+		ChangeErr(func(_ gorp.Context, stored *Certificate) (*Certificate, error) {
+			prev = *stored
+			switch old := stored.Variant.(type) {
+			case StoredCertificate:
+				if _, ok := c.Variant.(StoredCertificate); !ok {
+					return nil, sourceError(old.Name, secret.SourceStored)
+				}
+			case FileCertificate:
+				next, ok := c.Variant.(FileCertificate)
+				if !ok {
+					return nil, sourceError(old.Name, secret.SourceFile)
+				}
+				next.Rack, next.Details = old.Rack, nil
+				if next.Path == old.Path {
+					next.Details = old.Details
+				}
+				c.Variant = next
+			}
+			return c, c.Validate()
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Certificate: *c}))
+	return w.writeStatus(ctx, prev, *c)
+}
+
+func sourceError(name string, source secret.Source) error {
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the source of certificate %q from %q; delete the certificate "+
+			"first",
+		name,
+		source,
+	), "source")
 }
 
 // Refresh saves the details that a rack read from the file of the file certificate
@@ -164,18 +225,16 @@ func (w Writer) prepareStored(
 	c StoredCertificate,
 	privateKey []byte,
 ) (StoredCertificate, error) {
-	chain, leaf, err := parseChain(c.Pem)
+	c, leaf, err := readStored(c)
 	if err != nil {
 		return StoredCertificate{}, err
 	}
-	c.Pem = chain
-	c.Details = newDetails(leaf)
 	c.PrivateKey = nil
 	if len(privateKey) == 0 {
 		return c, nil
 	}
 	privateKey = encoding.TrimBOM(privateKey)
-	if err := checkPrivateKey(leaf, privateKey); err != nil {
+	if err := checkPrivateKey(leaf, privateKey, "private_key_pem"); err != nil {
 		return StoredCertificate{}, err
 	}
 	key := secret.Secret{Variant: secret.StoredSecret{
@@ -186,6 +245,17 @@ func (w Writer) prepareStored(
 	}
 	c.PrivateKey = new(key.Base().Key)
 	return c, nil
+}
+
+// readStored returns c with only the certificate blocks of its PEM and the details of
+// its leaf, and the leaf.
+func readStored(c StoredCertificate) (StoredCertificate, *x509.Certificate, error) {
+	chain, leaf, err := parseChain(c.Pem)
+	if err != nil {
+		return StoredCertificate{}, nil, err
+	}
+	c.Pem, c.Details = chain, newDetails(leaf)
+	return c, leaf, nil
 }
 
 // keyName is the name of the secret that holds the private key of the certificate with

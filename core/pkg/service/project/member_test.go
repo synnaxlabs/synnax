@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -58,6 +59,30 @@ var _ = Describe("CheckMember", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("project: must belong to a project")),
 		))
+	})
+})
+
+var _ = Describe("SharedOwner", func() {
+	p := project.Project{Key: uuid.New()}
+
+	It("Should return the project of a file of a tree", func() {
+		Expect(project.SharedOwner(imex.ImportOptions{
+			Parent: p.ResourceID(), Tree: true,
+		})).To(Equal(&p.Key))
+	})
+
+	DescribeTable("Should return nil for a Core-wide item",
+		func(opts imex.ImportOptions) {
+			Expect(project.SharedOwner(opts)).To(BeNil())
+		},
+		Entry("of a tree with no parent", imex.ImportOptions{Tree: true}),
+		Entry("of a file of no tree", imex.ImportOptions{Parent: p.ResourceID()}),
+	)
+
+	It("Should refuse a parent that is not a project", func() {
+		Expect(project.SharedOwner(imex.ImportOptions{
+			Parent: resource.ID{Type: resource.TypeLabel, Key: "a"}, Tree: true,
+		})).Error().To(MatchError(ContainSubstring("parent")))
 	})
 })
 

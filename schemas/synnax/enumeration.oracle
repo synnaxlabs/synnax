@@ -105,7 +105,7 @@ Enumeration struct {
         shows states holds its key, so an edit to the enumeration changes each user.
     """
     @go entry
-    @go imex       body
+    @go imex
     @go marshal
     @go migrate
     @resource type "enumeration"

@@ -77,6 +77,14 @@ func (c *Claims) File(name, extension string) (string, error) {
 // folder after its directory.
 func (c *Claims) Directory(name string) (string, error) { return c.claim(name, "") }
 
+// Folder returns the directory name of the folder of a tree named name and takes it:
+// the name folded to lowercase and made safe for a disk, with a numeric suffix when it
+// is taken. The true name of a folder that has another name on the disk goes in its
+// FolderFilename.
+func (c *Claims) Folder(name string) (string, error) {
+	return c.claim(filename.Fold(name), "")
+}
+
 func (c *Claims) claim(name, extension string) (string, error) {
 	safe, err := filename.Sanitize(name, extension)
 	if err != nil {

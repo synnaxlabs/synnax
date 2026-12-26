@@ -77,6 +77,13 @@ func Builtins() []Enumeration {
 	}
 }
 
+// builtinKeys returns the key of each built-in enumeration by its shipped name.
+func builtinKeys() map[string]string {
+	return lo.SliceToMap(Builtins(), func(e Enumeration) (string, string) {
+		return e.Name, e.Key.String()
+	})
+}
+
 // createBuiltins creates each built-in enumeration that is missing, with its shipped
 // values, and never changes one that exists.
 func (s *Service) createBuiltins(ctx context.Context, db *gorp.DB) error {

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
@@ -242,7 +243,7 @@ func (s *Service) quoteDashes(
 	if err != nil {
 		return err
 	}
-	report := func(src channelv1.Source, res channelv1.Result) error {
+	note := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
 			message, description := site.Report(b.Name)
 			st := status.Status[any]{
@@ -257,7 +258,7 @@ func (s *Service) quoteDashes(
 		}
 		return nil
 	}
-	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, report); err != nil {
+	if _, err = RewriteSource(ctx, dashes, a.Type(), &b.Source, note); err != nil {
 		return err
 	}
 	a.SetBase(b)
@@ -326,12 +327,12 @@ func (s *Service) reportRepeats(
 	return nil
 }
 
-// report stores or logs st as opts.Report does.
+// report stores or logs st as report.Write does.
 func (s *Service) report(
 	ctx context.Context,
 	tx gorp.Tx,
 	opts imex.ImportOptions,
 	st status.Status[any],
 ) error {
-	return opts.Report(ctx, tx, s.cfg.Status, s.cfg.Instrumentation, st)
+	return report.Write(ctx, tx, opts, s.cfg.Status, s.cfg.Instrumentation, st)
 }

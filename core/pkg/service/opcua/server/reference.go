@@ -53,16 +53,28 @@ func certificateReference(certs *certificate.Service) gorp.Reference[Key, *Serve
 			if auth, ok := s.Connection.Auth.Variant.(CertificateAuth); ok {
 				keys = append(keys, auth.Certificate)
 			}
-			if c, ok := securedChannel(s.Connection); ok {
-				if c.ClientCertificate != nil {
-					keys = append(keys, *c.ClientCertificate)
-				}
-				if pinned, ok := c.ServerTrust.Variant.(PinnedTrust); ok {
-					keys = append(keys, pinned.Certificate)
-				}
+			if c, ok := securedChannel(s.Connection); ok &&
+				c.ClientCertificate != nil {
+				keys = append(keys, *c.ClientCertificate)
 			}
 			return keys
 		},
 		Rack: serverRack,
+	})
+}
+
+func pinReference(certs *certificate.Service) gorp.Reference[Key, *Server] {
+	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, *Server]{
+		Name: "connection.security.server_trust",
+		Targets: func(s *Server) []certificate.Key {
+			c, _ := securedChannel(s.Connection)
+			pinned, ok := c.ServerTrust.Variant.(PinnedTrust)
+			if !ok {
+				return nil
+			}
+			return []certificate.Key{pinned.Certificate}
+		},
+		Rack: serverRack,
+		Pin:  true,
 	})
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // part is an item of a linked record.
@@ -76,8 +77,10 @@ var _ = Describe("Links", func() {
 	}
 
 	Describe("MapLinks", func() {
-		upper := func(_ imex.Link, _ []string, text string) (string, bool, error) {
-			return strings.ToUpper(text), true, nil
+		upper := func(
+			_ imex.Link, _ []string, from imex.Name,
+		) (imex.Name, bool, error) {
+			return imex.Name{Text: strings.ToUpper(from.Text)}, true, nil
 		}
 		want := linked{
 			Name:   "Feed",
@@ -109,10 +112,10 @@ var _ = Describe("Links", func() {
 			file := read(string(MustSucceed(json.Marshal(env))))
 			found := make(map[string]resource.Type)
 			MustSucceed(file.MapLinks(links, func(
-				l imex.Link, at []string, text string,
-			) (string, bool, error) {
+				l imex.Link, at []string, from imex.Name,
+			) (imex.Name, bool, error) {
 				found[strings.Join(at, ".")] = l.Type
-				return text, true, nil
+				return from, true, nil
 			}))
 			Expect(found).To(Equal(map[string]resource.Type{
 				"color":            resource.TypeColor,
@@ -127,9 +130,9 @@ var _ = Describe("Links", func() {
 			env := encoded(full)
 			file := read(string(MustSucceed(json.Marshal(env))))
 			got := MustSucceed(file.MapLinks(links, func(
-				_ imex.Link, _ []string, text string,
-			) (string, bool, error) {
-				return text, text != "red" && text != "a", nil
+				_ imex.Link, _ []string, from imex.Name,
+			) (imex.Name, bool, error) {
+				return from, from.Text != "red" && from.Text != "a", nil
 			}))
 			kept := full
 			kept.Color, kept.Labels = "", []string{"b"}
@@ -179,10 +182,134 @@ var _ = Describe("Links", func() {
 			file := read(string(MustSucceed(json.Marshal(env))))
 			errGone := errors.New("no such color")
 			Expect(file.MapLinks(links, func(
-				imex.Link, []string, string,
-			) (string, bool, error) {
-				return "", false, errGone
+				imex.Link, []string, imex.Name,
+			) (imex.Name, bool, error) {
+				return imex.Name{}, false, errGone
 			})).Error().To(MatchError(errGone))
+		})
+
+		Describe("a field that holds a resource ID", func() {
+			ids := []imex.Link{{Path: "objects.*", ID: true}}
+			objects := func(list string) imex.Envelope {
+				GinkgoHelper()
+				return read(`{"version":1,"type":"linked","name":"Feed","objects":` +
+					list + `}`)
+			}
+
+			It("Should give the type of the record and replace its name", func() {
+				file := objects(`[{"type":"log","key":"k1"},{"type":"label","key":""}]`)
+				found := make(map[string]imex.Name)
+				got := MustSucceed(file.MapLinks(ids, func(
+					l imex.Link, at []string, from imex.Name,
+				) (imex.Name, bool, error) {
+					found[strings.Join(at, ".")+" "+string(l.Type)] = from
+					if from.Text == "" {
+						return from, true, nil
+					}
+					return imex.Name{Text: "Feed.Main", Project: "Fridge"}, true, nil
+				}))
+				Expect(found).To(Equal(map[string]imex.Name{
+					"objects.0 log":   {Text: "k1"},
+					"objects.1 label": {},
+				}))
+				Expect(MustSucceed(got.Decode[map[string]any]())["objects"]).
+					To(Equal([]any{
+						map[string]any{
+							"type": "log", "project": "Fridge", "key": "Feed.Main",
+						},
+						map[string]any{"type": "label", "key": ""},
+					}))
+			})
+
+			It("Should read the project of a name", func() {
+				file := objects(
+					`[{"type":"log","project":"Fridge","key":"Feed.Main"}]`,
+				)
+				got := MustSucceed(file.MapLinks(ids, func(
+					_ imex.Link, _ []string, from imex.Name,
+				) (imex.Name, bool, error) {
+					Expect(from).To(Equal(
+						imex.Name{Text: "Feed.Main", Project: "Fridge"},
+					))
+					return imex.Name{Text: "k1"}, true, nil
+				}))
+				Expect(MustSucceed(got.Decode[map[string]any]())["objects"]).
+					To(Equal([]any{map[string]any{"type": "log", "key": "k1"}}))
+			})
+
+			It("Should leave out each ID that change does not keep", func() {
+				file := objects(`[{"type":"log","key":"k1"},{"type":"log","key":"k2"}]`)
+				got := MustSucceed(file.MapLinks(ids, func(
+					_ imex.Link, _ []string, from imex.Name,
+				) (imex.Name, bool, error) {
+					return from, from.Text != "k1", nil
+				}))
+				Expect(MustSucceed(got.Decode[map[string]any]())["objects"]).
+					To(Equal([]any{map[string]any{"type": "log", "key": "k2"}}))
+			})
+
+			DescribeTable(
+				"Should refuse an ID that could name every record",
+				func(id, path string) {
+					file := objects(`[` + id + `]`)
+					Expect(file.MapLinks(ids, upper)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(path)),
+					))
+				},
+				Entry("with no key", `{"type":"log"}`, "objects.0.key"),
+				Entry("with a field of another name",
+					`{"type":"log","key":"","name":"Main"}`, "objects.0"),
+				Entry(
+					"with a number as its key",
+					`{"type":"log","key":7}`,
+					"objects.0",
+				),
+			)
+		})
+	})
+
+	Describe("WithField", func() {
+		It("Should put the field after the headers", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red"}`)
+			got := MustSucceed(file.WithField("builtin", "Open"))
+			Expect(string(MustSucceed(json.Marshal(got)))).To(Equal(
+				`{"version":1,"type":"linked","name":"Feed","builtin":"Open",` +
+					`"color":"red"}`,
+			))
+		})
+
+		It("Should replace the field of a frozen envelope", func() {
+			env := encoded(full)
+			frozen := MustSucceed(env.Freeze())
+			got := MustSucceed(frozen.WithField("color", "white"))
+			file := read(string(MustSucceed(json.Marshal(got))))
+			Expect(file.Field("color")).To(Equal("white"))
+		})
+	})
+
+	Describe("WithoutFields", func() {
+		It("Should leave out each named field and no other", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red",
+				"owner":"core"}`)
+			got := MustSucceed(file.WithoutFields("color", "labels"))
+			Expect(MustSucceed(got.Decode[linked]())).
+				To(Equal(linked{Name: "Feed", Owner: "core"}))
+			Expect(MustSucceed(file.Decode[linked]()).Color).To(Equal("red"))
+		})
+	})
+
+	Describe("Field", func() {
+		It("Should return the text of a field, and false for any other", func() {
+			file := read(`{"version":1,"type":"linked","name":"Feed","color":"red",
+				"parts":[]}`)
+			text, ok := file.Field("color")
+			Expect(ok).To(BeTrue())
+			Expect(text).To(Equal("red"))
+			for _, name := range []string{"parts", "owner"} {
+				_, ok = file.Field(name)
+				Expect(ok).To(BeFalse())
+			}
 		})
 	})
 
@@ -332,6 +459,32 @@ var _ = Describe("Links", func() {
 			Entry("which the file replaces", `{"type":"builtin","name":"pump"}`,
 				map[string]any{"type": "builtin", "name": "pump"}),
 		)
+
+		It("Should keep an unnamed resource ID, and no ID with an empty key", func() {
+			held := imex.Envelope{Version: testVersion, Type: "listed", Name: "Feed"}
+			Expect(held.Encode(map[string]any{"objects": []any{
+				map[string]any{"type": "log", "key": "k1"},
+				map[string]any{"type": "log", "key": ""},
+				map[string]any{"type": "log", "key": "k2"},
+			}})).To(Succeed())
+			file := read(`{"version":1,"type":"listed","name":"Feed","objects":[
+				{"type":"log","key":"k2"}
+			]}`)
+			got := MustSucceed(file.Keep(
+				held,
+				[]imex.Link{{Path: "objects.*", ID: true}},
+				func(l imex.Link, key string) (bool, error) {
+					Expect(l.Type).To(Equal(resource.Type("log")))
+					Expect(key).ToNot(BeEmpty())
+					return key == "k1", nil
+				},
+			))
+			Expect(MustSucceed(got.Decode[map[string]any]())["objects"]).
+				To(ConsistOf(
+					map[string]any{"type": "log", "key": "k1"},
+					map[string]any{"type": "log", "key": "k2"},
+				))
+		})
 
 		It("Should return the error of unnamed", func() {
 			file := read(`{"version":1,"type":"linked","name":"Feed","parts":[]}`)

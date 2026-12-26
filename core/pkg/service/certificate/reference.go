@@ -34,7 +34,16 @@ type ReferenceConfig[K gorp.Key, E gorp.Entry[K]] struct {
 	//
 	// [REQUIRED]
 	Rack func(e E) rack.Key
+	// Pin reports that the Driver sets the targets, as the first certificate that a
+	// server showed. A certificate that only pins use is the Core's own record of a
+	// server.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Pin bool
 }
+
+// pinTag is the tag of each reference with ReferenceConfig.Pin.
+const pinTag uint8 = 1
 
 // NewReference returns a reference from an entry to the certificates that it names. A
 // certificate cannot be deleted while an entry names it. A write of the entry fails
@@ -44,8 +53,13 @@ func NewReference[K gorp.Key, E gorp.Entry[K]](
 	certs *Service,
 	cfg ReferenceConfig[K, E],
 ) *gorp.KeyReference[K, E, Key] {
+	var tag uint8
+	if cfg.Pin {
+		tag = pinTag
+	}
 	return gorp.NewKeyReference(gorp.KeyReferenceConfig[K, E, Key]{
 		Name:     cfg.Name,
+		Tag:      tag,
 		Table:    tableName,
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Use,

@@ -13,44 +13,33 @@ package versions
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
-// Latest is the portable schema version stamped on exported bodies of every type in
-// this package and the highest version import accepts. It equals the current schema
-// version.
+// Latest is the portable schema version stamped on exported Enumeration envelopes and the
+// highest version import accepts. It equals the resource's current schema version.
 const Latest = v1.Version
 
-// EnumerationLadder decodes Enumeration bodies stamped at any exported version and
-// migrates them to the current shape.
-var EnumerationLadder = imex.Ladder[Enumeration]{
-	First:  v0.Version,
-	Latest: Latest,
-	Links: []imex.Link{
-		{
-			Path:     "entries.*.color.key",
-			Type:     "color",
-			Union:    "entries.*.color.type",
-			Variants: []string{"named"},
-		},
+// Links are the fields of an exported Enumeration that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "entries.*.color.key",
+		Type:     "color",
+		Union:    "entries.*.color.type",
+		Variants: []string{"named"},
 	},
-	Decode: decodeEnumeration,
 }
 
-func decodeEnumeration(
-	ctx context.Context,
-	version imex.Version,
-	data msgpack.EncodedJSON,
-	opts ...json.Options,
-) (Enumeration, error) {
-	switch version {
+// autoDecodeEnvelope decodes a server-exported envelope as its version's Enumeration
+// shape and lifts it through the per-version migration chain to the current shape. A
+// version the ladder does not cover is rejected with a path-scoped validation error.
+func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Enumeration, error) {
+	switch env.Version {
 	case v0.Version:
-		t0, err := imex.DecodeBlob[v0.Enumeration](data, "enumeration.Enumeration", version, opts...)
+		t0, err := env.Decode[v0.Enumeration]()
 		if err != nil {
 			return Enumeration{}, err
 		}
@@ -60,7 +49,17 @@ func decodeEnumeration(
 		}
 		return t1, nil
 	case v1.Version:
-		return imex.DecodeBlob[Enumeration](data, "enumeration.Enumeration", version, opts...)
+		return env.Decode[Enumeration]()
 	}
-	return Enumeration{}, imex.NewErrUnsupportedVersion("enumeration.Enumeration", version, Latest)
+	return Enumeration{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
+}
+
+// liftFirst lifts the first exported Enumeration shape to the current shape. A decoder
+// of an older shape builds the first exported shape and enters the ladder here.
+func liftFirst(ctx context.Context, t0 v0.Enumeration) (Enumeration, error) {
+	t1, err := v1.MigrateEnumeration(ctx, t0)
+	if err != nil {
+		return Enumeration{}, err
+	}
+	return t1, nil
 }

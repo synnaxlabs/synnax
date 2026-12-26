@@ -12,6 +12,8 @@
 // rack.
 package v1
 
+import secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
+
 // Details returns the details of the certificate's leaf, and false when they are
 // unknown: a file certificate saved without details, or a certificate with no variant.
 func (c Certificate) Details() (Details, bool) {
@@ -24,4 +26,25 @@ func (c Certificate) Details() (Details, bool) {
 		}
 	}
 	return Details{}, false
+}
+
+// ExportBody implements imex.BodyExporter. The fields of a union are in its variant, so
+// the body is the variant with its source.
+func (u Certificate) ExportBody() any {
+	type source struct {
+		Source secret.Source `json:"source"`
+	}
+	switch v := u.Variant.(type) {
+	case StoredCertificate:
+		return struct {
+			source
+			StoredCertificate
+		}{source: source{Source: u.Source()}, StoredCertificate: v}
+	case FileCertificate:
+		return struct {
+			source
+			FileCertificate
+		}{source: source{Source: u.Source()}, FileCertificate: v}
+	}
+	return nil
 }

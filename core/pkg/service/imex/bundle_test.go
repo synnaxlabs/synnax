@@ -114,6 +114,18 @@ var _ = Describe("Claims", func() {
 		})
 	})
 
+	Describe("Folder", func() {
+		It("Should fold the name and replace the characters no disk holds", func() {
+			Expect(imex.NewClaims().Folder("Tank A/B")).To(Equal("tank a_b"))
+		})
+
+		It("Should suffix names that differ only by case", func() {
+			claims := imex.NewClaims()
+			Expect(claims.Folder("Valves")).To(Equal("valves"))
+			Expect(claims.Folder("VALVES")).To(Equal("valves (1)"))
+		})
+	})
+
 	Describe("Directory", func() {
 		It("Should keep the case of the name", func() {
 			Expect(imex.NewClaims().Directory("Main Valves")).

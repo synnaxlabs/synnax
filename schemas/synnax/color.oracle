@@ -90,6 +90,7 @@ Named struct {
         color changes each user.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @pb omit

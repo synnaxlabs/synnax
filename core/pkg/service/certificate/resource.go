@@ -18,14 +18,51 @@ import (
 )
 
 // Resources returns the resource.Provider of certificates.
-func (s *Service) Resources() *resource.TableProvider[Key, *Certificate] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Certificate]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    resource.ParseUUIDKey,
-		Name:   func(c *Certificate) string { return c.Base().Name },
+func (s *Service) Resources() resource.Provider {
+	return provider{
+		TableProvider: resource.NewTableProvider(
+			resource.TableProviderConfig[Key, *Certificate]{
+				Table:  s.table,
+				Search: s.indexes.search,
+				ID:     ResourceID,
+				Key:    resource.ParseUUIDKey,
+				Name:   func(c *Certificate) string { return c.Base().Name },
+			},
+		),
+		table: s.table,
+	}
+}
+
+type provider struct {
+	*resource.TableProvider[Key, *Certificate]
+	table *gorp.Table[Key, *Certificate]
+}
+
+// Placed implements resource.Provider. A certificate that only pins use is internal
+// (ReferenceConfig.Pin).
+func (p provider) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]resource.Placed, error) {
+	placed, err := p.TableProvider.Placed(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := lo.MapErr(placed, func(r resource.Placed, _ int) (Key, error) {
+		return resource.ParseUUIDKey(r.ID)
 	})
+	if err != nil {
+		return nil, err
+	}
+	deps, err := p.table.DependentsEach(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	for i := range placed {
+		placed[i].Internal = len(deps[i]) > 0 &&
+			lo.EveryBy(deps[i], func(d gorp.Dependent) bool { return d.Tag == pinTag })
+	}
+	return placed, nil
 }
 
 // Uses returns the ID of every record in snap that holds a use reference to the

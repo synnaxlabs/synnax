@@ -1,0 +1,40 @@
+[
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex",
+    "receiver": "Envelope",
+    "name": "Unpack",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex/session",
+    "receiver": "Tree",
+    "name": "Files",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex/session",
+    "name": "NewTree",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex/session",
+    "name": "Tree",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex/session",
+    "name": "TreeFile",
+    "caller": "sy-8348-plan-and-apply-unit"
+  },
+  {
+    "module": "core",
+    "package": "github.com/synnaxlabs/synnax/pkg/service/imex/session",
+    "name": "Unnamed",
+    "caller": "sy-8348-plan-and-apply-unit"
+  }
+]

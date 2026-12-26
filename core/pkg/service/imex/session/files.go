@@ -1,0 +1,316 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session
+
+import (
+	"cmp"
+	"context"
+	"path"
+	"slices"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+)
+
+// typeFolders are the folders of a tree that hold the files of each type.
+var typeFolders = map[resource.Type]string{
+	resource.TypeCertificate:     "certificates",
+	resource.TypeColor:           "colors",
+	resource.TypeEnumeration:     "enumerations",
+	resource.TypeICD:             "icds",
+	resource.TypeLabel:           "labels",
+	resource.TypePolicy:          "policies",
+	resource.TypeRole:            "roles",
+	resource.TypeSchematicSymbol: "symbols",
+	resource.TypeSecret:          "secrets",
+}
+
+const (
+	// projectsFolder is the folder of a tree that holds a folder for each project.
+	projectsFolder = "projects"
+	fileExtension  = ".json"
+)
+
+// TreeFile is one file of a tree.
+type TreeFile struct {
+	// Path is the path of the file from the root of the tree, with slashes, such as
+	// "colors/status/colors.json".
+	Path string
+	// Envelope is the content of the file.
+	Envelope imex.Envelope
+	// Records are the records that the file holds, in its order. The file of the name
+	// of a folder holds none.
+	Records []resource.ID
+	// Unnamed are the links that the file leaves out.
+	Unnamed []Unnamed
+}
+
+// Unnamed is a link that a file leaves out, since no path names its record alone.
+type Unnamed struct {
+	// Record is the record that holds the link.
+	Record resource.ID
+	// Path is the path of the link in the file of Record.
+	Path []string
+	// Target is the record that the link names.
+	Target resource.ID
+}
+
+// Tree writes the files of a tree for the records of one project, or for the Core-wide
+// records. It is not safe for concurrent use.
+type Tree struct {
+	export *Export
+	recs   *records
+}
+
+// NewTree returns a Tree for the records of project in snap, or for the Core-wide
+// records when project is zero. No link of a file names a record that readable refuses.
+// Nil accepts every record.
+func NewTree(
+	ctx context.Context,
+	registry *imex.Service,
+	channels *channel.Service,
+	resources *resource.Service,
+	snap gorp.Snapshot,
+	readable func(resource.ID) bool,
+	project resource.ID,
+) *Tree {
+	return &Tree{
+		export: NewExport(ctx, registry, channels, snap, readable),
+		recs:   newRecords(ctx, snap, resources, readable, project),
+	}
+}
+
+// Files returns the files of the records of types, sorted by path. A file holds no key
+// of its record, and names each other record by its path. A record that the Core or the
+// Driver keeps, such as a built-in role, has no file. The same records always give the
+// same files. Files also writes a record that the subject cannot read, so the caller
+// refuses a file with one in Records. It returns query.ErrNotFound when the project
+// does not exist.
+func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
+	root, err := t.root()
+	if err != nil {
+		return nil, err
+	}
+	var files []TreeFile
+	for _, typ := range types {
+		name, ok := typeFolders[typ]
+		if !ok {
+			return nil, errors.Newf("a tree has no folder for records of type %q", typ)
+		}
+		all, err := t.recs.of(typ)
+		if err != nil {
+			return nil, err
+		}
+		top := new(folder)
+		for _, rec := range all {
+			if rec.project == t.recs.project {
+				top.add(rec)
+			}
+		}
+		written, err := t.write(path.Join(root, name), top)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, written...)
+	}
+	slices.SortFunc(files, func(a, b TreeFile) int {
+		return cmp.Compare(a.Path, b.Path)
+	})
+	return files, nil
+}
+
+// root returns the path of the folder that holds the files of the project, or "" for
+// the Core-wide records.
+func (t *Tree) root() (string, error) {
+	if t.recs.project.IsZero() {
+		return "", nil
+	}
+	all, err := t.recs.of(resource.TypeProject)
+	if err != nil {
+		return "", err
+	}
+	projects := make([]resource.Resource, len(all))
+	for i, p := range all {
+		projects[i] = p.Resource
+	}
+	imex.SortResources(projects)
+	claims := imex.NewClaims()
+	for _, p := range projects {
+		name, err := claims.Folder(p.Name)
+		if err != nil {
+			return "", err
+		}
+		if p.ID == t.recs.project {
+			return path.Join(projectsFolder, name), nil
+		}
+	}
+	return "", errors.Wrapf(query.ErrNotFound, "%s", t.recs.project)
+}
+
+// folder is a folder of a tree with what it holds.
+type folder struct {
+	records []resource.Resource
+	// folders are the folders in the folder. below holds the content of each one.
+	folders []resource.Resource
+	below   map[resource.ID]*folder
+}
+
+// add puts rec in the folder below f that holds it.
+func (f *folder) add(rec record) {
+	for _, in := range rec.folders {
+		next, ok := f.below[in.ID]
+		if !ok {
+			if f.below == nil {
+				f.below = make(map[resource.ID]*folder)
+			}
+			next = new(folder)
+			f.below[in.ID] = next
+			f.folders = append(f.folders, in)
+		}
+		f = next
+	}
+	f.records = append(f.records, rec.Resource)
+}
+
+// write returns the files of f and of each folder below it. at is the path of f.
+func (t *Tree) write(at string, f *folder) ([]TreeFile, error) {
+	files, taken, err := t.writeRecords(at, f.records)
+	if err != nil {
+		return nil, err
+	}
+	imex.SortResources(f.folders)
+	for _, in := range f.folders {
+		name, err := taken.Folder(in.Name)
+		if err != nil {
+			return nil, err
+		}
+		below := path.Join(at, name)
+		if name != in.Name {
+			env, err := imex.Folder(in.Name)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, TreeFile{
+				Path: path.Join(below, imex.FolderFilename), Envelope: env,
+			})
+		}
+		written, err := t.write(below, f.below[in.ID])
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, written...)
+	}
+	return files, nil
+}
+
+// writeRecords returns the files of recs, the records of the folder at the path at, and
+// the names that they take there: one file for each record, or one file with a list of
+// all of them.
+func (t *Tree) writeRecords(
+	at string,
+	recs []resource.Resource,
+) ([]TreeFile, *imex.Claims, error) {
+	var (
+		files  = make([]TreeFile, 0, len(recs))
+		taken  = imex.NewClaims(imex.FolderFilename)
+		list   string
+		packed TreeFile
+		envs   []imex.Envelope
+	)
+	imex.SortResources(recs)
+	for _, r := range recs {
+		env, format, unnamed, err := t.file(r.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if format.List != "" {
+			list = format.List
+			envs = append(envs, env)
+			packed.Records = append(packed.Records, r.ID)
+			packed.Unnamed = append(packed.Unnamed, unnamed...)
+			continue
+		}
+		name, err := taken.File(r.Name, fileExtension)
+		if err != nil {
+			return nil, nil, err
+		}
+		files = append(files, TreeFile{
+			Path:     path.Join(at, name),
+			Envelope: env,
+			Records:  []resource.ID{r.ID},
+			Unnamed:  unnamed,
+		})
+	}
+	if len(envs) == 0 {
+		return files, taken, nil
+	}
+	name, err := taken.File(list, fileExtension)
+	if err != nil {
+		return nil, nil, err
+	}
+	packed.Path = path.Join(at, name)
+	if packed.Envelope, err = imex.Pack(list, envs); err != nil {
+		return nil, nil, err
+	}
+	return append(files, packed), taken, nil
+}
+
+// file returns the file of the record id, with its format and the links that it leaves
+// out.
+func (t *Tree) file(
+	id resource.ID,
+) (imex.Envelope, imex.Format, []Unnamed, error) {
+	env, err := t.export.Export(id)
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	format, err := t.export.imex.Format(env)
+	if err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	if env, err = env.WithoutFields(format.Carried...); err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	var unnamed []Unnamed
+	if env, err = env.MapLinks(recordLinks(format), func(
+		l imex.Link,
+		at []string,
+		from imex.Name,
+	) (imex.Name, bool, error) {
+		if from == (imex.Name{}) {
+			return from, true, nil
+		}
+		to, err := t.recs.nameOf(l, from.Text)
+		if err != nil || to != (imex.Name{}) {
+			return to, err == nil, err
+		}
+		unnamed = append(unnamed, Unnamed{
+			Record: id,
+			Path:   at,
+			Target: resource.ID{Type: l.Type, Key: from.Text},
+		})
+		return imex.Name{}, false, nil
+	}); err != nil {
+		return imex.Envelope{}, imex.Format{}, nil, err
+	}
+	for shipped, key := range format.Builtins {
+		if key != id.Key {
+			continue
+		}
+		if env, err = env.WithField(imex.BuiltinField, shipped); err != nil {
+			return imex.Envelope{}, imex.Format{}, nil, err
+		}
+	}
+	return env, format, unnamed, nil
+}

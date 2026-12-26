@@ -107,6 +107,13 @@ func Builtins() []Named {
 	return named
 }
 
+// builtinKeys returns the key of each built-in named color by its shipped name.
+func builtinKeys() map[string]string {
+	return lo.SliceToMap(Builtins(), func(n Named) (string, string) {
+		return n.Name, n.Key.String()
+	})
+}
+
 // createBuiltins creates each built-in named color that is missing, with its shipped
 // values, and never changes one that exists. It creates the "Series" palette when a
 // missing color belongs in it and the palette is missing too.

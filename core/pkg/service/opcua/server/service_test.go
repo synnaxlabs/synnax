@@ -630,24 +630,33 @@ var _ = Describe("Service", func() {
 
 	DescribeTable(
 		"Should refuse to delete a certificate that a server uses",
-		func(ctx SpecContext, privateKey bool, use func(*server.Connection, certificate.Key)) {
+		func(
+			ctx SpecContext,
+			privateKey bool,
+			field string,
+			use func(*server.Connection, certificate.Key),
+		) {
 			c := createCertificate(ctx, privateKey)
 			s := newServer()
 			use(&s.Connection, c)
 			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(e.certs.NewWriter(tx).Delete(ctx, c)).
 				To(MatchError(ContainSubstring(
-					"because opcua_server %s references it through "+
-						"connection.certificates",
-					s.Key,
+					"because opcua_server %s references it through %s", s.Key, field,
 				)))
 		},
-		Entry("for a login", true, func(c *server.Connection, k certificate.Key) {
-			c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
-		}),
+		Entry(
+			"for a login",
+			true,
+			"connection.certificates",
+			func(c *server.Connection, k certificate.Key) {
+				c.Auth = server.Auth{Variant: server.CertificateAuth{Certificate: k}}
+			},
+		),
 		Entry(
 			"as the client certificate",
 			true,
+			"connection.certificates",
 			func(c *server.Connection, k certificate.Key) {
 				var channel server.SecuredChannel
 				channel.SetDefaults()
@@ -661,11 +670,40 @@ var _ = Describe("Service", func() {
 		Entry(
 			"as the pinned server certificate",
 			false,
+			"connection.security.server_trust",
 			func(c *server.Connection, k certificate.Key) {
 				c.Security = signed(pinned(k))
 			},
 		),
 	)
+
+	It("Should make a certificate that only pins use internal", func(ctx SpecContext) {
+		pin, shared, unused := createCertificate(ctx, false),
+			createCertificate(ctx, true),
+			createCertificate(ctx, false)
+		pinner := newServer()
+		pinner.Connection.Security = signed(pinned(pin))
+		both := newServer()
+		both.Name = "Both"
+		both.Connection.Security = signed(pinned(shared))
+		both.Connection.Auth = server.Auth{
+			Variant: server.CertificateAuth{Certificate: shared},
+		}
+		for _, s := range []*server.Server{&pinner, &both} {
+			Expect(e.svc.NewWriter(tx).Create(ctx, s)).To(Succeed())
+		}
+		Expect(e.certs.Resources().Placed(ctx, tx)).To(ConsistOf(
+			SatisfyAll(
+				HaveField("ID.Key", pin.String()), HaveField("Internal", true),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", shared.String()), HaveField("Internal", false),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", unused.String()), HaveField("Internal", false),
+			),
+		))
+	})
 
 	It("Should reject a password file of another rack", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}

@@ -1,0 +1,135 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package imex
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strconv"
+
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// FolderFilename is the name of the file that holds the true name of a folder of a
+// tree, when the name of its directory differs from it.
+const FolderFilename = "folder.json"
+
+// Folder returns the file that holds name, the true name of a folder of a tree.
+func Folder(name string) (Envelope, error) {
+	encoded, err := json.Marshal(struct {
+		Name string `json:"name"`
+	}{Name: name})
+	return Envelope{Name: name, encoded: encoded}, err
+}
+
+// Pack returns the one file that holds envs, the files of the records of one type in a
+// folder: the version and the type once, then the list named list (Format.List). An
+// entry of the list is the file of a record without its version and type. The entries
+// keep the order of envs. Freeze must have returned each of envs.
+func Pack(list string, envs []Envelope) (Envelope, error) {
+	if len(envs) == 0 {
+		return Envelope{}, errors.New("a list file needs at least one record")
+	}
+	var headers []child
+	entries := make([]child, 0, len(envs))
+	for _, env := range envs {
+		fields, err := childrenOf(env.encoded)
+		if err != nil {
+			return Envelope{}, err
+		}
+		i := slices.IndexFunc(fields, func(c child) bool { return c.name == "name" })
+		headers = fields[:i]
+		entry, err := joined('{', fields[i:])
+		if err != nil {
+			return Envelope{}, err
+		}
+		entries = append(entries, child{name: anyStep, value: entry})
+	}
+	value, err := joined('[', entries)
+	if err != nil {
+		return Envelope{}, err
+	}
+	encoded, err := joined('{', append(headers, child{name: list, value: value}))
+	if err != nil {
+		return Envelope{}, err
+	}
+	return Envelope{
+		Version: envs[0].Version, Type: envs[0].Type, encoded: encoded,
+	}, nil
+}
+
+// Unpack returns the text of the file of each record in the list named list, in order.
+// It undoes Pack. It returns a path-scoped validation error when the file has no such
+// list, an entry is not an object or holds its own version or type, or two entries have
+// one name. e must have been unmarshaled.
+func (e *Envelope) Unpack(list string) ([]string, error) {
+	fields, err := childrenOf(e.raw)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(fields, func(c child) bool { return c.name == list })
+	if i < 0 || fields[i].value.Kind() != '[' {
+		return nil, newFieldError(list, "must be a list")
+	}
+	entries, err := childrenOf(fields[i].value)
+	if err != nil {
+		return nil, err
+	}
+	headers := slices.DeleteFunc(fields, func(c child) bool {
+		return c.name != "version" && c.name != "type"
+	})
+	texts := make([]string, len(entries))
+	names := make(set.Set[string], len(entries))
+	for i, entry := range entries {
+		text, name, err := unpackEntry(headers, entry)
+		if err == nil && name != "" && names.Contains(name) {
+			err = newFieldError("name", "another entry has the name %q", name)
+		}
+		if err != nil {
+			return nil, validate.PathedError(err, list, strconv.Itoa(i))
+		}
+		names.Add(name)
+		texts[i] = string(text)
+	}
+	return texts, nil
+}
+
+// unpackEntry returns the file of the record that entry holds, and its name, or "" when
+// it has none.
+func unpackEntry(headers []child, entry child) (jsontext.Value, string, error) {
+	if entry.value.Kind() != '{' {
+		return nil, "", errors.Wrap(validate.ErrValidation, "must be an object")
+	}
+	fields, err := childrenOf(entry.value)
+	if err != nil {
+		return nil, "", err
+	}
+	var name string
+	for _, c := range fields {
+		switch c.name {
+		case "version", "type":
+			return nil, "", newFieldError(
+				c.name, "the %s stands once, at the top of the file", c.name,
+			)
+		case "name":
+			if c.value.Kind() != '"' {
+				continue
+			}
+			if name, err = c.text(); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	text, err := joined('{', slices.Concat(headers, fields))
+	return text, name, err
+}

@@ -497,6 +497,49 @@ var _ = Describe("ImEx", func() {
 			))
 		})
 
+		Describe("A file with no list of enumerations", func() {
+			var env imex.Envelope
+			BeforeEach(func(ctx SpecContext) {
+				full := export(ctx, plant)
+				env = MustSucceed(full.WithoutFields(svc.Format("").Carried...))
+			})
+
+			It("Should link the stored enumerations in a file of a tree", func(
+				ctx SpecContext,
+			) {
+				var proj project.Project
+				commit(ctx, func(tx gorp.Tx) error {
+					projects := MustOpen(
+						project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
+					)
+					proj = project.Project{Name: "Fridge"}
+					return projects.NewWriter(tx).Create(ctx, &proj)
+				})
+				before := count(ctx)
+				ic := importFile(ctx, env, imex.ImportOptions{
+					Tree: true, Parent: proj.ResourceID(), RenameIfTaken: true,
+				})
+				Expect(ic.Project).To(Equal(&proj.Key))
+				Expect(statesOf(ic, 0)).To(SatisfyAll(
+					HaveField("Enumeration", breaker.Key),
+					HaveField("Words", HaveLen(2)),
+				))
+				Expect(count(ctx)).To(Equal(before))
+			})
+
+			It("Should refuse a file of no tree", func(ctx SpecContext) {
+				write := MustSucceed(exportSvc.Decode(ctx, env))
+				Expect(write(ctx, exportDB, imex.ImportOptions{})).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"messages.0.payload.fields.0.states.enumeration: "+
+								"the file carries no enumeration",
+						)),
+					))
+			})
+		})
+
 		It("Should refuse two carried enumerations with one key", func(
 			ctx SpecContext,
 		) {

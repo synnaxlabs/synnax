@@ -151,6 +151,7 @@ func planFile(
 		return filePlan{}, err
 	}
 	options := f.Options
+	options.Tree = f.Tree
 	if f.Tree {
 		if env, options.Record, err = readTree(
 			ctx, registry, channels, resources, snap, f.Options, env,
@@ -177,19 +178,39 @@ func planFile(
 	if chosen == nil {
 		return p, nil
 	}
-	keys := imp.links.RawKeys()
-	paths, err := channels.LinkPaths(ctx, snap, f.Options.Retrievable, keys...)
-	if err != nil {
+	if err = p.planKeys(
+		ctx, registry, channels, snap, f.Options, required, *chosen,
+	); err != nil {
 		return filePlan{}, err
+	}
+	p.plan.Token = tokenOf(f, p.plan)
+	return p, nil
+}
+
+// planKeys adds an entry to the plan for each raw key of the file, with the pick that
+// chosen holds for it. It fails on a pick that chosen.Check refuses.
+func (p *filePlan) planKeys(
+	ctx context.Context,
+	registry *imex.Service,
+	channels *channel.Service,
+	snap gorp.Snapshot,
+	opts imex.ImportOptions,
+	required bool,
+	chosen impact.Picks,
+) error {
+	keys := p.imp.links.RawKeys()
+	paths, err := channels.LinkPaths(ctx, snap, opts.Retrievable, keys...)
+	if err != nil {
+		return err
 	}
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
-		e := entryOf(k, paths, required, *chosen)
+		e := entryOf(k, paths, required, chosen)
 		if len(e.Choices) == 0 {
 			target := gorp.NewTarget(string(resource.TypeChannel), k)
-			path, moves, err := registry.PlanMove(ctx, snap, env, f.Options, target)
+			path, moves, err := registry.PlanMove(ctx, snap, p.env, opts, target)
 			if err != nil {
-				return filePlan{}, err
+				return err
 			}
 			if moves {
 				e.Effect = impact.EffectRetarget
@@ -204,11 +225,10 @@ func planFile(
 		p.plan.Entries = append(p.plan.Entries, e)
 	}
 	if err = chosen.Check(offered(p.plan.Entries)); err != nil {
-		return filePlan{}, err
+		return err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
-	p.plan.Token = tokenOf(f, p.plan)
-	return p, nil
+	return nil
 }
 
 // decodeText returns the envelope of the text of f.

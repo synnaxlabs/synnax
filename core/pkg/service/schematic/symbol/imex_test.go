@@ -242,6 +242,27 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
 		})
 
+		DescribeTable("Should place a symbol in no group",
+			func(ctx SpecContext, tree bool, want func() *project.Key) {
+				id := MustSucceed(imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope("versions/testdata/import_v2.json"),
+					imex.ImportOptions{Parent: proj.ResourceID(), Tree: tree},
+				))
+				var res symbol.Symbol
+				Expect(svc.NewRetrieve().
+					Where(symbol.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res.Project).To(Equal(want()))
+			},
+			Entry("in the project of a file of a tree", true,
+				func() *project.Key { return &proj.Key }),
+			Entry("Core-wide for a file of no tree", false,
+				func() *project.Key { return nil }),
+		)
+
 		It("Should put the imported symbol in no group", func(ctx SpecContext) {
 			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", nil)
 			Expect(res.Group).To(BeNil())

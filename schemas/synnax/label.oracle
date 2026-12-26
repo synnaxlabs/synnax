@@ -64,6 +64,7 @@ Label struct {
         can be attached to resources like ranges for organization and filtering.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type   "label"

@@ -32,6 +32,7 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -739,5 +740,5 @@ func (p importPass) warn(ctx context.Context, name, message, description string)
 }
 
 func (p importPass) tell(ctx context.Context, st status.Status[any]) error {
-	return p.opts.Report(ctx, p.tx, p.statuses, p.ins, st)
+	return report.Write(ctx, p.tx, p.opts, p.statuses, p.ins, st)
 }

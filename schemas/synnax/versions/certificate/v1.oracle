@@ -34,8 +34,10 @@ Certificate union on source secret.Source extends v0.Certificate {
         details
         rack    rack.Key {
             @doc value "is the rack that reads the files."
+            @go imex   omit
         }
     }
 
+    @go imex
     @resource type "certificate"
 }

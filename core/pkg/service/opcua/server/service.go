@@ -107,6 +107,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			s.indexes.references(),
 			passwordReference(cfg.Secret),
 			certificateReference(cfg.Certificate),
+			pinReference(cfg.Certificate),
 		),
 		// A channel delete rewrites the server outside any server write, so the service
 		// sends it as a create.

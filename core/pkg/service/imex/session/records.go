@@ -12,9 +12,11 @@ package session
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -67,16 +69,26 @@ type record struct {
 	resource.Resource
 	// project is the project that holds the record, or the zero ID for none.
 	project resource.ID
-	// folder is the folder that holds the record, or the zero ID for none.
-	folder resource.ID
-	// folders are the names of the folders above the record, from the top down.
-	folders []string
+	// folders are the folders above the record, from the top down.
+	folders []resource.Resource
 	// readable reports whether a path may name the record.
 	readable bool
 }
 
+// folder returns the folder that holds the record, or the zero ID for none.
+func (r record) folder() resource.ID {
+	if len(r.folders) == 0 {
+		return resource.ID{}
+	}
+	return r.folders[len(r.folders)-1].ID
+}
+
 func (r record) path() string {
-	return strings.Join(append(slices.Clip(r.folders), r.Name), pathSeparator)
+	names := make([]string, 0, len(r.folders)+1)
+	for _, f := range r.folders {
+		names = append(names, f.Name)
+	}
+	return strings.Join(append(names, r.Name), pathSeparator)
 }
 
 // at returns the record of type t with name in folder and in the project of the files.
@@ -92,7 +104,7 @@ func (r *records) at(
 		return resource.ID{}, false, err
 	}
 	for _, rec := range all {
-		if rec.Name != name || rec.project != r.project || rec.folder != folder {
+		if rec.Name != name || rec.project != r.project || rec.folder() != folder {
 			continue
 		}
 		if ok {
@@ -111,14 +123,24 @@ func (r *records) at(
 // named returns the records of type t that path names in a file of the project: each
 // one at path in the project or outside every project.
 func (r *records) named(t resource.Type, path string) ([]record, error) {
+	return r.namedIn(t, path, r.project, resource.ID{})
+}
+
+// namedIn returns the records of type t at path that a path may name, in one of
+// projects. The zero ID stands for the records outside every project.
+func (r *records) namedIn(
+	t resource.Type,
+	path string,
+	projects ...resource.ID,
+) ([]record, error) {
 	all, err := r.of(t)
 	if err != nil {
 		return nil, err
 	}
 	var found []record
 	for _, rec := range all {
-		inSight := rec.project == r.project || rec.project.IsZero()
-		if rec.readable && inSight && rec.path() == path {
+		if rec.readable && rec.path() == path &&
+			slices.Contains(projects, rec.project) {
 			found = append(found, rec)
 		}
 	}
@@ -176,7 +198,118 @@ func (r *records) pathOf(id resource.ID) (string, error) {
 	return path, nil
 }
 
-// of returns every record of type t.
+// nameOf returns the name that l holds in a file of the project for the record with
+// key, or the zero Name when no path names the record alone.
+func (r *records) nameOf(l imex.Link, key string) (imex.Name, error) {
+	id := resource.ID{Type: l.Type, Key: key}
+	if l.ID {
+		return r.nameAnywhere(id)
+	}
+	path, err := r.pathOf(id)
+	return imex.Name{Text: path}, err
+}
+
+// resolve returns the record that name names in the field of l. It returns a validation
+// error when name names no record or more than one.
+func (r *records) resolve(l imex.Link, name imex.Name) (resource.ID, error) {
+	if l.ID {
+		return r.findAnywhere(l.Type, name)
+	}
+	return r.find(l.Type, name.Text)
+}
+
+// outside are the types whose records are not in a tree. Another Core has no such
+// record with the same name, so no file names one.
+var outside = set.New(
+	resource.TypeRack,
+	resource.TypeRange,
+	resource.TypeStatus,
+	resource.TypeUser,
+	resource.TypeView,
+	resource.TypeNode,
+)
+
+// inTree reports whether a file can name a record of type t.
+func (r *records) inTree(t resource.Type) bool {
+	return !outside.Contains(t) && r.resources.Provides(t)
+}
+
+// nameAnywhere returns the name of the record id by its project and path, or the zero
+// Name when they do not name it alone.
+func (r *records) nameAnywhere(id resource.ID) (imex.Name, error) {
+	if !r.inTree(id.Type) {
+		return imex.Name{}, nil
+	}
+	all, err := r.of(id.Type)
+	if err != nil {
+		return imex.Name{}, err
+	}
+	i := slices.IndexFunc(all, func(rec record) bool { return rec.ID == id })
+	if i < 0 {
+		return imex.Name{}, nil
+	}
+	name := imex.Name{Text: all[i].path()}
+	if in := all[i].project; !in.IsZero() {
+		projects, err := r.of(resource.TypeProject)
+		if err != nil {
+			return imex.Name{}, err
+		}
+		p := slices.IndexFunc(projects, func(p record) bool { return p.ID == in })
+		if p < 0 || !projects[p].readable {
+			return imex.Name{}, nil
+		}
+		name.Project = projects[p].Name
+	}
+	found, err := r.namedIn(id.Type, name.Text, all[i].project)
+	if err != nil || len(found) != 1 || found[0].ID != id {
+		return imex.Name{}, err
+	}
+	return name, nil
+}
+
+// findAnywhere returns the one record of type t that name names by its project and
+// path. It returns a validation error when name names no record or more than one.
+func (r *records) findAnywhere(
+	t resource.Type,
+	name imex.Name,
+) (resource.ID, error) {
+	if !r.inTree(t) {
+		return resource.ID{}, errors.Wrapf(
+			validate.ErrValidation, "no file can name a record of type %q", t,
+		)
+	}
+	where := "outside every project"
+	var in resource.ID
+	if name.Project != "" {
+		where = "in project " + strconv.Quote(name.Project)
+		projects, err := r.namedIn(resource.TypeProject, name.Project, resource.ID{})
+		if err != nil {
+			return resource.ID{}, err
+		}
+		if len(projects) != 1 {
+			return resource.ID{}, errors.Wrapf(
+				validate.ErrValidation, "no project is named %q", name.Project,
+			)
+		}
+		in = projects[0].ID
+	}
+	found, err := r.namedIn(t, name.Text, in)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	if len(found) == 1 {
+		return found[0].ID, nil
+	}
+	problem := "no %s is at %q %s"
+	if len(found) > 1 {
+		problem = "more than one %s is at %q %s; rename all but one of them"
+	}
+	return resource.ID{}, errors.Wrapf(
+		validate.ErrValidation, problem, t, name.Text, where,
+	)
+}
+
+// of returns every record of type t that is not internal.
 func (r *records) of(t resource.Type) ([]record, error) {
 	if all, ok := r.types[t]; ok {
 		return all, nil
@@ -187,6 +320,9 @@ func (r *records) of(t resource.Type) ([]record, error) {
 	}
 	all := make([]record, 0, len(placed))
 	for _, p := range placed {
+		if p.Internal {
+			continue
+		}
 		rec, err := r.locate(p)
 		if err != nil {
 			return nil, err
@@ -224,10 +360,7 @@ func (r *records) locate(p resource.Placed) (record, error) {
 				// The root directory holds every Arc and is no part of a path.
 				continue
 			}
-			if len(rec.folders) == 0 {
-				rec.folder = id
-			}
-			rec.folders = append(rec.folders, folder.Name)
+			rec.folders = append(rec.folders, folder.Resource)
 		}
 		places = above
 	}

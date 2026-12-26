@@ -1385,6 +1385,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Certificate) {
 		return nil, err
 	}
+	// Some of these services open before the registry, so none registers itself.
+	for _, ie := range []imex.ImportExporter{
+		l.Label,
+		l.Color,
+		l.Enumeration,
+		l.RBAC.Role,
+		l.RBAC.Policy,
+		l.Secret,
+		l.Certificate,
+	} {
+		if err = l.ImEx.RegisterImportExporter(ie); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
