@@ -15,8 +15,8 @@ export interface ContextValue {
   /** Whether the table is in edit mode. */
   editable: boolean;
   /**
-   * The keys of the cells that the menu acts on: the selection in edit mode, or the cell
-   * under the pointer in view mode. Empty when the menu opens beside the cells.
+   * The keys of the cells that the menu acts on: the selection in edit mode, or the
+   * cell under the pointer in view mode. Empty when the menu opens beside the cells.
    */
   cells: string[];
   selectAll: () => void;

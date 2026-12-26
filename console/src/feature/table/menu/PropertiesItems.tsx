@@ -14,7 +14,7 @@ import type { ReactElement } from "react";
 
 import { Category } from "@/feature/table/category";
 import { PROPERTIES_COMMANDS } from "@/feature/table/commands";
-import { useClipboard, usePastable } from "@/feature/table/properties";
+import { useClipboard, usePasteCategories } from "@/feature/table/properties";
 
 /**
  * Copy properties for a block of cells, and Paste properties for the categories that
@@ -24,10 +24,10 @@ export const PropertiesItems = (): ReactElement | null => {
   const { editable, cells } = Table.Menu.useContext();
   const selected = editable ? cells : [];
   const rows = Table.useRows();
-  const pastable = usePastable(selected);
+  const categories = usePasteCategories(selected);
   const { copy, paste } = useClipboard();
   const copyable = Table.blockOf(rows, selected) != null;
-  if (!copyable && pastable.length === 0) return null;
+  if (!copyable && categories.length === 0) return null;
   return (
     <>
       {copyable && (
@@ -40,7 +40,7 @@ export const PropertiesItems = (): ReactElement | null => {
           Copy properties
         </Menu.Item>
       )}
-      {pastable.length > 0 && (
+      {categories.length > 0 && (
         <Menu.Sub itemKey="pasteProperties" textValue="Paste properties">
           <Menu.SubTrigger>
             <Icon.Paste />
@@ -56,7 +56,7 @@ export const PropertiesItems = (): ReactElement | null => {
                 All
               </Menu.Item>
               <Menu.Divider />
-              {pastable.map((c) => (
+              {categories.map((c) => (
                 <Menu.Item key={c} itemKey={c} onClick={() => paste(selected, [c])}>
                   {Category.NAMES[c]}
                 </Menu.Item>

@@ -50,7 +50,7 @@ const assign = (
 };
 
 /** @returns the categories that a paste of the copied properties changes on cells. */
-export const usePastable = (cellKeys: string[]): Category.Key[] => {
+export const usePasteCategories = (cellKeys: string[]): Category.Key[] => {
   const copied = Session.Table.useSelectCopied();
   const rows = Table.useRows();
   const sources =

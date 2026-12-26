@@ -36,8 +36,8 @@ const styleOf = (
 });
 
 /**
- * Lights the cells of a table that can take a drag, and more strongly the ones that take
- * it when it ends now: one box for a block, or one for each cell.
+ * Lights the cells of a table that can take a drag, and more strongly the ones that
+ * take it when it ends now: one box for a block, or one for each cell.
  */
 export const Overlay = ({
   rows,

@@ -48,9 +48,9 @@ export interface UseClipboardParams {
   key: table.Key;
   selected?: string[];
   /**
-   * Receives every cell that a paste wrote. A paste starts at the top left of a selected
-   * block, and fills it when it holds a whole number of copies. Any other selection
-   * pastes one copy at the cell selected last.
+   * Receives every cell that a paste wrote. A paste starts at the top left of a
+   * selected block, and fills it when it holds a whole number of copies. Any other
+   * selection pastes one copy at the cell selected last.
    */
   onPaste?: (overwrittenKeys: string[]) => void;
   /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */

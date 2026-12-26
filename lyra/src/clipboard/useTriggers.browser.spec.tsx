@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ClipboardEventHandler, ReactElement } from "react";
-import { useRef } from "react";
+import { type ClipboardEventHandler, type ReactElement, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

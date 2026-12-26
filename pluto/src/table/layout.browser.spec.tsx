@@ -297,7 +297,7 @@ describe("Table layout", () => {
       />,
     );
     await userEvent.click(page.getByText("top right"), { button: "right" });
-    await expect.element(page.getByText("Delete 2 columns")).toBeInTheDocument();
+    await expect.element(page.getByText("Erase 2 cells")).toBeInTheDocument();
   });
 
   describe("fit to content", () => {

@@ -69,7 +69,7 @@ describe("Table.Menu", () => {
     await renderResolved(() => Table.useEnsure({ key }), wrapper);
   });
 
-  const createContext = (props: Partial<Menu.ContextValue>): Menu.ContextValue => ({
+  const contextOf = (props: Partial<Menu.ContextValue>): Menu.ContextValue => ({
     editable: true,
     cells: [],
     selectAll: vi.fn(),
@@ -94,7 +94,7 @@ describe("Table.Menu", () => {
   );
 
   const renderMenu = (props: Partial<Menu.ContextValue> = {}) => {
-    const value = createContext(props);
+    const value = contextOf(props);
     render(menu(value), { wrapper });
     return value;
   };
@@ -200,7 +200,7 @@ describe("Table.Menu", () => {
     };
     render(
       <Shortcut.Provider bindings={bindings} os="Windows">
-        {menu(createContext({ cells: ["a"] }))}
+        {menu(contextOf({ cells: ["a"] }))}
       </Shortcut.Provider>,
       { wrapper },
     );
@@ -228,7 +228,7 @@ describe("Table.Menu", () => {
       render(
         <TestProvider>
           <Valve />
-          {menu(createContext(props), <Menu.ControlItems />)}
+          {menu(contextOf(props), <Menu.ControlItems />)}
         </TestProvider>,
         { wrapper: controlled },
       );

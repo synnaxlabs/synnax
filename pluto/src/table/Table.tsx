@@ -152,9 +152,9 @@ export interface TableProps
    */
   centered?: boolean;
   /**
-   * The items of the context menu, built from the parts in `Table.Menu` and the caller's
-   * own. Each part reads what the menu acts on from `Table.Menu.useContext`. With no
-   * menu, a right click opens nothing.
+   * The items of the context menu, built from the parts in `Table.Menu` and the
+   * caller's own. Each part reads what the menu acts on from `Table.Menu.useContext`.
+   * With no menu, a right click opens nothing.
    */
   menu?: ReactElement;
   /**
