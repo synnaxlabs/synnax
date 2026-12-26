@@ -171,6 +171,13 @@ func exemption(
 	var conditions []string
 	for i, value := range exempt.Values {
 		if value.Kind == resolution.ValueKindString {
+			if i == 0 || exempt.Values[i-1].Kind == resolution.ValueKindString {
+				return "", errors.Newf(
+					"%s: @index exempt takes the name of a field before the value %q",
+					typ.QualifiedName,
+					value.StringValue,
+				)
+			}
 			continue
 		}
 		var equals *string
