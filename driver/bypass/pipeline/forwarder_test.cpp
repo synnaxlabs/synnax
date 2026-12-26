@@ -450,18 +450,20 @@ public:
     /// @returns a ReadTimes that reads stamp(v) of each value v that the Core holds.
     ReadTimes read_times() {
         return [this](
-                   std::uint32_t,
-                   const x::telem::DataType &,
-                   const x::telem::TimeRange bounds,
+                   const spool::ChannelBounds &bounds,
+                   const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
             std::lock_guard lock(this->mu);
-            std::vector<x::telem::Timestamp> times;
-            for (const auto v: this->values)
-                if (const auto t = stamp(v); t >= bounds.start && t < bounds.end)
-                    times.push_back(t);
-            std::ranges::sort(times);
-            return std::pair{times, x::errors::NIL};
+            spool::StoredTimes stored;
+            for (const auto &[channel, range]: bounds) {
+                auto &times = stored[channel];
+                for (const auto v: this->values)
+                    if (const auto t = stamp(v); t >= range.start && t < range.end)
+                        times.push_back(t);
+                std::ranges::sort(times);
+            }
+            return std::pair{stored, x::errors::NIL};
         };
     }
 
@@ -6371,15 +6373,14 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataAfterAFailedRead) 
          .segment_header = fixed_header(header),
          .read_times =
              [stored, reads](
-                 const std::uint32_t channel,
-                 const x::telem::DataType &type,
-                 const x::telem::TimeRange bounds,
+                 const spool::ChannelBounds &bounds,
+                 const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
                  const std::shared_ptr<freighter::Canceler> &canceler
-             ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+             ) -> std::pair<spool::StoredTimes, x::errors::Error> {
              // The first read fails, as when the Core is lost again right after
              // the open that it refused.
              if (reads->fetch_add(1) == 0) return {{}, freighter::UNREACHABLE};
-             return stored(channel, type, bounds, canceler);
+             return stored(bounds, types, canceler);
          }}
     );
     ASSERT_NIL(forwarder.write(timed(4)));
@@ -6422,11 +6423,10 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
              .segment_header = fixed_header(header),
              .read_times =
                  [reads](
-                     const std::uint32_t,
-                     const x::telem::DataType &,
-                     const x::telem::TimeRange,
+                     const spool::ChannelBounds &,
+                     const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                      const std::shared_ptr<freighter::Canceler> &
-                 ) -> std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> {
+                 ) -> std::pair<spool::StoredTimes, x::errors::Error> {
                  reads->fetch_add(1);
                  return {{}, freighter::UNREACHABLE};
              }}
@@ -6671,16 +6671,19 @@ public:
 
     ReadTimes read_times() {
         return [this](
-                   const std::uint32_t channel,
-                   const x::telem::DataType &,
-                   const x::telem::TimeRange bounds,
+                   const spool::ChannelBounds &bounds,
+                   const std::unordered_map<std::uint32_t, x::telem::DataType> &,
                    const std::shared_ptr<freighter::Canceler> &
                ) {
-            auto at = this->stored(channel);
-            std::erase_if(at, [&bounds](const x::telem::Timestamp t) {
-                return t < bounds.start || t >= bounds.end;
-            });
-            return std::pair{at, x::errors::NIL};
+            spool::StoredTimes stored;
+            for (const auto &[channel, range]: bounds) {
+                auto &at = stored[channel];
+                at = this->stored(channel);
+                std::erase_if(at, [&range](const x::telem::Timestamp t) {
+                    return t < range.start || t >= range.end;
+                });
+            }
+            return std::pair{stored, x::errors::NIL};
         };
     }
 
@@ -6807,13 +6810,12 @@ protected:
             .segment_header = fixed_header(header),
             .read_times =
                 [this, read = this->server->read_times()](
-                    const std::uint32_t channel,
-                    const x::telem::DataType &type,
-                    const x::telem::TimeRange bounds,
+                    const spool::ChannelBounds &bounds,
+                    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
                     const std::shared_ptr<freighter::Canceler> &canceler
                 ) {
                     this->on_read();
-                    return read(channel, type, bounds, canceler);
+                    return read(bounds, types, canceler);
                 },
             .clock = [clock = this->clock] { return clock->now(); },
         };

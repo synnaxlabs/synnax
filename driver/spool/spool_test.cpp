@@ -2529,19 +2529,12 @@ protected:
         all.reserve(this->frames.size());
         for (std::size_t i = 0; i < this->frames.size(); i++)
             all.push_back(this->times(i));
-        return ASSERT_NIL_P(
-            HeldTimes::read(
-                all,
-                [this](const std::uint32_t channel, const x::telem::TimeRange) {
-                    const auto it = this->stored.find(channel);
-                    return std::pair{
-                        it == this->stored.end() ? std::vector<x::telem::Timestamp>{}
-                                                 : it->second,
-                        x::errors::NIL,
-                    };
-                }
-            )
-        );
+        return ASSERT_NIL_P(HeldTimes::read(all, [this](const ChannelBounds &) {
+            return std::pair{
+                StoredTimes(this->stored.begin(), this->stored.end()),
+                x::errors::NIL,
+            };
+        }));
     }
 
     [[nodiscard]] std::vector<MissingRun> missing() const {
@@ -2639,32 +2632,30 @@ TEST_F(HeldTimesTest, SplitsTheSamplesOfAStringChannel) {
 }
 
 /// @brief it should hold only a frame with each of its times on its channel, hold no
-/// frame without a time, and read each channel once over the times of all frames.
+/// frame without a time, and read every channel in one call over the times of all
+/// frames, as each call costs round trips.
 TEST_F(HeldTimesTest, HoldsAFrameWithEachOfItsTimesStored) {
     const auto at = [](const std::int64_t t) { return x::telem::Timestamp(t); };
-    std::map<std::uint32_t, x::telem::TimeRange> reads;
+    std::vector<ChannelBounds> reads;
     const std::vector<std::vector<ChannelTime>> times{
         {{1, at(10), at(10)}, {2, at(10), at(10)}},
         {{1, at(20), at(20)}, {2, at(20), at(20)}},
         {},
     };
     const auto held = ASSERT_NIL_P(
-        HeldTimes::read(
-            times,
-            [&](const std::uint32_t channel, const x::telem::TimeRange bounds) {
-                EXPECT_TRUE(reads.emplace(channel, bounds).second);
-                std::vector<x::telem::Timestamp> stored{at(10)};
-                if (channel == 1) stored.push_back(at(20));
-                return std::pair{stored, x::errors::NIL};
-            }
-        )
+        HeldTimes::read(times, [&](const ChannelBounds &bounds) {
+            reads.push_back(bounds);
+            return std::pair{
+                StoredTimes{{1, {at(10), at(20)}}, {2, {at(10)}}},
+                x::errors::NIL
+            };
+        })
     );
     EXPECT_EQ(held.part(times[0]), HeldPart::ALL);
     EXPECT_EQ(held.part(times[1]), HeldPart::SOME);
     EXPECT_EQ(held.part(times[2]), HeldPart::NONE);
-    ASSERT_EQ(reads.size(), 2);
-    for (const auto &[channel, bounds]: reads)
-        EXPECT_EQ(bounds, (x::telem::TimeRange{at(10), at(21)})) << channel;
+    const x::telem::TimeRange span{at(10), at(21)};
+    ASSERT_EQ(reads, (std::vector<ChannelBounds>{{{1, span}, {2, span}}}));
 }
 
 /// @brief it should return the error of a read.
@@ -2672,11 +2663,8 @@ TEST_F(HeldTimesTest, ReturnsTheErrorOfARead) {
     ASSERT_OCCURRED_AS_P(
         HeldTimes::read(
             {{{1, x::telem::Timestamp(10), x::telem::Timestamp(10)}}},
-            [](const std::uint32_t, const x::telem::TimeRange) {
-                return std::pair{
-                    std::vector<x::telem::Timestamp>{},
-                    x::errors::NOT_FOUND
-                };
+            [](const ChannelBounds &) {
+                return std::pair{StoredTimes{}, x::errors::NOT_FOUND};
             }
         ),
         x::errors::NOT_FOUND

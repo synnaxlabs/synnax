@@ -91,38 +91,80 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     return removed;
 }
 
-}
-
-std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
+/// @brief adds to times the times that the Core stores on each channel of config, each
+/// within its range in bounds, in no order.
+x::errors::Error read_into(
     const synnax::framer::Client &client,
-    const std::uint32_t channel,
-    const x::telem::DataType &type,
-    const x::telem::TimeRange bounds,
-    const std::shared_ptr<freighter::Canceler> &canceler
+    synnax::framer::IteratorConfig config,
+    const ChannelBounds &bounds,
+    const std::shared_ptr<freighter::Canceler> &canceler,
+    StoredTimes &times
 ) {
-    synnax::framer::IteratorConfig config{.channels = {channel}, .bounds = bounds};
-    // A gRPC message holds at most 4 MiB, and one text can be long.
-    if (type.is_variable()) config.chunk_size = 1;
+    config.bounds = bounds.at(config.channels.front());
+    for (const auto channel: config.channels) {
+        const auto &range = bounds.at(channel);
+        config.bounds.start = std::min(config.bounds.start, range.start);
+        config.bounds.end = std::max(config.bounds.end, range.end);
+    }
     auto [iter, err] = client.open_iterator(config, canceler);
-    if (err) return {{}, err};
-    std::vector<x::telem::Timestamp> times;
-    auto [ok, s_err] = iter.seek_ge(bounds.start);
+    if (err) return err;
+    auto [ok, s_err] = iter.seek_ge(config.bounds.start);
     while (!s_err && ok) {
         auto [read, n_err] = iter.next();
         s_err = n_err;
         if (!read || s_err) break;
-        for (const auto &[key, series]: iter.value) {
-            if (key != channel) continue;
+        for (const auto &[channel, series]: iter.value) {
+            const auto range = bounds.find(channel);
+            if (range == bounds.end()) continue;
             const auto stamps = common::stamps_of(iter.value, channel, series);
             if (!stamps) continue;
+            auto &stored = times[channel];
             for (const auto t: stamps->values<std::int64_t>())
-                times.emplace_back(t);
+                if (const x::telem::Timestamp at(t);
+                    at >= range->second.start && at < range->second.end)
+                    stored.push_back(at);
         }
     }
     const auto c_err = iter.close();
-    if (s_err) return {{}, s_err};
-    if (c_err) return {{}, c_err};
-    std::ranges::sort(times);
+    return s_err ? s_err : c_err;
+}
+
+}
+
+std::pair<StoredTimes, x::errors::Error> read_times(
+    const synnax::framer::Client &client,
+    const ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    StoredTimes times;
+    synnax::framer::IteratorConfig fixed;
+    for (const auto &[channel, _]: bounds) {
+        if (!types.at(channel).is_variable()) {
+            fixed.channels.push_back(channel);
+            continue;
+        }
+        // A gRPC message holds at most 4 MiB, and one text can be long, so a message
+        // holds one text.
+        const auto err = read_into(
+            client,
+            {.channels = {channel}, .chunk_size = 1},
+            bounds,
+            canceler,
+            times
+        );
+        if (err) return {{}, err};
+    }
+    if (!fixed.channels.empty()) {
+        // One iterator reads every other channel, as each one costs round trips. The
+        // channels share the chunk, so the message stays as small as for one channel.
+        const auto count = static_cast<std::int64_t>(fixed.channels.size());
+        fixed.chunk_size = std::max<std::int64_t>(1, fixed.chunk_size / count);
+        if (const auto err = read_into(client, fixed, bounds, canceler, times))
+            return {{}, err};
+    }
+    for (auto &[_, stamps]: times)
+        std::ranges::sort(stamps);
     return {std::move(times), x::errors::NIL};
 }
 
@@ -365,21 +407,14 @@ class Drainer::Delivery {
     /// @returns what the Core stores at times, from times_of.
     [[nodiscard]] std::pair<HeldTimes, x::errors::Error>
     held_times(const std::vector<std::vector<ChannelTime>> &times) const {
-        return HeldTimes::read(
-            times,
-            [this, types = types_of(this->header)](
-                const std::uint32_t channel,
-                const x::telem::TimeRange bounds
-            ) {
-                return read_times(
-                    this->drainer.cfg.client->telem,
-                    channel,
-                    types.at(channel),
-                    bounds,
-                    this->drainer.canceler
-                );
-            }
-        );
+        return HeldTimes::read(times, [this](const ChannelBounds &bounds) {
+            return read_times(
+                this->drainer.cfg.client->telem,
+                bounds,
+                types_of(this->header),
+                this->drainer.canceler
+            );
+        });
     }
 
     /// @brief removes the samples of deleted channels from frame i.

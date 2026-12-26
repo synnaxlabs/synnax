@@ -1006,12 +1006,10 @@ bool MissingRun::writes(const std::uint32_t channel) const {
 
 std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
     const std::vector<std::vector<ChannelTime>> &frames,
-    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        x::telem::TimeRange bounds
-    )> &read
+    const std::function<
+        std::pair<StoredTimes, x::errors::Error>(const ChannelBounds &bounds)> &read
 ) {
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
+    ChannelBounds bounds;
     for (const auto &times: frames)
         for (const auto &t: times) {
             const x::telem::TimeRange span{t.first, t.last + x::telem::TimeSpan(1)};
@@ -1021,9 +1019,11 @@ std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
             it->second.end = std::max(it->second.end, span.end);
         }
     HeldTimes out;
-    for (const auto &[channel, range]: bounds) {
-        auto [found, err] = read(channel, range);
-        if (err) return {HeldTimes(), err};
+    if (bounds.empty()) return {std::move(out), x::errors::NIL};
+    auto [stored, err] = read(bounds);
+    if (err) return {HeldTimes(), err};
+    for (const auto &[channel, _]: bounds) {
+        auto &found = stored[channel];
         const auto same = std::ranges::find(out.lists, found);
         out.list_of[channel] = static_cast<std::size_t>(same - out.lists.begin());
         if (same == out.lists.end()) out.lists.push_back(std::move(found));

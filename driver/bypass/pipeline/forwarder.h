@@ -251,15 +251,14 @@ using ReadStored = std::function<
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
-/// @brief reads the times of the samples that the Core stores on a channel of type type
-/// within bounds, in order. A cancel of canceler ends the read with an error.
-using ReadTimes = std::function<
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        const x::telem::DataType &type,
-        x::telem::TimeRange bounds,
-        const std::shared_ptr<freighter::Canceler> &canceler
-    )>;
+/// @brief reads the times of the samples that the Core stores on each channel of
+/// bounds, within its range. types holds the data type of each one. A cancel of
+/// canceler ends the read with an error.
+using ReadTimes = std::function<std::pair<spool::StoredTimes, x::errors::Error>(
+    const spool::ChannelBounds &bounds,
+    const std::unordered_map<std::uint32_t, x::telem::DataType> &types,
+    const std::shared_ptr<freighter::Canceler> &canceler
+)>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -2266,21 +2265,19 @@ class Forwarder {
         }
         auto [held, err] = spool::HeldTimes::read(
             times,
-            [this, types = spool::types_of(header)](
-                const std::uint32_t channel,
-                const x::telem::TimeRange bounds
-            ) { return this->read_held(channel, types.at(channel), bounds); }
+            [this, &header](const spool::ChannelBounds &bounds) {
+                return this->read_held(bounds, spool::types_of(header));
+            }
         );
         if (err) return {std::nullopt, err};
         return {std::move(held), x::errors::NIL};
     }
 
-    /// @returns the times that the Core stores on channel, of type type, within bounds,
-    /// or SPILL_UNREAD past the drain deadline or when the read fails.
-    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_held(
-        const std::uint32_t channel,
-        const x::telem::DataType &type,
-        const x::telem::TimeRange bounds
+    /// @returns the times that the Core stores on each channel of bounds, within its
+    /// range, or SPILL_UNREAD past the drain deadline or when the read fails.
+    std::pair<spool::StoredTimes, x::errors::Error> read_held(
+        const spool::ChannelBounds &bounds,
+        const std::unordered_map<std::uint32_t, x::telem::DataType> &types
     ) {
         if (this->expired())
             return {
@@ -2297,7 +2294,7 @@ class Forwarder {
             if (this->closing && this->expired()) canceler->cancel();
             this->opening = canceler;
         }
-        auto [times, err] = this->read_times(channel, type, bounds, canceler);
+        auto [times, err] = this->read_times(bounds, types, canceler);
         {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
