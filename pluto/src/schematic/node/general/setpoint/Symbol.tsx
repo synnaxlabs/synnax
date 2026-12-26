@@ -15,6 +15,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -130,5 +131,23 @@ export const Symbol = (
         }
       />
     </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  label: _label,
+  fillColor,
+  ...rest
+}: schematic.SetpointNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Setpoint
+      {...rest}
+      fillColor={resolve(fillColor)}
+      onSend={() => {}}
+      className={CSS.BM("setpoint", "preview")}
+      disabled
+    />
   );
 };

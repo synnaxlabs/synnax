@@ -14,6 +14,7 @@ import type { xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -106,5 +107,24 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
         disabled={disabled}
       />
     </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  orientation,
+  size,
+}: schematic.InputNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Input
+      value="send message"
+      fillColor={resolve(fillColor)}
+      orientation={orientation}
+      size={size}
+      disabled
+      className={CSS.BM("input-symbol", "preview")}
+    />
   );
 };

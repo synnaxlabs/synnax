@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { CSS } from "@/css";
 import { Control } from "@/schematic/node/common/control";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Primitive } from "@/schematic/node/general/select/primitive";
@@ -76,5 +77,23 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
         }
       />
     </Control.Field>
+  );
+};
+
+/** Renders the symbol in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  fillColor,
+  size,
+}: schematic.SelectNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Primitive.Select
+      onSend={() => {}}
+      options={[]}
+      fillColor={resolve(fillColor)}
+      size={size}
+      disabled
+      className={CSS.BM("select-symbol", "preview")}
+    />
   );
 };
