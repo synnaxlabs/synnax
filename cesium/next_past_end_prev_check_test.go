@@ -130,17 +130,6 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						false,
 					),
 					Entry(
-						"on the pointer log, when the bounds end past the last domain",
-						40*telem.SecondTS,
-						false,
-					),
-					Entry(
-						"on the pointer log, when the bounds end at the end of the last "+
-							"domain",
-						22*telem.SecondTS+1,
-						false,
-					),
-					Entry(
 						"under a limit, when the bounds end past the last domain",
 						40*telem.SecondTS,
 						true,
@@ -148,18 +137,6 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 					Entry(
 						"under a limit, when the bounds end at the end of the last "+
 							"domain",
-						22*telem.SecondTS+1,
-						true,
-					),
-					Entry(
-						"on the pointer log under a limit, when the bounds end past the "+
-							"last domain",
-						40*telem.SecondTS,
-						true,
-					),
-					Entry(
-						"on the pointer log under a limit, when the bounds end at the "+
-							"end of the last domain",
 						22*telem.SecondTS+1,
 						true,
 					),
@@ -197,12 +174,7 @@ var _ = Describe("Check: a Prev after a Next that reads to the end of the last d
 						Expect(it.Error()).To(Succeed())
 					},
 					Entry("with no reduction", false),
-					Entry("on the pointer log", false),
 					Entry("under a limit", true),
-					Entry(
-						"on the pointer log under a limit",
-						true,
-					),
 				)
 			})
 		}
