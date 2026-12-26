@@ -125,7 +125,6 @@ class TestDeleter:
     def test_keep_ranges(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should keep the samples in ranges, and preview what the delete takes"""
         ch = stored_channel
-        # A time of its own, because the ranges of the other tests stay in the Core.
         start = sy.Timestamp.now()
         ch.write(start, np.arange(10.0), time=[start + i * SECOND for i in range(10)])
         rng = client.ranges.create(
@@ -134,19 +133,22 @@ class TestDeleter:
         )
         tr = sy.TimeRange(start, start + 8 * SECOND)
 
+        # Ranges of other tests can hold the same time, so this names only its own.
         preview = client.preview_delete(ch, tr)
-        assert [(r.key, r.name) for r in preview.ranges] == [(rng.key, rng.name)]
-        assert preview.ranges[0].size == preview.in_ranges > 0
-        assert preview.size > preview.in_ranges
+        (loss,) = (r for r in preview.ranges if r.key == rng.key)
+        assert loss.name == rng.name
+        assert 0 < loss.size <= preview.in_ranges <= preview.size
         assert preview.hidden_ranges == 0
         kept = client.preview_delete([ch.name], tr, keep_ranges=True)
         assert kept.ranges == []
         assert kept.in_ranges == 0
-        assert 0 < kept.size < preview.size
+        assert kept.size < preview.size
         assert ch.read(sy.TimeRange.MAX).to_numpy().size == 10
 
         client.delete(ch, tr, keep_ranges=True)
-        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [4.0, 5.0, 8.0, 9.0]
+        assert {4.0, 5.0, 8.0, 9.0} <= set(ch.read(sy.TimeRange.MAX).to_numpy())
+        client.delete(ch, tr)
+        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [8.0, 9.0]
 
 
 @pytest.mark.framer

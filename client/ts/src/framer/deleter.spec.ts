@@ -125,40 +125,39 @@ describe("Deleter", () => {
     expect(await read()).toEqual([3, 4]);
   });
 
+  // Ranges of other specs can hold the same time, so these specs name only their own.
   test("Client - keep the samples in ranges, and preview the delete", async () => {
     const dataCh = await newStoredChannel(client);
-    // A time of its own, because the ranges of the other tests stay in the Core.
     const start = TimeStamp.now();
     const at = (seconds: number) => start.add(TimeSpan.seconds(seconds));
     await client.write(start, {
       time: Array.from({ length: 10 }, (_, i) => at(i)),
       [dataCh.key]: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     });
-    const range = await client.ranges.create({
+    const read = async () => Array.from(await client.read(TimeRange.MAX, dataCh.key));
+    const { key, name } = await client.ranges.create({
       name: id.create(),
       timeRange: at(4).range(at(6)),
     });
     const bounds = start.range(at(8));
 
     const preview = await client.previewDelete(dataCh, bounds);
-    expect(preview.ranges.map(({ key, name }) => ({ key, name }))).toEqual([
-      { key: range.key, name: range.name },
-    ]);
-    expect(preview.inRanges.valueOf()).toBeGreaterThan(0);
-    expect(preview.ranges[0].size).toEqual(preview.inRanges);
-    expect(preview.size.valueOf()).toBeGreaterThan(preview.inRanges.valueOf());
+    const loss = preview.ranges.find((r) => r.key === key);
+    expect(loss?.name).toEqual(name);
+    expect(loss?.size.valueOf()).toBeGreaterThan(0);
+    expect(preview.inRanges.valueOf()).toBeGreaterThanOrEqual(loss!.size.valueOf());
+    expect(preview.size.valueOf()).toBeGreaterThanOrEqual(preview.inRanges.valueOf());
     expect(preview.hiddenRanges).toEqual(0);
     const kept = await client.previewDelete(dataCh.name, bounds, { keepRanges: true });
     expect(kept.ranges).toHaveLength(0);
     expect(kept.inRanges.valueOf()).toEqual(0);
-    expect(kept.size.valueOf()).toBeGreaterThan(0);
     expect(kept.size.valueOf()).toBeLessThan(preview.size.valueOf());
-    expect((await client.read(TimeRange.MAX, dataCh.key)).length).toEqual(10);
+    expect(await read()).toHaveLength(10);
 
     await client.delete(dataCh, bounds, { keepRanges: true });
-    expect(Array.from(await client.read(TimeRange.MAX, dataCh.key))).toEqual([
-      4, 5, 8, 9,
-    ]);
+    expect(await read()).toEqual(expect.arrayContaining([4, 5, 8, 9]));
+    await client.delete(dataCh, bounds);
+    expect(await read()).toEqual([8, 9]);
   });
 });
 

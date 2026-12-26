@@ -31,7 +31,7 @@ import {
   channelsOfWrite,
   type CrudeSamples,
 } from "@/framer/adapter";
-import { Deleter, type DeleteOptions, splitLookups } from "@/framer/deleter";
+import { type DeleteOptions, Deleter, splitLookups } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
