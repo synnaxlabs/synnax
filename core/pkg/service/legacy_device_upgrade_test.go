@@ -96,7 +96,8 @@ var _ = Describe("Legacy device upgrade", func() {
 		moved := lo.Reject(devices, func(d device.Device, _ int) bool {
 			return d.Make == "Acme"
 		})
-		want := []string{"Fridge PLC"}
+		want := make([]string, 1, len(moved))
+		want[0] = "Fridge PLC"
 		for i := range len(moved) - 1 {
 			want = append(want, fmt.Sprintf("Fridge PLC (%d)", i+1))
 		}

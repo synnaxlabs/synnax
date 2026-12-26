@@ -301,7 +301,7 @@ describe("RTSP camera", async () => {
       );
       expect((await client.rtsp.cameras.retrieve({ key: c.key })).reads).toEqual(reads);
       await expect(client.channels.delete(main.key)).rejects.toThrow(
-        "because rtsp_camera Test Stand uses it as its reads.channel",
+        `because rtsp_camera ${c.name} uses it as its reads.channel`,
       );
     });
 

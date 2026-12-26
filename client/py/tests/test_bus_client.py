@@ -26,6 +26,7 @@ from tests.bus import (
     new_socket,
     new_websocket_server,
 )
+from x.strings import random_name
 
 
 @dataclass(frozen=True)
@@ -85,20 +86,21 @@ class TestBusClient:
     ) -> None:
         """Should store a resource and retrieve it by key."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
+        created = c.create(res.new(rack, random_name()))
         assert c.retrieve(created.key) == created
 
     def test_create_many(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create several resources in one call."""
-        created = res.client(client).create([res.new(rack, "A"), res.new(rack, "B")])
-        assert [s.name for s in created] == ["A", "B"]
+        names = [random_name(), random_name()]
+        created = res.client(client).create([res.new(rack, name) for name in names])
+        assert [s.name for s in created] == names
 
     def test_retrieve_by_rack(
         self, res: Resource, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         """Should keep the resources on a rack."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
+        created = c.create(res.new(rack, random_name()))
         assert [s.key for s in c.retrieve(rack=rack.key)] == [created.key]
 
     def test_retrieve_status(
@@ -106,7 +108,7 @@ class TestBusClient:
     ) -> None:
         """Should fill the status of a resource on request."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
+        created = c.create(res.new(rack, random_name()))
         retrieved = c.retrieve(created.key, include_status=True)
         assert retrieved.status is not None
         assert retrieved.status.details is not None
@@ -125,7 +127,7 @@ class TestBusClient:
     def test_delete(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a resource."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
+        created = c.create(res.new(rack, random_name()))
         c.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             c.retrieve(created.key)
@@ -135,17 +137,18 @@ class TestBusClient:
     ) -> None:
         """Should refuse a resource whose key exists and keep the stored one."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
-        created.name = "Replaced"
+        name = random_name()
+        created = c.create(res.new(rack, name))
+        created.name = random_name()
         with pytest.raises(sy.ValidationError, match="already exists"):
             c.create(created)
-        assert c.retrieve(created.key).name == "A"
+        assert c.retrieve(created.key).name == name
 
     def test_create_missing_rack(
         self, res: Resource, client: sy.Synnax, rack: sy.Rack
     ) -> None:
         """Should raise a ValidationError for a rack that does not exist."""
-        resource = res.new(rack, "A")
+        resource = res.new(rack, random_name())
         resource.rack = 999_999
         with pytest.raises(
             sy.ValidationError, match="rack: rack 999999 does not exist"
@@ -166,14 +169,14 @@ class TestBusClient:
     ) -> None:
         """Should keep the resources with one of the keys."""
         c = res.client(client)
-        a, b = c.create([res.new(rack, "A"), res.new(rack, "B")])
+        a, b = c.create([res.new(rack, random_name()), res.new(rack, random_name())])
         found = c.retrieve(keys=[a.key, b.key])
         assert {x.key for x in found} == {a.key, b.key}
 
     def test_retrieve_or(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the resources that match any filter."""
         c = res.client(client)
-        a, b = c.create([res.new(rack, "A"), res.new(rack, "B")])
+        a, b = c.create([res.new(rack, random_name()), res.new(rack, random_name())])
         found = c.retrieve(or_=[{"key": [a.key]}, {"key": [b.key]}])
         assert {x.key for x in found} == {a.key, b.key}
 
@@ -183,7 +186,7 @@ class TestBusClient:
         """Should raise a MultipleFoundError when one resource is wanted and two
         match."""
         c = res.client(client)
-        c.create([res.new(rack, "A"), res.new(rack, "B")])
+        c.create([res.new(rack, random_name()), res.new(rack, random_name())])
         with pytest.raises(sy.MultipleFoundError):
             c.retrieve(rack=rack.key, one=True)
 
@@ -192,7 +195,7 @@ class TestBusClient:
     ) -> None:
         """Should page through the resources with a limit and a cursor."""
         c = res.client(client)
-        c.create([res.new(rack, "A"), res.new(rack, "B")])
+        c.create([res.new(rack, random_name()), res.new(rack, random_name())])
         first = c.retrieve(rack=rack.key, limit=1)
         assert len(first) == 1
         rest = c.retrieve(
@@ -206,14 +209,14 @@ class TestBusClient:
     ) -> None:
         """Should raise a ValidationError for an invalid result."""
         c = res.client(client)
-        created = c.create(res.new(rack, "A"))
+        created = c.create(res.new(rack, random_name()))
         with pytest.raises(sy.ValidationError, match="name: required"):
             c.dispatch(created.key, res.rename(""))
 
     def test_channels(self, res: Resource, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the channels that deploys made."""
         data, cmd = create_channels(client)
-        resource = res.new(rack, "A")
+        resource = res.new(rack, random_name())
         resource.reads = {
             "entry#message": res.module.ReadChannels(channels={"/data": data.key})
         }

@@ -39,13 +39,13 @@ func (r *Renames) Add(id resource.ID, from, to string) {
 
 // Report logs each rename, and lists them in one warning status. It does nothing with
 // no renames.
-func (r Renames) Report(
+func (r *Renames) Report(
 	ctx context.Context,
 	tx gorp.Tx,
 	ins alamos.Instrumentation,
 	statuses *status.Service,
 ) error {
-	if len(r) == 0 {
+	if len(*r) == 0 {
 		return nil
 	}
 	var b strings.Builder
@@ -53,7 +53,7 @@ func (r Renames) Report(
 		"Each name is now unique in its folder, its project, or the Core. The upgrade " +
 			"gave these records a new name:\n",
 	)
-	for i, rename := range r {
+	for i, rename := range *r {
 		ins.L.Info(
 			"renamed a record whose name was taken",
 			zap.Stringer("record", rename.ID),
@@ -64,7 +64,7 @@ func (r Renames) Report(
 			fmt.Fprintf(&b, "\n- %s", rename)
 		}
 	}
-	if left := len(r) - maxListedRenames; left > 0 {
+	if left := len(*r) - maxListedRenames; left > 0 {
 		fmt.Fprintf(&b, "\n\nThe log of the Core lists %d more.", left)
 	}
 	return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
