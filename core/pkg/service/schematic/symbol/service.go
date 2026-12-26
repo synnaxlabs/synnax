@@ -165,9 +165,19 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
 		tx:            tx,
 		table:         s.table,
+		named:         s.indexes.named(s.table),
 		dispatcher:    s.state.Dispatcher(),
 		removeOrphans: s.cfg.RemoveOrphans,
 	}
+}
+
+// NumberDuplicateNames gives a free name to each stored symbol whose name another one
+// holds at its place, and returns the renames.
+func (s *Service) NumberDuplicateNames(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]group.Rename, error) {
+	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.

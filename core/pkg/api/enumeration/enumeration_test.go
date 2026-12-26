@@ -419,7 +419,7 @@ var _ = Describe("Replace", func() {
 	var from, to enumeration.Enumeration
 	BeforeEach(func(ctx SpecContext) {
 		from = createEnumeration(ctx, "Breaker")
-		to = createEnumeration(ctx, "Valve")
+		to = createEnumeration(ctx, "Damper")
 		createHolders(ctx, from.Key, "a", "b")
 	})
 
@@ -482,7 +482,7 @@ var _ = Describe("Replace", func() {
 	It("Should check retrieve on the replacement of an unused enumeration", func(
 		ctx SpecContext,
 	) {
-		unused := createEnumeration(ctx, "Pump")
+		unused := createEnumeration(ctx, "Relay")
 		u := CreateUser(ctx, db, svc)
 		grant(ctx, access.ActionDelete, u.ResourceID(), unused.ResourceID())
 		Expect(replace(AuthedCtx(ctx, u), apienumeration.ReplaceRequest{

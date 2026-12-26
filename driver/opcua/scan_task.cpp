@@ -142,7 +142,9 @@ ServerCertificates::save(const std::string &name, const std::string &pem) {
     stored.name = name;
     stored.pem = pem;
     synnax::certificate::Certificate created = std::move(stored);
-    if (const auto err = this->client->certificates.create(created)) return {{}, err};
+    if (const auto err = this->client->certificates
+                             .create(created, "", {.rename_if_taken = true}))
+        return {{}, err};
     const auto key = std::get<synnax::certificate::StoredCertificate>(created).key;
     this->keys.emplace(pem, key);
     return {key, x::errors::NIL};

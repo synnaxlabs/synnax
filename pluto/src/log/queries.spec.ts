@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log, NotFoundError } from "@synnaxlabs/client";
+import { log, NotFoundError, query } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import {
   createElement,
@@ -18,7 +18,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { Log } from "@/log";
 import {
@@ -328,7 +328,7 @@ describe("log queries", () => {
   describe("useCreate", () => {
     it("should create a new log and cache it", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
       const { result } = renderHook(() => Log.useCreate(), { wrapper });
       const key = uuid.create();
@@ -343,6 +343,21 @@ describe("log queries", () => {
       expect((await client.logs.retrieve(key)).name).toEqual("created_log");
       const { result: name } = await loadAndSelect(key, () => Log.useName({ key }));
       expect(name.current).toEqual("created_log");
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.logs.create({ name: "taken", project });
+      const { result } = renderHook(() => Log.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      const cached = client.logs.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
     });
   });
 

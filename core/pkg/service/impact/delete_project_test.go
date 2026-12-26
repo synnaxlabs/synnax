@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"strings"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -43,9 +44,9 @@ var _ = Describe("Delete of a project", Ordered, func() {
 		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
-	createProject := func(ctx SpecContext, name string) *project.Key {
+	createProject := func(ctx SpecContext) *project.Key {
 		GinkgoHelper()
-		p := project.Project{Name: name}
+		p := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
@@ -149,7 +150,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should list every record that the project takes with it", func(
 		ctx SpecContext,
 	) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		tsk := deploy(ctx, program)
 		dir := createDirectory(ctx, rootDirectory(ctx), stand3, "interlocks")
@@ -174,7 +175,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	})
 
 	It("Should take the commit of the project with it", func(ctx SpecContext) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		applied := commit.Commit{
 			Project: stand3,
 			Hash:    strings.Repeat("a", 40),
@@ -202,7 +203,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should delete the programs and tasks of the project and no other", func(
 		ctx SpecContext,
 	) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		tsk := deploy(ctx, program)
 		other := createProgram(ctx, stand4, "pressure_interlock")
@@ -220,7 +221,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should delete the directories of the project with what they hold", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		root := rootDirectory(ctx)
 		outer := createDirectory(ctx, root, stand3, "interlocks")
 		inner := createDirectory(ctx, outer, stand3, "valves")
@@ -253,7 +254,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should report the text of each program it deletes as changed", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		program := createProgram(ctx, stand3, "pressure_interlock")
 		_, before := MustSucceed2(layer.Arc.TextWritten(ctx, db, 0))
 		Expect(apply(ctx, project.ResourceID(*stand3), impact.ApplyOptions{})).
@@ -263,7 +264,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	})
 
 	It("Should apply the plan that its token names", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		tsk := deploy(ctx, createProgram(ctx, stand3, "pressure_interlock"))
 		id := project.ResourceID(*stand3)
 		plan := MustSucceed(layer.Impact.Plan(
@@ -276,7 +277,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should refuse a token from before a program joined the project", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		id := project.ResourceID(*stand3)
 		plan := MustSucceed(layer.Impact.Plan(
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
@@ -290,7 +291,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should list the tasks of the project among the records to stop", func(
 		ctx SpecContext,
 	) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		tsk := deploy(ctx, createProgram(ctx, stand3, "pressure_interlock"))
 		Expect(layer.Impact.Stopping(
 			ctx,
@@ -303,7 +304,7 @@ var _ = Describe("Delete of a project", Ordered, func() {
 	It("Should plan nothing more for a project that holds nothing", func(
 		ctx SpecContext,
 	) {
-		id := project.ResourceID(*createProject(ctx, "stand_3"))
+		id := project.ResourceID(*createProject(ctx))
 		plan := MustSucceed(layer.Impact.Plan(
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
 		))

@@ -30,6 +30,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     videos: list[Video]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -56,13 +57,24 @@ class Client:
         project: project_.Key,
         channel: channel_.Key | None = None,
         range: ranger.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Video: ...
 
     @overload
-    def create(self, videos: Video) -> Video: ...
+    def create(
+        self,
+        videos: Video,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Video: ...
 
     @overload
-    def create(self, videos: list[Video]) -> list[Video]: ...
+    def create(
+        self,
+        videos: list[Video],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Video]: ...
 
     def create(
         self,
@@ -72,6 +84,7 @@ class Client:
         project: project_.Key | None = None,
         channel: channel_.Key | None = None,
         range: ranger.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Video | list[Video]:
         """Create one or more video views.
 
@@ -84,13 +97,16 @@ class Client:
             is omitted.
         :param range: The key of the range that the video view opens at when ``videos``
             is omitted. Without one, the video view opens at live video.
+        :param rename_if_taken: Whether a video view whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created video view, or a list of them when ``videos`` is a list.
         :raises ValidationError: If a video view does not belong to a project.
         """
         is_single = not isinstance(videos, list)
         if videos is None:
             videos = Video(name=name, project=project, channel=channel, range=range)
-        req = _CreateRequest(videos=normalize(videos))
+        req = _CreateRequest(videos=normalize(videos), rename_if_taken=rename_if_taken)
         res = self._client.send("/video/create", req, _CreateResponse)
         return res.videos[0] if is_single else res.videos
 

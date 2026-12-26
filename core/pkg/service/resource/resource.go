@@ -58,6 +58,17 @@ func ParseUUIDKey(id ID) (uuid.UUID, error) {
 	return key, nil
 }
 
+// nouns holds the words for each type whose own spelling is not its words.
+var nouns = map[Type]string{TypeICD: "ICD", TypeLineplot: "line plot"}
+
+// Noun returns the words for a record of type t, such as "line plot".
+func Noun(t Type) string {
+	if noun, ok := nouns[t]; ok {
+		return noun
+	}
+	return strings.ReplaceAll(string(t), "_", " ")
+}
+
 // Dependents returns the ID of every record that references the entry of table with
 // key, as seen by snap. It blocks and fails as gorp.Table.Dependents does.
 func Dependents[K gorp.Key, E gorp.Entry[K]](

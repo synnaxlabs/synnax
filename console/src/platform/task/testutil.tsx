@@ -558,7 +558,10 @@ const renderTaskFormTabSteps = async (
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
-    (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+    (options.task == null
+      ? ""
+      : (await client.tasks.create(options.task, undefined, { renameIfTaken: true }))
+          .key);
   // The forwarder misses a status that the Core writes before its stream is live.
   if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();

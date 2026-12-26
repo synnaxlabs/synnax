@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
@@ -32,6 +33,7 @@ type indexes struct {
 	name     *gorp.SortedIndex[Key, *Label, string]
 	colorKey *gorp.KeyReference[Key, *Label, color.Key]
 	search   *gorp.SearchIndex[Key, *Label]
+	sibling  *gorp.UniqueIndex[Key, *Label, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -97,6 +99,26 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Label records.
+func siblingOf(e *Label) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Label],
+) group.NamedTable[Key, *Label] {
+	return group.NamedTable[Key, *Label]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Label, name string) { e.Name = name },
 	}
 }
 
@@ -106,6 +128,7 @@ func (i indexes) all() []gorp.Index[Key, *Label] {
 	return []gorp.Index[Key, *Label]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

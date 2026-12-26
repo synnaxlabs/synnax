@@ -74,7 +74,7 @@ const createDraft = async (
 ) =>
   await client.tasks.create(
     {
-      name: "Allen-Bradley read task",
+      name: uniqueName("logix_read"),
       type: Logix.Task.READ_TYPE,
       config: Logix.Task.READ_SCHEMAS.config.parse({ device, channels }),
     },

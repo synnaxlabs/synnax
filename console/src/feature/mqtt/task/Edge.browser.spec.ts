@@ -45,7 +45,9 @@ const ZERO_DRAFT: task.New<MQTT.Task.EdgeSchemas> = {
 };
 
 const createDraft = async (client: Synnax, config: mqtt.EdgeConfig) =>
-  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS);
+  await client.tasks.create({ ...ZERO_DRAFT, config }, MQTT.Task.EDGE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const createTag = (
   key: string,

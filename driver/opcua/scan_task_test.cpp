@@ -159,7 +159,9 @@ protected:
         );
         conn_pool = std::make_shared<connection::Pool>(store);
 
-        rack = ASSERT_NIL_P(client->racks.create("opc_scan_task_test_rack"));
+        rack = ASSERT_NIL_P(client->racks.create(
+            "opc_scan_task_test_rack_" + x::uuid::create().to_string()
+        ));
         reader = std::make_shared<secret::Reader>(
             std::make_shared<synnax::Synnax>(rack_client_config(*client, rack.key)),
             secret::Config{.rack = rack.key}
@@ -167,7 +169,7 @@ protected:
 
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "OPC UA Scan Task Test",
+            .name = make_unique_channel_name("OPC UA Scan Task Test"),
             .type = "opc_scan",
         };
 
@@ -1063,7 +1065,7 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     synnax::certificate::Certificate missing = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(missing);
-    file.name = "Missing";
+    file.name = "Missing " + x::uuid::create().to_string();
     file.path = (dir / "missing.der").string();
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(missing));
@@ -1073,9 +1075,9 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
-    EXPECT_TRUE(
-        status.description.starts_with("Failed to read certificate \"Missing\"")
-    ) << status.description;
+    EXPECT_TRUE(status.description.starts_with(
+        "Failed to read certificate \"" + file.name + "\""
+    )) << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
@@ -1538,7 +1540,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
 TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     synnax::certificate::Certificate stale = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(stale);
-    file.name = "Stale";
+    file.name = "Stale " + x::uuid::create().to_string();
     file.path = "/var/lib/synnax/Synnax Driver [00].der";
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(stale));

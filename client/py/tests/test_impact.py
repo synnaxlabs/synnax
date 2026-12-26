@@ -37,7 +37,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         )
     )
     return client.tasks.create(
-        name="read",
+        name=f"read {uuid4()}",
         type="modbus_read",
         rack=rack.key,
         config={
@@ -130,7 +130,7 @@ class TestImpact:
         role = client.access.roles.create(sy.Role(name=f"impact_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="impact",
+                name=f"impact_{random_name()}",
                 objects=[virtual_channel.resource_id],
                 actions=["retrieve", "delete"],
                 role=role.key,
@@ -334,6 +334,21 @@ class TestImpact:
         assert len(applied.records) == 1
         imported = client.logs.retrieve(key=UUID(applied.records[0].key))
         assert [e.channel for e in imported.channels] == [kept.key]
+
+    def test_import_file_taken_name(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should refuse a taken name, and number it with rename_if_taken"""
+        path = self._log_file(tmp_path)
+        name = json.loads(path.read_text(encoding="utf-8"))["name"]
+        proj = client.projects.create(name=str(uuid4()))
+        parent = sy.project.resource_id(proj.key)
+        client.impact.apply(sy.impact.import_file(path, parent=parent))
+        with pytest.raises(sy.ValidationError, match=f"a log named {name} already"):
+            client.impact.apply(sy.impact.import_file(path, parent=parent))
+        applied = client.impact.apply(
+            sy.impact.import_file(path, parent=parent, rename_if_taken=True)
+        )
+        imported = client.logs.retrieve(key=UUID(applied.records[0].key))
+        assert imported.name == f"{name} (1)"
 
     def test_import_file_larger_than_a_request_as_text(
         self, client: sy.Synnax, tmp_path: Path

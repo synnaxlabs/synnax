@@ -34,7 +34,7 @@ def create_endpoint(
         payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
         http=sy.icd.HTTPRequest(method=method, path=path),
     )
-    ic = client.icds.create(name=name, messages=[message])
+    ic = client.icds.create(name=name, messages=[message], rename_if_taken=True)
     return http.WriteEndpoint(
         icd=ic.key,
         message=sy.icd.WriteMessage(

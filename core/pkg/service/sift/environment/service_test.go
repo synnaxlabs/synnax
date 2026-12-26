@@ -66,7 +66,7 @@ var _ = Describe("Service", func() {
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Name: "Sift API key"},
+			Base: secret.Base{Name: uuid.New().String()},
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
@@ -78,7 +78,7 @@ var _ = Describe("Service", func() {
 	) certificate.Key {
 		GinkgoHelper()
 		f := certificate.FileCertificate{
-			Name: "Sift CA",
+			Name: uuid.New().String(),
 			Path: "/certs/ca.pem",
 			Rack: r,
 		}
@@ -350,7 +350,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an API key file of another rack", func(ctx SpecContext) {
 			other := createRack(ctx, environment.Integration)
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     other,
 			}}
@@ -460,7 +460,7 @@ var _ = Describe("Service", func() {
 		createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
 			GinkgoHelper()
 			file := secret.Secret{Variant: secret.FileSecret{
-				Base:     secret.Base{Name: "Sift API key"},
+				Base:     secret.Base{Name: uuid.New().String()},
 				Filename: "sift",
 				Rack:     r,
 			}}

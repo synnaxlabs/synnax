@@ -374,7 +374,7 @@ var _ = Describe("Dispatch", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
-			l = label.Label{Name: "Hot", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())
@@ -657,7 +657,7 @@ var _ = Describe("Create", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
-			l = label.Label{Name: "Labeled", Color: labelColor}
+			l = label.Label{Name: uuid.New().String(), Color: labelColor}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).Create(ctx, &l)
 			})).To(Succeed())

@@ -152,7 +152,7 @@ var _ = Describe("Import", func() {
 	) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, logType)
-		Expect(importBundle(importCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(importCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(deniedOnType(u, access.ActionCreate, resource.TypeProject))
 	})
 	It("Should reject the request when create is granted on the project alone", func(
@@ -160,7 +160,7 @@ var _ = Describe("Import", func() {
 	) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
-		Expect(importBundle(importCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(importCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(deniedOnType(u, access.ActionCreate, resource.TypeLog))
 	})
 	It("Should import a member into a new folder with create on every kind", func(
@@ -182,6 +182,20 @@ var _ = Describe("Import", func() {
 		res := MustSucceed(importBundle(importCtx(ctx, u), files))
 		Expect(res.Project.Name).To(Equal("Foldered"))
 	})
+	It("Should number a taken name when the params ask for it", func(ctx SpecContext) {
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		files := newBundle("Stand 3")
+		MustSucceed(importBundle(importCtx(ctx, u), files))
+		Expect(importBundle(importCtx(ctx, u), files)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("Stand 3 already exists")),
+		))
+		fctx := AuthedCtx(ctx, u)
+		fctx.Set("params", `{"filename":"Imported.zip","rename_if_taken":true}`)
+		res := MustSucceed(importBundle(fctx, files))
+		Expect(res.Project.Name).To(Equal("Stand 3 (1)"))
+	})
 	It("Should name an unnamed project from the legacy file_name param", func(
 		ctx SpecContext,
 	) {
@@ -195,7 +209,7 @@ var _ = Describe("Import", func() {
 	It("Should reject a request with no params", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
-		Expect(importBundle(AuthedCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(AuthedCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(MatchError(ContainSubstring("params")))
 	})
 	It("Should reject an invalid bundle before any access check", func(
@@ -337,19 +351,22 @@ var _ = Describe("Create", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	rename := []project.Action{project.NewSetAction(project.SetPayload{
-		Path:  []string{"name"},
-		Value: "Renamed",
-	})}
+	rename := func(p project.Project) apiproject.DispatchRequest {
+		return apiproject.DispatchRequest{
+			Key: p.Key,
+			Actions: []project.Action{project.NewSetAction(project.SetPayload{
+				Path:  []string{"name"},
+				Value: "Renamed " + p.Key.String(),
+			})},
+		}
+	}
 	It("Should refuse the dispatch without update on the project", func(
 		ctx SpecContext,
 	) {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch denied")
-		Expect(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
-			Key:     p.Key,
-			Actions: rename,
-		})).Error().To(Denied(u, access.ActionUpdate, p.ResourceID()))
+		Expect(dispatch(AuthedCtx(ctx, u), rename(p))).Error().
+			To(Denied(u, access.ActionUpdate, p.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Dispatch denied"))
 	})
 	It("Should apply the actions with update on the project", func(
@@ -358,11 +375,9 @@ var _ = Describe("Dispatch", func() {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch granted")
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, p.ResourceID())
-		MustSucceed(dispatch(AuthedCtx(ctx, u), apiproject.DispatchRequest{
-			Key:     p.Key,
-			Actions: rename,
-		}))
-		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Renamed"))
+		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(p)))
+		Expect(retrieveProject(ctx, p.Key).Name).
+			To(Equal("Renamed " + p.Key.String()))
 	})
 })
 

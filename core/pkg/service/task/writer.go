@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -34,6 +35,7 @@ type Writer struct {
 	status     status.Writer
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Task]
+	named      group.NamedTable[Key, *Task]
 	configs    config.Registry
 	dispatcher actions.Dispatcher[Key, Action]
 	racks      rack.Writer
@@ -45,6 +47,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Read pressures (1)", to a task whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -73,11 +82,13 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // Create creates a task. The task's config is stored as a record keyed by the task's
 // key in its type's config store; the task row itself carries only the config hash.
 // Create puts the task on the rack of the devices that its config uses. It returns an
-// error wrapping validate.ErrValidation when a task with the key exists or when those
-// devices sit on more than one rack. A provided status is persisted as given. Without
-// one, the task gets a "not deployed" placeholder. A config that cannot start replaces
-// either with an error status. After the transaction commits, Create broadcasts a
-// create action that carries the stored task.
+// error wrapping validate.ErrValidation when a task with the key exists, when another
+// task holds the name in its project or in Global, or when those devices sit on more
+// than one rack. Internal tasks and the tasks of Arcs can share a name. A provided
+// status is persisted as given. Without one, the task gets a "not deployed"
+// placeholder. A config that cannot start replaces either with an error status. After
+// the transaction commits, Create broadcasts a create action that carries the stored
+// task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -88,6 +99,9 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	store, ok := w.configs.Store(t.Type)
 	if !ok {
 		return errors.Wrapf(validate.ErrValidation, "unknown task type %q", t.Type)
+	}
+	if err := w.named.TakeFreeName(ctx, w.tx, t); err != nil {
+		return err
 	}
 	record, err := store.Prepare(ctx, w.tx, t.Key, t.Name, t.Config)
 	if err != nil {
@@ -142,7 +156,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 func (w Writer) createRow(ctx context.Context, t *Task) error {
 	cfg := t.Config
 	t.Config, t.Status = nil, nil
-	err := w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
+	err := w.named.Create(ctx, w.tx, t)
 	t.Config = cfg
 	return err
 }
@@ -158,12 +172,15 @@ func (w Writer) CreateMany(ctx context.Context, tasks *[]Task) error {
 	return nil
 }
 
-func (w Writer) renameStatus(ctx context.Context, key Key, name string) error {
-	// The status API can delete the status of a task that still exists.
-	return errors.Skip(
-		w.status.RenameOwned(ctx, ResourceID(key), name),
-		query.ErrNotFound,
-	)
+// renameStatus gives name to the status of the task with id. The status API can delete
+// the status of a task that still exists, so a missing one is no error.
+func renameStatus(
+	ctx context.Context,
+	statuses status.Writer,
+	id resource.ID,
+	name string,
+) error {
+	return errors.Skip(statuses.RenameOwned(ctx, id, name), query.ErrNotFound)
 }
 
 // Apply applies the actions to the task with the given key and attaches them to the
@@ -222,10 +239,10 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		}
 	}
 	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	if next.Name != prev.Name {
-		if err := w.renameStatus(ctx, key, next.Name); err != nil {
+		if err := renameStatus(ctx, w.status, ResourceID(key), next.Name); err != nil {
 			return nil, err
 		}
 	}

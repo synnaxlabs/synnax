@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -59,9 +60,9 @@ func jsonMessage(
 
 func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 	GinkgoHelper()
-	ic := icd.ICD{Name: "Plant", Messages: messages}
+	ic := icd.ICD{Name: uuid.New().String(), Messages: messages}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
+		return icdtestutil.Create(ctx, tx, icdSvc, &ic)
 	})).To(Succeed())
 	return ic
 }
@@ -76,7 +77,7 @@ type word struct {
 // states that link it with words in order.
 func createStates(ctx context.Context, words ...word) icd.States {
 	GinkgoHelper()
-	en := []enumeration.Enumeration{{Name: "States"}}
+	en := []enumeration.Enumeration{{Name: uuid.New().String()}}
 	st := icd.States{Words: make([]icd.Word, len(words))}
 	for i, w := range words {
 		key := strconv.Itoa(i)
@@ -661,7 +662,7 @@ var _ = Describe("Read task ICD messages", func() {
 					"Other", nil, jsonField("v", "/v", icd.FloatJSONField{}),
 				)
 				return status(f, readMessage(other, binding(other, 0, f.data[0])))
-			}, `topic "plant/status": the ICD Plant does not have the message`),
+			}, "does not have the message"),
 			Entry("a message that binds no field", func(f format) []map[string]any {
 				return status(f, readMessage(f.m))
 			}, `entries.0.messages.0: the task reads no fields of message "Status"`),

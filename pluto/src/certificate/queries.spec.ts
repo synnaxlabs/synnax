@@ -92,15 +92,16 @@ describe("queries", () => {
     });
 
     it("should update when the certificate is renamed", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createCertificate("before rename");
       const { result } = await renderHookSuspended(
         () => Certificate.use({ key: created.key }),
         { wrapper },
       );
       await act(async () => {
-        await client.certificates.rename(created.key, "after rename");
+        await client.certificates.rename(created.key, renamed);
       });
-      await waitFor(() => expect(result.current.name).toEqual("after rename"));
+      await waitFor(() => expect(result.current.name).toEqual(renamed));
     });
   });
 
@@ -118,7 +119,7 @@ describe("queries", () => {
       );
       await act(async () => {
         await result.current.updateAsync({
-          name: "new certificate",
+          name: `new certificate ${id.create()}`,
           source: "stored",
           ...CERTIFICATE,
         });
@@ -132,14 +133,15 @@ describe("queries", () => {
 
   describe("useRename", () => {
     it("should rename a certificate", async () => {
+      const renamed = `after rename ${id.create()}`;
       const created = await createCertificate("before rename");
       const { result } = renderHook(() => Certificate.useRename(), { wrapper });
       await act(async () => {
-        await result.current.updateAsync({ key: created.key, name: "after rename" });
+        await result.current.updateAsync({ key: created.key, name: renamed });
       });
       expect(result.current.variant).toEqual("success");
       const retrieved = await createTestClient().certificates.retrieve(created.key);
-      expect(retrieved.name).toEqual("after rename");
+      expect(retrieved.name).toEqual(renamed);
     });
   });
 

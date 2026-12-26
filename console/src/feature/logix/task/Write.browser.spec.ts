@@ -49,7 +49,7 @@ const createDraft = async (
 ) =>
   await client.tasks.create(
     {
-      name: "Allen-Bradley write task",
+      name: uniqueName("logix_write"),
       type: Logix.Task.WRITE_TYPE,
       config: Logix.Task.WRITE_SCHEMAS.config.parse({ device, channels }),
     },

@@ -157,7 +157,7 @@ class TestMQTTReadTask:
         message = sy.icd.Message(
             name="Status", payload=sy.icd.JSONPayload(fields=[value])
         )
-        ic = client.icds.create(name="Line 1", messages=[message])
+        ic = client.icds.create(name=f"Line 1 {uuid4()}", messages=[message])
         task = sy.mqtt.ReadTask(
             device=mqtt_broker.key,
             data_saving_disabled=True,
@@ -193,7 +193,7 @@ class TestMQTTReadTask:
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should reject a config that reads a message its ICD lacks."""
-        ic = client.icds.create(name="Line 2")
+        ic = client.icds.create(name=f"Line 2 {uuid4()}")
         task = sy.mqtt.ReadTask(
             device=uuid4(),
             entries=[
@@ -207,10 +207,10 @@ class TestMQTTReadTask:
         task_targets.attach(task.config)
         with pytest.raises(
             sy.ValidationError,
-            match='topic "plant/line2": the ICD Line 2 does not have the message',
+            match=f'topic "plant/line2": the ICD {ic.name} does not have the message',
         ):
             client.tasks.create(
-                name="test-mqtt-read-task",
+                name=f"test-mqtt-read-task {uuid4()}",
                 type="mqtt_read",
                 config=task.config.model_dump(exclude_none=True),
             )
@@ -319,12 +319,13 @@ class TestMQTTWriteTask:
         mqtt_broker: sy.mqtt.broker.Broker,
     ) -> None:
         """Should store a write config that the task class parses again."""
+        name = f"Valve {uuid4()}"
         state = sy.icd.BooleanJSONField(name="state", pointer="/state")
         source = sy.icd.StringJSONField(name="source", pointer="/source")
         message = sy.icd.Message(
-            name="Valve", payload=sy.icd.JSONPayload(fields=[state, source])
+            name=name, payload=sy.icd.JSONPayload(fields=[state, source])
         )
-        ic = client.icds.create(name="Valve", messages=[message])
+        ic = client.icds.create(name=name, messages=[message])
         task = sy.mqtt.WriteTask(
             device=mqtt_broker.key,
             targets=[
@@ -524,10 +525,10 @@ class TestMQTTTaskRack:
         message = sy.icd.Message(
             name="Setpoint", payload=sy.icd.JSONPayload(fields=[value])
         )
-        ic = client.icds.create(name="Rack Test", messages=[message])
+        ic = client.icds.create(name=f"Rack Test {uuid4()}", messages=[message])
         task = sy.mqtt.WriteTask(
             device=dev.key,
-            name="mqtt-rack-test",
+            name=f"mqtt-rack-test {uuid4()}",
             targets=[
                 sy.mqtt.PlainWriteTarget(
                     topic="plant/rack/set",

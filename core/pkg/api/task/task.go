@@ -110,6 +110,9 @@ type (
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
 		DispatchKey string `json:"dispatch_key"`
+		// RenameIfTaken gives a task whose name is taken the first free number, such as
+		// "Read pressures (1)". Without it, a taken name fails the create.
+		RenameIfTaken bool `json:"rename_if_taken"`
 	}
 	CreateResponse struct {
 		Tasks []task.Task `json:"tasks"`
@@ -170,6 +173,7 @@ func (s *Service) Create(
 ) (CreateResponse, error) {
 	if err := s.task.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithRenameIfTaken(req.RenameIfTaken).
 		CreateMany(ctx, &req.Tasks); err != nil {
 		return CreateResponse{}, err
 	}

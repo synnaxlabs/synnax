@@ -88,7 +88,11 @@ const create = async <S extends task.Schemas = task.Schemas>({
     deviceKeys: array.toArray(deviceKeys ?? deviceKey),
     config,
   });
-  return await client.tasks.create({ ...initial, rack: rackKey ?? initial.rack });
+  return await client.tasks.create(
+    { ...initial, rack: rackKey ?? initial.rack },
+    undefined,
+    { renameIfTaken: true },
+  );
 };
 
 /**

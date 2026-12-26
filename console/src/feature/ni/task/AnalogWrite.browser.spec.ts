@@ -60,7 +60,10 @@ const ZERO_DRAFT: task.New<NI.Task.AnalogWriteSchemas> = {
 
 const createDraft = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const renderAnalogWrite = async (
   config: task.Payload<NI.Task.AnalogWriteSchemas>["config"],

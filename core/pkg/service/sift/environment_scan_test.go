@@ -59,7 +59,7 @@ var _ = Describe("Environment scan", func() {
 		scanTask = task.Task{
 			Key:    uuid.New(),
 			Rack:   new(rackKey),
-			Name:   "Sift Scanner",
+			Name:   uuid.New().String(),
 			Type:   sift.ScanTaskType,
 			Config: toJSON(map[string]any{"rate": 20}),
 		}
@@ -173,7 +173,7 @@ var _ = Describe("Environment scan", func() {
 	It("Should connect over TLS with a stored authority", func(ctx SpecContext) {
 		pemText, keyText := certtestutil.NewPair()
 		ca := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Sift CA"},
+			Base: certificate.Base{Name: uuid.New().String()},
 			Pem:  pemText,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

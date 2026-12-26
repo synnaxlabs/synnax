@@ -33,6 +33,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     enumerations: list[Enumeration]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -65,13 +66,24 @@ class Client:
         name: str,
         entries: list[Entry] | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> Enumeration: ...
 
     @overload
-    def create(self, enumerations: Enumeration) -> Enumeration: ...
+    def create(
+        self,
+        enumerations: Enumeration,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> Enumeration: ...
 
     @overload
-    def create(self, enumerations: list[Enumeration]) -> list[Enumeration]: ...
+    def create(
+        self,
+        enumerations: list[Enumeration],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[Enumeration]: ...
 
     def create(
         self,
@@ -80,6 +92,7 @@ class Client:
         name: str | None = None,
         entries: list[Entry] | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> Enumeration | list[Enumeration]:
         """Creates one or more enumerations.
 
@@ -92,6 +105,9 @@ class Client:
             ``enumerations`` is omitted.
         :param project: The key of the project that holds the enumeration when
             ``enumerations`` is omitted. When None, the enumeration is global.
+        :param rename_if_taken: Whether an enumeration whose name is taken gets the
+            first free number, such as ``"Overview (1)"``. When False, a taken name
+            raises a ValidationError.
         :returns: The created enumeration, or a list of them when ``enumerations`` is
             a list.
         :raises ValidationError: If ``enumerations`` and ``name`` are both omitted,
@@ -105,7 +121,9 @@ class Client:
             enumerations = Enumeration(
                 name=name, entries=entries or [], project=project
             )
-        req = _CreateRequest(enumerations=normalize(enumerations))
+        req = _CreateRequest(
+            enumerations=normalize(enumerations), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/enumeration/create", req, _CreateResponse)
         return res.enumerations[0] if is_single else res.enumerations
 

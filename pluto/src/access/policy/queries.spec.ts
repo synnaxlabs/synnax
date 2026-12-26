@@ -9,6 +9,7 @@
 
 import type { access } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -22,7 +23,7 @@ const client = createTestClient();
 // The role that holds every policy these specs create.
 let owner: access.role.Role;
 beforeAll(async () => {
-  owner = await client.access.roles.create({ name: "policy-queries" });
+  owner = await client.access.roles.create({ name: `policy-queries ${id.create()}` });
 });
 
 describe("queries", () => {
@@ -33,16 +34,19 @@ describe("queries", () => {
 
   describe("list", () => {
     it("should list the policies of a role in name order", async () => {
-      const role = await client.access.roles.create({ name: "policy-list" });
+      const name = `a ${id.create()}`;
+      const role = await client.access.roles.create({
+        name: `policy-list ${id.create()}`,
+      });
       const b = await client.access.policies.create({
         role: role.key,
-        name: "b",
+        name: `b ${id.create()}`,
         objects: [{ type: "channel", key: "1" }],
         actions: ["create"],
       });
       const a = await client.access.policies.create({
         role: role.key,
-        name: "a",
+        name,
         objects: [{ type: "channel", key: "2" }],
         actions: ["delete"],
       });
@@ -59,15 +63,16 @@ describe("queries", () => {
         expect(result.current.variant).toEqual("success");
         expect(result.current.data).toEqual([a.key, b.key]);
       });
-      expect(result.current.getItem(a.key)?.name).toEqual("a");
+      expect(result.current.getItem(a.key)?.name).toEqual(name);
     });
   });
 
   describe("use", () => {
     it("should retrieve a single policy by key", async () => {
+      const name = `singlePolicy ${id.create()}`;
       const testPolicy = await client.access.policies.create({
         role: owner.key,
-        name: "singlePolicy",
+        name,
         objects: [{ type: "channel", key: "single" }],
         actions: ["create", "retrieve", "update"],
       });
@@ -81,14 +86,14 @@ describe("queries", () => {
       await waitFor(() => expect(result.current).not.toBeNull());
 
       expect(result.current?.key).toEqual(testPolicy.key);
-      expect(result.current?.name).toEqual("singlePolicy");
+      expect(result.current?.name).toEqual(name);
       expect(result.current?.actions).toContain("create");
     });
 
     it("should handle retrieve with valid policy key", async () => {
       const policy = await client.access.policies.create({
         role: owner.key,
-        name: "validPolicy",
+        name: `validPolicy ${id.create()}`,
         objects: [{ type: "user", key: "user1" }],
         actions: ["delete"],
       });

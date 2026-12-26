@@ -54,7 +54,11 @@ export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
-const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  symbols: symbolZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -166,10 +170,14 @@ export class Client extends query.Retriever<
     this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
-  async create(options: CreateParams): Promise<Symbol>;
-  async create(options: CreateMultipleParams): Promise<Symbol[]>;
+  async create(options: CreateParams, opts?: query.NameOptions): Promise<Symbol>;
+  async create(
+    options: CreateMultipleParams,
+    opts?: query.NameOptions,
+  ): Promise<Symbol[]>;
   async create(
     options: CreateParams | CreateMultipleParams,
+    opts: query.NameOptions = {},
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
     // Parsed once so the create holds the keys it generated.
@@ -179,7 +187,7 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/schematic/symbol/create",
-          { symbols, dispatchKey },
+          { symbols, dispatchKey, renameIfTaken: opts.renameIfTaken },
           createReqZ,
           createResZ,
         ),

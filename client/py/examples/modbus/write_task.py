@@ -152,3 +152,6 @@ print("- Coil 1 (address 1): Alternated between ON and OFF")
 print("- Holding Register 2 (address 2): Values 0, 25, 50, ..., 225")
 print("- Holding Register 3 (address 3): Values 255, 235, 215, ..., 55")
 print("=" * 70)
+
+# Task names are unique, so delete the task to let the example start again.
+client.tasks.delete(tsk.key)

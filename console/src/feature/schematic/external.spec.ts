@@ -66,4 +66,22 @@ describe("Schematic.TABS restore", () => {
     expect(restored.project).toEqual(to.key);
     expect(restored.group).toBeUndefined();
   });
+
+  it("should number a restored schematic whose name another one took", async () => {
+    const { restore } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.schematics.create({ project, name: "taken" });
+    await client.schematics.retrieve(key);
+    await client.schematics.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.schematics.watch(key).getCached())).toBe(
+        true,
+      ),
+    );
+    await client.schematics.create({ project, name: "taken" });
+    await restore({ client, project, resource: schematic.resourceID(key) });
+    const restored = await createTestClient().schematics.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
+  });
 });

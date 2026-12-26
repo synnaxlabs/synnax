@@ -13,6 +13,7 @@ import {
   DataType,
   lineplot,
   NotFoundError,
+  type query,
   rack,
   schematic,
   status,
@@ -22,6 +23,9 @@ import {
 import { dynamicWindow, TimeSpan } from "@synnaxlabs/x";
 
 const NAME = "Sample project";
+
+// The user can hold the names of the sample in the project.
+const NAME_OPTIONS: query.NameOptions = { renameIfTaken: true };
 
 // Fixed keys let each new sample replace the last one, even after a rename, so only one
 // copy of the Arc programs drives the sample channels.
@@ -240,8 +244,12 @@ export interface Programs {
 export const create = async (client: Synnax, programs: Programs): Promise<void> => {
   const ch = await createChannels(client);
   // A reset keeps the project, so the visualizations that the user added to it stay.
-  if (await exists(client)) await client.projects.rename(KEYS.project, NAME);
-  else await client.projects.create({ key: KEYS.project, name: NAME });
+  // The project also keeps its name when another project holds the name of the sample.
+  if (await exists(client)) {
+    const projects = await client.projects.retrieve({});
+    if (projects.every(({ name }) => name !== NAME))
+      await client.projects.rename(KEYS.project, NAME);
+  } else await client.projects.create({ key: KEYS.project, name: NAME }, NAME_OPTIONS);
   // Deleting an Arc deletes its task, which stops the old program.
   await Promise.all([
     client.arcs.delete([KEYS.simulator, KEYS.sequence]),
@@ -249,8 +257,14 @@ export const create = async (client: Synnax, programs: Programs): Promise<void> 
     client.schematics.delete(KEYS.schematic),
     client.linePlots.delete(KEYS.linePlot),
   ]);
-  await client.schematics.create({ ...createSchematic(ch), project: KEYS.project });
-  await client.linePlots.create({ ...createLinePlot(ch), project: KEYS.project });
+  await client.schematics.create(
+    { ...createSchematic(ch), project: KEYS.project },
+    NAME_OPTIONS,
+  );
+  await client.linePlots.create(
+    { ...createLinePlot(ch), project: KEYS.project },
+    NAME_OPTIONS,
+  );
   await client.arcs.create([
     {
       key: KEYS.simulator,
@@ -267,36 +281,41 @@ export const create = async (client: Synnax, programs: Programs): Promise<void> 
   ]);
   await deploy(client, KEYS.simulator);
   await deploy(client, KEYS.sequence);
-  await client.panels.create({
-    key: KEYS.panel,
-    name: NAME,
-    project: KEYS.project,
-    root: {
-      variant: "split",
-      direction: "x",
-      size: 0.55,
-      first: {
+  await client.panels.create(
+    {
+      key: KEYS.panel,
+      name: NAME,
+      project: KEYS.project,
+      root: {
         variant: "split",
-        direction: "y",
+        direction: "x",
         size: 0.55,
         first: {
-          variant: "leaf",
-          tabs: [
-            { variant: "resource", resource: schematic.resourceID(KEYS.schematic) },
-          ],
+          variant: "split",
+          direction: "y",
+          size: 0.55,
+          first: {
+            variant: "leaf",
+            tabs: [
+              { variant: "resource", resource: schematic.resourceID(KEYS.schematic) },
+            ],
+          },
+          last: {
+            variant: "leaf",
+            tabs: [
+              { variant: "resource", resource: lineplot.resourceID(KEYS.linePlot) },
+            ],
+          },
         },
         last: {
           variant: "leaf",
-          tabs: [{ variant: "resource", resource: lineplot.resourceID(KEYS.linePlot) }],
+          tabs: [
+            { variant: "resource", resource: arc.resourceID(KEYS.sequence) },
+            { variant: "resource", resource: arc.resourceID(KEYS.simulator) },
+          ],
         },
       },
-      last: {
-        variant: "leaf",
-        tabs: [
-          { variant: "resource", resource: arc.resourceID(KEYS.sequence) },
-          { variant: "resource", resource: arc.resourceID(KEYS.simulator) },
-        ],
-      },
     },
-  });
+    NAME_OPTIONS,
+  );
 };

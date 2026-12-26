@@ -11,6 +11,7 @@ package impact_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -86,7 +87,7 @@ func (r *records) deleteShown(
 	value.SetDefaults()
 	value.Channel = ch.Key()
 	s := schematic.Schematic{
-		Name:    "pid",
+		Name:    uuid.New().String(),
 		Project: &r.proj,
 		Nodes: []schematic.Node{{
 			Key:    "value",

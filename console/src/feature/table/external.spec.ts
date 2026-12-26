@@ -38,4 +38,20 @@ describe("Table.TABS restore", () => {
     const restored = await createTestClient().tables.retrieve(created.key);
     expect(restored.project).toEqual(to.key);
   });
+
+  it("should number a restored table whose name another one took", async () => {
+    const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.tables.create({ project, name: "taken" });
+    await client.tables.retrieve(key);
+    await client.tables.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tables.watch(key).getCached())).toBe(true),
+    );
+    await client.tables.create({ project, name: "taken" });
+    await restore({ client, project, resource: table.resourceID(key) });
+    const restored = await createTestClient().tables.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
+  });
 });

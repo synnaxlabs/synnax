@@ -11,7 +11,7 @@ from typing import TypeAlias
 from uuid import UUID
 
 from freighter import UnaryClient
-from synnax.exceptions import MultipleFoundError, NotFoundError
+from synnax.exceptions import NotFoundError
 from synnax.project.types_gen import (
     Key,
     Project,
@@ -41,8 +41,6 @@ def look_up_key(client: UnaryClient, project: Lookup) -> Key:
 
     :param project: The key or the name of the project, or the project.
     :raises NotFoundError: If no project has the name.
-    :raises MultipleFoundError: If several projects have the name. The error gives the
-        key of each.
     """
     if isinstance(project, Project):
         return project.key
@@ -55,9 +53,4 @@ def look_up_key(client: UnaryClient, project: Lookup) -> Key:
     found = client.send("/project/retrieve", req, RetrieveResponse).projects
     if len(found) == 0:
         raise NotFoundError(f"project {project} not found")
-    if len(found) > 1:
-        keys = ", ".join(str(p.key) for p in found)
-        raise MultipleFoundError(
-            f"multiple projects named {project}: {keys}. Use a key to get one of them."
-        )
     return found[0].key

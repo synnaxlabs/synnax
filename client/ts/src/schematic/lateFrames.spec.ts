@@ -16,7 +16,7 @@ import { createProxiedTestClient, createTestClient, expectLive } from "@/testuti
 const client = createTestClient();
 
 const newProjectSchematic = async (c: ReturnType<typeof createTestClient>) => {
-  const proj = await c.projects.create({ name: "late frames" });
+  const proj = await c.projects.create({ name: `late frames ${id.create()}` });
   const schem = await c.schematics.create({ project: proj.key, name: "late frames" });
   return { proj, schem };
 };

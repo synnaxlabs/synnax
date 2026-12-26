@@ -40,6 +40,7 @@ if (read.time(data.key).length !== 2)
 const project = await client.projects.create({ name });
 const download = await client.projects.export(project.key, { encoding: "JSON" });
 const bundle = new Uint8Array(await new Response(download).arrayBuffer());
+await client.projects.delete(project.key);
 const upload = await client.projects.import(bundle, { filename: `${name}.zip` });
 if (upload.name !== name) throw new Error(`Uploaded ${upload.name}, not ${name}`);
 

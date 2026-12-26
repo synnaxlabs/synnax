@@ -1177,7 +1177,10 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_scan_test_rack"))
     );
-    synnax::task::Task task{.name = "HTTP Scanner", .type = SCAN_TASK_TYPE};
+    synnax::task::Task task{
+        .name = make_unique_channel_name("HTTP Scanner"),
+        .type = SCAN_TASK_TYPE,
+    };
     ASSERT_NIL(rack.tasks.create(task));
     testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
     ASSERT_NIL(mock.start());

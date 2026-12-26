@@ -65,7 +65,7 @@ export const openScanner = async (
   const rck = await client.racks.retrieve({ key: rackKey });
   onTestFinished(await startRackHeartbeat(client, rck));
   const scanTask = await rck.createTask({
-    name: "MQTT scanner",
+    name: uniqueName("MQTT scanner"),
     type: Broker.SCAN_TYPE,
     config: {},
   });

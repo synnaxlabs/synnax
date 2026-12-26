@@ -2424,7 +2424,7 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
     };
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
-    ic.name = "Plant";
+    ic.name = "Plant " + ic.key.to_string();
     ic.messages = {m};
     EXPECT_NIL(client.icds.create(ic));
     synnax::icd::ChannelWriteBinding b;

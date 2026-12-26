@@ -72,7 +72,7 @@ def _read_task(
             )
         )
     task = sy.can.ReadTask(
-        name="Read",
+        name=f"Read {random_name()}",
         entries=[
             sy.bus.ReadEntry(
                 icd=ic.key,
@@ -101,7 +101,7 @@ def _write_task(
     commands of a new channel."""
     ic, message, level = _create_message(client, identifier)
     task = sy.can.WriteTask(
-        name="Write",
+        name=f"Write {random_name()}",
         targets=[
             sy.bus.WriteTarget(
                 icd=ic.key,

@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// seriesPalette is the key of the "Series" palette, which holds the series colors.
-var seriesPalette = uuid.MustParse("4d2d0872-30f9-4573-92da-2b72db8f8c64")
+// SeriesPalette is the key of the "Series" palette, which holds the series colors.
+var SeriesPalette = uuid.MustParse("4d2d0872-30f9-4573-92da-2b72db8f8c64")
 
 // shipped is a built-in named color with its light and dark values as 0xRRGGBBAA.
 type shipped struct {
@@ -61,7 +61,7 @@ var series = [...]shipped{
 func (s *Service) Series(ctx context.Context, snap gorp.Snapshot) ([]Key, error) {
 	var named []Named
 	if err := s.NewRetrieve().
-		Where(MatchGroups(seriesPalette)).
+		Where(MatchGroups(SeriesPalette)).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
 		return nil, err
@@ -84,8 +84,10 @@ func comparePositions(a, b *string) int {
 	return strings.Compare(*a, *b)
 }
 
-func isBuiltin(key Key) bool {
-	return lo.ContainsBy(series[:], func(s shipped) bool { return s.key == key })
+func isBuiltin(key Key) bool { return slices.Contains(builtinKeys(), key) }
+
+func builtinKeys() []Key {
+	return lo.Map(series[:], func(s shipped, _ int) Key { return s.key })
 }
 
 // Builtins returns the named colors that the Core ships, with their shipped values. A
@@ -99,7 +101,7 @@ func Builtins() []Named {
 			Name:  fmt.Sprintf("Series %d", i+1),
 			Light: xcolor.FromUint32(s.light),
 			Dark:  &dark,
-			Group: new(seriesPalette),
+			Group: new(SeriesPalette),
 			// "a0" to "a9", then "aA" to "aF".
 			Position: new("a" + string(positionDigits[i])),
 		}
@@ -115,11 +117,10 @@ func (s *Service) createBuiltins(
 	db *gorp.DB,
 	groups *group.Service,
 ) error {
-	keys := lo.Map(series[:], func(s shipped, _ int) Key { return s.key })
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
 		var existing []Named
 		if err := s.NewRetrieve().
-			Where(MatchKeys(keys...)).
+			Where(MatchKeys(builtinKeys()...)).
 			SkipMissingKeys().
 			Entries(&existing).
 			Exec(ctx, tx); err != nil {
@@ -135,21 +136,23 @@ func (s *Service) createBuiltins(
 			return nil
 		}
 		hasPalette, err := groups.NewRetrieve().
-			Where(group.MatchKeys(seriesPalette)).
+			Where(group.MatchKeys(SeriesPalette)).
 			Exists(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if !hasPalette {
 			palette := group.Group{
-				Key:   seriesPalette,
+				Key:   SeriesPalette,
 				Name:  "Series",
 				Scope: resource.TypeColor,
 			}
-			if err := groups.NewWriter(tx).Create(ctx, &palette); err != nil {
+			if err := groups.NewWriter(tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &palette); err != nil {
 				return err
 			}
 		}
-		return s.NewWriter(tx).CreateMany(ctx, missing)
+		return s.NewWriter(tx).WithRenameIfTaken(true).CreateMany(ctx, missing)
 	})
 }

@@ -10,6 +10,8 @@
 package impact_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -73,7 +75,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			value.SetDefaults()
 			value.Channel = ch.Key()
 			s := schematic.Schematic{
-				Name:    "pid",
+				Name:    uuid.New().String(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",

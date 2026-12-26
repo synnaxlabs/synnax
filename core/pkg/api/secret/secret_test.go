@@ -63,9 +63,11 @@ func whereKeysWithUses(keys ...secret.Key) apisecret.RetrieveRequest {
 	return req
 }
 
-func createSecret(ctx SpecContext, name, value string) secret.Secret {
+func createSecret(ctx SpecContext, value string) secret.Secret {
 	GinkgoHelper()
-	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
+	s := secret.Secret{Variant: secret.StoredSecret{
+		Base: secret.Base{Name: uuid.New().String()},
+	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
@@ -88,7 +90,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 	GinkgoHelper()
 	certPEM, keyPEM := certtestutil.NewPair()
 	c := certificate.Certificate{Variant: certificate.StoredCertificate{
-		Base: certificate.Base{Name: "Plant"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -157,7 +159,7 @@ var _ = Describe("Service", func() {
 			idemKey := uuid.New().String()
 			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
 				Source: secret.SourceStored,
-				Name:   "Keyed",
+				Name:   "Keyed " + idemKey,
 				Value:  "a",
 			}}}
 			res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
@@ -191,16 +193,18 @@ var _ = Describe("Service", func() {
 		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			allow(ctx, u.ResourceID(), all, secretType)
-			s := createSecret(ctx, "Before", "a")
+			s := createSecret(ctx, "a")
 			Expect(create(AuthedCtx(ctx, u),
 				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Key:    s.Base().Key,
 					Source: secret.SourceStored,
-					Name:   "After",
+					Name:   uuid.New().String(),
 					Value:  "b",
 				}}},
 			)).Error().To(MatchError(validate.ErrValidation))
-			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
+			Expect(
+				retrieveSecret(ctx, s.Base().Key).Base().Name,
+			).To(Equal(s.Base().Name))
 		})
 		It("Should read a file secret's filename from the legacy file_name key",
 			func(ctx SpecContext) {
@@ -214,7 +218,8 @@ var _ = Describe("Service", func() {
 				)
 				var in apisecret.Input
 				Expect(json.Unmarshal([]byte(fmt.Sprintf(
-					`{"source":"file","name":"Key","file_name":"k.pem","rack":%d}`,
+					`{"source":"file","name":%q,"file_name":"k.pem","rack":%d}`,
+					uuid.New().String(),
 					svc.Rack.EmbeddedKey,
 				)), &in)).To(Succeed())
 				res := MustSucceed(create(AuthedCtx(ctx, u),
@@ -240,12 +245,12 @@ var _ = Describe("Service", func() {
 					apisecret.CreateRequest{Secrets: []apisecret.Input{
 						{
 							Source: secret.SourceStored,
-							Name:   "Password",
+							Name:   uuid.New().String(),
 							Value:  "hunter2",
 						},
 						{
 							Source:   secret.SourceFile,
-							Name:     "Key",
+							Name:     uuid.New().String(),
 							Filename: "k.pem",
 							Rack:     svc.Rack.EmbeddedKey,
 						},
@@ -272,14 +277,14 @@ var _ = Describe("Service", func() {
 			},
 			Entry(
 				"an unknown source",
-				apisecret.Input{Source: "cloud", Name: "A", Value: "v"},
+				apisecret.Input{Source: "cloud", Name: uuid.New().String(), Value: "v"},
 				`source: must be stored or file, not "cloud"`,
 			),
 			Entry(
 				"a stored secret with a filename",
 				apisecret.Input{
 					Source:   secret.SourceStored,
-					Name:     "A",
+					Name:     uuid.New().String(),
 					Value:    "v",
 					Filename: "a",
 				},
@@ -289,7 +294,7 @@ var _ = Describe("Service", func() {
 				"a stored secret with a rack",
 				apisecret.Input{
 					Source: secret.SourceStored,
-					Name:   "A",
+					Name:   uuid.New().String(),
 					Value:  "v",
 					Rack:   1,
 				},
@@ -299,7 +304,7 @@ var _ = Describe("Service", func() {
 				"a file secret with a value",
 				apisecret.Input{
 					Source:   secret.SourceFile,
-					Name:     "A",
+					Name:     uuid.New().String(),
 					Value:    "v",
 					Filename: "a",
 				},
@@ -314,7 +319,7 @@ var _ = Describe("Service", func() {
 			Expect(create(AuthedCtx(ctx, u),
 				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Source:   secret.SourceFile,
-					Name:     "Key",
+					Name:     uuid.New().String(),
 					Filename: "k.pem",
 					Rack:     svc.Rack.EmbeddedKey,
 				}}},
@@ -328,7 +333,11 @@ var _ = Describe("Service", func() {
 			u := createUser(ctx)
 			Expect(create(AuthedCtx(ctx, u),
 				apisecret.CreateRequest{Secrets: []apisecret.Input{
-					{Source: secret.SourceStored, Name: "A", Value: "v"},
+					{
+						Source: secret.SourceStored,
+						Name:   uuid.New().String(),
+						Value:  "v",
+					},
 				}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
@@ -345,14 +354,15 @@ var _ = Describe("Service", func() {
 					{
 						Key:      key,
 						Source:   secret.SourceFile,
-						Name:     "Keyed",
+						Name:     "Keyed " + key.String(),
 						Filename: "k",
 						Rack:     svc.Rack.EmbeddedKey,
 					},
 				}},
 			))
 			Expect(res.Secrets[1].Base().Key).To(Equal(key))
-			Expect(retrieveSecret(ctx, key).Base().Name).To(Equal("Keyed"))
+			Expect(retrieveSecret(ctx, key).Base().Name).
+				To(Equal("Keyed " + key.String()))
 		})
 	})
 
@@ -365,12 +375,12 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionRetrieve},
 				secretType,
 			)
-			s := createSecret(ctx, "Password", "hunter2")
+			s := createSecret(ctx, "hunter2")
 			res := MustSucceed(
 				retrieve(AuthedCtx(ctx, u), whereKeys(s.Base().Key)),
 			)
 			Expect(res.Secrets).To(HaveLen(1))
-			Expect(res.Secrets[0].Base().Name).To(Equal("Password"))
+			Expect(res.Secrets[0].Base().Name).To(Equal(s.Base().Name))
 		})
 		It("Should leave out a key that no secret has", func(ctx SpecContext) {
 			u := createUser(ctx)
@@ -380,7 +390,7 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionRetrieve},
 				secretType,
 			)
-			s := createSecret(ctx, "Password", "hunter2")
+			s := createSecret(ctx, "hunter2")
 			res := MustSucceed(retrieve(
 				AuthedCtx(ctx, u),
 				whereKeys(s.Base().Key, uuid.New()),
@@ -425,11 +435,11 @@ var _ = Describe("Service", func() {
 			)
 			It("Should return the task of a config that uses a secret",
 				func(ctx SpecContext) {
-					s := createSecret(ctx, "Routing key", "rk")
+					s := createSecret(ctx, "rk")
 					t := task.Task{
 						Type: pagerduty.AlertTaskType,
 						Rack: new(svc.Rack.EmbeddedKey),
-						Name: "Alerts",
+						Name: "Alerts " + uuid.New().String(),
 						Config: msgpack.EncodedJSON{
 							"routing_key": s.Base().Key.String(),
 						},
@@ -463,7 +473,7 @@ var _ = Describe("Service", func() {
 			)
 			It("Should return empty uses for a secret that nothing uses",
 				func(ctx SpecContext) {
-					s := createSecret(ctx, "Password", "hunter2")
+					s := createSecret(ctx, "hunter2")
 					res := MustSucceed(retrieve(
 						AuthedCtx(ctx, u),
 						whereKeysWithUses(s.Base().Key),
@@ -484,7 +494,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should deny a user without retrieve access", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Password", "hunter2")
+			s := createSecret(ctx, "hunter2")
 			Expect(retrieve(AuthedCtx(ctx, u), whereKeys(s.Base().Key))).
 				Error().To(MatchError(access.ErrDenied))
 		})
@@ -492,8 +502,8 @@ var _ = Describe("Service", func() {
 			"Should leave out the secrets a user cannot retrieve",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
-				a := createSecret(ctx, "A", "a")
-				b := createSecret(ctx, "B", "b")
+				a := createSecret(ctx, "a")
+				b := createSecret(ctx, "b")
 				allow(
 					ctx,
 					u.ResourceID(),
@@ -514,17 +524,18 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch", func() {
+		// setName returns a request that names the secret with key after its key.
 		setName := func(key secret.Key) apisecret.DispatchRequest {
 			return apisecret.DispatchRequest{
 				Key: key,
 				Actions: []secret.Action{secret.NewSetAction(
-					secret.SetPayload{Path: []string{"name"}, Value: "After"},
+					secret.SetPayload{Path: []string{"name"}, Value: key.String()},
 				)},
 			}
 		}
 		It("Should apply the actions when update is granted", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Before", "a")
+			s := createSecret(ctx, "a")
 			allow(
 				ctx,
 				u.ResourceID(),
@@ -532,11 +543,13 @@ var _ = Describe("Service", func() {
 				s.ResourceID(),
 			)
 			MustSucceed(dispatch(AuthedCtx(ctx, u), setName(s.Base().Key)))
-			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("After"))
+			Expect(
+				retrieveSecret(ctx, s.Base().Key).Base().Name,
+			).To(Equal(s.Base().Key.String()))
 		})
 		It("Should return the value change of a replace", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Replaced", "a")
+			s := createSecret(ctx, "a")
 			allow(
 				ctx,
 				u.ResourceID(),
@@ -557,7 +570,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should deny a user without update access", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Before", "a")
+			s := createSecret(ctx, "a")
 			Expect(dispatch(AuthedCtx(ctx, u), setName(s.Base().Key))).
 				Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
@@ -565,14 +578,16 @@ var _ = Describe("Service", func() {
 					u.ResourceID().String()+" cannot update "+s.ResourceID().String(),
 				)),
 			))
-			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
+			Expect(
+				retrieveSecret(ctx, s.Base().Key).Base().Name,
+			).To(Equal(s.Base().Name))
 		})
 	})
 
 	Describe("Delete", func() {
 		It("Should delete the secret when delete is granted", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Password", "a")
+			s := createSecret(ctx, "a")
 			allow(
 				ctx,
 				u.ResourceID(),
@@ -588,7 +603,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should deny a user without delete access", func(ctx SpecContext) {
 			u := createUser(ctx)
-			s := createSecret(ctx, "Password", "a")
+			s := createSecret(ctx, "a")
 			Expect(del(AuthedCtx(ctx, u),
 				apisecret.DeleteRequest{Keys: []secret.Key{s.Base().Key}},
 			)).Error().To(MatchError(access.ErrDenied))
@@ -606,7 +621,7 @@ var _ = Describe("Service", func() {
 			t := task.Task{
 				Type:   sift.ScanTaskType,
 				Rack:   new(rk),
-				Name:   "Scanner",
+				Name:   "Scanner " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{"rate": 1},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -639,7 +654,7 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:           certificate.Base{Name: "Client"},
+				Base:           certificate.Base{Name: uuid.New().String()},
 				Path:           "/pki/client.pem",
 				PrivateKeyFile: new("client.key"),
 				Rack:           r,
@@ -683,8 +698,8 @@ var _ = Describe("Service", func() {
 
 		It("Should return the stored command and the values of the granted secrets",
 			func(ctx SpecContext) {
-				a := createSecret(ctx, "A", "first")
-				b := createSecret(ctx, "B", "second")
+				a := createSecret(ctx, "first")
+				b := createSecret(ctx, "second")
 				g := grantSecrets(ctx, a.Base().Key, b.Base().Key)
 				res := MustSucceed(resolve(SubjectCtx(ctx, rk.ResourceID()),
 					apisecret.ResolveRequest{Grant: g, Task: t.Key},
@@ -719,7 +734,7 @@ var _ = Describe("Service", func() {
 				Expect(grantCertificates(ctx, c)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
-						"certificate \"Client\" is a file of rack %d, not of %s",
+						" is a file of rack %d, not of %s",
 						other.Key,
 						rk.ResourceID(),
 					))),
@@ -732,9 +747,10 @@ var _ = Describe("Service", func() {
 			c := createCertificate(ctx)
 			Expect(grantCertificates(ctx, c.Base().Key)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"certificate \"Plant\" is stored: name its private key in secrets",
-				)),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"certificate %q is stored: name its private key in secrets",
+					c.Base().Name,
+				))),
 			))
 		})
 		It("Should return not found for a grant of a missing certificate", func(
@@ -764,7 +780,7 @@ var _ = Describe("Service", func() {
 			},
 		)
 		It("Should let the rack resolve a grant only once", func(ctx SpecContext) {
-			g := grantSecrets(ctx, createSecret(ctx, "A", "v").Base().Key)
+			g := grantSecrets(ctx, createSecret(ctx, "v").Base().Key)
 			req := apisecret.ResolveRequest{Grant: g, Task: t.Key}
 			rCtx := SubjectCtx(ctx, rk.ResourceID())
 			MustSucceed(resolve(rCtx, req))
@@ -777,7 +793,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should deny a resolve for another task and spend the grant",
 			func(ctx SpecContext) {
-				g := grantSecrets(ctx, createSecret(ctx, "A", "v").Base().Key)
+				g := grantSecrets(ctx, createSecret(ctx, "v").Base().Key)
 				rCtx := SubjectCtx(ctx, rk.ResourceID())
 				other := createTask(ctx, rk)
 				Expect(resolve(rCtx, apisecret.ResolveRequest{
@@ -806,7 +822,7 @@ var _ = Describe("Service", func() {
 				cmd.Task = createTask(ctx, other.Key).Key
 				u := createUser(ctx)
 				allowGrants(ctx, u)
-				s := createSecret(ctx, "A", "v")
+				s := createSecret(ctx, "v")
 				Expect(createGrant(
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
@@ -821,14 +837,17 @@ var _ = Describe("Service", func() {
 		)
 		It("Should refuse a grant whose task is on no rack",
 			func(ctx SpecContext) {
-				draft := task.Task{Type: sift.ScanTaskType, Name: "Draft"}
+				draft := task.Task{
+					Type: sift.ScanTaskType,
+					Name: "Draft " + uuid.New().String(),
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Task.NewWriter(tx).Create(ctx, &draft)
 				})).To(Succeed())
 				cmd.Task = draft.Key
 				u := createUser(ctx)
 				allowGrants(ctx, u)
-				s := createSecret(ctx, "A", "v")
+				s := createSecret(ctx, "v")
 				Expect(createGrant(
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
@@ -843,7 +862,7 @@ var _ = Describe("Service", func() {
 				cmd.Task = uuid.New()
 				u := createUser(ctx)
 				allowGrants(ctx, u)
-				s := createSecret(ctx, "A", "v")
+				s := createSecret(ctx, "v")
 				Expect(createGrant(
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
@@ -854,7 +873,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				allow(ctx, u.ResourceID(), all, secretType)
-				s := createSecret(ctx, "A", "v")
+				s := createSecret(ctx, "v")
 				Expect(createGrant(
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
@@ -870,7 +889,7 @@ var _ = Describe("Service", func() {
 					[]access.Action{access.ActionCreate},
 					deviceType,
 				)
-				s := createSecret(ctx, "A", "v")
+				s := createSecret(ctx, "v")
 				Expect(createGrant(
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
@@ -901,7 +920,7 @@ var _ = Describe("Service", func() {
 			},
 		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {
-			s := createSecret(ctx, "A", "v")
+			s := createSecret(ctx, "v")
 			Expect(createGrant(
 				SubjectCtx(ctx, rk.ResourceID()),
 				grantReq(s.Base().Key),
@@ -960,11 +979,11 @@ var _ = Describe("Service", func() {
 	Describe("Resolve without a grant", func() {
 		var routingKey secret.Secret
 		BeforeEach(func(ctx SpecContext) {
-			routingKey = createSecret(ctx, "Routing key", "rk")
+			routingKey = createSecret(ctx, "rk")
 			t := task.Task{
 				Type: pagerduty.AlertTaskType,
 				Rack: new(svc.Rack.EmbeddedKey),
-				Name: "Alerts",
+				Name: "Alerts " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey.Base().Key.String(),
 				},
@@ -1067,7 +1086,7 @@ var _ = Describe("Service", func() {
 		It("Should deny a secret that nothing uses, with the used one",
 			func(ctx SpecContext) {
 				rk := svc.Rack.EmbeddedKey
-				unused := createSecret(ctx, "Unused", "u")
+				unused := createSecret(ctx, "u")
 				Expect(resolve(
 					SubjectCtx(ctx, rk.ResourceID()),
 					apisecret.ResolveRequest{Secrets: []secret.Key{

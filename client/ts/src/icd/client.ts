@@ -70,7 +70,11 @@ export type RetrieveSingleParams = {
   includeUses?: boolean;
 };
 
-const createReqZ = z.object({ icds: icdZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  icds: icdZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ icds: icdZ.array() });
 const checkReqZ = z.object({ icd: icdZ });
 const checkResZ = z.object({ problems: errors.payloadZ.array() });
@@ -84,6 +88,7 @@ const importReqZ = z.object({
   format: importFormatZ,
   data: z.string(),
   dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
 });
 const importResZ = z.object({ icd: icdZ });
 
@@ -158,11 +163,11 @@ export class Client extends query.Retriever<
    * @throws {ValidationError} if an ICD with the same key exists, or if an ICD or one
    * of its messages has a bad shape.
    */
-  async create(icd: New, opts?: query.WriteOptions<ICD[]>): Promise<ICD>;
-  async create(icds: New[], opts?: query.WriteOptions<ICD[]>): Promise<ICD[]>;
+  async create(icd: New, opts?: query.CreateOptions<ICD[]>): Promise<ICD>;
+  async create(icds: New[], opts?: query.CreateOptions<ICD[]>): Promise<ICD[]>;
   async create(
     icds: New | New[],
-    opts: query.WriteOptions<ICD[]> = {},
+    opts: query.CreateOptions<ICD[]> = {},
   ): Promise<ICD | ICD[]> {
     const isMany = Array.isArray(icds);
     const optimistic = array
@@ -179,7 +184,7 @@ export class Client extends query.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/icd/create",
-              { icds: optimistic, dispatchKey },
+              { icds: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),
@@ -195,12 +200,16 @@ export class Client extends query.Retriever<
    * transaction. Its cache write holds the ICDs.
    * @throws {ValidationError} if an ICD has a bad shape.
    */
-  createRequest(icds: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+  createRequest(
+    icds: New | New[],
+    { renameIfTaken }: query.NameOptions = {},
+  ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
     const keys = parsed.map(({ key }) => key);
     const req = this.dispatcher.createRequest("/icd/create", keys, (dispatchKey) => ({
       icds: parsed,
       dispatchKey,
+      renameIfTaken,
     }));
     return {
       ...req,
@@ -281,6 +290,7 @@ export class Client extends query.Retriever<
    * document that fails to import creates no ICD.
    * @param data - The raw bytes of the document.
    * @param format - The file format of the document.
+   * @param opts - Whether a new ICD whose name is taken gets a free one.
    * @returns The ICD as the Core stored it.
    * @throws {ValidationError} if the format is unknown, the document is invalid, or the
    * name is empty.
@@ -289,6 +299,7 @@ export class Client extends query.Retriever<
     target: Key | { name: string },
     data: Uint8Array,
     format: ImportFormat,
+    opts: query.NameOptions = {},
   ): Promise<ICD> {
     if (typeof target !== "string" && target.name === "")
       throw new ValidationError("name is required");
@@ -301,7 +312,14 @@ export class Client extends query.Retriever<
       async (dispatchKey) =>
         await this.cfg.unary.send(
           "/icd/import",
-          { key, name, format, data: binary.encodeBase64(data), dispatchKey },
+          {
+            key,
+            name,
+            format,
+            data: binary.encodeBase64(data),
+            dispatchKey,
+            renameIfTaken: opts.renameIfTaken,
+          },
           importReqZ,
           importResZ,
         ),

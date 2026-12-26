@@ -28,45 +28,50 @@ from x.testutil import assert_eventually, untyped
 class TestProject:
     def test_create(self, client: sy.Synnax) -> None:
         """Should create a single project."""
-        p = client.projects.create(name="Test Project")
+        name = f"Test Project {uuid4()}"
+        p = client.projects.create(name=name)
         assert p.key is not None
-        assert p.name == "Test Project"
+        assert p.name == name
 
     def test_create_from_object(self, client: sy.Synnax) -> None:
         """Should create a project from a Project object."""
-        p = client.projects.create(sy.project.Project(name="From Object"))
-        assert p.name == "From Object"
+        name = f"From Object {uuid4()}"
+        p = client.projects.create(sy.project.Project(name=name))
+        assert p.name == name
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple projects."""
+        multi_1 = f"Multi 1 {uuid4()}"
+        multi_2 = f"Multi 2 {uuid4()}"
         projects = client.projects.create(
             [
-                sy.project.Project(name="Multi 1"),
-                sy.project.Project(name="Multi 2"),
+                sy.project.Project(name=multi_1),
+                sy.project.Project(name=multi_2),
             ]
         )
         assert len(projects) == 2
-        assert projects[0].name == "Multi 1"
-        assert projects[1].name == "Multi 2"
+        assert projects[0].name == multi_1
+        assert projects[1].name == multi_2
 
     def test_retrieve_by_key(self, client: sy.Synnax) -> None:
         """Should retrieve a project by key."""
-        created = client.projects.create(name="Retrieve Me")
+        name = f"Retrieve Me {uuid4()}"
+        created = client.projects.create(name=name)
         retrieved = client.projects.retrieve(key=created.key)
         assert retrieved.key == created.key
-        assert retrieved.name == "Retrieve Me"
+        assert retrieved.name == name
 
     def test_retrieve_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve multiple projects by keys."""
-        p1 = client.projects.create(name="Project A")
-        p2 = client.projects.create(name="Project B")
+        p1 = client.projects.create(name=f"Project A {uuid4()}")
+        p2 = client.projects.create(name=f"Project B {uuid4()}")
         projects = client.projects.retrieve(keys=[p1.key, p2.key])
         assert len(projects) == 2
 
     def test_retrieve_where(self, client: sy.Synnax) -> None:
         """Should keep projects that match a filter tree and the given keys."""
-        p1 = client.projects.create(name="Where A")
-        p2 = client.projects.create(name="Where B")
+        p1 = client.projects.create(name=f"Where A {uuid4()}")
+        p2 = client.projects.create(name=f"Where B {uuid4()}")
         where = project.Where(
             not_=project.Where(key=filter.Set[project.Key](eq=p1.key))
         )
@@ -92,33 +97,34 @@ class TestProject:
 
     def test_retrieve_key_list(self, client: sy.Synnax) -> None:
         """Should return a list for a list of keys, even with one key."""
-        a = client.projects.create(name="A")
+        a = client.projects.create(name=f"A {uuid4()}")
         res = client.projects.retrieve(key=[a.key])
         assert [r.key for r in res] == [a.key]
 
     def test_retrieve_plain_key_beside_fields(self, client: sy.Synnax) -> None:
         """Should return one project for a plain key beside other fields."""
-        a = client.projects.create(name="A")
+        a = client.projects.create(name=f"A {uuid4()}")
         assert client.projects.retrieve(key=a.key, not_={"key": uuid4()}).key == a.key
         with pytest.raises(NotFoundError, match=r"Found no project where .+"):
             client.projects.retrieve(key=a.key, not_={"key": a.key})
 
     def test_retrieve_or(self, client: sy.Synnax) -> None:
         """Should retrieve the projects that match any filter in or_."""
-        a = client.projects.create(name="A")
-        b = client.projects.create(name="B")
+        a = client.projects.create(name=f"A {uuid4()}")
+        b = client.projects.create(name=f"B {uuid4()}")
         res = client.projects.retrieve(or_=[{"key": a.key}, {"key": [b.key]}])
         assert {r.key for r in res} == {a.key, b.key}
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a project."""
-        p = client.projects.create(name="Before Rename")
-        client.projects.rename(p.key, "After Rename")
-        assert client.projects.retrieve(key=p.key).name == "After Rename"
+        after_rename = f"After Rename {uuid4()}"
+        p = client.projects.create(name=f"Before Rename {uuid4()}")
+        client.projects.rename(p.key, after_rename)
+        assert client.projects.retrieve(key=p.key).name == after_rename
 
     def test_dispatch(self, client: sy.Synnax) -> None:
         """Should apply actions to a project in order."""
-        p = client.projects.create(name="Before")
+        p = client.projects.create(name=f"Before {uuid4()}")
         client.projects.dispatch(
             p.key,
             [
@@ -131,7 +137,7 @@ class TestProject:
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no project has the key."""
         with pytest.raises(NotFoundError):
-            client.projects.rename(uuid4(), "Missing")
+            client.projects.rename(uuid4(), f"Missing {uuid4()}")
 
     def test_retrieve_missing_raises(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when retrieving a missing project by key."""
@@ -146,15 +152,15 @@ class TestProject:
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a project."""
-        p = client.projects.create(name="To Delete")
+        p = client.projects.create(name=f"To Delete {uuid4()}")
         client.projects.delete(p.key)
         with pytest.raises(NotFoundError):
             client.projects.retrieve(key=p.key)
 
     def test_delete_multiple(self, client: sy.Synnax) -> None:
         """Should delete multiple projects."""
-        p1 = client.projects.create(name="Delete 1")
-        p2 = client.projects.create(name="Delete 2")
+        p1 = client.projects.create(name=f"Delete 1 {uuid4()}")
+        p2 = client.projects.create(name=f"Delete 2 {uuid4()}")
         client.projects.delete([p1.key, p2.key])
         assert client.projects.retrieve(keys=[p1.key, p2.key]) == []
 
@@ -201,10 +207,10 @@ class TestProjectExportImport:
         bundle = tmp_path / "bundle.zip"
         client.projects.export(src.key, bundle)
         assert _member_names(bundle) == log_names
-        imported = client.projects.import_(bundle)
+        imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
-        assert imported.name == name
-        assert client.projects.retrieve(key=imported.key).name == name
+        assert imported.name == f"{name} (1)"
+        assert client.projects.retrieve(key=imported.key).name == f"{name} (1)"
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
         assert _member_names(reexported) == log_names

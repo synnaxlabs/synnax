@@ -44,7 +44,7 @@ describe("live list order", () => {
           integrations: ["sift"],
         });
         const apiKey = await client.secrets.create({
-          name: "Sift API key",
+          name: `Sift API key ${id.create()}`,
           source: "stored",
           value: "sift-key",
         });

@@ -436,7 +436,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 
@@ -449,9 +452,11 @@ var _ = Describe("ImEx", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				// Import mints a fresh key; every other field must round-trip intact.
+				// Import mints a fresh key and numbers the taken name. All else must
+				// round-trip intact.
 				Expect(res.Key).ToNot(Equal(original.Key))
-				original.Key = res.Key
+				Expect(res.Name).To(Equal("round-trip (1)"))
+				original.Key, original.Name = res.Key, res.Name
 				Expect(res).To(Equal(original))
 			},
 		)
@@ -460,8 +465,9 @@ var _ = Describe("ImEx", func() {
 			"Should keep a channel's named color only when the Core holds it",
 			func(ctx SpecContext, held bool) {
 				named := color.Named{
-					Name:  "Custom",
-					Light: MustSucceed(xcolor.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(xcolor.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &named)
@@ -480,7 +486,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res log.Log

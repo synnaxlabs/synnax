@@ -89,7 +89,6 @@ class Retriever:
         its name asks the Core.
 
         :raises NotFoundError: If no project has the name.
-        :raises MultipleFoundError: If several projects have the name.
         """
         if self._project is None:
             return None

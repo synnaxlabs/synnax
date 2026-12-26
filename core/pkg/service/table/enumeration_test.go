@@ -31,7 +31,7 @@ var _ = Describe("Enumeration references", func() {
 	)
 	createEnumeration := func(ctx SpecContext, name string) enumeration.Enumeration {
 		GinkgoHelper()
-		created := []enumeration.Enumeration{{Name: name}}
+		created := []enumeration.Enumeration{{Name: name, Project: &proj.Key}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return enumSvc.NewWriter(tx).CreateMany(ctx, created)
 		})).To(Succeed())
@@ -49,7 +49,7 @@ var _ = Describe("Enumeration references", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		used = createEnumeration(ctx, "Breaker")
-		other = createEnumeration(ctx, "Valve")
+		other = createEnumeration(ctx, "Vent")
 		t = defaults.Fill(table.Table{
 			Project: &proj.Key,
 			Name:    "names",
@@ -133,7 +133,7 @@ var _ = Describe("Enumeration references", func() {
 		func(ctx SpecContext, held bool) {
 			named := createEnumeration(ctx, "Exported")
 			exported := t
-			exported.Key = uuid.Nil()
+			exported.Key, exported.Name = uuid.Nil(), uuid.New().String()
 			exported.Rows = []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
 				Variant: table.ReadoutCellConfig{Enumeration: &named.Key},
 			}), "a")}
@@ -153,7 +153,10 @@ var _ = Describe("Enumeration references", func() {
 			var id resource.ID
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-					imex.ImportOptions{Parent: proj.ResourceID()})
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					})
 				return err
 			})).To(Succeed())
 			key := MustSucceed(uuid.Parse(id.Key))

@@ -170,6 +170,7 @@ Table struct {
     }
     name      string       {
         @doc value         "is a human-readable name for the table."
+        @index sibling     group project
         @index sorted
         @patch
         @search

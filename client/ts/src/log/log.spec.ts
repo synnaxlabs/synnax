@@ -24,7 +24,7 @@ const client = createTestClient();
 describe("Log", () => {
   describe("create", () => {
     test("create one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       expect(log.name).toEqual("Log");
       expect(log.key).not.toEqual(uuid.ZERO);
@@ -33,7 +33,7 @@ describe("Log", () => {
   });
   describe("rename", () => {
     test("rename one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       await client.logs.rename(log.key, "Log2");
       const res = await client.logs.retrieve(log.key);
@@ -42,8 +42,8 @@ describe("Log", () => {
   });
   describe("project", () => {
     test("retrieve the logs of a project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
-      const other = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const other = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       expect(v.project).toEqual(proj.key);
       const owned = await client.logs.retrieve({ projects: [proj.key] });
@@ -53,8 +53,8 @@ describe("Log", () => {
     });
 
     test("move to another project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
-      const dest = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
+      const dest = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.batch.send(client.logs.setProjectRequest(v.key, dest.key));
       const res = await client.logs.retrieve([v.key]);
@@ -62,7 +62,7 @@ describe("Log", () => {
     });
 
     test("delete with its project", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const v = await client.logs.create({ project: proj.key, name: "Log" });
       await client.projects.delete(proj.key);
       await expect
@@ -73,7 +73,7 @@ describe("Log", () => {
 
   describe("delete", () => {
     test("delete one", async () => {
-      const proj = await client.projects.create({ name: "Log" });
+      const proj = await client.projects.create({ name: `Log ${id.create()}` });
       const log = await client.logs.create({ project: proj.key, name: "Log" });
       await client.logs.delete(log.key);
       await expect(client.logs.retrieve(log.key)).rejects.toThrow(NotFoundError);
@@ -138,7 +138,7 @@ describe("store", () => {
   describe("cache", () => {
     it("should report a log that another client deletes", async () => {
       const created = await client.logs.create({
-        project: (await client.projects.create({ name: "Log" })).key,
+        project: (await client.projects.create({ name: `Log ${id.create()}` })).key,
         name: "Log",
       });
       const other = createTestClient();

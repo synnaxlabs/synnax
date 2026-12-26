@@ -79,7 +79,10 @@ const ZERO_DRAFT: task.New<LabJack.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<LabJack.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, LabJack.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 /**
  * Deploys config from the form of a new draft. Returns the draft, the deployed task,

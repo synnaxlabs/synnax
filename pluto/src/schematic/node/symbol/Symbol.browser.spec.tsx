@@ -14,6 +14,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
+import { id } from "@synnaxlabs/x";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { act, type FC, type PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -98,7 +99,7 @@ const renderNode = async (
 const renderLamp = async (config: Pick<Config, "motionDisabled"> = {}) => {
   const client = createTestClient();
   const symbol = await client.schematics.symbols.create({
-    name: "Lamp",
+    name: `Lamp ${id.create()}`,
     data: { drawing: { type: "svg", markup: MARKUP }, ...DATA },
   });
   const Wrapper = await createAsyncSynnaxWrapper({
@@ -167,7 +168,7 @@ const renderValve = async (
 // createAsk creates a symbol whose click asks for a value of state.
 const createAsk = async (client: Synnax, state: schematic.symbol.State) =>
   await client.schematics.symbols.create({
-    name: "Ask",
+    name: `Ask ${id.create()}`,
     data: {
       drawing: { type: "svg", markup: MARKUP },
       states: [state],
@@ -227,7 +228,10 @@ describe("Symbol node", () => {
     const client = createTestClient();
     const data = Node.BUILTINS.get("ball_valve");
     assert(data != null);
-    const copy = await client.schematics.symbols.create({ name: "Ball (copy)", data });
+    const copy = await client.schematics.symbols.create({
+      name: `Ball (copy) ${id.create()}`,
+      data,
+    });
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: REGISTRY,
@@ -424,7 +428,7 @@ describe("Symbol node", () => {
   it("should ask which command to send for a click on a part", async () => {
     const client = createTestClient();
     const symbol = await client.schematics.symbols.create({
-      name: "Lamp switch",
+      name: `Lamp switch ${id.create()}`,
       data: {
         drawing: { type: "svg", markup: MARKUP },
         ...DATA,
@@ -477,7 +481,7 @@ describe("Symbol node", () => {
   it("should send the entry picked for a command that asks for its value", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Mode",
+      name: `Mode ${id.create()}`,
       entries: [
         { key: "auto", value: 0, name: "Auto" },
         { key: "manual", value: 2, name: "Manual" },
@@ -557,7 +561,7 @@ describe("Symbol node", () => {
   it("should show why the entries of its enumeration did not load", async () => {
     const client = createTestClient();
     const { key: enumeration } = await client.enumerations.create({
-      name: "Mode",
+      name: `Mode ${id.create()}`,
       entries: [{ key: "auto", value: 0, name: "Auto" }],
     });
     const symbol = await createAsk(client, {

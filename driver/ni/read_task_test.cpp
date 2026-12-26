@@ -1853,7 +1853,10 @@ protected:
         Run &run,
         const bool data_saving_disabled = false
     ) {
-        auto task = synnax::task::Task{.name = name, .type = "ni_analog_read"};
+        auto task = synnax::task::Task{
+            .name = make_unique_channel_name(name),
+            .type = "ni_analog_read"
+        };
         ASSERT_NIL(this->rack.tasks.create(task));
         auto j = base_analog_config();
         j["data_saving_disabled"] = data_saving_disabled;

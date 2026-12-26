@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Log, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
 
@@ -50,7 +51,7 @@ export const renderLog = async (
 ) => {
   const created = await client.logs.create({
     project: await project(),
-    name: "Test Log",
+    name: uniqueName("Test Log"),
     ...logOverrides,
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({

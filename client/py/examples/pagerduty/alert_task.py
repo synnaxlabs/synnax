@@ -93,3 +93,7 @@ try:
 
 except KeyboardInterrupt:
     print("\nStopped by user")
+
+# Names are unique, so delete the task and the secret to let the example start again.
+client.tasks.delete(alert_task.key)
+client.secrets.delete(routing_key.key)

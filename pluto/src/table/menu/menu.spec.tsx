@@ -11,6 +11,7 @@ import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,10 +56,12 @@ describe("Table.Menu", () => {
 
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    const project = await client.projects.create({ name: "menu_project" });
+    const project = await client.projects.create({
+      name: `menu_project ${id.create()}`,
+    });
     const created = await client.tables.create({
       project: project.key,
-      name: "menu_table",
+      name: `menu_table ${id.create()}`,
       rows: [
         { key: "row-0", size: 36, cells: ["a", "b", "c"].map(textCell) },
         { key: "row-1", size: 36, cells: ["d", "e", "f"].map(textCell) },
@@ -162,7 +165,7 @@ describe("Table.Menu", () => {
     const { project } = await client.tables.retrieve({ key });
     const created = await client.tables.create({
       project,
-      name: "menu_table",
+      name: `menu_table ${id.create()}`,
       rows: rows.map((cells) => ({ size: 36, cells: cells.map(textCell) })),
       columns: rows[0].map(() => ({ size: 72 })),
     });

@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   videos: videoZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ videos: videoZ.array() });
 
@@ -129,11 +130,11 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(video: New, opts?: query.WriteOptions<Video[]>): Promise<Video>;
-  async create(videos: New[], opts?: query.WriteOptions<Video[]>): Promise<Video[]>;
+  async create(video: New, opts?: query.CreateOptions<Video[]>): Promise<Video>;
+  async create(videos: New[], opts?: query.CreateOptions<Video[]>): Promise<Video[]>;
   async create(
     videos: New | New[],
-    opts: query.WriteOptions<Video[]> = {},
+    opts: query.CreateOptions<Video[]> = {},
   ): Promise<Video | Video[]> {
     const isMany = Array.isArray(videos);
     const optimistic = array
@@ -148,7 +149,7 @@ export class Client extends actions.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/video/create",
-              { dispatchKey, videos: optimistic },
+              { dispatchKey, videos: optimistic, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

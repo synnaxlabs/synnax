@@ -13,6 +13,7 @@ package testutil
 import (
 	"context"
 	"strings"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -23,6 +24,29 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// Create stores ic in tx. It gives an ICD that has the name of ic another name first,
+// so the specs of one store can each create an ICD whose name their errors contain. The
+// tasks that read the renamed ICD do not see the change.
+func Create(ctx context.Context, tx gorp.Tx, icds *icd.Service, ic *icd.ICD) error {
+	var taken []icd.ICD
+	if err := icds.NewRetrieve().
+		Where(icd.Match(func(_ gorp.Context, _ icd.Retrieve, e *icd.ICD) (bool, error) {
+			return e.Name == ic.Name, nil
+		})).
+		Entries(&taken).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := gorp.WrapWriter[icd.Key, *icd.ICD](tx)
+	for _, old := range taken {
+		old.Name = uuid.New().String()
+		if err := w.Set(ctx, &old); err != nil {
+			return err
+		}
+	}
+	return icds.NewWriter(tx).Create(ctx, ic)
+}
 
 // ExpectStates checks that the states of f link the enumeration named name, read from
 // snap through enumerations. The enumeration holds the value and name of each of

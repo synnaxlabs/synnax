@@ -38,6 +38,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     icds: list[ICD]
+    rename_if_taken: bool = False
 
 
 _CreateResponse = _CreateRequest
@@ -56,6 +57,7 @@ class _ImportRequest(BaseModel):
     name: str = ""
     format: ImportFormat
     data: bytes
+    rename_if_taken: bool = False
 
     # Pydantic's base64 is the URL-safe alphabet, which the Core does not decode.
     @field_serializer("data")
@@ -98,13 +100,24 @@ class Client:
         name: str,
         messages: list[Message] | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = ...,
     ) -> ICD: ...
 
     @overload
-    def create(self, icds: ICD) -> ICD: ...
+    def create(
+        self,
+        icds: ICD,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> ICD: ...
 
     @overload
-    def create(self, icds: list[ICD]) -> list[ICD]: ...
+    def create(
+        self,
+        icds: list[ICD],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[ICD]: ...
 
     def create(
         self,
@@ -113,6 +126,7 @@ class Client:
         name: str = "",
         messages: list[Message] | None = None,
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> ICD | list[ICD]:
         """Create one or more ICDs.
 
@@ -122,6 +136,9 @@ class Client:
         :param messages: The messages of the ICD to create when ``icds`` is omitted.
         :param project: The key of the project that holds the ICD when ``icds`` is
             omitted. When None, the ICD is global.
+        :param rename_if_taken: Whether an ICD whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created ICD, or a list of created ICDs when ``icds`` is a list.
         :raises ValidationError: If an ICD with the same key exists, or if an ICD or one
             of its messages breaks a rule of its schema. Problems that ``check`` finds
@@ -136,7 +153,7 @@ class Client:
                     project=project,
                 )
             ]
-        req = _CreateRequest(icds=normalize(icds))
+        req = _CreateRequest(icds=normalize(icds), rename_if_taken=rename_if_taken)
         res = self._client.send("/icd/create", req, _CreateResponse)
         return res.icds[0] if is_single else res.icds
 
@@ -196,6 +213,7 @@ class Client:
         *,
         key: Key | None = None,
         name: str | None = None,
+        rename_if_taken: bool = False,
     ) -> ICD:
         """Import an interface control document file into an ICD. Give exactly one of
         key and name.
@@ -206,6 +224,9 @@ class Client:
             Messages and fields that match existing ones by name keep their keys.
         :param name: The name of a new ICD that the import creates to hold the
             messages. A file that fails to import creates no ICD.
+        :param rename_if_taken: Whether a new ICD whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The ICD after the import.
         :raises ValueError: If neither or both of key and name are given, or the name
             is empty.
@@ -220,6 +241,7 @@ class Client:
             name=name or "",
             format=format,
             data=data,
+            rename_if_taken=rename_if_taken,
         )
         return self._client.send("/icd/import", req, _ImportResponse).icd
 

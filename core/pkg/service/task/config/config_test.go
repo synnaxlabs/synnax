@@ -592,7 +592,8 @@ var _ = Describe("Service", func() {
 				})
 				key := MustSucceed(tasks.Create(ctx, resolving, data()))
 				MustSucceed2(resolving.Edit(ctx, db, key, "Pump", nil))
-				Expect(names).To(Equal([]string{testType, "Pump"}))
+				Expect(names).
+					To(Equal([]string{MustSucceed(tasks.Name(ctx, key)), "Pump"}))
 			})
 
 			It("Should give the hook the stored entry on an edit, and none on a create",

@@ -465,7 +465,7 @@ class TestClient:
         """Should retrieve only the schematics the project owns."""
         a = client.schematics.create(name="Child A", project=project.key)
         b = client.schematics.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         client.schematics.create(name="Other", project=other.key)
         retrieved = client.schematics.retrieve(projects=[project.key])
         assert {s.key for s in retrieved} == {a.key, b.key}
@@ -787,7 +787,7 @@ class TestSymbolClient:
             assert "manifest.json" in archive.namelist()
         imported = client.schematics.symbols.import_group(bundle)
         assert imported.key != parent_group.key
-        assert imported.name == parent_group.name
+        assert imported.name == f"{parent_group.name} (1)"
         symbols = client.schematics.symbols.retrieve(groups=imported.key)
         assert [s.name for s in symbols] == ["Inlet"]
 

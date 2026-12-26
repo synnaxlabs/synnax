@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -108,7 +109,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			}))
 			tops := make([]resource.ID, 2)
 			for i := range tops {
-				p := project.Project{Name: "top"}
+				p := project.Project{Name: uuid.New().String()}
 				Expect(moveDB.WithTx(ctx, func(tx gorp.Tx) error {
 					return projects.NewWriter(tx).Create(ctx, &p)
 				})).To(Succeed())
