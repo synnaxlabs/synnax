@@ -30,57 +30,24 @@ const releases = defineCollection({
 });
 
 /**
- * Loads the pages under a directory of src/docs. Each id is the page's route. A file
- * that starts with an underscore is a partial, not a page.
+ * The reference pages. Each id is the page's route. A file that starts with an
+ * underscore is a partial, not a page.
  */
-const pages = (dir: string) =>
-  glob({
-    pattern: [`${dir}/**/*.mdx`, "!**/_*"],
+const reference = defineCollection({
+  loader: glob({
+    pattern: ["reference/**/*.mdx", "!**/_*"],
     base: "./src/docs",
     generateId: ({ entry }) => entry.replace(/\.mdx$/, "").replace(/\/index$/, ""),
-  });
-
-const pageZ = z.object({
-  title: z.string(),
-  /** The page heading, when it differs from the title. */
-  heading: z.string().optional(),
-  description: z.string(),
-});
-
-const reference = defineCollection({
-  loader: pages("reference"),
-  schema: pageZ.extend({
+  }),
+  schema: z.object({
+    title: z.string(),
+    /** The page heading, when it differs from the title. */
+    heading: z.string().optional(),
+    description: z.string(),
     platforms: z.array(z.enum(platformChoice.PLATFORMS)).optional(),
     breadcrumbHidden: z.boolean().default(false),
     onThisPageHidden: z.boolean().default(false),
   }),
 });
 
-const blog = defineCollection({
-  loader: pages("blog"),
-  schema: pageZ.extend({
-    published: z.coerce.date(),
-    author: z.string().optional(),
-    authorImage: z.url().optional(),
-    authorLink: z.url().optional(),
-    /** The Open Graph image. Defaults to the Synnax card. */
-    image: z.url().optional(),
-    /** A full-width cover that holds the title, the description, and the byline. */
-    cover: z
-      .object({
-        /** The CDN id of the photo, as the docs `Image` component takes it. */
-        image: z.string(),
-        extension: z.enum(["png", "jpg", "jpeg", "webp"]).default("jpg"),
-        alt: z.string(),
-        /** The credit line under the photo. */
-        credit: z.string(),
-        /** A short line above the title. */
-        kicker: z.string().optional(),
-        /** The title as the cover sets it, one entry per line. */
-        lines: z.array(z.string()).min(1),
-      })
-      .optional(),
-  }),
-});
-
-export const collections = { releases, reference, blog };
+export const collections = { releases, reference };

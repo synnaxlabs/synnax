@@ -15,8 +15,8 @@ import { toPosix } from "@/util/filePath";
 describe("filePath", () => {
   describe("toPosix", () => {
     it("should join the segments of a platform path with /", () => {
-      expect(toPosix(path.join("blog", "introducing-arc", "index.mdx"))).toBe(
-        "blog/introducing-arc/index.mdx",
+      expect(toPosix(path.join("reference", "channels", "create.mdx"))).toBe(
+        "reference/channels/create.mdx",
       );
     });
 

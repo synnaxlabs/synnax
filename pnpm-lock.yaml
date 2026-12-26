@@ -1754,6 +1754,9 @@ importers:
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0
+      postcss:
+        specifier: 'catalog:'
+        version: 8.5.35
       satteri:
         specifier: 'catalog:'
         version: 0.11.7
@@ -2081,6 +2084,12 @@ importers:
 
   site/www:
     dependencies:
+      '@astrojs/markdown-satteri':
+        specifier: 'catalog:'
+        version: 0.5.0
+      '@astrojs/mdx':
+        specifier: 'catalog:'
+        version: 8.2.0(@astrojs/markdown-satteri@0.5.0)(astro@7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@astrojs/react':
         specifier: 'catalog:'
         version: 7.1.10(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -2096,6 +2105,9 @@ importers:
       '@synnaxlabs/site-common':
         specifier: 'catalog:'
         version: link:../common
+      '@synnaxlabs/x':
+        specifier: 'catalog:'
+        version: link:../../x/ts
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
@@ -2124,12 +2136,12 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../../configs/ts
-      '@synnaxlabs/x':
-        specifier: 'catalog:'
-        version: link:../../x/ts
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/hast':
+        specifier: 'catalog:'
+        version: 3.0.5
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
@@ -2145,6 +2157,12 @@ importers:
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
+      gray-matter:
+        specifier: 'catalog:'
+        version: 4.0.3
+      hast-util-from-html:
+        specifier: 'catalog:'
+        version: 2.1.0
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0

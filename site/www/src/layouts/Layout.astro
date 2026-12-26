@@ -8,19 +8,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/styles/reset.css";
 import "@/styles/main.css";
 import Header from "@/components/Header.astro";
 import Footer from "@synnaxlabs/site-common/Footer.astro";
 import Head from "@synnaxlabs/site-common/Head.astro";
+import type { ComponentProps } from "astro/types";
 import Analytics from "@synnaxlabs/site-common/Analytics.astro";
 
-interface Props {
+interface Props extends Pick<
+    ComponentProps<typeof Head>,
+    "image" | "imageAlt" | "article"
+> {
     /** The page title, before " | Synnax". The home page leaves it unset. */
     title?: string;
     description: string;
 }
 
-const { title, description } = Astro.props;
+const { title, description, image, imageAlt, article } = Astro.props;
 const HOME_TITLE = "Synnax | Hardware data acquisition, control, and analysis";
 const fullTitle = title == null ? HOME_TITLE : `${title} | Synnax`;
 // Query strings and trailing slashes must not split a page into duplicates.
@@ -43,6 +48,7 @@ const FOOTER_COLUMNS = [
         title: "Resources",
         links: [
             { label: "Documentation", href: "https://docs.synnaxlabs.com/reference" },
+            { label: "Blog", href: "/blog" },
             { label: "Reliability", href: "https://docs.synnaxlabs.com/reliability/" },
             { label: "Sponsorships", href: "/sponsorships" },
         ],
@@ -62,7 +68,20 @@ const FOOTER_COLUMNS = [
 <!doctype html>
 <html lang="en">
     <head>
-        <Head title={fullTitle} description={description} canonical={canonical} />
+        <Head
+            title={fullTitle}
+            description={description}
+            canonical={canonical}
+            image={image}
+            imageAlt={imageAlt}
+            article={article}
+        />
+        <link
+            rel="alternate"
+            type="application/rss+xml"
+            title="Synnax blog"
+            href="/blog/rss.xml"
+        />
         <slot name="head" />
     </head>
     <body>

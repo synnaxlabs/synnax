@@ -54,8 +54,8 @@ const root = rootOf(version);
                     </Button.Button>
                     <Button.Button
                         variant="text"
-                        className={`nav-link ${url.includes("blog") ? "nav-link--active" : ""}`}
-                        href={`${root}/blog/`}
+                        className="nav-link"
+                        href="https://www.synnaxlabs.com/blog"
                     >
                         Blog
                     </Button.Button>
@@ -95,7 +95,10 @@ const root = rootOf(version);
                         <a href="/reference/" class="mobile-drawer-link">
                             Reference
                         </a>
-                        <a href={`${root}/blog/`} class="mobile-drawer-link">
+                        <a
+                            href="https://www.synnaxlabs.com/blog"
+                            class="mobile-drawer-link"
+                        >
                             Blog
                         </a>
                         <a href={`${root}/releases/`} class="mobile-drawer-link">

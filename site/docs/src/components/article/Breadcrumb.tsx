@@ -18,8 +18,8 @@ export interface BreadcrumbProps {
   title?: string;
 }
 
-// The top-level sections, which no nav group names.
-const SECTIONS: Record<string, string> = { "/blog": "Blog", "/reference": "Reference" };
+// The top-level section, which no nav group names.
+const SECTIONS: Record<string, string> = { "/reference": "Reference" };
 
 // A fully backticked title shows as code in the last segment.
 const codeTitle = (title?: string): string | null => {
@@ -28,7 +28,7 @@ const codeTitle = (title?: string): string | null => {
   return segments[0].text;
 };
 
-// A page outside the nav, such as a blog post, names its last segment with its title.
+// A page outside the nav names its last segment with its title.
 // Lyra lays out a lone element with no children as an icon, so the title sits in a
 // span. A route with no name fails the build, since a name guessed from the slug loses
 // its casing.

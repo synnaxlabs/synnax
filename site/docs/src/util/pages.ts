@@ -16,13 +16,12 @@ export interface Page {
   route: string;
   title: string;
   description: string;
-  published?: Date;
 }
 
 const toPage = ({
   id,
   data: { title, heading, description },
-}: CollectionEntry<"reference" | "blog">): Page => ({
+}: CollectionEntry<"reference">): Page => ({
   route: `/${id}`,
   title: (heading ?? title).replace(/`/g, ""),
   description,
@@ -31,17 +30,8 @@ const toPage = ({
 /** Every published docs page. */
 export const PAGES: Page[] = [
   ...(await getCollection("reference")).map(toPage),
-  ...(await getCollection("blog")).map((post) => ({
-    ...toPage(post),
-    published: post.data.published,
-  })),
   NOTES_PAGE,
 ].sort(compare.by((p) => p.route));
-
-/** The blog posts, newest first. */
-export const POSTS: Page[] = PAGES.filter(({ route }) =>
-  route.startsWith("/blog/"),
-).sort(compare.reverse(compare.by((p) => p.published?.toISOString() ?? "")));
 
 /**
  * Every route a search engine should index. The other Astro pages redirect or rewrite
@@ -49,7 +39,6 @@ export const POSTS: Page[] = PAGES.filter(({ route }) =>
  */
 export const ROUTES: string[] = [
   ...PAGES.map(({ route }) => route),
-  "/blog",
   "/privacy-policy",
   "/reliability",
   "/terms-of-service",

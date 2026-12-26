@@ -9,13 +9,16 @@
 
 import { sitemap } from "@synnaxlabs/site-common/sitemap";
 
+import { POSTS } from "@/util/posts";
+
 export const prerender = true;
 
 // The 404 page answers every path that has no page, so it has no address of its own.
 const ROUTES = Object.keys(import.meta.glob("/src/pages/**/*.astro"))
   .map(
-    (file) => file.replace(/^\/src\/pages/, "").replace(/(index)?\.astro$/, "") || "/",
+    (file) =>
+      file.replace(/^\/src\/pages/, "").replace(/(\/index)?\.astro$/, "") || "/",
   )
-  .filter((route) => route !== "/404");
+  .filter((route) => route !== "/404" && !route.includes("["));
 
-export const GET = sitemap(ROUTES);
+export const GET = sitemap([...ROUTES, ...POSTS.map(({ route }) => route)]);

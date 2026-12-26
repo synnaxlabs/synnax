@@ -13,6 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Progress } from "@synnaxlabs/lyra/progress";
 import type { DetailedHTMLProps, ReactElement, VideoHTMLAttributes } from "react";
 
+import { fixed } from "../scheme/fixed";
 import { CDN } from "./cdn";
 import { playback } from "./playback";
 import videos from "./videos.json";
@@ -61,6 +62,7 @@ export const Video = ({
       `no version of video ${id}: add an entry to studio/videos.ts, then run pnpm upload ${id} in studio/`,
     );
   const { version, width, height } = uploaded;
+  const scheme = fixed();
   // The time fragment makes iOS Safari render the first frame before playback.
   const src = (theme?: string): string => `${CDN.video(id, version, theme)}#t=0.001`;
   return (
@@ -75,8 +77,10 @@ export const Video = ({
         style={{ aspectRatio: `auto ${width} / ${height}`, ...style }}
         {...rest}
       >
-        {themed && <source src={src("dark")} media={playback.DARK} type="video/mp4" />}
-        <source src={src(themed ? "light" : undefined)} type="video/mp4" />
+        {themed && scheme == null && (
+          <source src={src("dark")} media={playback.DARK} type="video/mp4" />
+        )}
+        <source src={src(themed ? (scheme ?? "light") : undefined)} type="video/mp4" />
       </video>
       <div className="docs-video__play" aria-hidden>
         <Icon.Play />

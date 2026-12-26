@@ -23,8 +23,7 @@ import { rootOf } from "@/util/version";
 import VersionBanner from "@/components/version/Banner.astro";
 import { VERSION } from "@/version";
 const {
-    frontmatter: { title, heading, description, image },
-    article,
+    frontmatter: { title, heading, description },
 } = Astro.props;
 // Query strings (the ?client= switcher) and trailing slashes must not split a page
 // into duplicates.
@@ -60,7 +59,7 @@ const FOOTER_COLUMNS = [
     {
         title: "Resources",
         links: [
-            { label: "Blog", href: `${root}/blog/` },
+            { label: "Blog", href: "https://www.synnaxlabs.com/blog" },
             { label: "Releases", href: `${root}/releases/` },
             { label: "Reliability", href: `${root}/reliability/` },
             { label: "GitHub", href: "https://github.com/synnaxlabs/synnax" },
@@ -86,16 +85,14 @@ const FOOTER_COLUMNS = [
             title={fullTitle}
             description={description}
             canonical={canonicalUrl}
-            image={image || undefined}
             imageAlt={cleanTitle || "Synnax"}
-            article={article}
             unindexed={VERSION != null && VERSION.status !== "latest"}
         />
         <link
             rel="alternate"
             type="application/rss+xml"
             title="Synnax blog"
-            href={`${root}/blog/rss.xml`}
+            href="https://www.synnaxlabs.com/blog/rss.xml"
         />
         <ClientRouter />
         <Mark />
@@ -119,6 +116,7 @@ const FOOTER_COLUMNS = [
         import { playback } from "@synnaxlabs/site-common/media/playback";
         import { collapse } from "@/components/nav/collapse";
         import { onThisPage } from "@synnaxlabs/site-common/outline/onThisPage";
+        import { bindHeadingAnchors } from "@synnaxlabs/site-common/util/headingAnchor";
         import { sidebar } from "@/components/nav/sidebar";
         import { choice as platformChoice } from "@/components/platform/choice";
         import { sync } from "@/components/tabs/sync";
@@ -136,29 +134,14 @@ const FOOTER_COLUMNS = [
             platform: platformChoice.QUERY,
             context: {},
         });
-        const bindClickHandlersToHeadingAnchors = () => {
-            const anchors =
-                document.querySelectorAll<HTMLAnchorElement>(".heading-anchor");
-            anchors.forEach((anchor) => {
-                if (anchor.previousElementSibling?.classList.contains("no-link"))
-                    anchor.style.display = "none";
-                anchor.addEventListener("click", () => {
-                    const url = window.location.href;
-                    const newUrl = url.split("#")[0];
-                    const hash = anchor.getAttribute("href");
-                    navigator.clipboard.writeText(newUrl + hash);
-                });
-            });
-        };
-
         addCodeButtonListeners();
         startUpdatingIframeHref();
-        bindClickHandlersToHeadingAnchors();
+        bindHeadingAnchors();
         startPinningHashTarget();
         document.addEventListener("astro:after-swap", () => {
             addCodeButtonListeners();
             startUpdatingIframeHref();
-            bindClickHandlersToHeadingAnchors();
+            bindHeadingAnchors();
         });
     </script>
 </html>
