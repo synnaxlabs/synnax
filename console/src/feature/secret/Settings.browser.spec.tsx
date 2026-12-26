@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -234,6 +235,18 @@ describe("Secret.Secrets", () => {
     await screen.findByText("Replace value");
   });
 
+  it("copies a secret as JSON without its value", async () => {
+    const writeText = stubClipboardWriteText();
+    const s = await createSecret(client, createdSecrets);
+    await renderSecrets();
+    await openContextMenu(s.name);
+    await clickAndSettle("Copy as JSON");
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    const copied = JSON.parse(writeText.mock.calls[0][0]);
+    expect(copied).toMatchObject({ key: s.key, name: s.name });
+    expect(copied).not.toHaveProperty("value");
+  });
+
   it("offers no replacement for a file secret", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     const s = await client.secrets.create({
@@ -375,6 +388,7 @@ describe("Secret.Secrets", () => {
     }
     await openContextMenu(b.name);
     expect(screen.queryByText("Rename")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
     await clickAndSettle("Delete");
     fireEvent.click(findButton("Delete"));
     await waitFor(async () => {

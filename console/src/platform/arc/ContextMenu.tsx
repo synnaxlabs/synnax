@@ -43,6 +43,9 @@ export interface ContextMenuProps {
 
 const toResource = Tree.toResource("arc");
 
+const retrieve: Tree.Retrieve = async (client, key) =>
+  await client.arcs.retrieve({ key });
+
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
 /** The menu for Arcs, wherever an Arc shows. */
@@ -132,11 +135,17 @@ export const ContextMenu = ({
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />
       {single != null && (
-        <Link.CopyContextMenuItem
-          onClick={() =>
-            handleLink({ name: single.name, resourceID: arc.resourceID(single.key) })
-          }
-        />
+        <>
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({ name: single.name, resourceID: arc.resourceID(single.key) })
+            }
+          />
+          <Tree.CopyJSONContextMenuItem
+            resource={toResource(single)}
+            retrieve={retrieve}
+          />
+        </>
       )}
       {extraMenuItems}
       <Menu.Divider />
