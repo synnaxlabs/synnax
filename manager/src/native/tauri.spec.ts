@@ -28,7 +28,7 @@ const SNAPSHOT = {
     version: "0.63.0",
     data: "/Library/Application Support/synnax-core/data",
     phase: "stopped",
-    step: "driver",
+    step: "serve",
     process: 412,
     started: String(STARTED),
     updated: String(STARTED),

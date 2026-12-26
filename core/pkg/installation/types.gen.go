@@ -43,7 +43,8 @@ func (p Phase) IsValid() bool {
 	}
 }
 
-// Step is a step of the start of a Core, in the order that the Core takes them.
+// Step is a step of the start of a Core, in the order that the Core takes them. A Core
+// that reached serve served, and then its start is over.
 type Step string
 
 const (
@@ -52,13 +53,14 @@ const (
 	StepServices Step = "services"
 	StepPort     Step = "port"
 	StepDriver   Step = "driver"
+	StepServe    Step = "serve"
 )
 
 // IsValid reports whether s is one of the defined Step
 // values.
 func (s Step) IsValid() bool {
 	switch s {
-	case StepConfig, StepData, StepServices, StepPort, StepDriver:
+	case StepConfig, StepData, StepServices, StepPort, StepDriver, StepServe:
 		return true
 	default:
 		return false
@@ -564,6 +566,9 @@ func (u *Activity) SetBase(base BaseActivity) {
 type Address struct {
 	// Host is the host that the Core listens on.
 	Host string `json:"host" msgpack:"host"`
+	// NetworkHost is the name of this computer on its network. It is set when other
+	// computers can connect and host does not name this computer.
+	NetworkHost *string `json:"network_host,omitzero" msgpack:"network_host,omitempty"`
 	// Port is the port that the Core listens on.
 	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
@@ -880,10 +885,10 @@ type Info struct {
 	// UpdateBlocks are the reasons why this Console cannot update the Core now. It is
 	// empty when it can.
 	UpdateBlocks []UpdateBlock `json:"update_blocks" msgpack:"update_blocks"`
-	// UndoneVersion is the version whose update failed after it opened the data, so the
-	// Core undid it. The Core refuses that version until someone runs `synnax update
-	// retry` on its computer. It is absent when there is none.
-	UndoneVersion *string `json:"undone_version,omitzero" msgpack:"undone_version,omitempty"`
+	// RefusedVersion is the version whose update failed after it opened the data, so
+	// the Core undid it. The Core refuses that version until someone runs `synnax
+	// update retry` on its computer. It is absent when there is none.
+	RefusedVersion *string `json:"refused_version,omitzero" msgpack:"refused_version,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

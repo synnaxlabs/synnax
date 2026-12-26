@@ -76,6 +76,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -2012,6 +2013,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Calculation", resource.TypeCalculation),
 		Entry("Channel", resource.TypeChannel),
 		Entry("Color", resource.TypeColor),
+		Entry("Commit", resource.TypeCommit),
 		Entry("Enumeration", resource.TypeEnumeration),
 		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
 		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
@@ -2022,6 +2024,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
+		Entry("LogixController", resource.TypeLogixController),
 		Entry("MqttBroker", resource.TypeMqttBroker),
 		Entry("ModbusServer", resource.TypeModbusServer),
 		Entry("NiChassis", resource.TypeNIChassis),
@@ -2250,6 +2253,28 @@ var _ = Describe("Resource search", Ordered, func() {
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump cluster",
 			Types: []resource.Type{resource.TypeKafkaCluster},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
+	It("Should find Logix controllers by name", func(ctx SpecContext) {
+		c := logixcontroller.Controller{
+			Key:     uuid.New(),
+			Rack:    layer.Rack.EmbeddedKey,
+			Name:    "Turbine PLC",
+			Address: net.Address{Host: "turbine"},
+			Path:    "1,0",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[logixcontroller.Key, *logixcontroller.Controller]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "turbine",
+			Types: []resource.Type{resource.TypeLogixController},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID

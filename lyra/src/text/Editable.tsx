@@ -306,6 +306,8 @@ export const Editable = ({
     // Not scrollTo: WebKit ignores it until the field lays out again after a reflow.
     return () => {
       el.scrollLeft = 0;
+      // The selection of the edit goes with the text it covers.
+      el.replaceChildren(el.textContent);
     };
   }, [editable]);
 

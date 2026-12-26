@@ -17,6 +17,7 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import { inspector } from "@/inspector";
 import { binding } from "@/inspector/binding";
+import { project } from "@/project";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { PushStreamer } from "@/testutil";
@@ -531,6 +532,7 @@ describe("The channel client binding", () => {
       protocol: "http",
     });
     const codec = binary.JSON_CODEC;
+    const file = new HTTPClient({ endpoint, codec });
     const batches = new batch.Client(unary);
     const channels = new channel.Client({
       cache,
@@ -546,12 +548,14 @@ describe("The channel client binding", () => {
           throw new Error("Unexpected move");
         }),
       }),
+      projects: new project.Client({ unary, file, cache }),
       framer: new framer.Client({
         unary,
         stream: new WebSocketClient({ endpoint, codec }),
-        file: new HTTPClient({ endpoint, codec }),
+        file,
         retrieveChannels: async () => [],
         retrieveTopLevel: async () => [],
+        lookUpProject: async () => "",
       }),
     });
     config.bind = (key, changed) => channels[binding.selection](key, changed);

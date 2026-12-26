@@ -19,13 +19,14 @@ import {
   type Where,
 } from "@/ethercat/master/types.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Master, Where, "groups" | "grouped">;
+export type Lines = filter.Lines<Master, Where, "groups" | "grouped" | "projects">;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Master,
@@ -66,6 +67,8 @@ const inputsShape = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the masters in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /** projects matches the masters in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
 };
 type InputsShape = typeof inputsShape;
 interface Inputs extends InputsShape {}
@@ -108,6 +111,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "rack",
         "groups",
         "grouped",
+        "projects",
       ]),
     );
 
@@ -118,6 +122,7 @@ export const LIST_FIELDS: readonly string[] = [
   "name",
   "interface",
   "group",
+  "project",
 ];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(

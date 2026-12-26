@@ -11,7 +11,6 @@ import "@/table/Table.css";
 
 import type { table } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
@@ -19,7 +18,7 @@ import { box, direction, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
-import type { RowLayout } from "@/table/queries";
+import { coverageOf, type RowLayout } from "@/table/layout";
 import { transform } from "@/table/shift";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -63,17 +62,8 @@ export const Columns = ({
   onMovePress,
   shifts,
 }: ColumnsProps): ReactElement => {
-  const cellToCol = new Map<string, number>();
-  for (const row of rows) row.cells.forEach((k, i) => cellToCol.set(k, i));
-  const selectedCols = new Set<number>();
-  for (const k of selected) {
-    const idx = cellToCol.get(k);
-    if (idx !== undefined) selectedCols.add(idx);
-  }
-  const selectedSet = new Set(selected);
-  const allSelected =
-    rows.some((r) => r.cells.length > 0) &&
-    rows.every((r) => r.cells.every((k) => selectedSet.has(k)));
+  const { touched, whole } = coverageOf(rows, selected);
+  const allSelected = rows.length > 0 && whole.rows.length === rows.length;
   return (
     <tr className={CSS.cls(CSS.BE("table", "row"), CSS.BE("table", "col-resizer"))}>
       <td
@@ -88,7 +78,7 @@ export const Columns = ({
           index={i}
           itemKey={col.key}
           value={col.size}
-          selected={selectedCols.has(i)}
+          selected={touched.columns.includes(i)}
           editable={editable}
           onResizeStart={onResizeStart}
           onFit={onFit}
@@ -102,6 +92,16 @@ export const Columns = ({
 };
 Columns.displayName = "Indicator.Columns";
 
+/** A drag of the edge of a row or column. */
+export interface Resize {
+  /** Shows the sizes after a drag of this distance, in px. */
+  show: (by: number) => void;
+  /** Stores the last sizes shown. */
+  commit: () => void;
+  /** Goes back to the sizes from before the drag. */
+  cancel: () => void;
+}
+
 export interface ItemProps {
   direction: direction.Direction;
   index: number;
@@ -110,11 +110,8 @@ export interface ItemProps {
   value: number;
   editable: boolean;
   selected?: boolean;
-  /**
-   * Starts a drag of the edge of the row or column with the given key.
-   * @returns the function that takes each new size of that row or column.
-   */
-  onResizeStart: (key: string) => (size: number) => void;
+  /** Starts a drag of the edge of the row or column with the given key. */
+  onResizeStart: (key: string) => Resize;
   /** Handles a double click on the edge, which fits the size to the content. */
   onFit?: (key: string) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
@@ -140,16 +137,14 @@ export const Item = ({
   onMovePress,
   shift = 0,
 }: ItemProps): ReactElement => {
-  const valueRef = useSyncedRef(value);
-  const dragRef = useRef<{ from: number; resize: (size: number) => void } | null>(null);
+  const resizeRef = useRef<Resize | null>(null);
   const onDragStart = Cursor.useDrag({
     onStart: () => {
-      dragRef.current = { from: valueRef.current, resize: onResizeStart(itemKey) };
+      resizeRef.current = onResizeStart(itemKey);
     },
-    onMove: (b: box.Box) => {
-      const drag = dragRef.current;
-      drag?.resize(drag.from + box.dim(b, dir, true));
-    },
+    onMove: (b: box.Box) => resizeRef.current?.show(box.dim(b, dir, true)),
+    onEnd: () => resizeRef.current?.commit(),
+    onCancel: () => resizeRef.current?.cancel(),
   });
   const dim = direction.dimension(dir);
   const style = { [dim]: value, transform: transform(xy.construct(dir, shift)) };

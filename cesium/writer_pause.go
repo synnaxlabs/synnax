@@ -505,6 +505,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		lastCommit: first,
 		start:      first,
 		fresh:      true,
+		started:    w.started,
 		syncClock:  w.syncClock,
 		lock:       w.lock,
 		due:        w.due,

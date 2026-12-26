@@ -529,6 +529,7 @@ mod tests {
     #[test]
     fn asks_for_what_the_core_knows() {
         let contract = &contract()["windows"];
+        assert_eq!(contract["state_folder"], state_dir().to_str().unwrap());
         assert_eq!(contract["pipe"], PIPE);
         let commands: Vec<_> = changes().into_iter().map(command).collect();
         assert_eq!(contract["commands"], serde_json::json!(commands));

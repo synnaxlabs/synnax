@@ -65,8 +65,8 @@ export interface Drawn {
 
 /** @returns the time on a clock, with its date when that is not the date of now. */
 export const clockOf = (time: TimeStamp, now: TimeStamp, precise: boolean): string => {
-  const today = time.toString("date", "local") === now.toString("date", "local");
-  if (today) return time.toString(precise ? "preciseTime" : "time", "local");
+  if (time.isSameDay(now, "local"))
+    return time.toString(precise ? "preciseTime" : "time", "local");
   return time.toString(precise ? "preciseDate" : "dateTime", "local");
 };
 
