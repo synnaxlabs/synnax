@@ -386,7 +386,7 @@ describe("Schematic Slice", () => {
           viewport: { position: { x: 10, y: 20 }, zoom: 3 },
         }),
       );
-      const viewport = read(Schematic.useGetViewport);
+      const { viewport } = read(Schematic.useGet);
       expect(viewport.position).toEqual({ x: 10, y: 20 });
       expect(viewport.zoom).toBe(3);
       expect(viewport.mode).toBe(Schematic.ZERO_STATE.viewport.mode);
@@ -395,7 +395,7 @@ describe("Schematic Slice", () => {
     it("should set the viewport mode without touching position or zoom", () => {
       store.dispatch(Schematic.create({ key: KEY }));
       store.dispatch(Schematic.setViewportMode({ key: KEY, mode: "pan" }));
-      const viewport = read(Schematic.useGetViewport);
+      const { viewport } = read(Schematic.useGet);
       expect(viewport.mode).toBe("pan");
       expect(viewport.position).toEqual(Schematic.ZERO_STATE.viewport.position);
     });

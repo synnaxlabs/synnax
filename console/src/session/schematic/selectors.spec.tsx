@@ -104,13 +104,6 @@ describe("schematic getters", () => {
     expect(result.current()).toEqual(Schematic.ZERO_STATE);
     expect(result.current({ key: KEY })).toEqual(customState);
   });
-
-  it("should read the viewport", () => {
-    const { result } = renderHook(() => Schematic.useGetViewport(), {
-      wrapper: wrapperFor(createCustomStore(), KEY),
-    });
-    expect(result.current()).toEqual(customState.viewport);
-  });
 });
 
 describe("schematic selector hooks", () => {
@@ -139,7 +132,6 @@ describe("schematic selector hooks", () => {
 
   it.each<[string, () => unknown, unknown]>([
     ["the selected elements", Schematic.useSelectSelected, ["a", "b"]],
-    ["the control status", Schematic.useSelectControlStatus, "acquired"],
     ["whether control is acquired", Schematic.useSelectControlIsAcquired, true],
     ["the control authority", Schematic.useSelectAuthority, 250],
     ["the active toolbar tab", Schematic.useSelectActiveToolbarTab, "properties"],
