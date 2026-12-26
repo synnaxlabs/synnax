@@ -364,8 +364,7 @@ func memberPath(state *scope, keys []string) []int {
 // resolveTransitions resolves the `on` handle of each transition to a node, an output
 // ordinal, and a dense markedFlags index, so the hot path needs no lookup. A sequential
 // scope also gets the transitions of each step, so transitions sourced in inactive
-// steps
-// are skipped.
+// steps are skipped.
 func (b *builder) resolveTransitions(state *scope, transitions []ir.Transition) {
 	// Only steps own transitions; trailing strata variable nodes stay external.
 	stepOf := make(map[*node]int)
@@ -396,6 +395,7 @@ func (b *builder) resolveTransitions(state *scope, transitions []ir.Transition) 
 			output:     oIdx,
 			mark:       out.markHandleIdx,
 			continuous: irT.Kind == ir.EdgeKindContinuous,
+			step:       -1,
 		})
 		t := &state.transitions[len(state.transitions)-1]
 		switch target := irT.Target.Variant.(type) {

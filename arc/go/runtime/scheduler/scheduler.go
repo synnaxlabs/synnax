@@ -347,7 +347,10 @@ func (s *Scheduler) evaluateExits(ss *scope) {
 // fires reports whether t has a fresh mark and, unless it is continuous, a truthy
 // output. A firing transition consumes its mark.
 func (s *Scheduler) fires(t *transition) bool {
-	if s.markedFlags[t.mark] == 0 || !t.continuous && !t.on.IsOutputTruthy(t.output) {
+	if s.markedFlags[t.mark] == 0 {
+		return false
+	}
+	if !t.continuous && !t.on.IsOutputTruthy(t.output) {
 		return false
 	}
 	s.markedFlags[t.mark] = 0

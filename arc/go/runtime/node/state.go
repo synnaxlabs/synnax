@@ -12,7 +12,6 @@ package node
 import (
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
@@ -103,8 +102,7 @@ func (s *ProgramState) Node(key string) *State {
 func (s *ProgramState) bindInput(key string, p types.Param) input {
 	target := ir.Handle{Node: key, Param: p.Name}
 	edge, found := s.ir.Edges.FindByTarget(target)
-	switch p.Type.Kind {
-	case types.KindChan:
+	if p.Type.Kind == types.KindChan {
 		// A channel input is a reference resolved by key in the host functions, not
 		// a value stream. It carries no data series and never gates execution.
 		return input{
@@ -112,7 +110,8 @@ func (s *ProgramState) bindInput(key string, p types.Param) input {
 			source:    s.outputs[edge.Source],
 			rearm:     s.rearmRule(key, edge.Source.Node),
 		}
-	case types.KindVarRef:
+	}
+	if p.Type.Kind == types.KindVarRef {
 		// A var input names its variable's node in Type.Name. It binds that
 		// node's output slot directly: no edge, never gates or wakes.
 		src := ir.Handle{Node: p.Type.Name, Param: ir.DefaultOutputParam}
@@ -565,10 +564,7 @@ var ErrInputNotFound = errors.New("input not found")
 // the node has no such param. Resolve at construction so wiring mistakes fail at
 // load.
 func (s *State) ResolveInput(name string) (int, error) {
-	idx := slices.IndexFunc(
-		s.params,
-		func(p types.Param) bool { return p.Name == name },
-	)
+	idx := s.params.GetIndex(name)
 	if idx < 0 {
 		return 0, errors.Wrapf(ErrInputNotFound, "node has no input named %q", name)
 	}
