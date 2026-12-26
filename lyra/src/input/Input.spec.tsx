@@ -107,6 +107,22 @@ describe("Input", () => {
         expect(onChange).toHaveBeenCalledWith("test");
       });
 
+      it("should add a line on Enter and commit on Mod+Enter in an area", () => {
+        const onChange = vi.fn();
+        render(<Input.Text area value="" onChange={onChange} onlyChangeOnBlur />);
+        const input = screen.getByRole<HTMLTextAreaElement>("textbox");
+        act(() => input.focus());
+        fireEvent.change(input, { target: { value: "one" } });
+        // An unprevented Enter lets the browser add the line.
+        expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+        expect(document.activeElement).toBe(input);
+        expect(onChange).not.toHaveBeenCalled();
+        fireEvent.change(input, { target: { value: "one\ntwo" } });
+        fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+        expect(document.activeElement).not.toBe(input);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("one\ntwo");
+      });
+
       it("should discard typed text on Esc and show the stored value", () => {
         const onChange = vi.fn();
         render(<Input.Text value="stored" onChange={onChange} onlyChangeOnBlur />);

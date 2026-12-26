@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact } from "@synnaxlabs/client";
+import { channel, impact, query } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Channel } from "@synnaxlabs/pluto";
+import { Channel, Synnax } from "@synnaxlabs/pluto";
 
 import { Impact } from "@/platform/impact";
 import { Panel } from "@/platform/panel";
@@ -21,13 +21,25 @@ interface TabQuery {
 // A tab keys every resource by text, and a channel key is a number.
 const queryOf = ({ key }: TabQuery) => ({ key: Number(key) });
 
-const useName = (query: TabQuery): string => Channel.useName(queryOf(query));
+const useEnsure = (tab: TabQuery): void => Channel.useEnsure(queryOf(tab));
+
+const useName = (tab: TabQuery): string => Channel.useName(queryOf(tab));
+
+const useTombstone = (tab: TabQuery) => Channel.useTombstone(queryOf(tab));
+
+const useIsNameFixed = (tab: TabQuery): boolean =>
+  Channel.useResult(queryOf(tab)).data?.builtin ?? true;
 
 const useRename = () => {
   const plan = Impact.useDialog();
+  const client = Synnax.use();
   return {
-    update: ({ key, name }: TabQuery & { name: string }): void =>
-      void plan({ change: impact.renameChannel(Number(key), name), names: [name] }),
+    update: async ({ key, name }: TabQuery & { name: string }): Promise<boolean> => {
+      const ch = client?.channels.watch(Number(key)).getCached();
+      const change = impact.renameChannel(Number(key), name);
+      const names = [query.isLive(ch) ? ch.name : name];
+      return (await plan({ change, names })) != null;
+    },
   };
 };
 
@@ -40,16 +52,10 @@ const TAB = {
   Icon: Icon.Channel,
   iconKey: "channel",
   Name: Panel.createEditableTabName(
-    {
-      useEnsure: (query) => Channel.useEnsure(queryOf(query)),
-      useName,
-      useRename,
-    },
+    { useEnsure, useName, useRename, useIsNameFixed },
     <Icon.Channel />,
   ),
-  Guard: Panel.createGuard({
-    useTombstone: (query) => Channel.useTombstone(queryOf(query)),
-  }),
+  Guard: Panel.createGuard({ useTombstone }),
 } satisfies Panel.Tab;
 
 export const TABS = {

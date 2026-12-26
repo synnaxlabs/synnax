@@ -26,10 +26,13 @@ export interface Result {
   readonly output?: channel.Key;
 }
 
+/** The use that a refresh looks for, by its record and its direction. */
+export interface Target extends Pick<channel.Use, "id" | "direction"> {}
+
 export interface Handle {
   readonly current: Result | Error | undefined;
   /** Check that the returned object is still current immediately before dispatch. */
-  refresh: (target?: Pick<channel.Use, "id" | "direction">) => Promise<Result | undefined>;
+  refresh: (target?: Target) => Promise<Result | undefined>;
   close: () => void;
 }
 
@@ -111,7 +114,7 @@ const open = (
 
   const read = async (
     valid: () => boolean,
-    target?: Pick<channel.Use, "id" | "direction">,
+    target?: Target,
   ): Promise<Result | undefined> => {
     const found = await source.read(true);
     if (!valid()) return;
@@ -161,7 +164,7 @@ const open = (
   };
 
   const refresh = async (
-    target?: Pick<channel.Use, "id" | "direction">,
+    target?: Target,
     background = false,
   ): Promise<Result | undefined> => {
     if (closed) return;

@@ -256,6 +256,41 @@ describe("Uses", () => {
     await closed;
   });
 
+  it("should refetch only the watched records whose uses the caller picks", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const cache = new query.Cache({ openStreamer: async () => new PushStreamer() });
+    const stored: Record<string, string[]> = { a: ["x"], b: ["y"], c: ["x"] };
+    const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> =>
+      keys.map((key) => ({ key, uses: stored[key] })),
+    );
+    const uses = createUses(cache, { retrieve });
+    await uses.fetch({ keys: ["a", "b", "c"], includeUses: true });
+    uses.trigger.attach(
+      { keys: ["a", "b"], includeUses: true },
+      () => {},
+      () => ["a", "b"],
+    );
+    await cache.ensureStreaming();
+    await vi.advanceTimersByTimeAsync(200);
+    retrieve.mockClear();
+    uses.refresh((held) => held.includes("z"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retrieve).not.toHaveBeenCalled();
+    stored.a = ["x2"];
+    uses.refresh((held) => held.includes("x"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(retrieve.mock.calls.map(([{ keys }]) => keys)).toEqual([["a"]]);
+    expect(uses.usesOf("a")).toEqual(["x2"]);
+    // Nothing watches c, so it holds no uses that could be stale.
+    expect(uses.usesOf("c")).toBeUndefined();
+    const closed = cache.close();
+    await vi.advanceTimersByTimeAsync(5);
+    await closed;
+  });
+
   it("should keep the uses of the last change when an earlier refetch replies late", async () => {
     // The refetch throttle runs on fake time, so the spec sets each gap.
     vi.useFakeTimers();

@@ -221,7 +221,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
   return (
     <Form.Form<typeof Ranger.formSchema> {...form}>
       <RecordPage.Header
-        crumbs={range.parent != null && <Crumbs rangeKey={range.parent} />}
+        crumbs={range.parent == null ? undefined : <Crumbs rangeKey={range.parent} />}
         actions={
           <>
             {canPlot && (

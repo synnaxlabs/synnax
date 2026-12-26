@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, impact } from "@synnaxlabs/client";
+import { channel, impact, PathError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -16,14 +16,12 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel as PChannel, Synnax } from "@synnaxlabs/pluto";
+import { Channel as PChannel, Flux, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
-import { refusedField } from "@/feature/channel/overview/refusal";
-import { DescriptionInput } from "@/platform/channel/DescriptionField";
-import { FolderSelect } from "@/platform/channel/FolderSelect";
+import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -33,6 +31,13 @@ export interface PartProps {
   ch: channel.Channel;
   canEdit: boolean;
 }
+
+/** @returns what the name field shows for a name that the Core refused, or null. */
+const nameRefusal = (error: unknown): string | null =>
+  // The path of a rename starts with the place of the channel in the request.
+  PathError.matchExact(error) && error.path.at(-1) === "name"
+    ? Flux.refusalText("name", error.error.message)
+    : null;
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
@@ -57,9 +62,9 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         change: impact.renameChannel(ch.key, name),
         names: [ch.name],
         onRefused: (error) => {
-          const refusal = refusedField(error);
-          if (refusal?.[0] !== "name") return false;
-          setRefused({ name, message: refusal[1] });
+          const message = nameRefusal(error);
+          if (message == null) return false;
+          setRefused({ name, message });
           return true;
         },
       });
@@ -103,7 +108,7 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
       helpText={refused?.message}
       status={refused != null ? "error" : "success"}
     >
-      <DescriptionInput
+      <Channel.DescriptionInput
         variant="text"
         placeholder="Add a description"
         value={refused?.text ?? stored}
@@ -181,7 +186,7 @@ const Folder = ({ ch, canEdit }: PartProps): ReactElement => {
     );
   return (
     <div className={CSS.BE("channel-overview", "folder-select")}>
-      <FolderSelect
+      <Channel.FolderSelect
         value={ch.group ?? undefined}
         onChange={(next) =>
           handleError(async () => {

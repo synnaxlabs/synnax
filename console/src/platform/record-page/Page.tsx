@@ -32,7 +32,7 @@ export const Page = ({ children }: PageProps): ReactElement => (
 
 export interface HeaderProps {
   /** The parents of the record, furthest first, on the line of the actions. */
-  crumbs?: ReactNode;
+  crumbs?: ReactElement;
   actions?: ReactNode;
   /** The name of the record, then the facts under it. */
   children: ReactNode;
@@ -40,7 +40,7 @@ export interface HeaderProps {
 
 export const Header = ({ crumbs, actions, children }: HeaderProps): ReactElement => (
   <div className={CSS.BE("record-page", "header")}>
-    {crumbs != null && crumbs !== false && (
+    {crumbs != null && (
       <Flex.Box x align="center" className={CSS.BE("record-page", "crumbs")}>
         {crumbs}
       </Flex.Box>

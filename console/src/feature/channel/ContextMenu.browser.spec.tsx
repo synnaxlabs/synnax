@@ -9,7 +9,6 @@
 
 import { channel, DataType, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -18,7 +17,11 @@ import { Channel } from "@/feature/channel";
 import { waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
-import { createTestClientWithGrants } from "@/testutil";
+import {
+  createTestClientWithGrants,
+  resolveFocusedTab,
+  selectTestProject,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -70,22 +73,35 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
-  describe("Edit channel", () => {
-    it("should save the description that its dialog takes", async () => {
+  describe("Open", () => {
+    it("should open the page of the channel", async () => {
       const ch = await createChannel();
-      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
-      fireEvent.click(await screen.findByText("Edit channel"));
-      const input = await screen.findByRole("textbox", { name: "Description" });
-      fireEvent.change(input, { target: { value: "Time of the inlet samples" } });
-      fireEvent.click(findModalButton("Save"));
-      await waitFor(async () =>
-        expect((await client.channels.retrieve(ch.key)).description).toBe(
-          "Time of the inlet samples",
-        ),
+      const { store } = await renderResourceMenu(
+        <Channel.ContextMenu keys={[ch.key]} />,
+        { client },
       );
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Open"));
+      const tab = await resolveFocusedTab(store, client);
+      if (tab.variant !== "resource") throw new Error("expected a resource tab");
+      expect(tab.resource).toEqual(channel.resourceID(ch.key));
     });
 
-    it("should leave Edit channel out for a user who may not update the channel", async () => {
+    it("should leave Open out for two channels", async () => {
+      const [a, b] = await Promise.all([createChannel(), createChannel()]);
+      const { store } = await renderResourceMenu(
+        <>
+          <Channel.ContextMenu keys={[a.key, b.key]} />
+          <Channel.ContextMenu keys={[a.key]} />
+        </>,
+        { client },
+      );
+      await selectTestProject(store, client);
+      // The menu of one channel proves that the user may open tabs.
+      expect(await screen.findAllByText("Open")).toHaveLength(1);
+    });
+
+    it("should leave Open out for a user who may not open tabs", async () => {
       const ch = await createChannel();
       const subject = await createTestClientWithGrants(client, {
         retrieve: [channel.TYPE_RESOURCE_ID],
@@ -94,38 +110,9 @@ describe("Channel.ContextMenu", () => {
       await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, {
         client: subject,
       });
-      // Delete proves the grants answered, so the missing update grant is the gate.
+      // Delete proves the grants answered, so the missing panel grant is the gate.
       expect(await screen.findByText("Delete")).toBeTruthy();
-      expect(screen.queryByText("Edit channel")).toBeNull();
-    });
-
-    it("should leave Edit channel out for a built-in channel", async () => {
-      const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
-      assertDefined(builtin);
-      await renderResourceMenu(
-        <Channel.ContextMenu
-          keys={[builtin.key]}
-          editMenuItems={<Menu.Item itemKey="control">Update granted</Menu.Item>}
-        />,
-        { client },
-      );
-      // The surface's item proves the update grant answered, so built-in is the gate.
-      expect(await screen.findByText("Update granted")).toBeTruthy();
-      expect(screen.queryByText("Edit channel")).toBeNull();
-    });
-
-    it("should leave Edit channel out for two channels", async () => {
-      const [a, b] = await Promise.all([createChannel(), createChannel()]);
-      await renderResourceMenu(
-        <Channel.ContextMenu
-          keys={[a.key, b.key]}
-          editMenuItems={<Menu.Item itemKey="control">Update granted</Menu.Item>}
-        />,
-        { client },
-      );
-      // The surface's item proves the update grant answered, so the count is the gate.
-      expect(await screen.findByText("Update granted")).toBeTruthy();
-      expect(screen.queryByText("Edit channel")).toBeNull();
+      expect(screen.queryByText("Open")).toBeNull();
     });
   });
 

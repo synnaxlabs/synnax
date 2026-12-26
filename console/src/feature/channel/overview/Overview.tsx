@@ -55,13 +55,12 @@ interface UsesProps extends ChannelProps {
   children: ReactElement;
 }
 
-const Uses = ({ ch, children }: UsesProps): ReactElement | null => {
+const Uses = ({ ch, children }: UsesProps): ReactElement => {
   const uses = PChannel.useResultMultiple({
     where: { key: { in: [ch.key] } },
     includeUses: true,
   }).data?.[0]?.uses;
-  if (uses == null) return children;
-  const { sources, outputs, rest } = split(uses);
+  const { sources, outputs, rest } = split(uses ?? []);
   const written = rest.some(({ direction }) => direction === "write");
   // The calculation has a section of its own, with its expression.
   const records = sources.filter(({ id }) => id.type !== "calculation");
@@ -75,14 +74,16 @@ const Uses = ({ ch, children }: UsesProps): ReactElement | null => {
         <Records title="Output" icon={<Icon.Device />} records={outputs} />
       )}
       {children}
-      <RecordPage.Section title="Used by" icon={<Icon.UsedBy />}>
-        <div className={CSS.BE("channel-overview", "uses")}>
-          <UsedBy.List
-            kind="channel"
-            uses={written ? rest : rest.map(withoutDirection)}
-          />
-        </div>
-      </RecordPage.Section>
+      {uses != null && (
+        <RecordPage.Section title="Used by" icon={<Icon.UsedBy />}>
+          <div className={CSS.BE("channel-overview", "uses")}>
+            <UsedBy.List
+              kind="channel"
+              uses={written ? rest : rest.map(withoutDirection)}
+            />
+          </div>
+        </RecordPage.Section>
+      )}
     </>
   );
 };

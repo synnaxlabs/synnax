@@ -9,18 +9,31 @@
 
 import { panel, type project, type resource, type Synnax } from "@synnaxlabs/client";
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
-import { Panel as PPanel } from "@synnaxlabs/pluto";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { type Flux, Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
+import {
+  type FC,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { describe, expect, it } from "vitest";
 
+import { Modals } from "@/platform/modals";
+import type { Panel } from "@/platform/panel";
 import { Session } from "@/session";
+import { createCore, createCoreState } from "@/session/core/testutil";
 import {
+  CaptureStatuses,
   createConsoleWrapper,
   type CreateConsoleWrapperParams,
+  createTestStore,
   getBySelector,
+  renderLazy,
   type TestStore,
 } from "@/testutil";
 
@@ -68,7 +81,7 @@ export const createResourceTab = async (
 
 export interface PanelWrapperParams extends Pick<
   CreateConsoleWrapperParams,
-  "skipPermissionLoad" | "bindings"
+  "skipPermissionLoad" | "bindings" | "additionalRegistry" | "telemetry"
 > {
   client: Synnax;
   store?: TestStore;
@@ -90,8 +103,7 @@ export const createPanelWrapper = async ({
   panelKey,
   tabKey,
   project,
-  skipPermissionLoad,
-  bindings,
+  ...rest
 }: PanelWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -99,8 +111,7 @@ export const createPanelWrapper = async ({
   const { wrapper: Console, store: resolvedStore } = await createConsoleWrapper({
     client,
     store,
-    skipPermissionLoad,
-    bindings,
+    ...rest,
   });
   const projectKey =
     project ?? (await client.projects.create({ name: uniqueName("project") })).key;
@@ -169,6 +180,85 @@ export const primePanel = async (
     if (result.current == null) throw new Error(`panel ${key} failed to load`);
   });
   unmount();
+};
+
+/** The Core that each tab of {@link renderResourceTab} connects to. */
+const CORE = createCore("resource-tab");
+
+const Deleted = ({ name }: Flux.Tombstone): ReactElement => <>{name} was deleted</>;
+
+export interface RenderResourceTabParams extends Pick<
+  PanelWrapperParams,
+  "additionalRegistry" | "telemetry"
+> {
+  /** Creates the panel, and points its tab at another resource. */
+  owner: Synnax;
+  /** The client that the tab uses. */
+  client: Synnax;
+  tab: Panel.Tab;
+  resource: resource.ID;
+  /** The width of the pane that holds the tab, as CSS. */
+  width?: string;
+  /** Provides what the tab reads, such as the items of the tree. */
+  provider?: FC<PropsWithChildren>;
+}
+
+export interface RenderedResourceTab {
+  store: TestStore;
+  project: project.Key;
+  /** Points the tab at another resource. */
+  setTabResource: (resource: resource.ID) => Promise<void>;
+  /** @returns the status notifications raised so far. */
+  statuses: () => Status.NotificationSpec[];
+}
+
+/** Renders the name and the content of the tab of a resource, as `client` sees them. */
+export const renderResourceTab = async ({
+  owner,
+  client,
+  tab: { Name, Content, Guard },
+  resource,
+  width,
+  provider: Provider = Fragment,
+  ...rest
+}: RenderResourceTabParams): Promise<RenderedResourceTab> => {
+  const { panelKey, tabKey } = await createResourceTab(owner, resource);
+  const { key: project } = await owner.projects.create({ name: uniqueName("proj") });
+  const { wrapper, store } = await createPanelWrapper({
+    client,
+    store: await createTestStore({ preloadedState: createCoreState([CORE], CORE.key) }),
+    panelKey,
+    tabKey,
+    project,
+    ...rest,
+  });
+  await primePanel(wrapper, panelKey);
+  if (Guard == null) throw new Error("the tab of a resource needs a guard");
+  let statuses: Status.NotificationSpec[] = [];
+  await renderLazy(
+    <Provider>
+      <div style={{ width }}>
+        <Guard FallbackComponent={Deleted}>
+          <>
+            <div role="tab">
+              <Name />
+            </div>
+            <Content />
+          </>
+        </Guard>
+      </div>
+      <Modals.Stack />
+      <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+    </Provider>,
+    { wrapper },
+  );
+  const setTabResource = async (next: resource.ID): Promise<void> =>
+    await act(async () => {
+      await owner.panels.dispatch(panelKey, [
+        panel.setTabResource({ key: tabKey, resource: next }),
+      ]);
+    });
+  return { store, project, setTabResource, statuses: () => statuses };
 };
 
 /** Tests that an explorer's `useOpenTab` focuses an open tab or opens a new one. */
