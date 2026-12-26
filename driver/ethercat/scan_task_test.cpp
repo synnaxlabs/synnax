@@ -1511,7 +1511,7 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsFailedToStart) {
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
     ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
-    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    const auto s = std::ranges::find(got, 54321U, &SlaveResource::serial);
     ASSERT_NE(s, got.end());
     const auto status = s->status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1546,7 +1546,7 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsTheDCSyncAdvice) {
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
     ASSERT_NIL(this->scanner->scan(common::ScannerContext{.count = 1}));
     const auto got = this->slaves();
-    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    const auto s = std::ranges::find(got, 54321U, &SlaveResource::serial);
     ASSERT_NE(s, got.end());
     const auto status = s->status.value();
     EXPECT_EQ(
@@ -2015,7 +2015,7 @@ TEST_F(EtherCATScanModeTest, SetStandaloneWritesTheSwitchToTheSlave) {
     this->start(true);
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax only");
+    EXPECT_EQ(status.message, "Switched " + this->stored().name + " to Synnax only");
     EXPECT_EQ(
         status.description,
         "Restart the power of the device in slot 1 to finish."
@@ -2177,7 +2177,7 @@ TEST_F(EtherCATScanModeTest, SetStandaloneAsksForNoRestartWhenTheEntriesChange) 
     this->master->replace_after_write(1, switched);
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax only");
+    EXPECT_EQ(status.message, "Switched " + this->stored().name + " to Synnax only");
     EXPECT_EQ(status.description, "The device in slot 1 runs Synnax only now.");
 }
 
@@ -2191,7 +2191,10 @@ TEST_F(EtherCATScanModeTest, SetStandaloneReportsASwitchThatTheSlaveDidNotSave) 
     );
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax until a power restart");
+    EXPECT_EQ(
+        status.message,
+        "Switched " + this->stored().name + " to Synnax until a power restart"
+    );
     EXPECT_EQ(
         status.description,
         "The device in slot 1 did not save the switch, so it goes back to its saved "
@@ -2213,7 +2216,10 @@ TEST_F(EtherCATScanModeTest, SetStandaloneReportsASaveWithNoResponseAsNotConfirm
     );
     const auto status = this->set_standalone();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Switched Test Module to Synnax with no confirmed save");
+    EXPECT_EQ(
+        status.message,
+        "Switched " + this->stored().name + " to Synnax with no confirmed save"
+    );
     EXPECT_EQ(
         status.description,
         "The device in slot 1 did not confirm the save of the switch, so it can go "
@@ -2381,7 +2387,7 @@ TEST_F(EtherCATScanModeTest, SetStandaloneRefusesADeviceOffTheNetwork) {
     EXPECT_EQ(status.message, "Failed to switch the device");
     EXPECT_EQ(
         status.description,
-        "Test Module is not on Ethernet 2. Check its power and cabling."
+        this->stored().name + " is not on Ethernet 2. Check its power and cabling."
     );
     EXPECT_TRUE(this->master->written().empty());
 }

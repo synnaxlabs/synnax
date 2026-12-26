@@ -56,7 +56,7 @@ var _ = Describe("Signals", Ordered, func() {
 		GinkgoHelper()
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Bus",
+			Name:      "Bus " + uuid.New().String(),
 			Interface: "e" + uuid.New().String()[:8],
 		}
 		s := slave.Slave{
@@ -107,7 +107,7 @@ var _ = Describe("Signals", Ordered, func() {
 		p := project.Project{Name: "stand_3"}
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "Bus",
+			Name:      "Bus " + uuid.New().String(),
 			Interface: "e" + uuid.New().String()[:8],
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {

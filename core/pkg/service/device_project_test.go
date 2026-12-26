@@ -183,7 +183,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 	BeforeEach(func(ctx SpecContext) {
 		create := func(name string) project.Key {
 			GinkgoHelper()
-			p := project.Project{Name: name}
+			p := project.Project{Name: name + " " + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Project.NewWriter(tx).Create(ctx, &p)
 			})).To(Succeed())

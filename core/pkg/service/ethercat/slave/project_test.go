@@ -55,7 +55,7 @@ var _ = Describe("Project", func() {
 		GinkgoHelper()
 		h := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "EtherCAT eth0",
+			Name:      "EtherCAT " + uuid.New().String(),
 			Interface: "e" + uuid.New().String()[:8],
 			Project:   p,
 		}

@@ -149,7 +149,7 @@ var _ = Describe("Module edits", func() {
 				key := create(ctx, store(), known.Key, false)
 				before := hash(ctx, key)
 				setSlave(ctx, known.Key, "name", "Renamed")
-				setMaster(ctx, "name", "Renamed")
+				setMaster(ctx, "name", "Renamed bus")
 				Expect(hash(ctx, key)).To(Equal(before))
 			})
 

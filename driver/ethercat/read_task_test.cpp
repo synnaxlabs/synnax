@@ -322,7 +322,8 @@ TEST_F(EtherCATReadTest, ParseConfigReportsAChannelWithNoEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(
         errors[0]["message"],
-        "'Missing' matches no input entry on module Test Module. Pick an entry."
+        "'Missing' matches no input entry on module " + this->saved_slave.name +
+            ". Pick an entry."
     );
 }
 
@@ -341,7 +342,8 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x6000:01 on module Test Module"
+        "another channel already uses entry 0x6000:01 on module " +
+            this->saved_slave.name
     );
 }
 
@@ -638,7 +640,10 @@ TEST_F(EtherCATReadTest, StartWaitsForASlaveOffTheBusOfItsMaster) {
     );
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
     bus->add_slave(slave_properties(1, SLAVE_SERIAL));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     ASSERT_NIL(source.stop());
@@ -664,7 +669,13 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithNoSerialOffTheBusOfItsMaste
     const auto errors = this->config_errors<ReadTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
-    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
+    const auto master = ASSERT_NIL_P(
+        this->client->ethercat.masters.retrieve(no_serial.master)
+    );
+    EXPECT_EQ(
+        errors[0]["message"],
+        "module " + no_serial.name + " is not on the bus of " + master.name
+    );
 }
 
 /// @brief it should reject a task whose channels are all disabled.
@@ -1540,7 +1551,10 @@ TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
     auto source = ReadTaskSource(create_mismatched_engine(), std::move(task_cfg));
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
 }
 
 }

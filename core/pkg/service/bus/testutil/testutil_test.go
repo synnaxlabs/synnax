@@ -71,7 +71,10 @@ var _ = testutil.DescribeDeviceEdits(
 				rack rack.Key,
 			) error {
 				d := port.Port{
-					Key: key, Rack: rack, Name: "Scale", Path: "/dev/ttyUSB0",
+					Key:  key,
+					Rack: rack,
+					Name: "Scale " + key.String(),
+					Path: "/dev/ttyUSB0",
 				}
 				d.Line.SetDefaults()
 				return svc.Ports.NewWriter(tx).Create(ctx, &d)

@@ -22,13 +22,14 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// NewServer returns a valid Modbus TCP server on rk with a new key. The server is not
-// stored.
+// NewServer returns a valid Modbus TCP server on rk with a new key and a unique name.
+// The
+// server is not stored.
 func NewServer(rk rack.Key) server.Server {
 	s := server.Server{
 		Key:  uuid.New(),
 		Rack: rk,
-		Name: "plc",
+		Name: "plc " + uuid.New().String(),
 		Connection: server.Connection{Variant: server.TCPConnection{
 			BaseConnection: server.BaseConnection{Timeout: telem.Second},
 			Address:        net.Address{Host: "127.0.0.1"},

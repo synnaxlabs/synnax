@@ -47,7 +47,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		d := device.Device{
 			Rack:         svc.Rack.EmbeddedKey,
-			Name:         "PXI-6255",
+			Name:         "PXI-6255 " + uuid.New().String(),
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",

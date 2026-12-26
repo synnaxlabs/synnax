@@ -61,7 +61,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				d := server.Server{
 					Key:     key,
 					Rack:    rack,
-					Name:    "PLC",
+					Name:    "PLC " + key.String(),
 					Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 				}
 				return svc.Servers.NewWriter(tx).Create(ctx, &d)

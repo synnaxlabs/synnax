@@ -809,7 +809,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 				d := canbus.Bus{
 					Key:  key,
 					Rack: rack,
-					Name: "Bus",
+					Name: "Bus " + key.String(),
 					Adapter: canbus.Adapter{
 						Variant: canbus.SocketcanAdapter{Interface: "can0"},
 					},

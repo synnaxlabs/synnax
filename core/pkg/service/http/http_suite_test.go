@@ -146,7 +146,7 @@ func createServer(ctx context.Context, svc *http.Service, rk rack.Key, key serve
 	srv := server.Server{
 		Key:     key,
 		Rack:    rk,
-		Name:    "Weather API",
+		Name:    "Weather API " + key.String(),
 		Address: net.Address{Host: "10.0.0.5"},
 	}
 	srv.SetDefaults()

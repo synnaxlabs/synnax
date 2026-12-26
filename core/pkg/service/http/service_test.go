@@ -87,7 +87,7 @@ var _ = Describe("Service", func() {
 			}}
 			var srv server.Server
 			srv.SetDefaults()
-			srv.Rack, srv.Name = racks.EmbeddedKey, "Weather API"
+			srv.Rack, srv.Name = racks.EmbeddedKey, "Weather API "+uuid.New().String()
 			srv.Address = net.Address{Host: "10.0.0.5"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				err := secretSvc.NewWriter(tx).Create(ctx, &token, []byte("hunter2"))
@@ -720,7 +720,7 @@ var _ = bustestutil.DescribeDeviceEdits(
 			) error {
 				var d server.Server
 				d.SetDefaults()
-				d.Key, d.Rack, d.Name = key, rack, "Weather API"
+				d.Key, d.Rack, d.Name = key, rack, "Weather API "+key.String()
 				d.Address = net.Address{Host: "10.0.0.5"}
 				return svc.Servers.NewWriter(tx).Create(ctx, &d)
 			},

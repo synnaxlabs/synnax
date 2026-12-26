@@ -207,7 +207,8 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x7000:01 on module Test Module"
+        "another channel already uses entry 0x7000:01 on module " +
+            this->saved_slave.name
     );
 }
 
@@ -231,7 +232,8 @@ TEST_F(EtherCATWriteTest, ParseConfigReportsEachChannelWithNoEntry) {
     EXPECT_EQ(errors[1]["path"], "channels.1.pdo");
     EXPECT_EQ(
         errors[1]["message"],
-        "'Missing' matches no output entry on module Test Module. Pick an entry."
+        "'Missing' matches no output entry on module " + this->saved_slave.name +
+            ". Pick an entry."
     );
 }
 
@@ -653,7 +655,10 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     auto sink = WriteTaskSink(create_mismatched_engine(), std::move(task_cfg));
     const auto err = sink.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    EXPECT_EQ(
+        err.data(),
+        this->saved_slave.name + " (serial 12345) is not on the bus."
+    );
 }
 
 /// @brief it should write the command of a channel that two entries share to each

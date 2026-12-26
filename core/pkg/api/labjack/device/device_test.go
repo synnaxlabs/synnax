@@ -47,7 +47,7 @@ var _ = Describe("Service", func() {
 		serial++
 		b := device.Device{
 			Rack:       svc.Rack.EmbeddedKey,
-			Name:       "T7-0001",
+			Name:       "T7 " + uuid.New().String(),
 			Serial:     serial,
 			Connection: device.ConnectionUSB,
 			Model:      device.ModelT7,

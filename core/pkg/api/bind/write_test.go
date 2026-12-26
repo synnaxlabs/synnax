@@ -1305,8 +1305,8 @@ var _ = Describe("Carried records", func() {
 				rack.IntegrationNI, rack.IntegrationEtherCAT,
 			},
 		}
-		stand3 = project.Project{Name: "stand_3"}
-		stand4 = project.Project{Name: "stand_4"}
+		stand3 = project.Project{Name: "stand_3 " + uuid.New().String()}
+		stand4 = project.Project{Name: "stand_4 " + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
@@ -1682,7 +1682,7 @@ var _ = Describe("Vouched records", func() {
 		e.SetDefaults()
 		e.Key = uuid.New()
 		e.Rack = rck.Key
-		e.Name = "sift"
+		e.Name = "sift " + e.Key.String()
 		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
 		e.APIKey = &key
 		return e
@@ -1735,7 +1735,7 @@ var _ = Describe("Vouched records", func() {
 		return opcua.Server{
 			Key:        uuid.New(),
 			Rack:       rck.Key,
-			Name:       "plc",
+			Name:       "plc " + uuid.New().String(),
 			Connection: conn,
 		}
 	}

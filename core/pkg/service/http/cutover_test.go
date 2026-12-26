@@ -59,13 +59,14 @@ var _ = Describe("DeviceMigration", func() {
 		props map[string]any,
 	) device.Device {
 		GinkgoHelper()
+		key := uuid.New().String()
 		dev := device.Device{
-			Key:        uuid.New().String(),
+			Key:        key,
 			Rack:       racks.EmbeddedKey,
 			Location:   location,
 			Make:       mk,
 			Model:      "HTTP server",
-			Name:       "Weather API",
+			Name:       "Weather API " + key,
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -110,7 +111,7 @@ var _ = Describe("DeviceMigration", func() {
 			"max_response_size":       1024,
 			"auth":                    map[string]any{"type": "bearer", "token": "tok"},
 		})
-		Expect(s.Name).To(Equal("Weather API"))
+		Expect(s.Name).To(Equal("Weather API " + s.Key.String()))
 		Expect(s.Rack).To(Equal(racks.EmbeddedKey))
 		Expect(s.Address).To(Equal(net.Address{
 			Host: "api.example.com",

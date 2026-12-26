@@ -51,7 +51,7 @@ var _ = Describe("Writer", func() {
 	newMaster := func() master.Master {
 		return master.Master{
 			Rack:      env.Rack.EmbeddedKey,
-			Name:      "EtherCAT eth0",
+			Name:      "EtherCAT " + uuid.New().String(),
 			Interface: "eth0",
 		}
 	}
