@@ -47,8 +47,8 @@ import {
 } from "@/session/core/testutil";
 import {
   createTestClientWithGrants,
-  INCOMPATIBLE_UNLICENSED_STATUS,
   getBySelector,
+  INCOMPATIBLE_UNLICENSED_STATUS,
   renderWithStatus,
   type StatusHarness,
 } from "@/testutil";
