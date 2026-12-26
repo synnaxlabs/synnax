@@ -33,23 +33,26 @@ export const useOpenPending = (): void => {
   useAsyncEffect(
     async (signal) => {
       if (!ready || client == null) return;
+      let records: panel.Panel[];
       try {
         const { key: user } = await client.users.current.retrieve();
-        const { records } = await client.panels
+        const visible = await client.panels
           .watch({ where: panel.visibleTo(pending.project, user) })
           .retrieve();
-        if (signal.aborted) return;
-        // The session still shows a panel of the old project, or has not selected one
-        // of the new project yet. When it does, this effect starts again.
-        const shown = records.some(({ key }) => key === selected);
-        if (!shown && (selected != null || records.length > 0)) return;
-        dispatch(Session.Link.clearPending());
-        openTab({ variant: "resource", resource: pending.resource });
+        records = visible.records;
       } catch (e) {
         if (signal.aborted) return;
         dispatch(Session.Link.clearPending());
         handleError(e, "Failed to open resource");
+        return;
       }
+      if (signal.aborted) return;
+      // The session still shows a panel of the old project, or has not selected one of
+      // the new project yet. When it does, this effect starts again.
+      const shown = records.some(({ key }) => key === selected);
+      if (!shown && (selected != null || records.length > 0)) return;
+      dispatch(Session.Link.clearPending());
+      openTab({ variant: "resource", resource: pending.resource });
     },
     [client, pending, ready, selected],
   );
