@@ -31,14 +31,15 @@ def _bind(
     # The Core keys a binding by its channel, and a remove of a missing key does
     # nothing.
     keys = dict.fromkeys([binding.key, *(str(ch) for ch in replaced)])
+    value = binding.model_dump(mode="json")
+    # No entry has an empty key, so the binding goes last.
+    insert = controller.InsertPayload(path=[path], value=value, after="")
     return [
         *(
             controller.remove(controller.RemovePayload(path=[path], key=key))
             for key in keys
         ),
-        controller.insert(
-            controller.InsertPayload(path=[path], value=binding.model_dump(mode="json"))
-        ),
+        controller.insert(insert),
     ]
 
 

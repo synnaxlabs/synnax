@@ -164,13 +164,14 @@ class TestLogixBindings:
     def test_binds_the_tags_on_the_controller(
         self, client: sy.Synnax, logix_controller: sy.logix.controller.Key
     ) -> None:
-        """Should bind each channel to its tag, keyed by the channel."""
-        a, b = (create_stored(client, sy.DataType.FLOAT32) for _ in range(2))
-        self._bind_reads(client, logix_controller, ("Speed", a))
+        """Should bind each channel to its tag in order, keyed by the channel."""
+        a, b, c = (create_stored(client, sy.DataType.FLOAT32) for _ in range(3))
+        self._bind_reads(client, logix_controller, ("Speed", a), ("Level", c))
         self._bind_writes(client, logix_controller, ("Start", b))
         stored = client.logix.controllers.retrieve(logix_controller)
         assert stored.reads == [
-            sy.logix.controller.Read(key=str(a.key), tag="Speed", channel=a.key)
+            sy.logix.controller.Read(key=str(a.key), tag="Speed", channel=a.key),
+            sy.logix.controller.Read(key=str(c.key), tag="Level", channel=c.key),
         ]
         assert stored.writes == [
             sy.logix.controller.Write(key=str(b.key), tag="Start", channel=b.key)
