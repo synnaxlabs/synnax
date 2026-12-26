@@ -74,6 +74,25 @@ describe("Reader", () => {
       );
     });
 
+    it("should read many channels, each in its own column", async () => {
+      const COUNT = 12;
+      const channels = await Promise.all(
+        Array.from({ length: COUNT }, (_, i) => createSamples(i)),
+      );
+      const csv = await client.readCSV(
+        timeRange(0, COUNT),
+        channels.map(({ key }) => key),
+      );
+      const lines = channels.map((_, i) =>
+        [stamp(i), ...channels.map((_, j) => (i === j ? i : ""))].join(","),
+      );
+      expect(await new Response(csv).text()).toBe(
+        [["time", ...channels.map(({ name }) => name)].join(","), ...lines, ""].join(
+          "\n",
+        ),
+      );
+    });
+
     it("should give each line of a body that comes in many chunks", async () => {
       const COUNT = 20_000;
       const STEP = 1_000;
