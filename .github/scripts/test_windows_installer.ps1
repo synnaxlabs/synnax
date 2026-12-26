@@ -629,7 +629,11 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     Assert (Test-Path $update) "the updates before this check left no $update"
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
+    $shortcut = "$([Environment]::GetFolderPath('Desktop'))\Synnax.lnk"
+    Set-Content $shortcut "A shortcut of the Console"
     Uninstall-Core
+    Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
+    Remove-Item $shortcut
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"

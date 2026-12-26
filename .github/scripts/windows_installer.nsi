@@ -362,11 +362,8 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
-    Delete "$DESKTOP\Synnax.lnk"
-    Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
-    RMDir "$SMPROGRAMS\Synnax"
     RMDir "$INSTDIR"
 SectionEnd

@@ -7,7 +7,7 @@ function Photo([string]$title) {
     $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $i = New-Object Drawing.Bitmap $b.Width, $b.Height
     ([Drawing.Graphics]::FromImage($i)).CopyFromScreen(0, 0, 0, 0, $i.Size)
-    $i.Save("$env:PHOTOS\{0:d2} {1}.png" -f $script:photo, $title)
+    $i.Save((Join-Path $env:PHOTOS ("{0:d2} {1}.png" -f $script:photo, $title)))
 }
 function Window([string]$title) {
     $end = (Get-Date).AddSeconds(40)
