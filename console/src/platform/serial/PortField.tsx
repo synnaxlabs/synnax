@@ -38,7 +38,7 @@ const PortInput = ({ value, onChange, autoFocus }: PortInputProps): ReactElement
     name: "Serial",
     rack: key,
   });
-  const { find, blocked, loading, found, note } = Rack.useFind({
+  const { find, blocked, loading, found, note } = Rack.useHostListing({
     rack: key,
     blocked: reason,
     ...FIND_PARAMS,

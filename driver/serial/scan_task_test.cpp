@@ -106,12 +106,12 @@ TEST(SerialScanTask, ReportsListError) {
     Fixture f;
     f.err = x::errors::Error(
         transport::UNREACHABLE_ERROR,
-        "failed to list serial ports: Permission denied"
+        "failed to read /sys: Permission denied"
     );
     const auto status = f.exec(LIST_PORTS_CMD_TYPE);
     ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     ASSERT_EQ(status.message, "Failed to list serial ports");
-    ASSERT_EQ(status.description, "failed to list serial ports: Permission denied");
+    ASSERT_EQ(status.description, "failed to read /sys: Permission denied");
     ASSERT_EQ(status.details.cmd, "cmd");
     ASSERT_FALSE(status.details.data.has_value());
 }

@@ -51,8 +51,8 @@ export class Client {
    * port, so it does not disturb a task that uses one.
    * @param rack - The key of the rack.
    * @returns the ports, sorted by path.
-   * @throws {NotFoundError} if the rack has no serial scan task, as on a Driver with
-   * the serial integration turned off.
+   * @throws {NotFoundError} if the rack has no serial scan task, as on a Driver that
+   * never had the serial integration on.
    * @throws the message and description of the reply when the Driver cannot list its
    * ports.
    * @throws once the timeout passes, or when the Driver of the rack stops.

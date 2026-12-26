@@ -68,11 +68,11 @@ describe("serial.Client", () => {
       const driver = await createDriver({
         variant: "error",
         message: "Failed to list serial ports",
-        description: "failed to list serial ports: Permission denied",
+        description: "failed to read /sys: Permission denied",
       });
       await expect(client.serial.listPorts(driver.rack)).rejects.toMatchObject({
         message: "Failed to list serial ports",
-        description: "failed to list serial ports: Permission denied",
+        description: "failed to read /sys: Permission denied",
       });
       await driver.answered;
     });

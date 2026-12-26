@@ -123,7 +123,7 @@ class TestListPorts:
 
     def test_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise the reason when the Driver cannot list its ports."""
-        reason = "failed to list serial ports: Permission denied"
+        reason = "failed to read /sys: Permission denied"
         driver = _scan_driver(
             client,
             rack,

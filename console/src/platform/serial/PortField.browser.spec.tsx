@@ -149,11 +149,13 @@ describe("Serial.PortField", () => {
     const { answered } = await renderAnswered({
       variant: "error",
       message: "Failed to list serial ports",
-      description: "failed to list serial ports: Permission denied",
+      description: "failed to read /sys: Permission denied",
     });
     const list = await find();
     expect(within(list).getByText("Failed to list serial ports")).toBeTruthy();
-    expect(within(list).getByText(/Permission denied/)).toBeTruthy();
+    expect(
+      within(list).getByText("failed to read /sys: Permission denied"),
+    ).toBeTruthy();
     await answered;
   });
 

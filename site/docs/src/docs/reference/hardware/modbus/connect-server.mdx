@@ -49,19 +49,19 @@ port, or on the same serial port, share one connection, and their requests take 
 2. Enter a name for the server.
 3. In **Transport**, select **TCP** for a server on the network, or **Serial** for a
    device on a serial port.
-4. For TCP, enter the IP address or hostname of the server in **Host**, such as
-   `192.168.1.20`, and its port in **Port**. The default port is `502`.
-5. For serial, click <Icon.Search /> (**Find ports**) in **Serial port** and pick one of
-   the ports that the Driver finds. You can also type the port, such as `/dev/ttyUSB0`
-   on Linux or `COM3` on Windows. A Driver without serial enabled cannot find ports, so
-   type the port. Then select the **Baud rate**, **Parity**, and **Stop bits** of the
-   device.
-6. Enter the **Unit ID**. Keep `255` for a TCP server you reach directly. For a unit
-   behind a gateway or on a serial line, enter its unit ID.
-7. In **Byte order**, select the order in which the device sends its bytes. See
-   [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).
-8. In **Connect from**, select the Driver that connects to the server. If only one
+4. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has Modbus enabled, the Console selects it for you.
+5. For TCP, enter the IP address or hostname of the server in **Host**, such as
+   `192.168.1.20`, and its port in **Port**. The default port is `502`.
+6. For serial, click <Icon.Search /> (**Find ports**) in **Serial port**, then select a
+   port that the Driver found. You can also type the port, such as `/dev/ttyUSB0` on
+   Linux or `COM3` on Windows. A Driver without serial enabled cannot find ports, so
+   type the port. When <Icon.Search /> is off, hover over it for the reason. Then select
+   the **Baud rate**, **Parity**, and **Stop bits** of the device.
+7. Enter the **Unit ID**. Keep `255` for a TCP server you reach directly. For a unit
+   behind a gateway or on a serial line, enter its unit ID.
+8. In **Byte order**, select the order in which the device sends its bytes. See
+   [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).
 9. If the device is slow or limits its requests, change the settings in the **Timing**
    and **Requests** sections. See [connection options](#connection-options).
 10. Click **Connect**.

@@ -39,8 +39,8 @@ class Client:
         :param rack: The key of the rack.
         :param timeout: How long to wait for the Driver to answer, in seconds.
         :returns: The ports, sorted by path.
-        :raises NotFoundError: If the rack has no serial scan task, as on a Driver with
-            the serial integration turned off.
+        :raises NotFoundError: If the rack has no serial scan task, as on a Driver that
+            never had the serial integration on.
         :raises RuntimeError: If the Driver cannot list its ports, or stops before it
             answers.
         :raises TimeoutError: If the Driver does not answer within timeout.

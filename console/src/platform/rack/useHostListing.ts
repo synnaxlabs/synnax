@@ -20,7 +20,7 @@ import { useState } from "react";
 
 import type { BlockedReason } from "@/platform/rack/racks";
 
-export interface UseFindParams<T> {
+export interface UseHostListingParams<T> {
   /** The rack whose Driver looks, or 0 before the person picks one. */
   rack: rack.Key;
   /** Why the Driver cannot look now, or null when it can. */
@@ -49,7 +49,7 @@ interface State<T> {
   last: T | null;
 }
 
-export interface UseFindReturn<T> {
+export interface UseHostListingReturn<T> {
   /** Asks the Driver again. */
   find: () => void;
   /** Why the Driver cannot look now, or null when it can. */
@@ -67,7 +67,7 @@ const NO_RACK = "Select the Driver to connect from";
 
 const ask = async <T>(
   client: Client | null,
-  { rack: key, name, list, isEmpty, describeEmpty }: UseFindParams<T>,
+  { rack: key, name, list, isEmpty, describeEmpty }: UseHostListingParams<T>,
 ): Promise<Result<T>> => {
   if (client == null) throw new DisconnectedError();
   let found: T | null = null;
@@ -99,7 +99,9 @@ const ask = async <T>(
 };
 
 /** Asks the Driver on a rack what its host has, such as its serial ports. */
-export const useFind = <T>(params: UseFindParams<T>): UseFindReturn<T> => {
+export const useHostListing = <T>(
+  params: UseHostListingParams<T>,
+): UseHostListingReturn<T> => {
   const client = Synnax.use();
   const [state, setState] = useState<State<T> | null>(null);
   const { rack, name, blocked } = params;

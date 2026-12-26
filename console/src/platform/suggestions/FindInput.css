@@ -23,8 +23,7 @@
     min-width: 100%;
 }
 
-/* A line that tells why the list can lack interfaces. It wraps, and does not widen the
-   list. */
+/* A line that tells why the list can lack options. It wraps and does not widen it. */
 .console-find-input__note {
     width: 0;
     min-width: 100%;

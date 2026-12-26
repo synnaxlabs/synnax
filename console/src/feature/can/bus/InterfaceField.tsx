@@ -84,7 +84,7 @@ const InterfaceInput = ({
   const rack = Form.useFieldValue(formPath.rack);
   // A person cannot type the identity of a vendor's adapter, only pick it.
   const picks = adapter.backend !== "socketcan";
-  const { find, blocked, loading, found, note, last } = Rack.useFind({
+  const { find, blocked, loading, found, note, last } = Rack.useHostListing({
     rack,
     blocked: rackBlocked,
     ...FIND_PARAMS,
