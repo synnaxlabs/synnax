@@ -10,6 +10,8 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -339,6 +341,36 @@ var _ = Describe("Built-in channels", func() {
 				"_3",
 			),
 		)
+
+		It("Should rename a folder of the name at the top of each project", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			// The Writer takes no channel folder at the top of a project, so the spec
+			// stores each one with no check.
+			store := func(project uuid.UUID, name string) group.Key {
+				GinkgoHelper()
+				g := group.Group{
+					Key:   uuid.New(),
+					Name:  name,
+					Scope: resource.TypeChannel,
+					Parent: &resource.ID{
+						Type: resource.TypeProject, Key: project.String(),
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &g)
+				})).To(Succeed())
+				return g.Key
+			}
+			stand3, stand4 := uuid.New(), uuid.New()
+			first, second := store(stand3, ch.Name), store(stand4, ch.Name)
+			store(stand4, ch.Name+"_2")
+			Expect(declare(ctx, &ch)).To(Succeed())
+			Expect(svc.IsBuiltin(ch.Key())).To(BeTrue())
+			Expect(retrieveFolder(ctx, first).Name).To(Equal(ch.Name + "_2"))
+			Expect(retrieveFolder(ctx, second).Name).To(Equal(ch.Name + "_3"))
+		})
 
 		It("Should leave a folder of the name inside another folder", func(
 			ctx SpecContext,

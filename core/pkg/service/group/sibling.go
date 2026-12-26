@@ -19,12 +19,24 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Sibling is the name of a record or a group in the group with key Parent, or at the
-// top when Parent is the zero key. A namespaced scope keeps each Sibling unique among
-// its records and its groups.
+// Sibling is the place of a record or a group: its name in the group with key Parent,
+// or at the top of a tree when Parent is the zero key. A namespaced scope has one
+// Core-wide tree and one for each project. It keeps each Sibling unique among its
+// records and its groups, and a name at the top of the Core-wide tree is at the top of
+// no project.
 type Sibling struct {
-	Parent Key
-	Name   string
+	// Project is the project whose tree has Name at its top, and the zero key in a
+	// group and at the top of the Core-wide tree.
+	Project uuid.UUID
+	Parent  Key
+	Name    string
+}
+
+// Unowned implements gorp.Owned. The owner of a Sibling is its project.
+func (s Sibling) Unowned() (Sibling, bool) {
+	owned := s.Project != uuid.Nil()
+	s.Project = uuid.Nil()
+	return s, owned
 }
 
 // SiblingSpace returns the name of the unique space of the siblings of scope.
@@ -38,7 +50,7 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 	scope resource.Type,
 	sibling func(E) Sibling,
 ) *gorp.UniqueIndex[K, E, Sibling] {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling",
 		SiblingSpace(scope),
 		func(e E) (Sibling, bool) { return sibling(e), true },
@@ -46,8 +58,10 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 }
 
 // SiblingError returns err as a validation error that names the kind of the holder of
-// the name when err is a clash of sibling names, and returns err unchanged otherwise.
-// errors.As finds the gorp.UniqueError of the clash in the error.
+// the name, and its tier when the clash is between a project and the Core-wide tree,
+// when err is a clash of sibling names. It returns err unchanged otherwise. errors.As
+// finds the gorp.UniqueError of the clash in the error, whose Held is the Sibling of
+// the holder, with its project.
 func SiblingError(err error) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
@@ -57,9 +71,15 @@ func SiblingError(err error) error {
 	if !ok {
 		return err
 	}
-	where := " in the same group"
-	if s.Parent == uuid.Nil() {
-		where = ""
+	var where string
+	switch held, _ := clash.Held.(Sibling); {
+	case s.Parent != uuid.Nil():
+		where = " in the same group"
+	case held.Project == s.Project:
+	case held.Project == uuid.Nil():
+		where = " in the Core-wide part"
+	default:
+		where = " in a project"
 	}
 	return validate.PathedError(validate.WithCause(
 		err,
@@ -88,10 +108,10 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 // newSiblingIndex returns the index that keeps the names of the groups of the
 // namespaced scope unique among siblings, compared as stored: the rule of the scope
 // (ServiceConfig.NameRules) puts each name in its stored form. A group of that scope
-// sits at the top or in a group, since only a pinned scope takes another parent. The
-// index exempts a group whose parent is not a group, as it has no place among siblings.
+// sits at the top of the Core-wide tree or of a project, or in a group. The index
+// exempts a group with any other parent, as it has no place among siblings.
 func newSiblingIndex(scope resource.Type) siblingIndex {
-	return gorp.NewUniqueIndex(
+	return gorp.NewOwnedUniqueIndex(
 		"sibling_"+string(scope),
 		SiblingSpace(scope),
 		func(g *Group) (Sibling, bool) {
@@ -104,22 +124,25 @@ func newSiblingIndex(scope resource.Type) siblingIndex {
 }
 
 // siblingOf returns the place of g among the siblings of its scope, and false when the
-// parent of g is not a group.
+// parent of g is neither a group nor a project. A raw write can store a malformed
+// parent key. That group has no place either, so the Core still opens over it.
 func siblingOf(g Group) (Sibling, bool) {
 	s := Sibling{Name: g.Name}
 	if g.Parent == nil {
 		return s, true
 	}
-	if g.Parent.Type != resource.TypeGroup {
+	var err error
+	switch g.Parent.Type {
+	case resource.TypeGroup:
+		s.Parent, err = KeyFromResourceID(*g.Parent)
+	case resource.TypeProject:
+		s.Project, err = uuid.Parse(g.Parent.Key)
+	default:
 		return Sibling{}, false
 	}
-	parent, err := KeyFromResourceID(*g.Parent)
 	if err != nil {
-		// A raw write can store a malformed key. The group stays out of the index, so
-		// the Core still opens over it.
 		return Sibling{}, false
 	}
-	s.Parent = parent
 	return s, true
 }
 
