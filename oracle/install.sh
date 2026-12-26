@@ -11,6 +11,10 @@
 
 set -e
 
+# Environment: ORACLE_INSTALL_TMPDIR (optional) names the directory of the lock and the
+# temp logs, and ORACLE_INSTALL_LOCK_TIMEOUT (optional) the seconds to wait for another
+# install.
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Configuration
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -19,9 +23,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORACLE_ROOT="$SCRIPT_DIR"
 EXTENSION_DIR="$ORACLE_ROOT/lsp/extensions/vscode"
 INSTALL_DIR="$HOME/.local/bin"
-LOCK_FILE="/tmp/oracle-install.lock"
-TAKEOVER_FILE="/tmp/oracle-install.takeover"
-LOCK_TIMEOUT=300
+TMP_DIR="${ORACLE_INSTALL_TMPDIR:-/tmp}"
+LOCK_FILE="$TMP_DIR/oracle-install.lock"
+TAKEOVER_FILE="$TMP_DIR/oracle-install.takeover"
+LOCK_TIMEOUT="${ORACLE_INSTALL_LOCK_TIMEOUT:-300}"
 START_TIME=$(date +%s)
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -101,7 +106,7 @@ run() {
     local msg=$1
     shift
     local logfile
-    logfile=$(mktemp /tmp/oracle-install.XXXXXX)
+    logfile=$(mktemp "$TMP_DIR/oracle-install.XXXXXX")
     "$@" > "$logfile" 2>&1 &
     local pid=$!
     spinner $pid "$msg"
@@ -156,7 +161,7 @@ acquire_lock() {
             waiting=$pid
             start=$(date +%s)
         fi
-        if [ $(($(date +%s) - start)) -ge $LOCK_TIMEOUT ]; then
+        if [ $(($(date +%s) - start)) -ge "$LOCK_TIMEOUT" ]; then
             fail "Timed out after ${LOCK_TIMEOUT}s waiting for another installation"
             info "If no installation is running, delete $LOCK_FILE and $TAKEOVER_FILE"
             exit 1
@@ -351,7 +356,7 @@ if $INSTALL_EXTENSION; then
 
     ((STEP += 1))
     step $STEP $TOTAL "Package Extension"
-    vsix_log=$(mktemp /tmp/oracle-install.XXXXXX)
+    vsix_log=$(mktemp "$TMP_DIR/oracle-install.XXXXXX")
     if ! yes 2> /dev/null | pnpm exec vsce package --allow-missing-repository \
         --no-dependencies -o oracle-language.vsix > "$vsix_log" 2>&1; then
         fail "Failed to create package"
