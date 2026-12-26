@@ -96,9 +96,10 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 }
 
 // samples returns the channels of ts that store samples and the second of each sample,
-// such as "A 10 11 | 20". A bar parts two domains. It asserts that each sample is at
-// its
-// own time, since its value is its second.
+// such as "A 10 11 | 20". A bar parts two domains: an end of domain starts a new one,
+// and
+// so does the first write of a new holder. It asserts that each sample is at its own
+// time, since its value is its second.
 func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
 	out := []string{}
@@ -384,11 +385,11 @@ var _ = Describe("Session", func() {
 			openStep(groupsConfig("x", 6, groupA)),
 			refusedStep("w", 11, groupA, keyA, keyB),
 			writeStep("x", 12, keyA),
-			commitStep("x", after(12), true).holds("A 10 12", "B 10"),
-			commitStep("w", after(11), false).holds("A 10 12", "B 10 11"),
+			commitStep("x", after(12), true).holds("A 10 | 12", "B 10"),
+			commitStep("w", after(11), false).holds("A 10 | 12", "B 10 11"),
 			closeStep("x"),
 			writeStep("w", 13, keyA, keyB),
-			commitStep("w", after(13), true).holds("A 10 12 13", "B 10 11 13"),
+			commitStep("w", after(13), true).holds("A 10 | 12 | 13", "B 10 11 13"),
 		),
 		// The first write of b stores the held sample of a, so a answers its end.
 		Entry(
@@ -399,12 +400,12 @@ var _ = Describe("Session", func() {
 			setStep("a", 3),
 			refusedStep("a", 11, groupA, keyA),
 			writeStep("b", 12, keyA).holds("A 10"),
-			commitStep("b", after(12), true).holds("A 10 12"),
+			commitStep("b", after(12), true).holds("A 10 | 12"),
 			setStep("a", 5),
 			commitStep("a", after(10), false),
 			commitStep("a", after(10), true),
 			writeStep("a", 13, keyA),
-			commitStep("a", after(13), true).holds("A 10 12 13"),
+			commitStep("a", after(13), true).holds("A 10 | 12 | 13"),
 		),
 		Entry(
 			"another writer commits later samples of one of two channels of a group",
@@ -414,12 +415,12 @@ var _ = Describe("Session", func() {
 			setStep("a", 3),
 			refusedStep("a", 11, groupA, groupAA...),
 			writeStep("b", 12, keyA).holds("A 10", "A2 10 11"),
-			commitStep("b", after(12), true).holds("A 10 12", "A2 10 11"),
+			commitStep("b", after(12), true).holds("A 10 | 12", "A2 10 11"),
 			setStep("a", 5),
 			commitStep("a", after(11), false),
 			commitStep("a", after(11), true),
 			writeStep("a", 13, groupAA...),
-			commitStep("a", after(13), true).holds("A 10 12 13", "A2 10 11 13"),
+			commitStep("a", after(13), true).holds("A 10 | 12 | 13", "A2 10 11 13"),
 		),
 		Entry(
 			"another writer controls the virtual channel of a write",
@@ -451,18 +452,18 @@ var _ = Describe("Session", func() {
 				setStep("a", 3),
 				refusedStep("a", 11, groupA, keyA),
 				writeStep("b", 12, keyA).holds("A 10"),
-				commitStep("b", after(12), true).holds("A 10 12"),
+				commitStep("b", after(12), true).holds("A 10 | 12"),
 				writeStep("b", 14, keyA),
 			)
 			files := MustSucceed(s.disk.List(strconv.Itoa(int(keyA))))
 			Expect(lo.CountBy(files, func(f xfs.FileInfo) bool {
 				return path.Ext(f.Name()) == ".seg"
 			})).To(BeNumerically(">", 1), "the file did not roll over")
-			s.play(ctx, s.visible, setStep("a", 5).holds("A 10 12"),
+			s.play(ctx, s.visible, setStep("a", 5).holds("A 10 | 12"),
 				commitStep("a", after(10), false),
 				commitStep("a", after(10), true),
 				writeStep("a", 15, keyA),
-				commitStep("a", after(15), true).holds("A 10 12 14 15"),
+				commitStep("a", after(15), true).holds("A 10 | 12 14 | 15"),
 			)
 		})
 
@@ -719,6 +720,6 @@ var _ = Describe("Session", func() {
 			Expect(receive(ctx, wrote)).To(BeTrue())
 			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(w.Close()).To(Succeed())
-			Expect(s.visible(ctx)).To(Equal([]string{"A 14 15", "A2 13 14 15"}))
+			Expect(s.visible(ctx)).To(Equal([]string{"A 14 15", "A2 13 | 14 15"}))
 		})
 })
