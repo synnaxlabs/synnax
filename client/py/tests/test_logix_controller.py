@@ -70,6 +70,22 @@ class TestLogixControllerClient:
         )
         assert by_key.key == by_name.key == created.key
 
+    def test_retrieve_order(self, client: sy.Synnax, logix_rack: sy.Rack) -> None:
+        """Should page through controllers by name without regard to case."""
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        client.logix.controllers.create([new_controller(logix_rack, n) for n in names])
+        order = logix.controller.Order(field="name")
+        pages: list[list[logix.controller.Controller]] = []
+        after: logix.controller.Cursor | None = None
+        while page := client.logix.controllers.retrieve(
+            name=names, order=order, after=after, limit=2
+        ):
+            pages.append(page)
+            after = logix.controller.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [c.name for p in pages for c in p] == sorted(names, key=str.lower)
+
     def test_retrieve_missing(self, client: sy.Synnax) -> None:
         with pytest.raises(sy.NotFoundError):
             client.logix.controllers.retrieve(uuid4())

@@ -123,6 +123,12 @@ protected:
         return std::get<synnax::certificate::FileCertificate>(c).key;
     }
 
+    /// @returns the name of the stored file certificate, in quotes.
+    [[nodiscard]] std::string quoted_name(const synnax::certificate::Key &key) const {
+        const auto c = ASSERT_NIL_P(this->client->certificates.retrieve(key));
+        return "\"" + std::get<synnax::certificate::FileCertificate>(c).name + "\"";
+    }
+
     [[nodiscard]] std::string sha256(const synnax::certificate::Key &key) const {
         const auto c = ASSERT_NIL_P(this->client->certificates.retrieve(key));
         const auto &details = std::get<synnax::certificate::FileCertificate>(c).details;
@@ -348,9 +354,9 @@ TEST_F(ReaderTest, RefusesFileChainOfAnotherRack) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     ASSERT_EQ(
         err.data(),
-        "Cannot read certificate \"server\": it is a file of rack " +
-            std::to_string(this->rack.key) + ", and this Driver runs rack " +
-            std::to_string(other.key) + "."
+        "Cannot read certificate " + this->quoted_name(key) +
+            ": it is a file of rack " + std::to_string(this->rack.key) +
+            ", and this Driver runs rack " + std::to_string(other.key) + "."
     );
 }
 
@@ -395,7 +401,7 @@ TEST_F(ReaderTest, FailsWithMissingCertificateFile) {
     ASSERT_OCCURRED_AS(err, x::fs::NOT_FOUND);
     ASSERT_EQ(
         err.data(),
-        "Failed to read certificate \"server\": failed to open " +
+        "Failed to read certificate " + this->quoted_name(key) + ": failed to open " +
             (this->dir / "server.pem").string()
     );
     ASSERT_EQ(this->sha256(key), "");
@@ -429,8 +435,9 @@ TEST_F(ReaderTest, FailsWithNoSecretsFolder) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     ASSERT_EQ(
         err.data(),
-        "Cannot read the private key of certificate \"server\": it is a file, and the "
-        "Driver has no secrets folder. Set secrets_dir in the Driver's config."
+        "Cannot read the private key of certificate " + this->quoted_name(key) +
+            ": it is a file, and the Driver has no secrets folder. Set secrets_dir in "
+            "the Driver's config."
     );
     ASSERT_EQ(this->sha256(key), "");
 }
@@ -449,9 +456,9 @@ TEST_F(ReaderTest, RefusesFileOfAnotherRack) {
         ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
         ASSERT_EQ(
             err.data(),
-            "Cannot read certificate \"server\": it is a file of rack " +
-                std::to_string(this->rack.key) + ", and this Driver runs rack " +
-                std::to_string(other.key) + "."
+            "Cannot read certificate " + this->quoted_name(key) +
+                ": it is a file of rack " + std::to_string(this->rack.key) +
+                ", and this Driver runs rack " + std::to_string(other.key) + "."
         );
     }
 }

@@ -184,7 +184,7 @@ var _ = Describe("Service", func() {
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
 
-		DescribeTable("Should refuse a channel data type that is no number",
+		DescribeTable("Should refuse a data type that no tag has",
 			func(ctx SpecContext, store func() config.Store, dataType string) {
 				Expect(store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 					"channels": []any{map[string]any{

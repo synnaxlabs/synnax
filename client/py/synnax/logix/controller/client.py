@@ -19,6 +19,7 @@ from synnax.logix.controller.types_gen import (
     Controller,
     Cursor,
     Key,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -177,6 +178,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -189,6 +191,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -208,6 +211,7 @@ class Client:
         :param keys: Keeps controllers with one of these keys.
         :param search_term: Keeps the controllers whose names match, closest match
             first.
+        :param order: Sorts the controllers. With no order, they come in no set order.
         :param limit: The most controllers to return.
         :param after: Retrieves the controllers past this position in the order: the key
             of the last one on the page before, and its name when the order sorts by
@@ -229,6 +233,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

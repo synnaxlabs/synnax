@@ -212,7 +212,7 @@ func (s *Service) NumberDuplicateNames(
 		if _, ruled := s.cfg.NameRules[scope]; ruled {
 			continue
 		}
-		renamed, err := s.named(scope).NumberDuplicates(ctx, tx)
+		renamed, err := s.named(scope).NumberDuplicates(ctx, tx, s.cfg.Builtins...)
 		if err != nil {
 			return nil, err
 		}

@@ -330,7 +330,7 @@ var _ = Describe("NamedTable", func() {
 				{Key: "3", Name: "Valve"},
 			}, "3")
 			Expect(names).To(Equal(map[string]string{
-				"1": "Valve (1)", "2": "Valve (1)", "3": "Valve",
+				"1": "Valve (1)", "2": "Valve (2)", "3": "Valve",
 			}))
 		})
 

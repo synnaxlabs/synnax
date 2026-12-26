@@ -133,6 +133,7 @@ describe("Schematic", () => {
         encoding: "JSON",
         filename: "assembly.json",
         parent: project.resourceID(proj.key),
+        renameIfTaken: true,
       });
       expect(copy.key).not.toBe(schem.key);
       const restored = await client.schematics.retrieve(copy.key);

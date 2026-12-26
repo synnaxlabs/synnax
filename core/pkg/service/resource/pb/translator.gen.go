@@ -171,6 +171,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_VIDEO, nil
 	case resource.TypeLogixController:
 		return Type_TYPE_LOGIX_CONTROLLER, nil
+	case resource.TypeCommit:
+		return Type_TYPE_COMMIT, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -277,6 +279,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeVideo, nil
 	case Type_TYPE_LOGIX_CONTROLLER:
 		return resource.TypeLogixController, nil
+	case Type_TYPE_COMMIT:
+		return resource.TypeCommit, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

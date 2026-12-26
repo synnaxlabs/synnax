@@ -641,7 +641,7 @@ var _ = Describe("Service", func() {
 					Where(secret.MatchKeys(key)).
 					Entry(&s).
 					Exec(ctx, db)).To(Succeed())
-				Expect(s.Base().Name).To(Equal("After private key"))
+				Expect(s.Base().Name).To(Equal(c.Base().Key.String() + " private key"))
 			},
 		)
 	})
@@ -845,7 +845,8 @@ var _ = Describe("Service", func() {
 			)).Error().To(SatisfyAll(
 				BeAssignableToTypeOf(validate.PathError{}),
 				MatchError(ContainSubstring(
-					`key: certificate "Stored" is stored, so the Core reads its details`,
+					"key: certificate %q is stored, so the Core reads its details",
+					c.Base().Name,
 				)),
 			))
 		})
