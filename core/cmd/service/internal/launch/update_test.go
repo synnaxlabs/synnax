@@ -55,6 +55,11 @@ var _ = Describe("UpdateArgs", func() {
 })
 
 var _ = Describe("CancelUpdate", func() {
+	BeforeEach(func() {
+		// Without it, a fake Core built with coverage prints a warning after its error.
+		GinkgoT().Setenv("GOCOVERDIR", GinkgoT().TempDir())
+	})
+
 	cancelUpdate := func(ctx context.Context, answer string) error {
 		GinkgoHelper()
 		GinkgoT().Setenv(fakeCore, answer)
