@@ -181,7 +181,7 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
-  private readonly wideRows: Lines["wideRows"] = new WeakMap();
+  private readonly wrapRows: Lines["wrapRows"] = new WeakMap();
   // Whether a press drags the end of the selection.
   private dragging = false;
   // The entry of each row the last draw showed. Entries that streamed in after the draw
@@ -215,7 +215,7 @@ export class Log
       channelDataTypes: s.channelDataTypes,
       displayNames: i.displayNames,
       namePadding: i.namePadding,
-      wideRows: this.wideRows,
+      wrapRows: this.wrapRows,
     };
   }
 

@@ -42,9 +42,9 @@ export interface Lines {
   // The name of each channel, alias first, and the padding that aligns the names.
   displayNames: Record<string, string>;
   namePadding: Record<string, string>;
-  // The row starts of each value with wide characters. They change only with the
-  // width.
-  wideRows: WeakMap<LogEntry, { columns: number; starts: number[] }>;
+  // The row starts of each wrapped value. They change only with the width or the
+  // value.
+  wrapRows: WeakMap<LogEntry, { columns: number; value: string; starts: number[] }>;
 }
 
 /**
@@ -93,10 +93,9 @@ interface EntryLayout {
   value: string;
   channelKey: string;
   indent: string;
-  columns: number;
   lead: number;
   rows: number;
-  // starts holds where each row of a value with wide characters starts.
+  // starts holds where each row of a wrapped value starts.
   starts?: number[];
 }
 
@@ -133,19 +132,41 @@ const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\ud800-\udbff]/;
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 
-// Returns where each row of a value with wide characters starts. A row never splits a
-// surrogate pair.
+const isSpace = (code: number): boolean => code === 32 || code === 9;
+
+// Returns where each row of a wrapped value starts. A row breaks after the last space
+// that fits, and inside a word only when the word is longer than a row. Spaces that do
+// not fit stay at the end of their row. A row never splits a surrogate pair.
 const startsOf = (value: string, columns: number): number[] => {
   const starts = [0];
   let used = 0;
+  let word = -1;
+  let wordUsed = 0;
   for (let i = 0; i < value.length; i++) {
-    if (isLowSurrogate(value.charCodeAt(i))) continue;
-    const width = WIDE.test(value[i]) ? 2 : 1;
+    const code = value.charCodeAt(i);
+    if (isLowSurrogate(code)) continue;
+    if (isSpace(code)) {
+      used++;
+      word = -1;
+      continue;
+    }
+    const width = code < 0x1100 ? 1 : WIDE.test(value[i]) ? 2 : 1;
+    if (word === -1) {
+      word = i;
+      wordUsed = 0;
+    }
+    if (used > 0 && used + width > columns && word > starts[starts.length - 1]) {
+      starts.push(word);
+      used = wordUsed;
+    }
     if (used > 0 && used + width > columns) {
       starts.push(i);
       used = 0;
+      word = i;
+      wordUsed = 0;
     }
     used += width;
+    wordUsed += width;
   }
   return starts;
 };
@@ -227,7 +248,8 @@ export const formatEntry = (
 export const rowCapacity = ({ region, lineHeight }: Lines): number =>
   Math.floor((box.height(region) - CONTENT_PADDING * 2) / lineHeight);
 
-// Returns the row starts of a wide value, which only change with the width.
+// Returns the row starts of a wrapped value, which only change with the width or the
+// value.
 const wrapStarts = (
   lines: Lines,
   entry: number,
@@ -235,10 +257,10 @@ const wrapStarts = (
   columns: number,
 ): number[] => {
   const key = lines.entries[entry];
-  const held = lines.wideRows.get(key);
-  if (held?.columns === columns) return held.starts;
+  const held = lines.wrapRows.get(key);
+  if (held?.columns === columns && held.value === value) return held.starts;
   const starts = startsOf(value, columns);
-  lines.wideRows.set(key, { columns, starts });
+  lines.wrapRows.set(key, { columns, value, starts });
   return starts;
 };
 
@@ -250,44 +272,25 @@ const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   const columns = fullColumns - prefix.length;
   const base = { entry, prefix, value, channelKey };
   const wide = WIDE.test(value);
+  // A value takes at least one column for each code unit.
+  const fitsIn = (cols: number): boolean =>
+    value.length === 0 ||
+    (value.length <= cols && (!wide || startsOf(value, cols).length === 1));
   const rowsOf = (cols: number): { rows: number; starts?: number[] } => {
-    if (value.length === 0) return { rows: 1 };
-    if (!wide) return { rows: Math.ceil(value.length / cols) };
+    if (fitsIn(cols)) return { rows: 1 };
     const starts = wrapStarts(lines, entry, value, cols);
     return { rows: starts.length, starts };
   };
-  const fits =
-    value.length === 0 ||
-    (wide
-      ? wrapStarts(lines, entry, value, columns).length === 1
-      : value.length <= columns);
-  if (fits || columns >= MIN_VALUE_COLUMNS)
-    return {
-      ...base,
-      indent: " ".repeat(prefix.length),
-      columns,
-      lead: 0,
-      ...rowsOf(columns),
-    };
-  const ownColumns = Math.max(1, fullColumns);
-  const own = rowsOf(ownColumns);
-  return {
-    ...base,
-    indent: "",
-    columns: ownColumns,
-    lead: 1,
-    ...own,
-    rows: 1 + own.rows,
-  };
+  if (columns >= MIN_VALUE_COLUMNS || fitsIn(columns))
+    return { ...base, indent: " ".repeat(prefix.length), lead: 0, ...rowsOf(columns) };
+  const own = rowsOf(Math.max(1, fullColumns));
+  return { ...base, indent: "", lead: 1, ...own, rows: 1 + own.rows };
 };
 
 const rowOf = (layout: EntryLayout, row: number): Row => {
-  const { entry, prefix, value, channelKey, indent, columns, lead, starts } = layout;
-  const start = (row - lead) * columns;
+  const { entry, prefix, value, channelKey, indent, lead, starts } = layout;
   const text =
-    starts != null
-      ? value.slice(starts[row - lead], starts[row - lead + 1])
-      : value.slice(start, start + columns);
+    starts != null ? value.slice(starts[row - lead], starts[row - lead + 1]) : value;
   return {
     entry,
     prefix: row === 0 ? prefix : indent,
