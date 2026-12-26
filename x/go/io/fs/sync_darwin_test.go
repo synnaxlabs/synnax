@@ -68,7 +68,7 @@ var _ = Describe("Sync on macOS", func() {
 			var wg sync.WaitGroup
 			for i := range files {
 				f := MustSucceed(fs.Open(strconv.Itoa(i), os.O_CREATE|os.O_RDWR))
-				MustSucceed(f.Write([]byte("tacocat")))
+				MustSucceed(f.Write([]byte("data")))
 				if i%2 == 0 {
 					wg.Go(func() {
 						defer GinkgoRecover()
