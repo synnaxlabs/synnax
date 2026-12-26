@@ -905,6 +905,54 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(reports).ToNot(Receive())
 		})
 
+	It("Should end a video file that a delete left mostly dead when it moves to the "+
+		"next clock", func(ctx SpecContext) {
+		mem, video := xfs.NewMem(), GenerateChannelKey()
+		openDB(ctx, mem)
+		chs = append(chs, testutil.Channel{
+			Key: video, Index: idx, DataType: telem.VideoT,
+		})
+		writeSource(ctx, 10, 11, 12, 13, 14, 15, 16, 17)
+		writePicked(ctx, 20, 21)
+		w := openTimeOf(ctx, 10, video)
+		// add writes a frame of 40 kB at each second of s, with keyframes at 10, 14,
+		// and 20.
+		add := func(s ...telem.TimeStamp) {
+			GinkgoHelper()
+			frames := make([]videoFrame, len(s))
+			for i, x := range s {
+				frames[i] = videoFrame{n: int(x), key: x == 10 || x == 14 || x == 20}
+			}
+			fr := values(w, nil, s).Append(video, telem.Series{
+				DataType: telem.VideoT, Data: encodeVideo(40_000, frames...),
+			})
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		add(10, 11, 12, 13, 14, 15, 16, 17)
+		Expect(w.Sync(ctx)).To(Succeed())
+		old := segments(mem, video)
+		Expect(old).To(HaveLen(1))
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{video},
+			nil,
+			sec(10).Range(sec(14)),
+		)).To(Succeed())
+		add(20)
+		// The old file goes once its copy is complete.
+		Eventually(func() []string { return segments(mem, video) }).
+			ShouldNot(ContainElement(old[0]))
+		files := videoFiles(mem, video)
+		starts := make([]int, 0, len(files))
+		for _, f := range files {
+			starts = append(starts, f[0].n)
+		}
+		Expect(starts).To(ConsistOf(14, 20))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(reports).ToNot(Receive())
+	})
+
 	// The commit after a write that skips each key commits nothing. A writer that
 	// stores its samples commits them in that write, before it leaves their clock.
 	DescribeTable("Should commit the samples on the clock that the source leaves in a "+
@@ -1264,20 +1312,26 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[0].Alignment).To(Equal(first))
 	})
 
-	It("Should refuse a delete of the range of the clock of the source while the "+
-		"writer is open", func(ctx SpecContext) {
+	It("Should keep the stamps of the clock of the source from its start on in a "+
+		"delete", func(ctx SpecContext) {
 		writeSource(ctx, 10, 11, 12)
 		w := openTimeOf(ctx, 10, a)
 		MustSucceed2(
 			w.Write(ctx, values(w, []cesium.ChannelKey{a}, at(10, 11), 1, 2), nil),
 		)
 		MustSucceed2(w.Commit(ctx, nil))
-		tr := sec(10).Range(sec(12))
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr)).
-			To(matchHeld(idx, tr))
+		Expect(w.Sync(ctx)).To(Succeed())
+		tr, all := sec(10).Range(sec(13)), []cesium.ChannelKey{idx, src, a}
+		Expect(db.DeleteTimeRange(ctx, all, nil, tr)).To(Succeed())
+		Expect(read(ctx, idx)).To(HaveExactElements(
+			MatchSeriesDataV(sec(10), sec(11), sec(12)),
+		))
+		Expect(read(ctx, src)).To(BeEmpty())
+		Expect(read(ctx, a)).To(HaveExactElements(MatchSeriesDataV[int64](2)))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, src, a}, nil, tr)).
-			To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, all, nil, tr)).To(Succeed())
+		Expect(read(ctx, idx)).To(BeEmpty())
+		Expect(read(ctx, a)).To(BeEmpty())
 	})
 
 	It("Should refuse a write after a delete of the source, and store the samples "+

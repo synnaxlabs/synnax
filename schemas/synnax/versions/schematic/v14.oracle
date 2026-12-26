@@ -458,6 +458,9 @@ ButtonSymbolConfig struct extends LabeledConfig, vis.ButtonConfig {
 }
 
 InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the input."
     }
@@ -481,6 +484,9 @@ InputSymbolConfig struct extends LabeledConfig, vis.SettableConfig {
 }
 
 SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the select."
     }
@@ -499,6 +505,9 @@ SelectSymbolConfig struct extends LabeledConfig, vis.SelectConfig {
 }
 
 SetpointSymbolConfig struct extends LabeledConfig, vis.SetpointConfig {
+    disabled    bool = false {
+        @doc value "is true when the control takes no input."
+    }
     size        ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the setpoint."
     }
@@ -825,6 +834,12 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     readout extends LabeledConfig, vis.ReadoutConfig {
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
+            """
+        }
         stroke_color color.Ref? {
             @doc value """
                 is the color of the readout's border and units divider, a named color or

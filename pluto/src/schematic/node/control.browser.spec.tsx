@@ -75,18 +75,18 @@ const fire = async (
   el: Element | Document,
 ): Promise<void> => await act(async () => void fireEvent[type](el));
 
+const type = async (container: HTMLElement): Promise<HTMLInputElement> => {
+  const input = container.querySelector("input");
+  if (input == null) throw new Error("no input");
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.blur(input);
+  });
+  return input;
+};
+
 describe("Node control", () => {
   describe("setpoint", () => {
-    const type = async (container: HTMLElement): Promise<HTMLInputElement> => {
-      const input = container.querySelector("input");
-      if (input == null) throw new Error("no input");
-      await act(async () => {
-        fireEvent.change(input, { target: { value: "42" } });
-        fireEvent.blur(input);
-      });
-      return input;
-    };
-
     it("should send while this schematic has control", async () => {
       const { container, getByText, control, sent } = await renderCommand("setpoint");
       await control.hold({ channel: COMMAND, key: SELF });
@@ -123,6 +123,30 @@ describe("Node control", () => {
     await control.hold({ channel: COMMAND, key: "purge" });
     expect(container.querySelector(".pluto-control-icon")).not.toBeNull();
     expect(boxes()).toEqual(before);
+  });
+
+  it.each<[string, schematic.PlacedItem["item"][]]>([
+    ["under", ["label", "control"]],
+    ["above", ["control", "label"]],
+  ])("should show a hidden icon placed %s the name clear of it", async (_, items) => {
+    const { container, getByText, control } = await renderCommand("setpoint", {
+      control: { hidden: true },
+      places: { items: items.map((item) => ({ item, side: "bottom" })) },
+    });
+    await control.hold({ channel: COMMAND, key: "purge" });
+    const icon = (): Element | null => container.querySelector(".pluto-control-icon");
+    expect(icon()).toBeNull();
+    const boxes = (): box.Box[] =>
+      [getByText("N1"), getByText("Set")].map((el) => box.construct(el));
+    await type(container);
+    const before = boxes();
+    await fire("click", getByText("Set"));
+    const shown = icon();
+    if (shown == null) throw new Error("no icon");
+    expect(boxes()).toEqual(before);
+    before.forEach((b) =>
+      expect(box.areaIsZero(box.intersection(b, box.construct(shown)))).toBe(true),
+    );
   });
 
   describe("momentary button", () => {

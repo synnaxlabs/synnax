@@ -70,8 +70,8 @@ each later reader trusts the header.
 
 A `video` channel stores its samples or is virtual, as any other channel. The Core
 refuses a stored one until Phase 12, when Cesium writes video in its own segment
-version, finds a keyframe in it, and keeps one through a delete (§4.2). A camera needs a
-virtual channel until Phase 13, because its task writes no times to store.
+version, finds a keyframe in it, and keeps one through a delete (§4.2). A camera takes a
+virtual channel until Phase 13, and a stored one from then on (§4.0).
 
 ### 3.1 Cameras
 
@@ -83,7 +83,7 @@ What changes with the unit is on the device, and what the rig chooses is in the 
   optional `secret.Key`), `status`, `group`, and `reads`, which binds each stream path
   to its channel. The auth, the links, and their delete rules are those of a broker.
 - **`ReadConfig`** (`schemas/synnax/rtsp.oracle`): `device` and the `path` of one
-  stream, with its query. It extends `task.StartConfig`, not `task.PersistConfig`
+  stream, with its query. It extends `task.PersistConfig`, as the other read tasks do
   (§4.0).
 
 Other read tasks hold a list of entries. This one holds one stream, so each stream has
@@ -184,42 +184,43 @@ another host cannot decode video. H.265 plays only where the machine supports it
 
 ### 4.0 Recording
 
-`ReadConfig` gains `recording`, `false` by default, so a task from the live release
-stays live after the upgrade. `task.PersistConfig` saves by default
-(`schemas/synnax/task.oracle:217`), which would start to fill the disk of each such
-task. `recording` is a toggle in the task footer, in the place of Data saving, and the
-form says that 10 Mbit/s fills about 108 GB a day. The stored channel is alone in its
-time group, so it gets a clock of its own (RFC 0120).
+The channel of a camera is a stored channel from the start, and the task sets whether it
+saves. `ReadConfig` extends `task.PersistConfig` (`schemas/synnax/task.oracle:223`), so
+Data saving is in the task footer and on by default, as on every read task. With it on,
+the task writes with `WriterModePersistStream`. With it off, the task writes with
+`WriterModeStreamOnly`, as the MQTT read task does
+(`core/pkg/service/mqtt/factory.go:506`). Nothing turns a virtual channel into a stored
+one.
 
-The first time `recording` turns on, the Core makes the live channel a stored one in
-place, under the same key, so each view and link stays. No path changes `virtual` today
-(`core/pkg/service/channel/actions.go`), so this is a new method of the channel writer,
-beside `ChangeDataType`:
+- **Stored channels only**: The Core refuses a virtual channel for a camera. With one,
+  Data saving would be on and save nothing.
+- **Disk**: While Data saving is on, the form says that 10 Mbit/s fills about 108 GB a
+  day. When the disk reaches its reserve, the Core stops saving every channel, and the
+  video stays live.
+- **Clock**: The channel is alone in its time group, so it gets a clock of its own (RFC
+  0120).
+- **Dropout**: When the connection to a camera ends, the task ends the domain (RFC 0095
+  §4.2), so the time until the camera is back does not count as stored.
+- **Live frames carry times**: This holds with Data saving on or off. When the last
+  stage of the streamer (§3.3) drops video, it also drops the times of that video,
+  unless the reader asked for them. Else the times fill the queue of a slow reader, and
+  it loses its other channels.
 
-- It clears `virtual`, picks the time group, and creates the storage, as a create does.
-- It fails while a writer holds the channel, so the task stops first and then starts
-  again.
-- It needs a channel that a Core leases, since the storage of a channel is on its
-  leaseholder. A camera's channel is leased, never free.
-- The channel then counts toward the channel limit, as each stored channel does.
-- Its live frames then carry times. When the last stage of the streamer (§3.3) drops
-  video, it also drops the times of that video, unless the reader asked for them.
-- It goes one way. With `recording` off again, the task writes with
-  `WriterModeStreamOnly`, as the MQTT read task does
-  (`core/pkg/service/mqtt/factory.go:509`), and the recorded video stays.
+The time of a frame follows these rules:
 
-The time of a recorded frame follows these rules:
-
-- **Time of a frame**: Its arrival at the Core, smoothed by the spacing that the camera
+- **Arrival**: A frame has the time at which the Core received its last packet. The
+  connection stamps it, so a busy task does not make it later.
+- **Order**: A time always increases, and the task drops no frame for its time, since
+  each frame up to the next keyframe needs it. While the clock of the Core is not past
+  the last frame, the next frame is 1 ns after it. The task warns while the clock is
+  more than 1 s behind. After a restart, the times go on from the last stored one.
+- **Smoothing** (Phase 15): The arrival is smoothed by the spacing that the camera
   gives, minus a `delay` set on the task. Smoothing removes jitter, not the fixed delay
   of the camera. A person measures that delay with a light that a sensor also records.
-- **Camera time**: `time_source: "camera"` uses the RTCP sender reports instead, for a
-  camera that NTP or PTP keeps in step. The task drops frames until the first report.
-- **Order**: A stamp always increases. After a reconnect the smoothing starts again.
-  After a restart with a longer `delay`, or a change to a slower camera clock, the first
-  stamps can lie at or before the last stored one. The task drops those frames, counts
-  them in its status, and starts at the next keyframe, as the MQTT read task drops such
-  samples (`core/pkg/service/mqtt/read_task.go:518`).
+  After a reconnect the smoothing starts again.
+- **Camera time** (Phase 15): `time_source: "camera"` uses the RTCP sender reports
+  instead, for a camera that NTP or PTP keeps in step. The task drops frames until the
+  first report.
 
 ### 4.1 Reads of variable-density channels
 
@@ -252,8 +253,13 @@ before the block. The cost is 64 KB per GB.
   start inside a GOP. A lookup stays in one segment. It finds no keyframe there, and the
   picture waits for the next one.
 - **Lookup**: A read goes to the block of the time, walks its samples, and takes
-  `last_key` of the block before it when it finds no keyframe. A delete uses it first.
-  Playback gets it as one general read option, not a method for video (principle 4).
+  `last_key` of the block before it when it finds no keyframe. A delete uses it.
+  Playback does not, so no read has an option for keyframes (principle 4): it reads back
+  from the time until it finds one (§4.3).
+- **A gap from a full disk**: The writer stops saving inside a segment and can save
+  again in the same one, in the middle of a GOP. `last_key` then names a keyframe from
+  before the gap. So playback looks for a keyframe only back to the first pointer after
+  the gap, where the alignments stop following each other.
 - **Delete**: A frame that stays must decode. So the end of a delete moves back to the
   last keyframe at or before it, for each key with keyframes alone. The clock keeps the
   stamps of the frames that stay.
@@ -266,14 +272,24 @@ an H.264 stream and 0.8% of an H.265 stream.
 
 ### 4.3 Playback
 
-The view gains a `range` (`ranger.Ref`), absent for live. Over a range it plays, pauses,
-steps one frame, changes speed, and scrubs. A seek decodes from the keyframe before the
-time. A drag shows keyframes only, and the release shows the exact frame. A time with no
-frame shows the last picture dimmed with its age, never as current. The player is the
-view's own.
+When the channel holds stored video, a time strip under the picture shows when, with the
+ranges of that time over it. The view plays, pauses, steps one frame, changes speed, and
+scrubs, and **Live** returns to the camera. The player is the view's own, and nothing of
+it is stored. The view also gains a `range` (`ranger.Ref`), absent for live, which it
+opens at.
 
-Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s, against a 128 MB
-budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
+- **Where the video is**: `/api/v1/frame/times-with-data` gives the time ranges that a
+  channel holds samples for, from the domains of Cesium. It serves any stored channel.
+- **Seek**: The view decodes from the keyframe before the time. It reads back for it in
+  blocks of 1.024 s, over any break in the recording, and gives up after 64 MB. With
+  1080p at 10 Mbit/s and a keyframe each 2 s, this takes 3 ms on a local Core, 5 ms at
+  p95.
+- **Drag**: A drag shows keyframes only, and the release shows the exact frame.
+- **Gap**: A time with no frame shows the last picture dimmed with its age, never as
+  current. Play goes over a gap.
+- **Cache**: Raw blocks of the client cache span 65.5 s, about 80 MB at 10 Mbit/s,
+  against a 128 MB budget. So recorded video keeps a cache of its own, with blocks of
+  1.024 s and 64 MB.
 
 ## 5 Targets
 
@@ -287,10 +303,10 @@ budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 ## 6 What this RFC does not cover
 
 - **Retention and compression**: They apply to every channel and get an RFC of their
-  own. Until it lands, a person deletes old video by hand. A delete inside a recording
-  is refused while it runs (RFC 0121 §5.6), so continuous recording is not a supported
-  use. That design has to delete the oldest data of a channel that still records, and
-  skip sample compression for `video`.
+  own. Until it lands, a camera that saves all day fills the disk to its reserve, and a
+  person deletes old video by hand. A delete inside a recording is refused while it runs
+  (RFC 0121 §5.6), so the person stops the task first. That design has to delete the
+  oldest data of a channel that still records, and skip sample compression for `video`.
 - **Other sources and outputs**: WHIP (OBS), RTMP, SRT, MP4 import and export, raw USB
   and machine-vision cameras, transcoding, and audio.
 - **A first picture at once**: The Core could keep the current GOP of each channel for
@@ -301,9 +317,9 @@ budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 
 ## 7 Implementation phases
 
-Phases 1 to 9 ship live video. Phases 10 to 14 ship recording and playback. Phases 10 to
+Phases 1 to 9 ship live video. Phases 10 to 15 ship recording and playback. Phases 10 to
 12 change Cesium reads, segments, and deletes, so they start after Phases 52 and 53 of
-RFC 0120. Phase 13 starts after its Phase 54, which creates task channels in the Core.
+RFC 0120.
 
 A Core refuses to open a data directory that holds a segment version it does not know.
 So Phase 11 ships in the first stable release that writes segments, and each release
@@ -312,24 +328,25 @@ that can hold a segment can read a video one.
 Phase 5 is done when two cameras from different makers each stream for an hour with no
 broken frame.
 
-| Phase | Scope                                               | Touches                                                                                                                                                                                                                                                                                        | Depends on |
-| ----- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add the `video` data type                           | `schemas/x/telem.oracle`, `schemas/x/versions/telem`, `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `x/cpp/telem`, `core/pkg/service/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `lyra/src/icon`, `pluto/src/telem`, `site/docs`                                            | -          |
-| 2     | Drop video to a keyframe for slow viewers           | `x/go/telem`, `core/pkg/service/framer/writer`, `core/pkg/service/framer/streamer`, `core/pkg/api/framer`                                                                                                                                                                                      | 1          |
-| 3     | Give the Console every frame and its losses         | `client/ts/src/framer`                                                                                                                                                                                                                                                                         | 1          |
-| 4     | Add RTSP cameras as devices                         | `schemas/synnax/rtsp_camera.oracle`, `schemas/synnax/versions/rtsp_camera`, `schemas/synnax/resource.oracle`, `core/pkg/service/rtsp/camera`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/rtsp`, `client/py/synnax/rtsp` | 1          |
-| 5     | Read an RTSP camera into a video channel            | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `x/go/telem`, `core/pkg/service/rtsp`, `core/pkg/service/layer.go`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`                                                                                                                | 4          |
-| 6     | Connect and read cameras in the Console             | `console/src/feature/rtsp`, `console/src/feature/device`, `console/src/feature/task`, `console/src/app`                                                                                                                                                                                        | 5          |
-| 7     | Add the video view resource                         | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `schemas/synnax/resource.oracle`, `core/pkg/service/video`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/video`, `client/py/synnax/video`                 | -          |
-| 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
-| 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
-| 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
-| 11    | Write video in segments that start at keyframes     | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
-| 12    | Find keyframes and store `video` channels           | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `core/pkg/service/rtsp`, `console/src/platform/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `site/docs`                                       | 11         |
-| 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 12      |
-| 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 13         |
+| Phase | Scope                                                  | Touches                                                                                                                                                                                                                                                                                        | Depends on |
+| ----- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add the `video` data type                              | `schemas/x/telem.oracle`, `schemas/x/versions/telem`, `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `x/cpp/telem`, `core/pkg/service/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `lyra/src/icon`, `pluto/src/telem`, `site/docs`                                            | -          |
+| 2     | Drop video to a keyframe for slow viewers              | `x/go/telem`, `core/pkg/service/framer/writer`, `core/pkg/service/framer/streamer`, `core/pkg/api/framer`                                                                                                                                                                                      | 1          |
+| 3     | Give the Console every frame and its losses            | `client/ts/src/framer`                                                                                                                                                                                                                                                                         | 1          |
+| 4     | Add RTSP cameras as devices                            | `schemas/synnax/rtsp_camera.oracle`, `schemas/synnax/versions/rtsp_camera`, `schemas/synnax/resource.oracle`, `core/pkg/service/rtsp/camera`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/rtsp`, `client/py/synnax/rtsp` | 1          |
+| 5     | Read an RTSP camera into a video channel               | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `x/go/telem`, `core/pkg/service/rtsp`, `core/pkg/service/layer.go`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`                                                                                                                | 4          |
+| 6     | Connect and read cameras in the Console                | `console/src/feature/rtsp`, `console/src/feature/device`, `console/src/feature/task`, `console/src/app`                                                                                                                                                                                        | 5          |
+| 7     | Add the video view resource                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `schemas/synnax/resource.oracle`, `core/pkg/service/video`, `core/pkg/service/access/rbac`, `core/pkg/service/layer.go`, `core/pkg/api`, `core/pkg/transport`, `client/ts/src/video`, `client/py/synnax/video`                 | -          |
+| 8     | Decode and draw video in Pluto                         | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
+| 9     | Show live video in a Console tab                       | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
+| 10    | Find variable samples by trailer and bound by bytes    | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
+| 11    | Write video in segments that start at keyframes        | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/state`, `cesium`                                                                                                                                                                                                                     | 10         |
+| 12    | Find keyframes and store `video` channels              | `cesium/internal/segment`, `cesium/internal/state`, `cesium`, `core/pkg/service/channel`, `core/pkg/distribution/framer/writer`, `core/pkg/service/rtsp`, `console/src/platform/channel`, `client/ts/src/framer`, `client/py/synnax/framer`, `site/docs`                                       | 11         |
+| 13    | Save the video of a camera task                        | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/rtsp`, `core/pkg/service/framer/streamer`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`, `site/docs`                                                                              | 9, 12      |
+| 14    | Play back recorded video                               | `cesium`, `core/pkg/service/channel`, `core/pkg/api/framer`, `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`    | 13         |
+| 15    | Time frames by the spacing and the clock of the camera | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`, `site/docs`                                                                                                                  | 13         |
 
-Nothing in a stable release changes shape before Phase 13: the data type, the camera,
-the task config, the view, and the video segment are new. Phases 13 and 14 add fields to
-the task config and the view. Each mints a version of the record with a migration, once
-a stable release holds the version before it.
+Nothing in a stable release changes shape before Phase 14: the data type, the camera,
+the task config, the view, and the video segment are new. Phase 14 adds fields to the
+view, and Phase 15 to the task config. Each mints a version of the record with a
+migration, once a stable release holds the version before it.

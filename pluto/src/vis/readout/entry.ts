@@ -9,9 +9,9 @@
 
 import type { vis } from "@synnaxlabs/client";
 
+import { telem } from "@/telem/aether";
 import { Options } from "@/vis/options";
 import { StateIndicator } from "@/vis/stateIndicator";
-import { Value } from "@/vis/value";
 
 export interface UseEntryProps extends Pick<
   vis.ReadoutConfig,
@@ -44,7 +44,7 @@ export const useEntry = ({
   const { states, loading: statesLoading } = Options.use(enumeration);
   const { key, unmatched, stale } = StateIndicator.use({
     aetherKey,
-    source: Value.numberSource({ channel }),
+    source: telem.streamChannelValue({ channel }),
     options: states,
     stalenessTimeout,
   });

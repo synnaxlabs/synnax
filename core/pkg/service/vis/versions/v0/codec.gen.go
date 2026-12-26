@@ -202,14 +202,6 @@ func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if rc.FillColor != nil {
-		w.Bool(true)
-		if err := rc.FillColor.EncodeOrc(w); err != nil {
-			return err
-		}
-	} else {
-		w.Bool(false)
-	}
 	return nil
 }
 
@@ -285,19 +277,6 @@ func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
 			rc.TextColor = &hv
 		}
 	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv color.Ref
-			if err = hv.DecodeOrc(r); err != nil {
-				return err
-			}
-			rc.FillColor = &hv
-		}
-	}
 	return nil
 }
 
@@ -315,7 +294,6 @@ func (sc SelectConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.Int64(int64(sc.StalenessTimeout))
 	w.Uint32(uint32(sc.StateChannel))
-	w.Bool(sc.Disabled)
 	if sc.Enumeration != nil {
 		w.Bool(true)
 		w.Write((*sc.Enumeration)[:])
@@ -327,7 +305,6 @@ func (sc SelectConfig) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
-	var err error
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -369,9 +346,6 @@ func (sc *SelectConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		sc.StateChannel = channel.Key(rawV)
 	}
-	if sc.Disabled, err = r.Bool(); err != nil {
-		return err
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -402,7 +376,6 @@ func (sc SetpointConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.Int64(int64(sc.StalenessTimeout))
 	w.Uint32(uint32(sc.StateChannel))
-	w.Bool(sc.Disabled)
 	w.String(sc.Units)
 	return nil
 }
@@ -451,9 +424,6 @@ func (sc *SetpointConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		sc.StateChannel = channel.Key(rawV)
 	}
-	if sc.Disabled, err = r.Bool(); err != nil {
-		return err
-	}
 	if sc.Units, err = r.String(); err != nil {
 		return err
 	}
@@ -474,13 +444,11 @@ func (sc SettableConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.Int64(int64(sc.StalenessTimeout))
 	w.Uint32(uint32(sc.StateChannel))
-	w.Bool(sc.Disabled)
 	return nil
 }
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (sc *SettableConfig) DecodeOrc(r *orc.Reader) error {
-	var err error
 	{
 		rawV, err := r.Uint32()
 		if err != nil {
@@ -521,9 +489,6 @@ func (sc *SettableConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		sc.StateChannel = channel.Key(rawV)
-	}
-	if sc.Disabled, err = r.Bool(); err != nil {
-		return err
 	}
 	return nil
 }

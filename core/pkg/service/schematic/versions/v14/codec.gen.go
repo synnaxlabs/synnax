@@ -1047,6 +1047,14 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
 			return err
 		}
+		if v.FillColor != nil {
+			w.Bool(true)
+			if err := v.FillColor.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
 			if err := v.StrokeColor.EncodeOrc(w); err != nil {
@@ -1682,6 +1690,19 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
 			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv color.Ref
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.FillColor = &hv
+			}
 		}
 		{
 			present, err := r.Bool()
@@ -2966,13 +2987,13 @@ func (ssc SelectSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.Int64(int64(ssc.StalenessTimeout))
 	w.Uint32(uint32(ssc.StateChannel))
-	w.Bool(ssc.Disabled)
 	if ssc.Enumeration != nil {
 		w.Bool(true)
 		w.Write((*ssc.Enumeration)[:])
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(ssc.Disabled)
 	w.String(string(ssc.Size))
 	if err := ssc.Control.EncodeOrc(w); err != nil {
 		return err
@@ -3038,9 +3059,6 @@ func (ssc *SelectSymbolConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		ssc.StateChannel = channel.Key(rawV)
 	}
-	if ssc.Disabled, err = r.Bool(); err != nil {
-		return err
-	}
 	{
 		present, err := r.Bool()
 		if err != nil {
@@ -3053,6 +3071,9 @@ func (ssc *SelectSymbolConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			ssc.Enumeration = &hv
 		}
+	}
+	if ssc.Disabled, err = r.Bool(); err != nil {
+		return err
 	}
 	{
 		rawV, err := r.String()
@@ -3091,8 +3112,8 @@ func (ssc SetpointSymbolConfig) EncodeOrc(w *orc.Writer) error {
 	}
 	w.Int64(int64(ssc.StalenessTimeout))
 	w.Uint32(uint32(ssc.StateChannel))
-	w.Bool(ssc.Disabled)
 	w.String(ssc.Units)
+	w.Bool(ssc.Disabled)
 	w.String(string(ssc.Size))
 	if err := ssc.Dimensions.EncodeOrc(w); err != nil {
 		return err
@@ -3161,10 +3182,10 @@ func (ssc *SetpointSymbolConfig) DecodeOrc(r *orc.Reader) error {
 		}
 		ssc.StateChannel = channel.Key(rawV)
 	}
-	if ssc.Disabled, err = r.Bool(); err != nil {
+	if ssc.Units, err = r.String(); err != nil {
 		return err
 	}
-	if ssc.Units, err = r.String(); err != nil {
+	if ssc.Disabled, err = r.Bool(); err != nil {
 		return err
 	}
 	{

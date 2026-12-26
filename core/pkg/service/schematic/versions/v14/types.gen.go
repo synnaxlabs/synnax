@@ -1284,6 +1284,8 @@ func (b ButtonSymbolConfig) Validate() error {
 type InputSymbolConfig struct {
 	LabeledConfig
 	vis.SettableConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the input.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Dimensions is the rendered size of the input in pixels. Zero sizes it to its
@@ -1318,6 +1320,8 @@ func (i InputSymbolConfig) Validate() error {
 type SelectSymbolConfig struct {
 	LabeledConfig
 	vis.SelectConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the select.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
@@ -1349,6 +1353,8 @@ func (s SelectSymbolConfig) Validate() error {
 type SetpointSymbolConfig struct {
 	LabeledConfig
 	vis.SetpointConfig
+	// Disabled is true when the control takes no input.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Size is the rendered size preset of the setpoint.
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Dimensions is the rendered size of the setpoint in pixels. Zero sizes it to its
@@ -1839,6 +1845,9 @@ func (t TextBoxNodeConfig) Validate() error {
 type ReadoutNodeConfig struct {
 	LabeledConfig
 	vis.ReadoutConfig
+	// FillColor is the fill behind the content, a named color or a fixed color. Absent
+	// paints no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// StrokeColor is the color of the readout's border and units divider, a named color
 	// or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
@@ -1868,6 +1877,9 @@ func (r ReadoutNodeConfig) Validate() error {
 	}
 	v.Exec(r.LabeledConfig.Validate)
 	v.Exec(r.ReadoutConfig.Validate)
+	if r.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(r.FillColor.Validate(), "fill_color") })
+	}
 	if r.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.StrokeColor.Validate(), "stroke_color") })
 	}

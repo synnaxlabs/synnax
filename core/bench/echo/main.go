@@ -147,7 +147,7 @@ func newTLSConfig(
 	if err != nil {
 		return nil, err
 	}
-	src, err := auto.NewSource(ca, host)
+	src, err := auto.NewSource(auto.Config{CA: ca, Host: host})
 	if err != nil {
 		return nil, err
 	}

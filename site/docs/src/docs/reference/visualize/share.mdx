@@ -148,10 +148,12 @@ When a `.json` file names a channel by its key, the Console opens a dialog befor
 import. The dialog lists each such channel with the channel that the key links to on
 this Core. Check **Remove** on a channel to import without it. The dialog also lists
 each key that names no channel on this Core. The import leaves it out, but a task keeps
-an empty slot for it. For the key of an index channel, see
-[files that use an index channel](#files-that-use-an-index-channel). A task keeps each
-linked channel, so edit the task after the import. A `.zip` project file imports with no
-dialog, so check each channel after you import such a file.
+an empty slot for it. For each key of an
+[index channel that the upgrade removed](#files-that-use-an-index-channel), the dialog
+shows the channel that the import uses in its place. When this Core does not know that
+channel yet, the dialog shows the key, and the import picks the channel. A task keeps
+each linked channel, so edit the task after the import. A `.zip` project file imports
+with no dialog, so check each channel after you import such a file.
 
 ### Files that use an index channel
 

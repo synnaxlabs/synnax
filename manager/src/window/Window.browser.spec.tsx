@@ -11,18 +11,25 @@ import type { installation } from "@synnaxlabs/client";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { Core } from "@/core";
 import { Native } from "@/native";
-import { pretend, pretendSnapshot, pretendUpdate } from "@/native/testutil";
+import {
+  pretend,
+  PRETEND_ENCRYPTED,
+  PRETEND_FUTURE,
+  PRETEND_SHARED,
+  pretendSnapshot,
+  pretendUpdate,
+} from "@/native/testutil";
 import { Window } from "@/window";
 
 const renderWindow = async (
   snapshot: Core.Snapshot,
   overrides?: Partial<Native.Bridge>,
 ) => {
-  await page.viewport(420, 540);
+  await page.viewport(420, 640);
   return await renderThemed(
     <Native.Provider bridge={pretend(snapshot, overrides)}>
       <Window />
@@ -132,7 +139,7 @@ describe("Window", () => {
   it("should take the room for a failed update from the space around the mark", async () => {
     const measureMark = async (snapshot: Partial<Core.Snapshot>): Promise<DOMRect> => {
       const { container, unmount } = await renderWindow(
-        pretendSnapshot("running", { snapshot }),
+        pretendSnapshot("running", { state: PRETEND_SHARED, snapshot }),
       );
       const rect = container
         .querySelector(".manager-window__mark")
@@ -149,6 +156,106 @@ describe("Window", () => {
     expect(crowded.height).toBe(calm.height);
   });
 
+  describe("many problems at once", () => {
+    const onWindows = { platform: "windows" } as const;
+    const windowsState: Partial<installation.State> = {
+      ...PRETEND_FUTURE,
+      data: "C:\\ProgramData\\Synnax\\data",
+    };
+    const waiting = pretendUpdate({ phase: "waiting" });
+    const failed = pretendUpdate({ phase: "failed", error: UPDATE_ERROR });
+
+    it.each<[string, Partial<Core.Snapshot>, Partial<Native.Bridge>?]>([
+      ["an update on Windows", { firewallOpen: false, latest: "0.64.0" }, onWindows],
+      [
+        "a waiting update on Windows",
+        { firewallOpen: false, update: waiting },
+        onWindows,
+      ],
+      [
+        "a failed update on Windows",
+        { firewallOpen: false, update: failed },
+        onWindows,
+      ],
+      [
+        "a waiting update on macOS",
+        { fileVault: true, iconHidden: true, update: waiting },
+      ],
+    ])(
+      "should show a full disk and %s, with no scroll",
+      async (_, snapshot, bridge) => {
+        const { container, getByRole, getByText } = await renderWindow(
+          pretendSnapshot("running", {
+            state: {
+              ...(bridge == null ? PRETEND_FUTURE : windowsState),
+              diskFull: true,
+            },
+            snapshot,
+          }),
+          bridge,
+        );
+        // Only the list of recordings scrolls.
+        expect(measureOverflow(container.querySelector(".manager-window"))).toBe(0);
+        expect(measureOverflow(getGroups(container))).toBe(0);
+        for (const el of [
+          getByText("Data is not being saved"),
+          getByText(/^The disk that holds/),
+          getByRole("button", { name: /^Stop/ }),
+          getByText(/^The date of this computer/),
+          getByRole("button", { name: /^Save support file/ }),
+        ])
+          expect(isInView(el.element())).toBe(true);
+      },
+    );
+
+    const listLines = (el: Element): DOMRect[] => {
+      const lines: DOMRect[] = [];
+      const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode() != null) {
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        lines.push(...range.getClientRects());
+      }
+      return lines;
+    };
+
+    it.each<[string, Partial<installation.State>, Partial<Core.Snapshot>, boolean]>([
+      ["macOS", { ...PRETEND_FUTURE, diskFull: true }, { fileVault: true }, false],
+      ["Windows", windowsState, { firewallOpen: false }, true],
+    ])(
+      "should scroll with the keys when a failed update has no room on %s",
+      async (_, state, snapshot, windows) => {
+        const { container, getByRole } = await renderWindow(
+          pretendSnapshot("running", {
+            state,
+            snapshot: { ...snapshot, update: failed },
+          }),
+          windows ? onWindows : undefined,
+        );
+        const groups = getGroups(container);
+        if (groups == null) throw new Error("the window has no groups");
+        expect(measureOverflow(groups)).toBeGreaterThan(0);
+        // A line cut in half shows that more follow.
+        const { bottom } = groups.getBoundingClientRect();
+        const cut = listLines(groups).filter(
+          (line) => line.top + 3 < bottom && line.bottom - 3 > bottom,
+        );
+        expect(cut).not.toHaveLength(0);
+        const dismiss = getByRole("button", { name: "Dismiss" }).element();
+        if (!(dismiss instanceof HTMLElement)) throw new Error("not an element");
+        // On macOS, WebKit skips a button on Tab until a person changes a setting.
+        dismiss.focus();
+        expect(document.activeElement).toBe(dismiss);
+        await userEvent.keyboard("{End}");
+        await expect
+          .poll(() => measureOverflow(groups) - groups.scrollTop)
+          .toBeLessThan(1);
+        for (const name of [/^Stop/, /^Save support file/])
+          expect(isInView(getByRole("button", { name }).element())).toBe(true);
+      },
+    );
+  });
+
   describe("menu of the version", () => {
     it.each([
       ["Check for updates", "checkRelease"],
@@ -156,7 +263,7 @@ describe("Window", () => {
     ] as const)("should pick %s, then close", async (name, action) => {
       const act = vi.fn();
       const { getByRole } = await renderWindow(pretendSnapshot(), { [action]: act });
-      await getByRole("button", { name: "More ways to update" }).click();
+      await getByRole("button", { name: "More" }).click();
       const item = getByRole("menuitem", { name });
       expect(isInView(item.element())).toBe(true);
       await item.click();
@@ -168,10 +275,191 @@ describe("Window", () => {
       const { getByRole } = await renderWindow(
         pretendSnapshot("running", { snapshot: { check: "checking" } }),
       );
-      await getByRole("button", { name: "More ways to update" }).click();
+      await getByRole("button", { name: "More" }).click();
       await expect
         .element(getByRole("menuitem", { name: "Check for updates" }))
         .toBeDisabled();
+    });
+  });
+
+  it("should show all of what to do about a full disk, with the buttons in view", async () => {
+    const { getByRole, getByText } = await renderWindow(
+      pretendSnapshot("running", { state: { diskFull: true } }),
+    );
+    const text = getByText(/^The disk that holds/).element();
+    expect(isInView(text)).toBe(true);
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    expect(isInView(getByRole("button", { name: /^Restart/ }).element())).toBe(true);
+    expect(isInView(getByText("Not saved").first().element())).toBe(true);
+  });
+
+  describe("uninstall", () => {
+    const openMenu = async (
+      condition: Core.Condition,
+      platform: Native.Bridge["platform"],
+    ): Promise<string[]> => {
+      const { getByRole } = await renderWindow(pretendSnapshot(condition), {
+        platform,
+      });
+      await getByRole("button", { name: "More" }).click();
+      const items = getByRole("menuitem");
+      await expect.element(items.first()).toBeVisible();
+      return items.elements().map((el) => el.textContent.trim());
+    };
+
+    it("should be the last item of the menu", async () => {
+      expect(await openMenu("running", "macos")).toEqual([
+        "Check for updates",
+        "Update from a file…",
+        "Uninstall the Core…",
+      ]);
+    });
+
+    it("should be all of the menu for a Core that cannot update", async () => {
+      expect(await openMenu("held", "macos")).toEqual(["Uninstall the Core…"]);
+    });
+
+    it("should leave it to the settings of Windows", async () => {
+      expect(await openMenu("running", "windows")).toEqual([
+        "Check for updates",
+        "Update from a file…",
+      ]);
+    });
+
+    it("should ask before it uninstalls", async () => {
+      const change = vi.fn();
+      const { getByRole } = await renderWindow(pretendSnapshot("stopped"), { change });
+      await getByRole("button", { name: "More" }).click();
+      await getByRole("menuitem", { name: "Uninstall the Core…" }).click();
+      await expect
+        .element(getByRole("heading", { name: "Uninstall the Core?" }))
+        .toBeInTheDocument();
+      expect(change).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connections", () => {
+    it.each([
+      ["encrypts", PRETEND_ENCRYPTED],
+      ["other computers reach", PRETEND_SHARED],
+    ])("should show a Core that %s in full, with no scroll", async (_, state) => {
+      const { container } = await renderWindow(pretendSnapshot("running", { state }));
+      expect(measureOverflow(getGroups(container))).toBe(0);
+      const list = container.querySelector(".manager-window__group--scrolls");
+      expect(measureOverflow(list)).toBe(0);
+    });
+
+    it("should end the button for the firewall where the switches end", async () => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...PRETEND_SHARED, activities: [] },
+          snapshot: { firewallOpen: false },
+        }),
+      );
+      const add = getByRole("button", { name: /^Add rule/ }).element();
+      const knob = container.querySelector(".lyra-input__switch-indicator");
+      expect(add.getBoundingClientRect().right).toBeCloseTo(
+        knob?.getBoundingClientRect().right ?? 0,
+        0,
+      );
+    });
+
+    it.each([
+      ["Encrypt connections", PRETEND_SHARED],
+      ["Encrypt connections", {}],
+      ["Let other computers connect", PRETEND_SHARED],
+      ["Let other computers connect", PRETEND_ENCRYPTED],
+    ])("should keep the question of %s in view", async (name, state) => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", { state }),
+        { platform: "windows" },
+      );
+      await getByRole("checkbox", { name }).click();
+      const cancel = getByRole("button", { name: "Cancel" });
+      await expect.element(cancel).toBeInTheDocument();
+      expect(isInView(cancel.element())).toBe(true);
+      const body = container.querySelector(".manager-window") ?? container;
+      expect(measureOverflow(body)).toBe(0);
+    });
+  });
+
+  describe("first setup", () => {
+    const setupLeft = { activities: [], setup: { username: "synnax" } };
+
+    it.each([
+      ["in full", false],
+      ["in full under a full disk", true],
+    ])("should show %s, with no scroll", async (_, diskFull) => {
+      const { container, getByRole } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...setupLeft, diskFull },
+          snapshot: { fileVault: true },
+        }),
+      );
+      const finish = getByRole("button", { name: /^Finish setup/ }).element();
+      expect(isInView(finish)).toBe(true);
+      expect(measureOverflow(getGroups(container))).toBe(0);
+    });
+
+    it("should keep the field, the button, and an error in view", async () => {
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
+        pretendSnapshot("running", {
+          state: setupLeft,
+          snapshot: {
+            fileVault: true,
+            request: { change: { type: "setup" }, error: UPDATE_ERROR },
+          },
+        }),
+      );
+      const field = getByLabelText("New password").element();
+      const finish = getByRole("button", { name: /^Finish setup/ }).element();
+      const error = getByText(/^The new Core did not start/).element();
+      for (const el of [field, finish, error]) expect(isInView(el)).toBe(true);
+    });
+
+    it("should keep a full disk, the field, the buttons, and an error in view", async () => {
+      const { getByRole, getByLabelText, getByText } = await renderWindow(
+        pretendSnapshot("running", {
+          state: { ...setupLeft, diskFull: true },
+          snapshot: {
+            fileVault: true,
+            request: { change: { type: "setup" }, error: UPDATE_ERROR },
+          },
+        }),
+      );
+      const text = getByText(/^The disk that holds/).element();
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+      for (const el of [
+        getByText("Data is not being saved"),
+        getByText(/^The disk that holds/),
+        getByLabelText(/^New password/),
+        getByRole("button", { name: /^Finish setup/ }),
+        getByText(/^The new Core did not start/),
+        getByRole("button", { name: /^Save support file/ }),
+      ])
+        expect(isInView(el.element())).toBe(true);
+    });
+
+    it("should send the password with Enter, hidden until the person shows it", async () => {
+      const change = vi.fn();
+      const { getByRole, getByLabelText } = await renderWindow(
+        pretendSnapshot("running", { state: setupLeft }),
+        { change },
+      );
+      const field = getByLabelText("New password");
+      await expect.element(field).toHaveFocus();
+      // Enter in an empty field sends nothing.
+      await userEvent.keyboard("{Enter}");
+      expect(change).not.toHaveBeenCalled();
+      await userEvent.keyboard("a secret");
+      await expect.element(field).toHaveAttribute("type", "password");
+      await getByRole("button", { name: "Show password" }).click();
+      await expect.element(field).toHaveAttribute("type", "text");
+      await expect.element(field).toHaveValue("a secret");
+      expect(change).not.toHaveBeenCalled();
+      await field.click();
+      await userEvent.keyboard("{Enter}");
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "setup" }, "a secret");
     });
   });
 
@@ -205,6 +493,7 @@ describe("Window", () => {
     expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
     expect(isInView(text)).toBe(true);
     expect(isInView(getByRole("button", { name: "Try again" }).element())).toBe(true);
+    expect(isInView(getByRole("button", { name: /^Log/ }).element())).toBe(true);
   });
 
   it("should give the width of a long name to the button beside it", async () => {

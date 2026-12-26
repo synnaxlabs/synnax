@@ -35,28 +35,48 @@ const flagAnswer = "answer"
 
 // AnswerTool makes execute the work of c, and lets the management tool ask for c with
 // the rights of an administrator. The tool then gets the error of execute as the
-// answer, and execute gets the content of the file that the tool sends. For a person,
-// tool is nil.
+// answer, and execute gets the content that the tool sends, such as a file or a
+// password. For a person, tool is nil.
 func AnswerTool(
 	c *cobra.Command,
 	execute func(c *cobra.Command, args []string, tool io.Reader) error,
 ) {
-	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
-	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	id := answerFlag(c)
 	c.RunE = func(c *cobra.Command, args []string) error {
 		if *id == "" {
 			return execute(c, args, nil)
 		}
-		c.SilenceUsage = true
-		conn, err := answer.Open(*id, c.InOrStdin())
-		if err != nil {
-			return err
-		}
-		if err = trustEnvironment(); err == nil {
-			err = execute(c, args, answer.NewFile(conn))
-		}
-		return errors.Combine(err, conn.Answer(err))
+		return answerRequest(c, *id, func(tool io.Reader) ([]byte, error) {
+			return nil, execute(c, args, tool)
+		})
 	}
+}
+
+// answerFlag gives c the hidden flag with the ID of the connection to the management
+// tool.
+func answerFlag(c *cobra.Command) *string {
+	id := c.Flags().String(flagAnswer, "", "ID of the connection for the result")
+	lo.Must0(c.Flags().MarkHidden(flagAnswer))
+	return id
+}
+
+// answerRequest does the work of c for the management tool, which gets the data and the
+// error of do over the connection with the given ID.
+func answerRequest(
+	c *cobra.Command,
+	id string,
+	do func(tool io.Reader) ([]byte, error),
+) error {
+	c.SilenceUsage = true
+	conn, err := answer.Open(id, c.InOrStdin())
+	if err != nil {
+		return err
+	}
+	var data []byte
+	if err = trustEnvironment(); err == nil {
+		data, err = do(answer.NewFile(conn))
+	}
+	return errors.Combine(err, conn.Answer(data, err))
 }
 
 // startAndWait ends a hold, starts the service, and waits until the Core serves. It
@@ -85,12 +105,8 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, installed, err := installedBinary(); err != nil {
+	if err = requireInstalled(); err != nil {
 		return err
-	} else if !installed {
-		return errors.New(
-			"the Core service is not installed. Run `synnax service install`",
-		)
 	}
 	if err = launch.CheckStart(StateDir(), core()); err != nil {
 		return err
@@ -101,10 +117,21 @@ func changeSetting(ctx context.Context, w io.Writer, key, value string) error {
 		return err
 	}
 	return change.Apply(ctx, setting.Config{
-		Path:    ConfigPath(),
-		Save:    saveConfig,
-		Restart: func() error { return restart(ctx, w) },
+		Path:         ConfigPath(),
+		OpenFirewall: firewallSetter(),
+		Save:         saveConfig,
+		Restart:      func() error { return restart(ctx, w) },
 	})
+}
+
+func requireInstalled() error {
+	_, installed, err := installedBinary()
+	if err == nil && !installed {
+		err = errors.New(
+			"the Core service is not installed. Run `synnax service install`",
+		)
+	}
+	return err
 }
 
 func saveConfig(data []byte) error {
@@ -180,7 +207,7 @@ func Lookup() (installation.Installation, bool, error) {
 	}
 	v := viper.New()
 	v.SetConfigFile(ConfigPath())
-	if err = v.ReadInConfig(); err != nil {
+	if err = cmdstart.ReadConfigFile(v); err != nil {
 		return installation.Installation{}, false, errors.Wrap(
 			err,
 			"failed to read service configuration (are you running as administrator?)",

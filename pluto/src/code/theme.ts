@@ -17,3 +17,15 @@ export const useTheme = (hasCustomTheme: boolean): string => {
   if (hasCustomTheme) return dark ? BASE_THEMES.dark : BASE_THEMES.light;
   return dark ? "vs-dark" : "vs";
 };
+
+/**
+ * Sets the theme of every editor and colored block. Unlike monaco.editor.setTheme, it
+ * resolves once code takes the colors of the theme. Monaco must be initialized.
+ */
+export const setTheme = async (name: string): Promise<void> => {
+  const { ConfigurationTarget, getService, IWorkbenchThemeService } =
+    await import("@codingame/monaco-vscode-api/services");
+  const themes = await getService(IWorkbenchThemeService);
+  const theme = (await themes.getColorThemes()).find((t) => t.settingsId === name);
+  await themes.setColorTheme(theme ?? name, ConfigurationTarget.MEMORY);
+};

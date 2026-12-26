@@ -92,7 +92,6 @@ const readoutConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).
   units: z.string().default(""),
   redline: xcolor.scaleZ.prefault({}),
   textColor: zod.nullToUndefined(color.refZ),
-  fillColor: zod.nullToUndefined(color.refZ),
 });
 type ReadoutConfigZSchema = typeof readoutConfigZSchema;
 export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
@@ -101,7 +100,6 @@ export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
 
 const settableConfigZSchema = commandConfigZ.extend(stalenessConfigZ.shape).extend({
   stateChannel: channel.keyZ.default(0),
-  disabled: z.boolean().default(false),
 });
 type SettableConfigZSchema = typeof settableConfigZSchema;
 export interface SettableConfigZ extends SettableConfigZSchema {}

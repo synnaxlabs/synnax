@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Core } from "@/core";
@@ -74,6 +74,23 @@ describe("Panel", () => {
     expect(screen.getByText("1d 3h")).toBeTruthy();
   });
 
+  it("should say that a full disk saves nothing, and what to do", () => {
+    renderPanel(pretendSnapshot("running", { state: { diskFull: true } }));
+    expect(screen.getByText("Data is not being saved")).toBeTruthy();
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(screen.getByText(/^The disk that holds/).textContent).toContain(
+      "The disk that holds /Library/Application Support/synnax-core/data is full.",
+    );
+    const items = within(screen.getByRole("list", { name: "Not being saved" }))
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent);
+    expect(items).toEqual([
+      "Tank pressuresNot saved",
+      "Load cellsNot saved",
+      "Valve controlNot saved",
+    ]);
+  });
+
   it("should say when nothing records", () => {
     renderPanel(pretendSnapshot("running", { state: { activities: [] } }));
     expect(screen.getByText("Nothing recording")).toBeTruthy();
@@ -122,6 +139,26 @@ describe("Panel", () => {
     fireEvent.click(item("See how to fix it"));
     expect(openWindow).toHaveBeenCalledExactlyOnceWith();
     expect(closePanel).toHaveBeenCalledOnce();
+  });
+
+  it("should finish the setup in the window", () => {
+    const { closePanel, openWindow } = renderPanel(
+      pretendSnapshot("running", { state: { setup: { username: "synnax" } } }),
+    );
+    expect(screen.getByText("One step left: finish the setup")).toBeTruthy();
+    expect(itemNames().slice(0, 2)).toEqual(["Finish setup", "Open Console"]);
+    fireEvent.click(item("Finish setup"));
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith();
+    expect(closePanel).toHaveBeenCalledOnce();
+  });
+
+  it("should offer to finish the setup under a full disk", () => {
+    const state = { diskFull: true, setup: { username: "synnax" } };
+    renderPanel(pretendSnapshot("running", { state }));
+    expect(screen.getByText("Data is not being saved")).toBeTruthy();
+    expect(screen.getByText(/^The disk that holds/)).toBeTruthy();
+    expect(screen.queryByText("One step left: finish the setup")).toBeNull();
+    expect(item("Finish setup")).toBeTruthy();
   });
 
   it("should offer no second change while one waits", () => {

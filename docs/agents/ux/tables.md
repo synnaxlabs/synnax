@@ -1,0 +1,37 @@
+# Tables
+
+The control cells of a table are in `symbols.md`.
+
+## View
+
+- The column letters and row numbers show while a person edits the table. Outside edit
+  mode they stay hidden until that person turns them on.
+- A table sits in the center of its tab, and a person can move it to the top left. Both
+  settings belong to one person's view, never to the table.
+- The cells alone set the center, so they stay still when the letters and numbers show
+  or hide. The table also holds its place while a drag changes the size of a row or
+  column.
+- A click on the empty space around the table clears the selection, as on a schematic.
+- The buttons that add rows and columns are outlined.
+
+## Fills and lines
+
+A table works like a spreadsheet made for instruments. A person can style every cell,
+and there is no fixed set of looks.
+
+- Each cell holds its own fill and four optional lines. The table holds only its
+  gridlines setting: always, while editing, or never.
+- An edge shows one line. A drawn line beats no line, then the thicker line wins, then
+  the line of the cell above or to the left.
+- An edge with no line shows the gridline, except beside a filled cell. **None** hides
+  the gridline too.
+- A line is drawn over the edge, so it never moves the content of a cell.
+- A fill and lines stay when the type of a cell changes or its content is deleted, and
+  they move with their row or column. A new row or column copies them from the one
+  beside it, but not the line between the two. At an edge of the table it takes the
+  outer line. The line after the only row or column stays, as that one is the header.
+- Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
+  readout. A picked color never changes, except a number that would not be readable.
+- The format controls sit in the component toolbar, as on a schematic. With no cell
+  selected, it shows the settings of the table.
+- A selection shows as one outline round the cells with a light tint over them.

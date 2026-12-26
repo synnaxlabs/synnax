@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -23,9 +24,9 @@ const LIQUID = 0.3;
 const GAS = 0.1;
 /** HOT is how strongly burning gas tints a chamber. */
 const HOT = 0.22;
-/** CASING_FILL is how strongly a running machine fills a casing that is its pipe, as a
- * running pump does. */
-const CASING_FILL = 0.4;
+/** ACTIVE_FILL is how strongly a casing that is its pipe fills while its machine runs,
+ * and a quick disconnect while it is mated, as a running pump and an open valve do. */
+const ACTIVE_FILL = 0.4;
 /** GRAIN is how strongly a motor's propellant grain fills in its color. */
 const GRAIN = 0.45;
 
@@ -43,6 +44,8 @@ const WALL_CLASS = "pluto-stand__wall";
 const CASING = "pluto-stand__casing";
 /** FILL marks the inside of a casing that fills while its machine runs. */
 const FILL = "pluto-stand__fill";
+/** REST marks the medium in a casing. It takes the color of the casing's walls. */
+const REST = "pluto-stand__rest";
 /** ROTOR marks the part of a machine that moves, which is lit while it runs. */
 const ROTOR = "pluto-stand__rotor";
 /** HEATER marks a heater, which is lit while its machine runs. */
@@ -95,15 +98,16 @@ const wall = (d: string, w: number = WALL, opacity: number = 1): string =>
   });
 
 /** tint fills d with the ground, then with the node's color at opacity, as a medium
- * fills what holds it. */
-const tint = (d: string, opacity: number): string =>
+ * fills what holds it. className marks the medium. */
+const tint = (d: string, opacity: number, className: string = Custom.SOLID): string =>
   Sketch.fill(d, Sketch.GROUND) +
-  Sketch.fill(d, Sketch.COLOR, Custom.SOLID, ` fill-opacity="${opacity}"`);
+  Sketch.fill(d, Sketch.COLOR, className, ` fill-opacity="${opacity}"`);
 
-/** casingFill is the inside of a casing that is its pipe. It has no fill until its
- * machine runs. */
+/** casingFill paints the inside d of a casing that is its pipe with the medium, and
+ * fills it over that while its machine runs. */
 const casingFill = (d: string): string =>
-  `<path class="${FILL}" d="${d}" fill-opacity="${CASING_FILL}" stroke="none" />`;
+  `${tint(d, Flow.TINT.rest, `${Custom.SOLID} ${REST}`)}<path class="${FILL}" ` +
+  `d="${d}" fill-opacity="${Sketch.overTint(ACTIVE_FILL)}" stroke="none" />`;
 
 /** burning fills d with the gray of burning gas, while it burns. */
 const burning = (d: string, opacity: number = HOT): string =>
@@ -620,7 +624,6 @@ const turbopump = (width: Sketch.Width): Sketch.Sketch => {
   const disc = (x: number, r: number): string =>
     `M${n(x)} ${n(-r + 1.2)}V${n(r - 1.2)}`;
   const shapes =
-    Sketch.fill(pumps, Sketch.GROUND) +
     casingFill(pumps) +
     Sketch.stroke(ox.walls + fuel.walls, Sketch.COLOR, WALL, {
       className: CASING,
@@ -1069,7 +1072,7 @@ const climate = (): Sketch.Sketch => {
         0.9,
         { extra: ' opacity="0.7"' },
       ) +
-      tint(feed, LIQUID) +
+      tint(feed, Flow.TINT.rest) +
       wall(`M${nx + 2} ${n(ny - ln2)}H${W}M${nx + 2} ${n(ny + ln2)}H${W}`) +
       Sketch.fill(
         `M${nx + 4} ${ny - 3}H${nx - 2}L${nx - 5} ${ny}L${nx - 2} ${ny + 3}H${nx + 4}Z`,
@@ -1353,9 +1356,9 @@ const ends = (a: number, px: number, tubes?: Custom.Tubes) => {
 /**
  * disconnect draws a quick disconnect cut away, from the ground side on the left to the
  * vehicle side on the right: a coupler with a release collar and a nipple, each with a
- * poppet. Mated, the halves meet, and the poppets stand open in the brightest ink.
- * Demated, the halves stand apart, each poppet seals its face, and the ground shows
- * between them.
+ * poppet. Mated, the halves meet and fill, and the poppets stand open in the brightest
+ * ink. Demated, the halves stand apart, each poppet seals its face, and the ground
+ * shows between them.
  */
 const disconnect: LineKind = (a, px, tubes) => {
   const { leftWall, rightWall } = ends(a, px, tubes);
@@ -1387,7 +1390,7 @@ const disconnect: LineKind = (a, px, tubes) => {
             Sketch.GROUND,
           )
         : "") +
-      tint(inside, LIQUID) +
+      tint(inside, mated ? ACTIVE_FILL : Flow.TINT.rest) +
       Sketch.fill(
         poppet(l(mated ? -16 : -3), -1) + poppet(r(mated ? 9 : 0), 1),
         mated ? Sketch.KEY : Sketch.REST,
@@ -1431,7 +1434,6 @@ const fan: LineKind = (a, px, tubes) => {
   const [left, right] = [Part.flange(-e - half, inlet), Part.flange(e - half, outlet)];
   return {
     shapes:
-      Sketch.fill(inside, Sketch.GROUND) +
       casingFill(inside) +
       F(
         Sketch.member(-8, -5, -8, -Rc + 0.8, 2.4),
@@ -1493,10 +1495,10 @@ export type Behavior = "fire" | "machine" | "report" | "position" | "still";
 
 /**
  * looksOf returns the parts and looks of a body whose drawing is shapes, width wide.
- * The medium takes the node's color. A fire shows only while on. A machine's moving
- * parts and heater are lit, and a casing that is its pipe fills, while it runs. A quick
- * disconnect shows the halves of its state, and an actuator's rod moves with its
- * position.
+ * The medium takes the node's color, and in a casing that is its pipe, the color of
+ * the machine's state. A fire shows only while on. A machine's moving parts and heater
+ * are lit, and a casing that is its pipe fills, while it runs. A quick disconnect shows
+ * the halves of its state, and an actuator's rod moves with its position.
  */
 const looksOf = (
   shapes: string,
@@ -1507,16 +1509,21 @@ const looksOf = (
   const has = (className: string): boolean => shapes.includes(className);
   if (has(Custom.SOLID)) {
     parts.push(part("solid", "Medium", Custom.SOLID));
-    looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
+    looks.push(Custom.createSolidLook(Custom.NODE));
   }
   if (has(WALL_CLASS)) {
     parts.push(part("wall", "Walls", WALL_CLASS));
     looks.push({ key: "wall", part: "wall", stroke: Custom.NODE });
   }
   if (has(CASING)) {
-    parts.push(part("casing", "Casing", CASING), part("fill", "Fill", FILL));
+    parts.push(
+      part("casing", "Casing", CASING),
+      part("rest", "Medium at rest", REST),
+      part("fill", "Fill", FILL),
+    );
     looks.push(
       { key: "casing", part: "casing", stroke: Custom.ENTRY },
+      { key: "rest", part: "rest", fill: Custom.ENTRY },
       { key: "fill", part: "fill", when: Custom.whenActive(1), fill: Custom.ENTRY },
     );
   }

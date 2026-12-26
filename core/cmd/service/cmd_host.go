@@ -12,13 +12,17 @@
 package service
 
 import (
+	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"golang.org/x/term"
 )
 
 const flagHold = "hold"
@@ -40,7 +44,10 @@ func NewCmd() *cobra.Command {
 	stopCmd := newStopCmd()
 	restartCmd := newRestartCmd()
 	setCmd := newSetCmd()
+	setupCmd := newSetupCmd()
 	statusCmd := newStatusCmd()
+	logCmd := newLogCmd()
+	supportFileCmd := newSupportFileCmd()
 	group.AddCommand(
 		installCmd,
 		uninstallCmd,
@@ -48,7 +55,10 @@ func NewCmd() *cobra.Command {
 		stopCmd,
 		restartCmd,
 		setCmd,
+		setupCmd,
 		statusCmd,
+		logCmd,
+		supportFileCmd,
 	)
 	customize(group, installCmd, startCmd, stopCmd, restartCmd, setCmd)
 	return group
@@ -61,7 +71,7 @@ func newInstallCmd() *cobra.Command {
 		Long: "Installs the Core as a " + system + " service. Run the command as an " +
 			"administrator. It writes the start flags to " + ConfigPath() + ", where " +
 			"you can change them later. It keeps a config file that exists.",
-		Example: "synnax service install --listen localhost:9090 --insecure",
+		Example: "synnax service install --encrypt",
 		Args:    cobra.NoArgs,
 		PreRunE: syncFlagsToViper,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -76,25 +86,35 @@ func newInstallCmd() *cobra.Command {
 		},
 	}
 	cmdstart.AddFlags(cmd)
+	cmd.Flags().Bool(
+		flagEncrypt,
+		false,
+		"Encrypt connections with a certificate that the Core makes, and let only "+
+			"programs on this computer connect. `synnax service set other-computers on` "+
+			"lets other computers connect",
+	)
+	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cmdstart.FlagInsecure)
+	cmd.MarkFlagsMutuallyExclusive(flagEncrypt, cert.FlagAutoCert)
 	return cmd
 }
 
 func newUninstallCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Uninstall the Core service",
 		Long: "Uninstalls the Core service. The config file, the data, and the logs " +
 			"stay.",
 		Args: cobra.NoArgs,
-		RunE: func(c *cobra.Command, _ []string) error {
-			c.SilenceUsage = true
-			if err := uninstall(c.Context(), c.OutOrStderr()); err != nil {
-				return err
-			}
-			c.Printf("Uninstalled service %s.\n", name)
-			return nil
-		},
 	}
+	AnswerTool(cmd, func(c *cobra.Command, _ []string, _ io.Reader) error {
+		c.SilenceUsage = true
+		if err := uninstall(c.Context(), c.OutOrStderr()); err != nil {
+			return err
+		}
+		c.Printf("Uninstalled service %s.\n", name)
+		return nil
+	})
+	return cmd
 }
 
 func newStartCmd() *cobra.Command {
@@ -165,22 +185,82 @@ func newSetCmd() *cobra.Command {
 		Use:   "set <setting> <value>",
 		Short: "Change a setting of the Core service",
 		Long: "Changes a setting in " + ConfigPath() + " and restarts the Core with " +
-			"it. The one setting is port, the port of the Core. The command refuses a " +
-			"port that the Core cannot use. When the Core does not start with the new " +
-			"port, the command puts the old one back. It does nothing while a stop " +
-			"with --hold is on.",
-		Example: "synnax service set port 9091",
-		Args:    cobra.ExactArgs(2),
+			"it. The settings are:\n\n" +
+			"  port             The port of the Core.\n" +
+			"  encryption       on or off. With on, clients on other computers must " +
+			"use TLS.\n" +
+			"  other-computers  on or off. With off, only programs on this computer " +
+			"can connect." + otherComputersNote + "\n\n" +
+			"The command refuses a value that the Core cannot use. When the Core does " +
+			"not start with the new value, the command puts the old one back. It does " +
+			"nothing while a stop with --hold is on.",
+		Example: "synnax service set port 9091\n" +
+			"synnax service set other-computers on",
+		Args: cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			c.SilenceUsage = true
 			err := changeSetting(c.Context(), c.OutOrStdout(), args[0], args[1])
 			if err != nil {
 				return err
 			}
-			c.Printf("Changed %s to %s and restarted %s.\n", args[0], args[1], name)
+			c.Printf("%s serves with %s %s.\n", name, args[0], args[1])
 			return nil
 		},
 	}
+}
+
+func newSetupCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "setup",
+		Short: "Set the first password of the Core service",
+		Long: "Replaces the password that a new Core made with one that you choose, and " +
+			"deletes the file that held it, " + cmdstart.RootPasswordFilename + " in the " +
+			"data directory. The Core must run. Run the command as an administrator. " +
+			"It asks for the password. With no terminal, it reads the password from " +
+			"the standard input.",
+		Args: cobra.NoArgs,
+	}
+	AnswerTool(cmd, runSetup)
+	return cmd
+}
+
+// runSetup finishes the first setup with the password that the management tool sends,
+// or that the person types when tool is nil.
+func runSetup(c *cobra.Command, _ []string, tool io.Reader) error {
+	c.SilenceUsage = true
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
+	if err := requireInstalled(); err != nil {
+		return err
+	}
+	cfg, err := setup.ReadConfig(ConfigPath(), StateDir())
+	if err != nil {
+		return err
+	}
+	if err = setup.Finish(c.Context(), cfg, func() (string, error) {
+		return readPassword(c, cfg.Username, tool)
+	}); err != nil {
+		return err
+	}
+	c.Printf(
+		"Set the password of the user %s. Log in to the Console with it.\n",
+		cfg.Username,
+	)
+	return nil
+}
+
+func readPassword(c *cobra.Command, username string, tool io.Reader) (string, error) {
+	if tool != nil {
+		return setup.ReadPassword(tool)
+	}
+	in := c.InOrStdin()
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		return setup.Prompt(c.ErrOrStderr(), username, func() ([]byte, error) {
+			return term.ReadPassword(int(f.Fd()))
+		})
+	}
+	return setup.ReadPassword(in)
 }
 
 func newStatusCmd() *cobra.Command {

@@ -111,17 +111,52 @@ Activity union on type extends BaseActivity {
 }
 
 Address struct {
-    host   string {
+    host           string {
         @doc value "is the host that the Core listens on."
     }
-    port   uint16 {
+    port           uint16 {
         @doc value "is the port that the Core listens on."
     }
-    secure bool   {
+    secure         bool   {
         @doc value "is whether the address serves TLS."
+    }
+    loopback       bool   {
+        @doc value """
+            is whether only programs on this computer can connect to the address.
+        """
+    }
+    plain_loopback bool   {
+        @doc value """
+            is whether the address also serves a program on this computer without TLS.
+            It does not tell who can connect, as loopback does.
+        """
     }
 
     @doc value "is one address that the Core serves."
+}
+
+Authority struct {
+    certificate string          {
+        @doc value "is the certificate of the authority, in PEM."
+    }
+    fingerprint string          {
+        @doc value """
+            is the SHA-256 of the certificate in DER, in hexadecimal with small letters.
+        """
+    }
+    starts      telem.TimeStamp {
+        @doc value """
+            is when the certificate starts. A clock that shows an earlier time is wrong.
+        """
+    }
+    expires     telem.TimeStamp {
+        @doc value "is when the certificate ends."
+    }
+
+    @doc value """
+        is the certificate authority that signs the certificates of a Core. A computer
+        that trusts it trusts the Core.
+    """
 }
 
 GoBack struct {
@@ -145,6 +180,14 @@ GoBack struct {
     }
 
     @doc value "is the undo of the last update of a Core."
+}
+
+Setup struct {
+    username string {
+        @doc value "is the username of the user that needs a password."
+    }
+
+    @doc value "is what a person must still do before the first login."
 }
 
 State struct {
@@ -179,6 +222,12 @@ State struct {
     activities Activity[]      {
         @doc value "are the things that a stop of the Core interrupts now."
     }
+    disk_full  bool = false {
+        @doc value """
+            is whether the disk of the data folder is full, so that the Core saves
+            nothing.
+        """
+    }
     cause      Cause?          {
         @doc value """
             is why the last start failed or the Core stopped. A Core that starts again
@@ -187,6 +236,18 @@ State struct {
     }
     go_back    GoBack?         {
         @doc value "is the undo of the last update, when this computer can do it."
+    }
+    ca         Authority?      {
+        @doc value """
+            is the certificate authority of the Core, when the Core serves TLS and can
+            read it.
+        """
+    }
+    setup      Setup?          {
+        @doc value """
+            is the first setup, while the password that the Core made at its first start
+            still logs in.
+        """
     }
 
     @doc value "is what an installed Core tells the users of its own computer."
@@ -276,4 +337,68 @@ Update struct {
     @doc value """
         is the last update or undo of an installed Core, or the update that waits.
     """
+}
+
+LogLevel enum {
+    debug = "debug"
+    info  = "info"
+    warn  = "warn"
+    error = "error"
+    fatal = "fatal"
+
+    @doc value "is how serious an entry of the log is."
+}
+
+LogEntry struct {
+    time    telem.TimeStamp {
+        @doc value "is when the Core wrote the entry."
+    }
+    level   LogLevel        {
+        @doc value "is how serious the entry is."
+    }
+    logger  string          {
+        @doc value "is the part of the Core that wrote the entry."
+    }
+    message string          {
+        @doc value "is what happened."
+    }
+    error   string?         {
+        @doc value "is the text of the error, if there is one."
+    }
+    fields  string?         {
+        @doc value "is the rest of the entry, if any, such as `path=/data count=3`."
+    }
+
+    @doc value "is one entry of the log of a Core."
+}
+
+Backup struct {
+    time    telem.TimeStamp {
+        @doc value "is when the Core made the backup, to the second."
+    }
+    version string          {
+        @doc value """
+            is the version of the Core that last opened the data before the backup, or
+            `before-0.61.0` when no Core recorded one.
+        """
+    }
+
+    @doc value "is a backup that a Core made of its data before an update."
+}
+
+Info struct {
+    state       State       {
+        @doc value "is what the Core reports about itself."
+    }
+    last_backup Backup?     {
+        @doc value "is the newest backup. It is absent when there is none."
+    }
+    free_space  telem.Size? {
+        @doc value """
+            is the free space on the disk that holds the data. It is absent for a Core
+            that keeps its data in memory.
+        """
+    }
+
+    @doc value "is what an administrator of a Core sees about its service."
 }

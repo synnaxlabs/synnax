@@ -509,7 +509,8 @@ func mergeTimeRanges(ranges []telem.TimeRange) ([]telem.TimeRange, error) {
 }
 
 // enforceRetrieve reports whether subject may retrieve every given channel and every
-// channel the calculated ones among them read. It reads through snap.
+// channel the calculated ones among them read. It reads through snap. A denial names a
+// read channel only when subject can retrieve the channel.
 func (s *Service) enforceRetrieve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -523,18 +524,6 @@ func (s *Service) enforceRetrieve(
 	}); err != nil {
 		return err
 	}
-	return s.enforceInputs(ctx, snap, subject, keys)
-}
-
-// enforceInputs reports whether subject may retrieve every channel that the calculated
-// channels among keys read. It reads through snap. A denial names a read channel only
-// when subject can retrieve the channel.
-func (s *Service) enforceInputs(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	subject resource.ID,
-	keys channel.Keys,
-) error {
 	inputs, err := s.calculation.Inputs(ctx, snap, keys)
 	if err != nil {
 		return err
@@ -767,9 +756,10 @@ type WriterConfig struct {
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp `json:"start"`
@@ -850,8 +840,7 @@ const (
 // to. The server opens the writer with the given control authorities. Unless
 // ErrOnUnauthorized is set, a writer that lacks control of a channel opens, and its
 // writes to that channel are not authorized. After sending the initial request, the
-// client is free to send segments.
-// The server will persist the segments to disk.
+// client is free to send segments. The server will persist the segments to disk.
 //
 // If the client cancels the provided context, the server will immediately abort all
 // pending writes and return errors.Canceled.

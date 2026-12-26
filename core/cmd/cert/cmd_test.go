@@ -68,6 +68,36 @@ var _ = Describe("cert ca", func() {
 	})
 })
 
+var _ = Describe("cert code", func() {
+	var dir string
+	code := func() (string, error) {
+		cmd, out := cmdcert.NewCmd(), new(bytes.Buffer)
+		cmd.SetOut(out)
+		cmd.SetErr(new(bytes.Buffer))
+		cmd.SetArgs([]string{"code", "--certs-dir", dir})
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	BeforeEach(func() { dir = GinkgoT().TempDir() })
+
+	It("Should show the code of the CA certificate", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{CertsDir: dir}))
+		Expect(f.CreateCAPair()).To(Succeed())
+		ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+		Expect(code()).To(Equal(MustSucceed(cert.Code(cert.Fingerprint(ca))) + "\n"))
+	})
+
+	It("Should fail when there is no CA certificate", func() {
+		Expect(code()).Error().To(MatchError(fs.ErrNotExist))
+	})
+
+	It("Should fail when the file holds no certificate", func() {
+		Expect(os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("text"), 0o600)).
+			To(Succeed())
+		Expect(code()).Error().To(MatchError(ContainSubstring("holds no certificate")))
+	})
+})
+
 var _ = Describe("Log file", func() {
 	DescribeTable("Should fail when it cannot create the folder of the log file",
 		func(args ...string) {
@@ -109,7 +139,9 @@ var _ = Describe("Node", func() {
 	It("Should sign for the host of each address", func() {
 		Expect(run("node", "[::1]:9090", "localhost:9090", "10.0.0.5")).To(Succeed())
 		l := MustSucceed(
-			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+			cert.NewLoader(
+				cmdcert.BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
+			),
 		)
 		c, _ := MustSucceed2(l.LoadNodePair())
 		Expect(c.DNSNames).To(ConsistOf("localhost"))
@@ -121,7 +153,9 @@ var _ = Describe("Node", func() {
 	It("Should sign for a bare IPv6 host", func() {
 		Expect(run("node", "::1")).To(Succeed())
 		l := MustSucceed(
-			cert.NewLoader(cmdcert.BuildLoaderConfig(alamos.Instrumentation{})),
+			cert.NewLoader(
+				cmdcert.BuildLoaderConfig(viper.GetViper(), alamos.Instrumentation{}),
+			),
 		)
 		c, _ := MustSucceed2(l.LoadNodePair())
 		Expect(c.DNSNames).To(BeEmpty())

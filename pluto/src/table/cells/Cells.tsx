@@ -10,9 +10,10 @@
 import "@/table/cells/Cells.css";
 
 import { table } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
-import { type border, box, color } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type border, type box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -30,6 +31,10 @@ export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
    * round.
    */
   borderRadius?: border.CrudeRadius;
+  /** The color behind the content. */
+  fill?: color.Color;
+  /** The height that the line on the bottom edge takes from the cell. */
+  bottomInset?: number;
   selected: boolean;
   editable: boolean;
   onSelect: (key: string, ev: React.MouseEvent) => void;
@@ -44,42 +49,34 @@ export const Text = ({
   editable,
   onSelect,
   box: b,
+  borderRadius,
   align = "center",
   level = "h5",
   weight = 400,
-  fillColor,
+  fill,
   textColor,
 }: CellProps<TextConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const fill = resolve(fillColor);
-  const text = resolve(textColor);
-  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
+  const t = Theming.use();
+  const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
-    onChange({ variant: "text", value, level, weight, align, fillColor, textColor });
-  const cellStyle = {
-    backgroundColor: color.cssString(fill),
-    width: box.width(b),
-  };
+    onChange({ variant: "text", value, level, weight, align, textColor });
   const editableStyle = { justifyContent: align };
   return (
     <Base
-      id={cellKey}
-      className={CSS.cls(
-        Menu.CONTEXT_TARGET,
-        selected && Menu.CONTEXT_SELECTED,
-        CSS.BEM("table", "cell", "text"),
-      )}
+      cellKey={cellKey}
+      box={b}
+      borderRadius={borderRadius}
+      fill={fill}
       selected={selected}
-      height={box.height(b)}
-      onClick={handleSelect}
-      onContextMenu={handleSelect}
-      style={cellStyle}
+      onSelect={onSelect}
+      className={CSS.BEM("table", "cell", "text")}
     >
       <BaseText.Editable
         level={level}
         value={value}
         weight={weight}
-        color={text == null ? undefined : color.cssString(text)}
+        color={color.cssString(text)}
         onChange={handleValueChange}
         style={editableStyle}
         allowDoubleClick={editable}

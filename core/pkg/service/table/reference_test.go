@@ -27,23 +27,32 @@ var _ = Describe("Color references", func() {
 		func(ctx SpecContext) {
 			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
 			kept := colortestutil.CreateNamed(ctx, db, colorSvc, "Nominal", "#00ff00")
-			text := defaults.Fill(table.CellConfig{Variant: table.TextCellConfig{
+			text := defaults.Fill(table.Cell{
+				Key: "a",
+				Config: table.CellConfig{Variant: table.TextCellConfig{
+					TextColor: colortestutil.Ref(kept),
+				}},
 				FillColor: colortestutil.Ref(gone),
-				TextColor: colortestutil.Ref(kept),
-			}})
+				Borders: table.Borders{
+					Top:    &table.Line{Color: colortestutil.Ref(gone)},
+					Right:  &table.Line{Color: colortestutil.Ref(kept)},
+					Bottom: &table.Line{Color: colortestutil.Ref(gone)},
+					Left:   &table.Line{},
+				},
+			})
 			value := defaults.Fill(table.CellConfig{Variant: table.ReadoutCellConfig{
 				StalenessColor: colortestutil.Ref(gone),
 			}})
-			t := table.Table{
+			t := defaults.Fill(table.Table{
 				Project: &proj.Key,
 				Name:    "colored",
 				Rows: []table.Row{{
 					Key:   "r",
 					Size:  30,
-					Cells: []table.Cell{cell("a", text), cell("b", value)},
+					Cells: []table.Cell{text, cell("b", value)},
 				}},
 				Columns: []table.Column{{Key: "c0", Size: 80}, {Key: "c1", Size: 80}},
-			}
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
@@ -66,7 +75,12 @@ var _ = Describe("Color references", func() {
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			fixed := &color.Ref{Variant: color.FixedRef{Value: gone.Light}}
-			Expect(asText(configOf(res, "a")).FillColor).To(Equal(fixed))
+			a := cellOf(res, "a")
+			Expect(a.FillColor).To(Equal(fixed))
+			Expect(a.Borders.Top.Color).To(Equal(fixed))
+			Expect(a.Borders.Right.Color).To(Equal(colortestutil.Ref(kept)))
+			Expect(a.Borders.Bottom.Color).To(Equal(fixed))
+			Expect(a.Borders.Left.Color).To(BeNil())
 			Expect(
 				asText(configOf(res, "a")).TextColor,
 			).To(Equal(colortestutil.Ref(kept)))

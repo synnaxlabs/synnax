@@ -125,7 +125,7 @@ var _ = Describe("Writer", func() {
 				Expect(lineplotSvc.NewWriter(tx).Create(ctx, &lp)).To(Succeed())
 				l := defaults.Fill(log.Log{Name: "l", Project: &proj.Key})
 				Expect(logSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-				t := table.Table{Name: "t", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "t", Project: &proj.Key})
 				Expect(tableSvc.NewWriter(tx).Create(ctx, &t)).To(Succeed())
 				p := panel.Panel{Name: "p", Project: &proj.Key}
 				Expect(panelSvc.NewWriter(tx).Create(ctx, &p)).To(Succeed())

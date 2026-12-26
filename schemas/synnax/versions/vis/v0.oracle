@@ -90,12 +90,6 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
             the color from the theme.
         """
     }
-    fill_color  color.Ref?       {
-        @doc value """
-            is the fill behind the content, a named color or a fixed color. Absent
-            paints no fill.
-        """
-    }
 
     @doc value  """
         is a readout of a channel: a number, text, or the name of an enumeration entry.
@@ -130,9 +124,6 @@ SettableConfig struct extends CommandConfig, StalenessConfig {
         @doc value """
             is the channel that reports the value the device holds, or 0 when none does.
         """
-    }
-    disabled      bool = false {
-        @doc value "is true when the control takes no input."
     }
 
     @doc value  """

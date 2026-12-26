@@ -7,16 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { type TimeStamp, url } from "@synnaxlabs/x";
 
 import { startSentence, toSentence } from "@/core/sentence";
-import type { Condition, Snapshot } from "@/core/snapshot";
+import {
+  type Condition,
+  isDiskFull,
+  isSetupLeft,
+  type Snapshot,
+} from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port }: installation.Address): string =>
-  url.formatAddress(host, port);
+export const formatAddress = ({ host, port, loopback }: installation.Address): string =>
+  // Another computer cannot use the address, so it must not look like it can.
+  url.formatAddress(loopback ? "localhost" : host, port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {
@@ -138,10 +144,15 @@ const describeUpdate = ({ from, step, undo }: installation.Update): Reason => {
   return { reason, detail: `${now} If a step fails, ${from} comes back by itself.` };
 };
 
-const describeReason = ({ condition, state, hold, update }: Snapshot): Reason => {
+const describeReason = (snapshot: Snapshot): Reason => {
+  const { condition, state, hold, update } = snapshot;
   switch (condition) {
     case "running":
-      return { reason: "", detail: "" };
+      if (!isSetupLeft(snapshot)) return { reason: "", detail: "" };
+      return {
+        reason: "One step left: finish the setup",
+        detail: `One step left: choose a password for the user \`${state?.setup?.username}\`. Then the Console opens in your browser, where you log in and add your license.`,
+      };
     case "starting": {
       const reason = state == null ? "This can take a moment" : STEPS[state.step];
       return { reason, detail: reason };
@@ -211,8 +222,16 @@ const describeTitle = ({ condition, update }: Snapshot): string => {
 };
 
 /** @returns the words that every surface of the tool shows for the snapshot. */
-export const describe = (snapshot: Snapshot): Description => ({
-  variant: VARIANTS[snapshot.condition],
-  title: describeTitle(snapshot),
-  ...describeReason(snapshot),
-});
+export const describe = (snapshot: Snapshot): Description => {
+  const { condition, state } = snapshot;
+  if (state != null && isDiskFull(snapshot)) {
+    const { message, detail } = installation.describeDiskFull(state);
+    // The panel shows the detail instead of a reason, because it says what to do.
+    return { variant: "error", title: message, reason: "", detail };
+  }
+  return {
+    variant: VARIANTS[condition],
+    title: describeTitle(snapshot),
+    ...describeReason(snapshot),
+  };
+};

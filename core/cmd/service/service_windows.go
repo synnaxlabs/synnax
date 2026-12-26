@@ -16,14 +16,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"syscall"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/firewall"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/goback"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/pkg/installation"
@@ -175,8 +175,10 @@ func Run() error {
 			}
 			return errors.Combine(err, toolErr)
 		},
-		GoBack: findGoBack,
-		Resume: resumeUpdate,
+		GoBack:   findGoBack,
+		Resume:   resumeUpdate,
+		Describe: describeStatus,
+		Restart:  restartFromCore,
 	}})
 }
 
@@ -201,14 +203,25 @@ func resumeUpdate(context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(binary, "update", "resume", "--when-idle")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
+	return scm.Detach(binary, "update", "resume", "--when-idle")
+}
+
+// restartFromCore restarts the service from the process of the Core, which ends before
+// the restart does. So a process of its own does it.
+func restartFromCore() error {
+	// The service can log on as another account.
+	if err := requireAdministrator(); err != nil {
+		return errors.Wrap(err, "the account of the Core service cannot restart it")
 	}
-	if err = cmd.Start(); err != nil {
+	// The new process refuses too, but the client then gets no error.
+	if err := launch.CheckStart(installation.StateDir(), core()); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return scm.Detach(exe, "service", "restart")
 }
 
 // tool returns the management tool beside the binary of the service.
@@ -238,6 +251,27 @@ func customize(_, installCmd *cobra.Command, changes ...*cobra.Command) {
 		AnswerTool(change, func(c *cobra.Command, args []string, _ io.Reader) error {
 			return execute(c, args)
 		})
+	}
+}
+
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = " With on, Windows Firewall lets them in."
+
+// firewallRules returns the rules that let other computers reach the program binary.
+// The uninstaller removes them by their names when Windows cannot start the program.
+func firewallRules(binary string) firewall.Rules {
+	return firewall.Rules{Name: "Synnax Core", Program: binary}
+}
+
+// firewallSetter returns the function that adds the firewall rules of the Core, or
+// removes them, as setting.Config calls it.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return func(ctx context.Context, open bool) (func() error, error) {
+		binary, err := core().Binary()
+		if err != nil {
+			return nil, err
+		}
+		return firewallRules(binary).Set(ctx, open)
 	}
 }
 
@@ -297,31 +331,23 @@ func uninstall(ctx context.Context, out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
-	// Windows forgets the path of the binary with the service.
 	binary, err := core().Binary()
+	if errors.Is(err, scm.ErrNotInstalled) {
+		// An uninstall that failed can have deleted the service, and Windows forgets
+		// the path of the binary with it. That uninstall was a command of the same
+		// binary.
+		binary, err = os.Executable()
+	}
 	if err != nil {
 		return err
 	}
-	tool, err := tool()
-	if err != nil {
-		return err
-	}
-	if err = core().Uninstall(); err != nil {
-		return err
-	}
-	err = tool.Remove(ctx)
-	if holdErr := installation.RemoveHold(installation.StateDir()); holdErr != nil {
-		// A record with no service holds nothing.
-		_, writeErr := fmt.Fprintf(
-			out,
-			"Warning: the record of a hold is still there: %v\n",
-			holdErr,
-		)
-		err = errors.Combine(err, writeErr)
-	}
-	return errors.Combine(
-		err,
-		installation.Installation{Binary: binary}.RemoveUpdate(installation.StateDir()),
+	return core().Uninstall(
+		ctx,
+		out,
+		installation.Installation{Binary: binary},
+		installation.StateDir(),
+		firewallRules(binary).Close,
+		manager.System(filepath.Dir(binary)),
 	)
 }
 
@@ -344,7 +370,15 @@ func FinishUndo(ctx context.Context, w io.Writer, v string) error {
 	); err != nil {
 		return err
 	}
-	return errors.Combine(tool.Remove(ctx), os.RemoveAll(installation.StateDir()))
+	return errors.Combine(
+		errors.Wrapf(
+			tool.Remove(ctx, w),
+			"fix the cause, then delete %s and %s",
+			tool.Dir,
+			tool.Staging,
+		),
+		os.RemoveAll(installation.StateDir()),
+	)
 }
 
 // start starts the Core service. It returns at the launch, before the Core serves.

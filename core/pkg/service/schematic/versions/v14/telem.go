@@ -75,8 +75,9 @@ func migrateInput(
 		LabeledConfig: labeled,
 		SettableConfig: migrateSettable(
 			v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
-			v.FillColor, v.Disabled,
+			v.FillColor,
 		),
+		Disabled:   v.Disabled,
 		Size:       v.Size,
 		Dimensions: v.Dimensions,
 		Control:    control,
@@ -96,8 +97,9 @@ func migrateSelect(
 		LabeledConfig: labeled,
 		SettableConfig: migrateSettable(
 			v.CommandChannel, v.StateChannel, v.OnClickDelay, v.StalenessTimeout,
-			v.FillColor, v.Disabled,
+			v.FillColor,
 		),
+		Disabled:   v.Disabled,
 		Size:       v.Size,
 		Control:    control,
 		InlineSize: v.InlineSize,
@@ -120,8 +122,8 @@ func migrateSetpoint(
 			v.OnClickDelay,
 			v.StalenessTimeout,
 			v.FillColor,
-			v.Disabled,
 		),
+		Disabled:   v.Disabled,
 		Units:      v.Units,
 		Size:       v.Size,
 		Dimensions: v.Dimensions,
@@ -176,7 +178,6 @@ func migrateSettable(
 	command, state channel.Key,
 	onClickDelay, stalenessTimeout telem.TimeSpan,
 	fill *xcolor.Color,
-	disabled bool,
 ) vis.SettableConfig {
 	return vis.SettableConfig{
 		CommandChannel:   command,
@@ -184,6 +185,5 @@ func migrateSettable(
 		FillColor:        fixed(fill),
 		StalenessTimeout: stalenessTimeout,
 		StateChannel:     state,
-		Disabled:         disabled,
 	}
 }

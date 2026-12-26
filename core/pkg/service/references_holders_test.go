@@ -29,11 +29,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -90,12 +88,12 @@ var _ = Describe("References across holders", Ordered, func() {
 		for i := range keys {
 			cols[i] = table.Column{Key: "col" + string(rune('a'+i)), Size: 72}
 		}
-		return table.Table{
+		return defaults.Fill(table.Table{
 			Name:    "readings",
 			Project: &proj.Key,
 			Columns: cols,
 			Rows:    []table.Row{{Key: "row", Size: 36, Cells: cells}},
-		}
+		})
 	}
 
 	It("Should clear a never-issued key on a table import and keep a deleted one", func(
@@ -150,18 +148,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
-			tsk := task.Task{
-				Name: "modbus_read",
-				Type: "modbus_read",
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": ch.Key(),
-					}},
-				},
-			}
+			tsk := modbustestutil.NewReadTask(dev.Key, ch.Key())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Modbus.Servers.NewWriter(tx).
 					Create(ctx, &dev); err != nil {
@@ -290,18 +277,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		read, unused := createChannel(ctx), createChannel(ctx)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": read.Key(),
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, read.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err

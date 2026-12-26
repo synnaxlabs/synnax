@@ -145,9 +145,6 @@ var _ = Describe("Codec", func() {
 				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 				}}),
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-				}}),
 			}),
 			Entry("zero values", v0.ReadoutConfig{
 				Channel:          channel.Key(0),
@@ -159,7 +156,6 @@ var _ = Describe("Codec", func() {
 				Units:            "",
 				Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
 				TextColor:        nil,
-				FillColor:        nil,
 			}),
 		)
 	})
@@ -182,8 +178,7 @@ var _ = Describe("Codec", func() {
 				}}),
 				StalenessTimeout: telem.TimeSpan(6),
 				StateChannel:     channel.Key(7),
-				Disabled:         true,
-				Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 			}),
 			Entry("zero values", v0.SelectConfig{
 				CommandChannel:   channel.Key(0),
@@ -191,7 +186,6 @@ var _ = Describe("Codec", func() {
 				FillColor:        nil,
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
-				Disabled:         false,
 				Enumeration:      nil,
 			}),
 		)
@@ -215,8 +209,7 @@ var _ = Describe("Codec", func() {
 				}}),
 				StalenessTimeout: telem.TimeSpan(6),
 				StateChannel:     channel.Key(7),
-				Disabled:         true,
-				Units:            "test_8",
+				Units:            "test_7",
 			}),
 			Entry("zero values", v0.SetpointConfig{
 				CommandChannel:   channel.Key(0),
@@ -224,7 +217,6 @@ var _ = Describe("Codec", func() {
 				FillColor:        nil,
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
-				Disabled:         false,
 				Units:            "",
 			}),
 		)
@@ -248,7 +240,6 @@ var _ = Describe("Codec", func() {
 				}}),
 				StalenessTimeout: telem.TimeSpan(6),
 				StateChannel:     channel.Key(7),
-				Disabled:         true,
 			}),
 			Entry("zero values", v0.SettableConfig{
 				CommandChannel:   channel.Key(0),
@@ -256,7 +247,6 @@ var _ = Describe("Codec", func() {
 				FillColor:        nil,
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
-				Disabled:         false,
 			}),
 		)
 	})
@@ -375,9 +365,6 @@ func BenchmarkEncodeDecodeReadoutConfig(b *testing.B) {
 		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 		}}),
-		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-		}}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -403,8 +390,7 @@ func BenchmarkEncodeDecodeSelectConfig(b *testing.B) {
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
-		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -430,8 +416,7 @@ func BenchmarkEncodeDecodeSetpointConfig(b *testing.B) {
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
-		Units:            "test_8",
+		Units:            "test_7",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -457,7 +442,6 @@ func BenchmarkEncodeDecodeSettableConfig(b *testing.B) {
 		}}),
 		StalenessTimeout: telem.TimeSpan(6),
 		StateChannel:     channel.Key(7),
-		Disabled:         true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -670,9 +654,6 @@ func FuzzDecodeReadoutConfig(f *testing.F) {
 			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 			}}),
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-			}}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -691,7 +672,6 @@ func FuzzDecodeReadoutConfig(f *testing.F) {
 			Units:            "",
 			Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
 			TextColor:        nil,
-			FillColor:        nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -731,8 +711,7 @@ func FuzzDecodeSelectConfig(f *testing.F) {
 			}}),
 			StalenessTimeout: telem.TimeSpan(6),
 			StateChannel:     channel.Key(7),
-			Disabled:         true,
-			Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -747,7 +726,6 @@ func FuzzDecodeSelectConfig(f *testing.F) {
 			FillColor:        nil,
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
-			Disabled:         false,
 			Enumeration:      nil,
 		}
 		w := orc.NewWriter(0)
@@ -788,8 +766,7 @@ func FuzzDecodeSetpointConfig(f *testing.F) {
 			}}),
 			StalenessTimeout: telem.TimeSpan(6),
 			StateChannel:     channel.Key(7),
-			Disabled:         true,
-			Units:            "test_8",
+			Units:            "test_7",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -804,7 +781,6 @@ func FuzzDecodeSetpointConfig(f *testing.F) {
 			FillColor:        nil,
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
-			Disabled:         false,
 			Units:            "",
 		}
 		w := orc.NewWriter(0)
@@ -845,7 +821,6 @@ func FuzzDecodeSettableConfig(f *testing.F) {
 			}}),
 			StalenessTimeout: telem.TimeSpan(6),
 			StateChannel:     channel.Key(7),
-			Disabled:         true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -860,7 +835,6 @@ func FuzzDecodeSettableConfig(f *testing.F) {
 			FillColor:        nil,
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
-			Disabled:         false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -14,7 +14,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { deep, uuid } from "@synnaxlabs/x";
+import { color, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ import {
   expectMultiple,
   expectMultipleRename,
   expectNoSuspend,
+  expectRename,
   renderHookSuspended,
   renderResolved,
 } from "@/testutil";
@@ -45,6 +46,7 @@ const mkValue = (units?: string): table.CellConfig =>
 const textCell = (key: string, value: string): table.Cell => ({
   key,
   config: mkText(value),
+  borders: {},
 });
 
 // configOf returns the config of the cell with the given key, if a row holds it.
@@ -265,24 +267,7 @@ describe("table queries", () => {
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = Table.use({ key: created.key });
-          const rename = Table.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: created.key,
-          name: "renamed_table",
-        });
-      });
+      await expectRename(Table, wrapper, created.key, "original_name", "renamed_table");
 
       const retrieved = await client.tables.retrieve(created.key);
       expect(retrieved.name).toEqual("renamed_table");
@@ -439,6 +424,61 @@ describe("table queries", () => {
         expect(configOf(result.current.retrieve, "a")).toMatchObject({
           variant: "text",
           value: "A",
+        });
+      });
+    });
+
+    it("should undo and redo a line drawn over a neighbor's in one step", async () => {
+      const { created, result } = await renderDispatch();
+      const thin = table.lineZ.parse({});
+      const thick = table.lineZ.parse({ width: 4 });
+      const lines = () =>
+        result.current.retrieve?.rows[0].cells.map(({ borders }) => borders);
+      const draw = async (actions: table.Action[]) =>
+        await act(async () => {
+          await result.current.dispatch.dispatchAsync({ key: created.key, actions });
+        });
+      const path = (cell: string) => ["rows", "r0", "cells", cell, "borders"];
+      await draw([table.set({ path: [...path("b"), "left"], value: thin })]);
+      await waitFor(() => expect(lines()).toEqual([{}, { left: thin }]));
+      await draw([
+        table.set({ path: [...path("a"), "right"], value: thick }),
+        table.remove({ path: path("b"), key: "left" }),
+      ]);
+      await waitFor(() => expect(lines()).toEqual([{ right: thick }, {}]));
+      await act(async () => result.current.undo.undo());
+      await waitFor(() => expect(lines()).toEqual([{}, { left: thin }]));
+      await act(async () => result.current.redo.redo());
+      await waitFor(() => expect(lines()).toEqual([{ right: thick }, {}]));
+    });
+
+    it("should keep what two people change in one cell at the same time", async () => {
+      const { created, result } = await renderDispatch();
+      const path = ["rows", "r0", "cells", "a"];
+      const line = table.lineZ.parse({ width: 2 });
+      const other = createTestClient();
+      await other.tables.retrieve({ key: created.key });
+      await act(async () => {
+        await Promise.all([
+          result.current.dispatch.dispatchAsync({
+            key: created.key,
+            actions: [table.set({ path: [...path, "borders", "top"], value: line })],
+          }),
+          other.tables.dispatch(created.key, [
+            table.set({
+              path: [...path, "fill_color"],
+              value: { type: "fixed", value: "#ff0000" },
+            }),
+            table.set({ path: [...path, "config", "value"], value: "Theirs" }),
+          ]),
+        ]);
+      });
+      await waitFor(() => {
+        const [cell] = result.current.retrieve?.rows[0].cells ?? [];
+        expect(cell).toMatchObject({
+          config: { value: "Theirs" },
+          fillColor: { type: "fixed" },
+          borders: { top: line },
         });
       });
     });
@@ -676,7 +716,7 @@ describe("table queries", () => {
           actions: [table.setCell({ cell: { key: "a", config: mkValue("psi") } })],
         });
       });
-      await waitFor(() => expect(result.current.cell?.variant).toBe("readout"));
+      await waitFor(() => expect(result.current.cell?.config.variant).toBe("readout"));
       expect(result.current.rows).toBe(initial);
     });
 
@@ -703,7 +743,7 @@ describe("table queries", () => {
         cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
         dispatch: Table.useDispatch(),
       }));
-      const initial = result.current.cell;
+      const initial = result.current.cell?.config;
       expect(initial?.variant).toEqual("text");
       if (initial?.variant === "text") expect(initial.value).toEqual("A");
       await act(async () => {
@@ -717,10 +757,58 @@ describe("table queries", () => {
         });
       });
       await waitFor(() => {
-        const next = result.current.cell;
+        const next = result.current.cell?.config;
         expect(next?.variant).toEqual("readout");
         if (next?.variant === "readout") expect(next.units).toEqual("psi");
       });
+    });
+
+    it("useFormats keeps its reference when only a cell config changes", async () => {
+      const created = await createTable();
+      const { result } = await loadAndSelect(created.key, () => ({
+        formats: Table.useFormats({ key: created.key }),
+        cell: Table.useCell({ key: created.key, row: "r0", cellKey: "a" }),
+        dispatch: Table.useDispatch(),
+      }));
+      const write = async (actions: table.Action[]) =>
+        await act(
+          async () =>
+            await result.current.dispatch.dispatchAsync({ key: created.key, actions }),
+        );
+      const initial = result.current.formats;
+      await write([table.setCell({ cell: { key: "a", config: mkValue("psi") } })]);
+      await waitFor(() => expect(result.current.cell?.config.variant).toBe("readout"));
+      expect(result.current.formats).toBe(initial);
+      const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
+      await write(Table.setFill(initial, ["a", "d"], fill));
+      await waitFor(() =>
+        expect(
+          result.current.formats.map((r) => r.cells.map((c) => c.fillColor)),
+        ).toEqual([
+          [fill, undefined],
+          [undefined, fill],
+        ]),
+      );
+      expect(result.current.cell?.fillColor).toEqual(fill);
+      await write(Table.setFill(result.current.formats, ["a", "b"]));
+      await waitFor(() => expect(result.current.cell?.fillColor).toBeUndefined());
+      expect(Table.setFill(result.current.formats, ["a", "b"])).toEqual([]);
+    });
+
+    it("useGridlines returns the setting and updates after an edit", async () => {
+      const created = await createTable();
+      const { result } = await loadAndSelect(created.key, () => ({
+        gridlines: Table.useGridlines({ key: created.key }),
+        dispatch: Table.useDispatch(),
+      }));
+      expect(result.current.gridlines).toBe("always");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: created.key,
+          actions: [Table.setGridlines("never")],
+        });
+      });
+      await waitFor(() => expect(result.current.gridlines).toBe("never"));
     });
 
     it("useCell returns undefined for an unknown cell key", async () => {

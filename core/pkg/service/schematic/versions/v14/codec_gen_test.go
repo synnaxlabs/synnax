@@ -238,8 +238,8 @@ var (
 		}}),
 		StalenessTimeout: telem.TimeSpan(23),
 		StateChannel:     channel.Key(24),
-		Disabled:         false,
-		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
+		Enumeration:      new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
+		Disabled:         true,
 		Size:             v14.ComponentSize("tiny"),
 		Control:          v14.ControlStateConfig{Hidden: false},
 		InlineSize:       30,
@@ -301,8 +301,8 @@ var (
 		}}),
 		StalenessTimeout: telem.TimeSpan(23),
 		StateChannel:     channel.Key(24),
-		Disabled:         false,
-		Units:            "test_25",
+		Units:            "test_24",
+		Disabled:         true,
 		Size:             v14.ComponentSize("tiny"),
 		Dimensions:       spatial.Dimensions{Width: 28.5, Height: 29.5},
 		Control:          v14.ControlStateConfig{Hidden: true},
@@ -330,9 +330,6 @@ var (
 		},
 		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
-		}}),
-		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813"),
 		}}),
 	}
 	fullyPopulatedScaledConfig    = v14.ScaledConfig{Scale: 1.5}
@@ -814,10 +811,13 @@ var _ = Describe("Codec", func() {
 			Entry("readout variant", v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				ReadoutConfig: fullyPopulatedReadoutConfig,
-				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 				}}),
-				InlineSize: new(uint16(4)),
+				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+				}}),
+				InlineSize: new(uint16(6)),
 				Level:      text.Level("h1"),
 			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
@@ -1212,8 +1212,8 @@ var _ = Describe("Codec", func() {
 				FillColor:        nil,
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
-				Disabled:         false,
 				Enumeration:      nil,
+				Disabled:         false,
 				Size:             v14.ComponentSize(""),
 				Control:          v14.ControlStateConfig{Hidden: false},
 				InlineSize:       0,
@@ -1248,8 +1248,8 @@ var _ = Describe("Codec", func() {
 				FillColor:        nil,
 				StalenessTimeout: telem.TimeSpan(0),
 				StateChannel:     channel.Key(0),
-				Disabled:         false,
 				Units:            "",
+				Disabled:         false,
 				Size:             v14.ComponentSize(""),
 				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
 				Control:          v14.ControlStateConfig{Hidden: false},
@@ -2878,10 +2878,13 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		seed := v14.NodeConfig{Variant: v14.ReadoutNodeConfig{
 			LabeledConfig: fullyPopulatedLabeledConfig,
 			ReadoutConfig: fullyPopulatedReadoutConfig,
-			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
 			}}),
-			InlineSize: new(uint16(4)),
+			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}}),
+			InlineSize: new(uint16(6)),
 			Level:      text.Level("h1"),
 		}}
 		w := orc.NewWriter(0)
@@ -3513,8 +3516,8 @@ func FuzzDecodeSelectSymbolConfig(f *testing.F) {
 			FillColor:        nil,
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
-			Disabled:         false,
 			Enumeration:      nil,
+			Disabled:         false,
 			Size:             v14.ComponentSize(""),
 			Control:          v14.ControlStateConfig{Hidden: false},
 			InlineSize:       0,
@@ -3573,8 +3576,8 @@ func FuzzDecodeSetpointSymbolConfig(f *testing.F) {
 			FillColor:        nil,
 			StalenessTimeout: telem.TimeSpan(0),
 			StateChannel:     channel.Key(0),
-			Disabled:         false,
 			Units:            "",
+			Disabled:         false,
 			Size:             v14.ComponentSize(""),
 			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
 			Control:          v14.ControlStateConfig{Hidden: false},

@@ -89,13 +89,10 @@ export const startColdflow = async (
   await session.waitFor(diagram);
   await session.settle(1500);
 
-  // Indicators show while editing, so editing goes off before they hide.
   const table = leaf("Thermocouples").locator(".console-table").first();
-  for (const option of ["Disable editing", "Hide indicators", "Center table"]) {
-    await capture.contextMenu(session, table, option);
-    session.endZoom();
-    await session.settle(300);
-  }
+  await capture.contextMenu(session, table, "Disable editing");
+  session.endZoom();
+  await session.settle(300);
 
   // Replace the idle fuel plot with the Arc sequence that runs the stand.
   const fuel = leaf("Fuel Pressures");
@@ -276,10 +273,7 @@ export const openOperator = async (session: capture.CaptureSession): Promise<voi
 /** fitOperator fits the Operator schematic to its leaf once. */
 export const fitOperator = async (session: capture.CaptureSession): Promise<void> => {
   const diagram = session.page.locator(".pluto-diagram:visible").first();
-  const expand = capture.control(diagram, "expand");
-  // Each click also toggles fit on resize, so a second click turns it back off.
-  await expand.click();
-  await expand.click();
+  await capture.control(diagram, "expand").click();
   await session.settle(300);
 };
 

@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -48,7 +49,7 @@ var _ = Describe("Service", func() {
 		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		svc = MustOpen(server.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
@@ -100,18 +101,18 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
-			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
-				cfg := server.ServiceConfig{DB: db, Status: stat}
+			func(ctx SpecContext, field string, unset func(*hardware.Config)) {
+				cfg := hardware.Config{DB: db, Status: stat}
 				unset(&cfg)
 				Expect(server.OpenService(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
-			Entry("db", "db", func(c *server.ServiceConfig) { c.DB = nil }),
-			Entry("status", "status", func(c *server.ServiceConfig) { c.Status = nil }),
+			Entry("db", "db", func(c *hardware.Config) { c.DB = nil }),
+			Entry("status", "status", func(c *hardware.Config) { c.Status = nil }),
 		)
 
 		It("Should let a later config override an earlier one", func() {
-			cfg := server.ServiceConfig{DB: db}.Override(server.ServiceConfig{
+			cfg := hardware.Config{DB: db}.Override(hardware.Config{
 				Status: stat,
 			})
 			Expect(cfg.DB).To(BeIdenticalTo(db))
@@ -288,14 +289,13 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("address 65535")))
 		})
 
-		It("Should keep a channel that a server binds from being deleted", func(
-			ctx SpecContext,
-		) {
+		It("Should drop the binding of a deleted channel", func(ctx SpecContext) {
 			s := newServer()
-			s.Reads = []server.Read{read(5, ch[2])}
+			kept := read(6, ch[3])
+			s.Reads = []server.Read{read(5, ch[2]), kept}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).
-				To(MatchError(validate.ErrValidation))
+			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Reads).To(Equal(s.Reads[1:]))
 		})
 
 		DescribeTable("Should accept a host",

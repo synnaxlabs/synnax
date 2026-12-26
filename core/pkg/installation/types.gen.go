@@ -568,6 +568,26 @@ type Address struct {
 	Port uint16 `json:"port" msgpack:"port"`
 	// Secure is whether the address serves TLS.
 	Secure bool `json:"secure" msgpack:"secure"`
+	// Loopback is whether only programs on this computer can connect to the address.
+	Loopback bool `json:"loopback" msgpack:"loopback"`
+	// PlainLoopback is whether the address also serves a program on this computer
+	// without TLS. It does not tell who can connect, as loopback does.
+	PlainLoopback bool `json:"plain_loopback" msgpack:"plain_loopback"`
+}
+
+// Authority is the certificate authority that signs the certificates of a Core. A
+// computer that trusts it trusts the Core.
+type Authority struct {
+	// Certificate is the certificate of the authority, in PEM.
+	Certificate string `json:"certificate" msgpack:"certificate"`
+	// Fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+	// letters.
+	Fingerprint string `json:"fingerprint" msgpack:"fingerprint"`
+	// Starts is when the certificate starts. A clock that shows an earlier time is
+	// wrong.
+	Starts telem.TimeStamp `json:"starts" msgpack:"starts"`
+	// Expires is when the certificate ends.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // GoBack is the undo of the last update of a Core.
@@ -582,6 +602,12 @@ type GoBack struct {
 	// RemovesTool is whether the undo removes the management tool, because the older
 	// version does not have it.
 	RemovesTool bool `json:"removes_tool" msgpack:"removes_tool"`
+}
+
+// Setup is what a person must still do before the first login.
+type Setup struct {
+	// Username is the username of the user that needs a password.
+	Username string `json:"username" msgpack:"username"`
 }
 
 // State is what an installed Core tells the users of its own computer.
@@ -606,11 +632,20 @@ type State struct {
 	Addresses []Address `json:"addresses" msgpack:"addresses"`
 	// Activities are the things that a stop of the Core interrupts now.
 	Activities []Activity `json:"activities" msgpack:"activities"`
+	// DiskFull is whether the disk of the data folder is full, so that the Core saves
+	// nothing.
+	DiskFull bool `json:"disk_full" msgpack:"disk_full"`
 	// Cause is why the last start failed or the Core stopped. A Core that starts again
 	// keeps it until it serves.
 	Cause *Cause `json:"cause,omitzero" msgpack:"cause,omitempty"`
 	// GoBack is the undo of the last update, when this computer can do it.
 	GoBack *GoBack `json:"go_back,omitzero" msgpack:"go_back,omitempty"`
+	// Ca is the certificate authority of the Core, when the Core serves TLS and can
+	// read it.
+	Ca *Authority `json:"ca,omitzero" msgpack:"ca,omitempty"`
+	// Setup is the first setup, while the password that the Core made at its first
+	// start still logs in.
+	Setup *Setup `json:"setup,omitzero" msgpack:"setup,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -743,5 +778,79 @@ func (u Update) Validate() error {
 	v := validate.New()
 	v.Ternaryf("phase", !u.Phase.IsValid(), "invalid phase: %v", u.Phase)
 	v.Ternaryf("step", !u.Step.IsValid(), "invalid step: %v", u.Step)
+	return v.Error()
+}
+
+// LogLevel is how serious an entry of the log is.
+type LogLevel string
+
+const (
+	LogLevelDebug LogLevel = "debug"
+	LogLevelInfo  LogLevel = "info"
+	LogLevelWarn  LogLevel = "warn"
+	LogLevelError LogLevel = "error"
+	LogLevelFatal LogLevel = "fatal"
+)
+
+// IsValid reports whether l is one of the defined LogLevel
+// values.
+func (l LogLevel) IsValid() bool {
+	switch l {
+	case LogLevelDebug, LogLevelInfo, LogLevelWarn, LogLevelError, LogLevelFatal:
+		return true
+	default:
+		return false
+	}
+}
+
+// LogEntry is one entry of the log of a Core.
+type LogEntry struct {
+	// Time is when the Core wrote the entry.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	// Level is how serious the entry is.
+	Level LogLevel `json:"level" msgpack:"level"`
+	// Logger is the part of the Core that wrote the entry.
+	Logger string `json:"logger" msgpack:"logger"`
+	// Message is what happened.
+	Message string `json:"message" msgpack:"message"`
+	// Error is the text of the error, if there is one.
+	Error *string `json:"error,omitzero" msgpack:"error,omitempty"`
+	// Fields is the rest of the entry, if any, such as `path=/data count=3`.
+	Fields *string `json:"fields,omitzero" msgpack:"fields,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l LogEntry) Validate() error {
+	v := validate.New()
+	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
+	return v.Error()
+}
+
+// Backup is a backup that a Core made of its data before an update.
+type Backup struct {
+	// Time is when the Core made the backup, to the second.
+	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	// Version is the version of the Core that last opened the data before the backup,
+	// or `before-0.61.0` when no Core recorded one.
+	Version string `json:"version" msgpack:"version"`
+}
+
+// Info is what an administrator of a Core sees about its service.
+type Info struct {
+	// State is what the Core reports about itself.
+	State State `json:"state" msgpack:"state"`
+	// LastBackup is the newest backup. It is absent when there is none.
+	LastBackup *Backup `json:"last_backup,omitzero" msgpack:"last_backup,omitempty"`
+	// FreeSpace is the free space on the disk that holds the data. It is absent for a
+	// Core that keeps its data in memory.
+	FreeSpace *telem.Size `json:"free_space,omitzero" msgpack:"free_space,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i Info) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(i.State.Validate(), "state") })
 	return v.Error()
 }

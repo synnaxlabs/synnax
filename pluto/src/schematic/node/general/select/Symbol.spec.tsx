@@ -8,14 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { createTestClient, newVirtualChannel } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
+import { waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { createEntry, createEnumeration } from "@/enumeration/testutil";
+import { Lens } from "@/schematic/lens";
+import { fakeRest, settleAfter } from "@/schematic/lens/testutil";
 import { readoutTag, renderNode } from "@/schematic/node/fieldtest";
 import { Select } from "@/schematic/node/general/select";
 import { telemTest } from "@/telem/aether/testutil";
-import { createSynnaxWrapper } from "@/testutil";
+import { TelemTest } from "@/telem/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
@@ -30,7 +36,10 @@ const Wrapper = createSynnaxWrapper({
   renderContext: canvasTest.record(),
 });
 
-const createNode = (size?: Component.Size): ReactElement => (
+const createNode = (
+  size?: Component.Size,
+  config: Partial<schematic.SelectNodeConfig> = {},
+): ReactElement => (
   <Select.spec.Node
     nodeKey={NODE_KEY}
     selected={false}
@@ -41,6 +50,7 @@ const createNode = (size?: Component.Size): ReactElement => (
       variant: "select",
       stateChannel: 7,
       size,
+      ...config,
     })}
   />
 );
@@ -63,6 +73,46 @@ const StaleWrapper = createSynnaxWrapper({
   },
   telemFactories: [new telemTest.TestFactory()],
   renderContext: canvasTest.record(),
+});
+
+describe("Select.Symbol under the active lens", () => {
+  fakeRest();
+
+  const client = createTestClient();
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded(NODE_KEY))}</output>;
+
+  it.each([
+    ["keep a reading on an entry that is marked abnormal", 2, false],
+    ["fade a reading on an entry that is not", 1, true],
+  ])("should %s", async (_, sample, faded) => {
+    const { key: enumeration } = await createEnumeration(client, [
+      createEntry("Primed", 1),
+      createEntry("Fault", 2, { abnormal: true }),
+    ]);
+    const { key: stateChannel } = await newVirtualChannel(client);
+    const { factory, sources } = TelemTest.createChannels();
+    const LiveWrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: { ...stateIndicator.REGISTRY, ...setpoint.REGISTRY },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = renderNode(
+      ({ children }) => (
+        <LiveWrapper>
+          <Lens.Provider lens="active">
+            {children}
+            <Probe />
+          </Lens.Provider>
+        </LiveWrapper>
+      ),
+      createNode(undefined, { stateChannel, enumeration }),
+    );
+    await waitFor(() => expect(sources.has(stateChannel)).toBe(true));
+    // A select fades one second after its first sample ends the wait for data.
+    await settleAfter(() => sources.get(stateChannel)?.setValue(sample));
+    getByText(String(faded));
+  });
 });
 
 describe("Select.Symbol staleness", () => {

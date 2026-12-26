@@ -23,12 +23,22 @@ import {
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
-import { codec, video, type VideoSourceSpec } from "@/video/aether";
-import { SignContext } from "@/video/Sign";
+import {
+  codec,
+  video,
+  type VideoPlayerSpec,
+  type VideoSourceSpec,
+} from "@/video/aether";
+import { type Playback, PlaybackContext } from "@/video/playback";
+import { Strip } from "@/video/Strip";
 import { Canvas } from "@/vis/canvas";
 
-/** Pauses the video, or returns it to live. */
+/** Pauses the video, or plays it on. With no recording, it returns to live. */
 export const PAUSE_COMMAND = "video_toggle_pause";
+/** Pauses the video, and shows the picture before the one that shows. */
+export const STEP_BACK_COMMAND = "video_step_back";
+/** Pauses the video, and shows the picture after the one that shows. */
+export const STEP_FORWARD_COMMAND = "video_step_forward";
 
 const STALENESS_TIMEOUT = TimeSpan.seconds(2).nanoseconds;
 
@@ -65,14 +75,15 @@ const missingDecoder = (): NoticeProps | null => {
 
 export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
   aetherKey?: string;
-  /** The source of the pictures. Without one, the view shows `emptyContent`. */
+  /** The source of the live pictures. Without one, the view shows `emptyContent`. */
   telem?: VideoSourceSpec;
+  /**
+   * The player of the recorded pictures. When it has a recording, the view shows a time
+   * strip under the picture.
+   */
+  recording?: VideoPlayerSpec;
   /** Whether the view is on screen. A hidden view does not decode. */
   visible?: boolean;
-  /** Whether the view stays at its picture. */
-  paused?: boolean;
-  /** Receives a request to pause or return to live. */
-  onPausedChange?: (paused: boolean) => void;
   /** Shows in place of the picture until the first one arrives. */
   emptyContent?: ReactElement;
   extraContextMenuItems?: ReactNode;
@@ -83,13 +94,15 @@ export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
   undoRedo?: Menu.UndoRedoItemsProps;
 }
 
-/** Shows the newest picture of a video source. A `Sign` within it says its age. */
+/**
+ * Shows the newest picture of a video source, or plays its recording. The children read
+ * the playback with `usePlayback`.
+ */
 export const Base = ({
   aetherKey,
   telem,
+  recording,
   visible = true,
-  paused = false,
-  onPausedChange,
   emptyContent,
   extraContextMenuItems,
   undoRedo,
@@ -100,24 +113,25 @@ export const Base = ({
   const missing = missingDecoder();
   const memoProps = useMemoDeepEqual({
     telem: missing == null ? telem : undefined,
+    recording: missing == null ? recording : undefined,
     visible,
-    paused,
     stalenessTimeout: STALENESS_TIMEOUT,
   });
-  const [, state, setState] = Aether.use({
+  const [, state, setState, methods] = Aether.use({
     aetherKey,
     type: video.Video.TYPE,
     schema: video.videoStateZ,
     initialState: { region: box.ZERO, ...memoProps },
+    methods: video.videoMethodsZ,
   });
   useEffect(() => {
     setState((s) => ({ ...s, ...memoProps }));
   }, [memoProps, setState]);
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
 
-  const { empty, unsupported, stale, pictureTime } = state;
+  const { empty, unsupported, stale, pictureTime, playback, stripHeight } = state;
+  const { playing, recorded, gap } = playback;
   let content: ReactNode;
-  let hasPicture = false;
   if (missing != null) content = <Notice {...missing} />;
   else if (unsupported != null)
     content = (
@@ -126,9 +140,21 @@ export const Base = ({
         description="Set the camera to H.264 if it offers it."
       />
     );
-  else if (!empty) hasPicture = true;
+  else if (!empty) content = null;
   else if (emptyContent != null) content = emptyContent;
-  else content = <Notice message={paused ? "Paused" : "Waiting for a keyframe"} />;
+  else if (gap) content = <Notice message="Not recorded" />;
+  else content = <Notice message={playing ? "Waiting for a keyframe" : "Paused"} />;
+
+  const { step } = methods;
+  const toggle = () => (playing ? methods.pause() : methods.play());
+  const context: Playback = {
+    ...playback,
+    toggle,
+    returnToLive: () => methods.live(),
+    step,
+    setSpeed: methods.setSpeed,
+    picture: content == null ? { stale, time: pictureTime } : null,
+  };
 
   const { className: menuClassName, ...menuProps } = Menu.useContextMenu();
   const menuContent = () => (
@@ -142,7 +168,6 @@ export const Base = ({
   return (
     <Menu.ContextMenu className={menuClassName} menu={menuContent} {...menuProps}>
       <div
-        ref={resizeRef}
         role="figure"
         aria-label="Video"
         tabIndex={-1}
@@ -150,11 +175,20 @@ export const Base = ({
         onContextMenu={menuProps.open}
         {...rest}
       >
-        {onPausedChange != null && (
-          <Shortcut.Handler
-            command={PAUSE_COMMAND}
-            onRun={() => onPausedChange(!paused)}
-          />
+        {telem != null && <Shortcut.Handler command={PAUSE_COMMAND} onRun={toggle} />}
+        {recorded && (
+          <>
+            <Shortcut.Handler
+              command={STEP_BACK_COMMAND}
+              onRun={() => step(-1)}
+              repeat
+            />
+            <Shortcut.Handler
+              command={STEP_FORWARD_COMMAND}
+              onRun={() => step(1)}
+              repeat
+            />
+          </>
         )}
         {undoRedo != null && (
           <>
@@ -162,10 +196,17 @@ export const Base = ({
             <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={undoRedo.redo} />
           </>
         )}
-        {content}
-        <SignContext value={hasPicture ? { paused, stale, pictureTime } : null}>
-          {children}
-        </SignContext>
+        <div ref={resizeRef} className={CSS.BE("video", "picture")}>
+          {content}
+        </div>
+        {recorded && (
+          <Strip
+            height={stripHeight}
+            methods={methods}
+            onRegionChange={(b) => setState((s) => ({ ...s, strip: b }))}
+          />
+        )}
+        <PlaybackContext value={context}>{children}</PlaybackContext>
       </div>
     </Menu.ContextMenu>
   );

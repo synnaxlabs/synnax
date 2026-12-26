@@ -57,8 +57,7 @@ func (e *engine) beginDelete(
 }
 
 // keepKeyframes returns an earlier end for the range of each key of d that would take
-// the keyframe of a sample that it leaves. The clock of that sample gets the same end,
-// since the samples from there on need their stamps.
+// the keyframe of a sample that it leaves.
 func (e *engine) keepKeyframes(
 	rd *segment.Reader,
 	d *state.Delete,
@@ -78,13 +77,8 @@ func (e *engine) keepKeyframes(
 		if err != nil {
 			return nil, channel.Wrap(ends.Key, err)
 		}
-		if !ok {
-			continue
-		}
-		earlier[ends.Key] = end
-		clock := ends.Next.Segment.Clock
-		if was, ok := earlier[clock]; end < d.EndOf(clock) && (!ok || end < was) {
-			earlier[clock] = end
+		if ok {
+			earlier[ends.Key] = end
 		}
 	}
 	return earlier, nil

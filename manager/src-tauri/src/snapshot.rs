@@ -44,7 +44,7 @@ pub enum Condition {
     Unknown,
 }
 
-/// A change of the Core that a person can ask for.
+/// What a person can ask of the Core: a change, or a copy of its log or a support file.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Change {
@@ -54,6 +54,16 @@ pub enum Change {
     SetPort {
         port: u16,
     },
+    /// Makes other computers use TLS, or ends that.
+    SetEncryption {
+        on: bool,
+    },
+    /// Lets other computers connect, through Windows Firewall too, or ends that.
+    SetOtherComputers {
+        on: bool,
+    },
+    Log,
+    SupportFile,
     /// Installs a release now, or once nothing records.
     Update {
         version: Version,
@@ -68,6 +78,12 @@ pub enum Change {
     CancelUpdate,
     /// Undoes the last update.
     GoBack,
+    /// Sets the first password. The password itself is never a part of a change, because
+    /// the pages get each change back.
+    Setup,
+    /// Removes the Core and this tool. Windows does that in its settings.
+    #[cfg(target_os = "macos")]
+    Uninstall,
 }
 
 /// A check for a new release that a person asked for.
@@ -79,7 +95,7 @@ pub enum Check {
     Failed,
 }
 
-/// The last change that a person asked for.
+/// What a person asked for last.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Request {
     pub change: Change,
@@ -112,6 +128,10 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub icon_hidden: bool,
+    /// Whether Windows Firewall has the rules of the Core, which let in other computers.
+    /// None on macOS, and when Windows does not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall_open: Option<bool>,
     /// Whether FileVault holds the start of this Mac until a person logs in.
     pub file_vault: bool,
 }
@@ -130,8 +150,33 @@ impl Snapshot {
             check: None,
             file: None,
             icon_hidden: false,
+            firewall_open: None,
             file_vault: false,
         }
+    }
+
+    /// Returns the certificate that other computers must trust, in PEM.
+    pub fn certificate(&self) -> Option<&str> {
+        self.state.as_ref()?["ca"]["certificate"].as_str()
+    }
+
+    /// Returns the data folder of a Core that works but saves nothing, because the disk
+    /// of that folder is full. None for each other Core.
+    pub fn full_disk(&self) -> Option<&str> {
+        let state = self.state.as_ref()?;
+        if self.condition != Condition::Running || state["disk_full"] != true {
+            return None;
+        }
+        state["data"].as_str()
+    }
+
+    /// Returns whether a Core that works still has the password that it made itself.
+    pub fn is_setup_left(&self) -> bool {
+        self.condition == Condition::Running
+            && self
+                .state
+                .as_ref()
+                .is_some_and(|state| !state["setup"].is_null())
     }
 }
 
@@ -151,11 +196,14 @@ struct Cause {
     kind: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Address {
     pub host: String,
     pub port: u16,
     pub secure: bool,
+    /// Whether a program on this computer can also connect without TLS.
+    #[serde(default)]
+    pub plain_loopback: bool,
 }
 
 /// The parts of `core.json` that the tool itself reads.
@@ -176,6 +224,13 @@ pub struct Report {
     pub addresses: Vec<Address>,
     #[serde(default)]
     cause: Option<Cause>,
+}
+
+impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
 }
 
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
@@ -626,7 +681,18 @@ mod tests {
         assert_eq!(report.started, 1_766_500_000_123_000_000);
         assert_eq!(report.addresses[0].host, "test-cell-2");
         assert_eq!(report.addresses[0].port, 9090);
-        assert!(!report.addresses[0].secure);
+        assert!(report.addresses[0].secure);
+        assert!(report.addresses[0].plain_loopback);
+        let mut snapshot = Snapshot::new(Condition::Running);
+        assert_eq!(snapshot.certificate(), None);
+        let certificate = state["ca"]["certificate"].as_str().unwrap();
+        assert!(certificate.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        snapshot.state = Some(state.clone());
+        assert_eq!(snapshot.certificate(), Some(certificate));
+        assert_eq!(
+            snapshot.full_disk(),
+            Some("/Library/Application Support/synnax-core/data")
+        );
 
         let update: Value =
             serde_json::from_str(include_str!("../../../core/testdata/manager/update.json"))
@@ -636,6 +702,34 @@ mod tests {
         assert_eq!(update.updated, 1_766_500_360_000_000_000);
         assert_eq!(update.to.as_deref(), Some("0.64.0"));
         assert!(update.is_on());
+    }
+
+    #[test]
+    fn knows_a_full_disk_only_while_the_core_runs() {
+        for (condition, state, disk) in [
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": true }),
+                Some("/data"),
+            ),
+            (
+                Condition::Running,
+                json!({ "data": "/data", "disk_full": false }),
+                None,
+            ),
+            // A Core from before the field.
+            (Condition::Running, json!({ "data": "/data" }), None),
+            (
+                Condition::Crashed,
+                json!({ "data": "/data", "disk_full": true }),
+                None,
+            ),
+        ] {
+            let mut snapshot = Snapshot::new(condition);
+            assert_eq!(snapshot.full_disk(), None);
+            snapshot.state = Some(state);
+            assert_eq!(snapshot.full_disk(), disk);
+        }
     }
 
     #[test]

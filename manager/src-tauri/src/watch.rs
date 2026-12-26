@@ -9,7 +9,7 @@
 
 //! Watches the Core, and tells the icon and the pages about each change.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::release::{self, Version};
-use crate::service::{self, Refusal};
+use crate::service::{self, Answer, Input, Refusal};
 use crate::snapshot::{
     Address, Change, Check, Condition, Files, Observation, Report, Request, Service, Snapshot,
     UpdateFile, judge,
@@ -34,8 +34,8 @@ const BUSY_INTERVAL: Duration = Duration::from_millis(400);
 const RELEASE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// The time between two looks after one with no answer. A computer can have no internet.
 const RELEASE_RETRY: Duration = Duration::from_secs(60 * 60);
-/// How long the Core can take to write its first state after the system started it.
-const START_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the Core can take to write its state after a change.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Returns the folder with the state of a pretend Core, which a developer can give a
 /// debug build.
@@ -51,7 +51,8 @@ struct Source {
     /// The folder with its state.
     dir: PathBuf,
     observe: fn(Option<&Report>) -> Result<Observation, String>,
-    change: fn(Change, bool, Option<&Path>) -> Result<(), Refusal>,
+    change: fn(Change, bool, Input) -> Answer,
+    is_firewall_open: fn() -> Option<bool>,
 }
 
 impl Source {
@@ -63,11 +64,13 @@ impl Source {
                 dir,
                 observe: service::observe,
                 change: |_, _, _| Err(Refusal::Failed("this Core is a pretend one".into())),
+                is_firewall_open: service::is_firewall_open,
             },
             None => Self {
                 dir: service::state_dir(),
                 observe: service::observe,
                 change: service::change,
+                is_firewall_open: service::is_firewall_open,
             },
         }
     }
@@ -109,15 +112,18 @@ pub struct Watcher {
     wake: SyncSender<()>,
     /// Wakes the thread that looks for a new release.
     wake_release: SyncSender<()>,
+    /// Wakes the thread that looks at the firewall.
+    wake_firewall: SyncSender<()>,
 }
 
 impl Watcher {
-    /// Starts to watch the Core and its releases in new threads. `dismissed` is what
+    /// Starts to watch the Core, its releases, and its firewall in new threads. `dismissed` is what
     /// `dismiss_update` returned last.
     pub fn start(app: &AppHandle, icon_hidden: bool, dismissed: Option<i64>) {
         // One wake that waits is enough: the next read sees all that came before it.
         let (wake, woken) = sync_channel(1);
         let (wake_release, release_woken) = sync_channel(1);
+        let (wake_firewall, firewall_woken) = sync_channel(1);
         app.manage(Self {
             inner: Mutex::new(Inner {
                 snapshot: Snapshot {
@@ -137,7 +143,10 @@ impl Watcher {
             source: Source::new(pretend_dir()),
             wake,
             wake_release,
+            wake_firewall,
         });
+        let firewall = app.clone();
+        thread::spawn(move || firewall.state::<Self>().follow_firewall(&firewall_woken));
         let releases = app.clone();
         thread::spawn(move || releases.state::<Self>().follow_releases(&release_woken));
         let app = app.clone();
@@ -161,6 +170,26 @@ impl Watcher {
                 return;
             }
         }
+    }
+
+    /// Looks at the firewall each time that something can have changed it.
+    fn follow_firewall(&self, woken: &Receiver<()>) {
+        while woken.recv().is_ok() {
+            self.read_firewall();
+        }
+    }
+
+    /// Looks at the firewall now. Windows can take a second to answer.
+    fn read_firewall(&self) {
+        let open = (self.source.is_firewall_open)();
+        self.inner().snapshot.firewall_open = open;
+        self.check();
+    }
+
+    /// Looks at the firewall soon, in another thread.
+    pub fn check_firewall(&self) {
+        // A full channel already holds a wake.
+        let _ = self.wake_firewall.try_send(());
     }
 
     /// Looks for a new release now.
@@ -225,6 +254,12 @@ impl Watcher {
                     condition
                 };
                 inner.snapshot.state = files.state.filter(|_| counts);
+                // An installer, or a change in a terminal, starts a new process.
+                if inner.report.as_ref().map(Report::listens)
+                    != files.report.as_ref().map(Report::listens)
+                {
+                    self.check_firewall();
+                }
                 inner.snapshot.hold = files.hold.filter(|_| held);
                 inner.report = files.report;
                 inner.held = held;
@@ -251,10 +286,16 @@ impl Watcher {
         self.inner().snapshot.clone()
     }
 
-    /// Returns the address of the Console that the Core serves, for this computer.
-    pub fn console(&self) -> Option<String> {
-        let inner = self.inner();
-        inner.report.as_ref()?.addresses.first().map(console_url)
+    /// Opens the Console that the Core serves in the browser of the user.
+    pub fn open_console(&self) -> Result<(), String> {
+        let url = self
+            .inner()
+            .report
+            .as_ref()
+            .and_then(|report| report.addresses.first())
+            .map(console_url)
+            .ok_or("the Core serves no address")?;
+        service::show(url.as_ref()).map_err(|e| e.to_string())
     }
 
     /// Reads the state of the Core now.
@@ -290,8 +331,15 @@ impl Watcher {
         self.check();
     }
 
-    /// Asks the system for the change, unless it works on another one.
-    pub fn change(&self, app: &AppHandle, change: Change) {
+    /// Asks the system for the change, unless it works on another one. `password` is for
+    /// a setup, and goes nowhere else. `deliver` gets the data that the Core answers.
+    pub fn change(
+        &self,
+        app: &AppHandle,
+        change: Change,
+        password: Option<String>,
+        deliver: impl FnOnce(&[u8]) -> Result<(), Refusal> + Send + 'static,
+    ) {
         let Some(before) = self.begin(change) else {
             return;
         };
@@ -299,12 +347,37 @@ impl Watcher {
         let app = app.clone();
         let make = self.source.change;
         thread::spawn(move || {
-            let result = make(change, before.held, before.file.as_deref());
+            let input = Input {
+                file: before.file,
+                password,
+            };
+            let result = make(change, before.held, input).and_then(|data| deliver(&data));
             let watcher = app.state::<Self>();
-            if result.is_ok() && change == Change::Start {
-                watcher.wait_for_start(before.process);
+            let done = result.is_ok();
+            match change {
+                Change::Start if done => {
+                    watcher.wait_for(|inner| inner.process() != before.process);
+                }
+                Change::Setup if done => {
+                    watcher.wait_for(|inner| !inner.snapshot.is_setup_left());
+                }
+                // The files of this tool are gone.
+                #[cfg(target_os = "macos")]
+                Change::Uninstall if done => return app.exit(0),
+                _ => {}
+            }
+            if matches!(change, Change::SetOtherComputers { .. }) {
+                watcher.read_firewall();
+                // The other thread can hold an answer from before the change.
+                watcher.check_firewall();
             }
             watcher.finish(change, before.failure, result);
+            if done
+                && change == Change::Setup
+                && let Err(e) = watcher.open_console()
+            {
+                eprintln!("failed to open the Console: {e}");
+            }
         });
     }
 
@@ -322,20 +395,20 @@ impl Watcher {
         });
         Some(Before {
             held: inner.held,
-            process: inner.report.as_ref().map(|report| report.process),
+            process: inner.process(),
             file: inner.file.clone(),
             failure: inner.failure,
         })
     }
 
-    /// Waits until a process other than `before` writes the state of the Core. The
-    /// system answers at the launch of the Core, before that.
-    fn wait_for_start(&self, before: Option<u32>) {
-        let deadline = Instant::now() + START_TIMEOUT;
+    /// Waits until the Core writes a state that shows the change, as `shows` tells. The
+    /// system answers before that.
+    fn wait_for(&self, shows: impl Fn(&Inner) -> bool) {
+        let deadline = Instant::now() + WRITE_TIMEOUT;
         while Instant::now() < deadline {
             thread::sleep(Duration::from_millis(100));
             self.read();
-            if self.inner().report.as_ref().map(|report| report.process) != before {
+            if shows(&self.inner()) {
                 return;
             }
         }
@@ -365,6 +438,11 @@ impl Watcher {
 }
 
 impl Inner {
+    /// Returns the process that wrote the state of the Core last.
+    fn process(&self) -> Option<u32> {
+        self.report.as_ref().map(|report| report.process)
+    }
+
     /// Puts what the pages show of the last update in the snapshot, and returns whether
     /// the update changes the Core now. `live` tells whether its updater lives, and
     /// `running` is the version of the Core that runs, if one does.
@@ -413,6 +491,10 @@ fn send(app: &AppHandle, snapshot: &Snapshot) {
 /// Returns the URL of the Console at an address that the Core listens on, as this
 /// computer reaches it.
 fn console_url(address: &Address) -> String {
+    // The browser trusts no certificate that the Core made, and needs none here.
+    if address.plain_loopback {
+        return format!("http://localhost:{}", address.port);
+    }
     let scheme = if address.secure { "https" } else { "http" };
     let host = match address.host.as_str() {
         "" | "0.0.0.0" | "::" | "127.0.0.1" | "::1" => "localhost".to_owned(),
@@ -466,7 +548,7 @@ mod tests {
     }
 
     /// A Core with only a state folder, which goes away with this value.
-    struct Pretend(Watcher);
+    struct Pretend(Watcher, Mutex<Receiver<()>>);
 
     impl Pretend {
         /// Makes a Core that runs. Each spec needs its own name.
@@ -474,7 +556,8 @@ mod tests {
             let dir = format!("synnax-watch-{name}-{}", std::process::id());
             let dir = std::env::temp_dir().join(dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let core = Self(Watcher {
+            let (wake_firewall, firewall_woken) = sync_channel(1);
+            let watcher = Watcher {
                 inner: Mutex::new(inner()),
                 source: Source {
                     dir,
@@ -490,17 +573,24 @@ mod tests {
                             disabled: None,
                         })
                     },
-                    change: |_, _, _| Ok(()),
+                    change: |_, _, _| Ok(Vec::new()),
+                    is_firewall_open: || Some(false),
                 },
                 wake: sync_channel(1).0,
                 wake_release: sync_channel(1).0,
-            });
+                wake_firewall,
+            };
+            let core = Self(watcher, Mutex::new(firewall_woken));
             core.write("running", 412);
             assert_eq!(core.0.read().condition, Condition::Running);
             core
         }
 
         fn write(&self, phase: &str, process: u32) {
+            self.write_at(phase, process, &json!([]));
+        }
+
+        fn write_at(&self, phase: &str, process: u32, addresses: &Value) {
             self.put(
                 "core.json",
                 &json!({
@@ -508,6 +598,7 @@ mod tests {
                     "step": "driver",
                     "process": process,
                     "started": "1700000000000000000",
+                    "addresses": addresses,
                 }),
             );
         }
@@ -523,6 +614,12 @@ mod tests {
 
         fn request(&self) -> Option<Request> {
             self.0.read().request
+        }
+
+        /// Reads the state, and returns whether the tool now looks at the firewall.
+        fn reads_firewall(&self) -> bool {
+            self.0.read();
+            self.1.lock().unwrap().try_recv().is_ok()
         }
     }
 
@@ -610,6 +707,32 @@ mod tests {
     }
 
     #[test]
+    fn looks_at_the_firewall_again_for_another_core() {
+        let core = Pretend::new("firewall");
+        assert!(core.reads_firewall());
+        assert!(!core.reads_firewall());
+        core.write("running", 413);
+        assert!(core.reads_firewall());
+        // A person can delete the rules of a Core that goes on.
+        core.0.check_firewall();
+        assert!(core.reads_firewall());
+        let address = json!([{ "host": "", "port": 9090, "secure": true }]);
+        core.write_at("running", 413, &address);
+        assert!(core.reads_firewall());
+        // A poll that finds nothing new asks Windows nothing.
+        core.write_at("running", 413, &address);
+        assert!(!core.reads_firewall());
+    }
+
+    #[test]
+    fn shows_what_the_firewall_answers() {
+        let core = Pretend::new("answer");
+        assert_eq!(core.0.snapshot().firewall_open, None);
+        core.0.read_firewall();
+        assert_eq!(core.0.snapshot().firewall_open, Some(false));
+    }
+
+    #[test]
     fn makes_one_change_at_a_time() {
         let core = Pretend::new("one");
         assert_eq!(core.0.begin(Change::Stop), Some(before()));
@@ -674,10 +797,10 @@ mod tests {
                 thread::sleep(Duration::from_millis(300));
                 core.write("running", 413);
             });
-            core.0.wait_for_start(Some(412));
+            core.0.wait_for(|inner| inner.process() != Some(412));
         });
         assert_eq!(core.0.snapshot().condition, Condition::Running);
-        assert_eq!(core.0.inner().report.as_ref().unwrap().process, 413);
+        assert_eq!(core.0.inner().process(), Some(413));
     }
 
     #[test]
@@ -714,23 +837,26 @@ mod tests {
 
     #[test]
     fn opens_the_console_on_this_computer() {
-        for (host, secure, want) in [
-            ("", false, "http://localhost:9090"),
-            ("0.0.0.0", false, "http://localhost:9090"),
-            ("::", false, "http://localhost:9090"),
-            ("127.0.0.1", false, "http://localhost:9090"),
-            ("::1", false, "http://localhost:9090"),
-            ("fd00::12", false, "http://[fd00::12]:9090"),
+        for (host, secure, plain_loopback, want) in [
+            ("", false, false, "http://localhost:9090"),
+            ("0.0.0.0", false, false, "http://localhost:9090"),
+            ("::", false, false, "http://localhost:9090"),
+            ("127.0.0.1", false, false, "http://localhost:9090"),
+            ("::1", false, false, "http://localhost:9090"),
+            ("fd00::12", false, false, "http://[fd00::12]:9090"),
             (
                 "synnax.example.com",
                 true,
+                false,
                 "https://synnax.example.com:9090",
             ),
+            ("synnax.example.com", true, true, "http://localhost:9090"),
         ] {
             let address = Address {
                 host: host.into(),
                 port: 9090,
                 secure,
+                plain_loopback,
             };
             assert_eq!(console_url(&address), want);
         }
@@ -742,7 +868,8 @@ mod tests {
         assert_eq!(source.dir, PathBuf::from("pretend"));
         for change in changes() {
             for held in [false, true] {
-                let Err(Refusal::Failed(reason)) = (source.change)(change, held, None) else {
+                let Err(Refusal::Failed(reason)) = (source.change)(change, held, Input::default())
+                else {
                     panic!("{change:?} is refused");
                 };
                 assert_eq!(reason, "this Core is a pretend one");
