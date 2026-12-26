@@ -19,7 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -98,6 +100,34 @@ func (s *Service) DropDangling(
 	d *Device,
 ) (bool, error) {
 	return s.table.DropDangling(ctx, tx, d)
+}
+
+// FollowChassis moves each device in the chassis with key into the project proj in tx.
+// Give it to the OnProjectSet of the chassis service. It returns a validation error
+// when
+// the chassis is in another project.
+func (s *Service) FollowChassis(
+	ctx context.Context,
+	tx gorp.Tx,
+	key chassis.Key,
+	proj project.Key,
+) error {
+	var devices []Device
+	if err := s.NewRetrieve().
+		Where(And(MatchChassisList(key), Not(MatchProjects(proj)))).
+		Entries(&devices).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	w := s.NewWriter(tx)
+	return gorp.Derive(tx, func() error {
+		for _, d := range devices {
+			if err := w.Apply(ctx, d.Key, newSetAction("project", proj)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // NewWriter opens a writer that runs its operations in tx.

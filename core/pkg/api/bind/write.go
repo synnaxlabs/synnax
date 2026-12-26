@@ -49,7 +49,9 @@ type Returns interface {
 //     change on its owner instead, unless the subject is that owner;
 //   - update on the target of each place link added or removed, except a link to the
 //     owner or to an owned record that the subject owns. For an owned record, a target
-//     in ServiceConfig.OwnedPlaces needs only retrieve;
+//     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
+//     joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
+//     carrier instead;
 //   - retrieve on the target of each use link added. A rack is denied a new use of a
 //     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
 //     that uses one or holds a record that uses one;
@@ -279,10 +281,14 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	subject := auth.GetSubject(ctx)
 	changes := gorp.ChangesOf(tx)
 	createdOrDeleted := make(set.Set[gorp.Target], len(changes))
+	carriers := make(map[gorp.Target]gorp.Change)
 	hidden := make(set.Set[resource.ID])
 	for _, c := range changes {
 		if c.Kind != gorp.ChangeUpdate {
 			createdOrDeleted.Add(c.Record)
+		}
+		if _, ok := s.cfg.Carriers[c.Record.Table]; ok {
+			carriers[c.Record] = c
 		}
 		if id, ok := resourceOf(c.Record); ok && c.Derived {
 			hidden.Add(id)
@@ -303,7 +309,7 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 		}
 		checked = true
 		if err := s.changeNeeds(
-			ctx, tx, subject, c, createdOrDeleted, needs,
+			ctx, tx, subject, c, createdOrDeleted, carriers, needs,
 		); err != nil {
 			return err
 		}
@@ -366,13 +372,15 @@ func (n accessNeeds) add(action access.Action, target gorp.Target) error {
 	return nil
 }
 
-// changeNeeds adds the access that subject needs to make c to needs.
+// changeNeeds adds the access that subject needs to make c to needs. carriers holds the
+// changes of the write to records of the tables in ServiceConfig.Carriers.
 func (s *Service) changeNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
 	subject resource.ID,
 	c gorp.Change,
 	createdOrDeleted set.Set[gorp.Target],
+	carriers map[gorp.Target]gorp.Change,
 	needs accessNeeds,
 ) error {
 	owned := s.owned(c, subject)
@@ -383,7 +391,63 @@ func (s *Service) changeNeeds(
 	if err := s.checkVouched(ctx, tx, subject, c); err != nil {
 		return err
 	}
-	return s.linkNeeds(ctx, tx, subject, c, owner, owned, createdOrDeleted, needs)
+	added, removed := linkChanges(c)
+	if err := s.carry(added, c.Links, func(t gorp.Target) ([]gorp.Link, error) {
+		return gorp.LinksOf(ctx, tx, t)
+	}); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(removed, func(l link) bool { return l.Kind == gorp.Place }) {
+		if err := s.carry(removed, linksBefore(c), func(
+			t gorp.Target,
+		) ([]gorp.Link, error) {
+			if carrier, ok := carriers[t]; ok {
+				return linksBefore(carrier), nil
+			}
+			return gorp.LinksOf(ctx, tx, t)
+		}); err != nil {
+			return err
+		}
+	}
+	return s.linkNeeds(
+		ctx, tx, subject, added, removed, owner, owned, createdOrDeleted, needs,
+	)
+}
+
+// carry sets the target of each place link of changed that the record holds along with
+// its carrier (ServiceConfig.Carriers) to the carrier. links holds every link of the
+// record, and linksOf returns every link of a carrier, both on the side of the write
+// that changed is from.
+func (s *Service) carry(
+	changed []link,
+	links []gorp.Link,
+	linksOf func(carrier gorp.Target) ([]gorp.Link, error),
+) error {
+	for _, carrier := range links {
+		if carrier.Kind != gorp.Place {
+			continue
+		}
+		to, ok := s.cfg.Carriers[carrier.Target.Table]
+		if !ok {
+			continue
+		}
+		i := slices.IndexFunc(changed, func(l link) bool {
+			return l.Kind == gorp.Place && l.Target.Table == to
+		})
+		if i == -1 {
+			continue
+		}
+		held, err := linksOf(carrier.Target)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(held, func(l gorp.Link) bool {
+			return l.Kind == gorp.Place && l.Target == changed[i].Target
+		}) {
+			changed[i].Target = carrier.Target
+		}
+	}
+	return nil
 }
 
 // recordNeeds adds the access that subject needs on the record of c, or on its owner
@@ -414,14 +478,14 @@ func (s *Service) recordNeeds(
 	return owner, nil
 }
 
-// linkNeeds adds the access that the links c adds and removes need to needs. A link to
+// linkNeeds adds the access that the links added and removed need to needs. A link to
 // owner, a link to a record that the write creates or deletes, and a place link into a
 // record that subject owns need none.
 func (s *Service) linkNeeds(
 	ctx context.Context,
 	tx gorp.Tx,
 	subject resource.ID,
-	c gorp.Change,
+	added, removed []link,
 	owner gorp.Target,
 	owned bool,
 	createdOrDeleted set.Set[gorp.Target],
@@ -443,7 +507,6 @@ func (s *Service) linkNeeds(
 		}
 		return needs.add(action, l.Target)
 	}
-	added, removed := linkChanges(c)
 	for _, l := range added {
 		if err := need(l, addedLinkAction(l.Kind)); err != nil {
 			return err

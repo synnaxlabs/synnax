@@ -41,13 +41,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/tls"
 )
 
 // typedDevice makes the calls of one device type that the specs of its project need.
@@ -130,7 +130,7 @@ func (d *deviceCalls[K, D, W, Q]) inProject(
 	return ids, nil
 }
 
-var _ = Describe("Devices in a project", Ordered, func() {
+var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 	var (
 		layer  *service.Layer
 		db     *gorp.DB
@@ -144,9 +144,19 @@ var _ = Describe("Devices in a project", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
-		rk = layer.Rack.EmbeddedKey
-		ecat = master.Master{Rack: rk, Name: "Fridge bus", Interface: "eth0"}
+		// These types refuse a rack that does not run their integration.
+		r := rack.Rack{Name: "Fridge", Integrations: []rack.Integration{
+			rack.IntegrationKafka,
+			rack.IntegrationMqtt,
+			rack.IntegrationRTSP,
+			rack.IntegrationSift,
+		}}
+		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			rk, ecat.Rack = r.Key, r.Key
 			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
 		})).To(Succeed())
 	})
@@ -202,7 +212,7 @@ var _ = Describe("Devices in a project", Ordered, func() {
 					Rack:      rk,
 					Name:      "Fridge",
 					Project:   p,
-					Interface: uuid.New().String(),
+					Interface: "eth" + uuid.New().String()[:8],
 				})
 			},
 			writer: func(tx gorp.Tx) master.Writer {
@@ -226,7 +236,7 @@ var _ = Describe("Devices in a project", Ordered, func() {
 					Rack:        rk,
 					Name:        "Fridge",
 					Project:     p,
-					Serial:      rand.Uint32(),
+					Serial:      uint64(rand.Uint32()),
 					VendorID:    2,
 					ProductCode: 0x0C1E3052,
 					Master:      ecat.Key,
@@ -498,11 +508,13 @@ var _ = Describe("Devices in a project", Ordered, func() {
 		]{
 			record: func(p *project.Key) environment.Environment {
 				return defaults.Fill(environment.Environment{
-					Rack:      rk,
-					Name:      "Fridge",
-					Project:   p,
-					Address:   address,
-					Transport: tlsTransport,
+					Rack:    rk,
+					Name:    "Fridge",
+					Project: p,
+					Address: address,
+					Transport: environment.Transport{
+						Variant: environment.PlaintextTransport{},
+					},
 				})
 			},
 			writer: func(tx gorp.Tx) environment.Writer {
@@ -643,6 +655,55 @@ var _ = Describe("Devices in a project", Ordered, func() {
 		everyType,
 	)
 
+	It("Should take the modules of a chassis into its project", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		c := chassis.Chassis{
+			Rack:         rk,
+			Name:         "Fridge",
+			Serial:       uuid.New().String(),
+			ResourceName: uuid.New().String(),
+			Model:        "PXIe-1071",
+		}
+		Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
+		d := ni.Device{
+			Rack:         rk,
+			Name:         "Fridge",
+			Serial:       new(uuid.New().String()),
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+			Chassis:      &c.Key,
+		}
+		Expect(layer.NI.Devices.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+		Expect(layer.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+			chassis.SetPayload{Path: []string{"project"}, Value: stand3},
+		))).To(Succeed())
+		var devices []ni.Device
+		Expect(layer.NI.Devices.NewRetrieve().
+			Where(ni.MatchProjects(stand3)).
+			Entries(&devices).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(devices).To(HaveExactElements(HaveField("Key", d.Key)))
+	})
+
+	It("Should take the slaves of a master into its project", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		s := slave.Slave{Rack: rk, Name: "Fridge", Serial: 1001, Master: ecat.Key}
+		Expect(layer.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		Expect(layer.EtherCAT.Masters.NewWriter(tx).Apply(
+			ctx,
+			ecat.Key,
+			master.NewSetAction(
+				master.SetPayload{Path: []string{"project"}, Value: stand3},
+			),
+		)).To(Succeed())
+		var slaves []slave.Slave
+		Expect(layer.EtherCAT.Slaves.NewRetrieve().
+			Where(slave.MatchProjects(stand3)).
+			Entries(&slaves).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(slaves).To(ContainElement(HaveField("Key", s.Key)))
+	})
+
 	DescribeTable("Should plan and delete a device with its project",
 		func(ctx SpecContext, d typedDevice) {
 			other := create(ctx, d, &stand4)
@@ -651,10 +712,13 @@ var _ = Describe("Devices in a project", Ordered, func() {
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx, db, records, impact.PlanOptions{},
 			))
-			Expect(plan.Entries).To(ConsistOf(SatisfyAll(
-				HaveField("Record", id),
-				HaveField("Effect", impact.EffectCascade),
-			)))
+			Expect(plan.Entries).To(SatisfyAll(
+				ContainElement(SatisfyAll(
+					HaveField("Record", id),
+					HaveField("Effect", impact.EffectCascade),
+				)),
+				Not(ContainElement(HaveField("Record", other))),
+			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := layer.Impact.Apply(
 					ctx, tx, records, impact.ApplyOptions{Token: plan.Token},

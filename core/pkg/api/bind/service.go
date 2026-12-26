@@ -52,6 +52,11 @@ type ServiceConfig struct {
 	// OwnedPlaces names the tables that an owned record can be placed in, or taken
 	// out of, with retrieve in place of update on the target, such as projects.
 	OwnedPlaces []string
+	// Carriers maps the table of a record that takes the records placed in it along to
+	// the table that it takes them to, such as an NI chassis to projects. A record that
+	// joins or leaves a target of that table with its carrier needs update on the
+	// carrier in place of the target.
+	Carriers map[string]string
 	// Mirrors names the tables of the records that a change to another record writes
 	// beside it, such as the tombstone of a deleted channel. A change to one needs
 	// nothing, since the change that it mirrors is checked. A write that changes
@@ -93,6 +98,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Held = override.Slice(c.Held, other.Held)
 	c.Owned = override.Slice(c.Owned, other.Owned)
 	c.OwnedPlaces = override.Slice(c.OwnedPlaces, other.OwnedPlaces)
+	c.Carriers = override.Nil(c.Carriers, other.Carriers)
 	c.Mirrors = override.Slice(c.Mirrors, other.Mirrors)
 	c.Compound = override.Slice(c.Compound, other.Compound)
 	c.Vouched = override.Nil(c.Vouched, other.Vouched)

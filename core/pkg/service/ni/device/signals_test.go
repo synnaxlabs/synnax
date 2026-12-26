@@ -10,24 +10,38 @@
 package device_test
 
 import (
+	"encoding/json/jsontext"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Signals", Ordered, func() {
 	var (
-		env *svctestutil.Signals
-		svc *device.Service
+		env      *svctestutil.Signals
+		projects *project.Service
+		chassisS *chassis.Service
+		svc      *device.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
+		projects = MustOpen(project.OpenService(ctx, project.ServiceConfig{
+			DB: env.Node.DB,
+		}))
+		chassisS = MustOpen(chassis.OpenService(ctx, hardware.Config{
+			DB:     env.Node.DB,
+			Status: env.Status,
+		}))
 		svc = MustOpen(device.OpenService(ctx, hardware.Config{
 			DB:      env.Node.DB,
 			Status:  env.Status,
@@ -61,6 +75,59 @@ var _ = Describe("Signals", Ordered, func() {
 			}
 		},
 	)
+
+	It("Should publish the project that a device takes from its chassis", func(
+		ctx SpecContext,
+	) {
+		p := project.Project{Name: "stand_3"}
+		c := chassis.Chassis{
+			Rack:         env.Rack.EmbeddedKey,
+			Name:         "PXIe-1071",
+			Serial:       "01A2B3C4",
+			ResourceName: "Chassis1",
+			Model:        "PXIe-1071",
+		}
+		d := newDevice()
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projects.NewWriter(tx).Create(ctx, &p); err != nil {
+				return err
+			}
+			c.Project = &p.Key
+			if err := chassisS.NewWriter(tx).Create(ctx, &c); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
+			})).To(Succeed())
+		})
+		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
+				ctx,
+				d.Key,
+				device.NewSetAction(
+					device.SetPayload{Path: []string{"chassis"}, Value: c.Key},
+				),
+			)
+		})).To(Succeed())
+		// The frame holds the batch of the edit and then the batch of the Core, and
+		// ReceiveJSON returns the last one.
+		added := svctestutil.ReceiveJSON[struct {
+			Key         device.Key       `json:"key"`
+			DispatchKey string           `json:"dispatch_key"`
+			Actions     []jsontext.Value `json:"actions"`
+		}](acts)
+		Expect(added.Key).To(Equal(d.Key))
+		Expect(added.DispatchKey).To(BeEmpty())
+		Expect(added.Actions).To(HaveLen(1))
+		Expect(string(added.Actions[0])).To(SatisfyAll(
+			ContainSubstring(`"project"`),
+			ContainSubstring(p.Key.String()),
+		))
+	})
 
 	It("Should publish a create when a channel that a device holds is deleted", func(
 		ctx SpecContext,
