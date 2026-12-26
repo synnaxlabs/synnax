@@ -393,10 +393,11 @@ var _ = Describe("Writer", func() {
 			s := seed(ctx)
 			Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
 				table.NewAddRowAction(table.AddRowPayload{
-					Index: 1,
-					Key:   "r1",
-					Size:  30,
-					Cells: []table.Cell{cell("a", textCfg("")), cell("c", textCfg(""))},
+					Index:        1,
+					Key:          "r1",
+					Size:         30,
+					Cells:        map[string]table.Cell{"c0": cell("a", textCfg(""))},
+					CellTemplate: cell("t", textCfg("")),
 				}),
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -405,30 +406,15 @@ var _ = Describe("Writer", func() {
 			Expect(retrieve(ctx, s.Key).Rows).To(HaveLen(1))
 		})
 
-		It(
-			"Should reject an action that leaves a row short of a cell",
-			func(ctx SpecContext) {
-				s := seed(ctx)
-				Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
-					table.NewAddRowAction(
-						table.AddRowPayload{Index: 1, Key: "r1", Size: 30},
-					),
-				})).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						`row "r1" holds 0 cells, but the table has 2 columns`,
-					)),
-				))
-				Expect(retrieve(ctx, s.Key).Rows).To(HaveLen(1))
-			},
-		)
-
 		It("Should reject an action that duplicates a row key", func(ctx SpecContext) {
 			s := seed(ctx)
 			Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
-				table.NewAddRowAction(
-					table.AddRowPayload{Index: 1, Key: "r0", Size: 30},
-				),
+				table.NewAddRowAction(table.AddRowPayload{
+					Index:        1,
+					Key:          "r0",
+					Size:         30,
+					CellTemplate: cell("t", textCfg("")),
+				}),
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(`duplicate row key "r0"`)),
@@ -486,9 +472,9 @@ var _ = Describe("Writer", func() {
 						Index: 1,
 						Key:   "r1",
 						Size:  40,
-						Cells: []table.Cell{
-							cell("c", textCfg("")),
-							cell("d", textCfg("")),
+						Cells: map[string]table.Cell{
+							"c0": cell("c", textCfg("")),
+							"c1": cell("d", textCfg("")),
 						},
 					}),
 					table.NewSetCellAction(table.SetCellPayload{
