@@ -114,20 +114,10 @@ var _ = Describe("FormatStatus", func() {
 			))
 		})
 
-		It("Should warn before it ends, and say what to do", func() {
-			end := time.Now().Add(30 * day).Format(time.DateOnly)
-			Expect(show(30 * day)).To(ContainSubstring(
-				"Warning: The CA certificate ends on " + end + ". After that, no " +
-					"client can connect with TLS. To make a new one, stop the Core, " +
-					"delete ca.crt and ca.key in the certificate folder, and start " +
-					"the Core.",
-			))
-		})
-
-		It("Should warn after it ended", func() {
+		It("Should warn when its dates are wrong", func() {
 			end := time.Now().Add(-day).Format(time.DateOnly)
 			Expect(show(-day)).To(ContainSubstring(
-				"The CA certificate ended on " + end + ", so no client can connect",
+				"Warning: The CA certificate ended on " + end + ", so no client can",
 			))
 		})
 
@@ -167,7 +157,7 @@ var _ = Describe("FormatStatus", func() {
 	It("Should print no control character of a client or a program", func() {
 		core := state(installation.PhaseRunning)
 		core.Cause = &installation.Cause{Variant: installation.PortInUseCause{
-			BaseCause: installation.BaseCause{Message: "in use by \x1b[2Jnginx"},
+			BaseCause: installation.BaseCause{Message: "in use by \x1b[2J nginx"},
 		}}
 		core.Activities = []installation.Activity{{
 			Variant: installation.WriterActivity{
@@ -179,7 +169,7 @@ var _ = Describe("FormatStatus", func() {
 			ProcessID: 42,
 			Core:      core,
 		})).To(And(
-			ContainSubstring("Cause:   in use by  [2Jnginx\n"),
+			ContainSubstring("Cause:   in use by  [2J nginx\n"),
 			ContainSubstring("  Client  Note ]0;x book  \n"),
 		))
 	})

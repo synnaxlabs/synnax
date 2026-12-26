@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -417,23 +418,46 @@ describe("Window", () => {
         pretendSnapshot("running", { state: PRETEND_SHARED }),
       );
       expect(screen.getByText(CODE)).toBeTruthy();
-      expect(screen.queryByText(/The CA certificate/)).toBeNull();
+      expect(screen.queryByText(/no other computer can connect/)).toBeNull();
       fireEvent.click(button("Save certificate"));
       expect(saveCertificate).toHaveBeenCalledOnce();
       setCore(pretendSnapshot("running", { state: PRETEND_ENCRYPTED }));
       expect(screen.queryByText(CODE)).toBeNull();
     });
 
+    it("should warn about a clock that is behind until a person corrects it", () => {
+      const right = TimeStamp.now();
+      vi.useFakeTimers({ now: new Date(2010, 0, 1) });
+      try {
+        const starts = right.sub(TimeSpan.days(30));
+        const expires = right.add(TimeSpan.days(365));
+        const ca = { certificate: "", fingerprint: "ab".repeat(32), starts, expires };
+        renderWindow(pretendSnapshot("running", { state: { ...PRETEND_SHARED, ca } }));
+        const warning = /^The date of this computer, 2010-01-01, is before/;
+        expect(screen.getByText(warning)).toBeTruthy();
+        vi.setSystemTime(right.date());
+        act(() => {
+          vi.advanceTimersByTime(TimeSpan.MINUTE.milliseconds);
+        });
+        expect(screen.queryByText(warning)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should offer the firewall rule without a question, and only when it is missing", () => {
       const withFirewall = (firewallOpen: boolean): Core.Snapshot =>
         pretendSnapshot("running", { snapshot: { firewallOpen } });
       const { change, setCore } = renderWindow(withFirewall(false), "windows");
+      const warning = /^Windows Firewall may block other computers/;
+      expect(screen.getByText(warning)).toBeTruthy();
       fireEvent.click(button(/^Add rule/));
       expect(change).toHaveBeenCalledExactlyOnceWith({
         type: "set_other_computers",
         on: true,
       });
       setCore(withFirewall(true));
+      expect(screen.queryByText(warning)).toBeNull();
       expect(screen.queryByRole("button", { name: /^Add rule/ })).toBeNull();
     });
   });

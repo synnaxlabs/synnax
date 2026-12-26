@@ -130,26 +130,33 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).
-				WithTimeout(startTimeout).Should(And(
-				HaveField("Phase", installation.PhaseRunning),
-				HaveField("Step", installation.StepDriver),
-				HaveField("Activities", BeEmpty()),
-				HaveField("Addresses", ConsistOf(And(
-					HaveField("Host", "127.0.0.1"),
-					HaveField("Port", Not(BeZero())),
-					HaveField("Secure", BeFalse()),
-				))),
-			))
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(And(
+					HaveField("Phase", installation.PhaseRunning),
+					HaveField("Step", installation.StepDriver),
+					HaveField("Activities", BeEmpty()),
+					HaveField("Addresses", ConsistOf(And(
+						HaveField("Host", "127.0.0.1"),
+						HaveField("Port", Not(BeZero())),
+						HaveField("Secure", BeFalse()),
+					))),
+				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-			Eventually(installation.ReadState).WithArguments(dir).
-				WithTimeout(30 * time.Second).
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 				Should(HaveField("Phase", installation.PhaseStopping))
-		})
+		}, SpecTimeout(startTimeout+time.Minute))
 
 		Describe("The certificate authority", func() {
 			var certs string
+			observeWarnings := func() (*observer.ObservedLogs, alamos.Instrumentation) {
+				GinkgoHelper()
+				core, logs := observer.New(zapcore.WarnLevel)
+				logger := MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				)
+				return logs, alamos.New("start", alamos.WithLogger(logger))
+			}
 			// serve starts and stops a Core with one listener, and returns the last
 			// state that it wrote while it served, with the bytes of the file.
 			serve := func(
@@ -172,8 +179,7 @@ var _ = Describe("Core", func() {
 					Expect(err).ToNot(HaveOccurred())
 					Fail("the Core stopped before it was ready")
 				}
-				Eventually(installation.ReadState).WithArguments(dir).
-					WithTimeout(startTimeout).
+				Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
 					Should(HaveField("Phase", installation.PhaseRunning))
 				state := MustSucceed(installation.ReadState(dir))
 				file := MustSucceed(fs.ReadFile(os.DirFS(dir), "core.json"))
@@ -207,9 +213,50 @@ var _ = Describe("Core", func() {
 				sum := sha256.Sum256(block.Bytes)
 				Expect(state.Ca.Fingerprint).To(Equal(hex.EncodeToString(sum[:])))
 				ca := MustSucceed(x509.ParseCertificate(block.Bytes))
+				Expect(state.Ca.Starts).To(Equal(telem.NewTimeStamp(ca.NotBefore)))
 				Expect(state.Ca.Expires).To(Equal(telem.NewTimeStamp(ca.NotAfter)))
 				Expect(file).ToNot(ContainSubstring("PRIVATE KEY"))
-			})
+			}, SpecTimeout(startTimeout+time.Minute))
+
+			DescribeTable("Should serve and warn while the CA is outside its dates",
+				func(ctx SpecContext, age time.Duration, warning string) {
+					factory := MustSucceed(securitycert.NewFactory(
+						securitycert.FactoryConfig{
+							CertsDir: certs,
+							KeySize:  testutil.SmallKeySize,
+							Now: func() time.Time {
+								return time.Now().Add(-age)
+							},
+						},
+					))
+					Expect(factory.CreateCAPair()).To(Succeed())
+					viper.Set(start.FlagNoDriver, false)
+					logs, ins := observeWarnings()
+					state, _ := serve(
+						ctx,
+						map[string]any{
+							"address":        "localhost:0",
+							"plain-loopback": true,
+							"cert":           map[string]any{"source": "auto"},
+						},
+						start.CoreConfig{Instrumentation: ins},
+					)
+					Expect(state.Ca).ToNot(BeNil())
+					Expect(logs.FilterMessageSnippet(warning).Len()).To(Equal(1))
+				},
+				Entry(
+					"because the clock of the computer is behind",
+					-365*24*time.Hour,
+					"is before the CA certificate was made",
+					SpecTimeout(startTimeout+time.Minute),
+				),
+				Entry(
+					"because it ended",
+					21*365*24*time.Hour,
+					"The CA certificate ended on",
+					SpecTimeout(startTimeout+time.Minute),
+				),
+			)
 
 			It("Should serve and warn when there is no CA file", func(
 				ctx SpecContext,
@@ -224,26 +271,20 @@ var _ = Describe("Core", func() {
 				Expect(factory.CreateCAPair()).To(Succeed())
 				Expect(factory.CreateNodePair()).To(Succeed())
 				Expect(os.Remove(filepath.Join(certs, "ca.crt"))).To(Succeed())
-				core, logs := observer.New(zapcore.WarnLevel)
+				logs, ins := observeWarnings()
 				state, _ := serve(
 					ctx,
 					map[string]any{
 						"address": "localhost:0",
 						"cert":    map[string]any{"source": "file"},
 					},
-					start.CoreConfig{
-						Instrumentation: alamos.New("start", alamos.WithLogger(
-							MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-								ZapLogger: zap.New(core),
-							})),
-						)),
-					},
+					start.CoreConfig{Instrumentation: ins},
 				)
 				Expect(state.Ca).To(BeNil())
 				Expect(logs.FilterMessageSnippet(
 					"failed to read the certificate authority",
 				).Len()).To(Equal(1))
-			})
+			}, SpecTimeout(startTimeout+time.Minute))
 		})
 
 		It("Should report a full disk", func(ctx SpecContext) {
@@ -253,13 +294,14 @@ var _ = Describe("Core", func() {
 			core := newCore(start.CoreConfig{Reporter: reporter})
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
-			Eventually(installation.ReadState).WithArguments(dir).Should(And(
-				HaveField("Phase", installation.PhaseRunning),
-				HaveField("DiskFull", BeTrue()),
-			))
+			Eventually(installation.ReadState).WithContext(ctx).WithArguments(dir).
+				Should(And(
+					HaveField("Phase", installation.PhaseRunning),
+					HaveField("DiskFull", BeTrue()),
+				))
 			core.Stop()
 			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
-		})
+		}, SpecTimeout(startTimeout+time.Minute))
 
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
@@ -365,7 +407,8 @@ var _ = Describe("Root password", func() {
 		Expect(password).To(HaveLen(26))
 
 		By("Keeping it out of the log and the support file")
-		Eventually(installation.ReadState).WithArguments(dir).
+		// The Core finds the setup by a login with the password, which costs a hash.
+		Eventually(installation.ReadState).WithArguments(dir).WithTimeout(startTimeout).
 			Should(HaveField("Setup", HaveValue(HaveField("Username", "synnax"))))
 		files := MustSucceed(service.SupportFile())
 		Expect(files).To(And(

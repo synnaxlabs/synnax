@@ -144,19 +144,6 @@ func defaultCoreConfig() CoreConfig {
 // driverEnabled reports whether the embedded Driver starts with this Core.
 func (c CoreConfig) driverEnabled() bool { return c.noDriver != nil && !*c.noDriver }
 
-// DriverTrustAnchors returns the PEM certificates the embedded Driver verifies the
-// Core against: the Core CA and the node certificate. It returns nil in insecure mode.
-func DriverTrustAnchors(insecure bool, lc cert.LoaderConfig) ([]byte, error) {
-	if insecure {
-		return nil, nil
-	}
-	l, err := cert.NewLoader(lc)
-	if err != nil {
-		return nil, err
-	}
-	return l.TrustAnchorsPEM()
-}
-
 func (c CoreConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("stderr", c.Stderr)
@@ -781,8 +768,8 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 	return nil
 }
 
-// reportAuthority reports the CA that signs the certificates of the Core. The Core
-// serves without it, so an error only logs a warning.
+// reportAuthority reports the CA that signs the certificates of the Core, and logs what
+// is wrong with its dates. The Core serves without it, so an error only logs a warning.
 func (b *boot) reportAuthority() {
 	if b.ca == nil {
 		return
@@ -796,8 +783,13 @@ func (b *boot) reportAuthority() {
 		)
 		return
 	}
-	if len(cas) > 0 {
-		b.cfg.Reporter.Authority(installation.NewAuthority(cas[0]))
+	if len(cas) == 0 {
+		return
+	}
+	authority := installation.NewAuthority(cas[0])
+	b.cfg.Reporter.Authority(authority)
+	if warning := authority.Warning(time.Now()); warning != "" {
+		b.cfg.L.Warn(warning)
 	}
 }
 
@@ -917,9 +909,8 @@ func (b *boot) listen() error {
 
 func (b *boot) openDriver(ctx context.Context) error {
 	b.cfg.Reporter.Step(installation.StepDriver)
-	// The embedded Driver dials the advertised listener, which does not always serve
-	// the node certificate.
-	driverTrustAnchors, err := DriverTrustAnchors(
+	connection, err := b.cfg.listeners.DriverConnection(
+		b.advertised,
 		*b.cfg.insecure,
 		b.cfg.certFactoryConfig.LoaderConfig,
 	)
@@ -931,21 +922,21 @@ func (b *boot) openDriver(ctx context.Context) error {
 		ctx,
 		driver.Config{
 			Enabled:  new(!*b.cfg.noDriver),
-			Insecure: b.cfg.insecure,
+			Insecure: &connection.Insecure,
 			License:  b.service.License,
 
 			EnabledIntegrations:  b.cfg.enabledIntegrations,
 			DisabledIntegrations: b.cfg.disabledIntegrations,
 
 			Instrumentation:     b.cfg.Child("driver"),
-			Address:             b.advertised,
+			Address:             connection.Address,
 			RackKey:             b.service.Rack.EmbeddedKey,
 			Keys:                b.service.APIKey,
 			DB:                  b.distribution.DB,
 			KeyDirname:          lo.Ternary(*b.cfg.memBacked, "", b.cfg.dataPath),
 			SecretsDir:          b.cfg.secretsDir,
 			Debug:               b.cfg.debug,
-			TrustAnchorsPEM:     driverTrustAnchors,
+			TrustAnchorsPEM:     connection.TrustAnchorsPEM,
 			ParentDirname:       b.workDir,
 			BinaryDirname:       filepath.Join(b.cacheDir, "driver"),
 			TaskWorkerCount:     b.cfg.taskWorkerCount,

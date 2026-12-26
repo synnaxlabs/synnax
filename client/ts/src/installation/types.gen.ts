@@ -117,6 +117,10 @@ const authorityZSchema = z.object({
    * letters.
    */
   fingerprint: z.string(),
+  /**
+   * starts is when the certificate starts. A clock that shows an earlier time is wrong.
+   */
+  starts: telem.timeStampZ,
   /** expires is when the certificate ends. */
   expires: telem.timeStampZ,
 });
@@ -231,7 +235,7 @@ const backupZSchema = z.object({
   time: telem.timeStampZ,
   /**
    * version is the version of the Core that last opened the data before the backup, or
-   * `unknown` when no Core recorded one.
+   * `before-0.61.0` when no Core recorded one.
    */
   version: z.string(),
 });

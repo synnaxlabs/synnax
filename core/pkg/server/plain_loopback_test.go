@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
 	"google.golang.org/grpc"
@@ -110,6 +111,39 @@ var _ = Describe("PlainLoopback", func() {
 		anchors *x509.CertPool
 	)
 	BeforeEach(func() { secure = make(chan bool, 10) })
+
+	DescribeTable("PlainLoopbackHost",
+		func(host, want string) {
+			l := server.Listener{
+				Address:       xnet.Address{Host: host, Port: new(uint16(9090))},
+				PlainLoopback: true,
+			}
+			Expect(MustBeOK(l.PlainLoopbackHost())).To(Equal(want))
+			l.PlainLoopback = false
+			got, ok := l.PlainLoopbackHost()
+			Expect(ok).To(BeFalse())
+			Expect(got).To(BeEmpty())
+		},
+		Entry("localhost", "localhost", "127.0.0.1"),
+		Entry("no host", "", "127.0.0.1"),
+		Entry("every IPv4 interface", "0.0.0.0", "127.0.0.1"),
+		Entry("every interface", "::", "127.0.0.1"),
+		Entry("an IPv4 loopback address", "127.0.0.1", "127.0.0.1"),
+		Entry("the IPv6 loopback address", "::1", "::1"),
+	)
+
+	DescribeTable("PlainLoopbackHost of a host on a network",
+		func(host string) {
+			got, ok := server.Listener{
+				Address:       xnet.Address{Host: host, Port: new(uint16(9090))},
+				PlainLoopback: true,
+			}.PlainLoopbackHost()
+			Expect(ok).To(BeFalse())
+			Expect(got).To(BeEmpty())
+		},
+		Entry("an address", "192.0.2.10"),
+		Entry("a name", "test-cell-2"),
+	)
 
 	type listenFunc = func(
 		ctx context.Context, network, address string,
@@ -357,8 +391,7 @@ var _ = Describe("PlainLoopback", func() {
 
 	Describe("The gRPC branch of a Core that uses TLS", func() {
 		// serveBranch hands the branch the connections of a multiplexer that has no
-		// TLS,
-		// and returns its address.
+		// TLS, and returns its address.
 		serveBranch := func(plainLoopback bool) string {
 			GinkgoHelper()
 			branch := &server.GRPCBranch{Transports: []fgrpc.BindableTransport{

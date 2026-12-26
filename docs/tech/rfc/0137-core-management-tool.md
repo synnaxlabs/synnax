@@ -449,10 +449,12 @@ The installers write the list form of `listen` (RFC 0045), with `source: auto` a
 list. Two parts change:
 
 - `serveSecure` (`core/pkg/server/server.go`) splits plain HTTP/1 from TLS today, only
-  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2, or
-  the Driver and the C++ clients on that computer fail. The Core judges the address of
-  the peer of the connection, never a header or a name that the client sends. A reverse
-  proxy on the computer is therefore a loopback client too, and the docs say so.
+  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2,
+  which gRPC needs. The embedded Driver connects without TLS, at the loopback address of
+  such a listener. A standalone Driver or a C++ client on that computer connects as its
+  own configuration says. The Core judges the address of the peer of the connection,
+  never a header or a name that the client sends. A reverse proxy on the computer is
+  therefore a loopback client too, and the docs say so.
 - The `auto` source signs only for the host of the listener, which is `localhost`. It
   must also cover the name and the addresses of the computer. The network can give an
   address after the start, so the source reads them again when a client reaches an
@@ -467,12 +469,32 @@ restarts the Core.
 - **Lifetimes**: A CA that the Core makes is valid for 20 years, because each new CA
   makes every person compare a code again. The certificate that it signs is valid for
   one year, and the Core renews it with no restart. A CA that exists keeps its date. The
-  tool and `synnax service status` warn 60 days before it ends, and say what to do.
+  tool, `synnax service status`, and the log warn 60 days before it ends, and say what
+  to do.
+- **Certificates of the operator**: The certificate folder can hold a CA or a node pair
+  that the operator put there. Turning on encryption makes only the pairs that are
+  missing, for version 0.62 after an undo, and never changes a file. When only one file
+  of a pair exists, the change stops and names it. An install with `--encrypt` checks
+  the CA pair in the same way, because an `auto` listener replaces a `ca.key` that has
+  no `ca.crt`.
+- **A wrong clock**: A computer with an empty clock battery starts years back, before
+  the start of its CA. The Core still starts and records: the embedded Driver needs no
+  certificate on a listener with `plain-loopback`. Other computers cannot connect, and
+  the same three places say so, and tell the person to check the date. Each compares the
+  dates of the CA with the clock when it shows them, so the warning goes away with the
+  cause. The Core signs a new certificate by itself. An ended CA has the same effect. A
+  Core without `plain-loopback`, or on one address of a network, does not start with
+  such a CA, because its Driver must verify the certificate there: another program can
+  hold the port on 127.0.0.1. A missing `ca.key` also stops the start, because a person
+  removed it, and a new CA in silence would hide that.
 - **The port on loopback**: macOS and Windows let a second program bind a port on
   127.0.0.1 while the Core holds it on every interface. That program then gets the
   connections of this computer, without TLS. So on both, the Core also binds 127.0.0.1
   and ::1 itself, before it binds every interface, and does not start when another
-  program holds one of them. Linux refuses such a second bind by itself.
+  program holds one of them. A Core that serves only this computer does not start either
+  while a program holds the port on every interface, such as an old Core that a person
+  started by hand: it would take the connections of that program, and the data would
+  seem to be gone. Linux refuses such a second bind by itself.
 - **The first setup** (§5.3) sends two passwords. On a Core with TLS, the command
   accepts only the CA of that Core, which it reads from the certificate folder, before
   it sends anything. A person who installs the service with `--insecure` gives that
@@ -504,11 +526,13 @@ restarts the Core.
   passing. SSH works this way. A Core that does not send its CA, such as version 0.62,
   has no code, and needs `ca.crt` as today.
 - **What that needs**: The Core sends its certificate without the CA today
-  (`core/pkg/security/cert/factory.go`), so it must send both. A new `node.crt` holds
-  the CA after the certificate, so version 0.62 also sends it after an undo. The TLS
-  proxy of the Console (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0
-  connections, with one CA file for all Cores. It must also carry the Cores that a
-  person accepted, each with its own CA and the default algorithms.
+  (`core/pkg/security/cert/factory.go`), so it must send both, and a new `node.crt`
+  holds the CA after the certificate. Version 0.62 sends no CA for `source: auto`. After
+  an undo to it, a Console that compared a code cannot connect, so the docs tell a
+  person to turn "Encrypt connections" off first. The TLS proxy of the Console
+  (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with one CA
+  file for all Cores. It must also carry the Cores that a person accepted, each with its
+  own CA and the default algorithms.
 - **Clients and browsers**: They keep today's step, `ca.crt`. The tool saves a copy.
 - **Browser Console**: A web page cannot read the certificate of a Core, so only the
   desktop Console compares a code.

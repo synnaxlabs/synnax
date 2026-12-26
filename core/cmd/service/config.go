@@ -17,11 +17,13 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/set"
@@ -86,6 +88,9 @@ func WriteConfig(out io.Writer, path string) error {
 		return err
 	}
 	if viper.GetBool(flagEncrypt) {
+		if err = checkCAPair(); err != nil {
+			return err
+		}
 		if data, err = setting.Encrypt(data); err != nil {
 			return err
 		}
@@ -95,6 +100,23 @@ func WriteConfig(out io.Writer, path string) error {
 		return err
 	}
 	return xfs.OwnByAdmins(path)
+}
+
+// checkCAPair returns an error when the certificates folder holds only one file of the
+// CA pair. The Core would replace a key without a certificate at its first start, and
+// cannot sign without the key.
+func checkCAPair() error {
+	cfg := cert.BuildCertFactoryConfig(viper.GetViper(), alamos.Instrumentation{})
+	// A factory makes a missing folder, and the Core has to own that one.
+	exists, err := xos.FileExists(cfg.CertsDir)
+	if err != nil || !exists {
+		return err
+	}
+	factory, err := certificate.NewFactory(cfg)
+	if err != nil {
+		return err
+	}
+	return factory.CheckCAPair()
 }
 
 // resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths

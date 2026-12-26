@@ -67,7 +67,7 @@ export const choose = (modes: OpMode[], index: number): OpModeChoice => ({
   assignActivate: modes[index].assignActivate,
 });
 
-const span = (ns: number): string => new TimeSpan(ns).toString("full") || "0s";
+const span = (ns: number): string => new TimeSpan(ns).toString();
 
 /** The largest value that the SYNC0 and SYNC1 cycle registers hold. */
 const REGISTER_LIMIT = 0xffff_ffff;

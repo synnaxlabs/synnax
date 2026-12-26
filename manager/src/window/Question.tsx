@@ -105,7 +105,8 @@ export interface QuestionProps extends AnswerProps {
   question: Core.Question;
 }
 
-interface AnswersProps extends QuestionProps {
+interface AnswersProps extends AnswerProps {
+  question: Exclude<Core.Question, "port">;
   interrupts: boolean;
 }
 
@@ -114,8 +115,6 @@ const Answers = ({ question, interrupts, close }: AnswersProps): ReactElement =>
   const props = { onAsk: close, variant: "filled" } as const;
   const interruptStatus = interrupts ? "error" : undefined;
   switch (question) {
-    case "port":
-      return <Port close={close} />;
     case "stop":
       return (
         <Change.Button {...props} change={{ type: "stop" }} status="error">

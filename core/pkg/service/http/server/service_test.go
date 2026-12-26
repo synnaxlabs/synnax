@@ -203,13 +203,15 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("channel 99999 does not exist")))
 		})
 
-		DescribeTable("Should keep a channel that a server binds from being deleted",
+		DescribeTable("Should drop the binding of a deleted channel",
 			func(ctx SpecContext, bound func(s *server.Server) channel.Key) {
 				s := newServer()
 				ch := bound(&s)
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-					To(MatchError(validate.ErrValidation))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+				got := retrieve(ctx, s.Key)
+				Expect(got.Reads).To(BeEmpty())
+				Expect(got.Writes).To(BeEmpty())
 			},
 			Entry("a read channel", func(s *server.Server) channel.Key {
 				s.Reads = []server.Read{read("/now", "/t")}

@@ -160,6 +160,31 @@ describe("Client", () => {
       const start = TimeStamp.now();
       await client.write(start, data.key, 1, { time: start });
     });
+    it("should write one channel object", async () => {
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.now();
+      await client.write(start, data, [1, 2], { time: secondsAfter(start, 2) });
+      const series = await client.read(TimeRange.MAX, data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should write and read a list that mixes objects, names, and keys", async () => {
+      const a = await newStoredChannel(client);
+      const b = await newStoredChannel(client);
+      const c = await newStoredChannel(client);
+      const start = TimeStamp.now();
+      await client.write(
+        start,
+        ["time", a, b.name, c.key],
+        [secondsAfter(start, 2), [1, 2], [3, 4], [5, 6]],
+      );
+      const byKey = await client.read(TimeRange.MAX, [a, b.name, c.key]);
+      expect(Array.from(byKey.get(a.key))).toEqual([1, 2]);
+      expect(Array.from(byKey.get(b.key))).toEqual([3, 4]);
+      expect(Array.from(byKey.get(c.key))).toEqual([5, 6]);
+      const byName = await client.read(TimeRange.MAX, [b.name, c]);
+      expect(Array.from(byName.get(b.name))).toEqual([3, 4]);
+      expect(Array.from(byName.get(c.name))).toEqual([5, 6]);
+    });
     it("should release control of the channels when a write fails", async () => {
       const data = await newStoredChannel(client);
       const start = TimeStamp.now();

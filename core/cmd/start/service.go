@@ -92,5 +92,9 @@ func (s Service) hosted(
 			return nil
 		},
 	})
-	return CoreConfig{Reporter: reporter, Installation: service}, err
+	if err != nil {
+		reporter.Close(nil)
+		return CoreConfig{}, err
+	}
+	return CoreConfig{Reporter: reporter, Installation: service}, nil
 }

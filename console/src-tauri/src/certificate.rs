@@ -63,8 +63,8 @@ impl FromStr for Fingerprint {
             .filter(|nibbles| nibbles.len() == 2 * FINGERPRINT_LENGTH)
             .map(|nibbles| {
                 let mut hash = [0; FINGERPRINT_LENGTH];
-                for (byte, pair) in hash.iter_mut().zip(nibbles.chunks_exact(2)) {
-                    *byte = pair[0] << 4 | pair[1];
+                for (byte, [high, low]) in hash.iter_mut().zip(nibbles.as_chunks::<2>().0) {
+                    *byte = high << 4 | low;
                 }
                 Self(hash)
             })

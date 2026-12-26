@@ -16,8 +16,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"uuid"
 
-	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -54,16 +54,32 @@ func readRules(ctx context.Context, prefix string) []rule {
 	return rules
 }
 
+// shortPath returns the form of the path of a file with names of at most 8 characters.
+// It returns path on a disk that keeps no short names.
+func shortPath(path string) string {
+	GinkgoHelper()
+	long := MustSucceed(windows.UTF16PtrFromString(path))
+	short := make([]uint16, windows.MAX_LONG_PATH)
+	size := MustSucceed(windows.GetShortPathName(long, &short[0], uint32(len(short))))
+	return windows.UTF16ToString(short[:size])
+}
+
 var _ = Describe("Rules", func() {
 	var rules firewall.Rules
 	BeforeEach(func() {
 		if !windows.GetCurrentProcessToken().IsElevated() {
 			Skip("Only an administrator can change the firewall")
 		}
+		// The path of the temporary folder can have short names.
+		dir := filepath.Join(
+			MustSucceed(filepath.EvalSymlinks(GinkgoT().TempDir())), "b\u00fcro",
+		)
+		Expect(os.Mkdir(dir, 0o700)).To(Succeed())
 		rules = firewall.Rules{
-			Name:    "Synnax spec " + uuid.NewString(),
-			Program: filepath.Join(GinkgoT().TempDir(), "b\u00fcro", "synnax.exe"),
+			Name:    "Synnax spec " + uuid.New().String(),
+			Program: filepath.Join(dir, "synnax.exe"),
 		}
+		Expect(os.WriteFile(rules.Program, nil, 0o600)).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(rules.Close(ctx)).To(Succeed())
 			Expect(readRules(ctx, rules.Name)).To(BeEmpty())
@@ -97,9 +113,19 @@ var _ = Describe("Rules", func() {
 		Expect(readRules(ctx, rules.Name)).To(ConsistOf(expected()...))
 	})
 
+	It("Should let in a program that has a path with short names", func(
+		ctx SpecContext,
+	) {
+		short := rules
+		short.Program = shortPath(rules.Program)
+		MustSucceed(short.Set(ctx, true))
+		Expect(readRules(ctx, rules.Name)).To(ConsistOf(expected()...))
+	})
+
 	It("Should replace the rules of an older program", func(ctx SpecContext) {
 		old := rules
 		old.Program += ".old"
+		Expect(os.WriteFile(old.Program, nil, 0o600)).To(Succeed())
 		MustSucceed(old.Set(ctx, true))
 		undo := MustSucceed(rules.Set(ctx, true))
 		Expect(readRules(ctx, rules.Name)).To(ConsistOf(expected()...))
@@ -148,10 +174,18 @@ var _ = Describe("Rules", func() {
 			To(ConsistOf(HaveField("Name", Equal(person))))
 	})
 
-	It("Should add no rule for a program that Windows refuses", func(ctx SpecContext) {
-		rules.Program = `C:\bad|name\synnax.exe`
+	It("Should add no rule for a program that does not exist", func(ctx SpecContext) {
+		rules.Program += ".missing"
+		Expect(rules.Set(ctx, true)).Error().To(MatchError(os.ErrNotExist))
+		Expect(readRules(ctx, rules.Name)).To(BeEmpty())
+	})
+
+	It("Should add no rule that Windows refuses, and give only the reason", func(
+		ctx SpecContext,
+	) {
+		rules.Name += "|"
 		Expect(rules.Set(ctx, true)).Error().
-			To(MatchError(ContainSubstring("Windows Firewall: ")))
+			To(MatchError(MatchRegexp(`^Windows Firewall: [^\r\n=]+: exit status 1$`)))
 		Expect(readRules(ctx, rules.Name)).To(BeEmpty())
 	})
 

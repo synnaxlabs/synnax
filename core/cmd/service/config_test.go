@@ -20,8 +20,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.yaml.in/yaml/v3"
@@ -104,6 +108,11 @@ var _ = Describe("WriteConfig", func() {
 			return install(args...)
 		}
 
+		BeforeEach(func() {
+			// The default folder can hold the certificates of a real Core.
+			viper.SetDefault(cmdcert.FlagCertsDir, GinkgoT().TempDir())
+		})
+
 		It("Should serve TLS to programs on this computer only", func() {
 			settings := encrypted()
 			Expect(settings).To(And(
@@ -133,6 +142,40 @@ var _ = Describe("WriteConfig", func() {
 			Expect(service.WriteConfig(GinkgoWriter, path)).
 				To(MatchError(validate.ErrValidation))
 			Expect(path).ToNot(BeAnExistingFile())
+		})
+
+		DescribeTable("Should write nothing beside one file of a CA pair",
+			func(gone, left string) {
+				certs := GinkgoT().TempDir()
+				Expect(MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					CertsDir: certs,
+					KeySize:  testutil.SmallKeySize,
+				})).CreateCAPair()).To(Succeed())
+				Expect(os.Remove(filepath.Join(certs, gone))).To(Succeed())
+				before := testutil.ReadDir(certs)
+				cmd := &cobra.Command{}
+				cmdstart.AddFlags(cmd)
+				Expect(cmd.ParseFlags([]string{"--certs-dir=" + certs})).To(Succeed())
+				Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+				viper.Set("encrypt", true)
+				Expect(service.WriteConfig(GinkgoWriter, path)).To(And(
+					MatchError(
+						func(err error) bool { return errors.Is(err, cert.ErrInvalid) },
+						"cert.ErrInvalid",
+					),
+					MatchError(ContainSubstring("has "+left+" but not "+gone)),
+				))
+				Expect(path).ToNot(BeAnExistingFile())
+				Expect(testutil.ReadDir(certs)).To(Equal(before))
+			},
+			Entry("the certificate", "ca.key", "ca.crt"),
+			Entry("the key", "ca.crt", "ca.key"),
+		)
+
+		It("Should leave the certificates folder to the Core", func() {
+			certs := filepath.Join(GinkgoT().TempDir(), "certs")
+			encrypted("--certs-dir=" + certs)
+			Expect(certs).ToNot(BeAnExistingFile())
 		})
 
 		It("Should keep a config file that exists, byte for byte", func() {

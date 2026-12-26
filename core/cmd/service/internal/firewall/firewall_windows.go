@@ -31,7 +31,7 @@ import (
 type Rules struct {
 	// Name is the start of the name of each rule.
 	Name string
-	// Program is the absolute path of the program.
+	// Program is the absolute path of the program, which has to exist.
 	Program string
 }
 
@@ -56,9 +56,15 @@ func (r Rules) set(ctx context.Context, open bool) error {
 	if err := r.Close(ctx); err != nil || !open {
 		return err
 	}
-	err := errors.Combine(
-		r.add(ctx, r.known(), "profile=private,domain", "remoteip=any"),
-		r.add(ctx, r.public(), "profile=public", "remoteip=localsubnet"),
+	// Windows Firewall cannot resolve a short name such as SYNNAX~1 in the folder of a
+	// user, because its service does not have the rights of this process.
+	program, err := filepath.EvalSymlinks(r.Program)
+	if err != nil {
+		return err
+	}
+	err = errors.Combine(
+		add(ctx, program, r.known(), "profile=private,domain", "remoteip=any"),
+		add(ctx, program, r.public(), "profile=public", "remoteip=localsubnet"),
 	)
 	if err != nil {
 		return errors.Combine(err, r.Close(ctx))
@@ -93,10 +99,10 @@ func (r Rules) exist(ctx context.Context) (bool, error) {
 	return ruleExists(ctx, r.public())
 }
 
-func (r Rules) add(ctx context.Context, name string, scope ...string) error {
+func add(ctx context.Context, program, name string, scope ...string) error {
 	return netsh(ctx, append([]string{
 		"add", "rule", "name=" + name, "dir=in", "action=allow", "protocol=TCP",
-		"program=" + r.Program, "enable=yes",
+		"program=" + program, "enable=yes",
 	}, scope...)...)
 }
 
@@ -110,7 +116,8 @@ func ruleExists(ctx context.Context, name string) (bool, error) {
 	return err == nil, err
 }
 
-// netsh changes or reads the rules of Windows Firewall.
+// netsh changes or reads the rules of Windows Firewall. Its error holds the reason that
+// netsh gives, without the help on the command that comes after an empty line.
 func netsh(ctx context.Context, args ...string) error {
 	// Windows gives the folder, so no other program with the name can start instead.
 	dir, err := windows.GetSystemDirectory()
@@ -122,5 +129,7 @@ func netsh(ctx context.Context, args ...string) error {
 		filepath.Join(dir, "netsh.exe"),
 		append([]string{"advfirewall", "firewall"}, args...)...,
 	).CombinedOutput()
-	return errors.Wrapf(err, "Windows Firewall: %s", strings.TrimSpace(string(out)))
+	text := strings.TrimSpace(strings.ReplaceAll(string(out), "\r\n", "\n"))
+	reason, _, _ := strings.Cut(text, "\n\n")
+	return errors.Wrapf(err, "Windows Firewall: %s", reason)
 }

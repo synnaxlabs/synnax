@@ -52,24 +52,41 @@ describe("connections", () => {
     });
   });
 
-  describe("Core.describeExpiry", () => {
+  describe("Core.describeDates", () => {
     const now = new TimeStamp([2046, 1, 1], "UTC");
-    const describeAt = (left: TimeSpan): string | undefined =>
-      Core.describeExpiry(
-        { certificate: "", fingerprint: "", expires: now.add(left) },
+    const describeAt = (made: TimeSpan, left: TimeSpan): string | undefined =>
+      Core.describeDates(
+        {
+          certificate: "",
+          fingerprint: "",
+          starts: now.sub(made),
+          expires: now.add(left),
+        },
         now,
       );
 
-    it("should say nothing until 60 days before the end", () => {
-      expect(describeAt(TimeSpan.days(61))).toBeUndefined();
-      expect(describeAt(TimeSpan.days(59))).toMatch(
-        /^The certificate ends on \d{4}-\d\d-\d\d, and then no other computer can connect\./,
+    it.each([
+      ["from its start", TimeSpan.ZERO, TimeSpan.days(365)],
+      ["until 60 days before its end", TimeSpan.days(365), TimeSpan.days(61)],
+    ])("should say nothing %s", (_, made, left) => {
+      expect(describeAt(made, left)).toBeUndefined();
+    });
+
+    it("should tell to check a clock that is behind", () => {
+      expect(describeAt(TimeSpan.days(-1), TimeSpan.days(365))).toMatch(
+        /^The date of this computer, \d{4}-\d\d-\d\d, is before the certificate was made, so no other computer can connect\. This computer still records data\. Check its date and time\.$/,
       );
     });
 
-    it("should say what ended, and how to make a new one", () => {
-      expect(describeAt(TimeSpan.days(-1))).toMatch(
-        /^The certificate ended on \d{4}-\d\d-\d\d, so no other computer can connect\. Delete ca\.crt and ca\.key .* trust the new one on each computer\.$/,
+    it("should tell to replace it before it ends", () => {
+      expect(describeAt(TimeSpan.days(365), TimeSpan.days(60))).toMatch(
+        /^The certificate ends on \d{4}-\d\d-\d\d, and then no other computer can connect\. To replace it, see "Replace the CA" at docs\.synnaxlabs\.com\.$/,
+      );
+    });
+
+    it("should tell to replace it after it ended", () => {
+      expect(describeAt(TimeSpan.days(365), TimeSpan.ZERO)).toMatch(
+        /^The certificate ended on \d{4}-\d\d-\d\d, so no other computer can connect\. This computer still records data\. To replace it, see "Replace the CA" at docs\.synnaxlabs\.com\.$/,
       );
     });
   });

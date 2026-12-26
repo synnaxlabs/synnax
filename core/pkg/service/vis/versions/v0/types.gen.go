@@ -171,8 +171,6 @@ type SettableConfig struct {
 	// StateChannel is the channel that reports the value the device holds, or 0 when
 	// none does.
 	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// Disabled is true when the control takes no input.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

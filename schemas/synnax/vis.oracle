@@ -115,9 +115,6 @@ SettableConfig struct extends CommandConfig, StalenessConfig {
         @ref kind      use
         @ref on_delete weak
     }
-    disabled      bool = false {
-        @doc value "is true when the control takes no input."
-    }
 
     @doc value  """
         is a control that sets a value and shows the value that the device reports.

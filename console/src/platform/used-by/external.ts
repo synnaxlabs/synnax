@@ -9,3 +9,5 @@
 
 export * from "@/platform/used-by/List";
 export * from "@/platform/used-by/Popover";
+export * from "@/platform/used-by/Summary";
+export type { Use } from "@/platform/used-by/uses";

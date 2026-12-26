@@ -38,9 +38,7 @@ def _new_camera(rack: sy.Rack) -> sy.rtsp.camera.Camera:
 
 
 def _new_video(client: sy.Synnax) -> sy.channel.Key:
-    return client.channels.create(
-        name=f"video_{uuid4().hex}", data_type="video", virtual=True
-    ).key
+    return client.channels.create(name=f"video_{uuid4().hex}", data_type="video").key
 
 
 def _reads(
@@ -204,11 +202,13 @@ class TestReadTask:
             name=f"Video {uuid4()}",
             device=rtsp_camera.key,
             path="/cam/realmonitor?channel=1&subtype=0",
+            data_saving_disabled=True,
         )
         client.tasks.configure(task)
         got = sy.rtsp.ReadTask(client.tasks.retrieve(name=task.name))
         assert got.config.device == rtsp_camera.key
         assert got.config.path == "/cam/realmonitor?channel=1&subtype=0"
+        assert got.config.data_saving_disabled is True
         assert got.config.auto_start is False
 
     def test_configure_binds_the_channel(

@@ -18,10 +18,14 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/cert"
+	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -243,17 +247,33 @@ func (c Change) goBack(cfg Config, before string, old []byte, cause error) error
 
 // certify makes the CA and the node certificate of the Core with the config data, where
 // they are missing. A Core from before 0.63 does not start without them, and an undo of
-// an update can put one back.
+// an update can put one back. The files that exist can belong to the operator, so
+// certify never changes one.
 func certify(data []byte) error {
 	v, err := readConfig(data)
 	if err != nil {
 		return err
 	}
-	cfg := cert.BuildCertFactoryConfig(v, alamos.Instrumentation{}, "localhost")
-	if err = cert.CheckDir(cfg.LoaderConfig); err != nil {
+	cfg := cmdcert.BuildCertFactoryConfig(v, alamos.Instrumentation{}, "localhost")
+	if err = cmdcert.CheckDir(cfg.LoaderConfig); err != nil {
 		return err
 	}
-	return cert.GenerateAuto(cfg)
+	factory, err := cert.NewFactory(cfg)
+	if err != nil {
+		return err
+	}
+	listeners, err := listener.Parse(v)
+	if err != nil {
+		return err
+	}
+	// Only a certificate that the Core makes needs the key of the CA.
+	signs := lo.SomeBy(listeners, func(c listener.Config) bool {
+		return c.Cert.Source == auto.SourceType
+	})
+	if _, err = factory.Loader.LoadNodeTLS(); err == nil && !signs {
+		return nil
+	}
+	return factory.CreateMissing()
 }
 
 func readConfig(data []byte) (*viper.Viper, error) {

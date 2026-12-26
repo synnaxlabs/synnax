@@ -217,8 +217,8 @@ func formatActivities(c *cobra.Command, core installation.State) {
 	}
 }
 
-// formatAuthority prints the code of the certificate authority, and what to do when it
-// ends soon.
+// formatAuthority prints the code of the certificate authority, and what is wrong with
+// its dates.
 func formatAuthority(c *cobra.Command, ca *installation.Authority) {
 	if ca == nil {
 		return
@@ -228,20 +228,9 @@ func formatAuthority(c *cobra.Command, ca *installation.Authority) {
 		code = "Not available: " + err.Error()
 	}
 	c.Printf("Certificate code: %s\n", code)
-	now := time.Now()
-	if !ca.EndsSoon(now) {
-		return
+	if warning := ca.Warning(time.Now()); warning != "" {
+		c.Println("Warning: " + warning)
 	}
-	text := "ends on %s. After that, no client can connect with TLS"
-	if now.After(ca.Expires.Time()) {
-		text = "ended on %s, so no client can connect with TLS"
-	}
-	c.Printf(
-		"Warning: The CA certificate "+text+". To make a new one, stop the Core, "+
-			"delete ca.crt and ca.key in the certificate folder, and start the Core. "+
-			"Then trust the new certificate on each computer.\n",
-		ca.Expires.Time().Local().Format(time.DateOnly),
-	)
 }
 
 func formatConfig(c *cobra.Command, info StatusInfo) {

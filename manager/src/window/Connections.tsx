@@ -9,11 +9,13 @@
 
 import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { Change } from "@/change";
 import { Core } from "@/core";
@@ -78,10 +80,12 @@ interface CertificateProps {
   authority: installation.Authority;
 }
 
+// A person can correct the clock of the computer while the window is open.
+const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
+
 const Certificate = ({ authority }: CertificateProps): ReactElement => {
   const { saveCertificate } = Native.useBridge();
-  const [now] = useState(() => TimeStamp.now());
-  const expiry = Core.describeExpiry(authority, now);
+  const warning = Core.describeDates(authority, useNow(nextMinute));
   return (
     <>
       <Line label="Certificate code">
@@ -99,9 +103,9 @@ const Certificate = ({ authority }: CertificateProps): ReactElement => {
           <Icon.Download />
         </Button.Button>
       </Line>
-      {expiry != null && (
+      {warning != null && (
         <Text.Text level="small" status="warning" overflow="wrap">
-          {expiry}
+          {warning}
         </Text.Text>
       )}
     </>
@@ -137,7 +141,10 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
             onChange={(on) => onAsk(on ? "other_computers_on" : "other_computers_off")}
           />
           {connections.otherComputers && core.firewallOpen === false && (
-            <Line label="Windows Firewall has no rule for the Core.">
+            <Flex.Box x align="center" gap="large">
+              <Text.Text level="small" status="warning" overflow="wrap" grow>
+                Windows Firewall may block other computers: it has no rule for the Core.
+              </Text.Text>
               <Change.Button
                 size="tiny"
                 className={CSS.BE("window", "action")}
@@ -145,7 +152,7 @@ export const Connections = ({ onAsk }: ConnectionsProps): ReactElement | null =>
               >
                 Add rule
               </Change.Button>
-            </Line>
+            </Flex.Box>
           )}
         </>
       )}

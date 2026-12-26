@@ -56,6 +56,29 @@ var _ = Describe("The status command", func() {
 		Expect(cmd.Execute()).To(Succeed())
 		Expect(out.String()).To(ContainSubstring("Configuration:\n"))
 	})
+
+	DescribeTable("Should show each address of the config file",
+		func(listen, want string) {
+			GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+			Expect(os.MkdirAll(service.ConfigDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				service.ConfigPath(),
+				[]byte("data: 'C:\\data'\nlisten:"+listen),
+				0o600,
+			)).To(Succeed())
+			cmd := service.NewCmd()
+			out := new(bytes.Buffer)
+			cmd.SetOut(out)
+			cmd.SetArgs([]string{"status"})
+			Expect(cmd.Execute()).To(Succeed())
+			Expect(out.String()).To(ContainSubstring("  Listen:       " + want + "\n"))
+		},
+		Entry("an address", " localhost:9091\n", "localhost:9091"),
+		Entry("a list", "\n  - address: localhost:9091\n    loopback: true\n"+
+			"  - address: 10.0.0.5:9092\n", "localhost:9091, 10.0.0.5:9092"),
+		Entry("a list with an item that is no map",
+			"\n  - 7\n  - address: localhost:9091\n", "localhost:9091"),
+	)
 })
 
 var _ = Describe("WriteConfig", func() {

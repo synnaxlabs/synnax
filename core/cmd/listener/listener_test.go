@@ -12,6 +12,8 @@ package listener_test
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"io/fs"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -407,6 +409,84 @@ var _ = Describe("Listener", func() {
 		})
 	})
 
+	Describe("DriverConnection", func() {
+		var (
+			bound = addr("localhost", 9191)
+			lc    cert.LoaderConfig
+		)
+		BeforeEach(func() {
+			lc = cert.LoaderConfig{FS: xfs.NewMem()}
+			testutil.GenerateCerts(lc.FS)
+		})
+
+		DescribeTable("Should connect without TLS, at 127.0.0.1",
+			func(host string, loopback bool) {
+				Expect(listener.Configs{{
+					Address:       addr(host, 0),
+					Loopback:      loopback,
+					PlainLoopback: true,
+				}}.DriverConnection(
+					addr(host, 9191),
+					false,
+					// It reads no certificate.
+					cert.LoaderConfig{FS: xfs.NewMem()},
+				)).To(Equal(listener.DriverConnection{
+					Address:  addr("127.0.0.1", 9191),
+					Insecure: true,
+				}))
+			},
+			Entry("to a listener on this computer", "localhost", true),
+			Entry("to a listener on every interface", "localhost", false),
+			Entry("to a listener on every IPv4 interface", "0.0.0.0", false),
+		)
+
+		DescribeTable("Should verify the certificate of the Core",
+			func(host string, plain bool) {
+				connection := MustSucceed(listener.Configs{{
+					Address:       addr(host, 9191),
+					PlainLoopback: plain,
+				}}.DriverConnection(addr(host, 9191), false, lc))
+				Expect(connection.Address).To(Equal(addr(host, 9191)))
+				Expect(connection.Insecure).To(BeFalse())
+				loader := MustSucceed(cert.NewLoader(lc))
+				Expect(connection.TrustAnchorsPEM).
+					To(Equal(MustSucceed(loader.TrustAnchorsPEM())))
+			},
+			Entry("with no plain loopback", "localhost", false),
+			// On macOS and Windows, another program can answer at 127.0.0.1.
+			Entry("on one address of a network", "192.0.2.10", true),
+			Entry("on a name of a network", "test-cell-2", true),
+		)
+
+		It("Should connect to the advertised listener", func() {
+			connection := MustSucceed(listener.Configs{
+				{Address: addr("localhost", 9090), PlainLoopback: true},
+				{Address: bound, Advertise: true},
+			}.DriverConnection(bound, false, lc))
+			Expect(connection.Address).To(Equal(bound))
+			Expect(connection.Insecure).To(BeFalse())
+		})
+
+		It("Should connect to the address of a Core without TLS", func() {
+			Expect(listener.Configs{{
+				Address:       addr("0.0.0.0", 9191),
+				PlainLoopback: true,
+			}}.DriverConnection(addr("0.0.0.0", 9191), true, cert.LoaderConfig{})).
+				To(Equal(listener.DriverConnection{
+					Address:  addr("0.0.0.0", 9191),
+					Insecure: true,
+				}))
+		})
+
+		It("Should fail when it needs a certificate and finds none", func() {
+			Expect(listener.Configs{{Address: bound}}.DriverConnection(
+				bound,
+				false,
+				cert.LoaderConfig{FS: xfs.NewMem()},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("Resolve", func() {
 		var (
 			prov      security.Provider
@@ -681,6 +761,97 @@ var _ = Describe("Listener", func() {
 					To(MatchError(ContainSubstring("the embedded Driver cannot verify it")))
 			},
 		)
+
+		Describe("A CA outside its dates", func() {
+			const year = 365 * 24 * time.Hour
+			// resolve resolves c, which the embedded Driver connects to, with a CA that
+			// was made age ago.
+			resolve := func(
+				age time.Duration,
+				c listener.Config,
+			) ([]listener.Listener, error) {
+				GinkgoHelper()
+				fc := cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: testutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				p := MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: fc.LoaderConfig,
+					Insecure:     new(false),
+				}))
+				c.Cert.Source = auto.SourceType
+				return listener.Configs{c}.Resolve(p, fc, false, true)
+			}
+			DescribeTable("Should serve a listener that the Driver needs no CA for",
+				func(age time.Duration, host string, loopback bool) {
+					listeners := MustSucceed(resolve(age, listener.Config{
+						Address:       addr(host, 9090),
+						Loopback:      loopback,
+						PlainLoopback: true,
+					}))
+					Expect(listeners[0].TLS).ToNot(BeNil())
+				},
+				Entry("from the future, on this computer", -year, "localhost", true),
+				Entry("from the future, on every interface", -year, "localhost", false),
+				Entry("that ended, on this computer", 21*year, "localhost", true),
+				Entry("that ended, on every interface", 21*year, "localhost", false),
+			)
+			DescribeTable(
+				"Should refuse a listener that the Driver verifies",
+				func(age time.Duration, host string, plain bool) {
+					Expect(resolve(age, listener.Config{
+						Address:       addr(host, 9090),
+						PlainLoopback: plain,
+					})).Error().To(MatchError(And(
+						ContainSubstring("the embedded Driver cannot verify it"),
+						ContainSubstring("certificate has expired or is not yet valid"),
+					)))
+				},
+				Entry(
+					"from the future, with no plain loopback",
+					-year,
+					"localhost",
+					false,
+				),
+				Entry(
+					"from the future, on a network address",
+					-year,
+					"192.0.2.10",
+					true,
+				),
+				Entry(
+					"that ended, with no plain loopback",
+					21*year,
+					"localhost",
+					false,
+				),
+				Entry("that ended, on a network address", 21*year, "192.0.2.10", true),
+			)
+		})
+
+		It("Should refuse a CA with no key", func() {
+			fc := cert.FactoryConfig{
+				FS:      xfs.NewMem(),
+				KeySize: testutil.SmallKeySize,
+			}
+			f := MustSucceed(cert.NewFactory(fc))
+			Expect(f.CreateCAPair()).To(Succeed())
+			Expect(fc.FS.Remove(f.Config().AbsoluteCAKeyPath())).To(Succeed())
+			p := MustSucceed(security.NewProvider(security.ProviderConfig{
+				LoaderConfig: fc.LoaderConfig,
+				Insecure:     new(false),
+			}))
+			Expect(listener.Configs{{
+				Address:       addr("localhost", 9090),
+				Cert:          listener.CertConfig{Source: auto.SourceType},
+				PlainLoopback: true,
+			}}.Resolve(p, fc, false, true)).Error().To(MatchError(fs.ErrNotExist))
+		})
 
 		Describe("ML-DSA certificates", func() {
 			var mldsaFS xfs.FS

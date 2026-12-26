@@ -48,6 +48,8 @@ interface InfoOptions {
   update?: object;
   updateBlocks?: installation.UpdateBlock[];
   undoneVersion?: string;
+  host?: string;
+  backupVersion?: string;
 }
 
 /** Creates an update from 0.63.0 to 0.64.0, as the Core sends it. */
@@ -76,6 +78,8 @@ export const createInfo = ({
   update,
   updateBlocks = [],
   undoneVersion,
+  host = "test-cell-2",
+  backupVersion = "0.62.1",
 }: InfoOptions = {}): object => ({
   installation: {
     state: {
@@ -87,18 +91,12 @@ export const createInfo = ({
       started: String(STARTED),
       updated: String(STARTED),
       addresses: [
-        {
-          host: "test-cell-2",
-          port: 9090,
-          secure: true,
-          loopback: false,
-          plain_loopback: false,
-        },
+        { host, port: 9090, secure: true, loopback: false, plain_loopback: false },
       ],
       activities,
       disk_full: diskFull,
     },
-    last_backup: { time: String(STARTED), version: "0.62.1" },
+    last_backup: { time: String(STARTED), version: backupVersion },
     free_space: 120_500_000_000,
     update,
     update_blocks: updateBlocks,

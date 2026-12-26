@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -344,6 +345,65 @@ var _ = Describe("Factory", func() {
 				Error().To(MatchError(ContainSubstring("no hosts provided")))
 		})
 	})
+	Describe("CreateMissing", func() {
+		var dir string
+		BeforeEach(func() { dir = GinkgoT().TempDir() })
+		newFactory := func(dir string, hosts ...string) *cert.Factory {
+			GinkgoHelper()
+			return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				CertsDir: dir,
+				Hosts:    hosts,
+				KeySize:  testutil.SmallKeySize,
+			}))
+		}
+		It("Should create both pairs when no file exists", func() {
+			f := newFactory(dir, "localhost")
+			Expect(f.CreateMissing()).To(Succeed())
+			Expect(testutil.ReadDir(dir)).To(HaveLen(4))
+			node, _ := MustSucceed2(f.Loader.LoadNodePair())
+			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
+			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
+			Expect(node.VerifyHostname("localhost")).To(Succeed())
+		})
+		It("Should leave both pairs untouched when each file exists", func() {
+			Expect(newFactory(dir, "core.example.com").CreateAll()).To(Succeed())
+			before := testutil.ReadDir(dir)
+			Expect(newFactory(dir, "localhost").CreateMissing()).To(Succeed())
+			Expect(testutil.ReadDir(dir)).To(Equal(before))
+		})
+		It("Should create only the CA pair beside a node pair", func() {
+			testutil.WriteForeignNodePair(dir)
+			before := testutil.ReadDir(dir)
+			f := newFactory(dir, "localhost")
+			Expect(f.CreateMissing()).To(Succeed())
+			after := testutil.ReadDir(dir)
+			Expect(after).To(HaveLen(4))
+			Expect(after).To(HaveKeyWithValue("node.crt", before["node.crt"]))
+			Expect(after).To(HaveKeyWithValue("node.key", before["node.key"]))
+			MustSucceed2(f.Loader.LoadCAPair())
+		})
+		DescribeTable("Should change nothing when a pair has only one file",
+			func(gone, left string) {
+				f := newFactory(dir, "localhost")
+				Expect(f.CreateMissing()).To(Succeed())
+				Expect(os.Remove(filepath.Join(dir, gone))).To(Succeed())
+				before := testutil.ReadDir(dir)
+				Expect(f.CreateMissing()).To(And(
+					MatchError(
+						func(err error) bool { return errors.Is(err, cert.ErrInvalid) },
+						"cert.ErrInvalid",
+					),
+					MatchError(ContainSubstring("has "+left+" but not "+gone)),
+				))
+				Expect(testutil.ReadDir(dir)).To(Equal(before))
+			},
+			Entry("the CA certificate", "ca.key", "ca.crt"),
+			Entry("the CA key", "ca.crt", "ca.key"),
+			Entry("the node certificate", "node.key", "node.crt"),
+			Entry("the node key", "node.crt", "node.key"),
+		)
+	})
+
 	Describe("CreateNodePairIfStale", func() {
 		newFactory := func(hosts ...string) *cert.Factory {
 			GinkgoHelper()

@@ -80,6 +80,67 @@ describe("button/aether/Button", () => {
     });
   });
 
+  describe("when a momentary press ends with no mouse up", () => {
+    it("should write false when the button is deleted", () => {
+      const { h, sink } = setup("momentary");
+      h.component.onMouseDown();
+      h.unmount();
+      expect(sink.values).toEqual([true, false]);
+    });
+
+    it("should write false before it cleans up the sink", () => {
+      const { h, sink } = setup("momentary");
+      const calls: string[] = [];
+      vi.spyOn(sink, "set").mockImplementation((v) => calls.push(`set ${v}`));
+      vi.spyOn(sink, "cleanup").mockImplementation(() => calls.push("cleanup"));
+      h.component.onMouseDown();
+      h.unmount();
+      expect(calls).toEqual(["set true", "set false", "cleanup"]);
+    });
+
+    it("should write nothing more when the press ended before the delete", () => {
+      const { h, sink } = setup("momentary");
+      h.component.onMouseDown();
+      h.component.onMouseUp();
+      h.unmount();
+      expect(sink.values).toEqual([true, false]);
+    });
+
+    it.each(["fire", "pulse"] as const)(
+      "should write nothing on the delete of a pressed %s button",
+      (mode) => {
+        const { h, sink } = setup(mode);
+        h.component.onMouseDown();
+        const before = [...sink.values];
+        h.unmount();
+        expect(sink.values).toEqual(before);
+      },
+    );
+  });
+
+  describe("when a button changes during a momentary press", () => {
+    it.each(["fire", "pulse"] as const)(
+      "should write false on mouse up after a change to %s",
+      (mode) => {
+        const { h, sink } = setup("momentary");
+        h.component.onMouseDown();
+        h.setState((p) => ({ ...p, mode }));
+        h.component.onMouseUp();
+        expect(sink.values).toEqual([true, false]);
+      },
+    );
+
+    it("should write false to the sink that the press wrote true to", () => {
+      const { h, sink } = setup("momentary");
+      const next = telemTest.sink<boolean>();
+      h.component.onMouseDown();
+      h.setState((p) => ({ ...p, sink: telemTest.booleanSinkSpec(next) }));
+      h.component.onMouseUp();
+      expect(sink.values).toEqual([true, false]);
+      expect(next.values).toEqual([]);
+    });
+  });
+
   describe("pulse mode", () => {
     it("should write true then false on mouse down", () => {
       const { h, sink } = setup("pulse");

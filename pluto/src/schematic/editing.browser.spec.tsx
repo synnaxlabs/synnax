@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createRequestHold,
+  createTestClient,
+  requestsTo,
+  spyOnSend,
+} from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
 import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
@@ -20,6 +25,7 @@ import {
   type color,
   type direction,
   type location,
+  scale,
   sleep,
   TimeSpan,
   uuid,
@@ -30,6 +36,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import type { aether } from "@/aether/aether";
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
@@ -492,6 +499,8 @@ interface RenderOptions {
   theme?: Theming.ThemeSpec;
   /** Who has control of the channels. Without one, the schematic has no controller. */
   control?: TestControl;
+  /** Worker components that take the place of the usual ones. */
+  registry?: aether.ComponentRegistry;
 }
 
 const renderSchematic = async (
@@ -506,6 +515,7 @@ const renderSchematic = async (
     listed = "valve",
     accessory,
     control,
+    registry,
   }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
@@ -526,6 +536,7 @@ const renderSchematic = async (
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
       ...control?.registry,
+      ...registry,
     },
     renderContext: canvasTest.record(),
     telemFactories: [],
@@ -656,8 +667,6 @@ const renderSchematic = async (
               viewport={viewport}
               onViewportChange={setViewport}
               onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={keys}
@@ -6452,6 +6461,460 @@ describe("Schematic editing", () => {
   });
 
   describe("control icon", () => {
+    const createChannel = async (): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: `control_icon_${uuid.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      return key;
+    };
+    const boxIn = (node: string, selector: string): box.Box =>
+      box.construct(query(`.react-flow__node[data-id="${node}"] ${selector}`));
+
+    // The boxes of the symbols, then the lines, then the icons follow a change.
+    const settle = async (): Promise<void> =>
+      await act(async () => {
+        for (let i = 0; i < 8; i++) await frame();
+      });
+
+    // The canvas of a spec draws no number, so this gives the box of a readout the
+    // width that a longer number asks for.
+    const widen = async (node: string, width: number): Promise<void> => {
+      const el = query(
+        `.react-flow__node[data-id="${node}"] .pluto-readout__reading`,
+      ) as HTMLElement;
+      el.style.minWidth = `${width}px`;
+      await settle();
+    };
+
+    const pump = (
+      key: string,
+      position: xy.XY,
+      command: channel.Key,
+      config: Partial<schematic.SymbolNodeConfig> = {},
+    ): NewNode => ({
+      key,
+      position,
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "active", source: { type: "channel", command } }],
+        ...config,
+      },
+    });
+    const FLOATING = ".pluto-symbol-control-icon--floating";
+
+    describe("while a live value changes", () => {
+      it("should place again only the icon of the symbol whose readout grew", async () => {
+        const [rate, a, b] = [
+          await createChannel(),
+          await createChannel(),
+          await createChannel(),
+        ];
+        const control = createControl();
+        await renderSchematic(
+          [
+            {
+              name: "Main pump",
+              ...pump("a", { x: 300, y: 200 }, a, {
+                states: [
+                  { key: "rate", source: { type: "channel", key: rate } },
+                  { key: "active", source: { type: "channel", command: a } },
+                ],
+                places: {
+                  items: [
+                    { item: "label", side: "bottom", nudge: xy.ZERO },
+                    { item: "readout", side: "bottom", nudge: xy.ZERO },
+                  ],
+                  sides: [{ side: "bottom", direction: "x", align: "center" }],
+                },
+              }),
+            },
+            pump("b", { x: 400, y: 213 }, b),
+          ],
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+        await expect
+          .poll(() => box.left(boxIn("a", FLOATING)))
+          .toBeGreaterThan(box.right(boxIn("a", ".pluto-symbol__readout")));
+        await settle();
+        const still = boxIn("b", FLOATING);
+        const before = boxIn("a", FLOATING);
+        const label = boxIn("a", ".pluto-symbol__label");
+        await widen("a", 240);
+        expect(boxIn("a", ".pluto-symbol__label")).not.toEqual(label);
+        const readout = boxIn("a", ".pluto-symbol__readout");
+        expect(box.right(readout)).toBeGreaterThan(box.right(still));
+        expect(boxIn("b", FLOATING)).toEqual(still);
+        const after = boxIn("a", FLOATING);
+        expect(after).not.toEqual(before);
+        expect(box.areaIsZero(box.intersection(after, readout))).toBe(true);
+        expect(box.areaIsZero(box.intersection(after, still))).toBe(true);
+      });
+
+      // The readout symbol r is beside the icon of a.
+      const setupBeside = async (): Promise<{
+        key: string;
+        readout: () => box.Box;
+      }> => {
+        const [rate, command] = [await createChannel(), await createChannel()];
+        const control = createControl();
+        const { key } = await renderSchematic(
+          [
+            pump("a", { x: 400, y: 355 }, command),
+            {
+              key: "r",
+              position: { x: 340, y: 405 },
+              config: { variant: "readout", channel: rate },
+            },
+          ],
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: command, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        const readout = (): box.Box =>
+          box.construct(query('.react-flow__node[data-id="r"]'));
+        return { key, readout };
+      };
+
+      it("should hold an icon still when a readout symbol beside it grows", async () => {
+        const { readout } = await setupBeside();
+        const still = boxIn("a", FLOATING);
+        await widen("r", 110);
+        expect(box.areaIsZero(box.intersection(readout(), still))).toBe(false);
+        expect(boxIn("a", FLOATING)).toEqual(still);
+      });
+
+      it("should hold an icon still when a readout grows after a selection", async () => {
+        const { readout } = await setupBeside();
+        const still = boxIn("a", FLOATING);
+        await tap(center(query('.react-flow__node[data-id="a"]')));
+        await waitFor(() =>
+          expect(query('.react-flow__node.selected[data-id="a"]')).toBeTruthy(),
+        );
+        await settle();
+        await widen("r", 110);
+        expect(box.areaIsZero(box.intersection(readout(), still))).toBe(false);
+        expect(boxIn("a", FLOATING)).toEqual(still);
+      });
+
+      it("should move an icon out of the way of a symbol that a person widens", async () => {
+        const { key, readout } = await setupBeside();
+        const before = boxIn("a", FLOATING);
+        await act(async () => {
+          await client.schematics.dispatch(
+            key,
+            schematic.set({ path: ["nodes", "r", "config", "inlineSize"], value: 110 }),
+          );
+        });
+        await waitFor(() =>
+          expect(box.areaIsZero(box.intersection(readout(), before))).toBe(false),
+        );
+        await settle();
+        expect(box.areaIsZero(box.intersection(readout(), boxIn("a", FLOATING)))).toBe(
+          true,
+        );
+      });
+    });
+
+    describe("beside a readout that takes its size late", () => {
+      interface Late {
+        /** node is a symbol at (300, 200) whose readout takes its size on release. */
+        node: NewNode;
+        options: RenderOptions;
+        release: () => void;
+      }
+
+      const lateNames = async (
+        node: (state: channel.Key, enumeration: string) => NewNode["config"],
+      ): Promise<Late> => {
+        const { key } = await client.enumerations.create({
+          name: uuid.create(),
+          entries: [
+            {
+              key: uuid.create(),
+              name: "Closed and locked by the interlock",
+              value: 0,
+            },
+            { key: uuid.create(), name: "Open", value: 1 },
+          ],
+        });
+        const { middleware, engage, release } = createRequestHold((target) =>
+          target.endsWith("/enumeration/retrieve"),
+        );
+        engage();
+        return {
+          node: {
+            key: "r",
+            position: { x: 300, y: 200 },
+            config: node(await createChannel(), key),
+          },
+          options: { viewer: createTestClient({ middleware: [middleware] }) },
+          release,
+        };
+      };
+
+      // The canvas of a spec draws nothing, so release draws each number once.
+      const lateNumber = async (
+        node: (rate: channel.Key) => NewNode["config"],
+      ): Promise<Late> => {
+        const draws = new Map<string, () => void>();
+        class LateValue extends value.Value {
+          override afterUpdate(ctx: aether.Context): void {
+            super.afterUpdate(ctx);
+            draws.set(this.key, () =>
+              this.afterDraw(
+                this.layout({
+                  region: box.ZERO,
+                  canvases: ["upper2d"],
+                  pointer: null,
+                  viewportScale: scale.XY.IDENTITY,
+                }),
+              ),
+            );
+          }
+        }
+        return {
+          node: {
+            key: "r",
+            position: { x: 300, y: 200 },
+            config: node(await createChannel()),
+          },
+          options: { registry: { [value.Value.TYPE]: LateValue } },
+          release: () => draws.forEach((draw) => draw()),
+        };
+      };
+
+      it.each<[string, () => Promise<Late>, string, xy.XY]>([
+        [
+          "the names of a state",
+          async () =>
+            await lateNames((state, enumeration) => ({
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [
+                { key: "active", enumeration, source: { type: "channel", key: state } },
+              ],
+            })),
+          ".pluto-symbol__readout",
+          { x: 420, y: 213 },
+        ],
+        [
+          "the names of a readout symbol",
+          async () =>
+            await lateNames((channel, enumeration) => ({
+              variant: "readout",
+              channel,
+              enumeration,
+            })),
+          ".pluto-readout",
+          { x: 420, y: 150 },
+        ],
+        [
+          "the default width of a number",
+          async () =>
+            await lateNumber((rate) => ({
+              variant: "symbol",
+              spec: { type: "builtin", name: "pump" },
+              states: [
+                {
+                  key: "rate",
+                  source: { type: "channel", key: rate },
+                  precision: 10,
+                },
+              ],
+            })),
+          ".pluto-symbol__readout",
+          { x: 365, y: 213 },
+        ],
+        [
+          "the default width of a readout symbol",
+          async () =>
+            await lateNumber((channel) => ({
+              variant: "readout",
+              channel,
+              precision: 10,
+            })),
+          ".pluto-readout",
+          { x: 380, y: 150 },
+        ],
+      ])("should move an icon out of the way of %s", async (_, late, readout, at) => {
+        const { node, options, release } = await late();
+        const command = await createChannel();
+        const control = createControl();
+        await renderSchematic([node, pump("b", at, command)], [], [], {
+          ...options,
+          control,
+        });
+        await control.hold({ channel: command, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        const before = boxIn("b", FLOATING);
+        const small = boxIn("r", readout);
+        await act(async () => release());
+        await waitFor(() =>
+          expect(box.width(boxIn("r", readout))).toBeGreaterThan(box.width(small)),
+        );
+        await settle();
+        const wide = boxIn("r", readout);
+        expect(box.areaIsZero(box.intersection(wide, before))).toBe(false);
+        expect(box.areaIsZero(box.intersection(wide, boxIn("b", FLOATING)))).toBe(true);
+      });
+    });
+
+    describe("beside an icon that a person placed", () => {
+      // The clear spot beside the readout of a is also the spot below b.
+      const setup = async (
+        order: ["a", "b"] | ["b", "a"],
+        side: location.Outer,
+      ): Promise<{ control: TestControl; a: channel.Key }> => {
+        const [rate, a, b] = [
+          await createChannel(),
+          await createChannel(),
+          await createChannel(),
+        ];
+        const control = createControl();
+        const nodes = {
+          a: pump("a", { x: 300, y: 200 }, a, {
+            states: [
+              { key: "rate", source: { type: "channel", key: rate } },
+              { key: "active", source: { type: "channel", command: a } },
+            ],
+          }),
+          b: pump("b", { x: 368, y: 214 }, b, {
+            places: { items: [{ item: "control", side, nudge: xy.ZERO }], sides: [] },
+          }),
+        };
+        await renderSchematic(
+          order.map((key) => nodes[key]),
+          [],
+          [],
+          { control },
+        );
+        await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+        await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+        await settle();
+        return { control, a };
+      };
+
+      it("should take the spot that the placed icon left free", async () => {
+        await setup(["b", "a"], "top");
+        expect(box.left(boxIn("a", FLOATING))).toBeGreaterThan(
+          box.right(boxIn("a", ".pluto-symbol__readout")),
+        );
+      });
+
+      it("should keep clear of the placed icon", async () => {
+        const { control, a } = await setup(["a", "b"], "bottom");
+        const placed = boxIn("b", ".pluto-control-icon");
+        const icon = boxIn("a", FLOATING);
+        expect(box.areaIsZero(box.intersection(icon, placed))).toBe(true);
+        // The place of an icon stays when nobody has control of its symbol.
+        await control.hold({ channel: a, key: "purge" });
+        await waitFor(() =>
+          expect(
+            document.querySelector('[data-id="b"] .pluto-control-icon'),
+          ).toBeNull(),
+        );
+        await settle();
+        expect(boxIn("a", FLOATING)).toEqual(icon);
+      });
+    });
+
+    it("should keep clear of a placed icon that a person shows again", async () => {
+      const [a, b] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      // The icon of a setpoint draws over the clear spot below a.
+      const { key } = await renderSchematic(
+        [
+          pump("a", { x: 300, y: 200 }, a),
+          {
+            key: "b",
+            position: { x: 240, y: 297 },
+            config: {
+              variant: "setpoint",
+              commandChannel: b,
+              label: { hidden: true },
+              control: { hidden: true },
+              places: {
+                items: [{ item: "control", side: "top", nudge: xy.ZERO }],
+                sides: [],
+              },
+            },
+          },
+        ],
+        [],
+        [],
+        { control },
+      );
+      await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const before = boxIn("a", FLOATING);
+      await act(async () => {
+        await client.schematics.dispatch(
+          key,
+          schematic.set({
+            path: ["nodes", "b", "config", "control"],
+            value: { hidden: false },
+          }),
+        );
+      });
+      const shown = await waitFor(() => boxIn("b", ".pluto-control-icon"));
+      await settle();
+      expect(box.areaIsZero(box.intersection(shown, before))).toBe(false);
+      expect(box.areaIsZero(box.intersection(shown, boxIn("a", FLOATING)))).toBe(true);
+    });
+
+    it("should hold still when the hidden icon of another symbol shows", async () => {
+      const [a, b] = [await createChannel(), await createChannel()];
+      const control = createControl();
+      // The hidden icon draws over the clear spot below a.
+      await renderSchematic(
+        [
+          pump("a", { x: 300, y: 200 }, a),
+          {
+            key: "b",
+            position: { x: 240, y: 297 },
+            config: {
+              variant: "setpoint",
+              commandChannel: b,
+              label: { hidden: true },
+              control: { hidden: true },
+              places: {
+                items: [{ item: "control", side: "top", nudge: xy.ZERO }],
+                sides: [],
+              },
+            },
+          },
+        ],
+        [],
+        [],
+        { control, editable: false },
+      );
+      await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
+      await waitFor(() => expect(query(FLOATING)).toBeTruthy());
+      await settle();
+      const before = boxIn("a", FLOATING);
+      const input = query('.react-flow__node[data-id="b"] input');
+      await act(async () => {
+        fireEvent.change(input, { target: { value: "42" } });
+        fireEvent.blur(input);
+      });
+      await act(async () => void fireEvent.click(screen.getByText("Set")));
+      const shown = await waitFor(() => boxIn("b", ".pluto-control-icon"));
+      await settle();
+      expect(box.areaIsZero(box.intersection(shown, before))).toBe(false);
+      expect(boxIn("a", FLOATING)).toEqual(before);
+    });
+
     it("should keep clear of a symbol that comes to its spot", async () => {
       const command = await client.channels.create({
         name: `command_${uuid.create()}`,

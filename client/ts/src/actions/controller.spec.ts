@@ -2991,6 +2991,30 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 1, b: 4, c: 2 } });
     });
 
+    it("applies a pending dispatch once on a create that another writer sends", async () => {
+      const { send, calls } = createHeldSend();
+      // Adds instead of sets, so a second apply shows.
+      const reduce: typeof reducer = (doc, acts) =>
+        reducer(
+          doc,
+          acts.map((a) =>
+            a.type === "set" ? { ...a, value: (doc.values[a.key] ?? 0) + a.value } : a,
+          ),
+        );
+      const { docs, controller } = setupStore({ send, reduce });
+      prime(docs, "k", { a: 1, b: 1 });
+      const dispatched = controller.dispatch("k", [set("a", 10)]);
+      controller.applyRemote("k", 1, "", [
+        { type: "create", doc: { values: { a: 1 } } },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 11 } });
+      controller.applyRemote("k", 2, calls[0].dispatchKey, [set("a", 10)]);
+      expect(docs.get("k")).toEqual({ values: { a: 11 } });
+      calls[0].resolve();
+      await dispatched;
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("applies a frame whose dispatch key is not pending as foreign", () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

@@ -12,11 +12,8 @@
 package service
 
 import (
-	"strings"
-
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/pkg/installation"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/logtext"
 )
 
 func newLogCmd() *cobra.Command {
@@ -40,8 +37,7 @@ func newLogCmd() *cobra.Command {
 	return cmd
 }
 
-// recentLog returns the end of the log of the Core service as text, one entry in each
-// line.
+// recentLog returns the end of the log of the Core service as text.
 func recentLog() ([]byte, error) {
 	if err := requireAdministrator(); err != nil {
 		return nil, err
@@ -53,38 +49,5 @@ func recentLog() ([]byte, error) {
 	if info.ConfigError != nil {
 		return nil, info.ConfigError
 	}
-	if info.LogFile == "" {
-		return nil, errors.New("the config file of the Core names no log file")
-	}
-	log, err := readLog(info.LogFile, installation.MaxLogCopy)
-	if err != nil {
-		return nil, err
-	}
-	var text strings.Builder
-	for _, entry := range installation.ParseLog(log) {
-		text.WriteString(formatEntry(entry))
-	}
-	if text.Len() == 0 {
-		return nil, errors.New("the log of the Core is empty")
-	}
-	return []byte(text.String()), nil
-}
-
-// formatEntry returns e as one line with the local time, and its distance from UTC.
-func formatEntry(e installation.LogEntry) string {
-	words := []string{
-		e.Time.Time().Local().Format("2006-01-02T15:04:05.000Z07:00"),
-		strings.ToUpper(string(e.Level)),
-	}
-	if e.Logger != "" {
-		words = append(words, e.Logger)
-	}
-	words = append(words, e.Message)
-	if e.Error != nil {
-		words = append(words, "error="+*e.Error)
-	}
-	if e.Fields != nil {
-		words = append(words, *e.Fields)
-	}
-	return strings.Join(words, " ") + "\n"
+	return logtext.Read(info.LogFile)
 }

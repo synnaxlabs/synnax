@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
+	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
@@ -439,15 +440,16 @@ var _ = Describe("Change", func() {
 			v := viper.New()
 			v.SetConfigFile(path)
 			Expect(v.ReadInConfig()).To(Succeed())
-			// Core 0.62 loads the node certificate with each source, and refuses a
-			// certificate that the CA did not sign or that has another host.
+			// Core 0.62 loads the node certificate with each source. With the source
+			// file,
+			// it also refuses one that the CA did not sign or that has another host.
 			loader := MustSucceed(cert.NewLoader(
 				cmdcert.BuildLoaderConfig(v, alamos.Instrumentation{}),
 			))
 			node, _ := MustSucceed2(loader.LoadNodePair())
 			ca, _ := MustSucceed2(loader.LoadCAPair())
-			// It sends the whole file, so a Console that accepted the CA still
-			// connects.
+			// The file holds the CA too. Core 0.62 sends it only with the source file:
+			// its source auto sends no CA, and names only the host of the listener.
 			Expect(MustSucceed(loader.LoadNodeTLS()).Certificate).
 				To(Equal([][]byte{node.Raw, ca.Raw}))
 			Expect(node.CheckSignatureFrom(ca)).To(Succeed())
@@ -460,6 +462,73 @@ var _ = Describe("Change", func() {
 				Address: MustSucceed(xnet.Parse("localhost:9090")),
 				Cert:    listener.CertConfig{Source: "auto"},
 			}}))
+		})
+
+		// foreign writes a node pair that another CA signed.
+		foreign := func() { testutil.WriteForeignNodePair(certs) }
+		// otherHost writes a CA pair, and a node pair that has no localhost.
+		otherHost := func() {
+			GinkgoHelper()
+			Expect(MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				CertsDir: certs,
+				Hosts:    []string{"core.example.com"},
+				KeySize:  testutil.SmallKeySize,
+			})).CreateAll()).To(Succeed())
+		}
+		DescribeTable("Should keep each certificate and key of the operator",
+			func(ctx SpecContext, prepare func(), starts bool) {
+				prepare()
+				before := testutil.ReadDir(certs)
+				write(installed())
+				if starts {
+					Expect(apply(ctx, "encryption", "on")).To(Succeed())
+				} else {
+					failures = []error{errors.New("the port is taken")}
+					Expect(apply(ctx, "encryption", "on")).To(MatchError(
+						ContainSubstring("the Core has encryption off again"),
+					))
+				}
+				after := testutil.ReadDir(certs)
+				for name, content := range before {
+					Expect(after).To(HaveKeyWithValue(name, content))
+				}
+				Expect(after).To(HaveLen(4))
+			},
+			Entry("from another CA", foreign, true),
+			Entry("from another CA, when the Core does not start", foreign, false),
+			Entry("for another host", otherHost, true),
+			Entry("for another host, when the Core does not start", otherHost, false),
+		)
+
+		DescribeTable("Should change nothing when a pair has only one file",
+			func(ctx SpecContext, gone, left string) {
+				otherHost()
+				Expect(os.Remove(filepath.Join(certs, gone))).To(Succeed())
+				before := testutil.ReadDir(certs)
+				write(installed())
+				Expect(apply(ctx, "encryption", "on")).
+					To(MatchError(ContainSubstring("has " + left + " but not " + gone)))
+				Expect(testutil.ReadDir(certs)).To(Equal(before))
+				Expect(read()).To(Equal(installed()))
+				Expect(restarts).To(BeEmpty())
+			},
+			Entry("the CA certificate", "ca.key", "ca.crt"),
+			Entry("the CA key", "ca.crt", "ca.key"),
+			Entry("the node certificate", "node.key", "node.crt"),
+			Entry("the node key", "node.crt", "node.key"),
+		)
+
+		It("Should make nothing for a Core that serves the pair of the operator", func(
+			ctx SpecContext,
+		) {
+			otherHost()
+			// The key of a company CA is not on the computer.
+			Expect(os.Remove(filepath.Join(certs, "ca.key"))).To(Succeed())
+			before := testutil.ReadDir(certs)
+			write("certs-dir: '" + certs + "'\ninsecure: true\nlisten:\n" +
+				"  - address: core.example.com:9090\n    cert: {source: file}\n")
+			Expect(apply(ctx, "encryption", "on")).To(Succeed())
+			Expect(testutil.ReadDir(certs)).To(Equal(before))
 		})
 
 		DescribeTable("Should let in only programs on this computer",

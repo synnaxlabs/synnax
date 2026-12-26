@@ -97,6 +97,19 @@ install_fails() {
 
 install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
 
+# Waits until the log of the installer has an error with the text $1. macOS can write
+# the output of a script to the log after the installer exits.
+wait_install_error() {
+    local deadline=$((SECONDS + 30))
+    until install_errors | grep -F "$1"; do
+        if [ $SECONDS -ge $deadline ]; then
+            install_errors || true
+            fail "after 30 s, no error in $INSTALL_LOG says '$1'"
+        fi
+        sleep 1
+    done
+}
+
 post() {
     curl --silent --fail --max-time 5 --header "Content-Type: application/json" \
         --data @- "http://localhost:$PORT/api/v1/$1"
@@ -320,8 +333,7 @@ failed_update() {
     wait_update "failed from $OLD_VERSION to $NEW_VERSION"
     wait_core "$OLD_VERSION"
     [ "$(cluster)" = "$key" ] || fail "Core $OLD_VERSION does not open its data again"
-    install_errors | grep -F "Update to Core $NEW_VERSION failed" \
-        || fail "$INSTALL_LOG does not say why the install failed"
+    wait_install_error "Update to Core $NEW_VERSION failed"
 
     sudo "$CORE" update retry
     install_core "$NEW"
@@ -347,11 +359,13 @@ lost_binary() {
 uninstall() {
     local key config
     key=$(cluster)
-    uninstall_core
-    # The settings of an install from before Cores encrypted connections.
-    printf "# Ask Ana first.\nlisten:   localhost:%s\ninsecure: true\ndata: '%s'\n" \
-        "$PORT" "$DATA" | sudo tee "$CONFIG" > /dev/null
+    # The settings of an install from before Cores encrypted connections, with the note
+    # of a person. The command writes them only when the file is not there.
+    sudo rm "$CONFIG"
+    sudo "$CORE" service install --config "" --insecure
+    echo "# Ask Ana first." | sudo tee -a "$CONFIG" > /dev/null
     config=$(hash_of "$CONFIG")
+    uninstall_core
     [ ! -L "$LINK" ] || fail "$LINK is left"
     sudo test -e "$CONFIG" || fail "the uninstall removed the settings"
     sudo test -d "$DATA" || fail "the uninstall removed the data"
@@ -401,8 +415,7 @@ by_hand() {
     echo "$key" > "$WORK/key"
 
     install_fails "$NEW" "another Core uses port $PORT"
-    install_errors | grep -F "port $PORT is in use by" \
-        || fail "$INSTALL_LOG does not name the program on the port"
+    wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
     kill "$pid"

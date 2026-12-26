@@ -144,8 +144,9 @@ func run(cmd *cobra.Command, opts Options) (err error) {
 		hosted, err := service.hosted(ins, &log, restarts)
 		if err != nil {
 			ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+		} else {
+			cfg = cfg.Override(hosted)
 		}
-		cfg = cfg.Override(hosted)
 	}
 	return serve(cmd.Context(), ins, cfg, restarts)
 }

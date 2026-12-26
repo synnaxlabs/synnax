@@ -67,7 +67,7 @@ security-framework-sys = "2.17.0"
 
 [target."cfg(windows)".dependencies]
 tauri-plugin-single-instance = "2.5.5"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Wdk_System_SystemInformation",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
@@ -82,7 +82,7 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-windows-registry = "0.6.1"
+windows-registry = "0.101.0"
 
 [features]
 default = ["custom-protocol"]

@@ -96,8 +96,14 @@ The embedded Driver connects to one address: the address of the advertised liste
 advertised. The Core also prints this address in `Synnax is running and available at`,
 and in the Console address of its warning when it has no license.
 
-The certificate of the advertised listener must cover its host, and must be signed by
-the Core CA or be the `node.crt` of the Core.
+The certificate of the advertised listener must cover its host. The embedded Driver
+verifies it, so it must also be signed by the Core CA or be the `node.crt` of the Core,
+and be valid at the time of the computer. This second rule does not apply:
+
+- With `--no-driver`.
+- With [`plain-loopback`](#accept-programs-on-the-same-computer-without-tls), when the
+  host is `localhost`, `127.0.0.1`, or `0.0.0.0`. The embedded Driver then connects
+  without TLS, on the computer of the Core.
 
 <Note.Note variant="warning">
   The advertised listener cannot use `tailscale`, because a Tailscale certificate is not

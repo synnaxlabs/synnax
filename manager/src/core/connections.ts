@@ -46,18 +46,26 @@ export const readAuthority = ({
   return served ? state?.ca : undefined;
 };
 
+const formatDate = (time: TimeStamp): string => time.toString("ISODate", "local");
+
 // `synnax service status` warns as early.
 const SOON = TimeSpan.days(60);
 
-/** @returns what a person must do about a certificate that ends soon, or undefined. */
-export const describeExpiry = (
-  { expires }: installation.Authority,
+const REPLACE = 'To replace it, see "Replace the CA" at docs.synnaxlabs.com.';
+
+/**
+ * @returns what is wrong at now with the dates of the certificate, and what a person
+ * can do, or undefined while they are good.
+ */
+export const describeDates = (
+  { starts, expires }: installation.Authority,
   now: TimeStamp,
 ): string | undefined => {
-  if (now.add(SOON).before(expires)) return undefined;
-  const date = expires.toString("ISODate", "local");
-  const ends = now.after(expires)
-    ? `ended on ${date}, so`
-    : `ends on ${date}, and then`;
-  return `The certificate ${ends} no other computer can connect. Delete ca.crt and ca.key in the certificate folder, restart the Core, and trust the new one on each computer.`;
+  if (now.before(starts))
+    return `The date of this computer, ${formatDate(now)}, is before the certificate was made, so no other computer can connect. This computer still records data. Check its date and time.`;
+  if (now.afterEq(expires))
+    return `The certificate ended on ${formatDate(expires)}, so no other computer can connect. This computer still records data. ${REPLACE}`;
+  if (now.add(SOON).afterEq(expires))
+    return `The certificate ends on ${formatDate(expires)}, and then no other computer can connect. ${REPLACE}`;
+  return undefined;
 };

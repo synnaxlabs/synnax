@@ -268,6 +268,41 @@ Core that does not send its CA certificate has no code:
 </Problem.Fix>
 </Problem.Body>
 
+### The date of this computer is before the CA certificate was made
+
+<Problem.Body>
+<Problem.Cause>
+
+The log of the Core, `synnax service status`, or the Synnax Core window shows this
+message. The clock of the Core computer is behind, often because its battery is empty.
+The Core still records data, but no client can connect with TLS.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Correct the date and time of the Core computer. The clients can then connect, with no
+restart of the Core. For a CA certificate that ended, see
+[Replace the CA](/reference/enterprise/tls#replace-the-ca).
+
+</Problem.Fix>
+</Problem.Body>
+
+### failed to change the firewall
+
+<Problem.Body>
+<Problem.Cause>
+
+On Windows, the Core cannot change its firewall rules while the Windows Firewall service
+is off, so **Let other computers connect** does not change.
+
+</Problem.Cause>
+<Problem.Fix>
+
+In **Services**, start **Windows Defender Firewall**. Then change the setting again.
+
+</Problem.Fix>
+</Problem.Body>
+
 ### CNSA 2.0 proxy not running
 
 <Problem.Body>

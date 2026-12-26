@@ -10,7 +10,6 @@
 import "@/table/cells/Readout.css";
 
 import { table } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, location, text } from "@synnaxlabs/x";
@@ -116,33 +115,22 @@ const Frame = ({
 }: FrameProps): ReactElement => {
   const resolve = Color.useResolve();
   const { typography, sizes } = Theming.use();
-  const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // The canvas centers a number in the cell and moves it up only as far as it needs to
   // clear the bar. The text on the page gets the room that moves it the same way.
   const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
   const room = 2 * (FOOTER + value.FOOTER_GAP) + digits - box.height(b);
-  // Use the column-driven box width, not the natural width of the content: when row
-  // indicators are hidden, the first data row determines column widths via
-  // table-layout: fixed, so the cell must be locked to the stored column size or
-  // canvas/DOM alignment drifts.
   const cellStyle = {
-    width: box.width(b),
     backgroundColor: color.cssString(resolve(fillColor)),
     [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
     <Base
-      id={cellKey}
+      cellKey={cellKey}
+      box={b}
       selected={selected}
-      height={box.height(b)}
-      onClick={handleSelect}
-      onContextMenu={handleSelect}
+      onSelect={onSelect}
       style={cellStyle}
-      className={CSS.cls(
-        Menu.CONTEXT_TARGET,
-        selected && Menu.CONTEXT_SELECTED,
-        CSS.BEM("table", "cell", "readout"),
-      )}
+      className={CSS.BEM("table", "cell", "readout")}
     >
       {deleted && <Channel.Deleted color={deletedColor} />}
       {children}

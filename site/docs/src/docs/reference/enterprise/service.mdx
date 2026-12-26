@@ -368,8 +368,9 @@ The icon shows the state of the Core:
 - **Uninstall the Core** -> on macOS, open Synnax Core, then the **More** menu beside
   the version, and select **Uninstall the Core…**. It needs an administrator. On
   Windows, use **Settings** > **Apps**. When it fails, a message names the cause. Fix
-  it, then uninstall again. The data and the settings stay, and a new install uses them
-  again. To remove them also, delete `/Library/Application Support/synnax-core` or
+  it, then uninstall again. The data, the settings, and the certificates stay, and a new
+  install uses them again. They include `ca.key`, the private key of the CA. To remove
+  them also, delete `/Library/Application Support/synnax-core` or
   `C:\ProgramData\Synnax`.
 
 The tool needs Microsoft Edge WebView2, which some versions of Windows Server do not
@@ -422,10 +423,17 @@ without TLS and accepts connections from every computer. To encrypt them:
 
 Until step 2, the Consoles, scripts, and Drivers on other computers cannot connect.
 
+The Core signs its certificate with the `ca.key` in its certificate folder. A `node.crt`
+and `node.key` of your own stay there as they are, but the Core does not serve them. To
+serve them, see
+[Use your own certificate](/reference/enterprise/tls#use-your-own-certificate).
+
 The Synnax Core window does not show the two switches for a Core with more than one
 listener. The commands `synnax service set encryption` and
 `synnax service set other-computers` do the same as the switches. They refuse a Core
-with a certificate of your own. For these, edit `config.yaml`. See the
+with more than one listener. When `config.yaml` names a certificate of your own in
+`node-cert` or `node-key`, they also refuse to turn on encryption or to let in only this
+computer. For these, edit `config.yaml`. See the
 [CLI reference](/reference/enterprise/cli-reference#service-set).
 
 <Divider.Divider x />
@@ -494,6 +502,11 @@ channels, users, and settings since the update are lost. When the earlier versio
 read the telemetry from after the update, the tool says so before you confirm. On
 Windows, version 0.62 and earlier have no tool, so going back to one of them removes it.
 
+Version 0.62 does not send its CA certificate, so a Console that compared a
+**Certificate code** cannot connect to it. Before you go back to version 0.62, turn off
+**Encrypt connections**. Then edit the Core in each Console on another computer, and set
+**Security** to **None**.
+
 To do these steps in a terminal, see the
 [CLI reference](/reference/enterprise/cli-reference#update).
 
@@ -532,6 +545,11 @@ the last backup, the free disk space, and the recent log. When the disk is full,
 that data is not being saved, and which folder is on that disk. Only a user with the
 Owner role sees the page.
 
+On Linux, journald keeps the log, and the user of the service cannot read it. So the
+page shows only what the Core logged since its last start, up to 1 MB. For an older log,
+such as after a crash, run `journalctl -u synnax`. When you set `--log-file-path`, the
+page reads that file instead.
+
 To restart the Core from there, click **Restart**. The Console lists what the restart
 interrupts, and which tasks do not start again by themselves. The Core refuses the
 restart when the operating system would not start it again:
@@ -553,7 +571,8 @@ version, the state of the service, the last 10 MB of the log, the crash log, the
 that updates made, the free disk space, and the config file. Save it in one of these
 ways:
 
-- **Console** -> open **Settings**, then **Core**, and click **Save support file**.
+- **Console** -> open **Settings**, then **Core**, and click **Save support file**. On
+  Linux, this file holds only the same log as the page. After a crash, use the terminal.
 - **Synnax Core tool** -> click **Save support file**. This also works when the Core
   cannot start.
 - **Terminal** -> run `synnax service support-file` as an administrator, or with `sudo`

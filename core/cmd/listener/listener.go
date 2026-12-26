@@ -157,8 +157,8 @@ func (cs Configs) ValidateAdvertiseSource() error {
 	return v.Error()
 }
 
-// AdvertiseIndex returns the index of the listener the embedded Driver dials: the one
-// marked advertise, or the first when none is marked.
+// AdvertiseIndex returns the index of the listener the embedded Driver connects to: the
+// one marked advertise, or the first when none is marked.
 func (cs Configs) AdvertiseIndex() int {
 	for i, c := range cs {
 		if c.Advertise {
@@ -185,6 +185,56 @@ func (cs Configs) Loopback() bool {
 	return true
 }
 
+// plainHost returns the PlainLoopbackHost of the listener.
+func (c Config) plainHost() (host string, ok bool) {
+	return server.Listener{
+		Address:       c.Address,
+		Loopback:      c.Loopback,
+		PlainLoopback: c.PlainLoopback,
+	}.PlainLoopbackHost()
+}
+
+// DriverConnection is how the embedded Driver connects to the Core.
+type DriverConnection struct {
+	// Address is the address that the Driver connects to.
+	Address net.Address
+	// TrustAnchorsPEM holds the certificates that the Driver verifies the Core against:
+	// the Core CA and the node certificate. It is empty when Insecure is set.
+	TrustAnchorsPEM []byte
+	// Insecure is true when the Driver connects without TLS.
+	Insecure bool
+}
+
+// DriverConnection returns how the embedded Driver connects to the advertised listener,
+// which bound the address bound. When the listener has a PlainLoopbackHost, the Driver
+// connects there without TLS, so it needs no certificate, and records also while the
+// clock of the computer is wrong or the CA has ended. lc supplies the Core CA. insecure
+// is true for a Core without TLS.
+func (cs Configs) DriverConnection(
+	bound net.Address,
+	insecure bool,
+	lc cert.LoaderConfig,
+) (DriverConnection, error) {
+	if insecure {
+		return DriverConnection{Address: bound, Insecure: true}, nil
+	}
+	if host, ok := cs.advertised().plainHost(); ok {
+		return DriverConnection{
+			Address:  net.Address{Host: host, Port: bound.Port},
+			Insecure: true,
+		}, nil
+	}
+	l, err := cert.NewLoader(lc)
+	if err != nil {
+		return DriverConnection{}, err
+	}
+	anchors, err := l.TrustAnchorsPEM()
+	if err != nil {
+		return DriverConnection{}, err
+	}
+	return DriverConnection{Address: bound, TrustAnchorsPEM: anchors}, nil
+}
+
 // Listener is a resolved listener: the server.Listener that the Core binds, and the
 // source of the certificate that it presents.
 type Listener struct {
@@ -196,9 +246,10 @@ type Listener struct {
 // Resolve resolves each listener config into a Listener, backing every secure listener
 // with a TLS config from its certificate source. fc supplies the node-wide filesystem
 // and CA authority. It fails when the advertised listener serves a certificate that
-// does not cover the advertised host, or that chains to no Core trust anchor when
-// hasDriver is set. A Tailscale advertised listener is never probed, since tailscaled
-// guarantees the certificate covers its FQDN.
+// does not cover the advertised host, or when hasDriver is set and the embedded Driver
+// cannot verify the certificate that it needs: see DriverConnection. A Tailscale
+// advertised listener is never probed, since tailscaled guarantees the certificate
+// covers its FQDN.
 func (cs Configs) Resolve(
 	p security.Provider,
 	fc cert.FactoryConfig,
@@ -234,7 +285,7 @@ func (cs Configs) Resolve(
 					net.HostPort(c.Address, 0),
 				)
 			}
-			if hasDriver {
+			if _, plain := c.plainHost(); hasDriver && !plain {
 				if err = p.VerifyCertTrustAnchors(src); err != nil {
 					return nil, errors.Wrapf(
 						err,

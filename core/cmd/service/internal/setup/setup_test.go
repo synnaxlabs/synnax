@@ -11,6 +11,7 @@ package setup_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"io"
 	"io/fs"
@@ -229,6 +230,15 @@ var _ = Describe("ReadConfig", func() {
 			MatchError(ContainSubstring("failed to read service configuration")),
 		))
 	})
+
+	It("Should not quote a file that it cannot read", func() {
+		write("password: *hunter2\n")
+		Expect(setup.ReadConfig(path, "state")).Error().To(MatchError(And(
+			ContainSubstring("failed to read service configuration"),
+			ContainSubstring("<removed>"),
+			Not(ContainSubstring("hunter2")),
+		)))
+	})
 })
 
 // otherCA returns the certificate of a CA that signed nothing.
@@ -257,7 +267,7 @@ var _ = Describe("Finish", func() {
 	)
 
 	// serve makes the state folder say that the Core serves at the address of server.
-	serve := func(server *httptest.Server, host string) {
+	serve := func(ctx context.Context, server *httptest.Server, host string) {
 		GinkgoHelper()
 		DeferCleanup(server.Close)
 		u := MustSucceed(url.Parse(server.URL))
@@ -267,7 +277,9 @@ var _ = Describe("Finish", func() {
 			Secure:        u.Scheme == "https",
 			PlainLoopback: u.Scheme == "https",
 		}})
-		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+		// The Reporter syncs the file after Running returns, and a busy disk can take
+		// seconds for that.
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(cfg.StateDir).
 			Should(HaveField("Phase", installation.PhaseRunning))
 	}
 	ask := func(password string) func() (string, error) {
@@ -340,7 +352,7 @@ var _ = Describe("Finish", func() {
 	It("Should set the password, delete the file, and leave no session", func(
 		ctx SpecContext,
 	) {
-		serve(httptest.NewServer(router), "")
+		serve(ctx, httptest.NewServer(router), "")
 		Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 		Expect(file).ToNot(BeAnExistingFile())
 		var sessions []auth.Session
@@ -349,16 +361,26 @@ var _ = Describe("Finish", func() {
 		Expect(sessions).To(BeEmpty())
 		Expect(logIn(ctx, "mine")).To(Succeed())
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should keep both passwords out of the log and the support file", func(
 		ctx SpecContext,
 	) {
 		const password = "only-the-person-knows-it"
-		serve(httptest.NewServer(router), "")
+		server := httptest.NewServer(router)
+		DeferCleanup(server.Close)
+		address := server.Listener.Addr().String()
+		reporter.Running([]installation.Address{{
+			Port: MustSucceed(netip.ParseAddrPort(address)).Port(),
+		}})
 		reporter.Setup(&installation.Setup{Username: username})
-		Eventually(installation.ReadState).WithArguments(cfg.StateDir).
-			Should(HaveField("Setup", Not(BeNil())))
+		// The Reporter syncs the file after Setup returns, and a busy disk can take
+		// seconds for that.
+		Eventually(installation.ReadState).WithContext(ctx).WithArguments(cfg.StateDir).
+			Should(And(
+				HaveField("Phase", installation.PhaseRunning),
+				HaveField("Setup", Not(BeNil())),
+			))
 		expectNone := func() {
 			GinkgoHelper()
 			files := MustSucceed(
@@ -384,7 +406,7 @@ var _ = Describe("Finish", func() {
 		// A login that fails can also say what it got.
 		Expect(logIn(ctx, made)).To(MatchError(auth.ErrInvalidCredentials))
 		expectNone()
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("The address of the Core", func() {
 		// at starts a server of handler that listens only on lis.
@@ -399,7 +421,7 @@ var _ = Describe("Finish", func() {
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
-		listen := func(ip string) *atomic.Bool {
+		listen := func(ctx context.Context, ip string) *atomic.Bool {
 			GinkgoHelper()
 			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
 			if err != nil {
@@ -407,7 +429,7 @@ var _ = Describe("Finish", func() {
 			}
 			addr, ok := lis.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
-			serve(at(lis, router), ip)
+			serve(ctx, at(lis, router), ip)
 			var asked atomic.Bool
 			other := at(
 				MustSucceed(net.Listen(
@@ -438,30 +460,31 @@ var _ = Describe("Finish", func() {
 			"Should set the password at the address of the Core, and send nothing to "+
 				"another program with its port",
 			func(ctx SpecContext, ip func() string) {
-				asked := listen(ip())
+				asked := listen(ctx, ip())
 				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 				Expect(logIn(ctx, "mine")).To(Succeed())
 				Expect(asked.Load()).To(BeFalse())
 			},
-			Entry("on a network", network),
-			Entry("on the IPv6 loopback interface", func() string { return "::1" }),
+			Entry("on a network", network, SpecTimeout(time.Minute)),
+			Entry("on the IPv6 loopback interface", func() string { return "::1" },
+				SpecTimeout(time.Minute)),
 		)
 
 		DescribeTable("Should set the password on the loopback interface",
 			func(ctx SpecContext, host string) {
-				serve(httptest.NewServer(router), host)
+				serve(ctx, httptest.NewServer(router), host)
 				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 				Expect(logIn(ctx, "mine")).To(Succeed())
 			},
-			Entry("for the name localhost", "localhost"),
-			Entry("for its address", "127.0.0.1"),
-			Entry("for every IPv4 interface", "0.0.0.0"),
-			Entry("for every IPv6 interface", "::"),
+			Entry("for the name localhost", "localhost", SpecTimeout(time.Minute)),
+			Entry("for its address", "127.0.0.1", SpecTimeout(time.Minute)),
+			Entry("for every IPv4 interface", "0.0.0.0", SpecTimeout(time.Minute)),
+			Entry("for every IPv6 interface", "::", SpecTimeout(time.Minute)),
 		)
 
 		DescribeTable("Should not ask for a password that would leave this computer",
 			func(ctx SpecContext, host, cause string) {
-				serve(httptest.NewServer(router), host)
+				serve(ctx, httptest.NewServer(router), host)
 				Expect(setup.Finish(ctx, cfg, never)).To(MatchError(SatisfyAll(
 					HavePrefix(
 						"The address of the Core, %s, does not lead to this computer: ",
@@ -474,10 +497,11 @@ var _ = Describe("Finish", func() {
 			},
 			// RFC 5737 and RFC 3849 keep these addresses for documents.
 			Entry("an IPv4 address of another computer",
-				"192.0.2.1", "no network interface has it"),
+				"192.0.2.1", "no network interface has it", SpecTimeout(time.Minute)),
 			Entry("an IPv6 address of another computer",
-				"2001:db8::1", "no network interface has it"),
-			Entry("a name with no address", "core.invalid", "core.invalid"),
+				"2001:db8::1", "no network interface has it", SpecTimeout(time.Minute)),
+			Entry("a name with no address", "core.invalid", "core.invalid",
+				SpecTimeout(time.Minute)),
 		)
 	})
 
@@ -492,10 +516,10 @@ var _ = Describe("Finish", func() {
 					Bytes: server.Certificate().Raw,
 				}), nil
 			}
-			serve(server, "127.0.0.1")
+			serve(ctx, server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(Succeed())
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should send nothing to a server with a certificate from another CA", func(
 			ctx SpecContext,
@@ -506,26 +530,67 @@ var _ = Describe("Finish", func() {
 				func(http.ResponseWriter, *http.Request) { reached.Store(true) },
 			)
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return otherCA(), nil }
-			serve(server, "127.0.0.1")
+			serve(ctx, server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
 				ContainSubstring("so it got no password"),
 				ContainSubstring(start.RootPasswordFilename),
 			)))
 			Expect(reached.Load()).To(BeFalse())
 			Expect(file).To(BeAnExistingFile())
-		})
+		}, SpecTimeout(time.Minute))
+
+		DescribeTable("Should tell why it cannot trust the CA of the Core",
+			func(ctx SpecContext, age time.Duration) {
+				fc := cert.FactoryConfig{
+					FS:      xfs.NewMem(),
+					KeySize: sectestutil.SmallKeySize,
+				}
+				made := cert.FactoryConfig{
+					Now: func() time.Time { return time.Now().Add(-age) },
+				}
+				Expect(MustSucceed(cert.NewFactory(fc, made)).CreateCAPair()).
+					To(Succeed())
+				f := MustSucceed(cert.NewFactory(fc))
+				server.Close()
+				server = httptest.NewUnstartedServer(router)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{Certificates: []tls.Certificate{
+					*MustSucceed(f.SignNodeCert([]string{"127.0.0.1"})),
+				}}
+				server.StartTLS()
+				cfg.TrustAnchorsPEM = MustSucceed(cert.NewLoader(fc.LoaderConfig)).
+					TrustAnchorsPEM
+				serve(ctx, server, "127.0.0.1")
+				Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(And(
+					ContainSubstring("so it got no password"),
+					ContainSubstring("Check the date and time of this computer"),
+					ContainSubstring("tls#replace-the-ca"),
+				)))
+				Expect(file).To(BeAnExistingFile())
+			},
+			Entry(
+				"while the clock is behind",
+				-365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+			Entry(
+				"after it ended",
+				21*365*24*time.Hour,
+				SpecTimeout(time.Minute),
+			),
+		)
 
 		It("Should not trust the certificates of the operating system", func(
 			ctx SpecContext,
 		) {
 			cfg.TrustAnchorsPEM = func() ([]byte, error) { return nil, nil }
-			serve(server, "127.0.0.1")
+			serve(ctx, server, "127.0.0.1")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(
 				ContainSubstring(
 					"the certificate folder of the Core holds no certificate",
 				),
 			))
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should send no password to a silent program at the port", func(
 			ctx SpecContext,
@@ -549,7 +614,8 @@ var _ = Describe("Finish", func() {
 				Loopback:      true,
 				PlainLoopback: true,
 			}})
-			Eventually(installation.ReadState).WithArguments(cfg.StateDir).
+			Eventually(installation.ReadState).WithContext(ctx).
+				WithArguments(cfg.StateDir).
 				Should(HaveField("Phase", installation.PhaseRunning))
 			short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 			defer cancel()
@@ -566,7 +632,7 @@ var _ = Describe("Finish", func() {
 				ContainSubstring(username),
 				ContainSubstring("HTTP"),
 			))
-		})
+		}, SpecTimeout(time.Minute))
 	})
 
 	It("Should not follow a redirect with a password", func(ctx SpecContext) {
@@ -575,49 +641,49 @@ var _ = Describe("Finish", func() {
 			func(http.ResponseWriter, *http.Request) { reached.Store(true) },
 		))
 		DeferCleanup(other.Close)
-		serve(httptest.NewServer(http.RedirectHandler(
+		serve(ctx, httptest.NewServer(http.RedirectHandler(
 			other.URL,
 			http.StatusTemporaryRedirect,
 		)), "")
 		Expect(setup.Finish(ctx, cfg, ask("mine"))).
 			To(MatchError(ContainSubstring("the Core answered with status 307")))
 		Expect(reached.Load()).To(BeFalse())
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("A Core with nothing left", func() {
 		done := "The user synnax has a password already. Log in to the Console with it."
 
 		It("Should say so when the file is gone, and not ask", func(ctx SpecContext) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			Expect(os.Remove(file)).To(Succeed())
 			Expect(setup.Finish(ctx, cfg, never)).To(MatchError(done))
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should delete the file when an earlier setup stopped before that", func(
 			ctx SpecContext,
 		) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(Succeed())
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, "mine")).To(Succeed())
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should keep the password that someone else set", func(ctx SpecContext) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			Expect(setup.Finish(ctx, cfg, ask("theirs"))).To(Succeed())
 			Expect(os.WriteFile(file, []byte(made), 0o600)).To(Succeed())
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).To(MatchError(done))
 			Expect(logIn(ctx, "theirs")).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should say so when someone else finishes after it logged in", func(
 			ctx SpecContext,
 		) {
 			var theirs atomic.Bool
-			serve(httptest.NewServer(http.HandlerFunc(func(
+			serve(ctx, httptest.NewServer(http.HandlerFunc(func(
 				w http.ResponseWriter,
 				r *http.Request,
 			) {
@@ -632,12 +698,12 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, "theirs")).To(Succeed())
 			Expect(logIn(ctx, "mine")).To(MatchError(auth.ErrInvalidCredentials))
 			Expect(file).ToNot(BeAnExistingFile())
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should let one of two people win who do it at once", func(
 			ctx SpecContext,
 		) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			var (
 				errs    = make(chan error, 2)
 				waiting sync.WaitGroup
@@ -663,12 +729,12 @@ var _ = Describe("Finish", func() {
 				MatchError(auth.ErrInvalidCredentials),
 			))
 			Expect(file).ToNot(BeAnExistingFile())
-		})
+		}, SpecTimeout(time.Minute))
 	})
 
 	DescribeTable("Should keep the old password and its file when it refuses",
 		func(ctx SpecContext, password func() string, text string) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			Expect(setup.Finish(ctx, cfg, ask(password()))).To(SatisfyAll(
 				matchInvalid(),
 				MatchError(ContainSubstring(text)),
@@ -678,20 +744,22 @@ var _ = Describe("Finish", func() {
 			Expect(logIn(ctx, made)).To(Succeed())
 		},
 		Entry("an empty password, by the Core",
-			func() string { return "" }, "password: required"),
+			func() string { return "" }, "password: required",
+			SpecTimeout(time.Minute)),
 		Entry("the password that the Core made",
-			func() string { return made }, "Choose a password that is not the one"),
+			func() string { return made }, "Choose a password that is not the one",
+			SpecTimeout(time.Minute)),
 	)
 
 	It("Should change nothing when the person gives no password", func(
 		ctx SpecContext,
 	) {
-		serve(httptest.NewServer(router), "")
+		serve(ctx, httptest.NewServer(router), "")
 		errAsk := errors.New("the person left")
 		Expect(setup.Finish(ctx, cfg, func() (string, error) { return "", errAsk })).
 			To(MatchError(errAsk))
 		Expect(logIn(ctx, made)).To(Succeed())
-	})
+	}, SpecTimeout(time.Minute))
 
 	Describe("A Core that does not serve", func() {
 		stopped := MatchError(ContainSubstring("The Core does not run."))
@@ -701,10 +769,10 @@ var _ = Describe("Finish", func() {
 		})
 
 		It("Should not ask after the Core stopped", func(ctx SpecContext) {
-			serve(httptest.NewServer(router), "")
+			serve(ctx, httptest.NewServer(router), "")
 			reporter.Close(nil)
 			Expect(setup.Finish(ctx, cfg, never)).To(stopped)
-		})
+		}, SpecTimeout(time.Minute))
 
 		It("Should not ask before the first start", func(ctx SpecContext) {
 			cfg.StateDir = GinkgoT().TempDir()
@@ -713,11 +781,11 @@ var _ = Describe("Finish", func() {
 
 		It("Should say when nothing answers", func(ctx SpecContext) {
 			server := httptest.NewServer(router)
-			serve(server, "")
+			serve(ctx, server, "")
 			server.Close()
 			Expect(setup.Finish(ctx, cfg, ask("mine"))).
 				To(MatchError(ContainSubstring("failed to reach the Core")))
-		})
+		}, SpecTimeout(time.Minute))
 	})
 
 	It("Should fail without the data folder", func(ctx SpecContext) {

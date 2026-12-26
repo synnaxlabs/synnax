@@ -642,6 +642,11 @@ def is_running(status: sy.task.Status) -> bool:
     return status.details is not None and status.details.running
 
 
+def is_stopped(status: sy.task.Status) -> bool:
+    """Returns true if a task status reports a stopped task."""
+    return status.details is not None and not status.details.running
+
+
 def expect_status(
     status: sy.task.Status,
     *,
