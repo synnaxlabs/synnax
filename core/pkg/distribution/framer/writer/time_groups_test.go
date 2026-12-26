@@ -83,7 +83,7 @@ var _ = Describe("Time groups", func() {
 		keys channel.Keys,
 		s ...telem.TimeStamp,
 	) frame.Frame {
-		fr := frame.NewUnary(w.Clocks[keys[0]], telem.NewSeriesSecondsTSV(s...))
+		fr := frame.NewUnary(w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(s...))
 		for _, key := range keys {
 			fr = fr.Append(key, values(len(s)))
 		}
@@ -108,8 +108,8 @@ var _ = Describe("Time groups", func() {
 				Mode:       mode,
 				TimeGroups: []channel.Keys{{a, b}},
 			})
-			clock := w.Clocks[a]
-			Expect(w.Clocks[b]).To(Equal(clock))
+			clock := w.Clocks()[a]
+			Expect(w.Clocks()[b]).To(Equal(clock))
 			ts := telem.NewSeriesSecondsTSV(10, 11)
 			Expect(w.Write(frameOf(
 				channel.Keys{clock, a, b},
@@ -149,9 +149,9 @@ var _ = Describe("Time groups", func() {
 				Start:      10 * telem.SecondTS,
 				TimeGroups: []channel.Keys{{a}, {b}},
 			})
-			Expect(w.Clocks[a]).ToNot(Equal(w.Clocks[b]))
+			Expect(w.Clocks()[a]).ToNot(Equal(w.Clocks()[b]))
 			Expect(w.Write(frameOf(
-				channel.Keys{w.Clocks[a], w.Clocks[b], a, b},
+				channel.Keys{w.Clocks()[a], w.Clocks()[b], a, b},
 				telem.NewSeriesSecondsTSV(10, 11),
 				telem.NewSeriesSecondsTSV(20),
 				values(2),
@@ -239,7 +239,7 @@ var _ = Describe("Time groups", func() {
 				TimeGroups: groups(a, b),
 			}))
 			fr := frame.NewUnary(a, values(1))
-			if w.Clocks[a] != w.Clocks[b] {
+			if w.Clocks()[a] != w.Clocks()[b] {
 				// The time of another group is not the time of this one.
 				fr = fr.Extend(timed(w, channel.Keys{b}, 10))
 			}
@@ -329,7 +329,7 @@ var _ = Describe("Time groups", func() {
 			})
 			Expect(w.Write(timed(w, keys, 10, 11))).To(BeTrue())
 			commit(w)
-			Expect(w.EndDomain(channel.Keys{w.Clocks[a]})).To(BeTrue())
+			Expect(w.EndDomain(channel.Keys{w.Clocks()[a]})).To(BeTrue())
 			Expect(w.Write(timed(w, keys, 20, 21))).To(BeTrue())
 			commit(w)
 			fill := MustSucceed(open(ctx, writer.Config{
