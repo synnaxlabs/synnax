@@ -31,8 +31,6 @@ const BORE = Flow.TINT.rest;
  * seam and covers none of the look.
  */
 const LAP = 1;
-/** KEPT is how many drawings each meter keeps. */
-const KEPT = 32;
 
 /** WALL_CLASS marks the walls that hold the medium, and the other strokes in the node's
  * color. */
@@ -718,7 +716,7 @@ export const sized = (
   dimensions: dimensions.Dimensions,
 ): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: { dimensions },
     draw: (tubes, scale = 1) => {
@@ -732,8 +730,7 @@ export const sized = (
       const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
       const px = k * Primitive.resolveScale(scale);
       const key = `${widths[0]} ${widths[1]} ${px}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
+      return cached(key, () => {
         const half = (w: number): number => n((w - WALL) / (2 * px));
         const meter = kind.draw({
           widths,
@@ -750,15 +747,8 @@ export const sized = (
           meter.y0 = Math.min(meter.y0, -reach);
           meter.y1 = Math.max(meter.y1, reach);
         }
-        spec = layout(meter, k);
-        // A resize draws at each scale it passes, so the oldest drawings give way.
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
-      }
-      return spec;
+        return layout(meter, k);
+      });
     },
   };
 };

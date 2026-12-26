@@ -40,8 +40,6 @@ const LAP = 1;
 /** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
  * out from a line at rest. */
 const CASING_FILL = 0.4;
-/** KEPT is how many drawings each pump keeps. */
-const KEPT = 32;
 /** TOLERANCE is how far a drawn outline may stray from its geometry. */
 const TOLERANCE = 0.02;
 /** TIE is how much farther from a line one point must be than another to win over it.
@@ -886,7 +884,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: { dimensions: { width: frame, height: frame } },
     draw: (tubes, scale = 1) => {
@@ -903,23 +901,15 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
       };
       const lap = n(LAP / px);
       const key = `${pipe.left} ${pipe.right} ${pipe.bottom} ${lap}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = layout(kind, {
+      return cached(key, () =>
+        layout(kind, {
           left: Math.min(kind.room, pipe.left),
           right: Math.min(kind.room, pipe.right),
           bottom: Math.min(kind.room, pipe.bottom),
           pipe,
           lap,
-        });
-        // A resize draws at each scale it passes, so the oldest drawings give way.
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
-      }
-      return spec;
+        }),
+      );
     },
   };
 };

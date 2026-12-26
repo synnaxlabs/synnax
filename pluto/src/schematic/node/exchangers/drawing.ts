@@ -1355,8 +1355,6 @@ const fit = (kind: KindName, initial: Exchanger, sizing: Sizing): Exchanger => {
   return scale === px ? e : Sketch.expand(e, scale / px);
 };
 
-const KEPT = 32;
-
 /** sized draws the passages of an exchanger to meet the pipes on its handles. */
 export const sized = (
   kind: KindName,
@@ -1369,7 +1367,7 @@ export const sized = (
     widths: Array.from({ length: 6 }, () => Tube.DEFAULT_WIDTH),
   });
   const base = specOf(initial, behavior, dimensions != null);
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: {
       dimensions: dimensions ?? {
@@ -1387,16 +1385,9 @@ export const sized = (
       if (px === 1 && widths.every((width) => width === Tube.DEFAULT_WIDTH))
         return base;
       const key = `${px} ${widths.join(" ")}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = specOf(fit(kind, initial, { widths, px }), behavior, dimensions != null);
-        for (const old of drawn.keys()) {
-          if (drawn.size < KEPT) break;
-          drawn.delete(old);
-        }
-        drawn.set(key, spec);
-      }
-      return spec;
+      return cached(key, () =>
+        specOf(fit(kind, initial, { widths, px }), behavior, dimensions != null),
+      );
     },
   };
 };

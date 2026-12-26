@@ -545,9 +545,6 @@ const SENSED: ReadonlySet<ActuatorKind> = new Set([
   "electronic",
 ]);
 
-/** DRAWN is how many drawings of one valve a sized valve keeps, newest first. */
-const DRAWN = 8;
-
 /** Keys sets the key of a valve's handles, by where each sits. A valve whose handles
  * had other keys before it was drawn from a body and actuator keeps them. */
 export type Keys = Partial<Record<"left" | "top" | "right" | "in" | "out", string>>;
@@ -801,9 +798,7 @@ export const sized = (valve: Valve): Custom.Sized => {
   const full = layout(valve, 1);
   const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
   const sensed = SENSED.has(valve.actuator);
-  // A valve draws for few pipe widths, so it keeps its last few drawings. A resize
-  // drag changes the scale on each step, and only a sense line draws for the scale.
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: { dimensions: full.dimensions, anchor: full.anchor },
     draw: (tubes, scale = 1) => {
@@ -812,15 +807,7 @@ export const sized = (valve: Valve): Custom.Sized => {
       // A sense line drops to the wall of the pipe, which keeps its width at any scale.
       const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
       const pipe = sensed ? n(tube / (2 * px)) : PIPE;
-      const key = `${tube} ${pipe}`;
-      let spec = drawn.get(key);
-      if (spec == null) {
-        spec = layout(valve, k, pipe).spec;
-        const oldest = drawn.keys().next();
-        if (drawn.size >= DRAWN && oldest.done !== true) drawn.delete(oldest.value);
-      } else drawn.delete(key);
-      drawn.set(key, spec);
-      return spec;
+      return cached(`${tube} ${pipe}`, () => layout(valve, k, pipe).spec);
     },
   };
 };

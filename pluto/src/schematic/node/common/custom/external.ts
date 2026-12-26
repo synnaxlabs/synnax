@@ -34,3 +34,4 @@ export {
   type Value,
 } from "@/schematic/node/common/custom/paint";
 export * from "@/schematic/node/common/custom/render";
+export * from "@/schematic/node/common/custom/specCache";

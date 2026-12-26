@@ -1653,7 +1653,7 @@ const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
     const value = Math.max(min, config?.stackHeight ?? STACK.height - STACK.tee);
     return { value, min, width, inletRadius };
   };
-  const cache = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: { dimensions, anchor, mount: "1" },
     dimensions: (config, tubes) => {
@@ -1674,17 +1674,13 @@ const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
     draw: (tubes, scale, config) => {
       const { value, width, inletRadius } = measure(config, tubes, scale);
       const key = [value, width, inletRadius].join("/");
-      const cached = cache.get(key);
-      if (cached != null) return cached;
-      const sketch = stack(
-        { flare, height: STACK.tee + value, inletRadius },
-        () => width,
-      );
-      const spec = build(Sketch.layout(sketch), sketch.shapes, behavior);
-      const oldest = cache.keys().next();
-      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
-      cache.set(key, spec);
-      return spec;
+      return cached(key, () => {
+        const sketch = stack(
+          { flare, height: STACK.tee + value, inletRadius },
+          () => width,
+        );
+        return build(Sketch.layout(sketch), sketch.shapes, behavior);
+      });
     },
   };
 };

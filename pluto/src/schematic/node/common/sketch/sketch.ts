@@ -788,7 +788,7 @@ export const sized = (
   const initial = draw(natural, 1);
   const base = build(layout(initial), initial.shapes);
   const handles = initial.handles ?? [];
-  const cache = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   return {
     frame: frame ?? {
       dimensions: {
@@ -801,27 +801,23 @@ export const sized = (
       const px = Primitive.resolveScale(scale);
       const widths = handles.map(([key]) => tubes.get(key));
       const id = `${px}:${widths.join(",")}`;
-      const cached = cache.get(id);
-      if (cached != null) return cached;
-      const factor = clearance(handles, widths, px);
-      const sketch = draw(
-        (key, fallback) => {
-          const width = tubes.get(key);
-          // The wall stroke stays constant on screen. Scale the distance between
-          // wall centers, then restore the stroke that open subtracts.
-          return width == null
-            ? natural(key, fallback)
-            : (width - WALL) / factor + WALL;
-        },
-        factor,
-        tubes,
-      );
-      const artwork = factor === px ? sketch : expand(sketch, factor / px);
-      const spec = build(layout(artwork), artwork.shapes);
-      const oldest = cache.keys().next();
-      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
-      cache.set(id, spec);
-      return spec;
+      return cached(id, () => {
+        const factor = clearance(handles, widths, px);
+        const sketch = draw(
+          (key, fallback) => {
+            const width = tubes.get(key);
+            // The wall stroke stays constant on screen. Scale the distance between
+            // wall centers, then restore the stroke that open subtracts.
+            return width == null
+              ? natural(key, fallback)
+              : (width - WALL) / factor + WALL;
+          },
+          factor,
+          tubes,
+        );
+        const artwork = factor === px ? sketch : expand(sketch, factor / px);
+        return build(layout(artwork), artwork.shapes);
+      });
     },
   };
 };

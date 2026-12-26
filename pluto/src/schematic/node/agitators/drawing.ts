@@ -909,9 +909,6 @@ const round = (s: Sketch.Sketch): Sketch.Layout =>
     handles: (s.handles ?? []).map(([key, side, p]) => [key, side, [n(p[0]), n(p[1])]]),
   });
 
-/** KEPT is how many drawings each agitator keeps. */
-const KEPT = 32;
-
 /** Box is the box that an agitator or a mixer keeps, in pixels, and where its handle
  * sits in that box, as a share of its size. */
 export interface Box {
@@ -931,7 +928,7 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
   const { width, height } = box.dimensions;
   const room = { width, depth: height * (1 - box.at.y) };
   const hubs = positions(MOUNTS[kind], room);
-  const drawn = new Map<string, schematic.symbol.Spec>();
+  const cached = Custom.createSpecCache();
   const draw: Custom.Sized["draw"] = (tubes, scale = 1, config) => {
     const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
     const half = n(tube / (2 * scale));
@@ -943,19 +940,12 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
       lengths.spacing,
       lengths.blade?.height,
     ].join("/");
-    let spec = drawn.get(key);
-    if (spec == null) {
+    return cached(key, () => {
       const sketch = mount(hubs, half, lengths);
       const s = kind === "side" ? sideways(sketch) : sketch;
       const looks = looksOf(s.shapes);
-      spec = Sketch.createBuiltin(round(s), { family: "pump", ...looks });
-      for (const old of drawn.keys()) {
-        if (drawn.size < KEPT) break;
-        drawn.delete(old);
-      }
-      drawn.set(key, spec);
-    }
-    return spec;
+      return Sketch.createBuiltin(round(s), { family: "pump", ...looks });
+    });
   };
   return {
     frame: {
