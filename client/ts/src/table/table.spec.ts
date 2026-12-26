@@ -51,6 +51,15 @@ const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
 
 const allKeys = (t: table.Table): string[] => t.rows.flatMap(keysOf);
 
+const DERIVED_KEY_0 = "11111111-2222-4333-8444-555555550000";
+const DERIVED_KEY_1 = "11111111-2222-4333-8444-555555550001";
+const textTemplate: table.CellConfig = mkText();
+const cellTemplate: table.Cell = {
+  key: "11111111-2222-4333-8444-555555555555",
+  config: textTemplate,
+  borders: {},
+};
+
 describe("Table", () => {
   describe("create", () => {
     test("create one", async () => {
@@ -243,10 +252,11 @@ describe("Table", () => {
           index: 1,
           key: "r1",
           size: 40,
-          cells: [
-            { key: "c", config: mkText("C") },
-            { key: "d", config: mkText("D") },
-          ],
+          cells: {
+            c0: { key: "c", config: mkText("C") },
+            c1: { key: "d", config: mkText("D") },
+          },
+          cellTemplate,
         }),
       ]);
       const res = await client.tables.retrieve(t.key);
@@ -254,20 +264,32 @@ describe("Table", () => {
       expect(res.rows[1]).toEqual(row("r1", 40, { c: mkText("C"), d: mkText("D") }));
     });
 
-    test("addRow derives the same bootstrap column keys as the Core", async () => {
-      const proj = await client.projects.create({ name: "Dispatch" });
-      const t = await client.tables.create({ project: proj.key, name: "Dispatch" });
-      const action = table.addRow({
-        index: 0,
-        size: 36,
-        cells: [
-          { key: "a", config: mkText() },
-          { key: "b", config: mkText() },
-        ],
+    test("addRow and addCol make the same cells as the Core", async () => {
+      const t = await client.tables.create({
+        project: (await client.projects.create({ name: "Dispatch" })).key,
+        name: "Dispatch",
+        rows: [],
+        columns: [{ key: "UnSv19BHjPB" }, { key: "flow_Rate" }],
       });
-      await client.tables.dispatch(t.key, [action]);
-      const res = await client.tables.retrieve(t.key);
-      expect(res.columns).toEqual(table.reduceAll(t, [action]).next.columns);
+      const batch = [
+        table.addRow({
+          index: 0,
+          key: "SMm7XhRkCJM",
+          size: 36,
+          cells: { UnSv19BHjPB: { key: "a", config: mkText("A") } },
+          cellTemplate,
+        }),
+        table.addCol({
+          index: 1,
+          size: 72,
+          cells: { SMm7XhRkCJM: { key: "b", config: mkText("B") } },
+          cellTemplate,
+        }),
+      ];
+      await client.tables.dispatch(t.key, batch);
+      const { rows } = await client.tables.retrieve(t.key);
+      expect(keysOf(rows[0])).toEqual(["a", "b", DERIVED_KEY_1]);
+      expect(rows).toEqual(table.reduceAll(t, batch).next.rows);
     });
 
     test("removeRow drops the row and its cells", async () => {
@@ -284,7 +306,8 @@ describe("Table", () => {
           index: 1,
           key: "mid",
           size: 90,
-          cells: [{ key: "mid-1", config: mkText("M1") }],
+          cells: { r0: { key: "mid-1", config: mkText("M1") } },
+          cellTemplate,
         }),
       ]);
       const res = await client.tables.retrieve(t.key);
@@ -338,10 +361,11 @@ describe("Table", () => {
         table.addRow({
           index: 1,
           size: 40,
-          cells: [
-            { key: "c", config: mkText() },
-            { key: "d", config: mkText() },
-          ],
+          cells: {
+            c0: { key: "c", config: mkText() },
+            c1: { key: "d", config: mkText() },
+          },
+          cellTemplate,
         }),
         table.setCell({
           cell: { key: "c", config: mkValue("psi") },
@@ -356,10 +380,6 @@ describe("Table", () => {
 
   describe("reduceAll", () => {
     const KEY = "00000000-0000-0000-0000-000000000001";
-    const TEMPLATE_KEY = "11111111-2222-4333-8444-555555555555";
-    const DERIVED_KEY_0 = "11111111-2222-4333-8444-555555550000";
-    const DERIVED_KEY_1 = "11111111-2222-4333-8444-555555550001";
-    const textTemplate: table.CellConfig = mkText();
 
     const emptyState = (name = "t"): table.Table => ({
       key: KEY,
@@ -414,45 +434,9 @@ describe("Table", () => {
 
       test("addRow inverse removes the added row by its key", () => {
         const { inverse } = table.reduceAll(createTable2x2(), [
-          table.addRow({
-            index: 0,
-            key: "n",
-            size: 30,
-            cells: [
-              { key: "x", config: mkText() },
-              { key: "y", config: mkText() },
-            ],
-          }),
+          table.addRow({ index: 0, key: "n", size: 30, cellTemplate }),
         ]);
         expect(inverse).toEqual([table.removeRow({ key: "n" })]);
-      });
-
-      test.for<{ name: string; action: table.Action }>([
-        {
-          name: "addRow",
-          action: table.addRow({
-            index: 0,
-            key: "n",
-            size: 30,
-            cells: [],
-            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
-          }),
-        },
-        {
-          name: "addCol",
-          action: table.addCol({
-            index: 0,
-            key: "n",
-            size: 30,
-            cells: [],
-            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
-          }),
-        },
-      ])("$name on an empty table undoes to an empty table", ({ action }) => {
-        const { next, inverse } = table.reduceAll(emptyState(), [action]);
-        expect(next.rows).toHaveLength(1);
-        expect(next.columns).toHaveLength(1);
-        expect(table.reduceAll(next, inverse).next).toEqual(emptyState());
       });
 
       test("setCell inverse restores the previous cell value", () => {
@@ -487,54 +471,7 @@ describe("Table", () => {
       });
     });
 
-    describe("bootstrap", () => {
-      test("addRow on an empty table bootstraps one default column per cell", () => {
-        const { next } = table.reduceAll(emptyState(), [
-          table.addRow({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [
-              { key: "a", config: mkText() },
-              { key: "b", config: mkText() },
-            ],
-          }),
-        ]);
-        expect(next.rows).toHaveLength(1);
-        expect(next.columns).toEqual([
-          { key: "n-0000", size: 72 },
-          { key: "n-0001", size: 72 },
-        ]);
-        expect(keysOf(next.rows[0])).toEqual(["a", "b"]);
-      });
-
-      test("addCol on an empty table bootstraps one default row per cell", () => {
-        const { next } = table.reduceAll(emptyState(), [
-          table.addCol({
-            index: 0,
-            key: "n",
-            size: 72,
-            cells: [
-              { key: "a", config: mkText() },
-              { key: "b", config: mkText() },
-            ],
-          }),
-        ]);
-        expect(next.columns).toHaveLength(1);
-        expect(next.rows).toEqual([
-          row("n-0000", 36, { a: mkText() }),
-          row("n-0001", 36, { b: mkText() }),
-        ]);
-      });
-    });
-
     describe("cellTemplate", () => {
-      const template: table.Cell = {
-        key: TEMPLATE_KEY,
-        config: mkText("t"),
-        borders: {},
-      };
-
       test("addRow replicates the template across existing columns", () => {
         const { next } = table.reduceAll(
           {
@@ -545,10 +482,10 @@ describe("Table", () => {
               { key: "c1", size: 80 },
             ],
           },
-          [table.addRow({ index: 1, size: 36, cells: [], cellTemplate: template })],
+          [table.addRow({ index: 1, size: 36, cellTemplate })],
         );
         expect(keysOf(next.rows[1])).toEqual([DERIVED_KEY_0, DERIVED_KEY_1]);
-        expect(configOf(next, DERIVED_KEY_0)).toEqual(mkText("t"));
+        expect(configOf(next, DERIVED_KEY_0)).toEqual(textTemplate);
       });
 
       test("addCol replicates the template across existing rows", () => {
@@ -558,7 +495,7 @@ describe("Table", () => {
             rows: [row("r0", 36, { a: mkText() }), row("r1", 36, { b: mkText() })],
             columns: [{ key: "c0", size: 80 }],
           },
-          [table.addCol({ index: 1, size: 80, cells: [], cellTemplate: template })],
+          [table.addCol({ index: 1, size: 80, cellTemplate })],
         );
         expect(keysOf(next.rows[0])).toEqual(["a", DERIVED_KEY_0]);
         expect(keysOf(next.rows[1])).toEqual(["b", DERIVED_KEY_1]);
@@ -573,7 +510,7 @@ describe("Table", () => {
               { key: "c1", size: 80 },
             ],
           },
-          [table.addCol({ index: 2, size: 72, cells: [], cellTemplate: template })],
+          [table.addCol({ index: 2, size: 72, cellTemplate })],
         );
         expect(next.rows).toHaveLength(0);
         expect(next.columns).toHaveLength(3);
@@ -582,24 +519,10 @@ describe("Table", () => {
       test("addRow with template adds an empty row when columns are empty", () => {
         const { next } = table.reduceAll(
           { ...emptyState(), rows: [{ key: "r0", size: 36, cells: [] }] },
-          [table.addRow({ index: 1, size: 36, cells: [], cellTemplate: template })],
+          [table.addRow({ index: 1, size: 36, cellTemplate })],
         );
         expect(next.rows).toHaveLength(2);
         expect(next.rows[1].cells).toEqual([]);
-      });
-
-      test("addRow with template on an empty table produces a 1x1 grid", () => {
-        const { next } = table.reduceAll(emptyState(), [
-          table.addRow({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [],
-            cellTemplate: template,
-          }),
-        ]);
-        expect(next.columns).toEqual([{ key: "n-0000", size: 72 }]);
-        expect(keysOf(next.rows[0])).toEqual([DERIVED_KEY_0]);
       });
     });
 
@@ -623,21 +546,13 @@ describe("Table", () => {
         {
           name: "addRow size below minimum",
           state: baseWithOneCol,
-          action: table.addRow({
-            index: 0,
-            size: 5,
-            cells: [{ key: "a", config: mkText() }],
-          }),
+          action: table.addRow({ index: 0, size: 5, cellTemplate }),
           get: (t) => t.rows[0].size,
         },
         {
           name: "addCol size below minimum",
           state: baseWithOneCell,
-          action: table.addCol({
-            index: 1,
-            size: 10,
-            cells: [{ key: "b", config: mkText() }],
-          }),
+          action: table.addCol({ index: 1, size: 10, cellTemplate }),
           get: (t) => t.columns[1].size,
         },
         {
@@ -754,43 +669,21 @@ describe("Table", () => {
         const { next: undone } = table.reduceAll(remote.next, inverse);
         expect(undone.rows.map((r) => r.key)).toEqual(["r0", "r2", "r1"]);
       });
-
-      test("moveCol leaves a row missing a cell at either index unchanged", () => {
-        const state = createTable3x3();
-        state.rows[1].cells = state.rows[1].cells.slice(0, 2);
-        const { next, inverse } = table.reduceAll(state, [
-          table.moveCol({ key: "c0", to: 2 }),
-        ]);
-        expect(cellsOf(next)).toEqual([
-          ["b", "c", "a"],
-          ["d", "e"],
-          ["h", "i", "g"],
-        ]);
-        expect(table.reduceAll(next, inverse).next).toEqual(state);
-      });
     });
 
     describe("keys", () => {
+      const t = { ...cellTemplate, key: "t" };
+
       test.for<{ name: string; action: table.Action; targets: string[] }>([
         {
           name: "addRow",
-          action: table.addRow({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [{ key: "x", config: mkText() }],
-          }),
-          targets: ["c0", "n", "x"],
+          action: table.addRow({ index: 0, key: "n", size: 36, cellTemplate: t }),
+          targets: ["c0", "c1", "c2", "n", "t-0000", "t-0001", "t-0002"],
         },
         {
           name: "addCol",
-          action: table.addCol({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [{ key: "x", config: mkText() }],
-          }),
-          targets: ["n", "r0", "x"],
+          action: table.addCol({ index: 0, key: "n", size: 36, cellTemplate: t }),
+          targets: ["n", "r0", "r1", "r2", "t-0000", "t-0001", "t-0002"],
         },
         {
           name: "removeRow",
@@ -825,34 +718,6 @@ describe("Table", () => {
       ])("$name targets the keys it touches", ({ action, targets }) => {
         const result = table.reduceAll(createTable3x3(), [action]);
         expect([...result.targets].sort()).toEqual(targets);
-      });
-
-      test.for<{ name: string; action: table.Action; targets: string[] }>([
-        {
-          name: "addRow",
-          action: table.addRow({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [],
-            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
-          }),
-          targets: ["n", "n-0000", DERIVED_KEY_0],
-        },
-        {
-          name: "addCol",
-          action: table.addCol({
-            index: 0,
-            key: "n",
-            size: 36,
-            cells: [],
-            cellTemplate: { key: TEMPLATE_KEY, config: textTemplate },
-          }),
-          targets: ["n", "n-0000", DERIVED_KEY_0],
-        },
-      ])("$name on an empty table targets the axis it adds", ({ action, targets }) => {
-        const result = table.reduceAll(emptyState(), [action]);
-        expect([...result.targets].sort()).toEqual([...targets].sort());
       });
 
       test.for<{ name: string; action: table.Action }>([
@@ -977,26 +842,12 @@ describe("Table", () => {
         },
         {
           name: "addRow",
-          action: table.addRow({
-            index: 1,
-            size: 40,
-            cells: [
-              { key: "e", config: mkText("E") },
-              { key: "f", config: mkText("F") },
-            ],
-          }),
+          action: table.addRow({ index: 1, size: 40, cellTemplate }),
         },
         { name: "removeRow", action: table.removeRow({ key: "r0" }) },
         {
           name: "addCol",
-          action: table.addCol({
-            index: 1,
-            size: 60,
-            cells: [
-              { key: "m1", config: mkText("M1") },
-              { key: "m2", config: mkValue("psi") },
-            ],
-          }),
+          action: table.addCol({ index: 1, size: 60, cellTemplate }),
         },
         { name: "removeCol", action: table.removeCol({ key: "c0" }) },
         { name: "resizeRow", action: table.resizeRow({ key: "r0", size: 55 }) },
@@ -1007,7 +858,119 @@ describe("Table", () => {
             cell: { key: "a", config: mkValue("psi") },
           }),
         },
+        {
+          name: "eraseCells of every cell",
+          action: table.eraseCells({
+            cells: ["a", "b", "c", "d"],
+            template: textTemplate,
+          }),
+        },
       ])("$name round-trips", ({ action }) => roundTrip(action));
+    });
+
+    describe("undo after another session edits the table", () => {
+      const t = { ...cellTemplate, key: "t" };
+      // Stands for a cell that the undo makes.
+      const NEW = "new";
+
+      test.for<{
+        name: string;
+        action: table.Action;
+        remote: table.Action;
+        expected: string[][];
+      }>([
+        {
+          name: "a removed row when a column is gone",
+          action: table.removeRow({ key: "r0" }),
+          remote: table.removeCol({ key: "c1" }),
+          expected: [
+            ["a", "c"],
+            ["d", "f"],
+            ["g", "i"],
+          ],
+        },
+        {
+          name: "a removed row when the columns moved",
+          action: table.removeRow({ key: "r0" }),
+          remote: table.moveCol({ key: "c0", to: 2 }),
+          expected: [
+            ["b", "c", "a"],
+            ["e", "f", "d"],
+            ["h", "i", "g"],
+          ],
+        },
+        {
+          name: "a removed row when there is a new column",
+          action: table.removeRow({ key: "r0" }),
+          remote: table.addCol({ index: 0, size: 80, cellTemplate: t }),
+          expected: [
+            [NEW, "a", "b", "c"],
+            ["t-0000", "d", "e", "f"],
+            ["t-0001", "g", "h", "i"],
+          ],
+        },
+        {
+          name: "a removed column when a row is gone",
+          action: table.removeCol({ key: "c0" }),
+          remote: table.removeRow({ key: "r1" }),
+          expected: [
+            ["a", "b", "c"],
+            ["g", "h", "i"],
+          ],
+        },
+        {
+          name: "a removed column when the rows moved",
+          action: table.removeCol({ key: "c0" }),
+          remote: table.moveRow({ key: "r0", to: 2 }),
+          expected: [
+            ["d", "e", "f"],
+            ["g", "h", "i"],
+            ["a", "b", "c"],
+          ],
+        },
+        {
+          name: "a removed column when there is a new row",
+          action: table.removeCol({ key: "c0" }),
+          remote: table.addRow({ index: 0, size: 36, cellTemplate: t }),
+          expected: [
+            [NEW, "t-0000", "t-0001"],
+            ["a", "b", "c"],
+            ["d", "e", "f"],
+            ["g", "h", "i"],
+          ],
+        },
+        {
+          name: "an erased row when the columns moved",
+          action: table.eraseCells({ cells: ["a", "b", "c"], template: textTemplate }),
+          remote: table.moveCol({ key: "c0", to: 2 }),
+          expected: [
+            ["b", "c", "a"],
+            ["e", "f", "d"],
+            ["h", "i", "g"],
+          ],
+        },
+        {
+          name: "an erased row and column when the other columns moved",
+          action: table.eraseCells({
+            cells: ["a", "b", "c", "d", "g"],
+            template: textTemplate,
+          }),
+          remote: table.moveCol({ key: "c1", to: 1 }),
+          expected: [
+            ["a", "c", "b"],
+            ["d", "f", "e"],
+            ["g", "i", "h"],
+          ],
+        },
+      ])("brings back $name", ({ action, remote, expected }) => {
+        const before = createTable3x3();
+        const { next, inverse } = table.reduceAll(before, [action]);
+        const theirs = table.reduceAll(next, [remote]).next;
+        const { rows } = table.reduceAll(theirs, inverse).next;
+        const known = new Set(expected.flat());
+        const keys = rows.map((r) => keysOf(r).map((k) => (known.has(k) ? k : NEW)));
+        expect(keys).toEqual(expected);
+      });
     });
   });
 });
