@@ -30,6 +30,23 @@ const Latest = v0.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "can_bus"},
+		{Path: "entries.*.icd", Type: "icd"},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{
+			Path:     "entries.*.start_request.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.start_request.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "entries.*.requests.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.requests.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -51,6 +68,16 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v0.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "device", Type: "can_bus"},
+		{Path: "targets.*.icd", Type: "icd"},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 

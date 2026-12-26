@@ -33,6 +33,11 @@ const Latest = v4.Version
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+		{Path: "startup_parameters.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -96,6 +101,11 @@ func decodeReadConfig(
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
 	First:  v1.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.cmd_channel", Type: "channel"},
+		{Path: "channels.*.state_channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeWriteConfig,
 }
 

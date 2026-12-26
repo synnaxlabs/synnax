@@ -29,6 +29,53 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v7.Version
 
+// Links are the fields of an exported Table that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "rows.*.cells.*.config.fill_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.text_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.text_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"readout"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.enumeration",
+		Type:     "enumeration",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"readout", "select"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.staleness_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.staleness_color.type",
+		Variants: []string{"named"},
+	},
+	{Path: "rows.*.cells.*.config.sparkline.channels.*", Type: "channel"},
+	{
+		Path:     "rows.*.cells.*.config.command_channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"button", "switch", "setpoint", "select"},
+	},
+	{
+		Path:     "rows.*.cells.*.config.state_channel",
+		Type:     "channel",
+		Union:    "rows.*.cells.*.config.variant",
+		Variants: []string{"switch", "setpoint", "select"},
+	},
+}
+
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Table
 // shape and lifts it through the per-version migration chain to the current shape. A
 // version the ladder does not cover is rejected with a path-scoped validation error.

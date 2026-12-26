@@ -32,6 +32,10 @@ const Latest = v4.Version
 var AnalogReadConfigLadder = imex.Ladder[AnalogReadConfig]{
 	First:  v2.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ni_device"},
+	},
 	Decode: decodeAnalogReadConfig,
 }
 
@@ -77,6 +81,10 @@ func decodeAnalogReadConfig(
 var CounterReadConfigLadder = imex.Ladder[CounterReadConfig]{
 	First:  v2.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ni_device"},
+	},
 	Decode: decodeCounterReadConfig,
 }
 
@@ -122,6 +130,21 @@ func decodeCounterReadConfig(
 var AnalogWriteConfigLadder = imex.Ladder[AnalogWriteConfig]{
 	First:  v2.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.device", Type: "ni_device"},
+		{
+			Path:     "channels.*.cmd_channel",
+			Type:     "channel",
+			Union:    "channels.*.type",
+			Variants: []string{"ao_current", "ao_voltage"},
+		},
+		{
+			Path:     "channels.*.state_channel",
+			Type:     "channel",
+			Union:    "channels.*.type",
+			Variants: []string{"ao_current", "ao_voltage"},
+		},
+	},
 	Decode: decodeAnalogWriteConfig,
 }
 
@@ -167,6 +190,10 @@ func decodeAnalogWriteConfig(
 var DigitalReadConfigLadder = imex.Ladder[DigitalReadConfig]{
 	First:  v2.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ni_device"},
+	},
 	Decode: decodeDigitalReadConfig,
 }
 
@@ -212,6 +239,11 @@ func decodeDigitalReadConfig(
 var DigitalWriteConfigLadder = imex.Ladder[DigitalWriteConfig]{
 	First:  v2.Version,
 	Latest: Latest,
+	Links: []imex.Link{
+		{Path: "channels.*.cmd_channel", Type: "channel"},
+		{Path: "channels.*.state_channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ni_device"},
+	},
 	Decode: decodeDigitalWriteConfig,
 }
 

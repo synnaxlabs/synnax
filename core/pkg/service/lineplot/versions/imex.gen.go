@@ -28,6 +28,22 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v11.Version
 
+// Links are the fields of an exported LinePlot that name other records.
+var Links = []imex.Link{
+	{
+		Path:     "lines.*.color.key",
+		Type:     "color",
+		Union:    "lines.*.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rules.*.color.key",
+		Type:     "color",
+		Union:    "rules.*.color.type",
+		Variants: []string{"named"},
+	},
+}
+
 // autoDecodeEnvelope decodes a server-exported envelope as its version's LinePlot
 // shape and lifts it through the per-version migration chain to the current shape. A
 // version the ladder does not cover is rejected with a path-scoped validation error.
