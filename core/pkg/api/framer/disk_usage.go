@@ -117,13 +117,9 @@ func (s *Service) lookUp(
 	if err != nil {
 		return nil, err
 	}
-	keys = slices.Concat(keys, named).Unique()
-	if len(keys) == 0 {
-		return nil, nil
-	}
 	var channels []channel.Channel
 	if err = s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
+		Where(channel.MatchKeys(slices.Concat(keys, named)...)).
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return nil, err
