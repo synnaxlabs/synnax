@@ -25,6 +25,7 @@ export const DEFAULT_STATE = {
   overshoot: { x: 0, y: 0 },
   selectionStart: -1,
   selectionEnd: -1,
+  searchedTo: "",
 };
 
 const LINES = [

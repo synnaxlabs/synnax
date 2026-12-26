@@ -22,3 +22,13 @@
     z-index: 1;
     pointer-events: none;
 }
+
+/* The search covers lines of the log, so it hides what is under it. */
+.console-log__search {
+    border-radius: var(--pluto-border-radius);
+    background: var(--pluto-gray-l0);
+
+    & > :not(:first-child) {
+        padding: 0 1rem 0.5rem;
+    }
+}
