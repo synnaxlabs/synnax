@@ -66,7 +66,7 @@ var _ = Describe("References", Ordered, func() {
 
 	createTask := func(ctx SpecContext, typ string, cfg msgpack.EncodedJSON) task.Task {
 		GinkgoHelper()
-		t := task.Task{Name: typ, Type: typ, Config: cfg}
+		t := task.Task{Name: typ + "_" + uuid.New().String(), Type: typ, Config: cfg}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Task.NewWriter(tx).Create(ctx, &t)
 		})).To(Succeed())

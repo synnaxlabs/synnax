@@ -81,7 +81,7 @@ var _ = Describe("Duplicate names of an older release", func() {
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
 		stand = project.Project{Name: "stand_3"}
-		views = group.Group{Name: "Overview", Scope: resource.TypeSchematic}
+		views = group.Group{Name: "Overview"}
 		start(ctx, func(l *service.Layer) {
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := l.Project.NewWriter(tx).Create(ctx, &stand); err != nil {

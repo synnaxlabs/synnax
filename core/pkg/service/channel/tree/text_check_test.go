@@ -132,7 +132,7 @@ var _ = Describe("Check: text pass", Ordered, func() {
 			}
 			value.Channel = ch.Key()
 			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
+				Name:    UniqueChannelName(),
 				Project: &proj.Key,
 				Nodes: []schematic.Node{{
 					Key:    "value",

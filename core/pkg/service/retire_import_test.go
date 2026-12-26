@@ -497,7 +497,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			return importThroughRoute(
 				ctx, n, l, file("log_index_log"),
 				fmt.Sprintf(
-					`{"filename":"times.json","parent":"project:%s"}`,
+					`{"filename":"times.json","parent":"project:%s","rename_if_taken":true}`,
 					proj.Key,
 				),
 				grants,
