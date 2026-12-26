@@ -47,7 +47,6 @@ type indexes struct {
 	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsConfigChannel           *gorp.KeyReference[Key, *Table, channel.Key]
 	rowsCellsConfigEnumeration       *gorp.KeyReference[Key, *Table, enumeration.Key]
-	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsConfigSparklineChannels *gorp.KeyReference[Key, *Table, channel.Key]
 	rowsCellsConfigCommandChannel    *gorp.KeyReference[Key, *Table, channel.Key]
 	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, *Table, color.Key]
@@ -450,119 +449,6 @@ func newIndexes() indexes {
 								}
 							}
 							e.Rows[i7].Cells[i8].Config.Variant = v9
-						}
-					}
-				}
-				return nil
-			},
-		}),
-		rowsCellsConfigStalenessColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
-			Name:     "rows.cells.config.staleness_color.key",
-			Table:    "color",
-			OnDelete: gorp.Inline,
-			Kind:     gorp.Use,
-			Targets: func(e *Table) []color.Key {
-				var targets []color.Key
-				for _, v1 := range e.Rows {
-					for _, v2 := range v1.Cells {
-						switch v3 := v2.Config.Variant.(type) {
-						case ReadoutCellConfig:
-							if v3.StalenessColor != nil {
-								switch v4 := v3.StalenessColor.Variant.(type) {
-								case color.NamedRef:
-									if targets == nil {
-										targets = make([]color.Key, 0, len(e.Rows))
-									}
-									targets = append(targets, v4.Key)
-								}
-							}
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Table, t color.Key) []string {
-				for i17, v18 := range e.Rows {
-					for i19, v20 := range v18.Cells {
-						switch v21 := v20.Config.Variant.(type) {
-						case ReadoutCellConfig:
-							if v21.StalenessColor != nil {
-								switch v22 := v21.StalenessColor.Variant.(type) {
-								case color.NamedRef:
-									if v22.Key == t {
-										return []string{"rows", strconv.Itoa(i17), "cells", strconv.Itoa(i19), "config", "staleness_color", "key"}
-									}
-								}
-							}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Table, t color.Key) {
-				for i9 := range e.Rows {
-					for i10 := range e.Rows[i9].Cells {
-						switch v11 := e.Rows[i9].Cells[i10].Config.Variant.(type) {
-						case ReadoutCellConfig:
-							if v11.StalenessColor != nil {
-								if v12, ok := v11.StalenessColor.Variant.(color.NamedRef); ok && v12.Key == t {
-									v11.StalenessColor = nil
-								}
-							}
-							e.Rows[i9].Cells[i10].Config.Variant = v11
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Table,
-				to map[color.Key]color.Key,
-			) error {
-				for i13 := range e.Rows {
-					for i14 := range e.Rows[i13].Cells {
-						switch v15 := e.Rows[i13].Cells[i14].Config.Variant.(type) {
-						case ReadoutCellConfig:
-							if v15.StalenessColor != nil {
-								switch v16 := v15.StalenessColor.Variant.(type) {
-								case color.NamedRef:
-									if t, ok := to[v16.Key]; ok {
-										v16.Key = t
-									}
-									v15.StalenessColor.Variant = v16
-								}
-							}
-							e.Rows[i13].Cells[i14].Config.Variant = v15
-						}
-					}
-				}
-				return nil
-			},
-			Inline: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				e *Table,
-				t color.Key,
-			) error {
-				var target color.Named
-				if err := gorp.BindValue(
-					gorp.NewRetrieve[color.Key, *color.Named]().
-						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
-					&target,
-				).Exec(ctx, tx); err != nil {
-					return err
-				}
-				for i5 := range e.Rows {
-					for i6 := range e.Rows[i5].Cells {
-						switch v7 := e.Rows[i5].Cells[i6].Config.Variant.(type) {
-						case ReadoutCellConfig:
-							if v7.StalenessColor != nil {
-								if v8, ok := v7.StalenessColor.Variant.(color.NamedRef); ok && v8.Key == t {
-									v7.StalenessColor.Variant = target.Inline()
-								}
-							}
-							e.Rows[i5].Cells[i6].Config.Variant = v7
 						}
 					}
 				}
@@ -1677,7 +1563,6 @@ func (i indexes) references() []gorp.Reference[Key, *Table] {
 		i.rowsCellsConfigTextColorKey,
 		i.rowsCellsConfigChannel,
 		i.rowsCellsConfigEnumeration,
-		i.rowsCellsConfigStalenessColorKey,
 		i.rowsCellsConfigSparklineChannels,
 		i.rowsCellsConfigCommandChannel,
 		i.rowsCellsConfigFillColorKey,

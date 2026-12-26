@@ -152,7 +152,11 @@ describe("Cell.Readout kinds", () => {
   // canvas, and name returns what the page shows.
   const setup = async (
     config: Partial<table.ReadoutCellConfig>,
-    { cell = CELL, fill }: { cell?: box.Box; fill?: color.Color } = {},
+    {
+      cell = CELL,
+      fill,
+      borderRadius,
+    }: { cell?: box.Box; fill?: color.Color; borderRadius?: number } = {},
   ) => {
     let number = (): string | undefined => undefined;
     let numberColor = (): color.Color | undefined => undefined;
@@ -202,6 +206,7 @@ describe("Cell.Readout kinds", () => {
                   cellKey="c1"
                   box={cell}
                   fill={fill}
+                  borderRadius={borderRadius}
                   selected={false}
                   editable={false}
                   onSelect={vi.fn()}
@@ -221,6 +226,7 @@ describe("Cell.Readout kinds", () => {
     };
     return {
       find,
+      has: (selector: string) => container.querySelector(selector) != null,
       send: async (sample: number) => {
         await expect.poll(() => sources.has(channel)).toBe(true);
         sources.get(channel)?.setValue(sample);
@@ -325,8 +331,8 @@ describe("Cell.Readout kinds", () => {
     it("should show the text of a string channel", async () => {
       const channel = await createChannel(DataType.STRING);
       const s = await setup({ channel, units: "psi" });
-      await s.sendText("Chilldown");
-      await expectShown(s, { text: "Chilldown" });
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
     });
 
     it("should show dashes until text arrives", async () => {
@@ -346,19 +352,8 @@ describe("Cell.Readout kinds", () => {
       const channel = await createChannel(DataType.STRING);
       const names = await createNames(createEntry("Open", 1));
       const s = await setup({ channel, enumeration: names });
-      await s.sendText("Chilldown");
-      await expectShown(s, { text: "Chilldown" });
-    });
-
-    it("should take the staleness color once the text stops", async () => {
-      const channel = await createChannel(DataType.STRING);
-      const s = await setup({
-        channel,
-        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-        stalenessColor: { type: "fixed", value: RED },
-      });
-      await s.sendText("Chilldown");
-      await expect.poll(s.textColor).toEqual(RED);
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
     });
   });
 
@@ -453,18 +448,87 @@ describe("Cell.Readout kinds", () => {
       expect(() => s.find(".pluto-table__bar")).toThrow();
     });
 
-    it("should show the staleness color and fade the bar once samples stop", async () => {
+    it("should fade the bar once samples stop", async () => {
       const channel = await createChannel(DataType.UINT8);
       const names = await createNames(createEntry("Open", 1, { color: OPEN }));
       const s = await setup({
         channel,
         enumeration: names,
         stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-        stalenessColor: { type: "fixed", value: RED },
       });
       await s.send(1);
       await expect.poll(() => s.state().opacity).toBe(String(staleness.OPACITY));
-      expect(getComputedStyle(s.find("td .lyra-text")).color).toBe("rgb(255, 0, 0)");
+    });
+  });
+
+  describe("a stale value", () => {
+    const BADGE = ".pluto-stale-badge";
+    const STALE = { stalenessTimeout: TimeSpan.seconds(1).nanoseconds };
+
+    const waitForBadge = async (s: Setup): Promise<HTMLElement> => {
+      await expect.poll(() => s.has(BADGE), { timeout: 5000 }).toBe(true);
+      return s.find(BADGE);
+    };
+
+    it("should keep the color and the place of a number", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, units: "psi", ...STALE });
+      await s.send(12.34);
+      await expectShown(s, { number: "12.34", page: "psi" });
+      const look = () => ({ color: s.numberColor(), place: s.drawn() });
+      const live = look();
+      expect(s.has(BADGE)).toBe(false);
+      await waitForBadge(s);
+      expect(look()).toEqual(live);
+    });
+
+    it("should keep the color of a text", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup({ channel, ...STALE });
+      await s.sendText("Pressurize");
+      await expectShown(s, { text: "Pressurize" });
+      const live = s.textColor();
+      await waitForBadge(s);
+      expect(s.textColor()).toEqual(live);
+    });
+
+    it("should keep the color and the place of a name", async () => {
+      const channel = await createChannel(DataType.UINT8);
+      const names = await createNames(createEntry("Open", 1));
+      const s = await setup({ channel, enumeration: names, ...STALE });
+      await s.send(1);
+      await expectShown(s, { page: "Open" });
+      const look = () => {
+        const el = s.find("td .lyra-text");
+        const { color, opacity } = getComputedStyle(el);
+        return { color, opacity, place: box.construct(el) };
+      };
+      const live = look();
+      await waitForBadge(s);
+      expect(look()).toEqual(live);
+    });
+
+    it("should show the badge in the corner, above the text of a small cell", async () => {
+      const cell = box.construct(xy.ZERO, 72, 36);
+      const channel = await createChannel();
+      const s = await setup({ channel, ...STALE }, { cell, borderRadius: 4 });
+      await s.send(1);
+      const badge = box.construct(await waitForBadge(s));
+      const clock = box.construct(s.find(".pluto-stale-badge__icon"));
+      const { borderTopLeftRadius } = getComputedStyle(s.find(".pluto-table__stale"));
+      expect(box.topLeft(badge)).toEqual(box.topLeft(s.find("td")));
+      expect(borderTopLeftRadius).toBe("4px");
+      expect(box.height(clock)).toBeLessThan(box.height(badge));
+      const digits = THEME.typography.h5.size * THEME.sizes.base * 0.73;
+      expect(box.height(badge)).toBeLessThan((box.height(cell) - digits) / 2);
+    });
+
+    it("should let no fill through the badge", async () => {
+      const channel = await createChannel();
+      const s = await setup({ channel, ...STALE }, { fill: RED });
+      await s.send(1);
+      const { backgroundColor } = getComputedStyle(await waitForBadge(s));
+      expect(backgroundColor).toBe(resolve("var(--pluto-gray-l0)", "background-color"));
     });
   });
 
