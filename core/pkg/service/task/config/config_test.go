@@ -693,6 +693,7 @@ var _ = Describe("Service", func() {
 			ladder.Omit = []string{"arc_key"}
 			// Two stores of one record type cannot share a DB.
 			markedDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(markedDB.Run)
 			marked := MustOpen(config.OpenService(
 				ctx,
 				config.ServiceConfig[arctask.Config, *arctask.Config]{
