@@ -117,9 +117,9 @@ const (
 )
 
 // unreachedTypes are the resource types a bundle can hold that the walk over the
-// project's members never reaches, since no project holds a task or an Arc. A panel tab
-// is the only way one enters a bundle, and an import leaves each where its importer put
-// it rather than under the directory that held it.
+// project's members skips, so an export leaves out a task or an Arc of the project that
+// no panel shows. A panel tab is the only way one enters a bundle, and an import leaves
+// each where its importer put it rather than under the directory that held it.
 var unreachedTypes = set.New(
 	resource.TypeTask,
 	resource.TypeArc,
@@ -364,7 +364,8 @@ func (w *bundleWalk) children(
 	return w.svc.cfg.Resource.Retrieve(ctx, w.snap, everyRecord, ids...)
 }
 
-// ungrouped returns the groups and ungrouped members of the project with id.
+// ungrouped returns the groups and ungrouped members of the project with id, less those
+// of unreachedTypes.
 func (w *bundleWalk) ungrouped(
 	ctx context.Context,
 	id resource.ID,
@@ -379,7 +380,7 @@ func (w *bundleWalk) ungrouped(
 	}
 	var ids []resource.ID
 	for _, dep := range deps {
-		if !w.grouped.Contains(dep) {
+		if !w.grouped.Contains(dep) && !unreachedTypes.Contains(dep.Type) {
 			ids = append(ids, dep)
 		}
 	}
