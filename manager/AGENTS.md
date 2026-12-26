@@ -15,7 +15,8 @@ design.
 - `src-tauri/` (Rust) reads the state folder of the Core, asks the service manager of
   the system, and makes the changes. `src/` (React) only shows its snapshot. Neither one
   connects to the Core: take the `installation` types and parsers from
-  `@synnaxlabs/client`, never the client itself.
+  `@synnaxlabs/client`, and the words that the Console shows too from
+  `@synnaxlabs/client/installation/internal`, never the client itself.
 - The pages draw with Lyra only, never Pluto.
 - A change needs the Core on the other side: the control job on macOS, a
   `synnax service` command on Windows.

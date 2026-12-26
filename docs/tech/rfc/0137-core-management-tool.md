@@ -370,8 +370,9 @@ updates".
   may never stop.
 - **Allow again**: `synnax update retry`. The Core refuses a version whose update it
   undid. `update.json` then says that the version is refused, and the box with the
-  failure in the window has a button that allows it again. The command and the button
-  both remove that failure from `update.json`.
+  failure in the window has a button that allows it again. After **Dismiss**, the
+  version line has that button. The command and the button both remove that failure from
+  `update.json`.
 - **Go back**: `synnax update undo`. Today it needs a stopped Core, and asks in a
   terminal before it loses telemetry. For a service, it gains the stop and start of
   `synnax update`. The window reads the older version and the loss from `core.json`,
