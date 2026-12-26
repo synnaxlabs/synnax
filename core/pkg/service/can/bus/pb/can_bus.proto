@@ -80,7 +80,7 @@ message StatusDetails {
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 message Bus {
-  reserved 8, 9;
+  reserved 8, 9, 11;
   // key uniquely identifies the bus.
   string key = 1;
   // rack is the key of the rack whose Driver opens the bus.
@@ -129,6 +129,7 @@ message RackKeySet {
 
 // Where is a filter that selects CAN buses.
 message Where {
+  reserved 7;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

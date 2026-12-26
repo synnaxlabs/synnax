@@ -24,7 +24,7 @@ from tests.test_opcua_server import new_server as new_opcua_server
 from x import net
 
 
-class _Env:
+class Env:
     """The records a member needs: a rack and a project."""
 
     def __init__(self, client: sy.Synnax) -> None:
@@ -47,8 +47,8 @@ class _Env:
         return self.client.groups.create(str(uuid4()), scope=scope).key
 
 
-def _views(name: str) -> Callable[[_Env], tuple[Any, Any, sy.group.Key]]:
-    def create(e: _Env) -> tuple[Any, Any, sy.group.Key]:
+def _views(name: str) -> Callable[[Env], tuple[Any, Any, sy.group.Key]]:
+    def create(e: Env) -> tuple[Any, Any, sy.group.Key]:
         sub = getattr(e.client, name)
         return sub, sub.create(name="View", project=e.project.key), e.view_group()
 
@@ -56,9 +56,9 @@ def _views(name: str) -> Callable[[_Env], tuple[Any, Any, sy.group.Key]]:
 
 
 def _device(
-    name: str, create: Callable[[_Env], Any]
-) -> Callable[[_Env], tuple[Any, Any, sy.group.Key]]:
-    def build(e: _Env) -> tuple[Any, Any, sy.group.Key]:
+    name: str, create: Callable[[Env], Any]
+) -> Callable[[Env], tuple[Any, Any, sy.group.Key]]:
+    def build(e: Env) -> tuple[Any, Any, sy.group.Key]:
         sub = e.client
         for part in name.split("."):
             sub = getattr(sub, part)
@@ -67,7 +67,7 @@ def _device(
     return build
 
 
-def _create_sift(e: _Env) -> sift.environment.Environment:
+def _create_sift(e: Env) -> sift.environment.Environment:
     key = e.client.secrets.create(name="Sift API key", value="sift-key").key
     return e.client.sift.environments.create(
         sift.environment.Environment(
@@ -79,7 +79,7 @@ def _create_sift(e: _Env) -> sift.environment.Environment:
     )
 
 
-MEMBERS: dict[str, Callable[[_Env], tuple[Any, Any, sy.group.Key]]] = {
+MEMBERS: dict[str, Callable[[Env], tuple[Any, Any, sy.group.Key]]] = {
     "color": lambda e: (
         e.client.colors,
         e.client.colors.create(name=str(uuid4()), light="#FF0000"),
@@ -194,7 +194,7 @@ class TestSetGroup:
     @pytest.mark.parametrize("member", sorted(MEMBERS))
     def test_set_group(self, client: sy.Synnax, member: str) -> None:
         """Should move a record into a group and back out of it."""
-        sub, record, group = MEMBERS[member](_Env(client))
+        sub, record, group = MEMBERS[member](Env(client))
         # Device clients take the key as a positional argument only.
         get = sub.retrieve if member in DEVICES else lambda k: sub.retrieve(key=k)
         sub.set_group(record.key, group)
@@ -204,7 +204,7 @@ class TestSetGroup:
 
     def test_set_group_many(self, client: sy.Synnax) -> None:
         """Should move several records into a group in one call."""
-        e = _Env(client)
+        e = Env(client)
         group = e.view_group()
         logs = [client.logs.create(name=n, project=e.project.key) for n in "ab"]
         client.logs.set_group([log.key for log in logs], group)

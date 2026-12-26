@@ -1596,6 +1596,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Held:              auth.HeldTables(),
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
+		Carriers:          project.Carriers(),
 		Mirrors:           svcchannel.MirrorTables(),
 		Compound:          calculation.CompoundTables(),
 		Vouched:           secret.Vouched(cfg.Service.Certificate),
