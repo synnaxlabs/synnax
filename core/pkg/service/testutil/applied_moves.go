@@ -50,6 +50,8 @@ func DescribeTieredMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, 
 	ginkgo.GinkgoHelper()
 	return describeMoves(noun, nouns, moves, func(s *appliedMoves[K, E, A, W]) {
 		s.itMovesBetweenTiers()
+		s.itRejectsMissingProjects()
+		s.itMovesGroupsBetweenTiers()
 		s.itCreatesInTierOfGroup()
 		s.itDeletesWithProject()
 	})
@@ -290,7 +292,8 @@ func (s *appliedMoves[K, E, A, W]) itNeedsProject() {
 	)
 }
 
-// itMovesBetweenTiers adds the specs of moves between a project and the Core-wide part.
+// itMovesBetweenTiers adds the specs of an entry that moves between a project and the
+// Core-wide part.
 func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
 	ginkgo.GinkgoHelper()
 	ginkgo.It(
@@ -334,6 +337,11 @@ func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
 			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.BeNil())
 		},
 	)
+}
+
+// itRejectsMissingProjects adds the spec of a move into a project that does not exist.
+func (s *appliedMoves[K, E, A, W]) itRejectsMissingProjects() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should reject a project that does not exist",
 		func(ctx ginkgo.SpecContext) {
@@ -349,6 +357,12 @@ func (s *appliedMoves[K, E, A, W]) itMovesBetweenTiers() {
 			gomega.Expect(s.projectOf(ctx, s.target)).To(gomega.Equal(&s.m.Project))
 		},
 	)
+}
+
+// itMovesGroupsBetweenTiers adds the specs of a group that moves with its entries
+// between a project and the Core-wide part.
+func (s *appliedMoves[K, E, A, W]) itMovesGroupsBetweenTiers() {
+	ginkgo.GinkgoHelper()
 	ginkgo.It(
 		"Should move the "+s.nouns+" in a group out of its project and back",
 		func(ctx ginkgo.SpecContext) {
