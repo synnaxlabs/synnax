@@ -494,7 +494,7 @@ func (db *DB) readLogChannels(
 		lk := &logKey{
 			ch:     ch,
 			code:   telem.CodeOf(ch.DataType),
-			newDir: !db.engine.known(key),
+			newDir: !db.engine.state.Holds(key),
 		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
@@ -518,7 +518,7 @@ func (db *DB) readLogChannels(
 			w.clockKey = &logKey{
 				ch:     clock,
 				code:   telem.CodeOf(clock.DataType),
-				newDir: !db.engine.known(w.clock),
+				newDir: !db.engine.state.Holds(w.clock),
 			}
 		}
 	}
@@ -567,21 +567,6 @@ func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
 		}
 	}
 	return nil
-}
-
-// known reports whether the state holds a segment or a live part record of key.
-func (e *engine) known(key ChannelKey) bool {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false
-	}
-	if ch.Oldest != 0 {
-		return true
-	}
-	for range ch.All() {
-		return true
-	}
-	return false
 }
 
 // timedByOther reports whether key holds segments and none of them hold the stamps of

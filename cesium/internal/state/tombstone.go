@@ -1721,8 +1721,8 @@ func (s *State) endDeletes(records []log.Record, err error) {
 // sameLogged reports whether rec matches logged, the first record of the entry of a
 // delete. A claim keeps a second delete of a key from the range of the first, so no two
 // deletes in flight log a Tombstone of one key from one start. A claim of a clock, and
-// the lock of the DB around a Delete of keys, keep two deletes in flight from the
-// intent of one key.
+// the lock of the keys around a Delete, keep two deletes in flight from the intent of
+// one key.
 func sameLogged(logged, rec log.Record) bool {
 	switch r := rec.(type) {
 	case *log.Tombstone:

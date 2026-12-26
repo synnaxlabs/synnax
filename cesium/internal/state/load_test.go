@@ -255,6 +255,33 @@ var _ = Describe("Keys", func() {
 	})
 })
 
+var _ = Describe("Holds", func() {
+	It("Should tell a key with a segment or a live record in a part from the others",
+		func() {
+			s := MustSucceed(state.Open(
+				config(&appended{}),
+				sample(func(d *draft) { d.six = nil }),
+			))
+			run(s)
+			Expect(s.Settle()).To(Succeed())
+			Expect(s.Holds(5)).To(BeTrue())
+			Expect(s.Holds(6)).To(BeFalse())
+			Expect(s.Holds(9)).To(BeFalse())
+			Expect(s.Parted(
+				1,
+				nil,
+				[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
+				[]state.Part{{ID: 7}},
+				nil,
+				func(uint64) {},
+			)).To(Succeed())
+			Expect(s.Settle()).To(Succeed())
+			Expect(s.Channel(6).Len()).To(BeZero())
+			Expect(s.Holds(6)).To(BeTrue())
+		},
+	)
+})
+
 var _ = Describe("Cuts", func() {
 	It("Should count the Tombstones of a key in what readers see", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))

@@ -705,16 +705,6 @@ func (e *engine) partClocks(
 	}), nil
 }
 
-// reaches reports whether a pointer of ptrs holds a stamp in tr.
-func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
-	for _, p := range ptrs.All() {
-		if p.First < tr.End && p.Last >= tr.Start {
-			return true
-		}
-	}
-	return false
-}
-
 // readRangeDelete returns each key of keys once, the hidden clocks among clocks, and
 // the count of Drops that the state applied when it read the keys. A hidden clock with
 // a part that it cannot read counts as a clock (see isClock). It returns the error of a

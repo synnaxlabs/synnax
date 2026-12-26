@@ -93,7 +93,7 @@ func (db *DB) CopyUnusedStamps(
 			ErrPartReadFailed, "failed to find the end of an earlier copy",
 		))
 	}
-	if len(copied.stamps) == 0 && db.engine.known(to) {
+	if len(copied.stamps) == 0 && db.engine.state.Holds(to) {
 		return 0, channel.Wrap(to, errors.Wrapf(
 			validate.ErrValidation,
 			"a copy of the stamps of channel %d needs a channel that holds stamps",

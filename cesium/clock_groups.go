@@ -166,7 +166,8 @@ func (e *engine) clocksIn(key ChannelKey, tr telem.TimeRange) []ChannelKey {
 func memoryClocks(ch *state.Channel, tr telem.TimeRange) set.Set[ChannelKey] {
 	clocks := set.New[ChannelKey]()
 	for seg := range ch.All() {
-		if tr.IsZero() || reaches(seg.Pointers, tr) {
+		_, reaches := seg.Pointers.Reaching(tr.Start, tr.End-1)
+		if reaches || tr.IsZero() {
 			clocks.Add(seg.Clock)
 		}
 	}
