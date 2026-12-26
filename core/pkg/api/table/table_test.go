@@ -155,7 +155,7 @@ var _ = Describe("Delete", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		t = createTable(ctx, "Deleted")
+		t = createTable(ctx, uuid.New().String())
 	})
 	deleteAs := func(ctx SpecContext) (struct{}, error) {
 		return del(AuthedCtx(ctx, u), apitable.DeleteRequest{Keys: []table.Key{t.Key}})
@@ -211,7 +211,7 @@ var _ = Describe("Dispatch", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		t = createTable(ctx, "Dispatched")
+		t = createTable(ctx, uuid.New().String())
 	})
 	dispatchAs := func(ctx SpecContext) (apitable.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apitable.DispatchRequest{
@@ -228,7 +228,7 @@ var _ = Describe("Dispatch", func() {
 		func(ctx SpecContext) {
 			Expect(dispatchAs(ctx)).Error().
 				To(Denied(u, access.ActionUpdate, t.ResourceID()))
-			Expect(retrieveTable(ctx, t.Key).Name).To(Equal("Dispatched"))
+			Expect(retrieveTable(ctx, t.Key).Name).To(Equal(t.Name))
 		},
 	)
 	It("Should apply the actions with update on the table", func(ctx SpecContext) {
@@ -303,7 +303,7 @@ var _ = Describe("Create in a group", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = newCreator(ctx)
-			dest, g = CreateProjectGroup(ctx, db, svc, "Create destination")
+			dest, g = CreateProjectGroup(ctx, db, svc)
 		})
 		createIn := func(
 			ctx SpecContext,
@@ -383,9 +383,9 @@ var _ = Describe("Dispatch of a move", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = CreateUser(ctx, db, svc)
-		target = createTable(ctx, "Moved")
-		g = createGroup(ctx, "Source")
-		dest, destG = CreateProjectGroup(ctx, db, svc, "Destination")
+		target = createTable(ctx, uuid.New().String())
+		g = createGroup(ctx, uuid.New().String())
+		dest, destG = CreateProjectGroup(ctx, db, svc)
 		rec = &Recorder[table.Key, table.Action]{}
 	})
 	setGroup := func(k group.Key) table.Action {

@@ -337,11 +337,10 @@ describe("useForm", () => {
     await renderHookSuspended(() => Label.useForm({ query: { key } }), { wrapper });
 
   it("should show the cached label", async () => {
-    const name = `Nominal ${id.create()}`;
     const lbl = await createLabel();
     const { result } = await renderForm(lbl.key);
     expect(result.current.form.value()).toEqual({
-      name,
+      name: lbl.name,
       color: { type: "fixed", value: color.construct("#00FF00") },
     });
   });

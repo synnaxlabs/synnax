@@ -196,10 +196,10 @@ class TestRoleClient:
     def test_create_list(self, two_roles: list[sy.Role]) -> None:
         """Should create multiple roles."""
         assert len(two_roles) == 2
-        assert two_roles[0].name == "Admin"
+        assert two_roles[0].name.startswith("Admin ")
         assert two_roles[0].description == "Administrator role"
         assert two_roles[0].key is not None
-        assert two_roles[1].name == "Auditor"
+        assert two_roles[1].name.startswith("Auditor ")
         assert two_roles[1].description == "Read-only auditor role"
         assert two_roles[1].key is not None
 
@@ -299,7 +299,7 @@ class TestRoleClient:
         user = client.users.create(name=str(uuid.uuid4()), role=role.key)
         with pytest.raises(
             sy.ValidationError,
-            match=f"cannot delete role Held because user {user.name} uses it",
+            match=f"cannot delete role {role.name} because user {user.name} uses it",
         ):
             client.access.roles.delete(role.key)
         assert client.access.roles.retrieve(key=role.key).key == role.key

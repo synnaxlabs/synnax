@@ -24,7 +24,7 @@ import (
 
 // namedService is a service that keeps the names of its records unique.
 type namedService interface {
-	NumberDuplicateNames(context.Context, gorp.Tx) ([]group.Rename, error)
+	NumberDuplicateNames(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
 }
 
 // newDuplicateNameMigration returns a migration that gives a free name, such as

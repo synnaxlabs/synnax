@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -98,23 +99,26 @@ func SiblingError(err error) error {
 	), "name")
 }
 
+// vowelTypes holds the types whose words take "an".
+var vowelTypes = set.New(
+	resource.TypeEnumeration,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeHTTPServer,
+	resource.TypeICD,
+	resource.TypeMqttBroker,
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeRTSPCamera,
+)
+
 // kindOf returns the words for a record of type t, with their article.
 func kindOf(t resource.Type) string {
-	switch t {
-	case resource.TypeEnumeration,
-		resource.TypeEtherCATMaster,
-		resource.TypeEtherCATSlave,
-		resource.TypeHTTPServer,
-		resource.TypeICD,
-		resource.TypeMqttBroker,
-		resource.TypeNIChassis,
-		resource.TypeNIDevice,
-		resource.TypeOPCUAServer,
-		resource.TypeRTSPCamera:
+	if vowelTypes.Contains(t) {
 		return "an " + resource.Noun(t)
-	default:
-		return "a " + resource.Noun(t)
 	}
+	return "a " + resource.Noun(t)
 }
 
 // siblingIndex is the index of the names of the groups of one scope.
@@ -165,17 +169,16 @@ func siblingOf(g Group) (Sibling, bool) {
 		return s, true
 	}
 	var err error
-	switch g.Parent.Type {
-	case resource.TypeGroup:
+	if g.Parent.Type == resource.TypeGroup {
 		s.Parent, err = KeyFromResourceID(*g.Parent)
-	case resource.TypeProject:
-		s.Project, err = uuid.Parse(g.Parent.Key)
-	case resource.TypeRack:
-		s.Rack = g.Parent.Key
-	default:
-		return Sibling{}, false
+		return s, err == nil
 	}
-	return s, err == nil
+	if g.Parent.Type == resource.TypeProject {
+		s.Project, err = uuid.Parse(g.Parent.Key)
+		return s, err == nil
+	}
+	s.Rack = g.Parent.Key
+	return s, g.Parent.Type == resource.TypeRack
 }
 
 // named returns the table of the groups of scope. A scope with no index has no unique

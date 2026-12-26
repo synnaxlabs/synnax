@@ -224,8 +224,9 @@ describe("queries", () => {
         { wrapper },
       );
       expect(result.current).toEqual(named);
-      await act(async () => await renameRemotely(named.key, "Anomaly"));
-      await waitFor(() => expect(result.current.name).toBe("Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(named.key, renamed));
+      await waitFor(() => expect(result.current.name).toBe(renamed));
     });
   });
 
@@ -237,9 +238,10 @@ describe("queries", () => {
         { wrapper },
       );
       expect(result.current).toEqual([a, b]);
-      await act(async () => await renameRemotely(a.key, "Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(a.key, renamed));
       await waitFor(() =>
-        expect(result.current.map((n) => n.name)).toEqual(["Anomaly", b.name]),
+        expect(result.current.map((n) => n.name)).toEqual([renamed, b.name]),
       );
     });
   });
@@ -257,9 +259,10 @@ describe("queries", () => {
       );
       act(() => result.current.more());
       await waitFor(() => expect(result.current.data).toEqual([named.key]));
-      await act(async () => await renameRemotely(named.key, "Anomaly"));
+      const renamed = `Anomaly ${id.create()}`;
+      await act(async () => await renameRemotely(named.key, renamed));
       await waitFor(() =>
-        expect(result.current.getItem(named.key)?.name).toBe("Anomaly"),
+        expect(result.current.getItem(named.key)?.name).toBe(renamed),
       );
     });
   });
@@ -308,7 +311,9 @@ describe("queries", () => {
       await act(async () => {
         await result.current.updateAsync({ name, light: "#FF0000", position });
       });
-      expect(result.current.data?.name).toBe(`${name} (1)`);
+      expect(result.current.variant).toEqual("success");
+      const numbered = `${name} (1)`;
+      expect((await createTestClient().colors.retrieve(numbered)).name).toBe(numbered);
     });
 
     it("should keep a given position", async () => {

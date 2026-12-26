@@ -58,50 +58,35 @@ func ParseUUIDKey(id ID) (uuid.UUID, error) {
 	return key, nil
 }
 
+// nouns holds the words for each type whose own spelling is not its words.
+var nouns = map[Type]string{
+	TypeCANBus:          "CAN bus",
+	TypeEtherCATMaster:  "EtherCAT master",
+	TypeEtherCATSlave:   "EtherCAT slave",
+	TypeHTTPServer:      "HTTP server",
+	TypeICD:             "ICD",
+	TypeKafkaCluster:    "Kafka cluster",
+	TypeLabjackDevice:   "LabJack device",
+	TypeLineplot:        "line plot",
+	TypeLogixController: "Logix controller",
+	TypeModbusServer:    "Modbus server",
+	TypeMqttBroker:      "MQTT broker",
+	TypeNIChassis:       "NI chassis",
+	TypeNIDevice:        "NI device",
+	TypeOPCUAServer:     "OPC UA server",
+	TypeRTSPCamera:      "RTSP camera",
+	TypeSiftEnvironment: "Sift environment",
+	TypeTCPServer:       "TCP server",
+	TypeUDPSocket:       "UDP socket",
+	TypeWebsocketServer: "WebSocket server",
+}
+
 // Noun returns the words for a record of type t, such as "line plot".
 func Noun(t Type) string {
-	switch t {
-	case TypeCANBus:
-		return "CAN bus"
-	case TypeEtherCATMaster:
-		return "EtherCAT master"
-	case TypeEtherCATSlave:
-		return "EtherCAT slave"
-	case TypeHTTPServer:
-		return "HTTP server"
-	case TypeICD:
-		return "ICD"
-	case TypeKafkaCluster:
-		return "Kafka cluster"
-	case TypeLabjackDevice:
-		return "LabJack device"
-	case TypeLineplot:
-		return "line plot"
-	case TypeLogixController:
-		return "Logix controller"
-	case TypeModbusServer:
-		return "Modbus server"
-	case TypeMqttBroker:
-		return "MQTT broker"
-	case TypeNIChassis:
-		return "NI chassis"
-	case TypeNIDevice:
-		return "NI device"
-	case TypeOPCUAServer:
-		return "OPC UA server"
-	case TypeRTSPCamera:
-		return "RTSP camera"
-	case TypeSiftEnvironment:
-		return "Sift environment"
-	case TypeTCPServer:
-		return "TCP server"
-	case TypeUDPSocket:
-		return "UDP socket"
-	case TypeWebsocketServer:
-		return "WebSocket server"
-	default:
-		return strings.ReplaceAll(string(t), "_", " ")
+	if noun, ok := nouns[t]; ok {
+		return noun
 	}
+	return strings.ReplaceAll(string(t), "_", " ")
 }
 
 // Dependents returns the ID of every record that references the entry of table with

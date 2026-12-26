@@ -172,6 +172,27 @@ var _ = Describe("Built-in named colors", func() {
 		},
 	)
 
+	It("Should keep the name of a built-in when it numbers duplicates", func(
+		ctx SpecContext,
+	) {
+		svc := open(ctx)
+		// A lower key than that of each built-in.
+		key := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+		mine := color.Named{
+			Key:   key,
+			Name:  "Series 1",
+			Group: new(MustSucceed(palette(ctx)).Key),
+		}
+		Expect(gorp.WrapWriter[color.Key, *color.Named](db).Set(ctx, &mine)).
+			To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(svc.NumberDuplicateNames(ctx, tx)).To(Equal([]group.Rename{
+				{ID: color.ResourceID(key), From: "Series 1", To: "Series 1 (1)"},
+			}))
+			return nil
+		})).To(Succeed())
+	})
+
 	It("Should refuse to delete a built-in", func(ctx SpecContext) {
 		svc := open(ctx)
 		first := byName(series(ctx, svc), "Series 1")

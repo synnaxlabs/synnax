@@ -152,7 +152,7 @@ var _ = Describe("Import", func() {
 	) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, logType)
-		Expect(importBundle(importCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(importCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(deniedOnType(u, access.ActionCreate, resource.TypeProject))
 	})
 	It("Should reject the request when create is granted on the project alone", func(
@@ -160,7 +160,7 @@ var _ = Describe("Import", func() {
 	) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
-		Expect(importBundle(importCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(importCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(deniedOnType(u, access.ActionCreate, resource.TypeLog))
 	})
 	It("Should import a member into a new folder with create on every kind", func(
@@ -209,7 +209,7 @@ var _ = Describe("Import", func() {
 	It("Should reject a request with no params", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
-		Expect(importBundle(AuthedCtx(ctx, u), newBundle("Imported"))).Error().
+		Expect(importBundle(AuthedCtx(ctx, u), newBundle(uuid.New().String()))).Error().
 			To(MatchError(ContainSubstring("params")))
 	})
 	It("Should reject an invalid bundle before any access check", func(

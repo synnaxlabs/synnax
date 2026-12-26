@@ -1386,17 +1386,21 @@ var _ = Describe("Imported v13 state overrides", func() {
 			// The upgrade took the names that the import gives, so each name that the
 			// import makes ends in this number.
 			const number = " (1)"
-			outcome := func(l look, enumeration string) string {
+			outcome := func(l look) string {
 				switch {
 				case l.symbol.Key != sym.Key:
 					return "copy"
-				case l.entries.Name != enumeration:
+				case l.entries.Name != sym.Name:
 					return "enumeration"
 				}
 				return "symbol"
 			}
-			Expect(outcome(upgraded, sym.Name)).To(Equal(want))
-			Expect(outcome(imported, sym.Name+number)).To(Equal(want))
+			Expect(outcome(upgraded)).To(Equal(want))
+			Expect(outcome(imported)).To(Equal(want))
+			if want == "symbol" {
+				Expect(imported.entries).To(Equal(upgraded.entries))
+				return
+			}
 			if want == "copy" {
 				Expect(imported.symbol.Key).ToNot(Equal(upgraded.symbol.Key))
 				Expect(imported.symbol.Name).To(Equal(upgraded.symbol.Name + number))

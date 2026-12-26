@@ -455,7 +455,7 @@ var _ = Describe("Write", func() {
 			key := uuid.New()
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
-					l := label.Label{Key: key, Name: source.Name, Color: labelColor}
+					l := label.Label{Key: key, Name: key.String(), Color: labelColor}
 					return svc.Label.NewWriter(tx).Create(ctx, &l)
 				},
 				sources: []resource.ID{source.ResourceID()},
@@ -1305,8 +1305,8 @@ var _ = Describe("Carried records", func() {
 				rack.IntegrationNI, rack.IntegrationEtherCAT,
 			},
 		}
-		stand3 = project.Project{Name: "stand_3 " + uuid.New().String()}
-		stand4 = project.Project{Name: "stand_4 " + uuid.New().String()}
+		stand3 = project.Project{Name: uuid.New().String()}
+		stand4 = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
@@ -2126,7 +2126,7 @@ var _ = Describe("WriteUnchecked", func() {
 				err := svc.Label.NewWriter(tx).Create(ctx, &l)
 				return l, err
 			},
-		)(ctx, label.Label{Name: "label", Color: labelColor}))
+		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor}))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())
 	})
 	It("Should roll back the writes and return a zero response on an error", func(
@@ -2144,7 +2144,7 @@ var _ = Describe("WriteUnchecked", func() {
 				created = l
 				return l, failed
 			},
-		)(ctx, label.Label{Name: "label", Color: labelColor})).Error().To(MatchError(failed))
+		)(ctx, label.Label{Name: uuid.New().String(), Color: labelColor})).Error().To(MatchError(failed))
 		Expect(created.Key).ToNot(BeZero())
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
 	})

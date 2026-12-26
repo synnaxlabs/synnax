@@ -32,6 +32,7 @@ var _ = Describe("Create with a taken name", func() {
 			ctx, db, svc, u, access.AllActions,
 			resource.ID{Type: resource.TypeCertificate},
 			resource.ID{Type: resource.TypeSecret},
+			resource.ID{Type: resource.TypeStatus},
 		)
 		certPEM, keyPEM := certtestutil.NewPair()
 		res, err := create(apitestutil.AuthedCtx(ctx, u), apicertificate.CreateRequest{

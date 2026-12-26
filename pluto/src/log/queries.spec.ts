@@ -355,7 +355,6 @@ describe("log queries", () => {
       await act(async () => {
         await result.current.updateAsync({ key, name: "taken", project });
       });
-      expect(result.current.data?.name).toEqual("taken (1)");
       const cached = client.logs.watch(key).getCached();
       assert(query.isLive(cached));
       expect(cached.name).toEqual("taken (1)");

@@ -252,7 +252,8 @@ var _ = Describe("NamedTable", func() {
 		// renames and the names stored after them, by key.
 		number := func(
 			ctx context.Context,
-			entries ...*view,
+			entries []*view,
+			builtins ...string,
 		) ([]group.Rename, map[string]string) {
 			GinkgoHelper()
 			Expect(
@@ -263,7 +264,7 @@ var _ = Describe("NamedTable", func() {
 			var renames []group.Rename
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				var err error
-				renames, err = views.NumberDuplicates(ctx, tx)
+				renames, err = views.NumberDuplicates(ctx, tx, builtins...)
 				return err
 			})).To(Succeed())
 			var stored []view
@@ -287,12 +288,12 @@ var _ = Describe("NamedTable", func() {
 		It(
 			"Should number each record after the first at a place",
 			func(ctx SpecContext) {
-				renames, names := number(ctx,
-					&view{Key: "1", Name: "Overview", Group: folder},
-					&view{Key: "2", Name: "Overview", Group: folder},
-					&view{Key: "3", Name: "Overview", Group: folder},
-					&view{Key: "4", Name: "Overview", Project: stand3},
-				)
+				renames, names := number(ctx, []*view{
+					{Key: "1", Name: "Overview", Group: folder},
+					{Key: "2", Name: "Overview", Group: folder},
+					{Key: "3", Name: "Overview", Group: folder},
+					{Key: "4", Name: "Overview", Project: stand3},
+				})
 				Expect(renames).To(Equal([]group.Rename{
 					rename("2", "Overview", "Overview (1)"),
 					rename("3", "Overview", "Overview (2)"),
@@ -309,24 +310,37 @@ var _ = Describe("NamedTable", func() {
 		It("Should keep the name of a Core-wide record over one in a project", func(
 			ctx SpecContext,
 		) {
-			_, names := number(ctx,
-				&view{Key: "1", Name: "Overview", Project: stand3},
-				&view{Key: "2", Name: "Overview", Project: stand4},
-				&view{Key: "3", Name: "Overview"},
-			)
+			_, names := number(ctx, []*view{
+				{Key: "1", Name: "Overview", Project: stand3},
+				{Key: "2", Name: "Overview", Project: stand4},
+				{Key: "3", Name: "Overview"},
+			})
 			Expect(names).To(Equal(map[string]string{
 				"1": "Overview (1)", "2": "Overview (1)", "3": "Overview",
+			}))
+		})
+
+		It("Should keep the name of a built-in over any other record", func(
+			ctx SpecContext,
+		) {
+			_, names := number(ctx, []*view{
+				{Key: "1", Name: "Valve"},
+				{Key: "2", Name: "Valve", Project: stand3},
+				{Key: "3", Name: "Valve"},
+			}, "3")
+			Expect(names).To(Equal(map[string]string{
+				"1": "Valve (1)", "2": "Valve (1)", "3": "Valve",
 			}))
 		})
 
 		It(
 			"Should give no record a number that another one holds",
 			func(ctx SpecContext) {
-				_, names := number(ctx,
-					&view{Key: "1", Name: "Overview"},
-					&view{Key: "2", Name: "Overview"},
-					&view{Key: "3", Name: "Overview (1)"},
-				)
+				_, names := number(ctx, []*view{
+					{Key: "1", Name: "Overview"},
+					{Key: "2", Name: "Overview"},
+					{Key: "3", Name: "Overview (1)"},
+				})
 				Expect(names).To(Equal(map[string]string{
 					"1": "Overview", "2": "Overview (2)", "3": "Overview (1)",
 				}))
@@ -334,12 +348,12 @@ var _ = Describe("NamedTable", func() {
 		)
 
 		It("Should leave unique names and drafts as they are", func(ctx SpecContext) {
-			renames, names := number(ctx,
-				&view{Key: "1", Name: "Overview"},
-				&view{Key: "2", Name: "Overview", Draft: true},
-				&view{Key: "3", Name: "Pumps", Project: stand3},
-				&view{Key: "4", Name: "Pumps", Project: stand4},
-			)
+			renames, names := number(ctx, []*view{
+				{Key: "1", Name: "Overview"},
+				{Key: "2", Name: "Overview", Draft: true},
+				{Key: "3", Name: "Pumps", Project: stand3},
+				{Key: "4", Name: "Pumps", Project: stand4},
+			})
 			Expect(renames).To(BeEmpty())
 			Expect(names).To(Equal(map[string]string{
 				"1": "Overview", "2": "Overview", "3": "Pumps", "4": "Pumps",

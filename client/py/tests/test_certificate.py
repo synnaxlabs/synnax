@@ -254,8 +254,8 @@ class TestCertificate:
         assert c.private_key is not None
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete secret In use private key because certificate "
-            r"In use uses it as its private_key$",
+            match=f"^cannot delete secret {c.name} private key because certificate "
+            f"{c.name} uses it as its private_key$",
         ):
             client.secrets.delete(c.private_key)
         assert client.secrets.retrieve(key=c.private_key).key == c.private_key

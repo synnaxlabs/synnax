@@ -45,7 +45,7 @@ var _ = Describe("Task commands", func() {
 		t := task.Task{
 			Type:   taskType,
 			Rack:   new(r.Key),
-			Name:   "Scanner",
+			Name:   uuid.New().String(),
 			Config: msgpack.EncodedJSON{},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -266,7 +267,9 @@ var _ = Describe("Duplicate names of an older release", func() {
 				return &color.Named{Key: k, Name: name, Light: xcolor.Color{A: 255}}
 			}),
 			storeTwins(ctx, n.DB, func(k task.Key) *task.Task {
-				return &task.Task{Key: k, Name: name, Type: "labjack_read"}
+				Expect(gorp.WrapWriter[uuid.UUID, *pagerduty.TaskConfig](n.DB).
+					Set(ctx, &pagerduty.TaskConfig{Key: k})).To(Succeed())
+				return &task.Task{Key: k, Name: name, Type: pagerduty.AlertTaskType}
 			}),
 			storeTwins(ctx, n.DB, func(k label.Key) *label.Label {
 				return &label.Label{
