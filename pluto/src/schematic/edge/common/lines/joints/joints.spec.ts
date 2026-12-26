@@ -35,7 +35,7 @@ const TAPER = 6;
 
 /** corners reads the corners of a patch outline. */
 const corners = (d: string): xy.XY[] =>
-  [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => ({
+  [...d.matchAll(/(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)/g)].map(([, x, y]) => ({
     x: Number(x),
     y: Number(y),
   }));
@@ -314,19 +314,26 @@ describe("bridge", () => {
   const over = tube("o", 10, { x: 0, y: 50 }, { x: 100, y: 50 });
 
   it("should cut a box across the line passed over, clear of each side", () => {
-    const d = joints.bridge(over, {
+    const patch = joints.bridge(over, {
       at: { x: 50, y: 50 },
       under: 10,
       direction: { x: 0, y: 1 },
     });
-    expect(d).toBe("M44,42L56,42L56,58L44,58Z");
+    expect(patch).toEqual([
+      { x: 44, y: 42 },
+      { x: 56, y: 42 },
+      { x: 56, y: 58 },
+      { x: 44, y: 58 },
+    ]);
   });
 
   it("should run the sides of the cut along a line passed over at a slant", () => {
     const direction = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
-    const [a, b, c, d] = corners(
-      joints.bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }),
-    );
+    const [a, b, c, d] = joints.bridge(over, {
+      at: { x: 50, y: 50 },
+      under: 10,
+      direction,
+    });
     expect([a.y, b.y, c.y, d.y]).toEqual([42, 42, 58, 58]);
     expect(c.x - b.x).toBeCloseTo(c.y - b.y);
     expect(d.x - a.x).toBeCloseTo(d.y - a.y);
@@ -336,20 +343,60 @@ describe("bridge", () => {
   it("should wind every cut the same way", () => {
     const back = tube("o", 10, { x: 100, y: 50 }, { x: 0, y: 50 });
     const at = { x: 50, y: 50 };
-    const area = (d: string): number => {
-      const p = corners(d);
-      return p.reduce((s, q, i) => {
+    const area = (p: xy.XY[]): number =>
+      p.reduce((s, q, i) => {
         const r = p[(i + 1) % p.length];
         return s + q.x * r.y - r.x * q.y;
       }, 0);
-    };
     const up = { x: 0, y: -1 };
     const down = { x: 0, y: 1 };
     const signs = [
       joints.bridge(over, { at, under: 10, direction: down }),
       joints.bridge(over, { at, under: 10, direction: up }),
       joints.bridge(back, { at, under: 10, direction: down }),
-    ].map((d) => Math.sign(area(d)));
+    ].map((p) => Math.sign(area(p)));
     expect(new Set(signs).size).toBe(1);
+  });
+});
+
+describe("cover", () => {
+  const patch = (x: number, y: number, slant = 0): xy.XY[] => [
+    { x, y },
+    { x: x + 12, y },
+    { x: x + 12 + slant, y: y + 16 },
+    { x: x + slant, y: y + 16 },
+  ];
+  const inside = (d: string, at: xy.XY): number =>
+    d.split("Z").filter((part) => {
+      const p = corners(part);
+      return (
+        p.length > 0 &&
+        p.every((a, i) => {
+          const b = p[(i + 1) % p.length];
+          return (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x) > 0;
+        })
+      );
+    }).length;
+
+  it("should draw patches that stay apart or only touch as they are", () => {
+    expect(joints.cover([patch(0, 0), patch(12, 0), patch(40, 0)])).toBe(
+      "M0,0L12,0L12,16L0,16ZM12,0L24,0L24,16L12,16ZM40,0L52,0L52,16L40,16Z",
+    );
+  });
+
+  it("should draw a patch once however many copies of it there are", () => {
+    const copies = Array.from({ length: 40 }, () => patch(0, 0));
+    expect(joints.cover(copies)).toBe("M0,0L12,0L12,16L0,16Z");
+  });
+
+  it("should cover each point of patches that overlap exactly once", () => {
+    const patches = [patch(0, 0), patch(5, 3, 9), patch(8, -6, -7), patch(3, 9)];
+    const d = joints.cover(patches);
+    for (let x = -10.37; x < 40; x += 1.13)
+      for (let y = -10.61; y < 40; y += 1.17) {
+        const at = { x, y };
+        const covered = patches.some((p) => inside(joints.cover([p]), at) > 0);
+        expect(inside(d, at)).toBe(covered ? 1 : 0);
+      }
   });
 });
