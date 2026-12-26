@@ -11,19 +11,20 @@ package state
 
 import "context"
 
-// asked is a request that answers done with what f returns once it ran.
-type asked struct {
+// askRequest is a request that answers done with what f returns once it ran.
+type askRequest struct {
 	f    func() error
 	done chan error
 }
 
-func (r *asked) run(*State) { r.done <- r.f() }
+func (r *askRequest) run(*State) { r.done <- r.f() }
 
-func (r *asked) fail(err error) { r.done <- err }
+func (r *askRequest) fail(err error) { r.done <- err }
 
 // ask runs f on the owner and returns its error, or that of a failed or closed state.
+// Once it returns, f has ended or never runs, so f may set variables of the caller.
 func (s *State) ask(f func() error) error {
-	r := &asked{f: f, done: make(chan error, 1)}
+	r := &askRequest{f: f, done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {
 		return err
 	}
@@ -32,7 +33,7 @@ func (s *State) ask(f func() error) error {
 
 // ask is State.ask with the answers of w.
 func (w *Writer) ask(f func() error) error {
-	return w.call(&asked{f: f, done: w.done})
+	return w.call(&askRequest{f: f, done: w.done})
 }
 
 // retry calls try until it returns no released channel, and returns its error. It waits
@@ -67,7 +68,7 @@ func (s *State) admitted(
 ) error {
 	return s.retry(ctx, func() (released <-chan struct{}, err error) {
 		step := func() error {
-			return waitFor(ctx, s, &asked{done: done, f: func() (err error) {
+			return waitFor(ctx, s, &askRequest{done: done, f: func() (err error) {
 				released, err = f()
 				return err
 			}}, done)

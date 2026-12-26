@@ -53,7 +53,7 @@ func (s *State) PickClocks(
 ) ([]uint32, error) {
 	var clocks []uint32
 	done := make(chan error, 1)
-	err := waitFor(ctx, s, &asked{done: done, f: func() (err error) {
+	err := waitFor(ctx, s, &askRequest{done: done, f: func() (err error) {
 		clocks, err = s.core.pickClocks(groups, taken, offers, start, idle)
 		return err
 	}}, done)

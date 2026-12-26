@@ -965,6 +965,9 @@ func (w *Writer) Commit(
 		}
 		err := w.s.preloaded(&w.pre, func() error { return w.call(&w.commit) })
 		w.commit.withheld, w.commit.commits = nil, nil
+		if err == nil {
+			return nil, nil
+		}
 		if deleting, ok := errors.AsType[deletingError](err); ok {
 			return deleting.released, nil
 		}
