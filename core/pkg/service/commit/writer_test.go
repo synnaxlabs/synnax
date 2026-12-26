@@ -86,6 +86,21 @@ var _ = Describe("Writer", func() {
 			}}))
 		})
 
+		It("Should replace the key and the time that the caller gives", func(
+			ctx SpecContext,
+		) {
+			stand3 := createProject(ctx)
+			c := set(ctx, commit.Commit{
+				Key:     uuid.New(),
+				Project: stand3,
+				Hash:    hashA,
+				Time:    telem.TimeStamp(telem.Second),
+			})
+			Expect(c.Key).To(Equal(*stand3))
+			Expect(c.Time).To(Equal(telem.NewTimeStamp(clock.Now())))
+			Expect(retrieve(ctx, stand3)).To(Equal(c))
+		})
+
 		It("Should take the hash of a SHA-256 repository", func(ctx SpecContext) {
 			hash := strings.Repeat("0a", 32)
 			set(ctx, commit.Commit{Hash: hash})

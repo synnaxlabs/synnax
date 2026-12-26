@@ -337,7 +337,7 @@ type Layer struct {
 	KV *kv.Service
 	// Project is for working with Projects.
 	Project *project.Service
-	// Commit is for working with the commit that each project last applied.
+	// Commit is for working with the commit that each unit last applied.
 	Commit *commit.Service
 	// Bundle exports and imports projects as bundles.
 	Bundle *bundle.Service

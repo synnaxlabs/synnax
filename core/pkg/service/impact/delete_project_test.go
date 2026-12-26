@@ -190,8 +190,8 @@ var _ = Describe("Delete of a project", Ordered, func() {
 			ctx, db, []resource.ID{id}, impact.PlanOptions{},
 		))
 		Expect(effects(plan)).To(SatisfyAll(
-			HaveKeyWithValue(commit.ResourceID(applied.Key), impact.EffectCascade),
-			Not(HaveKey(commit.ResourceID(other.Key))),
+			HaveKeyWithValue(applied.ResourceID(), impact.EffectCascade),
+			Not(HaveKey(other.ResourceID())),
 		))
 		Expect(apply(ctx, id, impact.ApplyOptions{Token: plan.Token})).To(Succeed())
 		var left []commit.Commit
