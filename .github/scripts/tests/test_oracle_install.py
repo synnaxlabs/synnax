@@ -33,6 +33,21 @@ case $1 in
 esac
 """
 
+# Acts like macOS mktemp on every host: fills only trailing X's, so another template
+# names one literal file, and fails when the file exists.
+MKTEMP = """#!/usr/bin/env bash
+stem=$1 suffix=""
+while [[ $stem == *X ]]; do
+    stem=${stem%X}
+    suffix+=$((RANDOM % 10))
+done
+if ! (set -o noclobber && : > "$stem$suffix") 2> /dev/null; then
+    echo "mktemp: mkstemp failed on $stem$suffix: File exists" >&2
+    exit 1
+fi
+echo "$stem$suffix"
+"""
+
 # Logs each wait, then waits.
 SLEEP = """#!/usr/bin/env bash
 echo "$*" >> "$SLEEPS"
@@ -67,11 +82,12 @@ def one_at_a_time(marks: list[str]) -> list[str]:
 
 
 class Harness:
-    """A stub go and a stub sleep first on PATH, and a temporary directory for the lock
-    and the temp logs of each install."""
+    """Stubs of go, mktemp, and sleep first on PATH, and a temporary directory for the
+    lock and the temp logs of each install."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = write_stubs(path / "bin", {"go": GO, "sleep": SLEEP})
+        stubs = {"go": GO, "mktemp": MKTEMP, "sleep": SLEEP}
+        bin_dir = write_stubs(path / "bin", stubs)
         self.path = path
         self.tmp = path / "tmp"
         self.tmp.mkdir()
