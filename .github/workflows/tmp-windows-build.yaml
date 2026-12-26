@@ -1,0 +1,129 @@
+# Temporary: builds two test installers of the Core for a check by hand.
+name: Temporary - Windows test installers
+
+on:
+  push:
+    branches: [tmp-windows-check]
+    paths: [.github/workflows/tmp-windows-build.yaml]
+
+permissions:
+  contents: read
+
+jobs:
+  tool:
+    uses: ./.github/workflows/build.manager.yaml
+    with:
+      os: windows
+      version: 0.900.0
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: .github/scripts/stamp_versions.sh ts 0.900.0
+      - env:
+          NODE_OPTIONS: --max_old_space_size=8192
+          SYNNAX_TS_ENV: prod
+        run: pnpm build:console-vite
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: web
+          path: console/dist
+          retention-days: 3
+          if-no-files-found: error
+
+  cores:
+    needs: [tool, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+      - id: go
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go.outputs.build }}
+            ${{ steps.go.outputs.modules }}
+          key: go-cross-windows-core-none
+          restore-keys: go-cross-windows-core-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-manager-windows
+          path: ${{ runner.temp }}/tool
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: web
+          path: core/pkg/console/dist
+      - working-directory: core
+        env:
+          CGO_ENABLED: 0
+          GOARCH: amd64
+          GOOS: windows
+          MANAGER_ENABLED: true
+          CONSOLE_ENABLED: true
+          OUT: ${{ runner.temp }}/cores
+          TOOL: ${{ runner.temp }}/tool
+        run: |
+          mkdir "$TOOL/files"
+          tar -xzf "$TOOL/manager.tar.gz" -C "$TOOL/files"
+          for version in 0.900.0 0.900.1; do
+            printf '%s' "$version" > "$TOOL/files/version"
+            tar -czf pkg/manager/assets/manager.tar.gz -C "$TOOL/files" .
+            ./require-assets.sh
+            ./go.sh build -ldflags="-w -s -X github.com/synnaxlabs/synnax/pkg/version.version=$version" \
+              -o "$OUT/synnax-v$version.exe" .
+          done
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cores
+          path: ${{ runner.temp }}/cores
+          retention-days: 3
+          if-no-files-found: error
+
+  installers:
+    needs: cores
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: cores
+          path: ${{ runner.temp }}/cores
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($version in "0.900.0", "0.900.1") {
+            .github/scripts/build_windows_installer.ps1 -Version $version -Core "$env:RUNNER_TEMP\cores\synnax-v$version.exe"
+          }
+          New-Item -ItemType Directory kit | Out-Null
+          Copy-Item .github/scripts/synnax-setup-v0.900.*.exe kit
+          Copy-Item "$env:RUNNER_TEMP\cores\synnax-v0.900.1.exe" kit
+          gh release download core/v0.62.1 --pattern synnax-setup-v0.62.1.exe --dir kit
+          Get-FileHash kit\* | Format-Table -AutoSize Hash, @{n="File";e={Split-Path -Leaf $_.Path}} | Out-String -Width 200
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kit
+          path: kit
+          compression-level: 1
+          retention-days: 3
+          if-no-files-found: error
