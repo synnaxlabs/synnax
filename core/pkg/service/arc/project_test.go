@@ -589,7 +589,7 @@ var _ = Describe("Projects", func() {
 			GinkgoHelper()
 			program := MustSucceed(svc.CompileProgram(ctx, a.Base().Key)).Program
 			return lo.Map(
-				slices.Collect(maps.Keys(program.IR.Functions[0].Channels.Read)),
+				slices.Collect(maps.Keys(program.Functions[0].Channels.Read)),
 				func(k uint32, _ int) channel.Key { return channel.Key(k) },
 			)
 		}

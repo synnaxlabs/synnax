@@ -11,6 +11,7 @@ import { DataType, id, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
+import type { group } from "@/group";
 import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
 import { project } from "@/project";
 import {
@@ -231,6 +232,76 @@ describe("a channel lookup in a project", () => {
       } finally {
         off();
       }
+    });
+  });
+
+  describe("a cached channel", () => {
+    let folder: group.Group;
+    beforeAll(async () => {
+      folder = await client.groups.create({
+        name: `folder_${id.create()}`,
+        scope: "channel",
+        parent: project.resourceID(proj.key),
+      });
+    });
+
+    // Only the stream brings a write to the reader, which never retrieves the channel.
+    const openReader = async (): Promise<(key: channel.Key) => channel.Channel> => {
+      const reader = createTestClient();
+      await reader.connect();
+      await waitForCacheCurrent(reader);
+      return (key) => {
+        const ch = reader.channels.store.get(key);
+        if (ch == null) throw new Error(`channel ${key} is not cached`);
+        return ch;
+      };
+    };
+
+    it("should hold the project that another client creates it in", async () => {
+      const cached = await openReader();
+      const ch = await client.channels.create({
+        ...virtual(`ch_${id.create()}`),
+        project: proj.key,
+      });
+      await expect.poll(() => cached(ch.key).project).toEqual(proj.key);
+    });
+
+    it("should follow a move by another client into a project and out of it", async () => {
+      const cached = await openReader();
+      const wide = await client.groups.create({
+        name: `folder_${id.create()}`,
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        ...virtual(`ch_${id.create()}`),
+        group: wide.key,
+      });
+      await expect.poll(() => cached(ch.key).group).toEqual(wide.key);
+      expect(cached(ch.key).project).toBeUndefined();
+      await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
+      await expect.poll(() => cached(ch.key).project).toEqual(proj.key);
+      await client.batch.send(client.channels.setGroupRequest(ch.key, wide.key));
+      await expect.poll(() => cached(ch.key).project).toBeUndefined();
+    });
+
+    it("should follow a move of its folder into a project", async () => {
+      const cached = await openReader();
+      const { key: moved } = await client.groups.create({
+        name: `folder_${id.create()}`,
+        scope: "channel",
+      });
+      const ch = await client.channels.create({ ...virtual("pt_01"), group: moved });
+      await expect.poll(() => cached(ch.key).group).toEqual(moved);
+      await client.groups.setParent(moved, project.resourceID(proj.key));
+      await expect.poll(() => cached(ch.key).project).toEqual(proj.key);
+    });
+
+    it("should take the project that the Core adds to a move of this client", async () => {
+      // A client with no change stream gets no echo, so its cache shows the reduce.
+      const local = createTestClient({ cache: false });
+      const ch = await local.channels.create(virtual(`ch_${id.create()}`));
+      await local.batch.send(local.channels.setGroupRequest(ch.key, folder.key));
+      expect(local.channels.store.get(ch.key)?.project).toEqual(proj.key);
     });
   });
 

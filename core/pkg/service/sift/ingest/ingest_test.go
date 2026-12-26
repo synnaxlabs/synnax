@@ -760,8 +760,8 @@ var _ = Describe("Engine", func() {
 		It("Should name the projects of two channels at one path", func(
 			ctx SpecContext,
 		) {
-			var keys channel.Keys
-			var stands []string
+			keys := make(channel.Keys, 0, 2)
+			stands := make([]string, 0, 2)
 			for range 2 {
 				p := project.Project{
 					Key: uuid.New(), Name: "stand_" + uuid.New().String()[:8],

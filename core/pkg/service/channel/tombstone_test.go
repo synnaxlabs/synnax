@@ -226,11 +226,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 		It("Should split the effects of a delete from those on tombstones", func() {
 			dead := channel.Key(65543)
 			effect := func(table, key string) gorp.DeleteEffect {
-				return gorp.DeleteEffect{
-					Dependent: gorp.Dependent{
-						Holder: gorp.Target{Table: table, Key: key},
-					},
-				}
+				return gorp.DeleteEffect{Holder: gorp.Target{Table: table, Key: key}}
 			}
 			folder := effect("group", "pressure")
 			live := effect("channel", dead.String())
@@ -243,9 +239,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 
 		It("Should fail on a tombstone with a key that is not a channel key", func() {
 			rest, keys, err := channel.WithoutTombstones([]gorp.DeleteEffect{{
-				Dependent: gorp.Dependent{
-					Holder: gorp.Target{Table: "channel_tombstone", Key: "pressure"},
-				},
+				Holder: gorp.Target{Table: "channel_tombstone", Key: "pressure"},
 			}})
 			Expect(err).To(MatchError(ContainSubstring("pressure")))
 			Expect(rest).To(BeNil())

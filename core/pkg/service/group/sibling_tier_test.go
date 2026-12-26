@@ -268,6 +268,15 @@ var _ = Describe("Siblings of two tiers", func() {
 				To(Equal(MustBeOK(errors.AsType[gorp.UniqueError](err))))
 		})
 
+		It("Should send the name of the project to a client", func(ctx SpecContext) {
+			store(ctx, stand3, "pressure")
+			named := group.NameProject(create(ctx, "pressure", nil), name)
+			codec := errors.NewCodec(validate.ErrorProvider())
+			Expect(codec.Decode(codec.Encode(named, false))).To(MatchError(
+				"name: a group named pressure already exists in the project stand_3",
+			))
+		})
+
 		It("Should keep the path of the error", func(ctx SpecContext) {
 			store(ctx, stand3, "pressure")
 			err := validate.PathedError(create(ctx, "pressure", nil), "groups", "2")

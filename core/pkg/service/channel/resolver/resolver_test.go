@@ -71,12 +71,12 @@ var _ = Describe("New", func() {
 	It("Should keep the partial matches of a search when a built-in channel matches "+
 		"every word", func(ctx SpecContext) {
 		builtin := channel.Channel{
-			Name:     "kiwiberry_mangosteen",
+			Name:     "persimmon_mangosteen",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
 		partial := channel.Channel{
-			Name:     "kiwiberry",
+			Name:     "persimmon",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -96,7 +96,7 @@ var _ = Describe("New", func() {
 				return w.Delete(ctx, builtin.Key(), true)
 			})).To(Succeed())
 		})
-		Expect(resolver.New(svc, db, nil).Search(ctx, "kiwiberry mangosteen")).
+		Expect(resolver.New(svc, db, nil).Search(ctx, "persimmon mangosteen")).
 			To(ConsistOf(HaveField("ID", int(partial.Key()))))
 	})
 
@@ -210,7 +210,7 @@ var _ = Describe("New", func() {
 		It("Should keep the visible partial matches of a search when a hidden channel "+
 			"matches every word", func(ctx SpecContext) {
 			full := channel.Channel{
-				Name:     "resolver_filter_hidden_kiwiberry",
+				Name:     "resolver_filter_hidden_persimmon",
 				Virtual:  true,
 				DataType: telem.Float32T,
 			}
@@ -227,7 +227,7 @@ var _ = Describe("New", func() {
 			) (func(resource.ID) bool, error) {
 				return func(id resource.ID) bool { return id != full.ResourceID() }, nil
 			})
-			Expect(r.Search(ctx, "resolver kiwiberry")).To(SatisfyAll(
+			Expect(r.Search(ctx, "resolver persimmon")).To(SatisfyAll(
 				ContainElement(HaveField("ID", int(visible.Key()))),
 				Not(ContainElement(HaveField("ID", int(full.Key())))),
 			))

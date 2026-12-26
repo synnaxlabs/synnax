@@ -449,13 +449,21 @@ func (s *Service) retrieve(
 	// retrieve on its channel. Named holds the keys of the top level.
 	unkeyed := lo.FromPtr(req.Where)
 	unkeyed.Key = nil
+	hides := true
 	if lookups, _ := lookupsOf(unkeyed); len(lookups) > 0 {
-		if err = s.enforceLookups(ctx, snap, req.Project, lookups); err != nil {
+		if hides, err = s.enforceLookups(
+			ctx,
+			snap,
+			req.Project,
+			lookups,
+		); err != nil {
 			return nil, err
 		}
 	}
-	if err = q.Where(bind.Filter(snap, channel.Match)).
-		Exec(ctx, snap.Snapshot); err != nil {
+	if hides {
+		q = q.Where(bind.Filter(snap, channel.Match))
+	}
+	if err = q.Exec(ctx, snap.Snapshot); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -476,16 +484,17 @@ func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retriev
 // that a key, name, or path of lookups finds. A name or a path can find a channel in
 // each of several projects, and one that the subject can retrieve answers it. Each
 // lookup finds its channels alone, so the denial does not depend on the other matches
-// of the where that holds them.
+// of the where that holds them. It reports whether the lookups find a channel that the
+// subject cannot retrieve.
 func (s *Service) enforceLookups(
 	ctx context.Context,
 	snap bind.Snapshot,
 	unit *project.Key,
 	lookups []channel.Where,
-) error {
+) (hides bool, err error) {
 	f, err := channel.MatchWhere(channel.Where{Or: lookups})
 	if err != nil {
-		return validate.PathedError(err, "where")
+		return false, validate.PathedError(err, "where")
 	}
 	var found []channel.Channel
 	if err = s.visible(snap, unit).
@@ -493,17 +502,17 @@ func (s *Service) enforceLookups(
 		Where(f).
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
-		return err
+		return false, err
 	}
 	isHidden := func(ch channel.Channel) bool {
 		return !snap.Allowed(channel.ResourceID(ch.Key()))
 	}
 	if !slices.ContainsFunc(found, isHidden) {
-		return nil
+		return false, nil
 	}
 	paths, err := channel.Paths(ctx, snap, found)
 	if err != nil {
-		return err
+		return false, err
 	}
 	texts := channel.PathTexts(paths)
 	answered, keyed := make(set.Set[string]), make(set.Set[channel.Key])
@@ -523,7 +532,7 @@ func (s *Service) enforceLookups(
 			refused = append(refused, channel.ResourceID(ch.Key()))
 		}
 	}
-	return snap.Enforce(refused...)
+	return true, snap.Enforce(refused...)
 }
 
 // refuseNamed returns the error of the strict lookups that missed with notFound. The
