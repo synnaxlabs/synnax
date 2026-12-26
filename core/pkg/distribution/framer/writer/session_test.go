@@ -10,12 +10,17 @@
 package writer_test
 
 import (
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -23,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -31,364 +38,680 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Session", func() {
-	var (
-		fs    *fault.FS
-		db    *testDB
-		clock *timetestutil.Clock
-		svc   *writer.Service
-		dataA = channel.NewKey(1, 1)
-		dataB = channel.NewKey(1, 2)
-	)
-	BeforeEach(func(ctx SpecContext) {
-		fs = MustSucceed(fault.New(fault.Config{}))
-		db = &testDB{DB: MustOpenContext(
-			cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs),
-				cesium.WithLogFileSize(logFileSize),
-				cesium.WithClockKeys(newClockKeys),
-			),
-		)}
-		StartRun(db.Run)
-		db.SetRecordedClocks(nil)
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{Key: uint32(dataA), DataType: telem.Int64T},
-			cesiumtestutil.Channel{Key: uint32(dataB), DataType: telem.Int64T},
-		)).To(Succeed())
-		clock = timetestutil.NewClock(time.Unix(0, 0))
-		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db.DB,
-			Writes:       confluence.NewStream[relay.Response](100),
-			RelayStopped: make(chan struct{}),
-			Clock:        clock,
-		}))
-		svc.SetChannelResolver(db)
-	})
-	// visible returns the number of samples of key that reads see.
-	visible := func(ctx SpecContext, key channel.Key) int64 {
-		GinkgoHelper()
-		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
-			Get(uint32(key)).Len()
-	}
-	// durable returns the number of samples of key that a DB opened on a crash image of
-	// the files sees, as a restart after a crash would.
-	durable := func(ctx SpecContext, key channel.Key) int64 {
-		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(MustSucceed(fs.Crash(fault.CrashConfig{}))),
-			cesium.WithIdentity(db.Identity().DB),
-			cesium.WithLogFileSize(logFileSize),
-		))
-		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
-		stop := StartRun(probe.Run)
-		defer stop()
-		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
-			Get(uint32(key)).Len()
-	}
+// The channels of a storeSpec. keyA2 takes its time with keyA, and keyV is virtual.
+var (
+	keyA, keyA2, keyB = channel.NewKey(1, 1), channel.NewKey(1, 2), channel.NewKey(1, 3)
+	keyV              = channel.NewKey(1, 4)
+	groupA            = channel.Keys{keyA}
+	groupAA           = channel.Keys{keyA, keyA2}
+	groupB            = channel.Keys{keyB}
+)
 
-	Describe("Persist", func() {
-		open := func(
+// storeSpec is a store whose writers a spec plays in steps, each writer by its name.
+type storeSpec struct {
+	db     *testDB
+	disk   *fault.FS
+	gates  *Interceptor
+	clock  *timetestutil.Clock
+	opened map[string]*writer.Writer
+	// silent holds the writers that stream nothing.
+	silent map[string]bool
+}
+
+func newStoreSpec(ctx context.Context, opts ...cesium.Option) *storeSpec {
+	GinkgoHelper()
+	s := &storeSpec{
+		disk:   MustSucceed(fault.New(fault.Config{})),
+		clock:  timetestutil.NewClock(time.Unix(0, 0)),
+		opened: make(map[string]*writer.Writer),
+		silent: make(map[string]bool),
+	}
+	s.gates = Intercept(s.disk)
+	s.db = openTestDB(ctx, s.gates, opts...)
+	s.db.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
+		TS:           s.db.DB,
+		Writes:       s.db.writes,
+		RelayStopped: make(chan struct{}),
+		Clock:        s.clock,
+	}))
+	s.db.svc.SetChannelResolver(s.db)
+	Expect(s.db.CreateChannel(
+		ctx,
+		storedChannel(keyA),
+		storedChannel(keyA2),
+		storedChannel(keyB),
+		virtualChannel(uint32(keyV)),
+	)).To(Succeed())
+	return s
+}
+
+// open opens a writer that closes when the spec ends.
+func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer {
+	GinkgoHelper()
+	name := cfg.ControlSubject.Name
+	w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
+	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+	s.opened[name], s.silent[name] = w, cfg.Mode == writer.ModePersistOnly
+	return w
+}
+
+// samples returns the channels of ts that store samples and the second of each sample,
+// such as "A 10 11 | 20". A bar parts two series. It asserts that each sample is at its
+// own time, since its value is its second.
+func samples(ctx context.Context, ts *cesium.DB) []string {
+	GinkgoHelper()
+	out := []string{}
+	for i, key := range []channel.Key{keyA, keyA2, keyB} {
+		text := []string{"A", "A2", "B"}[i]
+		values := storedValues(ctx, ts, telem.TimeRangeMax, uint32(key))
+		if len(values) == 0 {
+			continue
+		}
+		Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(
+			lo.Map(values, func(v int64, _ int) telem.TimeStamp {
+				return telem.TimeStamp(v) * telem.SecondTS
+			}),
+		), text)
+		fr := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, uint32(key)))
+		for j, series := range fr.Get(uint32(key)).Series {
+			text += lo.Ternary(j > 0, " |", "")
+			for _, v := range series.Unmarshal[int64]() {
+				text += " " + strconv.FormatInt(v, 10)
+			}
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+// visible returns the samples that a read sees.
+func (s *storeSpec) visible(ctx context.Context) []string {
+	GinkgoHelper()
+	return samples(ctx, s.db.DB)
+}
+
+// durable returns the samples that a restart after a crash at this point reads.
+func (s *storeSpec) durable(ctx context.Context) []string {
+	GinkgoHelper()
+	probe := MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(MustSucceed(s.disk.Crash(fault.CrashConfig{}))),
+		cesium.WithIdentity(s.db.Identity().DB),
+		cesium.WithLogFileSize(logFileSize),
+	))
+	defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
+	stop := StartRun(probe.Run)
+	defer stop()
+	return samples(ctx, probe)
+}
+
+// storeStep is a call that a named writer makes, and what the store holds after it.
+type storeStep struct {
+	text string
+	call func(context.Context, *storeSpec)
+	held []string
+}
+
+// holds returns s with the samples of the store after it, in the form of the function
+// samples. A step without them changes no sample.
+func (s storeStep) holds(samples ...string) storeStep {
+	s.held = samples
+	return s
+}
+
+// play makes each of steps, and expects read to return what the store holds after it.
+func (s *storeSpec) play(
+	ctx context.Context,
+	read func(context.Context) []string,
+	steps ...storeStep,
+) {
+	GinkgoHelper()
+	held := []string{}
+	for i, step := range steps {
+		By(fmt.Sprintf("Step %d: %s", i, step.text))
+		step.call(ctx, s)
+		if step.held != nil {
+			held = step.held
+		}
+		Expect(read(ctx)).To(Equal(held))
+		Expect(s.db.writes.Outlet()).ToNot(Receive(), "a frame that no write sent")
+	}
+}
+
+// groupsConfig returns the configuration of controlConfig on the channels of groups,
+// each of which takes its own time.
+func groupsConfig(
+	name string,
+	auth control.Authority,
+	groups ...channel.Keys,
+) writer.Config {
+	cfg := controlConfig(name, auth, slices.Concat(groups...)...)
+	cfg.TimeGroups = groups
+	return cfg
+}
+
+// persistOnly returns cfg for a writer that streams nothing.
+func persistOnly(cfg writer.Config) writer.Config {
+	cfg.Mode = writer.ModePersistOnly
+	return cfg
+}
+
+// from returns cfg for a writer that starts at second.
+func from(second telem.TimeStamp, cfg writer.Config) writer.Config {
+	cfg.Start = at(second)
+	return cfg
+}
+
+// autoCommits returns cfg for a writer that commits each write and syncs its commits at
+// interval.
+func autoCommits(cfg writer.Config, interval telem.TimeSpan) writer.Config {
+	cfg.EnableAutoCommit, cfg.AutoIndexPersistInterval = new(true), interval
+	return cfg
+}
+
+func openStep(cfg writer.Config) storeStep {
+	return storeStep{
+		text: "open " + cfg.ControlSubject.Name,
+		call: func(ctx context.Context, s *storeSpec) {
+			GinkgoHelper()
+			s.open(ctx, cfg)
+		},
+	}
+}
+
+func closeStep(name string) storeStep {
+	return storeStep{text: "close " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		Expect(s.opened[name].Close()).To(Succeed())
+	}}
+}
+
+func setStep(name string, auth control.Authority) storeStep {
+	return storeStep{text: "set " + name, call: func(_ context.Context, s *storeSpec) {
+		GinkgoHelper()
+		Expect(s.opened[name].SetAuthority(writer.Config{
+			Authorities: []control.Authority{auth},
+		})).To(Succeed())
+	}}
+}
+
+// writeStep writes a sample at second to each of keys, and expects all of them to land.
+func writeStep(name string, second telem.TimeStamp, keys ...channel.Key) storeStep {
+	return refusedStep(name, second, nil, keys...)
+}
+
+// refusedStep writes a sample at second to each of keys, and expects the writer to lack
+// control of refused alone. The one frame that the write sends holds the others.
+func refusedStep(
+	name string,
+	second telem.TimeStamp,
+	refused channel.Keys,
+	keys ...channel.Key,
+) storeStep {
+	return storeStep{
+		text: "write " + name,
+		call: func(_ context.Context, s *storeSpec) {
+			GinkgoHelper()
+			w := s.opened[name]
+			stored := lo.Without(keys, keyV)
+			fr := clockedFrame(w, stored, second)
+			if slices.Contains(keys, keyV) {
+				fr = fr.Append(keyV, telem.NewSeriesV(int64(second)))
+			}
+			Expect(w.Write(fr)).To(Equal(len(refused) == 0))
+			if s.silent[name] {
+				return
+			}
+			var res relay.Response
+			Expect(s.db.writes.Outlet()).To(Receive(&res))
+			landed := lo.Without(keys, refused...)
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(
+				slices.Concat(landed, clocksOf(w, lo.Without(landed, keyV))),
+			))
+		},
+	}
+}
+
+// commitStep commits, and expects the end and the authorization of the answer.
+func commitStep(name string, end telem.TimeStamp, authorized bool) storeStep {
+	return storeStep{text: "commit " + name, call: func(
+		_ context.Context,
+		s *storeSpec,
+	) {
+		GinkgoHelper()
+		gotEnd, gotAuthorized := MustSucceed2(s.opened[name].Commit())
+		Expect(gotEnd).To(Equal(end))
+		Expect(gotAuthorized).To(Equal(authorized))
+	}}
+}
+
+// endStep ends the domains of the clocks of keys, and expects the authorization.
+func endStep(name string, authorized bool, keys ...channel.Key) storeStep {
+	return storeStep{text: "end " + name, call: func(_ context.Context, s *storeSpec) {
+		GinkgoHelper()
+		w := s.opened[name]
+		Expect(w.EndDomain(clocksOf(w, keys))).To(Equal(authorized))
+	}}
+}
+
+// at returns the time of a second, and after the end of a commit whose last sample is
+// at
+// the second.
+func at(second telem.TimeStamp) telem.TimeStamp    { return second * telem.SecondTS }
+func after(second telem.TimeStamp) telem.TimeStamp { return at(second) + 1 }
+
+var _ = Describe("Session", func() {
+	var s *storeSpec
+	BeforeEach(func(ctx SpecContext) { s = newStoreSpec(ctx) })
+
+	DescribeTable("Should store the samples that landed, and answer each commit, when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.visible, steps...) },
+		Entry(
+			"a writer commits twice after a refused write",
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("w", 10, keyA),
+			openStep(groupsConfig("x", 6, groupA)),
+			refusedStep("w", 11, groupA, keyA),
+			closeStep("x"),
+			commitStep("w", at(10), false),
+			commitStep("w", after(10), true).holds("A 10"),
+			writeStep("w", 12, keyA),
+			commitStep("w", after(12), true).holds("A 10 12"),
+		),
+		Entry(
+			"a write lands after a refused one",
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("w", 10, keyA),
+			openStep(groupsConfig("x", 6, groupA)),
+			refusedStep("w", 11, groupA, keyA),
+			closeStep("x"),
+			writeStep("w", 12, keyA),
+			commitStep("w", after(12), false).holds("A 10 12"),
+		),
+		Entry(
+			"a refused write reached one of two groups",
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			writeStep("w", 10, keyA, keyB),
+			openStep(groupsConfig("x", 6, groupA)),
+			refusedStep("w", 11, groupA, keyA, keyB),
+			closeStep("x"),
+			commitStep("w", after(11), false).holds("B 10 11"),
+			commitStep("w", after(11), true).holds("A 10", "B 10 11"),
+		),
+		Entry(
+			"a refused write reached one of two channels of a group",
+			openStep(groupsConfig("w", 5, groupAA)),
+			writeStep("w", 10, groupAA...),
+			openStep(groupsConfig("x", 6, groupA)),
+			refusedStep("w", 11, groupA, groupAA...),
+			closeStep("x"),
+			commitStep("w", after(11), false).holds("A 10", "A2 10 11"),
+			commitStep("w", after(11), true),
+			writeStep("w", 12, groupAA...),
+			commitStep("w", after(12), true).holds("A 10 12", "A2 10 11 12"),
+		),
+		Entry(
+			"the writer never controlled one of two groups",
+			openStep(groupsConfig("x", 6, groupA)),
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			refusedStep("w", 10, groupA, keyA, keyB),
+			commitStep("w", after(10), false).holds("B 10"),
+		),
+		Entry(
+			"another writer takes one of two groups before the commit",
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			writeStep("w", 10, keyA, keyB),
+			openStep(groupsConfig("x", 6, groupA)),
+			commitStep("w", 0, false).holds("B 10"),
+			closeStep("x"),
+			writeStep("w", 11, keyA, keyB),
+			commitStep("w", after(11), true).holds("A 10 11", "B 10 11"),
+		),
+		Entry(
+			"another writer stores to one of two groups for a time",
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			writeStep("w", 10, keyA, keyB),
+			commitStep("w", after(10), true).holds("A 10", "B 10"),
+			openStep(groupsConfig("x", 6, groupA)),
+			refusedStep("w", 11, groupA, keyA, keyB),
+			writeStep("x", 12, keyA),
+			commitStep("x", after(12), true).holds("A 10 12", "B 10"),
+			commitStep("w", after(11), false).holds("A 10 12", "B 10 11"),
+			closeStep("x"),
+			writeStep("w", 13, keyA, keyB),
+			commitStep("w", after(13), true).holds("A 10 12 13", "B 10 11 13"),
+		),
+		// The handoff to b committed the held sample of a, so a answers its end.
+		Entry(
+			"another writer commits later samples before the writer takes control back",
+			openStep(groupsConfig("a", 5, groupA)),
+			openStep(groupsConfig("b", 4, groupA)),
+			writeStep("a", 10, keyA),
+			setStep("a", 3),
+			refusedStep("a", 11, groupA, keyA),
+			writeStep("b", 12, keyA),
+			commitStep("b", after(12), true).holds("A 10 12"),
+			setStep("a", 5),
+			commitStep("a", after(10), false),
+			commitStep("a", after(10), true),
+			writeStep("a", 13, keyA),
+			commitStep("a", after(13), true).holds("A 10 12 13"),
+		),
+		Entry(
+			"another writer commits later samples of one of two channels of a group",
+			openStep(groupsConfig("a", 5, groupAA)),
+			openStep(groupsConfig("b", 4, groupA)),
+			writeStep("a", 10, groupAA...),
+			setStep("a", 3),
+			refusedStep("a", 11, groupA, groupAA...),
+			writeStep("b", 12, keyA),
+			commitStep("b", after(12), true).holds("A 10 12", "A2 10 11"),
+			setStep("a", 5),
+			commitStep("a", after(11), false),
+			commitStep("a", after(11), true),
+			writeStep("a", 13, groupAA...),
+			commitStep("a", after(13), true).holds("A 10 12 13", "A2 10 11 13"),
+		),
+		Entry(
+			"another writer controls the virtual channel of a write",
+			openStep(controlConfig("x", 9, keyV)),
+			openStep(controlConfig("w", 5, keyA, keyV)),
+			refusedStep("w", 10, channel.Keys{keyV}, keyA, keyV),
+			commitStep("w", after(10), false).holds("A 10"),
+			commitStep("w", after(10), true),
+			closeStep("x"),
+			writeStep("w", 11, keyA, keyV),
+			commitStep("w", after(11), true).holds("A 10 11"),
+		),
+		Entry(
+			"a write leaves one of two groups out",
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			writeStep("w", 10, keyB),
+			commitStep("w", after(10), true).holds("B 10"),
+		),
+	)
+
+	It("Should store no held sample twice after another writer rolled the file over",
+		func(ctx SpecContext) {
+			s := newStoreSpec(ctx, cesium.WithFileSizeCap(8*telem.Byte))
+			s.play(
+				ctx, s.visible,
+				openStep(groupsConfig("a", 5, groupA)),
+				openStep(groupsConfig("b", 4, groupA)),
+				writeStep("a", 10, keyA),
+				setStep("a", 3),
+				refusedStep("a", 11, groupA, keyA),
+				writeStep("b", 12, keyA),
+				commitStep("b", after(12), true).holds("A 10 12"),
+				writeStep("b", 14, keyA),
+			)
+			files := MustSucceed(s.disk.List(strconv.Itoa(int(keyA))))
+			Expect(lo.CountBy(files, func(f xfs.FileInfo) bool {
+				return path.Ext(f.Name()) == ".seg"
+			})).To(BeNumerically(">", 1), "the file did not roll over")
+			s.play(ctx, s.visible, setStep("a", 5).holds("A 10 12"),
+				commitStep("a", after(10), false),
+				commitStep("a", after(10), true),
+				writeStep("a", 15, keyA),
+				commitStep("a", after(15), true).holds("A 10 12 14 15"),
+			)
+		})
+
+	DescribeTable("Should have on disk what a restart after a crash needs when",
+		func(ctx SpecContext, steps ...storeStep) { s.play(ctx, s.durable, steps...) },
+		Entry(
+			"a writer commits",
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("w", 10, keyA),
+			commitStep("w", after(10), true).holds("A 10"),
+		),
+		Entry(
+			"a writer that lacks control of another group commits",
+			openStep(groupsConfig("w", 5, groupA, groupB)),
+			writeStep("w", 10, keyA, keyB),
+			openStep(groupsConfig("x", 6, groupB)),
+			commitStep("w", 0, false).holds("A 10"),
+		),
+		Entry(
+			"a writer that does not auto commit ends a domain",
+			openStep(groupsConfig("w", 5, groupA)),
+			writeStep("w", 10, keyA),
+			endStep("w", true, keyA).holds("A 10"),
+		),
+		Entry(
+			"a writer syncs every auto commit",
+			openStep(autoCommits(
+				groupsConfig("w", 5, groupA),
+				writer.AlwaysIndexPersistOnAutoCommit,
+			)),
+			writeStep("w", 10, keyA).holds("A 10"),
+			writeStep("w", 11, keyA).holds("A 10 11"),
+		),
+		Entry(
+			"a writer syncs the auto commit of a partly refused write",
+			openStep(groupsConfig("x", 6, groupB)),
+			openStep(autoCommits(
+				groupsConfig("w", 5, groupA, groupB),
+				writer.AlwaysIndexPersistOnAutoCommit,
+			)),
+			refusedStep("w", 10, groupB, keyA, keyB).holds("A 10"),
+		),
+		Entry(
+			"a writer closes before its sync",
+			openStep(autoCommits(groupsConfig("w", 5, groupA), telem.Hour)),
+			writeStep("w", 10, keyA),
+			closeStep("w").holds("A 10"),
+		),
+	)
+
+	DescribeTable("Should sync the auto commits at the persist interval of",
+		func(ctx SpecContext, interval telem.TimeSpan, wait time.Duration) {
+			cfg := groupsConfig("w", 5, groupA)
+			cfg.EnableAutoCommit, cfg.AutoIndexPersistInterval = nil, interval
+			w := s.open(ctx, cfg)
+			write := func(second telem.TimeStamp) {
+				GinkgoHelper()
+				Expect(w.Write(clockedFrame(w, groupA, second))).To(BeTrue())
+			}
+			synced := func() []string { return s.durable(ctx) }
+			write(10)
+			Expect(s.visible(ctx)).To(Equal([]string{"A 10"}))
+			Expect(synced()).To(BeEmpty())
+			s.clock.Advance(wait - time.Millisecond)
+			write(11)
+			Expect(synced()).To(BeEmpty())
+			// The idle sync wakes at the interval, with no write to race it.
+			s.clock.Advance(time.Millisecond)
+			Eventually(ctx, synced).Should(Equal([]string{"A 10 11"}))
+			write(12)
+			Expect(synced()).To(Equal([]string{"A 10 11"}))
+			s.clock.Advance(wait)
+			Eventually(ctx, synced).Should(Equal([]string{"A 10 11 12"}))
+			write(13)
+			Expect(s.visible(ctx)).To(Equal([]string{"A 10 11 12 13"}))
+			Expect(synced()).To(Equal([]string{"A 10 11 12"}))
+		},
+		Entry("the writer", 200*telem.Millisecond, 200*time.Millisecond),
+		Entry("one second, the default", telem.TimeSpan(0), time.Second),
+	)
+
+	It(
+		"Should sync the auto commits of a session that lost its channel at its persist "+
+			"interval, before the next holder writes",
+		func(ctx SpecContext) {
+			s.play(
+				ctx, s.durable,
+				openStep(autoCommits(
+					groupsConfig("holder", 5, groupA),
+					200*telem.Millisecond,
+				)),
+				writeStep("holder", 10, keyA),
+				openStep(groupsConfig("taker", 6, groupA)),
+			)
+			s.clock.Advance(200 * time.Millisecond)
+			w := s.opened["holder"]
+			Expect(w.Write(clockedFrame(w, groupA, 14))).To(BeFalse())
+			Eventually(ctx, func() []string { return s.durable(ctx) }).
+				Should(Equal([]string{"A 10"}))
+		},
+	)
+
+	It("Should relay a frame of two groups with the time and the alignment of each",
+		func(ctx SpecContext) {
+			w := s.open(ctx, groupsConfig("w", 5, groupA, groupB))
+			Expect(w.Write(clockedFrame(w, groupA, 10, 11).
+				Extend(clockedFrame(w, groupB, 10, 11, 12)))).To(BeTrue())
+			fr := receive(ctx, s.db.writes.Outlet()).Frame
+			for key, last := range map[channel.Key]telem.TimeStamp{keyA: 11, keyB: 12} {
+				Expect(fr.Get(key).Series).To(HaveLen(1))
+				series, clock := fr.Get(key).Series[0], fr.Get(w.Clocks()[key]).Series[0]
+				Expect(series.Alignment).To(Equal(clock.Alignment))
+				Expect(series.TimeRange).To(Equal(at(10).Range(after(last))))
+			}
+			s.play(ctx, s.visible,
+				commitStep("w", after(12), true).holds("A 10 11", "B 10 11 12"))
+		})
+
+	DescribeTable(
+		"Should fail a write, store nothing of it, and close with its error, when",
+		func(
 			ctx SpecContext,
 			autoCommit bool,
-			interval telem.TimeSpan,
-		) *writer.Writer {
-			GinkgoHelper()
-			return MustSucceed(svc.Open(ctx, writer.Config{
-				Keys:                     channel.Keys{dataA},
-				Start:                    10 * telem.SecondTS,
-				EnableAutoCommit:         new(autoCommit),
-				AutoIndexPersistInterval: interval,
-				Sync:                     new(true),
-				ControlSubject:           testSubject,
-			}))
-		}
-		write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
-			GinkgoHelper()
-			Expect(w.Write(clockedFrame(w, channel.Keys{dataA}, seconds...))).
-				To(BeTrue())
-		}
-
-		It(
-			"Should make every commit durable when the writer does not auto commit",
-			func(ctx SpecContext) {
-				w := open(ctx, false, 0)
-				write(w, 10, 11)
-				Expect(visible(ctx, dataA)).To(BeZero())
-				MustCommit(w)
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-				Expect(w.Close()).To(Succeed())
-			},
-		)
-
-		It(
-			"Should make an auto commit durable once the persist interval passes",
-			func(ctx SpecContext) {
-				w := open(ctx, true, 200*telem.Millisecond)
-				write(w, 10)
-				Expect(visible(ctx, dataA)).To(Equal(int64(1)))
-				Expect(durable(ctx, dataA)).To(BeZero())
-				clock.Advance(199 * time.Millisecond)
-				write(w, 11)
-				Expect(durable(ctx, dataA)).To(BeZero())
-				// The idle sync wakes at the interval, with no write to race it.
-				clock.Advance(time.Millisecond)
-				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
-					Should(Equal(int64(2)))
-				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-				clock.Advance(200 * time.Millisecond)
-				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
-					Should(Equal(int64(3)))
-				write(w, 13)
-				Expect(visible(ctx, dataA)).To(Equal(int64(4)))
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
-				Expect(w.Close()).To(Succeed())
-			},
-		)
-
-		It(
-			"Should make every auto commit durable when the interval is "+
-				"AlwaysIndexPersistOnAutoCommit",
-			func(ctx SpecContext) {
-				w := open(ctx, true, writer.AlwaysIndexPersistOnAutoCommit)
-				write(w, 10)
-				Expect(durable(ctx, dataA)).To(Equal(int64(1)))
-				write(w, 11)
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-				Expect(w.Close()).To(Succeed())
-			},
-		)
-
-		It(
-			"Should default the persist interval of an auto commit to one second",
-			func(ctx SpecContext) {
-				w := MustSucceed(svc.Open(ctx, writer.Config{
-					Keys:           channel.Keys{dataA},
-					Start:          10 * telem.SecondTS,
-					Sync:           new(true),
-					ControlSubject: testSubject,
-				}))
-				write(w, 10)
-				clock.Advance(999 * time.Millisecond)
-				write(w, 11)
-				Expect(durable(ctx, dataA)).To(BeZero())
-				// The idle sync wakes at one second, with no write to race it.
-				clock.Advance(time.Millisecond)
-				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
-					Should(Equal(int64(2)))
-				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-				clock.Advance(time.Second)
-				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
-					Should(Equal(int64(3)))
-				Expect(w.Close()).To(Succeed())
-			},
-		)
-
-		It(
-			"Should make every commit durable when the writer closes",
-			func(ctx SpecContext) {
-				w := open(ctx, true, telem.Hour)
-				write(w, 10, 11)
-				Expect(durable(ctx, dataA)).To(BeZero())
-				Expect(w.Close()).To(Succeed())
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-			},
-		)
-
-		It(
-			"Should commit no time group of a frame when an auto commit meets a "+
-				"failure in a later group",
-			func(ctx SpecContext) {
-				w := MustSucceed(svc.Open(ctx, writer.Config{
-					Keys:             channel.Keys{dataA, dataB},
-					TimeGroups:       []channel.Keys{{dataA}, {dataB}},
-					Start:            10 * telem.SecondTS,
-					EnableAutoCommit: new(true),
-					Sync:             new(true),
-					ControlSubject:   testSubject,
-				}))
-				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks()[dataA], dataA, w.Clocks()[dataB], dataB},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(10, 11),
-						telem.NewSeriesV[int64](1, 2),
-						telem.NewSeriesSecondsTSV(10),
-						telem.NewSeriesV[int64](3, 4),
-					},
-				))).Error().To(MatchError(validate.ErrValidation))
-				Expect(visible(ctx, dataA)).To(BeZero())
-				Expect(visible(ctx, dataB)).To(BeZero())
-				Expect(w.Close()).To(MatchError(validate.ErrValidation))
-			},
-		)
-	})
-
-	Describe("Persist on a shared channel", func() {
-		var tsFS *fault.FS
-		BeforeEach(func(ctx SpecContext) {
-			tsFS = MustSucceed(fault.New(fault.Config{}))
-			db = &testDB{DB: MustOpenContext(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(tsFS),
-				cesium.WithClockKeys(newClockKeys),
-			))}
-			StartRun(db.Run)
-			db.SetRecordedClocks(nil)
-			Expect(db.CreateChannel(
-				ctx,
-				cesiumtestutil.Channel{Key: uint32(dataA), DataType: telem.Int64T},
-			)).To(Succeed())
-			svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:           db.DB,
-				Writes:       confluence.NewStream[relay.Response](100),
-				RelayStopped: make(chan struct{}),
-				Clock:        clock,
-			}))
-			svc.SetChannelResolver(db)
-		})
-		// stored returns the number of samples of dataA that Cesium reads after a crash
-		// at this step.
-		stored := func(ctx SpecContext) int64 {
-			GinkgoHelper()
-			probe := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(MustSucceed(tsFS.Crash(fault.CrashConfig{}))),
-				cesium.WithIdentity(db.Identity().DB),
-			))
-			stop := StartRun(probe.Run)
-			fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(dataA)))
-			stop()
-			Expect(probe.Close(ctx)).To(Succeed())
-			return fr.Get(uint32(dataA)).Len()
-		}
-		open := func(
-			ctx SpecContext,
-			key string,
-			authority control.Authority,
-		) *writer.Writer {
-			GinkgoHelper()
-			return MustSucceed(svc.Open(ctx, writer.Config{
-				Keys:                     channel.Keys{dataA},
-				Start:                    10 * telem.SecondTS,
-				Authorities:              []control.Authority{authority},
-				EnableAutoCommit:         new(true),
-				AutoIndexPersistInterval: 200 * telem.Millisecond,
-				Sync:                     new(true),
-				ControlSubject:           control.Subject{Key: key, Name: key},
-			}))
-		}
-		write := func(w *writer.Writer, seconds ...telem.TimeStamp) bool {
-			GinkgoHelper()
-			return MustSucceed(
-				w.Write(clockedFrame(w, channel.Keys{dataA}, seconds...)),
+			frameOf func(*writer.Writer) frame.Frame,
+			text string,
+		) {
+			cfg := groupsConfig("w", 5, groupA, groupB)
+			cfg.EnableAutoCommit = new(autoCommit)
+			w := MustSucceed(s.db.svc.Open(context.WithoutCancel(ctx), cfg))
+			failure := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text)),
 			)
-		}
+			// Error also expects the write to answer false.
+			Expect(w.Write(frameOf(w))).Error().To(failure)
+			Expect(s.visible(ctx)).To(BeEmpty())
+			Expect(w.Close()).To(failure)
+			Expect(s.visible(ctx)).To(BeEmpty())
+		},
+		Entry("a channel has no time", false, func(*writer.Writer) frame.Frame {
+			return frame.NewUnary(keyA, telem.NewSeriesV[int64](11))
+		}, "has no time in the write"),
+		Entry("the times of the second group are out of order", false,
+			func(w *writer.Writer) frame.Frame {
+				return clockedFrame(w, groupA, 10, 11).
+					Extend(clockedFrame(w, groupB, 12, 11))
+			}, "time out of order"),
+		Entry("the second group of an auto commit has more samples than times", true,
+			func(w *writer.Writer) frame.Frame {
+				return clockedFrame(w, groupA, 10, 11).Extend(timedFrame(
+					w, []telem.TimeStamp{10}, groupB, telem.NewSeriesV[int64](3, 4),
+				))
+			}, ""),
+	)
 
-		It(
-			"Should make the auto commits of a session that lost its channel durable "+
-				"once its persist interval passes, before the next holder writes",
-			func(ctx SpecContext) {
-				holder := open(ctx, "holder", 100)
-				Expect(write(holder, 10, 11, 12, 13)).To(BeTrue())
-				taker := open(ctx, "taker", 200)
-				Expect(stored(ctx)).To(BeZero())
-				clock.Advance(200 * time.Millisecond)
-				Expect(write(holder, 14)).To(BeFalse())
-				Eventually(ctx, func() int64 { return stored(ctx) }).
-					Should(Equal(int64(4)))
-				Expect(taker.Close()).To(Succeed())
-				Expect(holder.Close()).To(Succeed())
-			},
-		)
-	})
-
-	Describe("First error", func() {
-		It(
-			"Should answer a set authority after a failed write as authorized, with "+
-				"the error of the write",
-			func(ctx SpecContext) {
-				w, clocks := MustSucceed2(svc.NewTimedStream(ctx, writer.Config{
-					Keys:           channel.Keys{dataA},
-					Start:          10 * telem.SecondTS,
-					Authorities:    []control.Authority{100},
-					Sync:           new(true),
-					ControlSubject: testSubject,
-				}))
-				sCtx, cancel := signal.Isolated()
-				defer cancel()
-				in, out := confluencetestutil.Attach(w, 1)
-				w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-				in.Inlet() <- writer.Request{
+	It("Should send the error of the failed writes of an async writer once",
+		func(ctx SpecContext) {
+			cfg := groupsConfig("w", 5, groupA)
+			cfg.Sync = new(false)
+			stream, clocks := MustSucceed2(s.db.svc.NewTimedStream(ctx, cfg))
+			sCtx, cancel := signal.Isolated()
+			DeferCleanup(cancel)
+			requests, responses := confluencetestutil.Attach(stream, 10)
+			stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			for _, values := range [][]int64{{1}, {1, 2}, {1, 2}, {1, 2}} {
+				requests.Inlet() <- writer.Request{
 					Command: writer.CommandWrite,
 					Frame: frame.NewMulti(
-						channel.Keys{clocks[dataA], dataA},
+						channel.Keys{clocks[keyA], keyA},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(10, 11),
-							telem.NewSeriesV[int64](1),
+							telem.NewSeriesV(values...),
 						},
 					),
 				}
-				var res writer.Response
-				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			}
+			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
+			// The commit answers right after the first write, so no later write sent
+			// the
+			// error again.
+			for _, command := range []writer.Command{
+				writer.CommandWrite, writer.CommandCommit,
+			} {
+				res := receive(ctx, responses.Outlet())
+				Expect(res.Command).To(Equal(command))
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
-				in.Inlet() <- writer.Request{
-					Command: writer.CommandSetAuthority,
-					Config: writer.Config{
-						Authorities: []control.Authority{200},
-					},
-				}
-				Eventually(ctx, out.Outlet()).Should(Receive(&res))
-				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
-				Expect(res.Authorized).To(BeTrue())
-				Expect(res.Err).To(MatchError(validate.ErrValidation))
-				Expect(svc.ControlStates()).To(ConsistOf(
-					HaveField("Authority", control.Authority(100)),
-				))
-				in.Close()
-				Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
-			},
-		)
-	})
+			}
+			requests.Close()
+			confluence.Drain(responses)
+			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+		})
 
-	Describe("Partial control", func() {
-		It(
-			"Should make the commit of a controlled channel durable when the writer "+
-				"lacks control of another channel",
-			func(ctx SpecContext) {
-				keys := channel.Keys{dataA, dataB}
-				low := MustSucceed(svc.Open(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: "low", Name: "low"},
-					Keys:             keys,
-					TimeGroups:       []channel.Keys{{dataA}, {dataB}},
-					Start:            10 * telem.SecondTS,
-					Authorities:      []control.Authority{100},
-					EnableAutoCommit: new(false),
-					Sync:             new(true),
-				}))
-				Expect(low.Write(clockedFrame(low, keys, 10, 11))).To(BeTrue())
-				high := MustSucceed(svc.Open(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: "high", Name: "high"},
-					Keys:             channel.Keys{dataB},
-					Start:            10 * telem.SecondTS,
-					Authorities:      []control.Authority{200},
-					EnableAutoCommit: new(false),
-					Sync:             new(true),
-				}))
-				_, authorized := MustSucceed2(low.Commit())
-				Expect(authorized).To(BeFalse())
-				Expect(visible(ctx, dataA)).To(Equal(int64(2)))
-				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
-				Expect(high.Close()).To(Succeed())
-				Expect(low.Close()).To(Succeed())
-			},
-		)
-	})
+	It("Should release the groups that it opened when another group fails to open",
+		func(ctx SpecContext) {
+			s.play(
+				ctx, s.visible,
+				openStep(groupsConfig("b", 5, groupB)),
+				writeStep("b", 12, keyB),
+				commitStep("b", after(12), true).holds("B 12"),
+				closeStep("b"),
+			)
+			Expect(s.db.svc.Open(ctx, groupsConfig("w", 5, groupA, groupB))).Error().
+				To(MatchError(validate.ErrValidation))
+			// A second writer that stores the same time range would fail to open.
+			s.play(
+				ctx, s.visible,
+				openStep(persistOnly(groupsConfig("fill", 5, groupA))).holds("B 12"),
+				writeStep("fill", 11, keyA),
+				commitStep("fill", after(11), true).holds("A 11", "B 12"),
+			)
+		})
+
+	It("Should hold each channel against a delete until the writer closes",
+		func(ctx SpecContext) {
+			keys := channel.Keys{keyA, keyV}
+			w := s.open(ctx, controlConfig("w", 5, keys...))
+			for i := range keys {
+				Expect(s.db.svc.ClaimDelete(keys[i : i+1])).Error().
+					To(MatchError(cesium.ErrOpen))
+			}
+			Expect(w.Close()).To(Succeed())
+			release := MustSucceed(s.db.svc.ClaimDelete(keys))
+			release()
+		})
+
+	It("Should store a write that waits while the holder of its channel closes",
+		func(ctx SpecContext) {
+			// No sync covers the samples of the holder before its close.
+			open := func(name string, auth control.Authority, keys channel.Keys) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(s.db.svc.Open(ctx, autoCommits(
+					controlConfig(name, auth, keys...), telem.Hour,
+				)))
+			}
+			// The holder shares only the second channel, so its close does not lock the
+			// group of the writer.
+			holder := open("holder", 1, groupAA[1:])
+			Expect(holder.Write(clockedFrame(holder, groupAA[1:], 13))).To(BeTrue())
+			w := open("writer", 2, groupAA)
+			gate := s.gates.Hold(dataSync(keyA2))
+			closed := make(chan error, 1)
+			go func() { closed <- holder.Close() }()
+			Eventually(ctx, gate.Held).Should(BeClosed())
+			wrote := make(chan bool, 1)
+			go func() {
+				defer GinkgoRecover()
+				defer close(wrote)
+				wrote <- MustSucceed(w.Write(clockedFrame(w, groupAA, 14, 15)))
+			}()
+			Eventually(ctx, waitsToLock(".(*session).takeHeld(")).Should(BeTrue())
+			gate.Release()
+			Expect(receive(ctx, wrote)).To(BeTrue())
+			Expect(receive(ctx, closed)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(s.visible(ctx)).To(Equal([]string{"A 14 15", "A2 13 14 15"}))
+		})
 })
