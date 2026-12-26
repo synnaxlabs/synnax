@@ -88,7 +88,7 @@ var _ = Describe("Resources", func() {
 
 	It("Should return the host node with no place", func(ctx SpecContext) {
 		Expect(testSvc.Resources().Placed(ctx, nil)).To(Equal([]resource.Placed{
-			{Resource: resource.Resource{ID: node.ResourceID(1), Name: "Node 1"}},
+			{ID: node.ResourceID(1), Name: "Node 1"},
 		}))
 	})
 })

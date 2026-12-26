@@ -302,12 +302,8 @@ var _ = Describe("Service", func() {
 	Describe("Placed", func() {
 		It("Should return every record of the type", func(ctx SpecContext) {
 			Expect(MustSucceed(svc.Placed(ctx, db, resource.TypeRack))).To(ConsistOf(
-				resource.Placed{Resource: resource.Resource{
-					ID: racks.id("1"), Name: "pump",
-				}},
-				resource.Placed{Resource: resource.Resource{
-					ID: racks.id("2"), Name: "pump station rack",
-				}},
+				resource.Placed{ID: racks.id("1"), Name: "pump"},
+				resource.Placed{ID: racks.id("2"), Name: "pump station rack"},
 			))
 		})
 

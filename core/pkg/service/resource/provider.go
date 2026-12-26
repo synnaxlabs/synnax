@@ -201,7 +201,7 @@ func (p *TableProvider[K, E]) Placed(
 		if p.hidden(e) {
 			continue
 		}
-		r := Placed{Resource: Resource{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}}
+		r := Placed{ID: p.cfg.ID(e.GorpKey()), Name: p.cfg.Name(e)}
 		for _, l := range p.cfg.Table.LinksIn(e) {
 			if l.Kind == gorp.Place {
 				r.Places = append(r.Places, targetID(l.Target))

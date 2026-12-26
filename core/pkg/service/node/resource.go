@@ -89,7 +89,7 @@ func (p provider) List(
 func (p provider) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
 	key := p.svc.cfg.Host.Key
 	return []resource.Placed{
-		{Resource: resource.Resource{ID: ResourceID(key), Name: name(key)}},
+		{ID: ResourceID(key), Name: name(key)},
 	}, nil
 }
 

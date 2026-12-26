@@ -110,9 +110,8 @@ var _ = Describe("Reference", func() {
 			}
 		}
 		child := resource.Placed{
-			Resource: resource.Resource{
-				ID: resource.ID{Type: "dependent", Key: "child"}, Name: "child",
-			},
+			ID:     resource.ID{Type: "dependent", Key: "child"},
+			Name:   "child",
 			Places: []resource.ID{{Type: "target", Key: "t"}},
 		}
 
@@ -121,9 +120,9 @@ var _ = Describe("Reference", func() {
 		) {
 			Expect(resource.NewTableProvider(cfg()).Placed(ctx, db)).To(ConsistOf(
 				child,
-				resource.Placed{Resource: resource.Resource{
+				resource.Placed{
 					ID: resource.ID{Type: "dependent", Key: "user"}, Name: "user",
-				}},
+				},
 			))
 		})
 
