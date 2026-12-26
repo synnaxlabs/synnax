@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import rack as rack_, status as status_
+from synnax import project as project_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -137,6 +137,7 @@ class Where(BaseModel):
         type: Selects by type.
         rack: Selects by rack.
         on_rack: Matches the tasks on a rack, or the drafts on no rack when false.
+        projects: Matches the tasks in any of the given projects.
         internal: Selects by internal.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
         icds: Matches the tasks that use any of the ICDs with the given keys.
@@ -152,11 +153,12 @@ class Where(BaseModel):
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     on_rack: bool | None = None
+    projects: list[project_.Key] | None = None
     internal: filter.Bool | None = None
     arcs: list[UUID] | None = None
     icds: list[UUID] | None = None
 
-    @field_validator("arcs", "icds", mode="before")
+    @field_validator("projects", "arcs", "icds", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -175,6 +177,7 @@ WhereInput = TypedDict(
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "on_rack": bool,
+        "projects": project_.Key | list[project_.Key],
         "internal": filter.BoolInput,
         "arcs": UUID | list[UUID],
         "icds": UUID | list[UUID],
@@ -284,6 +287,7 @@ class Payload(BaseModel):
         key: Is the unique identifier for this task.
         rack: Is the key of the rack this task deploys to. Absent for a draft that has
             not been assigned a rack; required to start.
+        project: Is the project that holds the task. Absent when the task is Core-wide.
         name: Is a human-readable name for the task.
         type: Is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
             Determines which hardware integration handles the task.
@@ -298,6 +302,7 @@ class Payload(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key | None = Field(default=None, ge=1, le=4294967295)
+    project: project_.Key | None = None
     name: str = Field(min_length=1)
     type: str
     config: dict[str, JsonValue] = Field(default_factory=dict)

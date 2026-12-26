@@ -11,6 +11,7 @@
 import { compare, filter } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { rack } from "@/rack";
 import {
   type Cursor,
@@ -24,7 +25,11 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export type Lines = filter.Lines<Payload, Where, "onRack" | "arcs" | "icds">;
+export type Lines = filter.Lines<
+  Payload,
+  Where,
+  "onRack" | "projects" | "arcs" | "icds"
+>;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Payload,
@@ -64,6 +69,8 @@ const inputsShape = {
   rack: filter.setInputZ(rack.keyZ).exactOptional(),
   /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
   onRack: z.boolean().exactOptional(),
+  /** projects matches the tasks in any of the given projects. */
+  projects: filter.listInputZ(project.keyZ).exactOptional(),
   /** internal selects by internal. */
   internal: filter.boolInputZ.exactOptional(),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
@@ -111,6 +118,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "type",
         "rack",
         "onRack",
+        "projects",
         "internal",
         "arcs",
         "icds",
@@ -121,6 +129,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 export const LIST_FIELDS: readonly string[] = [
   "key",
   "rack",
+  "project",
   "name",
   "type",
   "internal",

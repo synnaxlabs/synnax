@@ -12,6 +12,7 @@
 package v5
 
 import (
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -61,6 +62,8 @@ type Task struct {
 	// Rack is the key of the rack this task deploys to. Absent for a draft that has not
 	// been assigned a rack; required to start.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Project is the project that holds the task. Absent when the task is Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Name is a human-readable name for the task.
 	Name string `json:"name" msgpack:"name"`
 	// Type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').

@@ -1,0 +1,810 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package arc_test
+
+import (
+	"crypto/rand"
+	"strings"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	. "github.com/synnaxlabs/x/lsp/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+	"go.lsp.dev/uri"
+)
+
+var _ = Describe("Projects", func() {
+	const moduleF = "export func f() i64 { return 1 }"
+	var (
+		root           directory.Key
+		stand3, stand4 *project.Key
+	)
+	createProject := func(ctx SpecContext, name string) *project.Key {
+		GinkgoHelper()
+		p := project.Project{Name: name}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return projectSvc.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return projectSvc.NewWriter(tx).Delete(ctx, p.Key)
+			})).To(Succeed())
+		})
+		return &p.Key
+	}
+	BeforeEach(func(ctx SpecContext) {
+		root = rootDirectory(ctx, db).Key
+		stand3 = createProject(ctx, "stand_3")
+		stand4 = createProject(ctx, "stand_4")
+	})
+	createDirectory := func(
+		ctx SpecContext,
+		name string,
+		parent directory.Key,
+		p *project.Key,
+	) directory.Directory {
+		GinkgoHelper()
+		d := directory.Directory{Name: name, Project: p}
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.CreateDirectory(ctx, &d, parent)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.DeleteDirectory(ctx, d.Key)
+			})).To(Succeed())
+		})
+		return d
+	}
+	createArc := func(
+		ctx SpecContext,
+		t arc.Type,
+		p *project.Key,
+		name, raw string,
+	) arc.Arc {
+		GinkgoHelper()
+		return createDeleted(ctx, newArc(t, arc.Base{
+			Name:    name,
+			Project: p,
+			Source:  arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
+		}))
+	}
+	// createIn creates a module in the directory parent.
+	createIn := func(ctx SpecContext, parent directory.Key, name, raw string) arc.Arc {
+		GinkgoHelper()
+		a := createArc(ctx, arc.TypeModule, nil, name, raw)
+		Expect(write(ctx, func(w arc.Writer) error {
+			return w.Move(ctx, root, parent, a.ResourceID())
+		})).To(Succeed())
+		return a
+	}
+	storedArc := func(ctx SpecContext, a arc.Arc) arc.Base {
+		GinkgoHelper()
+		var stored arc.Arc
+		Expect(svc.NewRetrieve().
+			Where(arc.MatchKeys(a.Base().Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		return stored.Base()
+	}
+	storedDirectory := func(ctx SpecContext, key directory.Key) directory.Directory {
+		GinkgoHelper()
+		var stored directory.Directory
+		Expect(svc.NewDirectoryRetrieve().
+			Where(directory.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		return stored
+	}
+	setProject := func(p *project.Key) arc.Action {
+		if p == nil {
+			return arc.NewRemoveAction(arc.RemovePayload{Key: "project"})
+		}
+		return arc.NewSetAction(arc.SetPayload{Path: []string{"project"}, Value: *p})
+	}
+	setDirectoryProject := func(p *project.Key) directory.Action {
+		if p == nil {
+			return directory.NewRemoveAction(directory.RemovePayload{Key: "project"})
+		}
+		return directory.NewSetAction(
+			directory.SetPayload{Path: []string{"project"}, Value: *p},
+		)
+	}
+	moveArc := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
+		return dispatch(ctx, a.Base().Key, "move", []arc.Action{setProject(p)})
+	}
+	moveDirectory := func(ctx SpecContext, key directory.Key, p *project.Key) error {
+		return write(ctx, func(w arc.Writer) error {
+			return w.ApplyDirectory(ctx, key, setDirectoryProject(p))
+		})
+	}
+
+	Describe("Placement", func() {
+		It("Should store the project of a new Arc in the root directory", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			stored := storedArc(ctx, a)
+			Expect(stored.Project).To(Equal(stand3))
+			Expect(stored.Directory).To(HaveValue(Equal(root)))
+		})
+
+		It("Should store the project of a new directory in the root directory", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			Expect(d.Project).To(Equal(stand3))
+			Expect(storedDirectory(ctx, d.Key).Project).To(Equal(stand3))
+		})
+
+		It("Should give a deeper directory the project of its parent", func(
+			ctx SpecContext,
+		) {
+			parent := createDirectory(ctx, "interlocks", root, stand3)
+			child := createDirectory(ctx, "valves", parent.Key, stand4)
+			Expect(storedDirectory(ctx, child.Key).Project).To(Equal(stand3))
+		})
+
+		It("Should refuse an Arc in a project that does not exist", func(
+			ctx SpecContext,
+		) {
+			a := newModule(arc.Base{
+				Name:    "limits",
+				Project: new(uuid.New()),
+				Source:  arc.Source{Variant: arc.TextSource{}},
+			})
+			Expect(write(ctx, func(w arc.Writer) error { return w.Create(ctx, &a) })).
+				To(MatchError(ContainSubstring("project")))
+		})
+
+		It("Should move an Arc into the project of its new directory", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			a := createIn(ctx, d.Key, "limits", moduleF)
+			stored := storedArc(ctx, a)
+			Expect(stored.Project).To(Equal(stand3))
+			Expect(stored.Directory).To(HaveValue(Equal(d.Key)))
+		})
+
+		It("Should keep the project of an Arc that moves to the root", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			a := createIn(ctx, d.Key, "limits", moduleF)
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, d.Key, root, a.ResourceID())
+			})).To(Succeed())
+			Expect(storedArc(ctx, a).Project).To(Equal(stand3))
+		})
+
+		DescribeTable("Should move an Arc to the root when only its project changes",
+			func(ctx SpecContext, core bool) {
+				d := createDirectory(ctx, "interlocks", root, stand3)
+				a := createIn(ctx, d.Key, "limits", moduleF)
+				to := stand4
+				if core {
+					to = nil
+				}
+				Expect(moveArc(ctx, a, to)).To(Succeed())
+				stored := storedArc(ctx, a)
+				Expect(stored.Project).To(Equal(to))
+				Expect(stored.Directory).To(HaveValue(Equal(root)))
+			},
+			Entry("into another project", false),
+			Entry("into the Core-wide part", true),
+		)
+
+		It("Should move a directory to the root when only its project changes", func(
+			ctx SpecContext,
+		) {
+			parent := createDirectory(ctx, "interlocks", root, stand3)
+			child := createDirectory(ctx, "valves", parent.Key, nil)
+			Expect(moveDirectory(ctx, child.Key, stand4)).To(Succeed())
+			stored := storedDirectory(ctx, child.Key)
+			Expect(stored.Project).To(Equal(stand4))
+			Expect(stored.Parent).To(HaveValue(Equal(root)))
+		})
+
+		DescribeTable("Should move all that a directory holds with it",
+			func(ctx SpecContext, move func(SpecContext, directory.Key) error) {
+				parent := createDirectory(ctx, "interlocks", root, nil)
+				child := createDirectory(ctx, "valves", parent.Key, nil)
+				outer := createIn(ctx, parent.Key, "limits", moduleF)
+				inner := createIn(ctx, child.Key, "limits", moduleF)
+				Expect(move(ctx, parent.Key)).To(Succeed())
+				Expect(storedDirectory(ctx, parent.Key).Project).To(Equal(stand3))
+				Expect(storedDirectory(ctx, child.Key).Project).To(Equal(stand3))
+				Expect(storedDirectory(ctx, child.Key).Parent).
+					To(HaveValue(Equal(parent.Key)))
+				Expect(storedArc(ctx, outer).Project).To(Equal(stand3))
+				Expect(storedArc(ctx, inner).Project).To(Equal(stand3))
+				Expect(storedArc(ctx, inner).Directory).
+					To(HaveValue(Equal(child.Key)))
+			},
+			Entry("by its project", func(ctx SpecContext, key directory.Key) error {
+				return moveDirectory(ctx, key, stand3)
+			}),
+			Entry("by its parent", func(ctx SpecContext, key directory.Key) error {
+				GinkgoHelper()
+				to := createDirectory(ctx, "stand_3_programs", root, stand3)
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(write(ctx, func(w arc.Writer) error {
+						return w.Move(ctx, to.Key, root, directory.ResourceID(key))
+					})).To(Succeed())
+				})
+				return write(ctx, func(w arc.Writer) error {
+					return w.Move(ctx, root, to.Key, directory.ResourceID(key))
+				})
+			}),
+		)
+
+		It("Should broadcast the root directory that a new project sets", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			a := createIn(ctx, d.Key, "limits", moduleF)
+			rec := &Recorder[arc.Key, arc.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			Expect(moveArc(ctx, a, stand4)).To(Succeed())
+			seen := rec.Snapshot()
+			Expect(seen).To(HaveLen(2))
+			Expect(seen[0].DispatchKey).To(Equal("move"))
+			Expect(seen[0].Actions).To(Equal([]arc.Action{setProject(stand4)}))
+			Expect(seen[1].DispatchKey).To(BeEmpty())
+			Expect(seen[1].Actions).To(Equal([]arc.Action{
+				arc.NewSetDirectoryAction(arc.SetDirectoryPayload{Directory: root}),
+			}))
+		})
+
+		It("Should broadcast the project that a new directory sets", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			a := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
+			rec := &Recorder[arc.Key, arc.Action]{}
+			DeferCleanup(svc.OnAction(rec.Record))
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, root, d.Key, a.ResourceID())
+			})).To(Succeed())
+			seen := rec.Snapshot()
+			Expect(seen).To(HaveLen(2))
+			Expect(seen[1].Actions).To(Equal([]arc.Action{setProject(stand3)}))
+		})
+
+		It("Should broadcast the change to each entry of a moved directory", func(
+			ctx SpecContext,
+		) {
+			parent := createDirectory(ctx, "interlocks", root, nil)
+			child := createDirectory(ctx, "valves", parent.Key, nil)
+			rec := &Recorder[directory.Key, directory.Action]{}
+			DeferCleanup(svc.OnDirectoryAction(rec.Record))
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.WithDispatchKey("move").
+					ApplyDirectory(ctx, parent.Key, setDirectoryProject(stand3))
+			})).To(Succeed())
+			seen := rec.Snapshot()
+			Expect(seen).To(HaveLen(2))
+			Expect(seen[0].Key).To(Equal(parent.Key))
+			Expect(seen[0].DispatchKey).To(Equal("move"))
+			Expect(seen[1].Key).To(Equal(child.Key))
+			Expect(seen[1].DispatchKey).To(BeEmpty())
+			Expect(seen[1].Actions).
+				To(Equal([]directory.Action{setDirectoryProject(stand3)}))
+		})
+	})
+
+	Describe("Names", func() {
+		It("Should let two projects each hold a pressure_interlock program", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			b := createArc(ctx, arc.TypeAutomation, stand4, "pressure_interlock", "")
+			Expect(storedArc(ctx, a).Name).To(Equal(storedArc(ctx, b).Name))
+		})
+
+		DescribeTable("Should refuse a name that the new Arc's tier or the other holds",
+			func(ctx SpecContext, held, made func() *project.Key, message string) {
+				createArc(ctx, arc.TypeModule, held(), "limits", moduleF)
+				a := newModule(arc.Base{
+					Name:    "limits",
+					Project: made(),
+					Source:  arc.Source{Variant: arc.TextSource{}},
+				})
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Create(ctx, &a)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(message)),
+				))
+			},
+			Entry(
+				"in one project",
+				func() *project.Key { return stand3 },
+				func() *project.Key { return stand3 },
+				`name "limits" is already used`,
+			),
+			Entry(
+				"in a project, held Core-wide",
+				func() *project.Key { return nil },
+				func() *project.Key { return stand3 },
+				`name "limits" is already used Core-wide`,
+			),
+			Entry(
+				"Core-wide, held in a project",
+				func() *project.Key { return stand3 },
+				func() *project.Key { return nil },
+				`name "limits" is already used in a project`,
+			),
+		)
+
+		It("Should refuse a directory whose name a Core-wide module holds", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
+			d := directory.Directory{Name: "limits", Project: stand3}
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.CreateDirectory(ctx, &d, root)
+			})).To(MatchError(ContainSubstring(
+				`name "limits" is already used Core-wide`,
+			)))
+		})
+
+		It("Should refuse a move into the Core-wide part when a project holds the name",
+			func(ctx SpecContext) {
+				a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+				Expect(moveArc(ctx, a, nil)).To(MatchError(ContainSubstring(
+					`name "limits" is already used in a project`,
+				)))
+				Expect(storedArc(ctx, a).Project).To(Equal(stand3))
+			},
+		)
+
+		It("Should refuse a move into a project that holds the name", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+			Expect(moveArc(ctx, a, stand4)).To(MatchError(ContainSubstring(
+				`name "limits" is already used`,
+			)))
+		})
+
+		It("Should let a directory hold a name that the Core-wide part holds", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, nil, "common_limits", moduleF)
+			d := createDirectory(ctx, "interlocks", root, stand3)
+			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			Expect(write(ctx, func(w arc.Writer) error {
+				if err := w.Move(ctx, root, d.Key, a.ResourceID()); err != nil {
+					return err
+				}
+				return w.Apply(ctx, a.Base().Key, arc.NewSetAction(arc.SetPayload{
+					Path: []string{"name"}, Value: "common_limits",
+				}))
+			})).To(Succeed())
+		})
+	})
+
+	Describe("Sight", func() {
+		compile := func(
+			ctx SpecContext,
+			p *project.Key,
+			raw string,
+		) error {
+			GinkgoHelper()
+			a := createArc(ctx, arc.TypeAutomation, p, "pressure_interlock", raw)
+			_, err := svc.CompileProgram(ctx, a.Base().Key)
+			return err
+		}
+		unknown := func(path string) OmegaMatcher {
+			return MatchError(ContainSubstring(
+				"import failed: unknown module \"" + path + "\"",
+			))
+		}
+
+		It("Should import a Core-wide module and a module of its own project", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, nil, "shared", moduleF)
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			Expect(compile(ctx, stand3, "import shared\nimport limits\n\n"+
+				"func g() i64 { return shared.f() + limits.f() }")).To(Succeed())
+		})
+
+		It("Should not see a module of another project", func(ctx SpecContext) {
+			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+			Expect(compile(
+				ctx, stand3, "import limits\n\nfunc g() i64 { return limits.f() }",
+			)).To(unknown("limits"))
+		})
+
+		It("Should not see a module below a directory of another project", func(
+			ctx SpecContext,
+		) {
+			d := createDirectory(ctx, "interlocks", root, stand4)
+			createIn(ctx, d.Key, "limits", moduleF)
+			const raw = "import interlocks.limits\n\n" +
+				"func g() i64 { return limits.f() }"
+			Expect(compile(ctx, stand3, raw)).To(unknown("interlocks.limits"))
+			Expect(compile(ctx, stand4, raw)).To(Succeed())
+		})
+
+		It("Should not show a module of a project to a Core-wide program", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			Expect(compile(
+				ctx, nil, "import limits\n\nfunc g() i64 { return limits.f() }",
+			)).To(unknown("limits"))
+		})
+
+		It("Should read each project's own module at one import path", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			createArc(
+				ctx,
+				arc.TypeModule,
+				stand4,
+				"limits",
+				"export func high() i64 { return 2 }",
+			)
+			Expect(compile(
+				ctx, stand3, "import limits\n\nfunc g() i64 { return limits.f() }",
+			)).To(Succeed())
+			Expect(compile(
+				ctx, stand4, "import limits\n\nfunc g() i64 { return limits.high() }",
+			)).To(Succeed())
+		})
+
+		It("Should refuse a Core-wide module that imports a module of a project", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			createArc(
+				ctx,
+				arc.TypeModule,
+				nil,
+				"shared",
+				"import limits\n\nexport func f() i64 { return limits.f() }",
+			)
+			Expect(compile(
+				ctx, stand3, "import shared\n\nfunc g() i64 { return shared.f() }",
+			)).To(SatisfyAll(
+				MatchError(ContainSubstring("shared")),
+				unknown("limits"),
+			))
+		})
+	})
+
+	Describe("Editor", func() {
+		// open opens raw as the text of a and returns the labels that the editor offers
+		// at a position, and the client.
+		open := func(
+			ctx SpecContext,
+			a arc.Arc,
+			raw string,
+		) (func(line, char uint32) []string, *MockClient) {
+			GinkgoHelper()
+			server := MustSucceed(svc.NewLSP(lspConfig))
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(server.Shutdown(ctx)).To(Succeed())
+			})
+			client := &MockClient{}
+			server.SetClient(client)
+			doc := uri.URI("arc://text/" +
+				strings.ReplaceAll(a.ResourceID().String(), ":", "%3A") + "/" +
+				rand.Text())
+			OpenArcDocument(server, ctx, doc, raw)
+			return func(line, char uint32) []string {
+				GinkgoHelper()
+				var labels []string
+				for _, item := range Completion(server, ctx, doc, line, char).Items {
+					labels = append(labels, item.Label)
+				}
+				return labels
+			}, client
+		}
+		unknown := ConsistOf(WithTransform(
+			DiagnosticMessage, ContainSubstring(`unknown module "limits"`),
+		))
+		const importer = "import limits\n\nfunc g() i64 { return limits.f() }"
+
+		It("Should show a program the modules of its own project", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			_, client := open(ctx, a, importer)
+			Expect(client.Diagnostics()).To(BeEmpty())
+		})
+
+		It("Should report a module of another project as unknown", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			_, client := open(ctx, a, importer)
+			Expect(client.Diagnostics()).To(unknown)
+		})
+
+		It("Should offer only the modules that the program sees", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, nil, "limits_shared", moduleF)
+			createArc(ctx, arc.TypeModule, stand3, "limits_own", moduleF)
+			createArc(ctx, arc.TypeModule, stand4, "limits_other", moduleF)
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			complete, _ := open(ctx, a, "import limits_")
+			Expect(complete(0, 14)).To(SatisfyAll(
+				ContainElements("limits_shared", "limits_own"),
+				Not(ContainElement("limits_other")),
+			))
+		})
+
+		It("Should analyze an open program again when it moves into a project", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			a := createArc(ctx, arc.TypeAutomation, nil, "pressure_interlock", "")
+			_, client := open(ctx, a, importer)
+			Expect(client.Diagnostics()).To(unknown)
+			Expect(moveArc(ctx, a, stand3)).To(Succeed())
+			Eventually(client.Diagnostics).Should(BeEmpty())
+		})
+	})
+
+	Describe("Tasks", func() {
+		const importer = "import limits\n\nfunc g() i64 { return limits.f() }"
+		// deployed deploys a and returns the key of its task.
+		deployed := func(ctx SpecContext, a arc.Arc) task.Key {
+			GinkgoHelper()
+			var tsk *task.Task
+			Expect(write(ctx, func(w arc.Writer) (err error) {
+				tsk, err = w.UpdateTask(
+					ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)},
+				)
+				return err
+			})).To(Succeed())
+			return tsk.Key
+		}
+		configHash := func(ctx SpecContext, key task.Key) func() string {
+			return func() string { return retrieveTask(ctx, db, key).ConfigHash }
+		}
+		// resynced waits for a debounced resync, which can take over a second to
+		// compile on a loaded computer.
+		resynced := func(actual any) AsyncAssertion {
+			GinkgoHelper()
+			return Eventually(actual).WithTimeout(5 * time.Second)
+		}
+		// settled waits until no resync changes the hash of the task and returns it.
+		settled := func(ctx SpecContext, key task.Key) string {
+			GinkgoHelper()
+			var hash string
+			resynced(func(g Gomega) {
+				hash = configHash(ctx, key)()
+				g.Consistently(
+					configHash(ctx, key), 30*time.Millisecond, 5*time.Millisecond,
+				).Should(Equal(hash))
+			}).Should(Succeed())
+			return hash
+		}
+
+		It("Should create the task in the project of its Arc", func(ctx SpecContext) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			Expect(retrieveTask(ctx, db, deployed(ctx, a)).Project).To(Equal(stand3))
+		})
+
+		DescribeTable("Should move the task in the write that moves its Arc",
+			func(ctx SpecContext, move func(SpecContext, arc.Arc) error) {
+				a := createArc(ctx, arc.TypeAutomation, nil, "pressure_interlock", "")
+				key := deployed(ctx, a)
+				Expect(retrieveTask(ctx, db, key).Project).To(BeNil())
+				Expect(move(ctx, a)).To(Succeed())
+				Expect(retrieveTask(ctx, db, key).Project).To(Equal(stand3))
+			},
+			Entry("by its project", func(ctx SpecContext, a arc.Arc) error {
+				return moveArc(ctx, a, stand3)
+			}),
+			Entry("by its directory", func(ctx SpecContext, a arc.Arc) error {
+				d := createDirectory(ctx, "interlocks", root, nil)
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(write(ctx, func(w arc.Writer) error {
+						return w.Move(ctx, d.Key, root, a.ResourceID())
+					})).To(Succeed())
+				})
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Move(ctx, root, d.Key, a.ResourceID())
+				})).To(Succeed())
+				return moveDirectory(ctx, d.Key, stand3)
+			}),
+		)
+
+		It("Should drift importers in every project when a Core-wide module changes",
+			func(ctx SpecContext) {
+				m := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
+				own := deployed(ctx, createArc(
+					ctx, arc.TypeAutomation, stand3, "pressure_interlock", importer,
+				))
+				other := deployed(ctx, createArc(
+					ctx, arc.TypeAutomation, stand4, "pressure_interlock", importer,
+				))
+				ownBefore, otherBefore := settled(ctx, own), settled(ctx, other)
+				replaceText(ctx, storedArc(ctx, m), 700, "edit", strings.Replace(
+					moduleF, "return 1", "return 2", 1,
+				))
+				resynced(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
+				resynced(configHash(ctx, other)).ShouldNot(Equal(otherBefore))
+			},
+		)
+
+		It("Should leave the importers of another project's module at one path", func(
+			ctx SpecContext,
+		) {
+			m := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
+			own := deployed(ctx, createArc(
+				ctx, arc.TypeAutomation, stand3, "pressure_interlock", importer,
+			))
+			other := deployed(ctx, createArc(
+				ctx, arc.TypeAutomation, stand4, "pressure_interlock", importer,
+			))
+			ownBefore, otherBefore := settled(ctx, own), settled(ctx, other)
+			replaceText(ctx, storedArc(ctx, m), 701, "edit", strings.Replace(
+				moduleF, "return 1", "return 2", 1,
+			))
+			resynced(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
+			Expect(settled(ctx, other)).To(Equal(otherBefore))
+		})
+
+		It("Should drift the importer when its module moves to another project", func(
+			ctx SpecContext,
+		) {
+			m := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			key := deployed(ctx, createArc(
+				ctx, arc.TypeAutomation, stand3, "pressure_interlock", importer,
+			))
+			before := settled(ctx, key)
+			Expect(moveArc(ctx, m, stand4)).To(Succeed())
+			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+		})
+	})
+
+	Describe("Import and export", func() {
+		It("Should export no project", func(ctx SpecContext) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			env := WireRoundTrip(MustSucceed(svc.Export(ctx, db, a.ResourceID())))
+			Expect(MustSucceed(env.Decode[arc.Base]()).Project).To(BeNil())
+		})
+
+		It("Should import an Arc as Core-wide when its file names a project", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			env := MustSucceed(svc.Export(ctx, db, a.ResourceID()))
+			Expect(env.Encode(a)).To(Succeed())
+			env = WireRoundTrip(env)
+			Expect(MustSucceed(env.Decode[arc.Base]()).Project).To(Equal(stand3))
+			env.Name = "imported_interlock"
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = MustSucceed(svc.Decode(ctx, env))(
+					ctx, tx, imex.ImportOptions{},
+				)
+				return err
+			})).To(Succeed())
+			var imported arc.Arc
+			Expect(svc.NewRetrieve().
+				Where(arc.MatchKeys(MustSucceed(resource.ParseUUIDKey(id)))).
+				Entry(&imported).
+				Exec(ctx, db)).To(Succeed())
+			Expect(imported.Base().Name).To(Equal("imported_interlock"))
+			Expect(imported.Base().Project).To(BeNil())
+		})
+	})
+
+	Describe("Filters", func() {
+		arcKeys := func(ctx SpecContext, f arc.Filter) []arc.Key {
+			GinkgoHelper()
+			var arcs []arc.Arc
+			Expect(svc.NewRetrieve().Where(f).Entries(&arcs).Exec(ctx, db)).
+				To(Succeed())
+			return lo.Map(arcs, func(a arc.Arc, _ int) arc.Key { return a.Base().Key })
+		}
+		directoryKeys := func(ctx SpecContext, f directory.Filter) []directory.Key {
+			GinkgoHelper()
+			var dirs []directory.Directory
+			Expect(svc.NewDirectoryRetrieve().Where(f).Entries(&dirs).Exec(ctx, db)).
+				To(Succeed())
+			return lo.Map(dirs, func(d directory.Directory, _ int) directory.Key {
+				return d.Key
+			})
+		}
+
+		It("Should match Arcs by project and by whether they have one", func(
+			ctx SpecContext,
+		) {
+			own := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF).Base().Key
+			other := createArc(
+				ctx,
+				arc.TypeModule,
+				stand4,
+				"limits",
+				moduleF,
+			).Base().
+				Key
+			wide := createArc(ctx, arc.TypeModule, nil, "shared", moduleF).Base().Key
+			Expect(arcKeys(ctx, arc.MatchProjects(*stand3))).
+				To(Equal([]arc.Key{own}))
+			Expect(arcKeys(ctx, arc.MatchHasProject(true))).
+				To(SatisfyAll(ContainElements(own, other), Not(ContainElement(wide))))
+			Expect(arcKeys(ctx, arc.MatchHasProject(false))).
+				To(SatisfyAll(ContainElement(wide), Not(ContainElement(own))))
+		})
+
+		It("Should match directories by project and by whether they have one", func(
+			ctx SpecContext,
+		) {
+			own := createDirectory(ctx, "interlocks", root, stand3).Key
+			other := createDirectory(ctx, "interlocks", root, stand4).Key
+			Expect(directoryKeys(ctx, directory.MatchProjects(*stand3))).
+				To(Equal([]directory.Key{own}))
+			Expect(directoryKeys(ctx, directory.MatchHasProject(true))).
+				To(SatisfyAll(ContainElements(own, other), Not(ContainElement(root))))
+			Expect(directoryKeys(ctx, directory.MatchHasProject(false))).
+				To(SatisfyAll(ContainElement(root), Not(ContainElement(own))))
+		})
+	})
+
+	Describe("PlanDelete", func() {
+		It("Should list the task that runs the Arc as a holder that refuses", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeAutomation, stand3, "pressure_interlock", "")
+			key := deploy(ctx, a.Base().Key)
+			effects := MustSucceed(svc.PlanDelete(ctx, db, []arc.Key{a.Base().Key}))
+			Expect(effects.Restricts).To(HaveLen(1))
+			Expect(effects.Restricts[0].Holder.Key).To(Equal(key.String()))
+			Expect(effects.Restricts[0].Target).To(Equal(arcTarget(a.Base().Key)))
+		})
+
+		It("Should plan the delete of an Arc that nothing runs", func(
+			ctx SpecContext,
+		) {
+			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+			effects := MustSucceed(svc.PlanDelete(ctx, db, []arc.Key{a.Base().Key}))
+			Expect(effects.Restricts).To(BeEmpty())
+		})
+
+		It("Should plan nothing for an Arc that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.PlanDelete(ctx, db, []arc.Key{uuid.New()})).
+				To(Equal(gorp.DeleteEffects{}))
+		})
+	})
+})

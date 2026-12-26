@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -74,6 +75,16 @@ Task struct<
             been assigned a rack; required to start.
         """
         @patch
+        @ref kind      place
+        @ref on_delete cascade
+    }
+    project     project.Key?        {
+        @cpp omit
+        @doc value     """
+            is the project that holds the task. Absent when the task is Core-wide.
+        """
+        @patch
+        @pb omit
         @ref kind      place
         @ref on_delete cascade
     }
@@ -151,15 +162,20 @@ Where filter Task {
     name
     type
     rack
-    on_rack  bool   {
+    on_rack  bool          {
         @doc value "matches the tasks on a rack, or the drafts on no rack when false."
     }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the tasks in any of the given projects."
+        @pb omit
+    }
     internal
-    arcs     uuid[] {
+    arcs     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that run any of the Arcs with the given keys."
     }
-    icds     uuid[] {
+    icds     uuid[]        {
         @cpp omit
         @doc value "matches the tasks that use any of the ICDs with the given keys."
     }

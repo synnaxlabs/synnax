@@ -47,6 +47,7 @@ enum Mode {
 
 // Base carries the fields that every Arc shares.
 message Base {
+  reserved 5;
   // key is the unique identifier for this module.
   string key = 1;
   // name is a human-readable name for the module.
@@ -58,11 +59,11 @@ message Base {
   // reads are the channels that the Arc reads, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions read, since
   // each node config holds its own.
-  repeated uint32 reads = 5;
+  repeated uint32 reads = 6;
   // writes are the channels that the Arc writes, as the last compile of its source that
   // succeeded found them. A graph holds only the channels its functions write, since
   // each node config holds its own.
-  repeated uint32 writes = 6;
+  repeated uint32 writes = 7;
 }
 
 // Change is one difference between an automation's content and what its task last ran.
@@ -92,6 +93,7 @@ message UuidSet {
 
 // Where is a filter that selects Arcs.
 message Where {
+  reserved 7;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

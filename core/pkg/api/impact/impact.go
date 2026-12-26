@@ -554,6 +554,23 @@ func (s *Service) ApplyHandler(
 	}
 }
 
+// DeleteHandler returns on binder the route of a request that deletes the records that
+// recordsOf returns for it. It deletes as the apply route does with no token and no
+// picks: it stops what must stop first, and it fails when a record that the delete
+// keeps holds a record that it removes and must not lose it.
+func (s *Service) DeleteHandler[R any](
+	binder *bind.Service,
+	recordsOf func(R) []resource.ID,
+) freighter.UnaryHandler[R, struct{}] {
+	apply := s.ApplyHandler(binder)
+	return func(ctx context.Context, req R) (struct{}, error) {
+		_, err := apply(ctx, ApplyRequest{
+			Change: Change{Variant: DeleteChange{Records: recordsOf(req)}},
+		})
+		return struct{}{}, err
+	}
+}
+
 // editsOf returns the edits that c makes to its channel besides the rename.
 func editsOf(c RenameChannelChange) []channel.Action {
 	var edits []channel.Action

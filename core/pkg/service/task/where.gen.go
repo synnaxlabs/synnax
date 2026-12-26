@@ -131,6 +131,9 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.OnRack; l != nil {
 		fs = append(fs, MatchOnRack(*l))
 	}
+	if l := w.Projects; l != nil {
+		fs = append(fs, MatchProjects(l...))
+	}
 	if l := w.Internal; l != nil {
 		if l.Eq == nil {
 			return nil, validate.PathedError(filter.ErrNoOperator, "internal")

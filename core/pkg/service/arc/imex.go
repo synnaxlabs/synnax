@@ -65,8 +65,12 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	s.prepareExport(&a)
+	// The key of a project means nothing in another Core.
+	b := a.Base()
+	b.Project = nil
+	a.SetBase(b)
 	env := imex.Envelope{
-		Version: versions.Latest, Type: string(s.Type()), Name: a.Base().Name,
+		Version: versions.Latest, Type: string(s.Type()), Name: b.Name,
 	}
 	if err = env.Encode(a); err != nil {
 		return imex.Envelope{}, err
@@ -91,7 +95,7 @@ type RetiredIndexes struct {
 // of its channel. An unknown envelope version is a path-scoped validation error.
 //
 // The Write ignores the place in opts: the writer puts every new Arc in the root
-// directory.
+// directory, and an import is Core-wide.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -100,6 +104,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	if err = s.readChannelInputs(&a, env.DecodeOptions()); err != nil {
 		return nil, err
 	}
+	b := a.Base()
+	b.Project = nil
+	a.SetBase(b)
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,

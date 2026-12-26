@@ -12,6 +12,7 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -216,6 +217,7 @@ export type Where = {
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
   onRack?: boolean;
+  projects?: project.Key[];
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
@@ -232,6 +234,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     rack: filter.setZ(rack.keyZ).optional(),
     /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
     onRack: z.boolean().optional(),
+    /** projects matches the tasks in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
     /** internal selects by internal. */
     internal: filter.boolZ.optional(),
     /** arcs matches the tasks that run any of the Arcs with the given keys. */
@@ -301,6 +305,7 @@ export const payloadZ = <
   z.object({
     key: keyZ.default(uuid.create),
     rack: zod.nullToUndefined(rack.keyZ.min(1)),
+    project: zod.nullToUndefined(project.keyZ),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),
@@ -311,6 +316,7 @@ export const payloadZ = <
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
   rack?: rack.Key;
+  project?: project.Key;
   name: string;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;

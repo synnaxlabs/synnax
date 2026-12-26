@@ -9,6 +9,7 @@
 
 import "schemas/arc/program"
 import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/status/v2"
 
 Key = v0.Key
@@ -20,6 +21,9 @@ Type = v4.Type
 Source = v4.Source
 
 Base struct extends v4.Base {
+    project project.Key? {
+        @doc value "is the project that holds the Arc. Absent when the Arc is Core-wide."
+    }
     reads  channel.Key[] = [] {
         @doc value """
             are the channels that the Arc reads, as the last compile of its source that

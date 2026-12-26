@@ -1202,7 +1202,9 @@ func (l *Layer) BindTo(t Transport) {
 
 	// PROJECT
 	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
-	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
+	t.ProjectDelete.BindHandler(
+		l.Impact.DeleteHandler(l.binder, project.DeleteRequest.Records),
+	)
 	bind.Retrieve(l.binder, t.ProjectRetrieve, l.Project.Retrieve)
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
 	bind.Retrieve(l.binder, t.ProjectExport, l.Project.Export)

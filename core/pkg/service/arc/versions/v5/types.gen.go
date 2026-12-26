@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/program"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -69,6 +70,8 @@ type Base struct {
 	Source Source `json:"source" msgpack:"source"`
 	// Directory is the key of the directory that holds the Arc.
 	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
+	// Project is the project that holds the Arc. Absent when the Arc is Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
 	// succeeded found them. A graph holds only the channels its functions read, since
 	// each node config holds its own.

@@ -20,6 +20,7 @@ import (
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	crdt "github.com/synnaxlabs/x/crdt/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
@@ -32,8 +33,9 @@ var (
 		Name:      "test_2",
 		Source:    v5.Source{Variant: v5.TextSource{Text: text.Text{Doc: text.Document{}}}},
 		Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-		Reads:     []channel.Key{channel.Key(8)},
-		Writes:    []channel.Key{channel.Key(9)},
+		Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
+		Reads:     []channel.Key{channel.Key(9)},
+		Writes:    []channel.Key{channel.Key(10)},
 	}
 )
 
@@ -78,6 +80,7 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: nil,
+				Project:   nil,
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
 			}),
@@ -90,6 +93,7 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+				Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 				Reads:     []channel.Key{},
 				Writes:    []channel.Key{},
 			}),
@@ -189,6 +193,7 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: nil,
+			Project:   nil,
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
 		}
@@ -208,6 +213,7 @@ func FuzzDecodeBase(f *testing.F) {
 				},
 			}},
 			Directory: new(uuid.UUID(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
+			Project:   new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			Reads:     []channel.Key{},
 			Writes:    []channel.Key{},
 		}
