@@ -16,8 +16,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Table } from "@synnaxlabs/pluto";
 import { type ReactElement, useRef } from "react";
 
+import { equalize, type Sized, useExtent } from "@/feature/table/extent";
 import type { SelectionProps } from "@/feature/table/Format";
-import { equalize, type Sized, useLines } from "@/feature/table/lines";
 import { MultiEdit } from "@/platform/multiedit";
 
 // A twentieth of the default drag speed sideways, and a quarter of it up or down.
@@ -104,7 +104,7 @@ const SizeField = ({
 
 /** Edits the sizes of the rows and columns that hold the cells. */
 export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
-  const { rows, columns } = useLines(cellKeys);
+  const { rows, columns } = useExtent(cellKeys);
   const dispatch = Table.useSingleDispatch();
   const fit = Table.useFit();
   const handleFit = (): void => fit(columns.map(({ key }) => key));

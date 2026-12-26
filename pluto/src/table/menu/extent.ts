@@ -9,7 +9,8 @@
 
 import type { RowLayout } from "@/table/queries";
 
-export interface Lines {
+/** The indices of some rows and columns. */
+export interface Extent {
   rows: number[];
   columns: number[];
 }
@@ -18,7 +19,7 @@ export interface Lines {
  * @returns the indices of the rows and columns that a menu acts on for a selection.
  * Whole rows stand for rows alone, and whole columns for columns alone.
  */
-export const linesOf = (rows: RowLayout[], cells: string[]): Lines => {
+export const extentOf = (rows: RowLayout[], cells: string[]): Extent => {
   const keys = new Set(cells);
   const width = Math.max(0, ...rows.map((r) => r.cells.length));
   const ys: number[] = [];

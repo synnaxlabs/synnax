@@ -13,7 +13,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Table } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { equalize, useLines } from "@/feature/table/lines";
+import { equalize, useExtent } from "@/feature/table/extent";
 
 /**
  * The Arrange submenu in edit mode: one size for the rows or the columns of the
@@ -21,7 +21,7 @@ import { equalize, useLines } from "@/feature/table/lines";
  */
 export const ArrangeItems = (): ReactElement | null => {
   const { editable, cells } = Table.Menu.useContext();
-  const { rows, columns } = useLines(cells);
+  const { rows, columns } = useExtent(cells);
   const dispatch = Table.useSingleDispatch();
   const fit = Table.useFit();
   if (!editable || cells.length === 0) return null;
