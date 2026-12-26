@@ -18,18 +18,26 @@ export interface RowLayout {
 }
 
 /**
- * @returns the layout of each row, without the cell configs. A row can hold more cells
- * than the table has columns, when an undo brings it back after another client removed a
- * column. The layout leaves out the cells with no column.
+ * @returns the rows, without the cells that have no column. An undo can bring a row back
+ * after another client removed a column, so a row can hold more cells than the table has
+ * columns.
  */
-export const layoutOf = ({
+export const placedRows = ({
   rows,
   columns,
-}: Pick<table.Table, "rows" | "columns">): RowLayout[] =>
-  rows.map(({ key, size, cells }) => ({
+}: Pick<table.Table, "rows" | "columns">): table.Row[] =>
+  rows.map((row) =>
+    row.cells.length <= columns.length
+      ? row
+      : { ...row, cells: row.cells.slice(0, columns.length) },
+  );
+
+/** @returns the layout of each row, without the cell configs. */
+export const layoutOf = (t: Pick<table.Table, "rows" | "columns">): RowLayout[] =>
+  placedRows(t).map(({ key, size, cells }) => ({
     key,
     size,
-    cells: cells.slice(0, columns.length).map((c) => c.key),
+    cells: cells.map((c) => c.key),
   }));
 
 // findCellPosition returns the (x, y) grid coordinates of the cell with the given key

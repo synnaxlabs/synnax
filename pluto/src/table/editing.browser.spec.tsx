@@ -445,6 +445,19 @@ describe("Table editing", () => {
       ]);
     });
 
+    it("should hide itself and the add controls while the preview shows", async () => {
+      await setup({ start: ["a1"] });
+      const visibility = () =>
+        [HANDLE, ".pluto-table-frame__add-row", ".pluto-table-frame__add-col"].map(
+          (selector) => computed(get(selector), "visibility"),
+        );
+      expect(visibility()).toEqual(["visible", "visible", "visible"]);
+      const to = dragBy(1);
+      await expect.poll(visibility).toEqual(["hidden", "hidden", "hidden"]);
+      pointer("Up", document.body, to);
+      await expect.poll(visibility).toEqual(["visible", "visible", "visible"]);
+    });
+
     it("should warn about a channel that it does not find", async () => {
       const [first, second] = await createChannels(1, 2);
       const { retrieve, statuses } = await setup({ start: ["b1"], channel: first.key });

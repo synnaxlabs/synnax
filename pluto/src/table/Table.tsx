@@ -72,10 +72,9 @@ const NONE_HIDDEN: string[] = [];
 const REGULAR = 400;
 const BOLD = 600;
 
-// keysAt returns the keys of the rows or columns at the indices. Until the Core refuses
-// an undo, a row can hold more cells than the table has columns.
+// keysAt returns the keys of the rows or columns at the indices.
 const keysAt = (items: Sized[], indices: number[]): string[] =>
-  items.flatMap(({ key }, i) => (indices.includes(i) ? [key] : []));
+  indices.map((i) => items[i].key);
 
 // displacedCells returns the keys of the cells a move shifts out of place.
 const displacedCells = (

@@ -47,6 +47,9 @@ sites. Each rule names the check that enforces it, or says that review enforces 
 - One rule owns each property of an element. To change a Lyra component from outside,
   set its inputs (for a button: `--pluto-bg`, `--pluto-hover-bg`), never its outputs, so
   its hover and press rules still apply.
+- Never style what is inside a large container through `:has()`, as in
+  `.table:has(.selected) .label`. Chrome then restyles all of the container each time a
+  class changes or an element comes or goes in it. Pass a modifier class from React.
 
 ## Tokens and values
 

@@ -33,23 +33,28 @@ export const tableStateZ = z.object({
 
 /** What the table gives each cell to lay out. */
 interface LayoutContext extends render.LayoutContext {
-  /** Maps the table's own coordinates to canvas pixels. */
   viewportScale: scale.XY;
 }
 
-type Element = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
-  /** The text style that the draw of the element sets, if it sets one. */
+interface CellLayoutContext extends LayoutContext {
+  /** @returns where a cell is in the table, or null for a cell that does not show. */
+  areaOf: (cell: Cell) => box.Box | null;
+}
+
+type Part = render.Element<LayoutContext, render.BoxedLayout | null, unknown> & {
+  /** The text style that the draw of the part sets, if it sets one. */
   textStyle?: () => draw2d.TextStyle;
 };
 
-const isElement = render.isElement<
+const isPart = render.isElement<
   LayoutContext,
   aether.Component,
   render.BoxedLayout | null
 >;
 
-const isStyled = (c: aether.Component): c is aether.Component & Required<Element> =>
-  "textStyle" in c && c.textStyle != null;
+interface CellLayout extends render.BoxedLayout {
+  parts: { part: Part; layout: render.BoxedLayout }[];
+}
 
 export const cellStateZ = z.object({
   /** The keys of the row and the column that the cell is in. */
@@ -57,26 +62,70 @@ export const cellStateZ = z.object({
   column: z.string(),
 });
 
-/** Holds the elements of one cell, which lay out from the top left of the cell. */
-export class Cell extends aether.Composite<typeof cellStateZ> {
+interface CellInternalState {
+  renderCtx: render.Context;
+}
+
+/**
+ * Draws the content of one cell as one element. The content lays out from the top left
+ * of the cell, and each frame that it asks for draws the whole cell.
+ */
+export class Cell
+  extends aether.Composite<typeof cellStateZ, CellInternalState>
+  implements render.KeyedElement<CellLayoutContext, CellLayout | null>
+{
   static readonly TYPE = "TableCell";
   static readonly stateZ = cellStateZ;
   override schema = Cell.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    render.request(ctx, "layout");
+    this.internal.renderCtx = render.Context.use(ctx);
+    const request = render.useRequestor(ctx, this.key);
+    render.control(ctx, (reason, priority) => request(reason, priority));
+    request("layout");
+  }
+
+  private get parts(): Part[] {
+    return this.children.filter(isPart);
+  }
+
+  get passes(): readonly render.Pass[] {
+    const { parts } = this;
+    return PASSES.filter((pass) => parts.some(({ passes }) => passes.includes(pass)));
+  }
+
+  /** The text style of the first part that sets one. */
+  get textStyle(): draw2d.TextStyle | undefined {
+    return this.parts.find((part) => part.textStyle != null)?.textStyle?.();
+  }
+
+  layout(ctx: CellLayoutContext): CellLayout | null {
+    const area = ctx.areaOf(this);
+    if (area == null) return null;
+    const viewportScale = ctx.viewportScale.translate(box.topLeft(area));
+    const parts = this.parts.flatMap((part) => {
+      const layout = part.layout({ ...ctx, viewportScale });
+      return layout == null ? [] : [{ part, layout }];
+    });
+    if (parts.length === 0) return null;
+    return { parts, box: box.bound(parts.map(({ layout }) => layout.box)) };
+  }
+
+  draw(layout: CellLayout | null, ctx: render.DrawContext<unknown>): void {
+    const { upper2d, lower2d } = this.internal.renderCtx;
+    const canvas = ctx.pass.canvas === "upper2d" ? upper2d : lower2d;
+    layout?.parts.forEach(({ part, layout }) => {
+      if (!part.passes.includes(ctx.pass)) return;
+      canvas.save();
+      part.draw(layout, ctx);
+      canvas.restore();
+    });
+  }
+
+  afterDraw(layout: CellLayout | null): void {
+    layout?.parts.forEach(({ part, layout }) => part.afterDraw?.(layout, null));
   }
 }
-
-// place moves an element from the top left of the table to origin.
-const place = (el: Element, origin: xy.XY): Element => ({
-  key: el.key,
-  passes: el.passes,
-  layout: (ctx) =>
-    el.layout({ ...ctx, viewportScale: ctx.viewportScale.translate(origin) }),
-  draw: (layout, ctx) => el.draw(layout, ctx),
-  afterDraw: (layout, hit) => el.afterDraw?.(layout, hit),
-});
 
 /** Where a row or a column is along its axis, in the table's own coordinates. */
 interface Span {
@@ -98,9 +147,10 @@ const spansOf = (lanes: z.infer<typeof laneZ>[]): Map<string, Span> => {
 interface InternalState {
   columns: Map<string, Span>;
   rows: Map<string, Span>;
+  hidden: Set<string>;
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
-  view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
+  view: render.DamageView<CellLayoutContext, CellLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -116,13 +166,14 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
     const { internal: i, state } = this;
     i.columns = spansOf(state.columns);
     i.rows = spansOf(state.rows);
+    i.hidden = new Set(state.hidden);
     i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
     i.view ??= new render.DamageView(ctx, {
       key: `${Table.TYPE}-${this.key}`,
       passes: PASSES,
       canvases: CANVASES,
-      elements: () => this.elements,
+      elements: () => this.children,
       layoutContext: () => this.layoutContext,
       render: (d) => this.render(d),
     });
@@ -138,51 +189,45 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
     return xy.sub(this.state.offset, this.state.scroll);
   }
 
-  private get layoutContext(): LayoutContext {
+  private get layoutContext(): CellLayoutContext {
+    const { origin } = this;
+    const { region } = this.state;
+    const visible = box.construct(xy.scale(origin, -1), box.dims(region));
     return {
-      region: this.state.region,
+      region,
       canvases: CANVASES,
       pointer: null,
-      viewportScale: scale.XY.translate(
-        xy.translate(box.topLeft(this.state.region), this.origin),
-      ),
+      viewportScale: scale.XY.translate(xy.translate(box.topLeft(region), origin)),
+      areaOf: (cell) => {
+        const { columns, rows, hidden } = this.internal;
+        const column = columns.get(cell.state.column);
+        const row = rows.get(cell.state.row);
+        if (column == null || row == null || hidden.has(cell.key)) return null;
+        const area = box.construct(
+          { x: column.start, y: row.start },
+          { width: column.size, height: row.size },
+        );
+        // A cell off screen measures no text.
+        return box.areaIsZero(box.intersection(area, visible)) ? null : area;
+      },
     };
   }
 
-  // A cell off screen gives no elements, so it measures no text.
-  private get elements(): Element[] {
-    const { columns, rows } = this.internal;
-    const visible = box.construct(
-      xy.scale(this.origin, -1),
-      box.dims(this.state.region),
-    );
-    const hidden = new Set(this.state.hidden);
-    return this.children.flatMap((cell) => {
-      const column = columns.get(cell.state.column);
-      const row = rows.get(cell.state.row);
-      if (column == null || row == null || hidden.has(cell.key)) return [];
-      const origin = { x: column.start, y: row.start };
-      const area = box.construct(origin, { width: column.size, height: row.size });
-      if (box.areaIsZero(box.intersection(area, visible))) return [];
-      return cell.children.filter(isElement).map((el) => place(el, origin));
-    });
-  }
-
-  /** The text style of the first element that sets one. */
+  /** The text style of the first cell that sets one. */
   private get textStyle(): draw2d.TextStyle | undefined {
     for (const cell of this.children) {
-      const styled = cell.children.find(isStyled);
-      if (styled != null) return styled.textStyle();
+      const { textStyle } = cell;
+      if (textStyle != null) return textStyle;
     }
     return undefined;
   }
 
-  /** Draws each element that meets damage, by default the region of the table. */
+  /** Draws each cell that meets damage, by default the region of the table. */
   render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
     if (this.deleted || !this.state.visible) return;
     const { renderCtx, view, handleError } = this.internal;
-    // Each cell draws inside a save of its own, and the canvas keeps its style cache
-    // across a save. So when the cells share a text style, a cell writes none of it.
+    // Each part draws inside a save of its own, and the canvas keeps its style cache
+    // across a save. So when the parts share a text style, a part writes none of it.
     const canvas = renderCtx.upper2d;
     canvas.save();
     try {

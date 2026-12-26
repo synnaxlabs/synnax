@@ -627,6 +627,29 @@ describe("Table layout", () => {
     });
   });
 
+  describe("the labels of a selected cell", () => {
+    const labelOf = (text: string): Element => {
+      const label = page.getByText(text, { exact: true }).element();
+      const labels = label.closest(".pluto-table__resizer");
+      assertDefined(labels, `${text} is no row or column label`);
+      return labels;
+    };
+    const fillOf = (text: string) => computed(labelOf(text), "background-color");
+    const colorOf = (text: string) =>
+      computed(page.getByText(text, { exact: true }).element(), "color");
+
+    it("should light its row and its column, and no other", async () => {
+      const Layout = await setup();
+      await renderThemed(<Layout editable showIndicators selected={["bottom-right"]} />);
+      await expect.element(page.getByText("A", { exact: true })).toBeVisible();
+      const lit = resolve("var(--pluto-primary-z-15)", "background-color");
+      const plain = resolve("var(--pluto-gray-l2)", "background-color");
+      expect(["1", "2", "A", "B"].map(fillOf)).toEqual([plain, lit, plain, lit]);
+      expect(colorOf("2")).toBe(resolve("var(--pluto-gray-l11)"));
+      expect(colorOf("1")).not.toBe(colorOf("2"));
+    });
+  });
+
   describe("add controls", () => {
     it.each(["Add 1 row", "Add 1 column"])(
       "should draw the %s button as an outlined button",
