@@ -39,7 +39,6 @@ import { Diagram, FocusContext, MultiContext, SnapContext } from "@/schematic/Di
 import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
-import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Lens } from "@/schematic/lens";
@@ -83,8 +82,9 @@ export interface SchematicProps extends Omit<
   | "dragHandleSelector"
   | "nodes"
   | "edges"
-  | "onNodesChange"
-  | "onEdgesChange"
+  | "onMove"
+  | "onConnect"
+  | "onDelete"
   | "onChange"
   | "onSelectionChange"
   | "onNodeDragStop"
@@ -240,21 +240,23 @@ export const Schematic = ({
   // A drag on a member moves what it belongs to, and a group box refits to its members.
   // The retarget reads the selection and the focused group, which the dispatch
   // preprocess cannot see.
-  const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
+  const handleMove = (moves: BaseDiagram.Move[]) =>
     dispatch(
-      Gesture.nodeChangesToActions(
-        Group.retargetMoves({
-          changes,
-          nodes: nodesRef.current,
-          parentOf: parentOfRef.current,
-          selected: new Set(selectedRef.current),
-          focus: focusRef.current,
-        }),
-      ),
+      Group.retargetMoves({
+        moves,
+        nodes: nodesRef.current,
+        parentOf: parentOfRef.current,
+        selected: new Set(selectedRef.current),
+        focus: focusRef.current,
+      }).map((move) => schematic.setNodePosition(move)),
     );
 
-  const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
-    dispatch(Gesture.edgeChangesToActions(changes));
+  const handleConnect = (edge: BaseDiagram.Edge) =>
+    dispatch(
+      schematic.addEdge({
+        edge: { ...edge, config: Edge.REGISTRY.pipe.defaultConfig() },
+      }),
+    );
 
   const measuredRef = useRef<Measured>(null);
   const isValidConnection: IsValidConnection = (c) => {
@@ -746,11 +748,10 @@ export const Schematic = ({
                   [LENS_STRENGTH]: fade.STRENGTH,
                 }}
                 dragHandleSelector={DRAG_HANDLE_SELECTOR}
-                onNodesChange={handleNodesChange}
-                onEdgesChange={handleEdgesChange}
+                onMove={handleMove}
+                onConnect={handleConnect}
                 viewport={viewport}
                 onSelectionChange={handleSelectionChange}
-                edgesReconnectable={false}
                 elevateNodesOnSelect={false}
                 isValidConnection={isValidConnection}
                 onDelete={handleDelete}

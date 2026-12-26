@@ -73,9 +73,8 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
     if (domNode == null) return false;
     const screen = selectNodesScreenBounds(domNode, options?.selected);
     if (screen == null) return false;
-    const toFlow = (p: xy.XY) => screenToFlowPosition(p, { snapToGrid: false });
-    const min = toFlow(box.topLeft(screen));
-    const max = toFlow(box.bottomRight(screen));
+    const min = screenToFlowPosition(box.topLeft(screen));
+    const max = screenToFlowPosition(box.bottomRight(screen));
     const bounds = {
       x: min.x,
       y: min.y,

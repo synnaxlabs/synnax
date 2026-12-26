@@ -121,9 +121,6 @@ export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
   a.selectable === b.selectable &&
   a.markerEnd === b.markerEnd;
 
-export const translateNodesBackward = (nodes: rf.Node[]): Node[] =>
-  nodes.map(({ id: key, measured, ...rest }) => ({ ...rest, key }));
-
 export const translateViewportForward = (viewport: Viewport): rf.Viewport => ({
   ...viewport.position,
   zoom: viewport.zoom,
@@ -134,61 +131,11 @@ export const translateViewportBackward = (viewport: rf.Viewport): Viewport => ({
   zoom: viewport.zoom,
 });
 
-export type NodeChange =
-  | { type: "position"; key: string; position: xy.XY; dragging: boolean }
-  | { type: "remove"; key: string }
-  | { type: "select"; key: string; selected: boolean };
-
-export const translateNodeChangeForward = (
-  change: rf.NodeChange,
-): NodeChange | null => {
-  switch (change.type) {
-    case "position":
-      if (change.position == null) return null;
-      return {
-        type: "position",
-        key: change.id,
-        position: xy.construct(change.position),
-        dragging: change.dragging ?? false,
-      };
-    case "remove":
-      return { type: "remove", key: change.id };
-    case "select":
-      return { type: "select", key: change.id, selected: change.selected };
-    default:
-      return null;
-  }
-};
-
-export type EdgeChange =
-  | { type: "add"; edge: Edge }
-  | { type: "remove"; key: string }
-  | { type: "reconnect"; key: string; source: Handle; target: Handle }
-  | { type: "select"; key: string; selected: boolean };
-
-export const translateEdgeChangeForward = (
-  change: rf.EdgeChange,
-): EdgeChange | null => {
-  switch (change.type) {
-    case "add": {
-      const item = change.item;
-      return {
-        type: "add",
-        edge: {
-          key: item.id,
-          source: { node: item.source, param: item.sourceHandle ?? "" },
-          target: { node: item.target, param: item.targetHandle ?? "" },
-        },
-      };
-    }
-    case "remove":
-      return { type: "remove", key: change.id };
-    case "select":
-      return { type: "select", key: change.id, selected: change.selected };
-    default:
-      return null;
-  }
-};
+/** Move is the new position of a node. */
+export interface Move {
+  key: string;
+  position: xy.XY;
+}
 
 export type FitViewOptions = rf.FitViewOptions;
 
@@ -223,18 +170,6 @@ export const createEndpoint = (
 
 export const createEdgeFromConnection = (connection: rf.Connection): Edge => ({
   key: id.create(),
-  source: { node: connection.source, param: connection.sourceHandle ?? "" },
-  target: { node: connection.target, param: connection.targetHandle ?? "" },
-});
-
-// createReconnect builds a reconnect change repointing the edge with the given key
-// onto the new connection's endpoints, preserving the edge's identity.
-export const createReconnect = (
-  key: string,
-  connection: rf.Connection,
-): EdgeChange => ({
-  type: "reconnect",
-  key,
   source: { node: connection.source, param: connection.sourceHandle ?? "" },
   target: { node: connection.target, param: connection.targetHandle ?? "" },
 });

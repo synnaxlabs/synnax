@@ -477,8 +477,9 @@ describe("Container face", () => {
                     <Faced
                       nodes={[{ key: "c", position: AT }]}
                       edges={[]}
-                      onNodesChange={NOOP}
-                      onEdgesChange={NOOP}
+                      onMove={NOOP}
+                      onConnect={NOOP}
+                      onDelete={NOOP}
                       selected={[]}
                       onSelectionChange={NOOP}
                       editable={false}

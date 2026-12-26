@@ -72,7 +72,7 @@ interface HarnessProps {
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
-  onNodesChange?: (changes: Diagram.NodeChange[]) => void;
+  onMove?: (moves: Diagram.Move[]) => void;
   diagramRef?: Ref<HTMLDivElement>;
 }
 
@@ -90,11 +90,11 @@ const Harness = ({
   onPaste,
   onCopy,
   onCut,
-  onDelete,
+  onDelete = noop,
   viewportMode = "zoom",
   snap: initialSnap,
   onSnapChange,
-  onNodesChange = noop,
+  onMove = noop,
   diagramRef,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
@@ -116,8 +116,8 @@ const Harness = ({
               ref={diagramRef}
               nodes={NODES}
               edges={[]}
-              onNodesChange={onNodesChange}
-              onEdgesChange={noop}
+              onMove={onMove}
+              onConnect={noop}
               selected={selected}
               onSelectionChange={handleSelectionChange}
               editable={editable}
@@ -157,7 +157,7 @@ const renderDiagram = async (
     | "viewportMode"
     | "snap"
     | "onSnapChange"
-    | "onNodesChange"
+    | "onMove"
     | "diagramRef"
   > = {},
 ) => {
@@ -698,16 +698,15 @@ describe("Diagram", () => {
     };
 
     it("should leave a move that is not a drag or an arrow key in place", async () => {
-      const onNodesChange = vi.fn<(changes: Diagram.NodeChange[]) => void>();
+      const onMove = vi.fn<(moves: Diagram.Move[]) => void>();
       await renderDiagram(<MoveNode />, {
         snap: { disabled: false, mode: "box" },
-        onNodesChange,
+        onMove,
       });
       fireEvent.click(screen.getByRole("button", { name: "Move a" }));
-      const moves = onNodesChange.mock.calls
-        .flat(2)
-        .filter((c) => c.type === "position");
-      expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
+      expect(onMove).toHaveBeenLastCalledWith([
+        { key: "a", position: { x: -20, y: 7 } },
+      ]);
     });
 
     const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };

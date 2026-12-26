@@ -266,7 +266,7 @@ export const useSnap = ({
       grabRef.current = null;
       return;
     }
-    const pointer = screenToFlowPosition(xy.construct(client), { snapToGrid: false });
+    const pointer = screenToFlowPosition(xy.construct(client));
     grabRef.current = { node: node.id, point: xy.sub(pointer, node.position) };
   };
 

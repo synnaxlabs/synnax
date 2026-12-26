@@ -27,7 +27,6 @@ import {
   ConnectionMode,
   type Edge as RFEdge,
   type EdgeChange as RFEdgeChange,
-  type EdgeChangeset,
   type EdgeProps as RFEdgeProps,
   type IsValidConnection,
   type Node as RFNode,
@@ -115,7 +114,6 @@ const EDITABLE_PROPS: ReactFlowProps = {
   nodesFocusable: true,
   zoomOnDoubleClick: false,
   nodeDragThreshold: 5,
-  reconnectRadius: 15,
   connectionRadius: 30,
 };
 
@@ -144,9 +142,7 @@ const NOT_EDITABLE_PROPS: ReactFlowProps = {
   zoomOnDoubleClick: false,
   zoomOnPinch: true,
   edgesFocusable: false,
-  edgesReconnectable: false,
   nodesFocusable: false,
-  reconnectRadius: 0,
 };
 
 const PRO_OPTIONS: ProOptions = {
@@ -261,8 +257,6 @@ export interface DiagramProps
       | "minZoom"
       | "maxZoom"
       | "fitViewOptions"
-      | "snapGrid"
-      | "snapToGrid"
       | "onNodeClick"
       | "onNodeDoubleClick"
       | "onNodeMouseMove"
@@ -271,14 +265,15 @@ export interface DiagramProps
       | "onNodeDragStop"
       | "onSelectionDragStart"
       | "onSelectionDragStop"
-      | "edgesReconnectable"
       | "isValidConnection"
       | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
-  onNodesChange: (changes: diagram.NodeChange[]) => void;
-  onEdgesChange: (changes: diagram.EdgeChange[]) => void;
+  /** Called with the nodes that a drag, an arrow key, or a resize moves. */
+  onMove: (moves: diagram.Move[]) => void;
+  /** Called with a new edge when a person joins two free handles. */
+  onConnect: (edge: diagram.Edge) => void;
   selected?: string[];
   onSelectionChange?: (selected: string[]) => void;
   editable: boolean;
@@ -313,11 +308,11 @@ export interface DiagramProps
    */
   pointedNode?: (client: xy.XY, hit: string | null) => string | null;
   /**
-   * Called when a person deletes the selection, in place of a remove change for each
-   * item. It lists the removed nodes and the selected edges, but not the edges joined
-   * to a removed node, which go with that node. One delete is then one change.
+   * Called when a person deletes the selection. It lists the removed nodes and the
+   * selected edges, but not the edges joined to a removed node, which go with that
+   * node.
    */
-  onDelete?: (keys: SelectionKeys) => void;
+  onDelete: (keys: SelectionKeys) => void;
   /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
   snap?: snap.State;
   /** A junction lets partner snapping follow a straight connection through it. */
@@ -401,8 +396,8 @@ export const create = ({
   const Base = ({
     ref,
     aetherKey,
-    onNodesChange,
-    onEdgesChange,
+    onMove,
+    onConnect,
     nodes,
     edges,
     selected,
@@ -418,7 +413,6 @@ export const create = ({
     maxZoom = diagram.MAX_ZOOM,
     className,
     dragHandleSelector,
-    snapToGrid = false,
     viewportMode,
     onViewportModeChange,
     onDoubleClick,
@@ -519,36 +513,18 @@ export const create = ({
       itself,
     );
 
-    const processChanges = <
-      RFChange extends RFEdgeChange | RFNodeChange,
-      Change extends diagram.EdgeChange | diagram.NodeChange,
-    >(
-      rfChanges: Iterable<RFChange>,
-      translate: (c: RFChange) => Change | null,
-      onMutations: (changes: Change[]) => void,
-    ): void => {
-      const mutations: Change[] = [];
-      let nextSelected: Set<string> | undefined;
-      for (const change of rfChanges) {
-        const translated = translate(change);
-        if (translated == null) continue;
-        if (translated.type === "select") {
-          if (nextSelected === undefined) nextSelected = new Set(selectedRef.current);
-          if (translated.selected) nextSelected.add(translated.key);
-          else nextSelected.delete(translated.key);
-          continue;
-        }
-        if (translated.type === "remove") {
-          if (nextSelected === undefined) nextSelected = new Set(selectedRef.current);
-          nextSelected.delete(translated.key);
-        }
-        mutations.push(translated);
+    const changeSelection = (changes: Iterable<RFNodeChange | RFEdgeChange>): void => {
+      const next = new Set(selectedRef.current);
+      let changed = false;
+      for (const change of changes) {
+        if (change.type !== "select") continue;
+        if (change.selected) next.add(change.id);
+        else next.delete(change.id);
+        changed = true;
       }
-      if (nextSelected !== undefined) {
-        selectedRef.current = nextSelected;
-        onSelectionChange?.([...nextSelected]);
-      }
-      if (mutations.length > 0) onMutations(mutations);
+      if (!changed) return;
+      selectedRef.current = next;
+      onSelectionChange?.([...next]);
     };
 
     const snapping = useSnap({ state: snapState, nodes, edges, isJunction });
@@ -590,26 +566,17 @@ export const create = ({
         if (size.resizing) changes.push({ type: "position", id, position });
         else resizePositions.current.delete(id);
       }
-      const { passthrough, sizes, removed } = partitionNodeChanges(changes);
-      if (sizes.length > 0 || removed.length > 0)
-        setMeasured((prev) => {
-          const next = { ...prev };
-          for (const [key, d] of sizes) next[key] = d;
-          for (const key of removed) delete next[key];
-          return next;
-        });
-      if (passthrough.length > 0)
-        processChanges(passthrough, diagram.translateNodeChangeForward, onNodesChange);
+      const { moves, sizes } = partitionNodeChanges(changes);
+      if (sizes.length > 0)
+        setMeasured((prev) => ({ ...prev, ...Object.fromEntries(sizes) }));
+      changeSelection(changes);
+      if (moves.length > 0) onMove(moves);
     };
-
-    const handleEdgesChange = (changes: EdgeChangeset) =>
-      processChanges(changes, diagram.translateEdgeChangeForward, onEdgesChange);
 
     const handleBeforeDelete = async (removed: {
       nodes: RFNode[];
       edges: RFEdge[];
     }): Promise<boolean> => {
-      if (onDelete == null) return true;
       onDelete({
         nodes: removed.nodes.map((n) => n.id),
         edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
@@ -622,10 +589,7 @@ export const create = ({
     };
 
     const handleConnect = (conn: RFConnection) =>
-      onEdgesChange([{ type: "add", edge: diagram.createEdgeFromConnection(conn) }]);
-
-    const handleReconnect = (oldEdge: RFEdge, conn: RFConnection) =>
-      onEdgesChange([diagram.createReconnect(oldEdge.id, conn)]);
+      onConnect(diagram.createEdgeFromConnection(conn));
 
     const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;
     const { dark } = Theming.use();
@@ -796,10 +760,10 @@ export const create = ({
                 ref={flowRef}
                 onPointerDownCapture={handlePointerDownCapture}
                 onNodesChange={handleNodesChange}
-                onEdgesChange={handleEdgesChange}
+                onEdgesChange={changeSelection}
                 onBeforeDelete={handleBeforeDelete}
                 onConnect={handleConnect}
-                onReconnect={handleReconnect}
+                edgesReconnectable={false}
                 connectionLineComponent={
                   connectionLineRenderer != null ? ConnectionLine : undefined
                 }
@@ -814,7 +778,6 @@ export const create = ({
                 multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
                 deleteKeyCode={null}
-                snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}
                 {...editableProps}

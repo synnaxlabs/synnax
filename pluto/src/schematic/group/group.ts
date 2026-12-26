@@ -225,8 +225,8 @@ export const holdersOf = (
   return holders;
 };
 
-/** coveredLines returns the keys of the lines that a group among the keys holds. */
-export const coveredLines = (
+// The keys of the lines that a group among the keys holds.
+const coveredLines = (
   keys: Iterable<string>,
   parentOf: Map<string, string>,
   lines: readonly Line[],
@@ -494,7 +494,7 @@ export const closure = (
 };
 
 export interface RetargetParams {
-  changes: Diagram.NodeChange[];
+  moves: Diagram.Move[];
   nodes: readonly schematic.Node[];
   parentOf: Map<string, string>;
   selected: ReadonlySet<string>;
@@ -507,38 +507,32 @@ export interface RetargetParams {
  * outermost selected group around it, or else its outermost group below the focus. A
  * symbol moves alone only when the focus holds it directly, and a selected junction
  * always moves alone. Only a mounted agitator can move alone in a focused assembly.
- * A selected group counts as a group around itself. The change of a group that moves
- * by itself wins over the changes of its members.
+ * A selected group counts as a group around itself. The move of a group that moves by
+ * itself wins over the moves of its members.
  */
 export const retargetMoves = ({
-  changes,
+  moves,
   nodes,
   parentOf,
   selected,
   focus,
-}: RetargetParams): Diagram.NodeChange[] => {
-  if (parentOf.size === 0) return changes;
+}: RetargetParams): Diagram.Move[] => {
+  if (parentOf.size === 0) return moves;
   const groups = new Set(parentOf.values());
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const focused = focus == null ? undefined : byKey.get(focus)?.config;
   const assembly = isConfig(focused) && focused.assembly ? focus : null;
-  const direct = new Set(
-    changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
-  );
+  const direct = new Set(moves.map((m) => m.key));
   const retargeted = new Set<string>();
-  return changes.flatMap((change) => {
-    if (change.type !== "position" || !parentOf.has(change.key)) return [change];
-    const chain = [change.key];
-    for (
-      let p = parentOf.get(change.key);
-      p != null && p !== focus;
-      p = parentOf.get(p)
-    )
+  return moves.flatMap((move) => {
+    if (!parentOf.has(move.key)) return [move];
+    const chain = [move.key];
+    for (let p = parentOf.get(move.key); p != null && p !== focus; p = parentOf.get(p))
       chain.push(p);
-    const member = byKey.get(change.key);
+    const member = byKey.get(move.key);
     if (
       assembly != null &&
-      parentOf.get(change.key) === assembly &&
+      parentOf.get(move.key) === assembly &&
       !(
         member?.config.variant === "symbol" &&
         Node.definitionOf(member.config.spec)?.mounted === true
@@ -551,14 +545,13 @@ export const retargetMoves = ({
       (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );
     const target = picked.at(-1) ?? chain[chain.length - 1];
-    if (target === change.key) return [change];
+    if (target === move.key) return [move];
     if (direct.has(target) || retargeted.has(target)) return [];
     const from = member?.position;
     const base = byKey.get(target)?.position;
     if (from == null || base == null) return [];
     retargeted.add(target);
-    const position = xy.translate(base, xy.sub(change.position, from));
-    return [{ ...change, key: target, position }];
+    return [{ key: target, position: xy.translate(base, xy.sub(move.position, from)) }];
   });
 };
 

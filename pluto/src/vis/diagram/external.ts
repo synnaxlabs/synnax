@@ -24,11 +24,10 @@ export * from "@/vis/diagram/util";
 
 export type ConnectionLineProps = diagram.ConnectionLineProps;
 export type Edge = diagram.Edge;
-export type EdgeChange = diagram.EdgeChange;
 export type EdgeEndpoint = diagram.EdgeEndpoint;
 export type EdgeProps = diagram.EdgeProps;
 export type FitViewOptions = diagram.FitViewOptions;
 export type Handle = diagram.Handle;
+export type Move = diagram.Move;
 export type Node = diagram.Node;
-export type NodeChange = diagram.NodeChange;
 export type Viewport = diagram.Viewport;

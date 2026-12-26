@@ -111,13 +111,6 @@ describe("View.useFit", () => {
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
-  it("does not snap the bounds to the grid", () => {
-    const { result } = renderFitView({ snapToGrid: true, snapGrid: [100, 100] });
-    layoutNode();
-    act(() => void result.current.fitView({ padding: 0 }));
-    expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
-  });
-
   describe("selected", () => {
     const TWO: Node[] = [
       { id: "a", type: "custom", position: { x: 100, y: 100 }, data: {} },

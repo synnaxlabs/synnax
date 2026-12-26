@@ -94,11 +94,9 @@ const forestLines = [
 const lock = (nodes: schematic.Node[], ...keys: string[]): schematic.Node[] =>
   nodes.map((n) => (keys.includes(n.key) ? { ...n, locked: true } : n));
 
-const move = (key: string, x: number, y: number): Diagram.NodeChange => ({
-  type: "position",
+const move = (key: string, x: number, y: number): Diagram.Move => ({
   key,
   position: { x, y },
-  dragging: true,
 });
 
 // Applies the actions with the client reducer, as a dispatch does.
@@ -631,23 +629,6 @@ describe("group", () => {
     });
   });
 
-  describe("coveredLines", () => {
-    it("should return the lines that a group among the keys holds", () => {
-      expect(Group.coveredLines(["mid1"], forestParentOf, forestLines)).toEqual(
-        new Set(["e1", "e2"]),
-      );
-      expect(Group.coveredLines(["side", "l1"], forestParentOf, forestLines)).toEqual(
-        new Set(["e5"]),
-      );
-    });
-
-    it("should cover no line for symbols alone", () => {
-      expect(Group.coveredLines(["l1", "l2"], forestParentOf, forestLines).size).toBe(
-        0,
-      );
-    });
-  });
-
   describe("withLines", () => {
     it("should add the lines that a selected group holds", () => {
       expect(
@@ -770,12 +751,12 @@ describe("group", () => {
 
   describe("retargetMoves", () => {
     const retarget = (
-      changes: Diagram.NodeChange[],
+      moves: Diagram.Move[],
       selected: string[] = [],
       focus: string | null = null,
     ) =>
       Group.retargetMoves({
-        changes,
+        moves,
         nodes: forestNodes,
         parentOf: forestParentOf,
         selected: new Set(selected),
@@ -809,7 +790,7 @@ describe("group", () => {
       );
       expect(
         Group.retargetMoves({
-          changes: [move("t", 9, 9)],
+          moves: [move("t", 9, 9)],
           nodes: [...forestNodes, tee],
           parentOf: Group.buildParentOf([...forestNodes, tee]),
           selected: new Set(["t"]),
@@ -869,7 +850,7 @@ describe("group", () => {
       ];
       const drag = (key: string, focus: string | null) =>
         Group.retargetMoves({
-          changes: [move(key, 40, 40)],
+          moves: [move(key, 40, 40)],
           nodes,
           parentOf: Group.buildParentOf(nodes),
           selected: new Set([key]),
@@ -895,7 +876,7 @@ describe("group", () => {
       ]);
     });
 
-    it("should let the change of a moved group win over its members", () => {
+    it("should let the move of a group win over the moves of its members", () => {
       expect(retarget([move("outer", 1, 1), move("s1", 9, 9)])).toEqual([
         move("outer", 1, 1),
       ]);
@@ -907,12 +888,8 @@ describe("group", () => {
       ]);
     });
 
-    it("should pass loose symbols and other changes through", () => {
-      const changes: Diagram.NodeChange[] = [
-        move("l1", 1, 1),
-        { type: "select", key: "s6", selected: true },
-      ];
-      expect(retarget(changes)).toEqual(changes);
+    it("should pass the move of a loose symbol through", () => {
+      expect(retarget([move("l1", 1, 1)])).toEqual([move("l1", 1, 1)]);
     });
   });
 
