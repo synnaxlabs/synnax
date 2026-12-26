@@ -238,8 +238,7 @@ class State {
     std::vector<Group> groups;
     /// @brief maps each output in a group to the number of its group.
     std::unordered_map<types::ChannelKey, size_t> group_of;
-    std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
-    std::unordered_map<types::ChannelKey, std::string> names;
+    std::unordered_map<types::ChannelKey, Digest> digests;
     std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief holds the times of each clock. The time of a series can come in a later
     /// frame, or in an earlier one that brought it for another channel.
@@ -412,8 +411,8 @@ public:
     /// take_write_error returns the error of the first one.
     template<typename T>
     void write_channel_typed(types::ChannelKey key, x::telem::DataType dt, T value) {
-        if (const auto it = this->data_types.find(key);
-            it != this->data_types.end() && it->second == dt) {
+        if (const auto it = this->digests.find(key);
+            it != this->digests.end() && it->second.data_type == dt) {
             this->append_fixed_sample(key, dt, value);
             return;
         }
@@ -471,18 +470,6 @@ public:
     [[nodiscard]] x::errors::Error
     conversion_error(types::ChannelKey key, const x::telem::Series &ser) const;
 
-    void write_channel_u8(types::ChannelKey key, uint8_t value);
-    void write_channel_u16(types::ChannelKey key, uint16_t value);
-    void write_channel_u32(types::ChannelKey key, uint32_t value);
-    void write_channel_u64(types::ChannelKey key, uint64_t value);
-    void write_channel_i8(types::ChannelKey key, int8_t value);
-    void write_channel_i16(types::ChannelKey key, int16_t value);
-    void write_channel_i32(types::ChannelKey key, int32_t value);
-    void write_channel_i64(types::ChannelKey key, int64_t value);
-    void write_channel_f32(types::ChannelKey key, float value);
-    void write_channel_f64(types::ChannelKey key, double value);
-    void write_channel_bool(types::ChannelKey key, bool value);
-
     /// @brief returns the buffered reads of key, and the writer of each series.
     Read read_series(types::ChannelKey key);
 
@@ -506,10 +493,6 @@ public:
     void set_reserve_stamps(ReserveStamps reserve) {
         this->reserve = std::move(reserve);
     }
-
-    /// @brief buffers data and time as write_value does, and returns its error.
-    [[nodiscard]] x::errors::Error
-    write_series(types::ChannelKey key, const Series &data, const Series &time);
 
     /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
     /// zero when it gave none. Call it after each scheduler cycle, before flush_into.

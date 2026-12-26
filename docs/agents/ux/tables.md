@@ -1,0 +1,97 @@
+# Tables
+
+The control cells of a table are in `symbols.md`.
+
+## View
+
+- The column letters and row numbers show while a person edits the table. Outside edit
+  mode they stay hidden until that person turns them on.
+- A table sits in the center of its tab, and a person can move it to the top left. Both
+  settings belong to one person's view, never to the table.
+- The cells alone set the center, so they stay still when the letters and numbers show
+  or hide. The table also holds its place while a drag changes the size of a row or
+  column.
+- A click on the empty space around the table clears the selection, as on a schematic.
+- The buttons that add rows and columns are outlined.
+
+## Sizes and selection
+
+- A drag on the edge of one of several selected rows or columns resizes all of them in
+  proportion, from their sizes at the start of the drag.
+- Escape cancels a drag that resizes or moves rows or columns. The table goes back to
+  how it was, and the selection stays.
+- A column that fits its content has room for a wide number in the format of each
+  readout, so a new value never needs a new width.
+- Several cells use the tabs of the schematic, with **Arrange** first. A field shows
+  **Mixed** when the stored values differ. Text that is **Auto** in every cell shows
+  **Auto**, even where the fills give it different colors.
+- A touch drag scrolls the table, and a mouse drag across cells selects them.
+
+## Cell types and the menu
+
+Tables and schematics share these mechanics, so what a person learns on one works on the
+other.
+
+- The **Cells** tab sits beside **Properties**, as **Symbols** does. It shows a picture
+  of each type, with no line of help text.
+- A type lands on the cell under the pointer, or on the whole selection when that cell
+  is a part of it.
+- A click changes the selected cells, with the chip and the highlight of a symbol
+  change.
+- A change asks first only when a cell loses content, and it names the content.
+- The right-click menu has the order of the schematic's menu and acts on every selected
+  cell.
+- **Paste properties** never changes text, a channel, units, or an enumeration.
+
+## Channels dropped on a table
+
+- A drop fills one cell for each channel, down from the cell under the pointer. On a
+  selected block it starts at the first cell, and goes to the right when the block is
+  one row. Beside or below the table it adds rows at the end, except that a table with
+  no content is filled from its first row.
+- A command and its state make one control, by the rule in `symbols.md`: a switch for
+  uint8, else a setpoint. Every other channel makes a readout.
+- In a row with no content, the first column takes the name.
+- A cell of a type that the channel fits keeps its type and look, and takes the channel
+  with no question. A drop asks first only when a cell loses other content.
+- A new row takes the look of the last one, and its channel makes the type of the cell.
+  It leaves out units, redline, and enumeration. They describe another channel, so a
+  copy could show a wrong unit.
+- The table draws each result, new rows included, before the release.
+
+## The fill handle
+
+- A selected block has a handle at its lower right corner while a person edits the
+  table. A drag repeats the block one way, the way the pointer is further from it, and
+  adds rows or columns past the end.
+- Names and texts continue with the step between the selected cells, and a lone one
+  counts up. A lone plain number repeats, as in a spreadsheet.
+- **It never guesses a channel.** A cell takes a channel only when exactly one with the
+  same kind of values has a name that fits. A cell with none, or with several, stays
+  empty: the preview shows it in the warning color, and a warning lists the names.
+- The preview shows each cell before the release, and Escape cancels the drag.
+- A fill replaces content with no question, as in a spreadsheet: the person sees each
+  cell that it covers, and one undo brings the content back.
+- An outer line of the table stays at the edge and does not repeat.
+
+## Fills and lines
+
+A table works like a spreadsheet made for instruments. A person can style every cell,
+and there is no fixed set of looks.
+
+- Each cell holds its own fill and four optional lines. The table holds only its
+  gridlines setting: always, while editing, or never.
+- An edge shows one line. A drawn line beats no line, then the thicker line wins, then
+  the line of the cell above or to the left.
+- An edge with no line shows the gridline, except beside a filled cell. **None** hides
+  the gridline too.
+- A line is drawn over the edge, so it never moves the content of a cell.
+- A fill and lines stay when the type of a cell changes or its content is deleted, and
+  they move with their row or column. A new row or column copies them from the one
+  beside it, but not the line between the two. At an edge of the table it takes the
+  outer line. The line after the only row or column stays, as that one is the header.
+- Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
+  readout. A picked color never changes, except a number that would not be readable.
+- The format controls sit in the component toolbar, as on a schematic. With no cell
+  selected, it shows the settings of the table.
+- A selection shows as one outline round the cells with a light tint over them.

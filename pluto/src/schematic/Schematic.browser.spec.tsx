@@ -135,8 +135,6 @@ const renderSchematic = async (
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
               onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={selected}

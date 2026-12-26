@@ -268,54 +268,54 @@ func (p *pathPass) reportKept(
 		if _, folded := p.renames.Path(key); !folded {
 			continue
 		}
+		s := keptStatus(text, noun, holder, r)
 		if r.Captured {
-			if err := w.Set(
-				ctx,
-				new(capturedStatus(text, noun, holder, r)),
-			); err != nil {
-				return err
-			}
-			continue
-		}
-		why := "the text does not parse, or its names do not bind"
-		fix := "Fix the text, then write the path in it."
-		switch {
-		case r.Beside:
-			why = "the upgrade could not write the path at another place that reads " +
-				"the name"
-			fix = "Fix the other place, then write the path at both."
-		case r.Bound:
-			why = "the raw format string around the name cannot hold the path"
-			fix = "Remove the r before the string, then write the path in it."
-		}
-		s := status.Status[any]{
-			Name:    holder,
-			Variant: status.VariantWarning,
-			Message: "Kept a channel name in text",
-			Description: fmt.Sprintf(
-				"The text of %s %q reads channel %q by a bare name at line %d, "+
-					"column %d. A bare name now reads only a channel that is not in a "+
-					"folder. The upgrade did not write the path of the channel in a "+
-					"folder that the text read before, because %s. Until its text "+
-					"reads that path, %s %q does not compile, or it runs without that "+
-					"channel. %s Open the text in the editor to see the path.",
-				text,
-				holder,
-				r.Name,
-				r.Line,
-				r.Column+1,
-				why,
-				noun,
-				holder,
-				fix,
-			),
-			Time: telem.Now(),
+			s = capturedStatus(text, noun, holder, r)
 		}
 		if err := w.Set(ctx, &s); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// keptStatus returns the warning that r, a channel in a folder that text of the noun
+// named holder reads, kept its name.
+func keptStatus(text, noun, holder string, r channelv1.Reference) status.Status[any] {
+	why := "the text does not parse, or its names do not bind"
+	fix := "Fix the text, then write the path in it."
+	switch {
+	case r.Beside:
+		why = "the upgrade could not write the path at another place that reads " +
+			"the name"
+		fix = "Fix the other place, then write the path at both."
+	case r.Bound:
+		why = "the raw format string around the name cannot hold the path"
+		fix = "Remove the r before the string, then write the path in it."
+	}
+	return status.Status[any]{
+		Name:    holder,
+		Variant: status.VariantWarning,
+		Message: "Kept a channel name in text",
+		Description: fmt.Sprintf(
+			"The text of %s %q reads channel %q by a bare name at line %d, "+
+				"column %d. A bare name now reads only a channel that is not in a "+
+				"folder. The upgrade did not write the path of the channel in a "+
+				"folder that the text read before, because %s. Until its text "+
+				"reads that path, %s %q does not compile, or it runs without that "+
+				"channel. %s Open the text in the editor to see the path.",
+			text,
+			holder,
+			r.Name,
+			r.Line,
+			r.Column+1,
+			why,
+			noun,
+			holder,
+			fix,
+		),
+		Time: telem.Now(),
+	}
 }
 
 // capturedStatus returns the warning status for r, a use of the name of a channel in a
