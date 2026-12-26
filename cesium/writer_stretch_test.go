@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -325,6 +326,16 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		Entry("with a full file of the clock", true, true),
 	)
 
+	// openAt opens the DB again with a clock that reads at. A writer with no start
+	// opens
+	// at that time, and seals a segment whose first sample is too old by then.
+	openAt := func(ctx context.Context, at telem.TimeStamp) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx, cesium.WithClock(timetestutil.NewClock(time.Unix(0, int64(at)))))
+	}
+
 	DescribeTable(
 		"Should leave the time before a session with no start free for a late writer",
 		func(
@@ -333,6 +344,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			late []telem.TimeStamp,
 			live ...[]telem.TimeStamp,
 		) {
+			openAt(ctx, second(100))
 			for _, stamps := range live {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Types:     types,
@@ -344,6 +356,8 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Close(ctx)).To(Succeed())
 			}
+			// A second segment would start a new stretch on its own.
+			Expect(entryNames(fs, strconv.Itoa(int(idx)))).To(HaveLen(1))
 			w := bounded(ctx, late[0])
 			write(ctx, w, late...)
 			MustSucceed2(w.Commit(ctx, nil))
@@ -369,6 +383,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 	DescribeTable(
 		"Should store each late sample before the first one of a session with no start",
 		func(ctx SpecContext, before int) {
+			openAt(ctx, second(100))
 			session(ctx, second(10), second(40))
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    types,
