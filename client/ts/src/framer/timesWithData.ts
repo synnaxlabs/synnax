@@ -20,7 +20,7 @@ const reqZ = z.object({ key: channel.keyZ, bounds: TimeRange.z });
 const resZ = z.object({ timeRanges: TimeRange.z.array() });
 
 /** Reads the time ranges in tr that a channel holds stored samples for. */
-export const readTimeRanges = async (
+export const timesWithData = async (
   client: UnaryClient,
   retrieveChannels: ChannelRetriever,
   tr: CrudeTimeRange,
@@ -29,7 +29,7 @@ export const readTimeRanges = async (
   checkNoTime([lookup]);
   const [{ key }] = await retrieveChannels([lookup]);
   const { timeRanges } = await client.send(
-    "/frame/time-ranges",
+    "/frame/times-with-data",
     { key, bounds: new TimeRange(tr) },
     reqZ,
     resZ,

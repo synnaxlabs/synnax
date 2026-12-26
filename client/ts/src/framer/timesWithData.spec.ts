@@ -22,7 +22,7 @@ const held = (first: number, last: number): TimeRange =>
     TimeStamp.seconds(last).add(TimeSpan.nanoseconds(1)),
   );
 
-describe("readTimeRanges", () => {
+describe("timesWithData", () => {
   it("should give a time range for each write, cut to the time range asked for", async () => {
     const ch = await newStoredChannel(client);
     for (const start of [5, 50])
@@ -30,17 +30,17 @@ describe("readTimeRanges", () => {
         time: secondsLinspace(start, 3),
         [ch.key]: [1, 2, 3],
       });
-    expect(await client.readTimeRanges(TimeRange.MAX, ch.key)).toEqual([
+    expect(await client.timesWithData(TimeRange.MAX, ch.key)).toEqual([
       held(5, 7),
       held(50, 52),
     ]);
     const after = { start: TimeStamp.seconds(6), end: TimeStamp.seconds(40) };
-    expect(await client.readTimeRanges(after, ch.name)).toEqual([held(6, 7)]);
+    expect(await client.timesWithData(after, ch.name)).toEqual([held(6, 7)]);
   });
 
   it("should give no time ranges for a channel with no stored samples", async () => {
     const ch = await newStoredChannel(client);
-    expect(await client.readTimeRanges(TimeRange.MAX, ch.key)).toEqual([]);
+    expect(await client.timesWithData(TimeRange.MAX, ch.key)).toEqual([]);
   });
 
   it("should refuse a calculated channel", async () => {
@@ -49,14 +49,14 @@ describe("readTimeRanges", () => {
       name: id.create(),
       expression: `return ${ch.name} * 2`,
     });
-    await expect(client.readTimeRanges(TimeRange.MAX, output)).rejects.toThrow(
+    await expect(client.timesWithData(TimeRange.MAX, output)).rejects.toThrow(
       "key: a calculated channel stores no samples",
     );
   });
 
   it("should refuse a name that no channel has", async () => {
     await expect(
-      client.readTimeRanges(TimeRange.MAX, "no_such_channel"),
+      client.timesWithData(TimeRange.MAX, "no_such_channel"),
     ).rejects.toThrow(NotFoundError);
   });
 });

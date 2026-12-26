@@ -24,7 +24,7 @@ class _Response(BaseModel):
     time_ranges: list[TimeRange]
 
 
-def read_time_ranges(
+def times_with_data(
     client: UnaryClient,
     retriever: Retriever,
     tr: CrudeTimeRange,
@@ -32,4 +32,4 @@ def read_time_ranges(
 ) -> list[TimeRange]:
     """Reads the time ranges in tr that a channel holds stored samples for."""
     req = _Request(key=retriever.look_up(ch)[0].key, bounds=TimeRange(tr))
-    return client.send("/frame/time-ranges", req, _Response).time_ranges
+    return client.send("/frame/times-with-data", req, _Response).time_ranges

@@ -17,13 +17,13 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// TimeRanges returns the parts of tr that key holds samples for, in time order, with
+// TimesWithData returns the parts of tr that key holds samples for, in time order, with
 // none that overlap or touch. A new domain, a delete, or a commit that skipped key
 // starts a new time range. Time that passes inside a domain does not. It reads the
 // pointers of the segments and no samples or stamps. A key with no samples in tr has no
 // time ranges. It returns the error of a part that it cannot read, ErrDBClosed after
 // Close, and the error of ctx when ctx ends first.
-func (db *DB) TimeRanges(
+func (db *DB) TimesWithData(
 	ctx context.Context,
 	key ChannelKey,
 	tr telem.TimeRange,
@@ -38,10 +38,10 @@ func (db *DB) TimeRanges(
 	// The registered count keeps each part that the read of parts uses.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
-	return db.engine.timeRangesOf(key, tr)
+	return db.engine.timesWithDataOf(key, tr)
 }
 
-func (e *engine) timeRangesOf(
+func (e *engine) timesWithDataOf(
 	key ChannelKey,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {

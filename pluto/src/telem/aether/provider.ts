@@ -67,7 +67,7 @@ export const createProvider = (
         client = {
           feed: this.feed,
           channels: core.channels,
-          readTimeRanges: async (tr, key) => await core.readTimeRanges(tr, key),
+          timesWithData: async (tr, key) => await core.timesWithData(tr, key),
           now,
         };
       }

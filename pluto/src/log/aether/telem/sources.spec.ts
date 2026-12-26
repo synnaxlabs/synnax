@@ -1825,7 +1825,7 @@ describe("StreamMultiChannelLog with a Core", () => {
       {
         feed,
         channels: c.channels,
-        readTimeRanges: async (tr, key) => await c.readTimeRanges(tr, key),
+        timesWithData: async (tr, key) => await c.timesWithData(tr, key),
         now: () => TimeStamp.now(),
       },
       { channels: keys },

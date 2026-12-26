@@ -11,8 +11,6 @@ import { AccessDeniedError, NotFoundError, ValidationError } from "@synnaxlabs/c
 import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 const POLL_PERIOD = TimeSpan.SECOND;
-// Between two full reads, a poll reads only the newest time range.
-const POLLS_PER_READ = 60;
 
 export interface RecordedProps {
   /** Reads the time ranges in tr that the channel holds samples for. */
@@ -24,12 +22,14 @@ export interface RecordedProps {
 }
 
 /**
- * The time ranges that a channel holds stored samples for, oldest first. It reads the
- * newest one each second while it is open, since it grows as the channel records.
+ * The time ranges that a channel holds stored samples for, oldest first. It reads all
+ * of them when it opens, and then the newest one each second, since that one grows as
+ * the channel records.
  */
 export class Recorded {
   ranges: TimeRange[] = [];
-  private polls = 0;
+  // Whether the next poll reads every time range, and not only the newest.
+  private stale = true;
   private timer: ReturnType<typeof setTimeout> | null = null;
   // The polls of the last open, or null. A read that lands after them does nothing.
   private polling: object | null = null;
@@ -42,8 +42,13 @@ export class Recorded {
     this.polling = open ? {} : null;
     if (this.timer != null) clearTimeout(this.timer);
     this.timer = null;
-    this.polls = 0;
+    this.stale = true;
     if (this.polling != null) void this.poll(this.polling);
+  }
+
+  /** Reads all of the time ranges again within a second. */
+  invalidate(): void {
+    this.stale = true;
   }
 
   /** @returns the first range that ends after the time. */
@@ -52,17 +57,18 @@ export class Recorded {
   }
 
   private async poll(polling: object): Promise<void> {
-    const newest = this.polls % POLLS_PER_READ === 0 ? undefined : this.ranges.at(-1);
+    const newest = this.stale ? undefined : this.ranges.at(-1);
+    this.stale = false;
     let refused = false;
     try {
       const start = newest?.start ?? TimeStamp.ZERO;
       const read = await this.props.read(new TimeRange(start, TimeStamp.MAX));
       if (this.polling !== polling) return;
-      this.polls++;
       this.set(newest == null ? read : [...this.ranges.slice(0, -1), ...read]);
       this.props.onResult(null);
     } catch (e) {
       if (this.polling !== polling) return;
+      if (newest == null) this.stale = true;
       refused =
         AccessDeniedError.matches(e) ||
         NotFoundError.matches(e) ||

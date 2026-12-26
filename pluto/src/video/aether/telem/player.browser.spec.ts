@@ -51,7 +51,7 @@ describe("PlayVideo", () => {
     client = {
       ...telemTest.createClient(core),
       feed: camera.openFeed(core),
-      readTimeRanges: async (tr) =>
+      timesWithData: async (tr) =>
         await Promise.resolve(camera.timeRanges(new TimeRange(tr))),
     };
     statuses = [];
@@ -533,6 +533,26 @@ describe("PlayVideo", () => {
       expect(seen).toEqual(seen.map((_, i) => first + 1 + i));
     });
 
+    it("should wait for a slow decoder before it returns to live", async () => {
+      const start = NOW.sub(FRAME.mult(8));
+      camera.record(start, film());
+      await load();
+      const { decode } = VideoDecoder.prototype;
+      const slow = vi
+        .spyOn(VideoDecoder.prototype, "decode")
+        .mockImplementation(function (this: VideoDecoder, chunk) {
+          setTimeout(() => {
+            if (this.state === "configured") decode.call(this, chunk);
+          }, 300);
+        });
+      player.hold(start);
+      const seen = watch();
+      player.play();
+      await expect.poll(() => player.position).toBeNull();
+      slow.mockRestore();
+      expect(seen[0]).toBe(Number(START.span(start).valueOf()) / 1e8 + 1);
+    });
+
     it("should read no more once it is back at live", async () => {
       const start = NOW.sub(FRAME.mult(8));
       camera.record(start, film());
@@ -580,7 +600,7 @@ describe("PlayVideo", () => {
       afterEach(() => vi.useRealTimers());
 
       it("should read once each second, however often the view hides", async () => {
-        const read = vi.spyOn(client, "readTimeRanges");
+        const read = vi.spyOn(client, "timesWithData");
         player.value();
         for (let i = 0; i < 4; i++) {
           player.setHeld(true);
@@ -595,20 +615,22 @@ describe("PlayVideo", () => {
         expect(read).toHaveBeenCalledTimes(3);
       });
 
-      it("should read only the newest time range between two full reads", async () => {
-        const read = vi.spyOn(client, "readTimeRanges");
+      it("should read only the newest time range after the first read", async () => {
+        const read = vi.spyOn(client, "timesWithData");
         camera.record(START, film());
         camera.record(at(1000), film());
         player.value();
-        await vi.advanceTimersByTimeAsync(60_500);
+        await vi.advanceTimersByTimeAsync(120_500);
         const starts = read.mock.calls.map(([tr]) => new TimeRange(tr).start);
-        expect(starts).toHaveLength(61);
-        expect(starts.slice(0, 2)).toEqual([TimeStamp.ZERO, at(1000)]);
-        expect(starts.at(-1)).toEqual(TimeStamp.ZERO);
+        expect(starts).toHaveLength(121);
+        expect(starts[0]).toEqual(TimeStamp.ZERO);
+        expect(new Set(starts.slice(1).map(String))).toEqual(
+          new Set([String(at(1000))]),
+        );
       });
 
       it("should show a failed read once, and read again", async () => {
-        const read = vi.spyOn(client, "readTimeRanges");
+        const read = vi.spyOn(client, "timesWithData");
         read.mockRejectedValue(new Error("no route"));
         player.value();
         await vi.advanceTimersByTimeAsync(2500);
@@ -619,12 +641,25 @@ describe("PlayVideo", () => {
       });
 
       it("should not read again after the Core refuses", async () => {
-        const read = vi.spyOn(client, "readTimeRanges");
+        const read = vi.spyOn(client, "timesWithData");
         read.mockRejectedValue(new AccessDeniedError("no access"));
         player.value();
         await vi.advanceTimersByTimeAsync(5000);
         expect(read).toHaveBeenCalledOnce();
       });
+    });
+
+    it("should drop a time range that a user deletes, also after a failed read", async () => {
+      camera.record(START, film());
+      camera.record(at(1000), film());
+      await load();
+      await expect.poll(() => core.streams(core.historyChange.key)).toBe(true);
+      const first = camera.timeRanges()[0];
+      camera.delete(first);
+      vi.spyOn(client, "timesWithData").mockRejectedValueOnce(new Error("no route"));
+      core.rewrite(camera.key, first, 0);
+      await load();
+      expect(player.recorded).toHaveLength(1);
     });
 
     it("should grow while the camera records", async () => {

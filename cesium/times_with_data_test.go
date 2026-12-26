@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("TimeRanges", func() {
+var _ = Describe("TimesWithData", func() {
 	const s = telem.SecondTS
 	var idx, data cesium.ChannelKey
 	BeforeEach(func() { idx, data = GenerateChannelKey(), GenerateChannelKey() })
@@ -81,10 +81,10 @@ var _ = Describe("TimeRanges", func() {
 		) {
 			commit(ctx, w, nil, 10, 11)
 			commit(ctx, w, nil, 50, 51)
-			Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+			Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 				Equal([]telem.TimeRange{held(10, 51)}),
 			)
-			Expect(db.TimeRanges(ctx, idx, telem.TimeRangeMax)).To(
+			Expect(db.TimesWithData(ctx, idx, telem.TimeRangeMax)).To(
 				Equal([]telem.TimeRange{held(10, 51)}),
 			)
 		})
@@ -94,7 +94,7 @@ var _ = Describe("TimeRanges", func() {
 				commit(ctx, w, nil, 10, 11)
 				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				commit(ctx, w, nil, 50, 51)
-				Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+				Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 					Equal([]telem.TimeRange{held(10, 11), held(50, 51)}),
 				)
 			})
@@ -104,10 +104,10 @@ var _ = Describe("TimeRanges", func() {
 		) {
 			commit(ctx, w, nil, 10, 11)
 			commit(ctx, w, []cesium.ChannelKey{data}, 12, 13)
-			Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+			Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 				Equal([]telem.TimeRange{held(10, 11)}),
 			)
-			Expect(db.TimeRanges(ctx, idx, telem.TimeRangeMax)).To(
+			Expect(db.TimesWithData(ctx, idx, telem.TimeRangeMax)).To(
 				Equal([]telem.TimeRange{held(10, 13)}),
 			)
 		})
@@ -118,13 +118,13 @@ var _ = Describe("TimeRanges", func() {
 			Expect(db.DeleteTimeRange(
 				ctx, []cesium.ChannelKey{data}, nil, (12 * s).Range(14*s),
 			)).To(Succeed())
-			Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+			Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 				Equal([]telem.TimeRange{held(10, 11), held(14, 15)}),
 			)
 		})
 
 		It("Should give no time ranges before the first commit", func(ctx SpecContext) {
-			Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(BeEmpty())
+			Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(BeEmpty())
 		})
 
 		DescribeTable("Should cut the time ranges to the time range of the call",
@@ -132,7 +132,7 @@ var _ = Describe("TimeRanges", func() {
 				commit(ctx, w, nil, 10, 20)
 				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				commit(ctx, w, nil, 30, 40)
-				Expect(db.TimeRanges(ctx, data, tr)).To(Equal(want))
+				Expect(db.TimesWithData(ctx, data, tr)).To(Equal(want))
 			},
 			Entry("inside one", (12*s).Range(15*s), (12*s).Range(15*s)),
 			Entry("over the end of one and the start of the next", (15*s).Range(35*s),
@@ -148,7 +148,7 @@ var _ = Describe("TimeRanges", func() {
 				commit(ctx, w, nil, 10, 20)
 				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				commit(ctx, w, nil, 30, 40)
-				Expect(db.TimeRanges(ctx, data, tr)).To(BeEmpty())
+				Expect(db.TimesWithData(ctx, data, tr)).To(BeEmpty())
 			},
 			Entry("before the first sample", (1*s).Range(10*s)),
 			Entry("between two domains", (21*s).Range(29*s)),
@@ -164,7 +164,7 @@ var _ = Describe("TimeRanges", func() {
 			commit(ctx, w, nil, sec)
 		}
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+		Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 			Equal([]telem.TimeRange{held(10, 99)}),
 		)
 	})
@@ -178,7 +178,7 @@ var _ = Describe("TimeRanges", func() {
 			commit(ctx, w, nil, start, start+1)
 			Expect(w.Close(ctx)).To(Succeed())
 		}
-		Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+		Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 			Equal([]telem.TimeRange{held(10, 11), held(50, 51)}),
 		)
 	})
@@ -197,7 +197,7 @@ var _ = Describe("TimeRanges", func() {
 			}, tr, telem.NewSeriesV[int64](1, 2, 3)),
 		)).To(Succeed())
 		db := mustOpenDBOnFS(ctx, fs)
-		Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(
+		Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(
 			Equal([]telem.TimeRange{tr}),
 		)
 	})
@@ -206,14 +206,14 @@ var _ = Describe("TimeRanges", func() {
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).To(BeEmpty())
+		Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).To(BeEmpty())
 	})
 
 	It("Should refuse a time range that ends before it starts", func(
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		Expect(db.TimeRanges(ctx, data, (2 * s).Range(1*s))).Error().To(SatisfyAll(
+		Expect(db.TimesWithData(ctx, data, (2 * s).Range(1*s))).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("cannot be after")),
 		))
@@ -222,7 +222,7 @@ var _ = Describe("TimeRanges", func() {
 	It("Should return ErrDBClosed after Close", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, xfs.NewMem())
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(db.TimeRanges(ctx, data, telem.TimeRangeMax)).Error().To(
+		Expect(db.TimesWithData(ctx, data, telem.TimeRangeMax)).Error().To(
 			MatchError(cesium.ErrDBClosed),
 		)
 	})
@@ -231,7 +231,7 @@ var _ = Describe("TimeRanges", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(db.TimeRanges(ended, data, telem.TimeRangeMax)).Error().To(
+		Expect(db.TimesWithData(ended, data, telem.TimeRangeMax)).Error().To(
 			MatchError(context.Canceled),
 		)
 	})
@@ -259,11 +259,11 @@ var _ = Describe("TimeRanges", func() {
 		It("Should give a time range for each of many short domains in parts", func(
 			ctx SpecContext,
 		) {
-			got := MustSucceed(r.db.TimeRanges(ctx, data, telem.TimeRangeMax))
+			got := MustSucceed(r.db.TimesWithData(ctx, data, telem.TimeRangeMax))
 			Expect(got).To(HaveLen(domains))
 			Expect(got[0]).To(Equal(held(10, 11)))
 			Expect(got[domains-1]).To(Equal(held(10*domains, 10*domains+1)))
-			Expect(r.db.TimeRanges(ctx, data, (100 * s).Range(111*s))).To(
+			Expect(r.db.TimesWithData(ctx, data, (100 * s).Range(111*s))).To(
 				Equal([]telem.TimeRange{held(100, 101), (110 * s).Range(111 * s)}),
 			)
 		})
@@ -273,7 +273,7 @@ var _ = Describe("TimeRanges", func() {
 		) {
 			r.hook.set(0, nil, errPartLoad)
 			DeferCleanup(func() { r.hook.set(0, nil, nil) })
-			Expect(r.db.TimeRanges(ctx, data, telem.TimeRangeMax)).Error().To(
+			Expect(r.db.TimesWithData(ctx, data, telem.TimeRangeMax)).Error().To(
 				SatisfyAll(
 					MatchError(errPartLoad),
 					MatchError(ContainSubstring(

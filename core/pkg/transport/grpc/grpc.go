@@ -214,9 +214,9 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
 	t.FrameDelete = noop.UnaryServer[apiframer.DeleteRequest, struct{}]{}
-	t.FrameTimeRanges = noop.UnaryServer[
-		apiframer.TimeRangesRequest,
-		apiframer.TimeRangesResponse,
+	t.FrameTimesWithData = noop.UnaryServer[
+		apiframer.TimesWithDataRequest,
+		apiframer.TimesWithDataResponse,
 	]{}
 
 	// USER

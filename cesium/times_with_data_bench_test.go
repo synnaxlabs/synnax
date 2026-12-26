@@ -17,9 +17,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// BenchmarkTimeRanges reads every time range of a data channel that holds the given
+// BenchmarkTimesWithData reads every time range of a data channel that holds the given
 // number of recordings, an hour apart.
-func BenchmarkTimeRanges(b *testing.B) {
+func BenchmarkTimesWithData(b *testing.B) {
 	for _, recordings := range []int{1_000, 10_000} {
 		b.Run(fmt.Sprintf("recordings=%d", recordings), func(b *testing.B) {
 			db := openBenchDB(b, true)
@@ -34,7 +34,7 @@ func BenchmarkTimeRanges(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				got, err := db.TimeRanges(b.Context(), keys[1], telem.TimeRangeMax)
+				got, err := db.TimesWithData(b.Context(), keys[1], telem.TimeRangeMax)
 				if err != nil {
 					b.Fatal(err)
 				}

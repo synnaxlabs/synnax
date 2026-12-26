@@ -389,7 +389,7 @@ const createRemoteFactory = (client: Client): telem.Factory => {
   return new telem.RemoteFactory({
     feed,
     channels,
-    readTimeRanges: async (tr, key) => await client.readTimeRanges(tr, key),
+    timesWithData: async (tr, key) => await client.timesWithData(tr, key),
     now: () => TimeStamp.now(),
   });
 };

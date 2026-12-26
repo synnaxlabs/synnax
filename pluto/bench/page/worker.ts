@@ -27,7 +27,7 @@ const core = new SyntheticCore(coreProps(c));
 const client = {
   feed: core.openFeed(),
   channels: core.channels,
-  readTimeRanges: async () => await Promise.resolve([]),
+  timesWithData: async () => await Promise.resolve([]),
   now: core.now,
 };
 

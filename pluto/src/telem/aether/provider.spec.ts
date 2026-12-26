@@ -32,7 +32,7 @@ const TELEM_KEY = "telem";
 interface StubCore {
   openFeed: Mock;
   channels: telem.Client["channels"];
-  readTimeRanges: Mock;
+  timesWithData: Mock;
   connection: { status: { details: { clockSkew: TimeSpan } } };
 }
 
@@ -41,7 +41,7 @@ const stubCore = (clockSkew: TimeSpan = TimeSpan.ZERO): StubCore => ({
   openFeed: vi.fn(() => ({
     close: async () => {},
   })),
-  readTimeRanges: vi.fn(),
+  timesWithData: vi.fn(),
   channels: {
     retrieve: async () => {
       throw new Error("unused");
@@ -100,7 +100,7 @@ describe("telem.Provider", () => {
     expect(spy).toHaveBeenCalledWith({
       feed: core.openFeed.mock.results[0].value,
       channels: core.channels,
-      readTimeRanges: expect.any(Function),
+      timesWithData: expect.any(Function),
       now: expect.any(Function),
     });
   });
@@ -121,13 +121,13 @@ describe("telem.Provider", () => {
   it("should read the time ranges of a channel from the Core", async () => {
     const core = stubCore();
     const held = [TimeStamp.seconds(10).range(TimeStamp.seconds(20))];
-    core.readTimeRanges.mockResolvedValue(held);
+    core.timesWithData.mockResolvedValue(held);
     mockUse.mockReturnValue(core);
     const spy = vi.fn((client: telem.Client | null) => telem.createFactory(client));
     mountProvider(spy);
     const client = spy.mock.calls[0][0] as telem.Client;
-    await expect(client.readTimeRanges(TimeRange.MAX, 12)).resolves.toEqual(held);
-    expect(core.readTimeRanges).toHaveBeenCalledWith(TimeRange.MAX, 12);
+    await expect(client.timesWithData(TimeRange.MAX, 12)).resolves.toEqual(held);
+    expect(core.timesWithData).toHaveBeenCalledWith(TimeRange.MAX, 12);
   });
 
   it("rebuilds the context when the core swaps", () => {
@@ -143,7 +143,7 @@ describe("telem.Provider", () => {
     expect(spy).toHaveBeenLastCalledWith({
       feed: core.openFeed.mock.results[0].value,
       channels: core.channels,
-      readTimeRanges: expect.any(Function),
+      timesWithData: expect.any(Function),
       now: expect.any(Function),
     });
   });

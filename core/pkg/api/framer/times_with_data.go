@@ -20,8 +20,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// TimeRangesRequest requests the time ranges that a channel holds stored samples for.
-type TimeRangesRequest struct {
+// TimesWithDataRequest requests the time ranges that a channel holds stored samples
+// for.
+type TimesWithDataRequest struct {
 	// Key is the key of the channel. It cannot be a calculated channel, which stores no
 	// samples.
 	Key channel.Key `json:"key"`
@@ -29,20 +30,21 @@ type TimeRangesRequest struct {
 	Bounds telem.TimeRange `json:"bounds"`
 }
 
-// TimeRangesResponse holds the time ranges that a channel holds stored samples for.
-type TimeRangesResponse struct {
+// TimesWithDataResponse holds the time ranges that a channel holds stored samples for.
+type TimesWithDataResponse struct {
 	// TimeRanges holds the time ranges in time order, cut to the bounds of the request,
 	// with none that overlap or touch. It is empty when the channel stores nothing in
 	// the bounds.
 	TimeRanges []telem.TimeRange `json:"time_ranges"`
 }
 
-// TimeRanges returns the time ranges in the bounds of req that its channel holds stored
+// TimesWithData returns the time ranges in the bounds of req that its channel holds
+// stored
 // samples for. The caller needs the access that a read of the channel needs.
-func (s *Service) TimeRanges(
+func (s *Service) TimesWithData(
 	ctx context.Context,
-	req TimeRangesRequest,
-) (TimeRangesResponse, error) {
+	req TimesWithDataRequest,
+) (TimesWithDataResponse, error) {
 	keys := channel.Keys{req.Key}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.enforceRetrieve(
@@ -72,11 +74,11 @@ func (s *Service) TimeRanges(
 			"key",
 		)
 	}); err != nil {
-		return TimeRangesResponse{}, err
+		return TimesWithDataResponse{}, err
 	}
-	ranges, err := s.channel.TimeRanges(ctx, req.Key, req.Bounds)
+	ranges, err := s.channel.TimesWithData(ctx, req.Key, req.Bounds)
 	if err != nil {
-		return TimeRangesResponse{}, err
+		return TimesWithDataResponse{}, err
 	}
-	return TimeRangesResponse{TimeRanges: ranges}, nil
+	return TimesWithDataResponse{TimeRanges: ranges}, nil
 }

@@ -9,6 +9,7 @@
 
 import {
   binary,
+  type destructor,
   disposable,
   scheduler,
   type Size,
@@ -303,6 +304,21 @@ export class Feed {
     );
     this.handles.add(handle);
     return handle;
+  }
+
+  /**
+   * Calls handler when stored samples of the channel changed: a delete, a write before
+   * its newest samples, or a reconnect that can have missed one of them. New samples at
+   * the end do not call it.
+   * @returns a destructor that removes the handler.
+   * @throws {UnexpectedError} if the feed has been closed.
+   */
+  onHistoryChange(key: channel.Key, handler: () => void): destructor.Destructor {
+    if (this.closed) throw new UnexpectedError("telemetry feed is closed");
+    if (!this.listening) void this.listen();
+    return this.store.onInvalidate((ch, _, missed) => {
+      if (!missed && (ch == null || ch === key)) handler();
+    });
   }
 
   // Streams the history changes, which drop the cached samples they name. A failure to

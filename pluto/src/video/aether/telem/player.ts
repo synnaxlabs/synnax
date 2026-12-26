@@ -9,6 +9,7 @@
 
 import { channel, type framer } from "@synnaxlabs/client";
 import {
+  type destructor,
   errors,
   type Series,
   sleep,
@@ -71,6 +72,8 @@ interface Run {
   /** The pictures that wait for their time. */
   queue: Picture[];
   room: sync.Notifier;
+  /** Whether the decoder got a sample to show since the start. */
+  sent: boolean;
   /** Whether a picture showed since the start. */
   shown: boolean;
   /**
@@ -119,6 +122,7 @@ export class PlayVideo
   private readonly stored: Recorded;
   private open = false;
   private held = false;
+  private stopHistoryChanges: destructor.Destructor | null = null;
   private subscription: framer.Subscription | null = null;
   // changed wakes the reads that wait for the subscription.
   private readonly changed = new sync.Notifier();
@@ -148,7 +152,7 @@ export class PlayVideo
     this.readFailures = new telem.FailureReporter(options?.onStatusChange);
     this.decodeFailures = new telem.FailureReporter(options?.onStatusChange);
     this.stored = new Recorded({
-      read: async (tr) => await client!.readTimeRanges(tr, this.props.channel),
+      read: async (tr) => await client!.timesWithData(tr, this.props.channel),
       onChange: () => this.observer.notify(),
       onResult: (e) => {
         if (e == null) this.recordedFailures.reset();
@@ -260,6 +264,8 @@ export class PlayVideo
 
   override cleanup(): void {
     this.live();
+    this.stopHistoryChanges?.();
+    this.stopHistoryChanges = null;
     this.stored.setOpen(false);
     this.recordedFailures.reset();
     this.open = false;
@@ -268,6 +274,9 @@ export class PlayVideo
   private start(): void {
     if (this.open || this.client == null || this.props.channel === 0) return;
     this.open = true;
+    this.stopHistoryChanges = this.client.feed.onHistoryChange(this.props.channel, () =>
+      this.stored.invalidate(),
+    );
     this.stored.setOpen(!this.held);
   }
 
@@ -484,6 +493,7 @@ export class PlayVideo
       since: performance.now(),
       queue: [],
       room: new sync.Notifier(),
+      sent: false,
       shown: false,
       next: "more",
     };
@@ -539,6 +549,7 @@ export class PlayVideo
           if (sample.first) await this.decoder?.flush();
           if (!current()) return;
           this.decode(sample);
+          if (sample.time.after(shown)) run.sent = true;
           last = sample.time;
         }
         samples = await this.following(last, current);
@@ -571,7 +582,8 @@ export class PlayVideo
     let at = run.from.add(elapsed);
     const [next] = run.queue;
     if (next == null) {
-      if (run.next === "tail") return this.live();
+      // A slow decoder can have the first picture still to give.
+      if (run.next === "tail" && (run.shown || !run.sent)) return this.live();
       // Play from the end goes on to live.
       if (run.next === "end") return run.shown ? this.pause() : this.live();
       // The clock waits for the decoder.

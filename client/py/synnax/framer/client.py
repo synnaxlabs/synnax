@@ -40,7 +40,7 @@ from synnax.framer.frame import (
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
-from synnax.framer.time_ranges import read_time_ranges
+from synnax.framer.times_with_data import times_with_data
 from synnax.framer.writer import (
     AsyncWriter,
     CrudeWriterMode,
@@ -516,7 +516,7 @@ class Client:
         # A read of one channel holds only its series, however the lookup keyed them.
         return MultiSeries(frame.series)
 
-    def read_time_ranges(
+    def times_with_data(
         self,
         tr: CrudeTimeRange,
         channel: channel.Key | str,
@@ -535,7 +535,7 @@ class Client:
         :raises ValidationError: If the channel is calculated, since it stores no
         samples.
         """
-        return read_time_ranges(self._unary_client, self._channels, tr, channel)
+        return times_with_data(self._unary_client, self._channels, tr, channel)
 
     @deprecate_positional("dest", "reduction")
     def read_csv(

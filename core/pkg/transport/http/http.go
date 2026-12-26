@@ -289,9 +289,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/delete",
 		),
-		FrameTimeRanges: unary[framer.TimeRangesRequest, framer.TimeRangesResponse](
+		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
 			router,
-			"/api/v1/frame/time-ranges",
+			"/api/v1/frame/times-with-data",
 		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,

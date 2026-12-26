@@ -35,7 +35,7 @@ describe("Hold against a Core, at the start of the window", () => {
   const client: telem.Client = {
     feed,
     channels: synnax.channels,
-    readTimeRanges: async (tr, key) => await synnax.readTimeRanges(tr, key),
+    timesWithData: async (tr, key) => await synnax.timesWithData(tr, key),
     now: () => TimeStamp.now(),
   };
   afterAll(async () => await feed.close());

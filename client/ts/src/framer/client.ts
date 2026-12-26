@@ -41,7 +41,7 @@ import {
   type ReadShape,
 } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
-import { readTimeRanges } from "@/framer/timeRanges";
+import { timesWithData } from "@/framer/timesWithData";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
 
@@ -398,12 +398,12 @@ export class Client {
    * @throws {AccessDeniedError} if the caller may not read the channel.
    * @throws {ValidationError} if the channel is calculated, since it stores no samples.
    */
-  async readTimeRanges(
+  async timesWithData(
     tr: CrudeTimeRange,
     channel: channel.Key | channel.Name,
   ): Promise<TimeRange[]> {
     const { unary, retrieveChannels } = this.cfg;
-    return await readTimeRanges(unary, retrieveChannels, tr, channel);
+    return await timesWithData(unary, retrieveChannels, tr, channel);
   }
 
   private async readLatestNFrame(

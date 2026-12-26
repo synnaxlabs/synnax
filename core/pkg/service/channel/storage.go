@@ -83,16 +83,17 @@ func (s *Service) DataTypes(
 	return s.cfg.TS.Types(ctx, cesium.ChannelKey(key), tr)
 }
 
-// TimeRanges returns the parts of tr that storage holds samples of the channel key for,
+// TimesWithData returns the parts of tr that storage holds samples of the channel key
+// for,
 // in time order, with none that overlap or touch. The end of a domain, such as when a
 // device goes offline, ends a time range. It returns no time ranges for a channel with
 // no stored samples in tr.
-func (s *Service) TimeRanges(
+func (s *Service) TimesWithData(
 	ctx context.Context,
 	key Key,
 	tr telem.TimeRange,
 ) ([]telem.TimeRange, error) {
-	return s.cfg.TS.TimeRanges(ctx, cesium.ChannelKey(key), tr)
+	return s.cfg.TS.TimesWithData(ctx, cesium.ChannelKey(key), tr)
 }
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no

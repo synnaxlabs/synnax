@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("TimeRanges", func() {
+var _ = Describe("TimesWithData", func() {
 	const s = telem.SecondTS
 	create := func(ctx SpecContext, virtual bool) channel.Channel {
 		GinkgoHelper()
@@ -59,8 +59,8 @@ var _ = Describe("TimeRanges", func() {
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 	}
-	request := func(ch channel.Channel) apiframer.TimeRangesRequest {
-		return apiframer.TimeRangesRequest{Key: ch.Key(), Bounds: telem.TimeRangeMax}
+	request := func(ch channel.Channel) apiframer.TimesWithDataRequest {
+		return apiframer.TimesWithDataRequest{Key: ch.Key(), Bounds: telem.TimeRangeMax}
 	}
 
 	It("Should give each time range that the channel holds samples for in the bounds",
@@ -68,12 +68,12 @@ var _ = Describe("TimeRanges", func() {
 			ch := create(ctx, false)
 			record(ctx, ch, 10*s)
 			record(ctx, ch, 50*s)
-			Expect(apiSvc.TimeRanges(rootCtx(ctx), request(ch))).To(
+			Expect(apiSvc.TimesWithData(rootCtx(ctx), request(ch))).To(
 				HaveField("TimeRanges", Equal([]telem.TimeRange{
 					(10 * s).Range(11*s + 1), (50 * s).Range(51*s + 1),
 				})),
 			)
-			Expect(apiSvc.TimeRanges(rootCtx(ctx), apiframer.TimeRangesRequest{
+			Expect(apiSvc.TimesWithData(rootCtx(ctx), apiframer.TimesWithDataRequest{
 				Key: ch.Key(), Bounds: (20 * s).Range(51 * s),
 			})).To(HaveField("TimeRanges", Equal([]telem.TimeRange{
 				(50 * s).Range(51 * s),
@@ -83,7 +83,7 @@ var _ = Describe("TimeRanges", func() {
 	DescribeTable("Should give no time ranges for a channel that stores no samples",
 		func(ctx SpecContext, virtual bool) {
 			ch := create(ctx, virtual)
-			Expect(apiSvc.TimeRanges(rootCtx(ctx), request(ch))).To(
+			Expect(apiSvc.TimesWithData(rootCtx(ctx), request(ch))).To(
 				HaveField("TimeRanges", BeEmpty()),
 			)
 		},
@@ -99,10 +99,13 @@ var _ = Describe("TimeRanges", func() {
 				Expression: fmt.Sprintf("return %s * 2", input.Name),
 			})
 		})).To(Succeed())
-		Expect(apiSvc.TimeRanges(rootCtx(ctx), request(output))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("a calculated channel stores no samples")),
-		))
+		Expect(
+			apiSvc.TimesWithData(rootCtx(ctx), request(output)),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("a calculated channel stores no samples")),
+			))
 	})
 
 	It("Should refuse a channel that the caller cannot read", func(ctx SpecContext) {
@@ -112,7 +115,7 @@ var _ = Describe("TimeRanges", func() {
 			ctx,
 			svcframer.ResourceIDs(channel.Keys{other.Key()})...,
 		)
-		Expect(apiSvc.TimeRanges(
+		Expect(apiSvc.TimesWithData(
 			subjectCtx(ctx, reader.ResourceID()), request(ch),
 		)).Error().To(MatchError(access.ErrDenied))
 	})
@@ -122,7 +125,7 @@ var _ = Describe("TimeRanges", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())
-		Expect(apiSvc.TimeRanges(rootCtx(ctx), request(ch))).Error().To(
+		Expect(apiSvc.TimesWithData(rootCtx(ctx), request(ch))).Error().To(
 			MatchError(query.ErrNotFound),
 		)
 	})

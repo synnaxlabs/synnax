@@ -276,7 +276,7 @@ scrubs, and **Live** returns to the camera. The player is the view's own, and no
 it is stored. The view also gains a `range` (`ranger.Ref`), absent for live, which it
 opens at.
 
-- **Where the video is**: `/api/v1/frame/time-ranges` gives the time ranges that a
+- **Where the video is**: `/api/v1/frame/times-with-data` gives the time ranges that a
   channel holds samples for, from the domains of Cesium. It serves any stored channel.
 - **Seek**: The view decodes from the keyframe before the time. It reads back for it in
   blocks of 1.024 s, over any break in the recording, and gives up after 64 MB. With

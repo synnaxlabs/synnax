@@ -151,7 +151,7 @@ When a channel has fewer than `n` samples, the read returns the samples that exi
 
 ## Find when a channel has samples
 
-`read_time_ranges` (`readTimeRanges` in TypeScript) gives the time ranges in which a
+`times_with_data` (`timesWithData` in TypeScript) gives the time ranges in which a
 channel holds stored samples, without a read of the samples. Use it to find when a task
 recorded, or to skip the time when nothing did.
 
@@ -164,7 +164,7 @@ recorded, or to skip the time when nothing did.
   <Fragment slot="python">
 
 ```python
-for recorded in client.read_time_ranges(tr, "temperature"):
+for recorded in client.times_with_data(tr, "temperature"):
     print(recorded.start, recorded.end)
 ```
 
@@ -173,7 +173,7 @@ for recorded in client.read_time_ranges(tr, "temperature"):
   <Fragment slot="typescript">
 
 ```typescript
-const recorded = await client.readTimeRanges(tr, "temperature");
+const recorded = await client.timesWithData(tr, "temperature");
 ```
 
   </Fragment>
