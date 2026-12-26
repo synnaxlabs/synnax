@@ -180,6 +180,7 @@ func backUpMeta(fs, backup xfs.FS) {
 
 var _ = Describe("Meta backup", func() {
 	var fs, backup xfs.FS
+	BeforeEach(func() { DeferCleanup(func() { fs, backup = nil, nil }) })
 	BeforeEach(func() {
 		root := xfs.NewMem()
 		fs = MustSucceed(root.Sub("db"))
