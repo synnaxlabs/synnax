@@ -4,7 +4,7 @@ name: Temporary - Windows tool stress
 on:
   push:
     branches: [tmp-windows-check]
-    paths: [rehearse/hang.ps1, rehearse/listed.ps1, .github/workflows/tmp-windows-hang.yaml]
+    paths: [rehearse/hang.ps1, .github/workflows/tmp-windows-hang.yaml]
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [hang, listed]
+        case: [1, 2, 3, 4]
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -27,22 +27,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - if: matrix.part == 'hang'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: synnax-manager-windows
-          path: tool
+          name: kit
+          path: kit
           run-id: 52001763571
           github-token: ${{ github.token }}
       - run: |
           New-Item -ItemType Directory photos | Out-Null
-          if ("${{ matrix.part }}" -eq "listed") { rehearse/listed.ps1; exit 0 }
-          tar -xzf tool/manager.tar.gz -C tool
-          rehearse/hang.ps1 -Program (Get-ChildItem tool -Recurse -Filter synnax-manager.exe).FullName
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: photos-${{ matrix.part }}
-          path: photos
-          if-no-files-found: ignore
-          retention-days: 3
+          Get-ChildItem kit -Recurse | Select-Object -ExpandProperty Name
+          Start-Process (Get-ChildItem kit -Recurse -Filter synnax-setup-v0.900.1.exe).FullName /S -Wait
+          rehearse/hang.ps1 -Program "C:\Program Files\Synnax\Core\Manager\synnax-manager.exe" -Case ${{ matrix.case }}

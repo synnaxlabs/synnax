@@ -1,5 +1,5 @@
 # Opens, closes, and replaces the tool many times, and reports each time it froze or went away.
-param([string]$Program, [int]$Times = 20)
+param([string]$Program, [int]$Case, [int]$Times = 20)
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
 public class W {
@@ -54,14 +54,20 @@ function Try-It([string]$title, [string[]]$arguments, [scriptblock]$act, [int]$s
     }
     "RESULT $title`: $failed of $Times went wrong"
 }
-Try-It "replaced with its window open" @() { Replace-Tool } 6 $true
-Try-It "replaced with no window" @("--background") { Replace-Tool } 5 $false
-Try-It "opened from the Start menu" @("--background") {
+$close = {
     foreach ($one in [W]::Of("synnax-manager")) { [void][W]::PostMessage([IntPtr]$one[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
-    Start-Sleep 1; Start-Process $exe
-} 4 $true
-Try-It "replaced as the installer opens it" @("--background") {
-    foreach ($one in [W]::Of("synnax-manager")) { [void][W]::PostMessage([IntPtr]$one[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
-    Start-Sleep 1; Replace-Tool; Start-Sleep -Milliseconds (Get-Random -Maximum 2000); Start-Process explorer.exe $exe
-} 7 $true
+    Start-Sleep 1
+}
+switch ($Case) {
+    1 { Try-It "replaced with its window open" @() { Replace-Tool } 6 $true }
+    2 { Try-It "replaced with no window" @("--background") { Replace-Tool } 5 $false }
+    3 { Try-It "opened from the Start menu" @("--background") { & $close; Start-Process $exe } 4 $true }
+    4 {
+        Try-It "replaced as the installer opens it" @("--background") {
+            & $close; Replace-Tool; Start-Sleep -Milliseconds (Get-Random -Maximum 2000); Start-Process explorer.exe $exe
+        } 7 $true
+    }
+}
+Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match "synnax-manager" } | Select-Object -First 6 | ForEach-Object { "EVENT $($_.TimeCreated) $($_.ProviderName) $(($_.Message -split "`n")[0..2] -join ' ')" }
 Procs | Stop-Process -Force
