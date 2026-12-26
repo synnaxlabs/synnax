@@ -72,7 +72,7 @@ var _ = Describe("SharedOwner", func() {
 		})).To(Equal(&p.Key))
 	})
 
-	DescribeTable("Should return nil for a Core-wide item",
+	DescribeTable("Should return nil for a global item",
 		func(opts imex.ImportOptions) {
 			Expect(project.SharedOwner(opts)).To(BeNil())
 		},

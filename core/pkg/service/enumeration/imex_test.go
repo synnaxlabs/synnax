@@ -112,7 +112,7 @@ var _ = Describe("ImEx", func() {
 		},
 		Entry("of a tree in the project of its folder", true,
 			func() *project.Key { return &proj.Key }),
-		Entry("of no tree Core-wide", false,
+		Entry("of no tree as global", false,
 			func() *project.Key { return nil }),
 	)
 

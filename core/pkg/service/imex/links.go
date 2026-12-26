@@ -49,7 +49,7 @@ type Name struct {
 	// Text is the key or the path.
 	Text string
 	// Project is the name of the project that holds the record, for the path of a link
-	// that holds a resource ID. It is "" for a Core-wide record and any other link.
+	// that holds a resource ID. It is "" for a global record and any other link.
 	Project string
 }
 

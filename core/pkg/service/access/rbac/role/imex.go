@@ -38,9 +38,9 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
-// Decode decodes env into a Role that its Write persists, Core-wide. The file holds
-// neither the policies of the role nor who holds it. The key on the wire is discarded:
-// a new role gets a new key, and opts.Record keeps its own. No file makes or changes a
+// Decode decodes env into a global Role that its Write persists. The file holds neither
+// the policies of the role nor who holds it. The key on the wire is discarded: a new
+// role gets a new key, and opts.Record keeps its own. No file makes or changes a
 // built-in role. An unknown envelope version is a path-scoped validation error. The
 // Write ignores opts.Parent and opts.Group: a role has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {

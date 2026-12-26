@@ -74,10 +74,10 @@ func (s *Service) Export(
 	return env, nil
 }
 
-// Decode decodes env into a Policy that its Write persists, Core-wide, under the role
-// that the file names. The key on the wire is discarded: a new policy gets a new key,
-// and opts.Record keeps its own. No file makes or changes a policy of a built-in role.
-// An unknown envelope version is a path-scoped validation error. The Write ignores
+// Decode decodes env into a global Policy that its Write persists under the role that
+// the file names. The key on the wire is discarded: a new policy gets a new key, and
+// opts.Record keeps its own. No file makes or changes a policy of a built-in role. An
+// unknown envelope version is a path-scoped validation error. The Write ignores
 // opts.Parent and opts.Group: a policy has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	p, err := versions.DecodeImExEnvelope(ctx, env)

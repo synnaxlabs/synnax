@@ -39,8 +39,8 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
-// Decode decodes env into a Secret that its Write persists, Core-wide. No file holds
-// the value of a secret, so the Write makes no stored secret: without opts.Record it
+// Decode decodes env into a global Secret that its Write persists. No file holds the
+// value of a secret, so the Write makes no stored secret: without opts.Record it
 // returns a validation error that names the secret, which a person makes first. An
 // update keeps the value of a stored secret and the rack of a file secret, and refuses
 // another source. A new file secret is on opts.Rack, and the Write returns a validation

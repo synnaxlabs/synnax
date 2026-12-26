@@ -44,15 +44,15 @@ func (*Service) Format(string) imex.Format {
 	}
 }
 
-// Decode decodes env into a Certificate that its Write persists, Core-wide, with its
-// expiry status. The file of a stored certificate holds its chain and names the secret
-// of its private key, never the key. The Write reads the details from the chain, and
-// returns a validation error on the private_key field when the Core holds no such
-// secret, or its value does not match the leaf. A new file certificate is on opts.Rack,
-// as a file secret is (secret.RackOf). An update keeps the rack of a file certificate,
-// and refuses another source. The key on the wire is discarded. An unknown envelope
-// version is a path-scoped validation error. The Write ignores opts.Parent and
-// opts.Group: a certificate has no parent and no group.
+// Decode decodes env into a global Certificate that its Write persists with its expiry
+// status. The file of a stored certificate holds its chain and names the secret of its
+// private key, never the key. The Write reads the details from the chain, and returns a
+// validation error on the private_key field when the Core holds no such secret, or its
+// value does not match the leaf. A new file certificate is on opts.Rack, as a file
+// secret is (secret.RackOf). An update keeps the rack of a file certificate, and
+// refuses another source. The key on the wire is discarded. An unknown envelope version
+// is a path-scoped validation error. The Write ignores opts.Parent and opts.Group: a
+// certificate has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	c, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

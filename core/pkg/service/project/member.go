@@ -141,8 +141,8 @@ func ValidateGroup(
 
 // SharedOwner returns the project of a shared item, such as a named color, that an
 // import with opts writes. It is opts.Parent for a file of a tree, and nil, for a
-// Core-wide item, when there is no parent or the file is not of a tree. A parent that
-// is not a project is a validation error on the parent field.
+// global item, when there is no parent or the file is not of a tree. A parent that is
+// not a project is a validation error on the parent field.
 func SharedOwner(opts imex.ImportOptions) (*Key, error) {
 	if !opts.Tree || opts.Parent.IsZero() {
 		return nil, nil

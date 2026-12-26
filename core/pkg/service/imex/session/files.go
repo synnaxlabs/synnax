@@ -66,16 +66,16 @@ type Unnamed struct {
 	Target resource.ID
 }
 
-// Tree writes the files of a tree for the records of one project, or for the Core-wide
+// Tree writes the files of a tree for the records of one project, or for the global
 // records. It is not safe for concurrent use.
 type Tree struct {
 	export *Export
 	recs   *records
 }
 
-// NewTree returns a Tree for the records of project in snap, or for the Core-wide
-// records when project is zero. No link of a file names a record that readable refuses.
-// Nil accepts every record.
+// NewTree returns a Tree for the records of project in snap, or for the global records
+// when project is zero. No link of a file names a record that readable refuses. Nil
+// accepts every record.
 func NewTree(
 	ctx context.Context,
 	registry *imex.Service,
@@ -131,7 +131,7 @@ func (t *Tree) Files(types ...resource.Type) ([]TreeFile, error) {
 }
 
 // root returns the path of the folder that holds the files of the project, or "" for
-// the Core-wide records.
+// the global records.
 func (t *Tree) root() (string, error) {
 	if t.recs.project.IsZero() {
 		return "", nil

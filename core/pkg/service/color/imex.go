@@ -43,8 +43,8 @@ func (*Service) Format(string) imex.Format {
 
 // Decode decodes env into a Named that its Write persists in opts.Group, with the
 // project of that group. With no group, the color is in the project of a file of a tree
-// (project.SharedOwner), and Core-wide for any other file. The key and the project on
-// the wire are discarded: a new color gets a new key, and opts.Record keeps its own. An
+// (project.SharedOwner), and global for any other file. The key and the project on the
+// wire are discarded: a new color gets a new key, and opts.Record keeps its own. An
 // unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	n, err := versions.DecodeImExEnvelope(ctx, env)

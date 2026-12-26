@@ -42,12 +42,11 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into an Enumeration that its Write persists, in the project of a
-// file of a tree (project.SharedOwner), and Core-wide for any other file. The key and
-// the project on the wire are discarded: a new enumeration gets a new key, and
-// opts.Record keeps its own. Entry keys are kept, so the links to them survive. An
-// entry drops a named color that the Core does not hold. An unknown envelope version is
-// a path-scoped validation error. The Write ignores opts.Group: an enumeration has no
-// group.
+// file of a tree (project.SharedOwner), and global for any other file. The key and the
+// project on the wire are discarded: a new enumeration gets a new key, and opts.Record
+// keeps its own. Entry keys are kept, so the links to them survive. An entry drops a
+// named color that the Core does not hold. An unknown envelope version is a path-scoped
+// validation error. The Write ignores opts.Group: an enumeration has no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	e, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {

@@ -301,8 +301,8 @@ var _ = Describe("Tree", func() {
 	var c core
 	BeforeEach(func(ctx SpecContext) { c = openCore(ctx) })
 
-	// fill creates one record of each of sharedTypes, Core-wide and in proj where the
-	// type allows it, with a link of each kind.
+	// fill creates one record of each of sharedTypes, global and in proj where the type
+	// allows it, with a link of each kind.
 	fill := func(ctx SpecContext, proj project.Project) {
 		GinkgoHelper()
 		statuses := c.createGroup(ctx, group.Group{
@@ -516,7 +516,7 @@ var _ = Describe("Tree", func() {
 			next.createSecret(ctx, s.Base().Name, string(values[s.Base().Key]))
 		}
 		nextProj := next.createProject(ctx, "Fridge")
-		// The Core-wide policy names records of the project, so it goes last.
+		// The global policy names records of the project, so it goes last.
 		for _, typ := range sharedTypes {
 			next.apply(ctx, c.files(ctx, resource.ID{}, nil, typ), resource.ID{}, typ)
 			next.apply(ctx, c.files(ctx, proj.ResourceID(), nil, typ),
