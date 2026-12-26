@@ -55,7 +55,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db}))
 	roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	r := role.Role{Name: "viewer"}
-	Expect(roleSvc.NewWriter(db, false).Create(ctx, &r)).To(Succeed())
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return roleSvc.NewWriter(tx, false).Create(ctx, &r)
+	})).To(Succeed())
 	viewer = r.Key
 	clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
 	svc = MustOpen(commit.OpenService(ctx, commit.ServiceConfig{
@@ -64,26 +66,38 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 })
 
-func createProject(ctx SpecContext, name string) *project.Key {
+func createProject(ctx SpecContext) *project.Key {
 	GinkgoHelper()
-	p := project.Project{Name: name}
-	Expect(projectSvc.NewWriter(db).Create(ctx, &p)).To(Succeed())
+	p := project.Project{Name: uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return projectSvc.NewWriter(tx).Create(ctx, &p)
+	})).To(Succeed())
 	return &p.Key
 }
 
 func createUser(ctx SpecContext) *user.Key {
 	GinkgoHelper()
-	u := MustSucceed(userSvc.NewWriter(db).Create(
-		ctx,
-		user.User{Name: uuid.New().String(), Role: viewer},
-	))
+	var u user.User
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		u, err = userSvc.NewWriter(tx).Create(
+			ctx,
+			user.User{Name: uuid.New().String(), Role: viewer},
+		)
+		return err
+	})).To(Succeed())
 	return &u.Key
 }
 
 func set(ctx SpecContext, c commit.Commit) commit.Commit {
 	GinkgoHelper()
-	Expect(svc.NewWriter(db).Set(ctx, &c)).To(Succeed())
+	Expect(trySet(ctx, &c)).To(Succeed())
 	return c
+}
+
+func trySet(ctx SpecContext, c *commit.Commit) error {
+	return db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Set(ctx, c)
+	})
 }
 
 func retrieve(ctx SpecContext, unit *project.Key) commit.Commit {

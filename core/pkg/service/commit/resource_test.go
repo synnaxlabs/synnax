@@ -21,7 +21,7 @@ import (
 var _ = Describe("Resources", func() {
 	It("Should name each commit by its hash", func(ctx SpecContext) {
 		c := set(ctx, commit.Commit{
-			Project: createProject(ctx, "stand_3"),
+			Project: createProject(ctx),
 			Hash:    hashA,
 		})
 		id := commit.ResourceID(c.Key)
@@ -34,7 +34,7 @@ var _ = Describe("Resources", func() {
 	})
 
 	It("Should leave commits out of each search and list", func(ctx SpecContext) {
-		set(ctx, commit.Commit{Project: createProject(ctx, "stand_3"), Hash: hashA})
+		set(ctx, commit.Commit{Project: createProject(ctx), Hash: hashA})
 		Expect(MustSucceed(svc.Resources().Search(
 			ctx,
 			db,

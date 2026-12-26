@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -26,7 +27,7 @@ import (
 var _ = Describe("Writer", func() {
 	Describe("Set", func() {
 		It("Should store the commit of a project", func(ctx SpecContext) {
-			stand3, u := createProject(ctx, "stand_3"), createUser(ctx)
+			stand3, u := createProject(ctx), createUser(ctx)
 			c := set(ctx, commit.Commit{
 				Project: stand3,
 				Hash:    hashA,
@@ -49,7 +50,7 @@ var _ = Describe("Writer", func() {
 			func(
 				ctx SpecContext,
 			) {
-				stand3 := createProject(ctx, "stand_3")
+				stand3 := createProject(ctx)
 				set(ctx, commit.Commit{Hash: hashA})
 				set(ctx, commit.Commit{Project: stand3, Hash: hashB})
 				Expect(retrieve(ctx, nil).Hash).To(Equal(hashA))
@@ -59,7 +60,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		It("Should replace the commit that the unit had", func(ctx SpecContext) {
-			stand3 := createProject(ctx, "stand_3")
+			stand3 := createProject(ctx)
 			first := set(ctx, commit.Commit{
 				Project: stand3,
 				Hash:    hashA,
@@ -94,7 +95,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable(
 			"Should refuse a hash that is",
 			func(ctx SpecContext, hash string) {
-				Expect(svc.NewWriter(db).Set(ctx, &commit.Commit{Hash: hash})).
+				Expect(trySet(ctx, &commit.Commit{Hash: hash})).
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("must be a full commit hash")),
@@ -109,7 +110,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a project that does not exist", func(ctx SpecContext) {
 			missing := uuid.New()
-			Expect(svc.NewWriter(db).Set(ctx, &commit.Commit{
+			Expect(trySet(ctx, &commit.Commit{
 				Project: &missing,
 				Hash:    hashA,
 			})).To(SatisfyAll(
@@ -120,7 +121,7 @@ var _ = Describe("Writer", func() {
 
 		It("Should refuse a user that does not exist", func(ctx SpecContext) {
 			missing := uuid.New()
-			Expect(svc.NewWriter(db).Set(ctx, &commit.Commit{
+			Expect(trySet(ctx, &commit.Commit{
 				User: &missing,
 				Hash: hashA,
 			})).To(SatisfyAll(
@@ -133,10 +134,12 @@ var _ = Describe("Writer", func() {
 	It("Should delete the commit of a project with the project", func(
 		ctx SpecContext,
 	) {
-		stand3, stand4 := createProject(ctx, "stand_3"), createProject(ctx, "stand_4")
+		stand3, stand4 := createProject(ctx), createProject(ctx)
 		set(ctx, commit.Commit{Project: stand3, Hash: hashA})
 		set(ctx, commit.Commit{Project: stand4, Hash: hashB})
-		Expect(projectSvc.NewWriter(db).Delete(ctx, *stand3)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return projectSvc.NewWriter(tx).Delete(ctx, *stand3)
+		})).To(Succeed())
 		Expect(svc.NewRetrieve().
 			Where(commit.MatchUnit(stand3)).
 			Entry(&commit.Commit{}).
@@ -145,9 +148,11 @@ var _ = Describe("Writer", func() {
 	})
 
 	It("Should keep the commit of a user that is deleted", func(ctx SpecContext) {
-		stand3, u := createProject(ctx, "stand_3"), createUser(ctx)
+		stand3, u := createProject(ctx), createUser(ctx)
 		c := set(ctx, commit.Commit{Project: stand3, Hash: hashA, User: u})
-		Expect(userSvc.NewWriter(db).Delete(ctx, *u)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return userSvc.NewWriter(tx).Delete(ctx, *u)
+		})).To(Succeed())
 		c.User = nil
 		Expect(retrieve(ctx, stand3)).To(Equal(c))
 	})
@@ -155,7 +160,7 @@ var _ = Describe("Writer", func() {
 
 var _ = Describe("MatchUnit", func() {
 	It("Should match no commit of a project that applied none", func(ctx SpecContext) {
-		stand3 := createProject(ctx, "stand_3")
+		stand3 := createProject(ctx)
 		set(ctx, commit.Commit{Hash: hashA})
 		Expect(MustSucceed(
 			svc.NewRetrieve().Where(commit.MatchUnit(stand3)).Exists(ctx, db),
