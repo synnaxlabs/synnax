@@ -99,7 +99,7 @@ run() {
     local msg=$1
     shift
     local logfile
-    logfile=$(mktemp /tmp/oracle-install-XXXXXX.log)
+    logfile=$(mktemp /tmp/oracle-install.XXXXXX)
     "$@" > "$logfile" 2>&1 &
     local pid=$!
     spinner $pid "$msg"
@@ -326,7 +326,7 @@ if $INSTALL_EXTENSION; then
 
     ((STEP += 1))
     step $STEP $TOTAL "Package Extension"
-    vsix_log=$(mktemp /tmp/oracle-install-XXXXXX.log)
+    vsix_log=$(mktemp /tmp/oracle-install.XXXXXX)
     if ! yes 2> /dev/null | pnpm exec vsce package --allow-missing-repository \
         --no-dependencies -o oracle-language.vsix > "$vsix_log" 2>&1; then
         fail "Failed to create package"
