@@ -868,8 +868,9 @@ func (w *logWriter) claim(ctx context.Context) error {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
 		}
-		w.idle, w.start = false, w.in.first
-	} else if w.st != nil && w.stamps == nil && w.in.first < w.start {
+		return w.startAt(w.in.first)
+	}
+	if w.st != nil && w.stamps == nil && w.in.first < w.start {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
 		}
@@ -904,10 +905,19 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 		}
 	}
 	w.room = room
-	if w.idle || first < w.start {
-		w.idle, w.start = false, first
+	if w.idle {
+		return w.startAt(first)
 	}
+	w.start = min(w.start, first)
 	return nil
+}
+
+// startAt starts w, which opened with no start, at first. Such a writer goes on with no
+// kept stretch, so the time before first stays free for samples that come late, such as
+// those that a Driver stored while it had no Core.
+func (w *logWriter) startAt(first telem.TimeStamp) error {
+	w.idle, w.start = false, first
+	return w.dropKept()
 }
 
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
