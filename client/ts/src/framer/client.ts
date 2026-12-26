@@ -273,7 +273,7 @@ export class Client {
   /**
    * Reads every sample in the time range from the given channels.
    *
-   * @returns a {@link MultiSeries} for one channel, or a {@link Frame} for several.
+   * @returns a {@link MultiSeries} for one key or name, or a {@link Frame} otherwise.
    * @throws {NotFoundError} if a channel does not exist.
    */
   async read(
