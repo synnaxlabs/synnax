@@ -761,7 +761,7 @@ var _ = Describe("Update", func() {
 				"an older version",
 				"0.59.0",
 				func() {},
-				"Core 0.59.0 is older than the installed Core 0.60.0. To go back, open "+
+				"Core 0.59.0 is older than the installed Core 0.60.0. To go back, use "+
 					"the Synnax Core window or run `synnax update undo`.",
 			),
 			Entry(
