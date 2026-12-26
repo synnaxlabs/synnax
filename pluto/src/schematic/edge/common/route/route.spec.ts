@@ -472,7 +472,7 @@ describe("Route.route", () => {
 
     const LINE = [request("a", 0)];
 
-    it.each<[string, Omit<Pass, "requests">, Omit<Pass, "requests">]>([
+    it.each<[string, Partial<Pass>, Partial<Pass>]>([
       ["a fixed line moves onto it", { fixed: [beside(400)] }, { fixed: [beside(20)] }],
       [
         "a fixed line beside it widens",
@@ -490,7 +490,7 @@ describe("Route.route", () => {
         { obstacles: [wall(200)] },
         { obstacles: [wall(900)] },
       ],
-    ] as never)("should re-route a path when %s", (_, before, after) => {
+    ])("should re-route a path when %s", (_, before, after) => {
       const { pass } = createPasses();
       const params = { requests: LINE, obstacles: [] };
       const first = pass({ ...params, ...before }).get("a");
@@ -616,6 +616,24 @@ describe("Route.route", () => {
         expect(best).not.toEqual(carried);
         expect(best).toEqual(Route.route(up).get("a"));
         expect(Route.owes(cache)).toBe(false);
+      });
+
+      it("should carry the path with its symbols in steps too small to count as a move", () => {
+        const { pass, cache } = createPasses();
+        const at = (y: number, x: number): Pass => {
+          const line = request("a", y);
+          return {
+            requests: [line],
+            obstacles: [{ key: "source", box: line.sourceBox }, wall(x)],
+          };
+        };
+        const around = pass(at(0, 200)).get("a")!;
+        // The wall is gone, so a search would find a straight path.
+        for (let y = 0.5; y <= 3; y += 0.5) {
+          const carried = pass({ ...at(y, 900), budget: 0 }).get("a");
+          expect(carried).toEqual(move(around, { x: 0, y }));
+          expect(Route.owes(cache)).toBe(true);
+        }
       });
 
       it("should route at once when the carried path meets an obstacle", () => {

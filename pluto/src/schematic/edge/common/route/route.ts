@@ -916,12 +916,21 @@ interface Kept {
   steps: number;
 }
 
+/** Places are where the things that lines keep clear of sit. */
+interface Places {
+  rects: ReadonlyMap<string, Clearance>;
+  fixed: ReadonlyMap<string, Fixed>;
+}
+
 /** Cache keeps the paths of one schematic between passes, so a pass re-routes only the
  * lines a change touches. */
 export interface Cache {
   paths: Map<string, Kept>;
-  rects: Map<string, Clearance>;
-  fixed: Map<string, Fixed>;
+  /** last holds the places in the last pass, for a line that moves. */
+  last: Places;
+  /** settled holds the places for a line that stays put. A thing that drifts keeps its
+   * place there until its small steps add up to a move. */
+  settled: Places;
   /** owed holds the keys of kept lines that might get better: lines a budget kept, or
    * kept lines beside a line that moved off. */
   owed: Set<string>;
@@ -929,8 +938,8 @@ export interface Cache {
 
 export const createCache = (): Cache => ({
   paths: new Map(),
-  rects: new Map(),
-  fixed: new Map(),
+  last: { rects: new Map(), fixed: new Map() },
+  settled: { rects: new Map(), fixed: new Map() },
   owed: new Set(),
 });
 
@@ -942,10 +951,6 @@ export const owes = (cache: Cache): boolean => cache.owed.size > 0;
 /** DRIFT is how far a measured box may drift, from rounding at another zoom, and still
  * count as unmoved. */
 const DRIFT = 0.75;
-
-/** toleranceOf returns how far a thing may be from its place and still count as there.
- * A thing that stays put may drift. One that moves with a line takes the same step. */
-const toleranceOf = (shift: xy.XY): number => (shift === xy.ZERO ? DRIFT : EPS);
 
 /** sameRect returns whether a, moved by shift, is b. */
 const sameRect = (
@@ -969,9 +974,9 @@ const sameClearance = (
 const move = (points: xy.XY[], shift: xy.XY): xy.XY[] =>
   shift === xy.ZERO ? points : points.map((p) => xy.translate(p, shift));
 
-/** settled returns next with the last place of each thing that counts as unmoved, so
+/** settle returns next with the last place of each thing that counts as unmoved, so
  * small steps add up to a move. */
-const settled = <T>(
+const settle = <T>(
   last: ReadonlyMap<string, T>,
   next: ReadonlyMap<string, T>,
   same: (a: T, b: T) => boolean,
@@ -1086,26 +1091,28 @@ export const route = ({
     const change: Change = { shift, taken: [], freed: [] };
     changes.push(change);
     const { taken, freed } = change;
-    const tolerance = toleranceOf(shift);
+    // What stays put may drift. What moves with a line takes the same step as the line.
+    const [places, tolerance] =
+      shift === xy.ZERO ? [cache.settled, DRIFT] : [cache.last, EPS];
     for (const [key, r] of rects) {
-      const prev = cache.rects.get(key);
+      const prev = places.rects.get(key);
       if (prev != null && sameClearance(prev, r, shift, tolerance)) continue;
       taken.push(r);
       if (prev != null) freed.push(rect.translate(prev, shift));
     }
-    for (const [key, prev] of cache.rects)
+    for (const [key, prev] of places.rects)
       if (!rects.has(key)) freed.push(rect.translate(prev, shift));
     const free = (points: xy.XY[], width: number): void => {
       freed.push(...rect.ofLine(points, reach(width)));
     };
     for (const [key, f] of lines) {
-      const last = cache.fixed.get(key);
+      const last = places.fixed.get(key);
       const prev = last && { ...last, points: move(last.points, shift) };
       if (prev != null && sameFixed(prev, f, tolerance)) continue;
       taken.push(...rect.ofLine(f.points, reach(f.width)));
       if (prev != null) free(prev.points, prev.width);
     }
-    for (const [key, prev] of cache.fixed)
+    for (const [key, prev] of places.fixed)
       if (!lines.has(key)) free(move(prev.points, shift), prev.width);
     for (const [key, { points, request }] of cache.paths) {
       const own = shifts.get(key);
@@ -1215,10 +1222,13 @@ export const route = ({
     }
   }
   cache.paths = paths;
-  cache.rects = settled(cache.rects, rects, (a, b) =>
-    sameClearance(a, b, xy.ZERO, DRIFT),
-  );
-  cache.fixed = settled(cache.fixed, lines, (a, b) => sameFixed(a, b, DRIFT));
+  cache.last = { rects, fixed: lines };
+  cache.settled = {
+    rects: settle(cache.settled.rects, rects, (a, b) =>
+      sameClearance(a, b, xy.ZERO, DRIFT),
+    ),
+    fixed: settle(cache.settled.fixed, lines, (a, b) => sameFixed(a, b, DRIFT)),
+  };
   cache.owed = owed;
   return out;
 };
