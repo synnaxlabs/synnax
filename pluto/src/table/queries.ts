@@ -147,14 +147,16 @@ export const useCells = Scope.bindHook(
   }, map.equal),
 );
 
-/** @returns a function that reads the table as it is now, for an edit to act on. */
-export const useGetCurrent = ({ key }: KeyParams): (() => table.Table | undefined) => {
+const useGetCurrentBase = ({ key }: KeyParams): (() => table.Table | undefined) => {
   const client = Synnax.use();
   return () => {
     const cached = client?.tables.watch(key).getCached();
     return query.isLive(cached) ? cached : undefined;
   };
 };
+
+/** @returns a function that reads the table as it is now, for an edit to act on. */
+export const useGetCurrent = Scope.bindHook(useGetCurrentBase);
 
 // useSetChanged returns a function that lists the actions writing only the fields of
 // each cell config that differ between base and next. A cell that no row holds yields
@@ -166,10 +168,12 @@ const useSetChangedBase = ({
 ) => table.Action[]) => {
   const getCurrent = useGetCurrent({ key });
   return (changes) => {
-    const rows = getCurrent()?.rows ?? [];
+    const rows = new Map(
+      getCurrent()?.rows.flatMap(({ key, cells }) => cells.map((c) => [c.key, key])),
+    );
     return changes.flatMap((c) => {
-      const row = rowOf(rows, c.key);
-      return row == null ? [] : table.setChanged({ ...c, row: row.key });
+      const row = rows.get(c.key);
+      return row == null ? [] : table.setChanged({ ...c, row });
     });
   };
 };

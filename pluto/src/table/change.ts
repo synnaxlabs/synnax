@@ -12,7 +12,6 @@ import type { xy } from "@synnaxlabs/x";
 
 import { Cell } from "@/table/cells";
 import { useGetCurrent, useSingleDispatch } from "@/table/queries";
-import { Scope } from "@/table/scope";
 import { widen } from "@/table/sizing";
 
 /** The place of a cell, and the words for the content that it loses. */
@@ -77,7 +76,7 @@ export const useChangeVariant = ({
   cellKeys: string[],
   variant: Cell.Variant,
 ) => Promise<boolean>) => {
-  const getCurrent = useGetCurrent({ key: Scope.use() });
+  const getCurrent = useGetCurrent();
   const dispatch = useSingleDispatch();
   return async (cellKeys, variant) => {
     const read = () => {

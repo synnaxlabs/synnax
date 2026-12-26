@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { box, type direction, math, xy } from "@synnaxlabs/x";
+import { box, type dimensions, type direction, math, xy } from "@synnaxlabs/x";
 
 /** A row or a column. */
 export interface Sized {
@@ -27,6 +27,16 @@ export const sizesOf = ({
   x: columns.map(({ size }) => size),
   y: rows.map(({ size }) => size),
 });
+
+/** @returns the size of all the cells of a table, in px. */
+export const totalOf = ({ x, y }: Sizes): dimensions.Dimensions => ({
+  width: math.sum(x),
+  height: math.sum(y),
+});
+
+/** @returns the keys of the rows or columns at the indices. */
+export const keysAt = (items: Sized[], indices: number[]): string[] =>
+  indices.map((i) => items[i].key);
 
 /** @returns how far the row or column at an index is from the first one, in px. */
 export const offsetOf = (sizes: number[], index: number): number =>

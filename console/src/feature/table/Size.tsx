@@ -16,7 +16,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Table } from "@synnaxlabs/pluto";
 import { type ReactElement, useRef } from "react";
 
-import { equalize, type Sized, useExtent } from "@/feature/table/extent";
+import { equalize, useExtent } from "@/feature/table/extent";
 import type { SelectionProps } from "@/feature/table/Format";
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -28,10 +28,10 @@ interface SizeFieldProps {
   /** What the sizes belong to, in the plural. */
   noun: string;
   EqualIcon: Icon.FC;
-  items: Sized[];
+  items: Table.Sized[];
   /** Fits the sizes to the content. When absent, the field has no button for it. */
   onFit?: () => void;
-  onChange: (sizes: Sized[]) => void;
+  onChange: (sizes: Table.Sized[]) => void;
 }
 
 /**
@@ -47,7 +47,7 @@ const SizeField = ({
   onChange,
 }: SizeFieldProps): ReactElement => {
   const shown = MultiEdit.common(items.map(({ size }) => Math.round(size)));
-  const dragRef = useRef<{ from: number; items: Sized[] } | null>(null);
+  const dragRef = useRef<{ from: number; items: Table.Sized[] } | null>(null);
   const setAll = (size: number): void =>
     onChange(items.map(({ key }) => ({ key, size })));
   const handleChange = (value: number): void => {

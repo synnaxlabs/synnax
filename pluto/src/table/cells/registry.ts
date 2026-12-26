@@ -113,7 +113,7 @@ export const resolveSpec = (variant: string): Spec => {
  * a text color that the schema leaves absent.
  */
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
-  REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
+  REGISTRY[variant].schema.parse({ variant });
 
 /**
  * @returns the config with each channel changed. The slot names where the config holds
@@ -240,7 +240,7 @@ export const changeConfig = <V extends Variant>(
   return deep.overrideValidItems(
     defaultConfig(variant),
     from,
-    REGISTRY[variant].schema as z.ZodType<ConfigOf<V>>,
+    REGISTRY[variant].schema,
   );
 };
 

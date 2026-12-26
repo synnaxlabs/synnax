@@ -22,7 +22,7 @@ import { type bounds, text, unique } from "@synnaxlabs/x";
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
-import { type KeyParams, useDispatch, useGetCurrent } from "@/table/queries";
+import { type KeyParams, useGetCurrent, useSingleDispatch } from "@/table/queries";
 import { Scope } from "@/table/scope";
 import { Options } from "@/vis/options";
 import { value } from "@/vis/value/aether";
@@ -181,7 +181,7 @@ const cellsIn = ({ columns, rows }: table.Table, keys: string[]): table.CellConf
 
 const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
   const getCurrent = useGetCurrent({ key });
-  const { dispatch } = useDispatch();
+  const dispatch = useSingleDispatch({ key });
   const client = Synnax.use();
   const t = Theming.use();
   const handleError = Status.useErrorHandler();
@@ -205,7 +205,7 @@ const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
         return next === size ? [] : [table.resizeCol({ key, size: next })];
       }),
     );
-    if (actions.length > 0) dispatch({ key, actions });
+    if (actions.length > 0) dispatch(actions);
   };
 
   return (keys) => handleError(async () => await fit(keys), "Failed to fit columns");
