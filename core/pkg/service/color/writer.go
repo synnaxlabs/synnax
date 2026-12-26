@@ -50,8 +50,9 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // Create creates a named color and gives it a key if it has none. A color in a group
 // takes the project of the group, or none when the group is Core-wide. It returns an
 // error wrapping validate.ErrValidation when the color is not valid, its group cannot
-// hold a named color, or a named color with the key exists. The commit broadcasts a
-// create action that holds the stored color.
+// hold a named color, a named color with the key exists, or another one has its name in
+// its group or project. The commit broadcasts a create action that holds the stored
+// color.
 func (w Writer) Create(ctx context.Context, n *Named) error {
 	if n.Key == uuid.Nil() {
 		n.Key = uuid.New()

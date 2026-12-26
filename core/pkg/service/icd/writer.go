@@ -43,10 +43,11 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 }
 
 // Create creates the ICD. Create assigns keys to the ICD, its messages, and their
-// fields where absent. It returns a validation error when an ICD with its key exists,
-// and a path-scoped validation error when the ICD breaks a rule of its schema. Problems
-// that Check finds do not stop the save. Create attaches a create action that carries
-// the stored ICD to the transaction, so its commit broadcasts the action.
+// fields where absent. It returns a validation error when an ICD with its key exists or
+// another one has its name in its project, and a path-scoped validation error when the
+// ICD breaks a rule of its schema. Problems that Check finds do not stop the save.
+// Create attaches a create action that carries the stored ICD to the transaction, so
+// its commit broadcasts the action.
 func (w Writer) Create(ctx context.Context, ic *ICD) error {
 	if ic.Key == uuid.Nil() {
 		ic.Key = uuid.New()

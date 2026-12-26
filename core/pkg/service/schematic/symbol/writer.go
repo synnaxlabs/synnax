@@ -53,8 +53,9 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // Create creates the given symbol in s.Group, assigning a new key when s.Key is zero. A
 // symbol in a group takes the project of the group, or none when the group is
 // Core-wide. The commit carries a create action that holds the stored symbol. Create
-// returns an error wrapping validate.ErrValidation when a symbol with s.Key exists, the
-// group cannot hold a symbol, or s breaks a rule of the symbol model.
+// returns an error wrapping validate.ErrValidation when a symbol with s.Key exists,
+// another one has its name in its group or project, the group cannot hold a symbol, or
+// s breaks a rule of the symbol model.
 func (w Writer) Create(ctx context.Context, s *Symbol) error {
 	if err := s.Validate(); err != nil {
 		return err

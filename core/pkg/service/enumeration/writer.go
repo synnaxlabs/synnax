@@ -89,9 +89,9 @@ func check(e Enumeration) error {
 
 // CreateMany creates the enumerations and gives each one with no key a key, stopping at
 // the first error. It returns an error wrapping validate.ErrValidation when an
-// enumeration is not valid, two of its entries share a key or a value, or an
-// enumeration with its key exists. The commit broadcasts a create action that holds
-// each stored enumeration.
+// enumeration is not valid, two of its entries share a key or a value, an enumeration
+// with its key exists, or another one has its name in its project. The commit
+// broadcasts a create action that holds each stored enumeration.
 func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) error {
 	for i := range enumerations {
 		if err := w.create(ctx, &enumerations[i]); err != nil {

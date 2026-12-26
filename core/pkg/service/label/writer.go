@@ -41,8 +41,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 }
 
 // Create creates a new label, assigning it a unique key if one is not provided. It
-// returns an error wrapping validate.ErrValidation when a label with the key exists.
-// The commit carries a create action that holds the stored label.
+// returns an error wrapping validate.ErrValidation when a label with the key or the
+// name exists. The commit carries a create action that holds the stored label.
 func (w Writer) Create(ctx context.Context, l *Label) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
