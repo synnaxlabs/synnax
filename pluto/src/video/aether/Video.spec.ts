@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
+import { box, TimeRange, TimeSpan, TimeStamp, VideoCodec } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { telem } from "@/telem/aether";
@@ -18,12 +18,16 @@ import { canvasTest } from "@/vis/render/testutil";
 import { staleness } from "@/vis/staleness/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 400 });
+const STRIP = box.construct({ x: 100, y: 450 }, { width: 400, height: 30 });
+const STRIP_KEY = /-strip$/;
 
 describe("video/aether/Video", () => {
   let source: videoTest.TestVideoSource;
+  let player: videoTest.TestVideoPlayer;
   let recorder: ReturnType<typeof canvasTest.record>;
   beforeEach(() => {
     source = new videoTest.TestVideoSource();
+    player = new videoTest.TestVideoPlayer();
     recorder = canvasTest.record();
   });
 
@@ -32,7 +36,13 @@ describe("video/aether/Video", () => {
     ...state
   }: Record<string, unknown> & { factories?: telem.Factory[] } = {}) =>
     renderAether(video.Video, {
-      state: { region: REGION, telem: source.spec, ...state },
+      state: {
+        region: REGION,
+        strip: STRIP,
+        telem: source.spec,
+        recording: player.spec,
+        ...state,
+      },
       render: recorder,
       telem: { factories },
     });
@@ -48,7 +58,11 @@ describe("video/aether/Video", () => {
 
   const draws = () => {
     recorder.lower2d.calls.length = 0;
-    recorder.renderLast(video.Video.TYPE);
+    // The strip draws under a key of its own.
+    const request = recorder.loopCalls.findLast(
+      ({ args: [r] }) => !STRIP_KEY.test(r.key),
+    );
+    request?.args[0].render([]);
     return recorder.lower2d.calls;
   };
 
@@ -107,10 +121,10 @@ describe("video/aether/Video", () => {
     const h = mount();
     const end = TimeStamp.now();
     show(100, 100, end);
-    h.setState((s) => ({ ...s, paused: true }));
+    h.component.pause();
     expect(source.held).toBe(true);
     expect(h.state.pictureTime).toBe(secondOf(end));
-    h.setState((s) => ({ ...s, paused: false }));
+    h.component.play();
     expect(source.held).toBe(false);
     expect(h.state.pictureTime).toBe("");
   });
@@ -118,7 +132,7 @@ describe("video/aether/Video", () => {
   it("should report that it is empty when a paused source loses its picture", () => {
     const h = mount();
     show(100, 100);
-    h.setState((s) => ({ ...s, paused: true }));
+    h.component.pause();
     source.setValue(null);
     expect(h.state.empty).toBe(true);
   });
@@ -126,7 +140,7 @@ describe("video/aether/Video", () => {
   it("should not dim a picture that a person paused", () => {
     const h = mount();
     show(100, 100, TimeStamp.now().sub(TimeSpan.minutes(1)));
-    h.setState((s) => ({ ...s, paused: true }));
+    h.component.pause();
     expect(alpha()).toBeUndefined();
   });
 
@@ -136,7 +150,7 @@ describe("video/aether/Video", () => {
     const remove = vi.spyOn(recorder.loop, "remove");
     h.setState((s) => ({ ...s, visible: false }));
     expect(source.held).toBe(true);
-    expect(remove).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledTimes(2);
   });
 
   it("should report a codec that this machine does not play", () => {
@@ -201,6 +215,300 @@ describe("video/aether/Video", () => {
     });
   });
 
+  describe("playback", () => {
+    const now = TimeStamp.now();
+    const recorded = [
+      new TimeRange(now.sub(TimeSpan.minutes(5)), now.sub(TimeSpan.minutes(1))),
+    ];
+    const at = now.sub(TimeSpan.minutes(3)).truncate(TimeSpan.SECOND);
+    const STALENESS = TimeSpan.seconds(2).nanoseconds;
+
+    const mountRecorded = (state: Record<string, unknown> = {}) => {
+      player.recorded = recorded;
+      const h = mount({ stalenessTimeout: STALENESS, ...state });
+      show(1600, 800);
+      return h;
+    };
+
+    const stripCalls = () =>
+      recorder.loopCalls.filter(({ args: [r] }) => STRIP_KEY.test(r.key));
+
+    it("should tell main whether the channel holds video", () => {
+      const h = mount();
+      expect(h.state.playback.recorded).toBe(false);
+      player.recorded = recorded;
+      player.setValue(null);
+      expect(h.state.playback.recorded).toBe(true);
+    });
+
+    it("should keep the live picture until a seek lands", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      expect(drawn()).toEqual({ x: 100, y: 150, width: 400, height: 200 });
+      player.land(videoTest.picture(500, 1000), at);
+      expect(drawn()).toEqual({ x: 200, y: 50, width: 200, height: 400 });
+      expect(h.state.playback).toMatchObject({
+        live: false,
+        playing: true,
+        gap: false,
+      });
+    });
+
+    it("should hold the live source during playback, and both while hidden", () => {
+      const h = mountRecorded();
+      expect([source.held, player.held]).toEqual([false, false]);
+      player.seek(at);
+      expect([source.held, player.held]).toEqual([true, false]);
+      h.setState((s) => ({ ...s, visible: false }));
+      expect([source.held, player.held]).toEqual([true, true]);
+      h.setState((s) => ({ ...s, visible: true }));
+      h.component.live();
+      expect([source.held, player.held]).toEqual([false, false]);
+    });
+
+    it("should pause just after the live picture, so a seek finds it", () => {
+      const h = mountRecorded();
+      const hold = vi.spyOn(player, "hold");
+      const { end } = source;
+      h.component.pause();
+      const [time] = hold.mock.calls[0];
+      expect(time.span(end!).valueOf()).toBe(TimeSpan.MICROSECOND.valueOf());
+    });
+
+    it("should give the second while it plays, and the picture's time paused", () => {
+      const h = mountRecorded();
+      player.seek(at.add(TimeSpan.milliseconds(700)));
+      player.land(videoTest.picture(10, 10), at.add(TimeSpan.milliseconds(650)));
+      expect(h.state.playback.time).toBe(at.toString("time", "local"));
+      h.component.pause();
+      const exact = at.add(TimeSpan.milliseconds(650)).toString("preciseTime", "local");
+      expect(h.state.playback.time).toBe(exact);
+    });
+
+    it("should not update main for each picture that plays", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      player.land(videoTest.picture(10, 10), at);
+      const setState = vi.spyOn(h.component, "setState");
+      for (let i = 1; i < 30; i++) {
+        const time = at.add(TimeSpan.milliseconds(i * 33));
+        player.position = time;
+        player.land(videoTest.picture(10, 10), time);
+      }
+      expect(setState).not.toHaveBeenCalled();
+    });
+
+    it("should draw a picture again only when it changes, or dims", () => {
+      mountRecorded();
+      player.seek(at);
+      const picture = videoTest.picture(10, 10);
+      player.land(picture, at);
+      draws();
+      const requests = (seconds: number): number => {
+        recorder.clear();
+        player.position = at.add(TimeSpan.seconds(seconds));
+        player.setValue(picture);
+        expect(stripCalls()).toHaveLength(1);
+        return recorder.loopCalls.length - 1;
+      };
+      expect([requests(0.5), requests(1)]).toEqual([0, 0]);
+      expect(requests(3)).toBe(1);
+      draws();
+      expect(requests(4)).toBe(0);
+      recorder.clear();
+      player.land(videoTest.picture(10, 10), at);
+      expect(recorder.loopCalls).toHaveLength(2);
+    });
+
+    it("should dim the last picture and give its age in a gap", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      h.component.pause();
+      player.land(videoTest.picture(10, 10), at.sub(TimeSpan.seconds(14)));
+      expect(h.state.playback).toMatchObject({
+        gap: true,
+        age: "14s",
+        time: at.toString("preciseTime", "local"),
+      });
+      expect(alpha()).toBeLessThan(1);
+      player.land(videoTest.picture(10, 10), at);
+      expect(h.state.playback).toMatchObject({ gap: false, age: "" });
+      expect(alpha()).toBeUndefined();
+    });
+
+    it("should not show a gap while a seek to recorded video loads", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      player.land(videoTest.picture(10, 10), at);
+      player.seek(at.add(TimeSpan.MINUTE));
+      expect(h.state.playback.gap).toBe(false);
+      expect(alpha()).toBeUndefined();
+    });
+
+    it("should show a gap inside a recorded range once the seek lands", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      const picture = videoTest.picture(10, 10);
+      player.land(picture, at);
+      player.seek(at.add(TimeSpan.seconds(20)));
+      expect(h.state.playback.gap).toBe(false);
+      player.land(picture, at);
+      expect(h.state.playback).toMatchObject({ gap: true, age: "20s" });
+      expect(alpha()).toBeLessThan(1);
+    });
+
+    it("should stay dim while a drag goes on in a gap", () => {
+      const h = mountRecorded();
+      const { end } = recorded[0];
+      player.seek(end.add(TimeSpan.seconds(20)));
+      player.land(videoTest.picture(10, 10), end);
+      player.seek(end.add(TimeSpan.seconds(30)));
+      expect(h.state.playback).toMatchObject({ gap: true, age: "30s" });
+      expect(alpha()).toBeLessThan(1);
+    });
+
+    it("should be empty, with no age, before the first recorded picture", () => {
+      const h = mountRecorded();
+      player.seek(at);
+      player.land(null);
+      expect(h.state.empty).toBe(true);
+      expect(h.state.playback).toMatchObject({ gap: true, age: "" });
+    });
+
+    it("should stay empty while a drag goes on before the first picture", () => {
+      const h = mountRecorded();
+      const before = recorded[0].start.sub(TimeSpan.MINUTE);
+      player.seek(before, true);
+      player.land(null);
+      player.seek(before.sub(TimeSpan.SECOND), true);
+      expect(h.state.empty).toBe(true);
+      expect(h.state.playback).toMatchObject({ gap: true, age: "" });
+    });
+
+    it("should not step without a recording", () => {
+      const h = mount();
+      show(10, 10);
+      const step = vi.spyOn(player, "step");
+      h.component.step(-1);
+      expect(step).not.toHaveBeenCalled();
+      expect(h.state.playback.live).toBe(true);
+    });
+
+    it("should pause at the live picture and step from it", () => {
+      const h = mountRecorded();
+      const step = vi.spyOn(player, "step");
+      h.component.step(-1);
+      expect(step).toHaveBeenCalledExactlyOnceWith(-1);
+      expect(h.state.playback).toMatchObject({ live: false, playing: false });
+    });
+
+    it("should return to live when its channel changes", () => {
+      const h = mountRecorded();
+      h.component.pause();
+      expect(h.state.playback.live).toBe(false);
+      const next = new videoTest.TestVideoPlayer();
+      h.setState((s) => ({ ...s, recording: next.spec }));
+      expect(h.state.playback).toMatchObject({ live: true, recorded: false });
+      expect(source.held).toBe(false);
+    });
+
+    it("should tell main the speed", () => {
+      const h = mountRecorded();
+      h.component.setSpeed(4);
+      expect(h.state.playback.speed).toBe(4);
+    });
+
+    describe("strip", () => {
+      it("should draw only while the channel holds video", () => {
+        mount();
+        expect(stripCalls()).toEqual([]);
+        player.recorded = recorded;
+        player.setValue(null);
+        expect(stripCalls().length).toBeGreaterThan(0);
+      });
+
+      it("should give main its height, and draw on the upper canvas alone", () => {
+        const h = mountRecorded({ strip: box.ZERO });
+        const [{ args }] = stripCalls();
+        expect(args[0].canvases).toEqual(["upper2d"]);
+        args[0].render([]);
+        expect(h.state.stripHeight).toBeGreaterThan(0);
+      });
+
+      it("should seek to the time under the pointer", () => {
+        const h = mountRecorded();
+        const seek = vi.spyOn(player, "seek");
+        // The strip starts at six minutes that end now.
+        h.component.dragStrip(200);
+        h.component.releaseStrip(100);
+        const ages = seek.mock.calls.map(
+          ([time]) => time.span(TimeStamp.now()).minutes,
+        );
+        expect(ages[0]).toBeCloseTo(3, 1);
+        expect(ages[1]).toBeCloseTo(4.5, 1);
+        expect(seek.mock.calls.map(([, dragging]) => dragging)).toEqual([true, false]);
+      });
+
+      it("should return to live when a drag ends at the right edge", () => {
+        const h = mountRecorded();
+        h.component.dragStrip(200);
+        expect(h.state.playback.live).toBe(false);
+        h.component.releaseStrip(399);
+        expect(h.state.playback.live).toBe(true);
+      });
+
+      it("should stay live on a press at the right edge", () => {
+        const h = mountRecorded();
+        const seek = vi.spyOn(player, "seek");
+        h.component.dragStrip(399);
+        h.component.releaseStrip(399);
+        expect(seek).not.toHaveBeenCalled();
+        expect(h.state.playback.live).toBe(true);
+      });
+
+      it("should zoom with the wheel, and pan with a sideways scroll", () => {
+        const h = mountRecorded();
+        const seek = vi.spyOn(player, "seek");
+        const ageAt = (x: number): number => {
+          h.component.dragStrip(x);
+          return seek.mock.lastCall![0].span(TimeStamp.now()).minutes;
+        };
+        h.component.wheelStrip(200, 0, -500);
+        expect(ageAt(200)).toBeCloseTo(3, 1);
+        expect(ageAt(0)).toBeLessThan(5);
+        h.component.wheelStrip(200, 0, 500);
+        h.component.wheelStrip(200, -200, 0);
+        expect(ageAt(200)).toBeCloseTo(6, 1);
+      });
+
+      it("should draw again when the pointer moves over it", () => {
+        const h = mountRecorded();
+        recorder.clear();
+        h.component.hoverStrip(50);
+        expect(stripCalls()).toHaveLength(1);
+        expect(recorder.loopCalls).toHaveLength(1);
+      });
+
+      describe("while nothing else changes", () => {
+        beforeEach(() => vi.useFakeTimers());
+        afterEach(() => vi.useRealTimers());
+
+        it("should draw again as now moves on, until the view hides", () => {
+          const h = mountRecorded();
+          stripCalls()[0].args[0].render([]);
+          recorder.clear();
+          vi.advanceTimersByTime(1100);
+          expect(stripCalls()).toHaveLength(1);
+          stripCalls()[0].args[0].render([]);
+          h.setState((s) => ({ ...s, visible: false }));
+          recorder.clear();
+          vi.advanceTimersByTime(5000);
+          expect(recorder.loopCalls).toEqual([]);
+        });
+      });
+    });
+  });
+
   it("should post the statuses of its source", () => {
     const h = mount({
       telem: streamVideo({ channel: 1 }),
@@ -222,7 +530,7 @@ describe("video/aether/Video", () => {
     h.unmount();
     expect(cleanup).toHaveBeenCalledOnce();
     expect(unregister).toHaveBeenCalledOnce();
-    expect(recorder.removeCalls).toHaveLength(1);
+    expect(recorder.removeCalls).toHaveLength(2);
     source.setValue(null);
     recorder.restore2D();
     expect(recorder.loopCalls).toEqual([]);

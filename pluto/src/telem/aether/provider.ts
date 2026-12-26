@@ -64,7 +64,12 @@ export const createProvider = (
           instrumentation: i.instrumentation,
           now,
         });
-        client = { feed: this.feed, channels: core.channels, now };
+        client = {
+          feed: this.feed,
+          channels: core.channels,
+          readTimeRanges: async (tr, key) => await core.readTimeRanges(tr, key),
+          now,
+        };
       }
       setContext(ctx, new Context(createFactory(client)));
     }

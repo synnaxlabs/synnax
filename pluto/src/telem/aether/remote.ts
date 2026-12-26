@@ -19,6 +19,7 @@ import {
   aggregationZ,
   bounds,
   type breaker,
+  type CrudeTimeRange,
   DataType,
   type destructor,
   MultiSeries,
@@ -64,6 +65,8 @@ export interface Client {
       key: channel.Key,
     ) => Pick<query.Live<channel.Channel>, "getCached" | "onChange">;
   };
+  /** Reads the time ranges in tr that the channel holds stored samples for. */
+  readTimeRanges: (tr: CrudeTimeRange, channel: channel.Key) => Promise<TimeRange[]>;
   /** @returns the current time on the Core's clock, which stamps every sample. */
   now: () => TimeStamp;
 }

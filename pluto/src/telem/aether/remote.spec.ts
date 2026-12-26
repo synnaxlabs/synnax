@@ -1716,6 +1716,7 @@ describe("remote", () => {
       const source = new telem.RemoteFactory({
         feed,
         channels: client.channels,
+        readTimeRanges: async (tr, key) => await client.readTimeRanges(tr, key),
         now: () => TimeStamp.now(),
       }).create(
         telem.channelData({

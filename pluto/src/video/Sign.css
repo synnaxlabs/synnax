@@ -10,9 +10,17 @@
  */
 
 .pluto-video-sign {
+    min-width: 0;
     padding: 0 1.5rem;
     border-radius: var(--pluto-border-radius-small);
     border: var(--pluto-border-width) solid var(--pluto-gray-l7);
     background: var(--pluto-gray-l2);
     white-space: nowrap;
+}
+
+/* Gives way to the time beside it. */
+.pluto-video-sign__gap {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--pluto-gray-l9);
 }

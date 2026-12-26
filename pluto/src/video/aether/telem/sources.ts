@@ -103,6 +103,7 @@ export class StreamVideo
     }
     const { channel: key } = this.props;
     this.decoder = new decoder.Decoder({
+      lowLatency: true,
       onPicture: (picture) => {
         // The decoder can still give pictures of the samples it took before the hold.
         if (this.held) return picture.close();
