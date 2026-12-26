@@ -91,7 +91,8 @@ var _ = Describe("CancelUpdate", func() {
 	})
 
 	It("Should return why the command did not start", func(ctx SpecContext) {
-		missing := filepath.Join(GinkgoT().TempDir(), "synnax")
+		// Without a file extension, Windows looks for the program in other folders.
+		missing := filepath.Join(GinkgoT().TempDir(), "synnax.exe")
 		Expect(launch.CancelUpdate(ctx, missing, time.Minute)).
 			To(MatchError(os.ErrNotExist))
 	})
