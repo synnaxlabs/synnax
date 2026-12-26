@@ -9,13 +9,7 @@
 
 import "@/platform/task/Form.css";
 
-import {
-  DisconnectedError,
-  type rack,
-  status,
-  type Synnax,
-  task,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type rack, type Synnax, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -28,13 +22,14 @@ import type { z } from "zod";
 import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Errors } from "@/platform/errors";
-import { Panel } from "@/platform/panel";
+import type { Panel } from "@/platform/panel";
 import { Section } from "@/platform/section";
 import { assertPasses } from "@/platform/task/check";
 import { Controls } from "@/platform/task/controls";
-import { useDeploys } from "@/platform/task/deploys";
+import { isFailureCurrent, useDeploys } from "@/platform/task/deploys";
 import { Rack } from "@/platform/task/Rack";
 import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types";
+import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
 
@@ -131,20 +126,6 @@ const copyConfig = <T,>(config: T): T => {
   keepInstances(config, copy);
   return copy;
 };
-
-export const STILL_RUNS = "The task still runs its last deployed config.";
-
-/** @returns the name and message of the status of a deploy that failed. */
-export const deployFailureHeading = ({
-  name,
-  status,
-}: Pick<task.Payload, "name" | "status">) => ({
-  name,
-  message:
-    status?.details.running === true
-      ? "Failed to deploy changes"
-      : "Failed to start task",
-});
 
 const useDefaultRedeployTooltip = (): undefined => undefined;
 
@@ -265,14 +246,13 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
     const handleError = Status.useErrorHandler();
-    const isShown = Panel.useGetIsShown();
     const { capture } = Analytics.use();
     const [nested] = useState(() => new Set<Flush>());
     const { form, flush } = useForm({
       query: { key: taskKey },
       beforeSend: async () => await Promise.all([...nested].map((f) => f())),
     });
-    const fieldErrors = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
+    const { clear, show } = useFieldErrors<PTask.FormSchema<S>>(form, schemas.config);
 
     // The form saves on every edit, so a subject who cannot write the task gets it
     // read-only rather than fields that revert once the save is refused.
@@ -280,34 +260,20 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
 
     const deployChecked = useRef(false);
     const deploys = useDeploys();
-    const [failure, setFailure] = useState<Controls.DeployFailure>();
+    const runDeploy = useDeploy();
 
-    // The footer shows a failed deploy, so it toasts only where no one sees the footer.
-    const toastUnlessShown = async (exc: unknown, heading: Status.Heading) => {
-      try {
-        if (await isShown(task.resourceID(taskKey))) return;
-      } catch (check) {
-        // The check only filters noise, so a failure whose check fails still toasts.
-        console.error(`failed to check if task ${taskKey} shows`, check);
-      }
-      handleError(exc, heading);
-    };
-
-    const handleDeployError = (e: unknown) => {
-      const { name, status: current, configHash } = form.value();
-      const running = current?.details.running === true;
-      const heading = deployFailureHeading({ name, status: current });
-      if (e instanceof ConfigFieldError) fieldErrors.show(e.path, e.message);
-      const failed = status.fromException(e, heading);
-      if (running) failed.description = `${STILL_RUNS} ${failed.description}`;
-      void toastUnlessShown(e, heading);
-      setFailure({ status: failed, taskStatusTime: current?.time, configHash });
-    };
+    const failure = deploys.failureOf(taskKey);
+    useEffect(() => {
+      if (failure == null || !(failure.error instanceof ConfigFieldError)) return;
+      if (!isFailureCurrent(failure, form.value())) return;
+      show(failure.error.path, failure.error.message);
+      return clear;
+    }, [failure, form, show, clear]);
 
     const deploy = async (signal: AbortSignal) => {
       if (client == null) throw new DisconnectedError();
       // A start replaces the field errors of the last one.
-      fieldErrors.clear();
+      clear();
       if (canEdit) {
         const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
         if (!flushed.every(Boolean)) return;
@@ -352,8 +318,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     };
 
     const handleDeploy = () => {
-      setFailure(undefined);
-      void deploys.run(taskKey, { deploy, onError: handleDeployError });
+      void runDeploy(taskKey, { deploy, read: () => form.value() });
     };
 
     const handleStop = () => {
@@ -411,7 +376,14 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   Wrapped.displayName = `Form(${Form.displayName ?? Form.name})`;
   return Object.assign(Wrapped, {
     deploy: async ({ client, key, signal }: DeployParams): Promise<boolean> => {
-      const { name, rack, config: stored } = await client.tasks.retrieve({ key });
+      // An open form can hold an edit that the Core has not stored yet.
+      await client.tasks.settled(key);
+      const {
+        name,
+        rack,
+        config: stored,
+        configHash: checkedHash,
+      } = await client.tasks.retrieve({ key });
       const config = stored as z.infer<S["config"]>;
       assertPasses(schemas.config, config);
       assertPasses(deployConfigZ, config);
@@ -421,8 +393,10 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         name,
         key,
       );
-      // Another client can edit the task while onConfigure runs, so only the values
-      // onConfigure changed are written.
+      // No form shows an edit that lands while onConfigure runs, and no check saw it.
+      await client.tasks.settled(key);
+      if ((await client.tasks.retrieve({ key })).configHash !== checkedHash)
+        throw new Error("The task changed while it deployed");
       const changes: task.Action[] = patch
         .diff(schemas.config, config, newConfig)
         .map((action) => patch.prefix(action, ["config"]));

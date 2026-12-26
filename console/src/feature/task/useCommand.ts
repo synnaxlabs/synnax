@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type Synnax, task } from "@synnaxlabs/client";
-import { Status } from "@synnaxlabs/lyra/status";
+import { arc, query, type Synnax, task } from "@synnaxlabs/client";
 import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 
 import { FORMS } from "@/feature/task/forms";
@@ -32,8 +31,8 @@ export const useCommand = (): ((
   command: PlatformTask.Command,
 ) => void) => {
   const client = PSynnax.use();
-  const handleError = Status.useErrorHandler();
   const deploys = PlatformTask.useDeploys();
+  const runDeploy = PlatformTask.useDeploy();
   const { capture } = Analytics.use();
   const { updateAsync: runCommand } = Task.useCommand();
   const captureDeploy = PlatformArc.useCaptureDeploy();
@@ -41,10 +40,10 @@ export const useCommand = (): ((
 
   const deploy = async (
     client: Synnax,
-    { key, name, type, status }: task.Task,
+    { key, type, payload }: task.Task,
     turn: Promise<void>,
   ): Promise<void> =>
-    await deploys.run(key, {
+    await runDeploy(key, {
       deploy: async (signal) => {
         await turn;
         if (signal.aborted) return;
@@ -52,13 +51,11 @@ export const useCommand = (): ((
         if (await form.deploy({ client, key, signal }))
           capture("task_started", { type });
       },
-      onError: (e) => {
-        const running = status?.details.running === true;
-        handleError(e, {
-          ...PlatformTask.deployFailureHeading({ name, status }),
-          description: running ? `${PlatformTask.STILL_RUNS} ${OPEN_TASK}` : OPEN_TASK,
-        });
+      read: () => {
+        const cached = client.tasks.watch(key).getCached();
+        return query.isLive(cached) ? cached.payload : payload;
       },
+      hint: OPEN_TASK,
     });
 
   return (tasks, command) => {

@@ -37,6 +37,7 @@ export * from "@/platform/task/types";
 export * from "@/platform/task/useChannelDeviceKeys";
 export * from "@/platform/task/useChannelPlans";
 export * from "@/platform/task/useCreate";
+export * from "@/platform/task/useDeploy";
 export * from "@/platform/task/useDrifted";
 export * from "@/platform/task/useIsPreview";
 export * from "@/platform/task/useKey";

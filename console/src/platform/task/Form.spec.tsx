@@ -1145,6 +1145,130 @@ describe("wrapForm", () => {
   });
 });
 
+describe("deploy with the form closed", () => {
+  const { signal } = new AbortController();
+
+  it("should throw the first field that fails a check of the form", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>();
+    const Renderer = createRenderer({
+      onConfigure,
+      deployConfigZ: z.object({ device: z.string("Device is required") }),
+    });
+    await expect(Renderer.deploy({ client, key, signal })).rejects.toMatchObject({
+      path: "device",
+      message: "Device is required",
+    });
+    expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should store what onConfigure fills and pin that config", async () => {
+    const client = createTestClient();
+    const rack = await client.racks.create({ name: uniqueName("rack") });
+    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    onTestFinished(() => streamer.close());
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => [
+        { ...config, channels: [{ key: "filled", disabled: true }] },
+        rack.key,
+      ],
+    });
+    expect(await Renderer.deploy({ client, key, signal })).toBe(true);
+    const cmd = await awaitCommand(streamer, key);
+    const stored = await createTestClient().tasks.retrieve({ key });
+    expect(stored.rack).toBe(rack.key);
+    expect(stored.config).toMatchObject({
+      channels: [{ key: "filled", disabled: true }],
+    });
+    expect(cmd).toMatchObject({
+      type: "start",
+      pinned: true,
+      configHash: stored.configHash,
+    });
+  });
+
+  it("should not start a task whose config changes while it configures", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => {
+        await client.tasks.dispatch(
+          key,
+          task.set({
+            path: ["config", "channels"],
+            value: [{ key: "added", disabled: false }],
+          }),
+        );
+        return [config, 0];
+      },
+    });
+    await expect(Renderer.deploy({ client, key, signal })).rejects.toThrow(
+      "The task changed while it deployed",
+    );
+  });
+
+  it("should not start a task once its signal aborts", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const controller = new AbortController();
+    const Renderer = createRenderer({
+      onConfigure: async (_client, config) => {
+        controller.abort();
+        return [config, 0];
+      },
+    });
+    expect(await Renderer.deploy({ client, key, signal: controller.signal })).toBe(
+      false,
+    );
+  });
+
+  // Renders the form beside a button that deploys its task as a list does.
+  const renderBesideList = async (deploy: () => Promise<void>) => {
+    const client = createTestClient();
+    const draft = await client.tasks.create(INITIAL_VALUES);
+    const Form = createRenderer({ Form: DeviceStatusProbe });
+    const Beside: FC<Task.FormTabProps> = (props) => {
+      const runDeploy = Task.useDeploy();
+      const start = () =>
+        void runDeploy(props.taskKey, {
+          deploy,
+          read: () => draft.payload,
+          hint: "Open the task.",
+        });
+      return (
+        <>
+          <button onClick={start}>Start from list</button>
+          <Form {...props} />
+        </>
+      );
+    };
+    const rendered = await renderTaskFormTab(Beside, { client, taskKey: draft.key });
+    fireEvent.click(await screen.findByText("Start from list"));
+    return { ...rendered, client, draft };
+  };
+
+  it("should show in the open form while it runs", async () => {
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    await renderBesideList(async () => await released);
+    await screen.findByText("Configuring task");
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText("Configuring task")).toBeNull());
+  });
+
+  it("should show its failure in the footer and on the field of the open form", async () => {
+    const { container } = await renderBesideList(async () => {
+      throw new Task.ConfigFieldError("device", "Device is required");
+    });
+    await screen.findByText("Failed to start task");
+    await screen.findByText("device-status:Device is required");
+    await clickDeploy(container);
+    await waitFor(() => expect(screen.queryByText("Failed to start task")).toBeNull());
+    expect(screen.queryByText("device-status:Device is required")).toBeNull();
+  });
+});
+
 describe("Driver field errors", () => {
   const readSchemas = {
     type: z.literal("opc_read"),

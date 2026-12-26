@@ -149,13 +149,12 @@ const createTask = async ({
   return t;
 };
 
-// A digital write task on a device with hardware, one channel per line of port 0, as the
-// form leaves it before its first deploy.
+// A digital write task on a device with hardware, one channel per line of port 0, as
+// the form leaves it before its first deploy.
 const createDigitalWrite = async (
   ...lines: number[]
 ): Promise<task.Task<NI.Task.DigitalWriteSchemas>> => {
   const dev = await createNIDevice(client, { hardware: createHardware() });
-  createdRacks.push(dev.rack);
   const t = await client.tasks.create(
     {
       name: uniqueName("task"),
@@ -684,6 +683,18 @@ describe("task/Toolbar", () => {
       expect(statuses[0].description).toContain("Open the task");
     });
 
+    it("sends a plain start for a user who cannot edit the task", async () => {
+      const t = await createDigitalWrite(0);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      await renderToolbar({ as: "Operator" });
+      await clickStart(t.name);
+      const cmd = await awaitCommand(streamer, t.key);
+      expect(cmd.type).toBe("start");
+      expect(cmd.pinned).not.toBe(true);
+      expect((await client.tasks.retrieve(t.key)).configHash).toBe(t.configHash);
+    });
+
     it("runs the checks of the form against the device", async () => {
       const t = await createDigitalWrite(3, 3);
       const { cmd } = await startAndRead(t, clickStart, "Open the task");
@@ -834,6 +845,29 @@ describe("task/Toolbar", () => {
       } finally {
         streamer.close();
       }
+    });
+
+    it("cancels a redeploy that is under way on a stop", async () => {
+      const t = await createDigitalWrite(0);
+      const other = await createDigitalWrite(0);
+      await setRunning(t, true, true);
+      const openStreamer = async () => {
+        const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+        onTestFinished(() => streamer.close());
+        return streamer;
+      };
+      const [streamer, otherStreamer] = [await openStreamer(), await openStreamer()];
+      await renderToolbar();
+      const stop = await screen.findByRole("button", { name: `Stop ${t.name}` });
+      await openContextMenuUntil(t.name, "Redeploy");
+      fireEvent.click(screen.getByText("Redeploy"));
+      fireEvent.click(stop);
+      expect((await awaitCommand(streamer, t.key)).type).toBe("stop");
+      // A later deploy of another task gives the redeploy the time to send its start.
+      fireEvent.click(screen.getByRole("button", { name: `Start ${other.name}` }));
+      await awaitCommand(otherStreamer, other.key, "start");
+      await client.tasks.executeCommand({ task: t.key, type: "stop" });
+      expect((await awaitCommand(streamer, t.key)).type).toBe("stop");
     });
 
     it("hides Redeploy when the running instance matches the stored config", async () => {

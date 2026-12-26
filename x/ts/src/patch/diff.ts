@@ -137,7 +137,7 @@ export const diff = (schema: z.ZodType, base: unknown, next: unknown): Action[] 
       return;
     }
     const changesMember = Object.keys(prev).some(
-      (key) => prev[key] !== cur[key] && isDiscriminator([...path, key]),
+      (key) => !deep.equal(prev[key], cur[key]) && isDiscriminator([...path, key]),
     );
     if (changesMember) {
       set(path, cur);

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { status } from "@synnaxlabs/client";
 import { uuid } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -23,13 +24,19 @@ const wrapper = ({ children }: PropsWithChildren) => (
 
 const renderDeploys = () => renderHook(() => Task.useDeploys(), { wrapper }).result;
 
+const createFailure = (error: unknown = new Error("failed")) => ({
+  error,
+  status: status.fromException(error, "Failed to start task"),
+  configHash: "",
+});
+
 describe("useDeploys", () => {
   it("should run one deploy of a task at a time", async () => {
     const result = renderDeploys();
     const key = uuid.create();
     const gate = Promise.withResolvers<void>();
     const deploy = vi.fn(async () => await gate.promise);
-    const onError = vi.fn();
+    const onError = vi.fn(createFailure);
     act(() => void result.current.run(key, { deploy, onError }));
     expect(result.current.isActive(key)).toBe(true);
     await act(async () => await result.current.run(key, { deploy, onError }));
@@ -46,20 +53,26 @@ describe("useDeploys", () => {
       await new Promise(() => {});
     };
     const [cancelled, kept] = [uuid.create(), uuid.create()];
-    act(() => void result.current.run(cancelled, { deploy, onError: vi.fn() }));
-    act(() => void result.current.run(kept, { deploy, onError: vi.fn() }));
+    act(() => void result.current.run(cancelled, { deploy, onError: createFailure }));
+    act(() => void result.current.run(kept, { deploy, onError: createFailure }));
     act(() => result.current.cancel(cancelled));
     expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
   });
 
-  it("should end a deploy that fails and report its error", async () => {
+  it("should keep the failure of a deploy until the next one starts", async () => {
     const result = renderDeploys();
     const key = uuid.create();
     const error = new Error("The device has no port 7");
-    const onError = vi.fn();
+    const onError = vi.fn(createFailure);
     const deploy = async () => await Promise.reject(error);
     await act(async () => await result.current.run(key, { deploy, onError }));
     expect(onError).toHaveBeenCalledWith(error);
     expect(result.current.isActive(key)).toBe(false);
+    expect(result.current.failureOf(key)?.error).toBe(error);
+    expect(result.current.failureOf(uuid.create())).toBeUndefined();
+    await act(
+      async () => await result.current.run(key, { deploy: async () => {}, onError }),
+    );
+    expect(result.current.failureOf(key)).toBeUndefined();
   });
 });

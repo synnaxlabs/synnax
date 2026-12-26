@@ -121,15 +121,15 @@ const configureDevice = async (
   dev: Device.Target<"digitalOutput">,
   channels: DOChannel[],
 ): Promise<void> => {
-  const dout = dev.channels;
-  const before = deep.copy(dout);
+  const outputs = dev.channels;
+  const before = deep.copy(outputs);
   let modified = false;
   try {
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];
     for (const channel of Task.firstPerPort(channels, getDigitalChannelDeviceKey)) {
       const key = getDigitalChannelDeviceKey(channel);
-      const exPair = dout.channels[key];
+      const exPair = outputs.channels[key];
       if (exPair == null) {
         commandsToCreate.push(channel);
         statesToCreate.push(channel);
@@ -159,8 +159,9 @@ const configureDevice = async (
       );
       commands.forEach((s, i) => {
         const key = getDigitalChannelDeviceKey(commandsToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: 0, command: s.key };
-        else dout.channels[key].command = s.key;
+        if (!(key in outputs.channels))
+          outputs.channels[key] = { state: 0, command: s.key };
+        else outputs.channels[key].command = s.key;
       });
     }
     if (statesToCreate.length > 0) {
@@ -173,13 +174,14 @@ const configureDevice = async (
       );
       states.forEach((s, i) => {
         const key = getDigitalChannelDeviceKey(statesToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
-        else dout.channels[key].state = s.key;
+        if (!(key in outputs.channels))
+          outputs.channels[key] = { state: s.key, command: 0 };
+        else outputs.channels[key].state = s.key;
       });
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, "digitalOutput", before, dout);
+      await Device.writeChannels(client, dev.key, "digitalOutput", before, outputs);
   }
 };
 
