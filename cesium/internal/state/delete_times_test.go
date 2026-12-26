@@ -34,8 +34,7 @@ var _ = Describe("A delete of several time ranges", func() {
 		run(s)
 	})
 	// open opens a bounded writer of key on clock 5 from start on. It waits for a
-	// delete
-	// that holds that time.
+	// delete that holds that time.
 	open := func(
 		ctx context.Context,
 		key uint32,
