@@ -21,7 +21,12 @@ import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { useNow } from "@/hooks";
 import { Icon } from "@/icon";
-import { type Action, type BaseProps, Editor } from "@/input/time/Editor";
+import {
+  type Action,
+  type BaseProps,
+  Editor,
+  type EditorProps,
+} from "@/input/time/Editor";
 import {
   type Anchors,
   nudge,
@@ -45,7 +50,10 @@ export interface DateTimeAnchors {
 }
 
 export interface DateTimeProps
-  extends Control<StringTimeStamp | undefined, StringTimeStamp>, BaseProps {
+  extends
+    Control<StringTimeStamp | undefined, StringTimeStamp>,
+    BaseProps,
+    Pick<EditorProps<TimeStamp>, "check"> {
   anchors?: DateTimeAnchors;
   /**
    * An instant whose day is already shown beside this input; the label drops its own

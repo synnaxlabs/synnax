@@ -15,6 +15,7 @@ import { Input } from "@/input";
 import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
+import { Tooltip } from "@/tooltip";
 
 const at = (ts: TimeStamp): string => String(ts.valueOf());
 
@@ -208,6 +209,31 @@ describe("Input.DateTime", () => {
     open(container);
     fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "Parent end" }));
     expect(screen.getByTestId("effect").textContent).toBe(parent.end);
+  });
+
+  it("should give the effect the value of a focused action until it loses focus", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const { container } = render(
+      <Input.DateTime
+        value={VALUE}
+        onChange={vi.fn()}
+        anchors={{ parent }}
+        effect={({ candidate }) => <span data-testid="effect">{candidate}</span>}
+      />,
+    );
+    open(container);
+    const effect = (): string | null | undefined =>
+      screen.queryByTestId("effect")?.textContent;
+    const initial = effect();
+    const action = screen.getByRole("menuitem", { name: "Parent end" });
+    fireEvent.focus(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.blur(action);
+    expect(effect()).toBe(initial);
+    fireEvent.mouseEnter(action);
+    expect(effect()).toBe(parent.end);
+    fireEvent.mouseLeave(action);
+    expect(effect()).toBe(initial);
   });
 
   it("should highlight a reading the pointer enters", () => {
@@ -575,6 +601,61 @@ describe("Input.DateTime", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByRole("textbox")).toBe(field);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe("check", () => {
+    const parent = { start: local(2026, 7, 20, 9, 0), end: local(2026, 7, 21, 9, 0) };
+    const check = (to: TimeStamp): string | null =>
+      to.before(new TimeStamp(parent.end)) ? "Too early" : null;
+
+    it("should show why a time fails and not commit it", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={check} />,
+      );
+      const field = open(container);
+      type(field, "2026-08-20 09:00");
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByText("Too early")).toBeTruthy();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should disable only the actions that fail, and say why", async () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <Input.DateTime
+            value={VALUE}
+            onChange={onChange}
+            anchors={{ parent }}
+            check={check}
+          />
+        </Tooltip.Config>,
+      );
+      open(container);
+      const start = screen.getByRole("menuitem", { name: /^Parent start/ });
+      const end = screen.getByRole("menuitem", { name: /^Parent end/ });
+      expect(start.getAttribute("aria-disabled")).toBe("true");
+      expect(end.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.pointerOver(start, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe("Too early");
+      fireEvent.click(start);
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.click(end);
+      expect(onChange).toHaveBeenCalledWith(parent.end);
+    });
+
+    it("should check an action again when it is clicked", () => {
+      const onChange = vi.fn();
+      let refusal: string | null = null;
+      const { container } = render(
+        <Input.DateTime value={VALUE} onChange={onChange} check={() => refusal} />,
+      );
+      open(container);
+      refusal = "Too late";
+      fireEvent.click(screen.getByText("Now"));
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 
   it("should commit the empty value when the field is cleared", () => {
