@@ -241,13 +241,6 @@ pub struct Report {
     cause: Option<Cause>,
 }
 
-impl Report {
-    /// Returns what a firewall rule applies to: the process and its addresses.
-    pub fn listens(&self) -> (u32, &[Address]) {
-        (self.process, &self.addresses)
-    }
-}
-
 /// Reads a time, which the Core writes as a string because JavaScript rounds a number of
 /// that size.
 fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
@@ -257,6 +250,11 @@ fn read_time<'de, D: Deserializer<'de>>(value: D) -> Result<i64, D::Error> {
 }
 
 impl Report {
+    /// Returns what a firewall rule applies to: the process and its addresses.
+    pub fn listens(&self) -> (u32, &[Address]) {
+        (self.process, &self.addresses)
+    }
+
     /// What a Core that starts does. A Core that starts again after a failure keeps the
     /// cause of that failure, so it does not change between the two again and again.
     fn start(&self) -> Condition {

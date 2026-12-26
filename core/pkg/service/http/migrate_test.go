@@ -251,15 +251,7 @@ var _ = Describe("ICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -567,15 +559,7 @@ var _ = Describe("WriteICDMigration", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func(ctx SpecContext) {
-		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:          db,
-			Channel:     channelSvc,
-			ICD:         icdSvc,
-			Enumeration: enumerationSvc,
-			Status:      statusSvc,
-			Secret:      secretSvc,
-			Certificate: certSvc,
-		}))
+		svc = openService(ctx)
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
