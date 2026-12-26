@@ -1093,8 +1093,8 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			release := make(chan struct{})
 			free := sync.OnceFunc(func() { close(release) })
 			DeferCleanup(free)
-			// Each open of log 2 waits for release, while the step that opens it parks, as
-			// a checkpointer that starts late does.
+			// Each open of log 2 waits for release, while the step that opens it parks,
+			// as a checkpointer that starts late does.
 			held := fstestutil.Intercept(headerFaultFS{FS: disk, h: h})
 			held.Add(func(c *fstestutil.Call) bool {
 				return c.Op == fstestutil.OpOpen && c.Path == log.Name(2)

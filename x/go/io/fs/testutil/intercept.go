@@ -37,8 +37,8 @@ type Call struct {
 	Offset int64
 	// Data holds the bytes of a Write or a WriteAt, and, once next returned, the bytes
 	// that a ReadAt read. It is the buffer of the caller, so a rule that keeps it past
-	// the call copies it. A rule can change the bytes of a read, and then the caller gets
-	// the changed ones. It must not change the bytes of a write.
+	// the call copies it. A rule can change the bytes of a read, and then the caller
+	// gets the changed ones. It must not change the bytes of a write.
 	Data []byte
 }
 

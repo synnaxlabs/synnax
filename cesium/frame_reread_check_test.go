@@ -159,10 +159,10 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				)
 			}
 			// The damage must reach a frame before padding, also one that starts in the
-			// middle of a block, a frame after padding, and, when followed holds, a frame
-			// that the next frame follows at its end. In a log of commits one at a time,
-			// only a mark, which has no entries, is followed at its end, as the log writes
-			// a mark each time it is idle.
+			// middle of a block, a frame after padding, and, when followed holds, a
+			// frame that the next frame follows at its end. In a log of commits one at
+			// a time, only a mark, which has no entries, is followed at its end, as the
+			// log writes a mark each time it is idle.
 			if followed {
 				Expect(follows).To(BeNumerically(">", 0))
 			}
