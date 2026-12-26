@@ -138,7 +138,9 @@ var _ = Describe("ImEx", func() {
 		Expect(retrieve(ctx, id).Name).To(Equal("Critical (1)"))
 	})
 
-	It("Should drop a named color that the Core does not hold", func(ctx SpecContext) {
+	It("Should refuse a named color that the Core does not hold", func(
+		ctx SpecContext,
+	) {
 		env := imex.Envelope{
 			Version: versions.Latest, Type: "label", Name: "Critical",
 		}
@@ -146,9 +148,11 @@ var _ = Describe("ImEx", func() {
 			Name:  "Critical",
 			Color: color.Ref{Variant: color.NamedRef{Key: uuid.New()}},
 		})).To(Succeed())
-		id := MustSucceed(importOne(ctx, WireRoundTrip(env), imex.ImportOptions{}))
-		Expect(retrieve(ctx, id).Color.Variant).
-			ToNot(BeAssignableToTypeOf(color.NamedRef{}))
+		Expect(importOne(ctx, WireRoundTrip(env), imex.ImportOptions{})).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(MatchRegexp("color.key: color .+ does not exist")),
+			))
 	})
 
 	It("Should refuse a version that the Core does not read", func(ctx SpecContext) {

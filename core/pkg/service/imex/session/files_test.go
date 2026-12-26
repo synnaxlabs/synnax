@@ -543,9 +543,7 @@ var _ = Describe("Tree", func() {
 	It("Should find a built-in color that a person renamed", func(ctx SpecContext) {
 		builtin := color.Builtins()[0]
 		c.write(ctx, func(tx gorp.Tx) error {
-			return c.Color.NewWriter(tx).Apply(ctx, builtin.Key, color.NewSetAction(
-				color.SetPayload{Path: []string{"name"}, Value: "House red"},
-			))
+			return c.Color.NewWriter(tx).Rename(ctx, builtin.Key, "House red")
 		})
 		files := c.files(ctx, resource.ID{}, nil, resource.TypeColor)
 		Expect(texts(files)["colors/series/colors.json"]).To(ContainSubstring(

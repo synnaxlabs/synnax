@@ -41,9 +41,10 @@ func (*Service) Format(string) imex.Format {
 
 // Decode decodes env into a Label that its Write persists, Core-wide. The key on the
 // wire is discarded: a new label gets a new key, and opts.Record keeps its own. The
-// label drops a named color that the Core does not hold. An unknown envelope version is
-// a path-scoped validation error. The Write ignores opts.Parent and opts.Group: a label
-// has no parent and no group.
+// Write returns a validation error for a named color that the Core does not hold,
+// because a label always has a color. An unknown envelope version is a path-scoped
+// validation error. The Write ignores opts.Parent and opts.Group: a label has no parent
+// and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	l, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -54,9 +55,6 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		if _, err := s.table.DropDangling(ctx, tx, &l); err != nil {
-			return resource.ID{}, err
-		}
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		var err error
 		if opts.Record != nil {
