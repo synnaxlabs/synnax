@@ -272,7 +272,7 @@ func createLabJackDevice(
 	GinkgoHelper()
 	dev := ljdevice.Device{
 		Rack:       rack,
-		Name:       "T7",
+		Name:       uuid.New().String(),
 		Serial:     serial,
 		Connection: ljdevice.ConnectionUSB,
 		Model:      ljdevice.ModelT7,

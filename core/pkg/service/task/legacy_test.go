@@ -703,7 +703,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				dev := nidevice.Device{
 					Key:          device.TypedKey(d),
 					Rack:         rackSvc.EmbeddedKey,
-					Name:         d,
+					Name:         uuid.New().String(),
 					ResourceName: d,
 					Model:        "PXI-6255",
 				}
@@ -731,7 +731,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				s := slave.Slave{
 					Key:    device.TypedKey(d),
 					Rack:   rackSvc.EmbeddedKey,
-					Name:   d,
+					Name:   uuid.New().String(),
 					Master: m.Key,
 				}
 				if err := w.Create(ctx, &s); err != nil {
@@ -756,7 +756,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := server.Server{
 					Key:        device.TypedKey(d),
 					Rack:       rackSvc.EmbeddedKey,
-					Name:       d,
+					Name:       uuid.New().String(),
 					Connection: conn,
 				}
 				if err := w.Create(ctx, &srv); err != nil {
@@ -775,7 +775,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := modbusserver.Server{
 					Key:  device.TypedKey(d),
 					Rack: rackSvc.EmbeddedKey,
-					Name: d,
+					Name: uuid.New().String(),
 					Connection: modbusserver.Connection{
 						Variant: modbusserver.TCPConnection{
 							Timeout: telem.Second,
@@ -803,7 +803,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				dev := ljdevice.Device{
 					Key:        device.TypedKey(d),
 					Rack:       rackSvc.EmbeddedKey,
-					Name:       d,
+					Name:       uuid.New().String(),
 					Serial:     serial,
 					Connection: ljdevice.ConnectionUSB,
 					Model:      ljdevice.ModelT7,
@@ -838,7 +838,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				c := cluster.Cluster{
 					Key:     device.TypedKey(d),
 					Rack:    r.Key,
-					Name:    d,
+					Name:    uuid.New().String(),
 					Brokers: []net.Address{{Host: "localhost"}},
 				}
 				c.SetDefaults()
@@ -863,7 +863,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				srv := httpserver.Server{
 					Key:     device.TypedKey(d),
 					Rack:    rackSvc.EmbeddedKey,
-					Name:    d,
+					Name:    uuid.New().String(),
 					Address: net.Address{Host: "localhost"},
 				}
 				srv.SetDefaults()
