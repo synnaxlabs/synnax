@@ -900,9 +900,8 @@ func (c *core) retag(tags []Tag) set.Set[uint32] {
 
 // forget takes each segment whose record a part of the last head holds out of ch, and
 // reports whether it took one. It leaves a segment that a delete in progress reads,
-// each
-// one of held, which a Check or a Replace in flight names, and one whose part the head
-// does not name, which the next switch writes to a new part.
+// each one of held, which a Check or a Replace in flight names, and one whose part the
+// head does not name, which the next switch writes to a new part.
 func (c *core) forget(ch *keyEntry, held set.Set[uint64]) bool {
 	parts := c.headParts()
 	kept := ch.segs[:0]

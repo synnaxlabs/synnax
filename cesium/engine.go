@@ -1234,11 +1234,9 @@ func mayHold(p state.Part, ch *state.Channel) bool {
 // stored is true when the head or a part holds a segment of key, and olds holds the old
 // data files that a segment names, true for a live one. With WithVersion0Rewritable, it
 // logs each other old data file with bytes, which no later open removes. The conversion
-// skipped
-// the directory of any
-// other key, or found no sample in it, so the pass changes no leftover there, and only
-// the open that converts logs them. It returns copies with the copies of old truncates
-// in the directory added.
+// skipped the directory of any other key, or found no sample in it, so the pass changes
+// no leftover there, and only the open that converts logs them. It returns copies with
+// the copies of old truncates in the directory added.
 func (e *engine) orphansOf(
 	key ChannelKey,
 	stored bool,
