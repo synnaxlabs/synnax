@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -53,7 +54,8 @@ func (db *DB) PreviewDelete(
 		e:       db.engine,
 		inside:  inside,
 		preview: DeletePreview{Inside: make([]telem.Size, len(inside))},
-		olds:    map[oldFile]bool{},
+		olds:    set.New[oldFile](),
+		left:    set.New[oldFile](),
 	}
 	if len(timeRanges) == 0 {
 		return c.preview, nil
@@ -159,9 +161,9 @@ type deleteCount struct {
 	e       *engine
 	inside  []telem.TimeRange
 	preview DeletePreview
-	// olds holds each old data file of a counted record, and whether samples of it are
-	// left after the delete.
-	olds map[oldFile]bool
+	// olds holds the old data files of the counted records, and left those of them that
+	// keep samples after the delete.
+	olds, left set.Set[oldFile]
 }
 
 // add counts the delete of the counted time ranges of split from seg, a record of key,
@@ -172,7 +174,10 @@ func (c *deleteCount) add(split *timeSplit, key ChannelKey, seg state.Segment) b
 	c.preview.Size += taken
 	if seg.File != 0 {
 		f := oldFile{key: key, n: seg.File}
-		c.olds[f] = c.olds[f] || taken < live
+		c.olds.Add(f)
+		if taken < live {
+			c.left.Add(f)
+		}
 		return taken > 0
 	}
 	if taken > 0 {
@@ -192,8 +197,8 @@ func (c *deleteCount) close(split *timeSplit) {
 
 // addOldFiles counts the old data files that the delete leaves with no sample.
 func (c *deleteCount) addOldFiles() error {
-	for f, left := range c.olds {
-		if left {
+	for f := range c.olds {
+		if c.left.Contains(f) {
 			continue
 		}
 		size, err := c.e.oldFileSize(f)

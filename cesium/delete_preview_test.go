@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 package cesium_test
 
 import (
@@ -18,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -33,10 +35,10 @@ var _ = Describe("PreviewDelete", func() {
 
 	stored := func(ctx context.Context) (size telem.Size) {
 		GinkgoHelper()
-		var keys []cesium.ChannelKey
-		for _, key := range MustSucceed(r.db.Keys()) {
-			keys = append(keys, key.Key)
-		}
+		keys := lo.Map(
+			MustSucceed(r.db.Keys()),
+			func(k cesium.StoredKey, _ int) cesium.ChannelKey { return k.Key },
+		)
 		for _, u := range r.usage(ctx, keys).Channels {
 			size += u.Size
 		}
@@ -319,21 +321,23 @@ var _ = Describe("PreviewDelete", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	})
 
-	It("Should free an old data file only when the delete takes its last sample",
-		func(ctx SpecContext) {
+	DescribeTable("Should free an old data file only when the delete takes its last "+
+		"sample",
+		func(ctx SpecContext, first span, size telem.Size) {
 			fs := xfs.NewMem()
 			writeOldFile(fs, 100, 50)
 			r = createUsageRoot(ctx, fs)
 			keys := []cesium.ChannelKey{usageIndex}
-			p := check(ctx, keys, span{0, 500})
-			Expect(p).To(Equal(cesium.DeletePreview{
-				Size: 800, Inside: []telem.Size{800},
+			Expect(check(ctx, keys, first)).To(Equal(cesium.DeletePreview{
+				Size: size, Inside: []telem.Size{size},
 			}))
-			p = check(ctx, keys, span{0, 2_000})
-			Expect(p).To(Equal(cesium.DeletePreview{
-				Size: 400, Freed: 1_200, Inside: []telem.Size{400},
+			Expect(check(ctx, keys, span{0, 2_000})).To(Equal(cesium.DeletePreview{
+				Size: 1_200 - size, Freed: 1_200, Inside: []telem.Size{1_200 - size},
 			}))
-		})
+		},
+		Entry("in the second record", span{0, 500}, telem.Size(800)),
+		Entry("in the first record", span{500, 2_000}, telem.Size(400)),
+	)
 
 	It("Should return for many channels what it returns for one with samples", func(
 		ctx SpecContext,
@@ -348,9 +352,11 @@ var _ = Describe("PreviewDelete", func() {
 		one := MustSucceed(r.db.PreviewDelete(ctx, keys, nil, trs, inside))
 		Expect(one.Inside[0]).To(BeNumerically("~", 800, 8))
 		Expect(one.Inside[1]).To(BeNumerically("~", 2*blockSize-400, 16))
-		for key := range cesium.ChannelKey(100) {
-			keys = append(keys, 1_000+key)
+		empty := make([]cesium.ChannelKey, 100)
+		for i := range empty {
+			empty[i] = 1_000 + cesium.ChannelKey(i)
 		}
+		keys = append(keys, empty...)
 		Expect(r.db.PreviewDelete(ctx, keys, nil, trs, inside)).To(Equal(one))
 	})
 

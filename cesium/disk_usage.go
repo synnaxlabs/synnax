@@ -125,13 +125,7 @@ func (db *DB) DiskUsage(
 		}
 		usage.Channels[key] = Usage{Size: size}
 	}
-	for _, clock := range clocks {
-		if u := c.channels[clock]; u != nil {
-			usage.Clocks.Size += u.Size
-			usage.Clocks.Deleted += u.Deleted
-			usage.Clocks.Stored = unionOf(usage.Clocks.Stored, u.Stored)
-		}
-	}
+	usage.Clocks = c.sum(clocks)
 	for _, tr := range timeRanges {
 		usage.TimeRanges = append(usage.TimeRanges, c.split.in(tr))
 	}
@@ -167,6 +161,18 @@ func (c *usageCount) add(key ChannelKey, seg state.Segment) {
 		return
 	}
 	u.Deleted += file - live
+}
+
+// sum returns the usage of keys together.
+func (c *usageCount) sum(keys []ChannelKey) (sum Usage) {
+	for _, key := range keys {
+		if u := c.channels[key]; u != nil {
+			sum.Size += u.Size
+			sum.Deleted += u.Deleted
+			sum.Stored = unionOf(sum.Stored, u.Stored)
+		}
+	}
+	return sum
 }
 
 // addOldFiles counts the deleted samples of the old data files that add saw. It sends

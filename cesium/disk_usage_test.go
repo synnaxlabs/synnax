@@ -6,6 +6,7 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
 package cesium_test
 
 import (
@@ -216,7 +217,7 @@ func writeOldFile(fs xfs.FS, counts ...int) {
 	GinkgoHelper()
 	var (
 		data []byte
-		ptrs []oldlayout.Pointer
+		ptrs = make([]oldlayout.Pointer, 0, len(counts))
 		at   = telem.SecondTS
 	)
 	for _, n := range counts {
@@ -270,8 +271,8 @@ var _ = Describe("Disk usage", func() {
 			func(ctx SpecContext) {
 				r.write(ctx, 10, 100, usageIndex, usageInt, usageString, usageVideo)
 				r.write(ctx, 200, 2*blockSamples+5, usageIndex, usageInt)
-				stored := func(first, last int) telem.TimeRange {
-					tr := secondsRange(first, last)
+				stored := func(last int) telem.TimeRange {
+					tr := secondsRange(10, last)
 					tr.End++
 					return tr
 				}
@@ -279,16 +280,16 @@ var _ = Describe("Disk usage", func() {
 				Expect(r.usage(ctx, all)).To(Equal(cesium.DiskUsage{
 					Channels: map[cesium.ChannelKey]cesium.Usage{
 						usageIndex: {
-							Size: r.fileSize(usageIndex), Stored: stored(10, last),
+							Size: r.fileSize(usageIndex), Stored: stored(last),
 						},
 						usageInt: {
-							Size: r.fileSize(usageInt), Stored: stored(10, last),
+							Size: r.fileSize(usageInt), Stored: stored(last),
 						},
 						usageString: {
-							Size: r.fileSize(usageString), Stored: stored(10, 109),
+							Size: r.fileSize(usageString), Stored: stored(109),
 						},
 						usageVideo: {
-							Size: r.fileSize(usageVideo), Stored: stored(10, 109),
+							Size: r.fileSize(usageVideo), Stored: stored(109),
 						},
 						usageAlone:  {},
 						usageAlone2: {},
