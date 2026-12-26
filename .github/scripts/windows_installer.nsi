@@ -362,8 +362,17 @@ Section "Uninstall"
     RMDir /r "$INSTDIR\Manager.new"
     Delete "$INSTDIR\synnax.bat"
     Delete "$INSTDIR\uninstall.exe"
+    ; Core 0.40 to 0.43 made a shortcut with the name that the Console uses.
+    nsExec::ExecToStack '"$SYSDIR\findstr.exe" /m /i /c:"synnax-server.exe" "$DESKTOP\Synnax.lnk"'
+    Pop $0
+    Pop $1
+    ${If} $0 == 0
+        Delete "$DESKTOP\Synnax.lnk"
+    ${EndIf}
+    Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
+    RMDir "$SMPROGRAMS\Synnax"
     RMDir "$INSTDIR"
 SectionEnd
