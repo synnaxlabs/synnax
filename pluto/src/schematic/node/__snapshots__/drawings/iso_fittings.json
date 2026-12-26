@@ -1,0 +1,200 @@
+{
+  "iso_cap": {
+    "size": "19.3 25",
+    "handles": {
+      "1": "left 9.7 12.5"
+    },
+    "shapes": [
+      "path d=M3 3H30C31.6569 3 33 4.34315 33 6V42C33 43.6569 31.6569 45 30 45H3 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_filter": {
+    "size": "50 35.6",
+    "handles": {
+      "1": "left 3.4 17.8",
+      "2": "right 46.6 17.8"
+    },
+    "shapes": [
+      "rect x=3 y=3 width=54 height=36 rx=3 ry=3 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "line x1=30 y1=3 x2=30 y2=13 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "line x1=30 y1=17 x2=30 y2=25 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "line x1=30 y1=29 x2=30 y2=39 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flow_straightener": {
+    "size": "59.6 30.8",
+    "handles": {
+      "1": "left 2.7 15.4",
+      "2": "right 56.9 15.4",
+      "3": "top 29.8 2.7",
+      "4": "bottom 29.8 27.8"
+    },
+    "shapes": [
+      "rect x=2.5 y=2.5 width=67 height=31 rx=2 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M10.5 26.5H60.5 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M10.5 9.5H60.5 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_nozzle": {
+    "size": "53.2 102.8",
+    "handles": {
+      "1": "left 10.6 18.6",
+      "2": "top 26.6 2.6",
+      "3": "right 42.6 18.6"
+    },
+    "shapes": [
+      "rect x=12 y=1.6667 width=40 height=40 rx=2 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M1.3333 124H62.6667 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M50.1883 41.6667C41.7748 41.6667 35.0143 46.3333 42.6923 59.3333C59.3476 87.5333 63.6327 119 62.855 124 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M14 41.6667C22.4135 41.6667 29.174 46.3333 21.496 59.3333C4.84066 87.5333 0.555555 119 1.33333 124 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_orifice": {
+    "size": "58 29.2",
+    "handles": {
+      "1": "left 2.6 14.6",
+      "2": "right 55.4 14.6"
+    },
+    "shapes": [
+      "path d=M2 2.5C27.451 21.3469 60.0915 12.0132 68 2.5 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M2 32.5C27.451 13.6531 60.0915 22.9868 68 32.5 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_orifice_plate": {
+    "size": "59.6 30.8",
+    "handles": {
+      "1": "left 2.8 15.4",
+      "2": "right 56.8 15.4"
+    },
+    "shapes": [
+      "rect x=2.5 y=2 width=67 height=31 rx=2 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M24.5 2V7.5V13 | fill none stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M24.5 33V22 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_strainer": {
+    "size": "28.4 57.2",
+    "handles": {
+      "1": "left 2.6 28.6",
+      "2": "right 25.6 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2 width=29 height=65 rx=1 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2.293 2.29297L29.9383 66.7986 | fill none stroke symbol-display 2px butt miter dash 6px, 6px non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter dash 6px, 6px non-scaling-stroke"
+      }
+    }
+  },
+  "iso_strainer_cone": {
+    "size": "28.4 57.2",
+    "handles": {
+      "1": "left 2.6 28.6",
+      "2": "right 25.6 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2 width=29 height=65 rx=1 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M31 34.5L2.30611 2.33992 | fill none stroke symbol-display 2px butt miter dash 6px, 6px non-scaling-stroke",
+      "path d=M31 34.5L2.30611 66.6601 | fill none stroke symbol-display 2px butt miter dash 6px, 6px non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter dash 6px, 6px non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter dash 6px, 6px non-scaling-stroke"
+      }
+    }
+  },
+  "iso_thruster": {
+    "size": "66.8 35.6",
+    "handles": {
+      "1": "left 3 17.8",
+      "2": "right 63.8 17.8",
+      "3": "top 17.4 2.6",
+      "4": "bottom 17.4 33"
+    },
+    "shapes": [
+      "rect x=2.5 y=2 width=38 height=38 rx=3 | fill gray-l0 stroke none non-scaling-stroke",
+      "rect x=2.5 y=2 width=38 height=38 rx=3 | fill none at 0.4 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M78.5 37.5117V4.51172 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M40.5 11.5L76.0072 2.6232 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M40.5 30.5L76.0072 39.3768 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M75.6192 2.71597C75.9231 2.56695 76.2597 2.49745 76.5977 2.51399C76.9357 2.53052 77.264 2.63256 77.5518 2.81053C77.8397 2.98851 78.0776 3.23661 78.2435 3.53161C78.4093 3.82661 78.4975 4.15886 78.4999 4.49726 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M78.4994 37.5101C78.4914 37.8382 78.4028 38.1592 78.2414 38.445C78.0801 38.7307 77.8509 38.9723 77.574 39.1486C77.2972 39.3248 76.9813 39.4302 76.6541 39.4555C76.3269 39.4808 75.9986 39.4252 75.698 39.2936 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill none at 0.4 stroke medium 2px butt miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "5": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "6": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      },
+      "active 0": {},
+      "active 1": {
+        "1": "fill medium at 0.4 stroke medium 2px butt miter non-scaling-stroke"
+      },
+      "no data": {}
+    }
+  },
+  "iso_vent": {
+    "size": "19.6 27.6",
+    "handles": {
+      "1": "left 5 13.8",
+      "2": "right 15.1 13.8"
+    },
+    "shapes": [
+      "path d=M5 3L16.6325 13.8016C17.9107 14.9885 17.9107 17.0115 16.6325 18.1984L5 29 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  }
+}

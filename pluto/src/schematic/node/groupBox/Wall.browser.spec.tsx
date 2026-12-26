@@ -21,7 +21,7 @@ import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
@@ -145,7 +145,7 @@ describe("GroupBox walls", () => {
             await unmount();
           }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/walls.${server.browser}.json`,
+      "__snapshots__/walls.json",
     );
   });
 
@@ -363,7 +363,7 @@ describe("Theme paint", () => {
       await unmount();
     }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/theme_paint.${server.browser}.json`,
+      "__snapshots__/theme_paint.json",
     );
   });
 });

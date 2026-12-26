@@ -1,0 +1,107 @@
+{
+  "iso_cylinder": {
+    "size": "107.6 139.6",
+    "handles": {
+      "1": "top 53.8 2.7",
+      "2": "top 28.3 6.1",
+      "3": "top 79.4 6.1",
+      "4": "bottom 53.8 137",
+      "5": "bottom 28.3 133.5",
+      "6": "bottom 79.4 133.5",
+      "7": "left 2.6 69.8",
+      "8": "right 105 69.8"
+    },
+    "shapes": [
+      "path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(0 -1.875) clip-path=inset(100% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(100% 0 0 0) | fill symbol-display stroke none non-scaling-stroke",
+      "clip-path=inset(100% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(100% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke",
+      "path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium stroke none non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      },
+      "value 0": {},
+      "value 60": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(40% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(40% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(40% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(40% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "value 100": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(0% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(0% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(0% 0 0 0) path d=M66 2H66A64 32 0 0 1 130 34V138A64 32 0 0 1 66 170H66A64 32 0 0 1 2 138V34A64 32 0 0 1 66 2Z clip-path=inset(0% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "no data": {}
+    }
+  },
+  "iso_horizontal_cylinder": {
+    "size": "197.2 94.8",
+    "handles": {
+      "1": "top 98.6 2.6",
+      "2": "top 50.6 2.6",
+      "3": "top 146.6 2.6",
+      "4": "bottom 98.6 92.2",
+      "5": "bottom 50.6 92.2",
+      "6": "bottom 146.6 92.2",
+      "7": "left 2.6 47.4",
+      "8": "right 194.7 47.4"
+    },
+    "shapes": [
+      "path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(0 -1.875) clip-path=inset(100% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(100% 0 0 0) | fill symbol-display stroke none non-scaling-stroke",
+      "clip-path=inset(100% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(100% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke",
+      "path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium stroke none non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      },
+      "value 0": {},
+      "value 60": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(40% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(40% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(40% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(40% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "value 100": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(0% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(0% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(0% 0 0 0) path d=M30 2H214A28 56 0 0 1 242 58V58A28 56 0 0 1 214 114H30A28 56 0 0 1 2 58V58A28 56 0 0 1 30 2Z clip-path=inset(0% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "no data": {}
+    }
+  },
+  "iso_tank": {
+    "size": "107.6 139.6",
+    "handles": {
+      "1": "top 53.8 2.7",
+      "2": "top 28.3 2.7",
+      "3": "top 79.4 2.7",
+      "4": "bottom 53.8 137",
+      "5": "bottom 28.3 137",
+      "6": "bottom 79.4 137",
+      "7": "left 2.6 69.8",
+      "8": "right 105 69.8"
+    },
+    "shapes": [
+      "path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(0 -1.875) clip-path=inset(100% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(100% 0 0 0) | fill symbol-display stroke none non-scaling-stroke",
+      "clip-path=inset(100% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(100% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke",
+      "path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium stroke none non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      },
+      "value 0": {},
+      "value 60": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(40% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(40% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(40% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(40% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "value 100": {
+        "1": "transform=translate(0 -1.875) clip-path=inset(0% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(0% 0 0 0) | fill medium stroke none non-scaling-stroke",
+        "2": "clip-path=inset(0% 0 0 0) path d=M14 2H118A12 12 0 0 1 130 14V158A12 12 0 0 1 118 170H14A12 12 0 0 1 2 158V14A12 12 0 0 1 14 2Z clip-path=inset(0% 0 0 0) | fill gray-l4 stroke none non-scaling-stroke"
+      },
+      "no data": {}
+    }
+  }
+}

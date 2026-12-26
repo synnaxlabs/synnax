@@ -1,0 +1,149 @@
+{
+  "iso_burst_disc": {
+    "size": "30.8 59.6",
+    "handles": {
+      "1": "left 4.2 29.8"
+    },
+    "shapes": [
+      "rect x=4 y=4 width=28 height=64 rx=2 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M13 68V47C13 46.4477 13.4489 45.9892 13.9928 45.8933C16.1351 45.5152 21 43.7981 21 36C21 28.2019 16.1351 26.4848 13.9928 26.1068C13.4489 26.0108 13 25.5523 13 25V4 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flame_arrestor": {
+    "size": "28.4 57.2",
+    "handles": {
+      "1": "left 3 28.6",
+      "2": "right 25.4 28.6"
+    },
+    "shapes": [
+      "path d=M5.3 66.5H27.7C29.2464 66.5 30.5 65.1976 30.5 63.5909V5.40909C30.5 3.80244 29.2464 2.5 27.7 2.5H5.3C3.7536 2.5 2.5 3.80245 2.5 5.40909V63.5909C2.5 65.1976 3.7536 66.5 5.3 66.5Z | fill gray-l0 stroke symbol-display 2px round miter non-scaling-stroke",
+      "path d=M16.5 2.5L16.5 66.5M2.5 34.5H30.5M2.5 18.9848H30.5M2.5 50.0152H30.5 | fill none stroke symbol-display 2px round miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px round miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px round miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flame_arrestor_detonation": {
+    "size": "52.4 57.2",
+    "handles": {
+      "1": "left 2.7 28.6",
+      "2": "right 49.7 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2.5 width=28 height=64 rx=3 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M16 2.5L16 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 34.5H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 19H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 50H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29.121 3.37903L61 34.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29.12 65.62L61 34.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "5": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "6": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flame_arrestor_explosion": {
+    "size": "50 57.2",
+    "handles": {
+      "1": "left 2.6 28.6",
+      "2": "right 47.4 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2.5 width=56 height=64 rx=3 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M30 2.5L30 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M16 2.5L16 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 34.5H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 19H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 50H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "5": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flame_arrestor_fire_res": {
+    "size": "52.4 57.2",
+    "handles": {
+      "1": "left 2.7 28.6",
+      "2": "right 49.7 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2.5 width=28 height=64 rx=3 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M16 2.5L16 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 34.5H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 19H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 50H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29 2.5C33.2023 2.5 37.3635 3.3277 41.2459 4.93586C45.1283 6.54401 48.656 8.90111 51.6274 11.8726C54.5989 14.8441 56.956 18.3717 58.5642 22.2541C60.1723 26.1366 61 30.2977 61 34.5C61 38.7023 60.1723 42.8635 58.5642 46.7459C56.956 50.6283 54.5989 54.1559 51.6274 57.1274C48.6559 60.0989 45.1283 62.456 41.2459 64.0641C37.3635 65.6723 33.2023 66.5 29 66.5 | fill none stroke symbol-display 2px square miter non-scaling-stroke",
+      "line x1=27 y1=66.5 x2=29 y2=66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "line x1=27 y1=2.5 x2=29 y2=2.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "5": "fill none stroke medium 2px square miter non-scaling-stroke",
+        "6": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "7": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      }
+    }
+  },
+  "iso_flame_arrestor_fire_res_detonation": {
+    "size": "52.4 57.2",
+    "handles": {
+      "1": "left 2.7 28.6",
+      "2": "right 49.7 28.6"
+    },
+    "shapes": [
+      "rect x=2 y=2.5 width=28 height=64 rx=3 | fill gray-l0 stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M16 2.5L16 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 34.5H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 19H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M2 50H30 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29.121 3.37903L61 34.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29.12 65.62L61 34.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "path d=M29 2.5C33.2023 2.5 37.3635 3.3277 41.2459 4.93586C45.1283 6.54401 48.656 8.90111 51.6274 11.8726C54.5989 14.8441 56.956 18.3717 58.5642 22.2541C60.1723 26.1366 61 30.2977 61 34.5C61 38.7023 60.1723 42.8635 58.5642 46.7459C56.956 50.6283 54.5989 54.1559 51.6274 57.1274C48.6559 60.0989 45.1283 62.456 41.2459 64.0641C37.3635 65.6723 33.2023 66.5 29 66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "line x1=27 y1=66.5 x2=29 y2=66.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke",
+      "line x1=27 y1=2.5 x2=29 y2=2.5 | fill none stroke symbol-display 2px butt miter non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill gray-l0 stroke medium 2px butt miter non-scaling-stroke",
+        "1": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "2": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "3": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "4": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "5": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "6": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "7": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "8": "fill none stroke medium 2px butt miter non-scaling-stroke",
+        "9": "fill none stroke medium 2px butt miter non-scaling-stroke"
+      }
+    }
+  }
+}
