@@ -188,7 +188,7 @@ var _ = Describe("Restrict", func() {
 		})
 		inStand3 := func(entries ...enumeration.Entry) enumeration.Enumeration {
 			return enumeration.Enumeration{
-				Name:    "Valve",
+				Name:    "Purge Valve",
 				Project: &stand3.Key,
 				Entries: entries,
 			}
@@ -256,7 +256,7 @@ var _ = Describe("Restrict", func() {
 				},
 				nil,
 			)).To(MatchError(ContainSubstring(
-				"enumeration Valve is in project " + stand3.Name + ", so it cannot use " +
+				"enumeration Purge Valve is in project " + stand3.Name + ", so it cannot use " +
 					"color Helium of project " + stand4.Name,
 			)))
 		})

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,7 +37,10 @@ var _ = Describe("Tabs of another project", func() {
 	})
 	createPlot := func(ctx SpecContext, p project.Key) lineplot.LinePlot {
 		GinkgoHelper()
-		plot := lineplot.LinePlot{Name: uuid.New().String(), Project: &p}
+		plot := defaults.Fill(lineplot.LinePlot{
+			Name:    uuid.New().String(),
+			Project: &p,
+		})
 		Expect(plotSvc.NewWriter(tx).Create(ctx, &plot)).To(Succeed())
 		return plot
 	}
@@ -140,7 +144,7 @@ var _ = Describe("Tabs of another project", func() {
 			panel.Tab{Variant: panel.ResourceTab{
 				Key: uuid.New(),
 				Resource: resource.ID{
-					Type: resource.TypeUser,
+					Type: resource.TypeRange,
 					Key:  uuid.New().String(),
 				},
 			}},

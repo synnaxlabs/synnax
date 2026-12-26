@@ -55,6 +55,8 @@ var _ = Describe("Tombstone", Ordered, func() {
 		holders = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *displayHolder]{
 			DB:   db,
 			Name: "display_holder",
+			// The specs hold channels of several projects.
+			LinksAnyOwner: true,
 			References: []gorp.Reference[string, *displayHolder]{
 				gorp.NewKeyReference(
 					gorp.KeyReferenceConfig[string, *displayHolder, channel.Key]{
