@@ -419,24 +419,40 @@ var _ = Describe("Finish", func() {
 			server.Start()
 			return server
 		}
+		// listenBoth listens on one port at ip and on the loopback interface. Another
+		// program can hold a port on only one of them, so it tries until one port is
+		// free on both.
+		listenBoth := func(ip string) (net.Listener, net.Listener) {
+			GinkgoHelper()
+			for range 100 {
+				lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
+				if err != nil {
+					Skip("this computer has no address " + ip)
+				}
+				addr, ok := lis.Addr().(*net.TCPAddr)
+				Expect(ok).To(BeTrue())
+				loopback, err := net.Listen(
+					"tcp",
+					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
+				)
+				if err == nil {
+					return lis, loopback
+				}
+				Expect(lis.Close()).To(Succeed())
+			}
+			Fail("found no port that is free at " + ip + " and at 127.0.0.1")
+			return nil, nil
+		}
 		// listen starts the API of the Core at ip only, and a program that holds the
 		// same port on the loopback interface. It returns whether that program got a
 		// request.
 		listen := func(ctx context.Context, ip string) *atomic.Bool {
 			GinkgoHelper()
-			lis, err := net.Listen("tcp", net.JoinHostPort(ip, "0"))
-			if err != nil {
-				Skip("this computer has no address " + ip)
-			}
-			addr, ok := lis.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
+			lis, loopback := listenBoth(ip)
 			serve(ctx, at(lis, router), ip)
 			var asked atomic.Bool
 			other := at(
-				MustSucceed(net.Listen(
-					"tcp",
-					net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port)),
-				)),
+				loopback,
 				http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					asked.Store(true)
 				}),
