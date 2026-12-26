@@ -12,12 +12,15 @@
 #include <fstream>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 
 #include "absl/log/log.h"
 #include <dirent.h>
+#include <link.h>
 #include <linux/sched.h>
+#include <pthread.h>
 #include <sched.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -31,6 +34,10 @@ namespace x::thread::rt {
 namespace {
 #ifndef SCHED_DEADLINE
 #define SCHED_DEADLINE 6
+#endif
+
+#ifndef MCL_ONFAULT
+#define MCL_ONFAULT 4
 #endif
 
 struct sched_attr {
@@ -158,6 +165,58 @@ std::mutex &migrated_cores_mu() {
     return mu;
 }
 
+/// @brief loads and locks the code and data of the program and its libraries, so that a
+/// thread never waits for the disk the first time it runs a function or reads a
+/// constant.
+/// @returns 0, or the errno of the first segment that failed.
+int lock_program() {
+    int err = 0;
+    dl_iterate_phdr(
+        [](dl_phdr_info *info, size_t, void *data) {
+            for (const auto &segment: std::span(info->dlpi_phdr, info->dlpi_phnum)) {
+                if (segment.p_type != PT_LOAD) continue;
+                const auto start = info->dlpi_addr + segment.p_vaddr;
+                // NOLINTNEXTLINE(performance-no-int-to-ptr): the loader gives integers
+                if (mlock(reinterpret_cast<const void *>(start), segment.p_memsz) == 0)
+                    continue;
+                *static_cast<int *>(data) = errno;
+                return 1;
+            }
+            return 0;
+        },
+        &err
+    );
+    return err;
+}
+
+/// @brief loads and locks the whole stack of the calling thread.
+/// @returns 0, or the errno of the failure.
+int lock_stack() {
+    pthread_attr_t attr;
+    if (const int err = pthread_getattr_np(pthread_self(), &attr); err != 0) return err;
+    void *start = nullptr;
+    size_t size = 0;
+    const int err = pthread_attr_getstack(&attr, &start, &size);
+    pthread_attr_destroy(&attr);
+    if (err != 0) return err;
+    return mlock(start, size) == 0 ? 0 : errno;
+}
+
+/// @brief locks each page of the process in RAM once a thread touches it, and loads
+/// the program and the stack of the calling thread at once.
+/// @returns 0, or the errno of the failure.
+int lock_memory() {
+    // Without MCL_ONFAULT, the kernel fills every mapped page first, 8 MB for each
+    // thread stack. The calling thread waits for that, and so does each thread that
+    // maps memory or starts a thread.
+    constexpr int ALL = MCL_CURRENT | MCL_FUTURE;
+    // Linux before 4.4 refuses MCL_ONFAULT with EINVAL.
+    if (mlockall(ALL | MCL_ONFAULT) != 0 && (errno != EINVAL || mlockall(ALL) != 0))
+        return errno;
+    if (const int err = lock_program(); err != 0) return err;
+    return lock_stack();
+}
+
 void apply_sched_fifo(int priority) {
     struct sched_param param{};
     param.sched_priority = priority;
@@ -249,18 +308,9 @@ void apply_config(const Config &cfg) {
             VLOG(1) << "[xthread] set timer slack to 1ns";
     }
 
-    // mlockall is process-wide: it pins every page (current and future) in physical RAM
-    // so that RT threads never hit page faults. MCL_FUTURE means all future allocations
-    // from any thread (including non-RT ones like logging, networking, task management)
-    // also get pinned. This is acceptable because the Driver is a purpose-built process
-    // with a bounded memory footprint. The main cost is thread stacks (~8 MB each,
-    // fully faulted in), but the Driver creates a fixed number of threads, so total
-    // locked memory stays predictable. If the Driver's memory usage grows
-    // significantly, consider switching to MCL_CURRENT only (locks code/libraries
-    // without pinning future allocations) plus targeted mlock() on RT-specific buffers.
     if (cfg.lock_memory) {
-        if (mlockall(MCL_CURRENT | MCL_FUTURE) == -1)
-            LOG(WARNING) << "[xthread] Failed to lock memory: " << strerror(errno)
+        if (const int err = lock_memory(); err != 0)
+            LOG(WARNING) << "[xthread] Failed to lock memory: " << strerror(err)
                          << " (requires CAP_IPC_LOCK)";
         else
             VLOG(1) << "[xthread] Locked memory pages";
