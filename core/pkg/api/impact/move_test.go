@@ -424,33 +424,73 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
 		})
 
-		It("Should refuse the rename of a folder with a pick and no token while it "+
-			"edits an Arc that the subject cannot retrieve", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
-			ch := createChannel(ctx, UniqueChannelName(), &g.Key)
-			a := createArc(ctx, g.Name+"."+ch.Name)
-			u := createUser(ctx, all, g.ResourceID(), ch.ResourceID())
-			name := UniqueChannelName()
-			req := apiimpact.ApplyRequest{
-				Change: apiimpact.Change{Variant: apiimpact.RenameGroupChange{
-					Group: g.Key,
+		DescribeTable(
+			"Should list each Arc that a folder edit with a pick and no token "+
+				"edits, and refuse one that the subject cannot retrieve",
+			func(
+				ctx SpecContext,
+				// edit returns the edit of folder, a folder in from, and the path of
+				// the folder after it.
+				edit func(from, folder, other group.Group) (apiimpact.Change, string),
+			) {
+				from, other := createFolder(ctx, nil), createFolder(ctx, nil)
+				folder := createFolder(ctx, &from)
+				ch := createChannel(ctx, UniqueChannelName(), &folder.Key)
+				before := from.Name + "." + folder.Name + "." + ch.Name
+				a := createArc(ctx, before)
+				u := createUser(
+					ctx,
+					all,
+					from.ResourceID(),
+					folder.ResourceID(),
+					other.ResourceID(),
+					ch.ResourceID(),
+				)
+				change, path := edit(from, folder, other)
+				req := apiimpact.ApplyRequest{
+					Change: change,
+					// The plan lists no entry of the channel, so the pick has no
+					// effect.
+					Picks: map[string]impact.Effect{
+						ch.ResourceID().String(): impact.EffectKeep,
+					},
+				}
+				Expect(applyAnswer(AuthedCtx(ctx, u), req)).Error().To(refused(a.Key))
+				Expect(returns(ctx, a)).To(Equal(fn(before)))
+				MustSucceed(rbactestutil.Grant(
+					ctx, db, layer.RBAC, layer.User, u.Key, all, a,
+				))
+				res := MustSucceed(applyAnswer(AuthedCtx(ctx, u), req))
+				Expect(res.Variant).To(HaveField(
+					"Plan.Entries", ConsistOf(HaveField("Record", a)),
+				))
+				Expect(returns(ctx, a)).To(Equal(fn(path + "." + ch.Name)))
+			},
+			Entry("of a rename", func(
+				from, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				name := UniqueChannelName()
+				return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+					Group: folder.Key,
 					Name:  name,
-				}},
-				Picks: map[string]impact.Effect{
-					ch.ResourceID().String(): impact.EffectKeep,
-				},
-			}
-			Expect(applyAnswer(AuthedCtx(ctx, u), req)).Error().To(refused(a.Key))
-			Expect(returns(ctx, a)).To(Equal(fn(g.Name + "." + ch.Name)))
-			MustSucceed(rbactestutil.Grant(
-				ctx, db, layer.RBAC, layer.User, u.Key, all, a,
-			))
-			res := MustSucceed(applyAnswer(AuthedCtx(ctx, u), req))
-			applied, ok := res.Variant.(apiimpact.RenameGroupResponse)
-			Expect(ok).To(BeTrue())
-			Expect(applied.Plan.Entries).To(ConsistOf(HaveField("Record", a)))
-			Expect(returns(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
-		})
+				}}, from.Name + "." + name
+			}),
+			Entry("of a move into a folder", func(
+				_, folder, other group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+					Parent: &other.Key,
+				}}, other.Name + "." + folder.Name
+			}),
+			Entry("of a move to the top", func(
+				_, folder, _ group.Group,
+			) (apiimpact.Change, string) {
+				return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+					Groups: []group.Key{folder.Key},
+				}}, folder.Name
+			}),
+		)
 
 		It("Should refuse a rename of a channel the subject may only retrieve", func(
 			ctx SpecContext,
