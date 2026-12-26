@@ -10,8 +10,6 @@
 package imex
 
 import (
-	"slices"
-
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -31,7 +29,8 @@ func markedPaths(typ resolution.Type, table *resolution.Table) ([]string, error)
 	w := &markWalker{
 		table:     table,
 		root:      typ.QualifiedName,
-		marks:     make(map[string]bool),
+		marked:    make(set.Set[string]),
+		kept:      make(set.Set[string]),
 		onPath:    make(set.Set[string]),
 		recursive: make(set.Set[string]),
 	}
@@ -43,8 +42,8 @@ type markWalker struct {
 	table *resolution.Table
 	root  string
 	paths []string
-	// marks holds whether the field at each path is marked.
-	marks map[string]bool
+	// marked and kept hold the path of each field with and without a mark.
+	marked, kept set.Set[string]
 	// onPath holds the types on the current path.
 	onPath set.Set[string]
 	// recursive holds the types found again below themselves.
@@ -88,19 +87,24 @@ func (w *markWalker) walk(ref resolution.TypeRef, path string) error {
 			at = path + "." + at
 		}
 		marked := domain.GetStringFromField(f, "go", "imex") == omitMarker
-		if other, ok := w.marks[at]; ok && other != marked {
+		same, other := w.kept, w.marked
+		if marked {
+			same, other = other, same
+		}
+		if other.Contains(at) {
 			return errors.Newf(
 				"%s: only some variants mark the field %s with @go imex omit",
 				w.root, at,
 			)
 		}
-		w.marks[at] = marked
+		again := same.Contains(at)
+		same.Add(at)
 		if !marked {
 			err := w.walk(resolution.SubstituteTypeRef(f.Type, args), at)
 			if err != nil {
 				return err
 			}
-		} else if !slices.Contains(w.paths, at) {
+		} else if !again {
 			w.paths = append(w.paths, at)
 		}
 	}
