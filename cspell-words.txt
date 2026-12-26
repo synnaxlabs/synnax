@@ -198,6 +198,7 @@ ddeath
 deadcode
 dealias
 dealiased
+debe
 debouncer
 debugf
 debugw
@@ -406,6 +407,7 @@ ioav
 iovs
 issubdtype
 itemless
+jdoe
 jitless
 journalctl
 jsonjson
@@ -574,6 +576,7 @@ opfs
 oracleparser
 orientable
 overlayable
+overrange
 owrite
 paho
 panelversions

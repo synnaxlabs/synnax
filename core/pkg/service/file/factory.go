@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	browserTaskType = "file_browser"
+	// BrowserTaskType is the type of the task that lists the files of a computer.
+	BrowserTaskType = "file_browser"
 	browserTaskName = "File Browser"
 	// listCommand lists a folder, or the top level when its path is empty.
 	listCommand = "list"
@@ -103,7 +104,7 @@ func (*Factory) Name() string { return "file" }
 func (*Factory) InitialTasks() []task.Task {
 	return []task.Task{{
 		Name:   browserTaskName,
-		Type:   browserTaskType,
+		Type:   BrowserTaskType,
 		Config: msgpack.EncodedJSON{},
 	}}
 }
@@ -114,7 +115,7 @@ func (f *Factory) ConfigureTask(
 	t task.Task,
 	cmdKey string,
 ) (driver.Task, error) {
-	if t.Type != browserTaskType {
+	if t.Type != BrowserTaskType {
 		return nil, driver.ErrTaskNotHandled
 	}
 	h := driver.NewStatusHandler(f.cfg.DB, f.cfg.Status, t)

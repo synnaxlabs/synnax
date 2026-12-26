@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
-import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  CERTIFICATE,
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -52,6 +56,7 @@ const openOnRunningRack = async (
   createParams: (key: rack.Key) => Promise<Device.ConnectParams> = async (key) => ({
     rack: key,
   }),
+  as = client,
 ) => {
   const running = await createRunningRack(client, "opc");
   const scan = await running.createTask({
@@ -62,7 +67,7 @@ const openOnRunningRack = async (
   const { result } = await renderModalOpener(
     OPCUA.Server.useConnectModal,
     [await createParams(running.key)],
-    { client },
+    { client: as },
   );
   const endpoint = await screen.findByLabelText(/^Endpoint/);
   fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
@@ -99,8 +104,8 @@ const answerGetCertificate = async (
   });
 
 /** Opens the form on a running rack with security on and the Driver certificate. */
-const openWithDriverCertificate = async () => {
-  const opened = await openOnRunningRack();
+const openWithDriverCertificate = async (as = client) => {
+  const opened = await openOnRunningRack(undefined, as);
   const loaded = await answerGetCertificate(opened.scan);
   fireEvent.click(within(getInputItem("Mode")).getByText("Sign"));
   await loaded.answered;
@@ -987,6 +992,16 @@ describe("OPCUA.Server.useConnectModal", () => {
       expect(downloads.anchors[0].download).toBe("driver-renewal.der");
     });
 
+    it("should not offer to regenerate the certificate to a user who cannot update tasks", async () => {
+      const operator = await createTestClientWithRole(client, "Operator");
+      const { scan } = await openWithDriverCertificate(operator);
+      const loaded = await answerGetCertificate(scan);
+      fireEvent.click(getIconButton(document.body, "settings"));
+      await loaded.answered;
+      expect(await screen.findByText("2029-01-15")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull();
+    });
+
     it("should show the regenerated Driver certificate once its view closes", async () => {
       const { scan } = await openWithDriverCertificate();
       const loaded = await answerGetCertificate(scan);
@@ -994,7 +1009,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       await loaded.answered;
       await screen.findByText("2029-01-15");
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
-      fireEvent.click(findButton("Regenerate"));
+      fireEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
       await screen.findByText("Regenerate Driver certificate");
       fireEvent.click(findLastButton("Regenerate"));
       let cmd: task.Command;

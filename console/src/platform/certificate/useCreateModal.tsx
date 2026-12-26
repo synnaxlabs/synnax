@@ -19,7 +19,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Certificate, Synnax } from "@synnaxlabs/pluto";
+import { Certificate, Synnax, Task } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
@@ -133,6 +133,7 @@ const FileFields = ({
   privateKeyRequired,
 }: FileFieldsProps): ReactElement => {
   const browse = FileBrowser.useModal();
+  const canBrowse = Task.useUpdateGranted({ rack, type: FileBrowser.TASK_TYPE });
   const now = useNow(nextMinute);
   return (
     <>
@@ -162,13 +163,15 @@ const FileFields = ({
                   autoComplete="off"
                   grow
                 />
-                <Button.Button
-                  variant="outlined"
-                  tooltip="Browse"
-                  onClick={() => void handleBrowse()}
-                >
-                  <Icon.Folder />
-                </Button.Button>
+                {canBrowse && (
+                  <Button.Button
+                    variant="outlined"
+                    tooltip="Browse"
+                    onClick={() => void handleBrowse()}
+                  >
+                    <Icon.Folder />
+                  </Button.Button>
+                )}
               </Flex.Box>
               {details != null && validity != null && (
                 <Text.Text level="small" color={9} status={validity.status}>

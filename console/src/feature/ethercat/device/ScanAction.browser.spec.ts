@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithRole,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -31,6 +34,7 @@ const BLOCKED = "No EtherCAT modules found on Ethernet 2.";
  */
 const renderFind = async (
   data: unknown,
+  as = client,
 ): Promise<{ scanner: task.Task; statuses: () => Status.NotificationSpec[] }> => {
   const hardware = EtherCAT.Device.HARDWARE;
   const scanner = await createWarningScanner(client, hardware, {
@@ -39,7 +43,7 @@ const renderFind = async (
   });
   let statuses: Status.NotificationSpec[] = [];
   await renderModalOpener(Device.useFindModal, [{ hardware, rack: scanner.rack }], {
-    client,
+    client: as,
     extra: createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
   });
   await screen.findByText(BLOCKED);
@@ -55,7 +59,9 @@ describe("EtherCAT scan action", () => {
       message: "Started to turn off the DewesoftX filter",
       description: next,
     });
-    fireEvent.click(findButton("Turn off DewesoftX filter"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn off DewesoftX filter" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     expect((await driver.answered).type).toBe("disable_dewesoft_filter");
     await waitFor(() =>
@@ -78,7 +84,9 @@ describe("EtherCAT scan action", () => {
       message: "Failed to turn off the DewesoftX filter",
       description: reason,
     });
-    fireEvent.click(findButton("Turn off DewesoftX filter"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn off DewesoftX filter" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     await driver.answered;
     await waitFor(() =>
@@ -94,13 +102,21 @@ describe("EtherCAT scan action", () => {
 
   it("should send no command when the user cancels", async () => {
     await renderFind({ filtered: ["\\Device\\NPF_{0}"] });
-    fireEvent.click(findButton("Turn off DewesoftX filter"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn off DewesoftX filter" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     await act(async () => {});
     // A sent command holds the button in its loading state, since no Driver answers.
     expect(
       findButton("Turn off DewesoftX filter").getAttribute("aria-disabled"),
     ).toBeNull();
+  });
+
+  it("should not offer to turn off the filter to a user who cannot update the scanner", async () => {
+    const operator = await createTestClientWithRole(client, "Operator");
+    await renderFind({ filtered: ["\\Device\\NPF_{0}"] }, operator);
+    expect(screen.queryByText("Turn off DewesoftX filter")).toBeNull();
   });
 
   it("should not offer to turn off the filter when it blocks no adapter", async () => {

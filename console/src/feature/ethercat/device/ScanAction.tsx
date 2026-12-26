@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
+import { status, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 import * as z from "zod";
 
@@ -23,7 +24,8 @@ const scanStatusDataZ = z
 
 /**
  * Turns off the DewesoftX filter on the adapters whose replies the last scan found it
- * blocks, once the user confirms. Renders nothing when the filter blocks none.
+ * blocks, once the user confirms. Renders nothing when the filter blocks none, or when
+ * the user cannot update the scanner.
  */
 export const ScanAction = ({
   scanner,
@@ -31,6 +33,7 @@ export const ScanAction = ({
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
+  const canUpdate = Access.useUpdateGranted(task.resourceID(scanner.key));
   const { update, variant } = useDisableFilter({
     // The find view shows only a warning or an error from the scanner.
     afterSuccess: ({ data }) =>
@@ -42,7 +45,7 @@ export const ScanAction = ({
       }),
   });
   const filtered = scanStatusDataZ.parse(scanner.status?.details.data)?.filtered ?? [];
-  if (filtered.length === 0) return null;
+  if (filtered.length === 0 || !canUpdate) return null;
   const handleClick = () =>
     handleError(async () => {
       const confirmed = await confirm({

@@ -15,12 +15,14 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { useSetStandalone } from "@/feature/ethercat/device/queries";
 import { canSwitch, of } from "@/feature/ethercat/device/setup";
 import { isConnected } from "@/feature/ethercat/device/types";
 import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import { SCAN_TYPE } from "@/feature/ethercat/types";
 import { Docs } from "@/platform/docs";
 
 const SETUP_DOCS = "hardware/ethercat/dewesoft#set-up-a-module-in-synnax";
@@ -58,8 +60,9 @@ interface SwitchNoteProps extends Omit<NoteBodyProps, "action"> {
 }
 
 /**
- * A note that offers the switch of the slave to Synnax only when switchable. Adds the
- * answer of the Driver to the statuses, and shows why a switch failed.
+ * A note that offers the switch of the slave to Synnax only when switchable and the
+ * user can update the scan task. Adds the answer of the Driver to the statuses, and
+ * shows why a switch failed.
  */
 const SwitchNote = ({
   slave,
@@ -67,6 +70,7 @@ const SwitchNote = ({
   children,
   ...rest
 }: SwitchNoteProps): ReactElement => {
+  const canUpdate = Task.useUpdateGranted({ rack: slave.rack, type: SCAN_TYPE });
   const addStatus = Status.useAdder();
   const {
     update,
@@ -84,7 +88,7 @@ const SwitchNote = ({
   // The note shows the setup of the last scan until the next one.
   const switched = variant === "success" && data != null;
   const action =
-    switchable && isConnected(slave) && !switched ? (
+    switchable && canUpdate && isConnected(slave) && !switched ? (
       <Button.Button
         size="small"
         status={status.keepVariants(variant, "loading")}

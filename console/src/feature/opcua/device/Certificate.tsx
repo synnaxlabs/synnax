@@ -28,7 +28,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Certificate, Rack, Synnax } from "@synnaxlabs/pluto";
+import { Certificate, Rack, Synnax, Task } from "@synnaxlabs/pluto";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -42,6 +42,7 @@ import {
   certificatesResponseZ,
   GET_CERTIFICATE_COMMAND_TYPE,
   REGENERATE_CERTIFICATE_COMMAND_TYPE,
+  SCAN_TYPE,
 } from "@/feature/opcua/device/scan";
 import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
@@ -260,6 +261,7 @@ const DriverCertificateModal = ({
   rackKey,
 }: Modals.ContentProps<DriverCertificateModalParams, void>): ReactElement => {
   const client = Synnax.use();
+  const canRegenerate = Task.useUpdateGranted({ rack: rackKey, type: SCAN_TYPE });
   const confirm = Modals.useConfirm();
   const handleError = Status.useErrorHandler();
   const [regenerating, setRegenerating] = useState(false);
@@ -329,15 +331,17 @@ const DriverCertificateModal = ({
       <Modal.Body gap="large">{body}</Modal.Body>
       <Modal.Footer>
         <Nav.Bar.End gap="small">
-          <Button.Button
-            variant="outlined"
-            disabled={current == null}
-            status={regenerating ? "loading" : undefined}
-            onClick={handleRegenerate}
-          >
-            <Icon.Refresh />
-            Regenerate
-          </Button.Button>
+          {canRegenerate && (
+            <Button.Button
+              variant="outlined"
+              disabled={current == null}
+              status={regenerating ? "loading" : undefined}
+              onClick={handleRegenerate}
+            >
+              <Icon.Refresh />
+              Regenerate
+            </Button.Button>
+          )}
         </Nav.Bar.End>
       </Modal.Footer>
     </Modal.Frame>
