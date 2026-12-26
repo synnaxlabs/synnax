@@ -12,6 +12,7 @@ watch, and the camera serves only one stream, however many people look.
 
 - A strip under the picture shows when the camera recorded, with your ranges over it.
   Click a time to play from there, and click **Live** to come back.
+- Give a view a saved range, and it opens at the start of that range each time.
 - Press **H** to pause, and the arrow keys to step one frame at a time. Play back from a
   quarter of the speed to 8 times.
 - The view always gives the time of a recorded picture, and says when a live one is

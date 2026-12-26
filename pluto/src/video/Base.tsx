@@ -13,7 +13,7 @@ import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, TimeSpan } from "@synnaxlabs/x";
+import { box, type TimeRange, TimeSpan } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithoutRef,
   type ReactElement,
@@ -82,6 +82,8 @@ export interface BaseProps extends ComponentPropsWithoutRef<"div"> {
    * strip under the picture.
    */
   recording?: VideoPlayerSpec;
+  /** The time range that the strip spans at first. Absent follows now. */
+  range?: TimeRange;
   /** Whether the view is on screen. A hidden view does not decode. */
   visible?: boolean;
   /** Shows in place of the picture until the first one arrives. */
@@ -102,6 +104,7 @@ export const Base = ({
   aetherKey,
   telem,
   recording,
+  range,
   visible = true,
   emptyContent,
   extraContextMenuItems,
@@ -114,6 +117,7 @@ export const Base = ({
   const memoProps = useMemoDeepEqual({
     telem: missing == null ? telem : undefined,
     recording: missing == null ? recording : undefined,
+    range,
     visible,
     stalenessTimeout: STALENESS_TIMEOUT,
   });

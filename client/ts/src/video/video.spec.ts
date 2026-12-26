@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -153,6 +153,21 @@ describe("video", () => {
       const cached = other.videos.watch(key).getCached();
       expect(query.Deleted.matches(cached)).toBe(true);
       expect(expectDeleted(cached).corpse.name).toEqual(name);
+    });
+  });
+
+  describe("deleted range", () => {
+    it("should keep it, and find it again once it is restored", async () => {
+      const range = await client.ranges.create({
+        name: "Hot fire",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.minutes(1)),
+      });
+      const { key } = await createVideo({ range: range.key });
+      await client.ranges.delete(range.key);
+      const reader = createTestClient();
+      expect((await reader.videos.retrieve(key)).range).toEqual(range.key);
+      await client.ranges.create({ ...range.payload });
+      expect((await reader.ranges.retrieve(range.key)).name).toEqual("Hot fire");
     });
   });
 

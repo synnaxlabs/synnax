@@ -14,10 +14,18 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
+import { Flux } from "@/flux";
+import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { playVideo, streamVideo } from "@/video/aether";
 import { Base, type BaseProps } from "@/video/Base";
-import { useChannel, useRedo, useSingleDispatch, useUndo } from "@/video/queries";
+import {
+  useChannel,
+  useRange,
+  useRedo,
+  useSingleDispatch,
+  useUndo,
+} from "@/video/queries";
 import { useKey } from "@/video/Suspended";
 
 const useUndoRedo = (key: video.Key): Menu.UndoRedoItemsProps => {
@@ -26,14 +34,14 @@ const useUndoRedo = (key: video.Key): Menu.UndoRedoItemsProps => {
   return { undo, redo, canUndo, canRedo };
 };
 
-export interface VideoProps extends Omit<BaseProps, "telem" | "recording"> {
+export interface VideoProps extends Omit<BaseProps, "telem" | "recording" | "range"> {
   /** Whether a dropped channel becomes the channel of the view. */
   editable?: boolean;
 }
 
 /**
- * Shows the live and the recorded video of the channel of a stored video view. Render
- * it within a `Video.Suspended`.
+ * Shows the live and the recorded video of the channel of a stored video view, from the
+ * start of its range if it has one. Render it within a `Video.Suspended`.
  */
 export const Video = ({
   editable = true,
@@ -46,6 +54,8 @@ export const Video = ({
   const dispatch = useSingleDispatch();
   const client = Synnax.use();
   const result = Channel.useResult(channel == null ? null : { key: channel });
+  const range = useRange();
+  const rangeResult = Ranger.useResult(range == null ? null : { key: range });
   const dropProps = Haul.useDropTarget({
     type: "channel_video",
     canDrop: ({ items }) => {
@@ -65,25 +75,32 @@ export const Video = ({
 
   let message: string | undefined;
   if (channel == null) message = "No channel";
-  else if (Channel.isDeleted(result)) message = Channel.DELETED_TEXT;
+  else if (Flux.isDeleted(result)) message = Channel.DELETED_TEXT;
   else if (
     result.variant === "success" &&
     result.data != null &&
     !result.data.dataType.equals(DataType.VIDEO)
   )
     message = `${result.data.name} holds no video`;
+  else message = Ranger.missingText(rangeResult);
   const notice =
     message == null ? undefined : (
       <Status.Summary center level="h3" variant="disabled" hideIcon message={message} />
     );
-  // A stream of a channel that holds no video fails, so it waits for the data type.
-  const waits = message != null || result.variant === "loading";
+  // A stream of a channel that holds no video fails, so it waits for the data type. A
+  // view of a range never shows live video in its place.
+  const timeRange = rangeResult.data?.timeRange;
+  const waits =
+    message != null ||
+    result.variant === "loading" ||
+    (range != null && timeRange == null);
   const source = channel == null || waits ? undefined : { channel };
   return (
     <Base
       {...dropProps}
       telem={source && streamVideo(source)}
-      recording={source && playVideo(source)}
+      recording={source && playVideo({ ...source, start: timeRange?.start })}
+      range={timeRange}
       undoRedo={undoRedo}
       emptyContent={channel == null ? (emptyContent ?? notice) : notice}
       {...rest}

@@ -14,6 +14,7 @@ import {
   deep,
   type destructor,
   type dimensions,
+  TimeRange,
   TimeSpan,
   TimeStamp,
   videoCodecZ,
@@ -64,6 +65,8 @@ export const videoStateZ = staleness.stateZ.extend({
   telem: videoSourceSpecZ.default(noopVideoSourceSpec),
   /** The recorded pictures. */
   recording: videoPlayerSpecZ.default(noopVideoPlayerSpec),
+  /** The time range that the strip spans at first. Absent follows now. */
+  range: TimeRange.z.optional(),
   /** Whether the view has no picture to show. The worker sets it. */
   empty: z.boolean().default(true),
   /** The codec of the stream when this machine does not play it. The worker sets it. */
@@ -120,6 +123,8 @@ interface InternalState {
   // What the last draw of the picture showed.
   drawn?: { picture: VideoFrame | null; dim: boolean };
   strip: strip.Strip;
+  // The time range that the strip last moved to.
+  range?: TimeRange;
   // Draws the strip again when it next changes on its own.
   stripTimer?: ReturnType<typeof setTimeout>;
   staleness: staleness.Registration;
@@ -166,6 +171,11 @@ export class Video
       onChange: () => this.requestStrip("tool", "low"),
       handleError: (...args) => i.handleError(...args),
     });
+    if (!deep.equal(s.range, i.range)) {
+      i.range = s.range;
+      if (s.range == null) i.strip.showNow();
+      else i.strip.show(s.range, this.now);
+    }
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
       this.handleChange(),
     );
@@ -218,6 +228,7 @@ export class Video
   }
 
   live(): void {
+    this.internal.strip.showNow();
     this.player.live();
   }
 

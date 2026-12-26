@@ -9,7 +9,7 @@
 
 import "@/feature/lineplot/RangeSelect.css";
 
-import { lineplot, NotFoundError, type ranger } from "@synnaxlabs/client";
+import { lineplot, type ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -116,10 +116,7 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
     icon = <Ranger.StageIcon timeRange={result.data.timeRange} />;
   } else if (result.variant === "error") {
     icon = <Icon.Range />;
-    const { error } = result.status.details;
-    const deleted =
-      Flux.DeletedError.matches(error) || NotFoundError.matches(error.cause);
-    name = deleted ? "Deleted range" : "Unavailable range";
+    name = Ranger.missingText(result) ?? "";
     tooltip = result.status.message;
   }
   return (

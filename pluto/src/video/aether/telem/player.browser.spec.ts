@@ -125,6 +125,82 @@ describe("PlayVideo", () => {
     return seen;
   };
 
+  describe("start", () => {
+    const open = (frames: number): PlayVideo => {
+      player.cleanup();
+      player = new PlayVideo(
+        client,
+        { channel: camera.key, start: at(frames) },
+        { onStatusChange: (...added) => statuses.push(...added) },
+      );
+      return player;
+    };
+
+    it("should open at the picture of its start, paused", async () => {
+      camera.record(START, film());
+      open(5.5);
+      expect(player.position).toEqual(at(5.5));
+      expect(player.value()).toEqual({ data: null, status: telem.LOADING_STATUS });
+      await expect.poll(shown).toBe(5);
+      expect(player.playing).toBe(false);
+      expect(player.position).toEqual(at(5.5));
+    });
+
+    it("should play on from its start", async () => {
+      camera.record(START, film());
+      open(3);
+      await expect.poll(shown).toBe(3);
+      const seen = watch();
+      player.play();
+      await expect.poll(() => seen.at(-1)).toBe(7);
+      expect(Math.min(...seen)).toBe(3);
+    });
+
+    it("should not look for its picture until the view shows", async () => {
+      camera.record(START, film());
+      open(5);
+      player.setHeld(true);
+      player.value();
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(shown()).toBeNull();
+      player.setHeld(false);
+      await expect.poll(shown).toBe(5);
+    });
+
+    it("should leave its start for live, and open there again after a cleanup", async () => {
+      camera.record(START, film());
+      open(2);
+      await expect.poll(shown).toBe(2);
+      player.live();
+      expect(player.position).toBeNull();
+      player.cleanup();
+      expect(player.position).toEqual(at(2));
+      await expect.poll(shown).toBe(2);
+    });
+
+    it("should show no picture at a start with none before it", async () => {
+      camera.record(at(50), film());
+      open(10);
+      player.value();
+      await expect.poll(() => player.seeking).toBe(false);
+      expect(player.value()).toMatchObject({
+        data: null,
+        status: telem.SUCCESS_STATUS,
+      });
+      expect(player.position).toEqual(at(10));
+    });
+
+    it("should show the newest picture at a start after now", async () => {
+      camera.record(START, film());
+      player.cleanup();
+      player = new PlayVideo(client, {
+        channel: camera.key,
+        start: NOW.add(TimeSpan.HOUR),
+      });
+      await expect.poll(shown).toBe(7);
+    });
+  });
+
   describe("seek", () => {
     it("should show the exact picture at a time, or the last one before it", async () => {
       await record();

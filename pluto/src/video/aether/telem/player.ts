@@ -43,6 +43,8 @@ const TICK = 1000;
 const playVideoPropsZ = z.object({
   /** The channel to play. Zero plays nothing. */
   channel: channel.keyZ,
+  /** The time to open at, paused. Absent opens at live. */
+  start: TimeStamp.z.optional(),
 });
 
 export type PlayVideoProps = z.input<typeof playVideoPropsZ>;
@@ -159,6 +161,7 @@ export class PlayVideo
         else this.recordedFailures.report(e, "Failed to find recorded video");
       },
     });
+    this.rewind();
   }
 
   get recorded(): TimeRange[] {
@@ -259,6 +262,7 @@ export class PlayVideo
     this.held = held;
     if (this.open) this.stored.setOpen(!held);
     if (held) this.halt();
+    else if (this.open && this.waiting) void this.work();
     else this.roll();
   }
 
@@ -269,6 +273,15 @@ export class PlayVideo
     this.stored.setOpen(false);
     this.recordedFailures.reset();
     this.open = false;
+    this.rewind();
+  }
+
+  // Stands at the time that the player opens at. The first read looks for its picture.
+  private rewind(): void {
+    const { start } = this.props;
+    if (start == null) return;
+    this.position = start;
+    this.target = { time: start, exact: true };
   }
 
   private start(): void {
@@ -278,6 +291,7 @@ export class PlayVideo
       this.stored.invalidate(),
     );
     this.stored.setOpen(!this.held);
+    if (this.waiting && !this.held) void this.work();
   }
 
   // Whether a seek or a step waits for the one in work.

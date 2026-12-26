@@ -11,6 +11,7 @@ import type { vis } from "@synnaxlabs/client";
 import { primitive } from "@synnaxlabs/x";
 
 import { Channel } from "@/channel";
+import { Flux } from "@/flux";
 
 /**
  * Kind is how a readout shows its channel. Text shows as text, a number shows the name
@@ -43,6 +44,6 @@ export const useKind = ({
     kind,
     loading: dataType.variant === "loading",
     unreadable: dataType.variant === "error",
-    deleted: Channel.isDeleted(dataType),
+    deleted: Flux.isDeleted(dataType),
   };
 };

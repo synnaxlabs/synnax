@@ -9,7 +9,7 @@
 
 import type { Synnax } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, scale, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { box, color, scale, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { strip } from "@/ranger/aether/strip";
 import type { text } from "@/text/aether";
@@ -23,6 +23,7 @@ const MAX_SPAN = TimeSpan.hours(12);
 const START_SPAN = TimeSpan.minutes(6);
 // A window that ends this close to now, as a part of its span, follows now.
 const FOLLOW = 0.01;
+const MARGIN = 0.03;
 // A press this close to the end of a window that follows now returns to live.
 const LIVE_SNAP = 8;
 // The pictures of the last second are not in the time ranges yet.
@@ -111,15 +112,24 @@ export class Strip {
     return this.pinned == null && width - x < LIVE_SNAP;
   }
 
+  /** Spans the time range, up to now. A long one shows from its start. */
+  show({ start, end }: TimeRange, now: TimeStamp): void {
+    const span = Number(start.span(TimeStamp.min(end, now)).valueOf());
+    const from = start.sub(Math.round(Math.max(0, span) * MARGIN));
+    this.setSpan(span * (1 + 2 * MARGIN));
+    this.moveTo(from.add(this.span), now);
+  }
+
+  /** Follows now again. */
+  showNow(): void {
+    this.pinned = null;
+  }
+
   /** Scales the window by the factor around x. */
   zoom(x: number, width: number, factor: number, now: TimeStamp): void {
     const at = this.timeAt(x, width, now);
-    const span = Math.min(
-      Number(MAX_SPAN.valueOf()),
-      Math.max(Number(MIN_SPAN.valueOf()), Number(this.span.valueOf()) * factor),
-    );
-    this.span = new TimeSpan(Math.round(span));
-    const after = Math.round(span * (1 - x / width));
+    this.setSpan(Number(this.span.valueOf()) * factor);
+    const after = Math.round(Number(this.span.valueOf()) * (1 - x / width));
     this.moveTo(at.add(after), now);
   }
 
@@ -212,6 +222,12 @@ export class Strip {
   private window(now: TimeStamp): TimeRange {
     const end = this.pinned ?? now;
     return new TimeRange(end.sub(this.span), end);
+  }
+
+  private setSpan(span: number): void {
+    const min = Number(MIN_SPAN.valueOf());
+    const max = Number(MAX_SPAN.valueOf());
+    this.span = new TimeSpan(Math.round(Math.min(max, Math.max(min, span))));
   }
 
   private moveTo(end: TimeStamp, now: TimeStamp): void {

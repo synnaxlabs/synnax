@@ -9,11 +9,11 @@
 
 import "@/feature/video/Toolbar.css";
 
-import { type channel, video } from "@synnaxlabs/client";
+import { type channel, type ranger, video } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Access, Channel, Panel as PPanel, Video } from "@synnaxlabs/pluto";
+import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/pluto";
 import { DataType } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -27,15 +27,20 @@ const QUERY: Channel.ListQuery = {
   where: { dataType: { eq: DataType.VIDEO } },
 };
 
+const LIVE_TRIGGER_PROPS = { placeholder: "Live" };
+
 const Internal = (): ReactElement => {
   const key = Video.useKey();
   const name = Video.useName();
   const channel = Video.useChannel();
+  const range = Video.useRange();
   const dispatch = Video.useSingleDispatch();
   const id = video.resourceID(key);
   const editable = Access.useUpdateGranted(id);
-  const handleChange = (value: channel.Key | null): void =>
+  const handleChannelChange = (value: channel.Key | null): void =>
     dispatch(video.set({ path: ["channel"], value: value ?? undefined }));
+  const handleRangeChange = (value: ranger.Key | null): void =>
+    dispatch(video.set({ path: ["range"], value: value ?? undefined }));
   return (
     <Base.Content className={CSS.B("video-toolbar")}>
       <Base.Header>
@@ -50,12 +55,21 @@ const Internal = (): ReactElement => {
       </Base.Header>
       <Base.Body>
         <Flex.Box y className={CSS.BE("video-toolbar", "body")}>
-          <Input.Item label="Channel" className={CSS.BE("video-toolbar", "channel")}>
+          <Input.Item label="Channel" className={CSS.BE("video-toolbar", "field")}>
             <Channel.SelectSingle
               value={channel}
-              onChange={handleChange}
+              onChange={handleChannelChange}
               allowNone
               query={QUERY}
+              disabled={!editable}
+            />
+          </Input.Item>
+          <Input.Item label="Range" className={CSS.BE("video-toolbar", "field")}>
+            <Ranger.Select
+              value={range}
+              onChange={handleRangeChange}
+              allowNone
+              triggerProps={range == null ? LIVE_TRIGGER_PROPS : undefined}
               disabled={!editable}
             />
           </Input.Item>

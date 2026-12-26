@@ -38,7 +38,7 @@ type CreatePayload struct {
 // SetPayload replaces the value at a path in the video view.
 type SetPayload patch.Set
 
-// RemovePayload removes the channel, group, or project of the video view.
+// RemovePayload removes the channel, range, group, or project of the video view.
 type RemovePayload patch.Remove
 
 // InsertPayload adds an entry to a list in the video view.

@@ -112,6 +112,41 @@ describe("video/aether/strip", () => {
     });
   });
 
+  describe("show", () => {
+    const ago = (seconds: number): TimeStamp => NOW.sub(TimeSpan.seconds(seconds));
+
+    it("should span the time range, with room at both ends", () => {
+      s.show(new TimeRange(ago(2000), ago(1000)), NOW);
+      expect(age(0)).toBeCloseTo(2030);
+      expect(age(WIDTH)).toBeCloseTo(970);
+      expect(age(0, NOW.add(MINUTE))).toBeCloseTo(2090);
+    });
+
+    it("should show the start of a time range that is too long", () => {
+      s.show(new TimeRange(ago(100 * 3600), ago(50 * 3600)), NOW);
+      expect(age(0)).toBeCloseTo(101.5 * 3600);
+      expect(age(0) - age(WIDTH)).toBeCloseTo(12 * 3600);
+    });
+
+    it("should follow now for a time range that goes on", () => {
+      s.show(new TimeRange(ago(600), TimeStamp.MAX), NOW);
+      expect(age(WIDTH, NOW.add(MINUTE))).toBe(0);
+      expect(age(0)).toBeGreaterThan(600);
+      expect(age(0)).toBeLessThan(650);
+    });
+
+    it("should follow now for a time range that starts later", () => {
+      s.show(new TimeRange(NOW.add(MINUTE), NOW.add(MINUTE.mult(2))), NOW);
+      expect(age(WIDTH)).toBe(0);
+    });
+
+    it("should follow now again on request, at the same span", () => {
+      s.show(new TimeRange(ago(2000), ago(1000)), NOW);
+      s.showNow();
+      expect([age(0), age(WIDTH)]).toEqual([1060, 0]);
+    });
+  });
+
   describe("isLive", () => {
     it("should hold only near the end of a window that follows now", () => {
       expect([s.isLive(WIDTH - 2, WIDTH), s.isLive(WIDTH - 50, WIDTH)]).toEqual([

@@ -493,6 +493,52 @@ describe("video/aether/Video", () => {
         expect(ageAt(200)).toBeCloseTo(6, 1);
       });
 
+      describe("range", () => {
+        const range = new TimeRange(
+          now.sub(TimeSpan.minutes(200)),
+          now.sub(TimeSpan.minutes(100)),
+        );
+
+        // The minutes since the times at both ends of the strip.
+        const ends = (h: ReturnType<typeof mount>): number[] => {
+          const seek = vi.spyOn(player, "seek");
+          return [0, 400].map((x) => {
+            h.component.releaseStrip(x);
+            return Math.round(seek.mock.lastCall![0].span(now).minutes);
+          });
+        };
+
+        it("should span the range at first, and keep a zoom", () => {
+          const h = mountRecorded({ range });
+          expect(ends(h)).toEqual([203, 97]);
+          h.component.wheelStrip(0, 0, -500);
+          const [, end] = ends(h);
+          expect(end).toBeGreaterThan(97);
+          h.setState((s) => ({ ...s, visible: true }));
+          expect(ends(h)).toEqual([203, end]);
+        });
+
+        it("should move to another range, and to now without one", () => {
+          const h = mountRecorded({ range });
+          const next = new TimeRange(range.start, now.sub(TimeSpan.minutes(150)));
+          h.setState((s) => ({ ...s, range: next }));
+          expect(ends(h)).toEqual([202, 149]);
+          h.setState((s) => ({ ...s, range: undefined }));
+          h.component.releaseStrip(400);
+          expect(h.state.playback.live).toBe(true);
+        });
+
+        it("should follow now again once the view returns to live", () => {
+          const h = mountRecorded({ range });
+          h.component.releaseStrip(200);
+          h.component.live();
+          const seek = vi.spyOn(player, "seek");
+          h.component.releaseStrip(400);
+          expect(seek).not.toHaveBeenCalled();
+          expect(h.state.playback.live).toBe(true);
+        });
+      });
+
       it("should draw again when the pointer moves over it", () => {
         const h = mountRecorded();
         recorder.clear();

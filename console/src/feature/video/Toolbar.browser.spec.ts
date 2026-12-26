@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, video } from "@synnaxlabs/client";
+import { DataType, TimeSpan, TimeStamp, video } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -63,6 +63,39 @@ describe("Video toolbar", () => {
     await waitFor(async () =>
       expect((await createTestClient().videos.retrieve(key)).channel).toBeUndefined(),
     );
+  });
+
+  it("should select a range, and say Live without one", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("fire"),
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    const { key } = await renderVideo(Toolbar);
+    fireEvent.click(await screen.findByText("Live"));
+    fireEvent.change(await screen.findByPlaceholderText(/Search/), {
+      target: { value: range.name },
+    });
+    fireEvent.click(await screen.findByText(range.name));
+    const reader = createTestClient();
+    await waitFor(async () =>
+      expect((await reader.videos.retrieve(key)).range).toBe(range.key),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Clear/ }));
+    await waitFor(async () =>
+      expect((await reader.videos.retrieve(key)).range).toBeUndefined(),
+    );
+    expect(await screen.findByText("Live")).toBeTruthy();
+  });
+
+  it("should not say Live for a deleted range", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("fire"),
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    await client.ranges.delete(range.key);
+    await renderVideo(Toolbar, { video: { range: range.key } });
+    expect(await screen.findByText("Deleted range")).toBeTruthy();
+    expect(screen.queryByText("Live")).toBeNull();
   });
 
   it("should offer to export the view", async () => {

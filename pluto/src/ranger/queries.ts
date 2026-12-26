@@ -129,6 +129,15 @@ export const { use, useEnsure, useTombstone, createSelector, useResult } =
     getCached: ({ client, query: { key } }) => client.ranges.watch(key).getCached(),
   });
 
+/**
+ * @returns the text to show in place of the range when the Core deleted it or the user
+ * cannot read it.
+ */
+export const missingText = (result: Flux.Result<ranger.Range>): string | undefined => {
+  if (Flux.isDeleted(result)) return "Deleted range";
+  return result.variant === "error" ? "Unavailable range" : undefined;
+};
+
 export type RetrieveMultipleQuery = {
   keys: ranger.Key[];
 };
