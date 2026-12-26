@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
+import { isComposing, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type box, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
@@ -42,7 +42,7 @@ const indexAt = (items: { size: number }[], pos: number): number => {
   return index === -1 ? items.length - 1 : index;
 };
 
-// stepFrom returns the position one step from another, or the last one that way.
+// The position one step from another, or the last one that way.
 const stepFrom = (
   rows: RowLayout[],
   at: xy.XY,
@@ -210,33 +210,33 @@ export const useSelect = ({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
-    const isTab = e.key === "Tab";
+    if (!editable || isComposing(e.nativeEvent)) return;
     const isTyping = isInputOrContentEditable(e);
-    // An Enter that picks a word of an input method is not the end of the text.
-    const isEnter = e.key === "Enter" && isTyping && !e.nativeEvent.isComposing;
-    const back = e.shiftKey ? -1 : 1;
-    const step = isEnter ? { x: 0, y: back } : isTyping ? undefined : ARROWS[e.key];
-    if (!editable || (step == null && !isTab)) return;
-    // Tab and Enter commit the text under edit, and move to the next cell.
+    const isTab = e.key === "Tab";
+    const isEnter = isTyping && e.key === "Enter";
+    const arrow = isTyping ? undefined : ARROWS[e.key];
+    if (arrow == null && !isTab && !isEnter) return;
+    const rows = rowsRef.current;
+    const { anchor, head } = blockRef.current ?? {};
+    const extend = arrow != null && e.shiftKey;
+    const from = isTyping ? cellAt(rows, e.target) : extend ? head : anchor;
+    // Tab and Enter commit the text under edit, and move on from its cell.
     if (isTyping) {
       e.preventDefault();
       e.stopPropagation();
       ref.current?.focus({ preventScroll: true });
     }
-    const block = blockRef.current;
-    if (block == null) return;
-    const rows = rowsRef.current;
-    const extend = !isTab && !isEnter && e.shiftKey;
-    const at = findCellPosition(rows, extend ? block.head : block.anchor);
+    const at = from == null ? null : findCellPosition(rows, from);
     if (at == null) return;
     e.preventDefault();
-    const next =
-      step == null
-        ? nextCellPosition(rows, at, back)
-        : stepFrom(rows, at, step, e.metaKey || e.ctrlKey);
+    const back = e.shiftKey ? -1 : 1;
+    let next: xy.XY | null;
+    if (arrow != null) next = stepFrom(rows, at, arrow, e.metaKey || e.ctrlKey);
+    else if (isEnter) next = xy.translate(at, { x: 0, y: back });
+    else next = nextCellPosition(rows, at, back);
     const key = next == null ? undefined : rows[next.y]?.cells[next.x];
     if (key == null) return;
-    if (extend) selectBlock({ anchor: block.anchor, head: key });
+    if (extend && anchor != null) selectBlock({ anchor, head: key });
     else select([key]);
     reveal(key);
   };

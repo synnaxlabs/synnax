@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useRef } from "react";
 
 import { CSS } from "@/css";
 
@@ -40,6 +40,7 @@ export interface UseDragProps extends Cursor.UseDragProps {
  * A {@link Cursor.useDrag} that scrolls the table while the pointer is at an edge of
  * the view, faster the further it goes, so the drag can reach cells out of view.
  * onMove gets the last move again after each scroll, so it must measure the table anew.
+ * Escape ends the drag, with or without an onCancel.
  */
 export const useDrag = ({
   ref,
@@ -54,7 +55,6 @@ export const useDrag = ({
     if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
   };
-  useEffect(() => stop, []);
   // Scrolls once a frame until the pointer leaves the edge. scrolledAt is the time of
   // the last scroll, so the parts of a pixel that a browser drops add up.
   const scroll = (scrolledAt: number): void => {
@@ -86,12 +86,9 @@ export const useDrag = ({
       stop();
       onEnd?.(b, e);
     },
-    onCancel:
-      onCancel == null
-        ? undefined
-        : () => {
-            stop();
-            onCancel();
-          },
+    onCancel: () => {
+      stop();
+      onCancel?.();
+    },
   });
 };

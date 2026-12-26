@@ -20,7 +20,8 @@ The control cells of a table are in `symbols.md`.
   proportion, from their sizes at the start of the drag. Together they grow as far as
   the pointer moves, so ten columns do not grow ten times as fast as one.
 - Escape cancels a drag that resizes or moves rows or columns. The table goes back to
-  how it was, and the selection stays.
+  how it was, and the selection stays. It ends a drag over cells, and the cells that the
+  drag selected stay selected.
 - A column that fits its content has room for a wide number in the format of each
   readout, so a new value never needs a new width.
 - Several cells use the tabs of the schematic, with **Arrange** first. A field shows
