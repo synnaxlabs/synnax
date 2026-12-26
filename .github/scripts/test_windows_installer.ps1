@@ -46,7 +46,7 @@ $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 # The installer is a 32-bit program, so its entry in the list of programs is here.
 $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\" +
     "Synnax Core"
-# The entry of a Core up to 0.62. A Console for all users has the same key.
+# The entry of a Core up to 0.62.
 $listedBefore = "$(Split-Path $listed)\Synnax"
 $tool = "$program\Manager\synnax-manager.exe"
 $logins = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
@@ -648,13 +648,9 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
     $shortcut = Add-Shortcut "$env:SystemRoot\notepad.exe"
-    $null = New-Item $listedBefore
-    Set-ItemProperty $listedBefore "DisplayName" "Synnax"
     Uninstall-Core
     Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
     Remove-Item $shortcut
-    Assert (Test-Path $listedBefore) "the uninstaller removed the entry of the Console"
-    Remove-Item $listedBefore
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"
@@ -882,6 +878,7 @@ Test-Check "An undo to the last stable release removes the tool" {
     Assert ($undo.Output -match "has no management tool") `
         "the undo did not name the tool"
     $null = Wait-Core $stableVersion
+    Assert-Listed $stableVersion
     Assert-NoTool
     Assert (-not (Test-Path "$state\state")) "the undo left the state of the Core"
 }

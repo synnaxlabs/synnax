@@ -10,7 +10,6 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
 };
@@ -25,12 +24,8 @@ use crate::BACKGROUND;
 const NAME: &str = "Synnax Core";
 /// The programs that Windows starts when a user logs in.
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// The entry of the Core in the list of installed programs, which its installer makes. The
-/// installer is a 32-bit program.
-const LISTED: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core";
 
-/// Adds the tool at `program` to the Start menu, and starts it at each login. It also
-/// makes Windows list the version of the Core that this tool came with.
+/// Adds the tool at `program` to the Start menu, and starts it at each login.
 pub fn register(program: &Path) -> Result {
     let program = program.to_str().ok_or("the path of the tool is not text")?;
     windows_registry::LOCAL_MACHINE
@@ -45,23 +40,7 @@ pub fn register(program: &Path) -> Result {
         link.cast::<IPersistFile>()?
             .Save(&HSTRING::from(shortcut()?.as_path()), true)?;
     }
-    list_version()
-}
-
-/// Puts the version of this tool in the entry of the Core. A Core with no installer has
-/// no entry.
-fn list_version() -> Result {
-    let entry = match windows_registry::LOCAL_MACHINE
-        .options()
-        .read()
-        .write()
-        .open(LISTED)
-    {
-        Err(e) if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Ok(()),
-        entry => entry?,
-    };
-    let version = std::fs::read_to_string(std::env::current_exe()?.with_file_name("version"))?;
-    Ok(entry.set_string("DisplayVersion", version.trim())?)
+    Ok(())
 }
 
 pub fn unregister() -> Result {

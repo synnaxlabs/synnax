@@ -29,8 +29,8 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
-; The entry in the list of installed programs of Windows. The key up to 0.62 is also the
-; one of the Console, and Windows lists only one program for a key.
+; The entry in the list of installed programs of Windows. The Console has the key up to
+; 0.62 too, under HKCU, and Windows lists only one program for a key.
 !define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
 !define LISTED_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
@@ -163,14 +163,6 @@ FunctionEnd
         ${EndIf}
         Sleep 500
     ${Next}
-!macroend
-
-; Deletes the entry of a Core up to 0.62, and keeps one of the Console.
-!macro DeleteEntryBefore
-    ReadRegStr $0 HKLM "${LISTED_BEFORE}" "DisplayName"
-    ${If} $0 == "Synnax Server"
-        DeleteRegKey HKLM "${LISTED_BEFORE}"
-    ${EndIf}
 !macroend
 
 Section "MainSection" SEC01
@@ -307,9 +299,9 @@ Section "MainSection" SEC01
     WriteRegStr HKLM "${LISTED}" "UninstallString" "$INSTDIR\uninstall.exe"
     WriteRegStr HKLM "${LISTED}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKLM "${LISTED}" "Publisher" "Synnax Labs"
-    ; The tool changes this one when the Core gets another version with no installer.
+    ; The Core changes this one when it gets another version with no installer.
     WriteRegStr HKLM "${LISTED}" "DisplayVersion" "${VERSION}"
-    !insertmacro DeleteEntryBefore
+    DeleteRegKey HKLM "${LISTED_BEFORE}"
 
     StrCpy $FinishText "Synnax Core ${VERSION} is on this computer."
     ${IfNot} ${Silent}
@@ -401,7 +393,6 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\Synnax\Synnax.lnk"
 
     DeleteRegKey HKLM "${LISTED}"
-    !insertmacro DeleteEntryBefore
 
     RMDir "$SMPROGRAMS\Synnax"
     RMDir "$INSTDIR"

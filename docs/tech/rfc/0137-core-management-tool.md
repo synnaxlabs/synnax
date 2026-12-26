@@ -314,7 +314,9 @@ a running tool aside first, as `synnax update` does with the Core. It then calls
 of the computer, or a file in `/Library/LaunchAgents`) and exits with no window. A tool
 that sees another version on disk starts itself again. `synnax service uninstall`
 removes the tool. An installer for each update was rejected: `synnax update` stays the
-only path that changes a Core.
+only path that changes a Core. So on Windows, the Core writes its version in the list of
+installed programs at each start. Its entry there is "Synnax Core", because the Console
+has "Synnax", and Windows lists only one program for a name.
 
 The tool never asks for WebView2 from the internet. The Windows installer carries
 Microsoft's offline WebView2 installer and uses it only when the runtime is missing, as
