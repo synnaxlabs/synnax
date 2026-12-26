@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path"
 	"slices"
@@ -110,16 +111,17 @@ var _ = Describe("Copies of old data files", func() {
 		return MustSucceed(disk.Crash(fault.CrashConfig{RunKey: 1}))
 	}
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
-	// write writes to disk, in the old layout, the index and the data channel with a
-	// sample at each of n seconds from second 1 on, each channel in one file.
-	write := func(n int) {
+	// writeAt writes to disk, in the old layout, the index and the data channel with a
+	// sample at each of stamps, each channel in one file.
+	writeAt := func(stamps []telem.TimeStamp) {
 		GinkgoHelper()
-		stamps, values := make([]telem.TimeStamp, n), make([]float64, n)
+		n := len(stamps)
+		values := make([]float64, n)
 		for i := range n {
-			stamps[i], values[i] = stamp(i), float64(i)
+			values[i] = float64(i)
 		}
 		ptrs := []oldlayout.Pointer{{
-			Start: stamp(0), End: stamp(n-1) + 1, File: 1, Size: uint32(8 * n),
+			Start: stamps[0], End: stamps[n-1] + 1, File: 1, Size: uint32(8 * n),
 		}}
 		Expect(oldlayout.Write(disk, oldlayout.Key{
 			Channel: oldlayout.Channel{
@@ -144,6 +146,15 @@ var _ = Describe("Copies of old data files", func() {
 			Pointers: ptrs,
 			Files:    map[uint16][]byte{1: telem.NewSeries(values).Data},
 		})).To(Succeed())
+	}
+	// write is writeAt for each of n seconds from second 1 on.
+	write := func(n int) {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, n)
+		for i := range n {
+			stamps[i] = stamp(i)
+		}
+		writeAt(stamps)
 	}
 
 	It("Should replace each old data file with files of new data and keep each sample",
@@ -189,6 +200,35 @@ var _ = Describe("Copies of old data files", func() {
 		Entry("two writers", "two-writers"),
 		Entry("three samples", "three-samples"),
 	)
+
+	It("Should copy a clock whose stamps encode to no progression, and try to encode "+
+		"the copy once", func(ctx SpecContext) {
+		// Stamps with no two equal steps encode to no progression.
+		stamps := make([]telem.TimeStamp, oldSamples)
+		jitter := rand.New(rand.NewPCG(1, 2))
+		for i := range stamps {
+			stamps[i] = stamp(i) + telem.TimeStamp(jitter.IntN(1e8))
+		}
+		writeAt(stamps)
+		held := check(ctx, 1)
+		var created atomic.Int32
+		fs := createFS{FS: disk, onCreate: func(name string) {
+			if strings.HasSuffix(name, ".seg") {
+				created.Add(1)
+			}
+		}}
+		_, closeDB := openConverted(ctx, fs, options(roomy)...)
+		// The copy of the clock takes a failed try and a raw file, and that raw file
+		// one more try. The copy of the data takes one file.
+		Eventually(created.Load).Should(BeEquivalentTo(4))
+		Eventually(olds).Should(BeEmpty())
+		closeDB()
+		db, _ := openConverted(ctx, fs, options(roomy)...)
+		Consistently(created.Load).Should(BeEquivalentTo(4))
+		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+		Expect(segFiles(disk, oldIndex)).To(HaveLen(1))
+		Expect(errs.sent()).To(BeEmpty())
+	})
 
 	It("Should change no file of the old layout without the option",
 		func(ctx SpecContext) {
@@ -422,68 +462,76 @@ var _ = Describe("Copies of old data files", func() {
 		Entry("of half a file that is not copied", oldSamples/2, nil),
 	)
 
-	It("Should drop the copy of a segment that a delete cuts during the copy, and copy "+
-		"what is left", func(ctx SpecContext) {
-		write(oldSamples)
-		check(ctx, 1)
-		gate := newOpGateFS(disk)
-		gate.arm("read", "2/1.domain")
-		db, _ := openConverted(ctx, gate, options(roomy)...)
-		Eventually(gate.waiting).Should(Receive())
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{oldData},
-			nil,
-			stamp(0).Range(stamp(10)),
-		)).To(Succeed())
-		gate.release <- struct{}{}
-		Eventually(olds).Should(BeEmpty())
-		held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
-		Expect(held).To(HaveLen(8 * (oldSamples - 10)))
-		Expect(segFiles(disk, oldData)).To(HaveLen(1))
-		Expect(errs.sent()).To(BeEmpty())
-	})
+	It(
+		"Should drop the copy of a segment that a delete cuts during the copy, and copy "+
+			"what is left",
+		func(ctx SpecContext) {
+			write(oldSamples)
+			check(ctx, 1)
+			gate := newOpGateFS(disk)
+			gate.arm("read", "2/1.domain")
+			db, _ := openConverted(ctx, gate, options(roomy)...)
+			Eventually(gate.waiting).Should(Receive())
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{oldData},
+				nil,
+				stamp(0).Range(stamp(10)),
+			)).To(Succeed())
+			gate.release <- struct{}{}
+			Eventually(olds).Should(BeEmpty())
+			held := bytesOf(ctx, db, []cesium.ChannelKey{oldData})[oldData]
+			Expect(held).To(HaveLen(8 * (oldSamples - 10)))
+			Expect(segFiles(disk, oldData)).To(HaveLen(1))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+	)
 
-	It("Should open each crash image of a copy with every sample, and copy the rest", func(
-		ctx SpecContext,
-	) {
-		write(blockSamples + 1)
-		held := check(ctx, 1)
-		disk.Writeback()
-		im := &rewriteImages{disk: disk}
-		// The values only turn the images on.
-		im.expect([]float64{0})
-		_, closeDB := openConverted(
-			ctx,
-			&rewriteFS{FS: disk, im: im},
-			options(roomy)...,
-		)
-		Eventually(olds).Should(BeEmpty())
-		im.expect()
-		closeDB()
-		Expect(im.err).ToNot(HaveOccurred())
-		Expect(len(im.list)).To(BeNumerically(">", 20))
-		gone := 0
-		for i, image := range im.list {
-			for _, fs := range []*fault.FS{image.strict, image.lossy} {
-				By(fmt.Sprintf("image %d, lossy %v", i, fs == image.lossy))
-				if len(oldFilesOf(fs)) < 2 {
-					gone++
+	It(
+		"Should open each crash image of a copy with every sample, and copy the rest",
+		func(
+			ctx SpecContext,
+		) {
+			write(blockSamples + 1)
+			held := check(ctx, 1)
+			disk.Writeback()
+			im := &rewriteImages{disk: disk}
+			// The values only turn the images on.
+			im.expect([]float64{0})
+			_, closeDB := openConverted(
+				ctx,
+				&rewriteFS{FS: disk, im: im},
+				options(roomy)...,
+			)
+			Eventually(olds).Should(BeEmpty())
+			im.expect()
+			closeDB()
+			Expect(im.err).ToNot(HaveOccurred())
+			Expect(len(im.list)).To(BeNumerically(">", 20))
+			gone := 0
+			for i, image := range im.list {
+				for _, fs := range []*fault.FS{image.strict, image.lossy} {
+					By(fmt.Sprintf("image %d, lossy %v", i, fs == image.lossy))
+					if len(oldFilesOf(fs)) < 2 {
+						gone++
+					}
+					db, closeDB := openConverted(ctx, fs, options(nil)...)
+					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+					closeDB()
+					db, closeDB = openConverted(ctx, fs, options(roomy)...)
+					Eventually(
+						func() []string { return oldFilesOf(fs) },
+					).Should(BeEmpty())
+					Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+					Expect(segFiles(fs, oldData)).To(HaveLen(1))
+					closeDB()
 				}
-				db, closeDB := openConverted(ctx, fs, options(nil)...)
-				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-				closeDB()
-				db, closeDB = openConverted(ctx, fs, options(roomy)...)
-				Eventually(func() []string { return oldFilesOf(fs) }).Should(BeEmpty())
-				Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-				Expect(segFiles(fs, oldData)).To(HaveLen(1))
-				closeDB()
+				im.list[i] = rewriteImage{}
 			}
-			im.list[i] = rewriteImage{}
-		}
-		Expect(gone).To(BeNumerically(">", 0))
-		Expect(errs.sent()).To(BeEmpty())
-	})
+			Expect(gone).To(BeNumerically(">", 0))
+			Expect(errs.sent()).To(BeEmpty())
+		},
+	)
 
 	It("Should open when the replay of a copy cannot read the part that holds the old "+
 		"record, and show no sample twice once it reads", func(ctx SpecContext) {
