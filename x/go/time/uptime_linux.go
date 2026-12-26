@@ -18,12 +18,12 @@ import (
 
 // Uptime returns the time since the host started. It counts the time that the host
 // slept, and a change of the wall clock or its rate does not affect it. Only two values
-// of one host compare. It takes microseconds, so read it once per message. It is safe
-// for concurrent use.
+// of one host compare, and a later one can be slightly lower. A call takes
+// microseconds, so read it once per message. It is safe for concurrent use.
 func Uptime() time.Duration {
 	// The raw clock ignores the rate changes of NTP but stops in a sleep. The other two
-	// differ by the time slept. In this order, a pause between two reads still gives a
-	// time within the call.
+	// differ by the time slept. A pause before the last read counts at the NTP rate, so
+	// the result can pass the end of the call by the rate difference times the pause.
 	raw := read(unix.CLOCK_MONOTONIC_RAW)
 	awake := read(unix.CLOCK_MONOTONIC)
 	total := read(unix.CLOCK_BOOTTIME)

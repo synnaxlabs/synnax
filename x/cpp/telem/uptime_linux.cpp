@@ -24,8 +24,8 @@ std::int64_t read(const clockid_t clock) {
 
 TimeSpan uptime() {
     // The raw clock ignores the rate changes of NTP but stops in a sleep. The other two
-    // differ by the time slept. In this order, a pause between two reads still gives a
-    // time within the call.
+    // differ by the time slept. A pause before the last read counts at the NTP rate, so
+    // the result can pass the end of the call by the rate difference times the pause.
     const auto raw = read(CLOCK_MONOTONIC_RAW);
     const auto awake = read(CLOCK_MONOTONIC);
     const auto total = read(CLOCK_BOOTTIME);

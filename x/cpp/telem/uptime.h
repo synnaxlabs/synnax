@@ -14,6 +14,6 @@
 namespace x::telem {
 /// @brief returns the time since the host started. It counts the time that the host
 /// slept, and a change of the wall clock or its rate does not affect it. Only two
-/// values of one host compare.
+/// values of one host compare, and a later one can be slightly lower.
 [[nodiscard]] TimeSpan uptime();
 }
