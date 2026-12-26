@@ -356,8 +356,7 @@ func (g *gates) leads(key cesium.ChannelKey) bool {
 
 // lacks reports whether the session lacks control of key. It takes only the read lock
 // of the channel's controller, which no caller holds while it calls Cesium, so Cesium
-// can
-// call it under a claim lock.
+// can call it under a claim lock.
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()

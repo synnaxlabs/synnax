@@ -80,7 +80,8 @@ func (g *Gate) unsafeAuthorized() bool {
 }
 
 // Release releases the gate's access to the channel, returning any transfer of control
-// that occurred as a result.
+// that occurred as a result. The caller ends the running write of the gate's flight
+// first, or later writes of the channel can wait for it.
 func (g *Gate) Release() Transfer { return g.controller.release(g) }
 
 // SetAuthority changes the gate's authority, returning any transfer of control that

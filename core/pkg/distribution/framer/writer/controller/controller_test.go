@@ -76,6 +76,7 @@ func release(name string) step {
 }
 
 func subjectOf(s *controller.State) string {
+	GinkgoHelper()
 	if s == nil {
 		return ""
 	}
@@ -224,9 +225,9 @@ var _ = Describe("Controller", func() {
 		g, _ := MustSucceed2(c.OpenGate(gateConfig("a", 1)))
 		Expect(c.OpenGate(gateConfig("a", 2))).Error().To(SatisfyAll(
 			MatchError(control.ErrSubjectTaken),
-			MatchError(
-				ContainSubstring("control subject [a]<a> is already registered"),
-			),
+			MatchError(ContainSubstring(
+				"control subject [a]<a> is already registered on the channel",
+			)),
 		))
 		Expect(g.Authorized()).To(BeTrue())
 		g.Release()
@@ -276,8 +277,10 @@ var _ = Describe("Controller", func() {
 	It("Should give shared control to each gate with the highest authority", func() {
 		c := controller.New(key, control.ConcurrencyShared)
 		a, _ := MustSucceed2(c.OpenGate(gateConfig("a", 2)))
-		b, _ := MustSucceed2(c.OpenGate(gateConfig("b", 2)))
-		low, _ := MustSucceed2(c.OpenGate(gateConfig("low", 1)))
+		b, t := MustSucceed2(c.OpenGate(gateConfig("b", 2)))
+		Expect(t.Occurred()).To(BeFalse())
+		low, t := MustSucceed2(c.OpenGate(gateConfig("low", 1)))
+		Expect(t.Occurred()).To(BeFalse())
 		Expect(a.Authorized()).To(BeTrue())
 		Expect(b.Authorized()).To(BeTrue())
 		Expect(low.Authorized()).To(BeFalse())
@@ -287,7 +290,7 @@ var _ = Describe("Controller", func() {
 		Expect(b.Leads()).To(BeTrue())
 	})
 
-	It("Should hold at most one leader while gates open and close at once", func() {
+	It("Should leave no leader after gates open and close at once", func() {
 		c := controller.New(key, control.ConcurrencyExclusive)
 		var wg sync.WaitGroup
 		for i := range 10 {
@@ -301,7 +304,12 @@ var _ = Describe("Controller", func() {
 				}
 			})
 		}
-		wg.Wait()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			wg.Wait()
+		}()
+		Eventually(done, "10s").Should(BeClosed())
 		Expect(c.LeadingState()).To(BeNil())
 	})
 })

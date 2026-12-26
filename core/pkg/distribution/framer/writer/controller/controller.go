@@ -95,7 +95,7 @@ func (c *Controller) OpenGate(cfg GateConfig) (*Gate, Transfer, error) {
 		if g.subject.Key == cfg.Subject.Key {
 			return nil, Transfer{}, errors.Wrapf(
 				control.ErrSubjectTaken,
-				"control subject %s is already registered in the region",
+				"control subject %s is already registered on the channel",
 				cfg.Subject,
 			)
 		}
@@ -172,7 +172,8 @@ func (c *Controller) setAuthority(g *Gate, auth control.Authority) Transfer {
 	g.authority = auth
 	t := c.elect()
 	if led {
-		// A leader that stays reports its new authority too.
+		// The state that elect gives for g has the new authority, so From is the state
+		// before it. A leader that stays reports its new authority too.
 		t = Transfer{From: from, To: c.leader.state()}
 	}
 	c.seal(held)
