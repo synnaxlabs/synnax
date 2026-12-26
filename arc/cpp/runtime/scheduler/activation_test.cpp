@@ -599,7 +599,7 @@ TEST_F(ActivationPathTest, KeepsAFullStageAfterAResetOfAPartialOne) {
          activate(fire_on("start", {2, 3, 4}))}
     );
     tick(*s);
-    s->reset();
+    (*s).reset();
     for (int trigger = 1; trigger <= 3; trigger++) {
         SCOPED_TRACE("trigger " + std::to_string(trigger) + " after the reset");
         tick(*s);
