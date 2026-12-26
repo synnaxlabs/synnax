@@ -53,8 +53,10 @@ A new row or column takes the size, the cell types, the fills, and the borders o
 one beside it. Its cells have no text and no channel.
 
 Right-click a cell to select **Add row above**, **Add row below**, **Add column left**,
-**Add column right**, or to delete its row or column. While editing is on, an indicator
-shows above each column, with its letter, and beside each row, with its number.
+**Add column right**, or to delete its row or column. When several cells are selected,
+the menu adds or deletes as many rows or columns as they span. While editing is on, an
+indicator shows above each column, with its letter, and beside each row, with its
+number.
 
 <Divider.Divider x />
 
@@ -83,11 +85,25 @@ indicators. The selection moves as one block. One undo reverses the move.
 
 <Divider.Divider x />
 
+## Change the type of a cell
+
+Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
+
+- Drag a type onto a cell. If that cell is one of several selected cells, all of them
+  change.
+- Or select the cells, click **Change** in the toolbar header, and click a type.
+
+A cell keeps its fill, its borders, and each setting that both types have. If a cell
+would lose its text, a channel, or other content, the Console asks first. One undo
+reverses the change.
+
+<Divider.Divider x />
+
 ## Show a live value in a cell
 
-1. Select a cell, then press **V** to open the component toolbar.
-2. Click **Change** in the toolbar header and select **Readout**.
-3. On the **Telemetry** tab, select the **Channel**.
+1. Press **V** to open the component toolbar.
+2. Drag **Readout** from the **Cells** tab onto a cell.
+3. On the **Properties** tab, open **Telemetry** and select the **Channel**.
 
 The cell shows the latest value of the channel. To set the number format and when the
 value shows as stale, see [readout cells](#readout-cells).
@@ -111,11 +127,11 @@ schematic show the same names and colors.
 
 ## Command hardware from a cell
 
-1. Select a cell, then press **V** to open the component toolbar.
-2. Click **Change** in the toolbar header and select **Button**, **Switch**,
-   **Setpoint**, or **Select**. A column that is too narrow for the cell gets wider.
-3. On the **Control** tab, select the **Channel** under **Command**. The Console writes
-   the command to this channel.
+1. Press **V** to open the component toolbar.
+2. Drag **Button**, **Switch**, **Setpoint**, or **Select** from the **Cells** tab onto
+   a cell. A column that is too narrow for the cell gets wider.
+3. On the **Properties** tab, open **Control** and select the **Channel** under
+   **Command**. The Console writes the command to this channel.
 4. To show the state of the device, select the **Channel** under **State**. A button has
    no state.
 5. For a select, pick an **Enumeration**. Its states are the options.
@@ -178,7 +194,22 @@ fill, and border that uses it. **Number format** applies only to readout cells, 
 **Staleness** also to switches, setpoints, and selects.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
-the settings of the cells, not their values. The table grows to fit the paste.
+the settings of the cells, not their values. The table grows to fit the paste. When you
+paste onto a selected block, the copy starts at its top left and repeats to fill it if
+it fits a whole number of times.
+
+### Copy properties to other cells
+
+1. Right-click a cell or a selected block of cells, and click **Copy properties**. Or
+   press **Ctrl+Alt+C** (**Cmd+Option+C** on macOS).
+2. Select the cells to change, right-click one of them, and click **Paste properties** >
+   **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
+
+To paste only some of the properties, click **Style**, **Telemetry**, **Redline**, or
+**Control** under **Paste properties**. **Style** includes the fill and the borders. A
+paste does not copy text, channels, units, or enumerations, and skips each property that
+a cell does not have. A copied block repeats over a larger selection. One undo reverses
+it.
 
 <Divider.Divider x />
 
@@ -276,14 +307,18 @@ widen the column to show it.
 
 These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
-| Shortcut             | Action                    |
-| -------------------- | ------------------------- |
-| Tab, arrow keys      | Move the selection.       |
-| Shift+arrow keys     | Extend the selection.     |
-| Ctrl+A               | Select every cell.        |
-| Ctrl+C, Ctrl+V       | Copy and paste cells.     |
-| Ctrl+Z, Ctrl+Shift+Z | Undo and redo.            |
-| Delete, Backspace    | Erase the selected cells. |
+| Shortcut               | Action                                    |
+| ---------------------- | ----------------------------------------- |
+| Tab, arrow keys        | Move the selection.                       |
+| Shift+arrow keys       | Extend the selection.                     |
+| Ctrl+A                 | Select every cell.                        |
+| Ctrl+Alt+A             | Select every cell of the selected types.  |
+| Ctrl+C, Ctrl+V         | Copy and paste cells.                     |
+| Ctrl+X                 | Cut cells.                                |
+| Ctrl+Alt+C, Ctrl+Alt+V | Copy and paste properties.                |
+| Ctrl+B                 | Make the text of the selected cells bold. |
+| Ctrl+Z, Ctrl+Shift+Z   | Undo and redo.                            |
+| Delete, Backspace      | Erase the selected cells.                 |
 
 <Divider.Divider x />
 

@@ -9,80 +9,62 @@
 
 import "@/feature/table/Table.css";
 
-import { table } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Panel as PPanel, Table as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Controller } from "@/feature/table/Controller";
-import { ContextMenu } from "@/platform/context-menu";
+import { CellMenu } from "@/feature/table/menu/CellMenu";
+import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
+import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
-import { Framer } from "@/platform/framer";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
-/** @returns whether this window centers the table, and a setter for it. */
-const useCentered = (): [boolean, (next: boolean) => void] => {
-  const key = Base.useKey();
-  const position = Session.Table.useSelectPosition();
-  const dispatch = Session.useDispatch();
-  const setCentered = (next: boolean): void => {
-    dispatch(
-      Session.Table.setPosition({ key, position: next ? "center" : "top_left" }),
-    );
-  };
-  return [position === "center", setCentered];
-};
-
 const Internal: Panel.Content = () => {
   const key = Base.useKey();
-  const editable = Session.Table.useSelectEditable();
-  const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
+  const { editing, centered, indicatorsVisible } = useView();
   const selected = Session.Table.useSelectSelectedCellKeys();
-  const [centered, setCentered] = useCentered();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const isAcquired = Session.Table.useSelectControlIsAcquired();
-  const canEdit = hasUpdatePermission && editable;
-  const canCommand = Framer.useCanCommand();
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
+  const changeVariant = useChangeVariant();
+  const handleError = Status.useErrorHandler();
 
   const handleSelectionChange = (cells: string[]) =>
     dispatch(
       Session.Table.setSelectedCells({ key, cells, anchor: cells.at(-1) ?? null }),
     );
 
-  const handleEditableChange = (next: boolean) =>
-    dispatch(Session.Table.setEditable({ key, editable: next }));
-
-  const handleShowIndicatorsChange = (next: boolean) =>
-    dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
+  const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
+    dispatch(Session.Table.setSelectedCells({ key, cells, placed: true }));
+    handleError(async () => {
+      await changeVariant(cells, variant);
+    }, "Failed to change cell type");
+  };
 
   const handleDoubleClick = () => {
-    if (canEdit) dispatch(Session.Nav.showBottom({}));
+    if (editing) dispatch(Session.Nav.showBottom({}));
   };
 
   return (
     <div className={CSS.B("table")}>
       <Base.Table
+        menu={<CellMenu />}
+        commands={<PropertiesCommands />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
-        editable={canEdit}
+        onChangeVariant={handleChangeVariant}
+        editable={editing}
         visible={visible}
-        onEditableChange={
-          hasUpdatePermission && !isAcquired ? handleEditableChange : undefined
-        }
-        showIndicators={canEdit || indicatorsVisible}
-        onShowIndicatorsChange={handleShowIndicatorsChange}
+        showIndicators={editing || indicatorsVisible}
         centered={centered}
-        onCenteredChange={setCentered}
-        canCommand={canCommand}
         onDoubleClick={handleDoubleClick}
-        extraMenuItems={<ContextMenu.ReloadConsoleItem />}
       />
       <TableControls />
     </div>
@@ -90,32 +72,23 @@ const Internal: Panel.Content = () => {
 };
 
 const TableControls = (): ReactElement => {
-  const key = Base.useKey();
-  const editable = Session.Table.useSelectEditable();
-  const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
-  const [centered, setCentered] = useCentered();
-  const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
-  const dispatch = Session.useDispatch();
-  const handleEdit = () => dispatch(Session.Table.setEditable({ key }));
-  const handleIndicatorsVisibleChange = (next: boolean) =>
-    dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
-  const canEdit = hasUpdatePermission && editable;
-  const isAcquired = Session.Table.useSelectControlIsAcquired();
+  const view = useView();
+  const { canEdit, editing, isAcquired, centered, indicatorsVisible } = view;
   return (
     <Vis.Controls x>
       <Button.Toggle
         value={centered}
-        onChange={setCentered}
+        onChange={view.toggleCentered}
         size="small"
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
       >
         {centered ? <Icon.Align.BoxCenter /> : <Icon.Align.BoxTopLeft />}
       </Button.Toggle>
-      {!canEdit && (
+      {!editing && (
         <Button.Toggle
           value={indicatorsVisible}
-          onChange={handleIndicatorsVisibleChange}
+          onChange={view.toggleIndicators}
           size="small"
           tooltipLocation={location.BOTTOM_LEFT}
           tooltip={`${indicatorsVisible ? "Hide" : "Show"} indicators`}
@@ -124,16 +97,16 @@ const TableControls = (): ReactElement => {
         </Button.Toggle>
       )}
       <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>
-        {hasUpdatePermission && (
+        {canEdit && (
           <Button.Toggle
-            value={canEdit}
-            onChange={handleEdit}
+            value={editing}
+            onChange={view.toggleEditing}
             size="small"
             tooltipLocation={location.BOTTOM_LEFT}
-            tooltip={`${canEdit ? "Disable" : "Enable"} editing`}
+            tooltip={`${editing ? "Disable" : "Enable"} editing`}
             disabled={isAcquired}
           >
-            {canEdit ? <Icon.EditOff /> : <Icon.Edit />}
+            {editing ? <Icon.EditOff /> : <Icon.Edit />}
           </Button.Toggle>
         )}
         <Vis.ControlToggle />

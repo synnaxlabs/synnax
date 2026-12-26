@@ -1,0 +1,126 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type color, table } from "@synnaxlabs/client";
+import { Table } from "@synnaxlabs/pluto";
+import { describe, expect, it } from "vitest";
+
+import { Category } from "@/feature/table/category";
+
+const RED: color.Ref = { type: "fixed", value: [255, 0, 0, 255] };
+
+type Fields<V extends Table.Cell.Variant> = Partial<Table.Cell.ConfigOf<V>>;
+
+const create = <V extends Table.Cell.Variant>(
+  variant: V,
+  fields: Fields<V> = {},
+): Table.Cell.ConfigOf<V> => ({ ...Table.Cell.defaultConfig(variant), ...fields });
+
+describe("Category", () => {
+  it("should name only fields that a type of cell declares", () => {
+    const all = [...Category.FIELDS.values()].flatMap((fields) => [...fields]);
+    const full = Table.Cell.configZ.options.length;
+    expect(Category.FIELDS.size).toBe(full);
+    expect(all).toEqual(expect.arrayContaining(["textColor", "redline", "precision"]));
+  });
+
+  describe("applies", () => {
+    it.each<[Category.Key, Table.Cell.Variant, Table.Cell.Variant, boolean]>([
+      ["style", "text", "button", true],
+      ["telemetry", "readout", "readout", true],
+      ["telemetry", "readout", "text", false],
+      ["redline", "readout", "readout", true],
+      ["redline", "readout", "setpoint", false],
+      ["control", "button", "button", true],
+      ["control", "text", "button", false],
+    ])("should tell whether %s goes from a %s to a %s", (key, from, to, expected) => {
+      expect(Category.applies(create(from), create(to), key)).toBe(expected);
+    });
+  });
+
+  describe("paste", () => {
+    it("should paste the look of text and keep the words", () => {
+      const source = create("text", {
+        value: "Tank",
+        level: "h3",
+        weight: 700,
+        textColor: RED,
+      });
+      const target = create("text", { value: "Valve" });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        value: "Valve",
+        level: "h3",
+        weight: 700,
+        textColor: RED,
+      });
+    });
+
+    it("should clear a color that the source leaves on Auto", () => {
+      const target = create("text", { textColor: RED });
+      const { textColor } = Category.paste(create("text"), target, [
+        "style",
+      ]) as Table.Cell.ConfigOf<"text">;
+      expect(textColor).toBeUndefined();
+    });
+
+    it("should paste a sparkline and keep the channels of the target", () => {
+      const base = create("readout").sparkline;
+      const source = create("readout", {
+        sparkline: { ...base, visible: true, channels: [1] },
+      });
+      const target = create("readout", { sparkline: { ...base, channels: [2] } });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        sparkline: { ...source.sparkline, channels: [2] },
+      });
+    });
+
+    it("should paste the number format and keep what the target reads", () => {
+      const source = create("readout", {
+        channel: 1,
+        units: "psi",
+        precision: 4,
+        rollingAverage: 5,
+      });
+      const target = create("readout", { channel: 2, units: "K" });
+      expect(Category.paste(source, target, ["telemetry"])).toMatchObject({
+        channel: 2,
+        units: "K",
+        precision: 4,
+        rollingAverage: 5,
+      });
+    });
+
+    it("should paste only the categories it gets", () => {
+      const source = create("readout", { precision: 4, textColor: RED });
+      const pasted = Category.paste(source, create("readout"), ["style"]);
+      expect(pasted).toMatchObject({ textColor: RED });
+      expect(pasted).not.toMatchObject({ precision: 4 });
+    });
+
+    it("should never change the type or the channels of a control", () => {
+      const source = create("button", { commandChannel: 1, onClickDelay: 500 });
+      const target = create("button", { commandChannel: 2, label: "Open" });
+      expect(Category.paste(source, target, Category.KEYS)).toMatchObject({
+        variant: "button",
+        commandChannel: 2,
+        label: "Open",
+        onClickDelay: 500,
+      });
+    });
+
+    it("should leave a target that shares no field as it was", () => {
+      const target = create("setpoint", { units: "K" });
+      const { redline } = create("readout");
+      const source = create("readout", { redline: { ...redline, smooth: true } });
+      expect(Category.paste(source, target, ["redline"])).toEqual(
+        table.cellConfigZ.parse(target),
+      );
+    });
+  });
+});
