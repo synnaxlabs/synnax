@@ -464,7 +464,7 @@ var _ = Describe("Channels", func() {
 		GinkgoHelper()
 		s := socket.Socket{
 			Rack:   rackKey,
-			Name:   "Telemetry downlink",
+			Name:   "Telemetry downlink " + uuid.New().String(),
 			Local:  net.BindAddress{Port: new(uint16(5020))},
 			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 			Reads: map[string]socket.ReadChannels{

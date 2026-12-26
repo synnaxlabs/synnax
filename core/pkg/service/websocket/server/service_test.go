@@ -671,7 +671,7 @@ var _ = Describe("Channels", func() {
 		var s server.Server
 		s.SetDefaults()
 		s.Rack = rackKey
-		s.Name = "Feed"
+		s.Name = "Feed " + uuid.New().String()
 		s.Address = net.Address{Host: "feed.example.com"}
 		s.Reads = map[string]server.ReadChannels{
 			"entry#message": {
