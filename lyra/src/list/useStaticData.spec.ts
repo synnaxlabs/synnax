@@ -187,18 +187,37 @@ describe("useStaticData", () => {
       expect(result.current.data).toEqual(["4", "1", "3", "5", "2"]);
     });
 
-    it("should maintain sorting when searching", () => {
-      const sortByName = compare.by((v: TestItem) => v.name);
-
+    it("should keep the sort between equal matches of a search", () => {
+      const sort = (a: TestItem, b: TestItem) => b.value - a.value;
       const { result } = renderHook(() =>
-        List.useStaticData<string, TestItem>({ data: mockData, sort: sortByName }),
+        List.useStaticData<string, TestItem>({ data: mockData, sort }),
       );
-
       act(() => {
         result.current.search("Ap");
       });
-
       expect(result.current.data).toEqual(["1", "5"]);
+      act(() => {
+        result.current.search("fruit");
+      });
+      expect(result.current.data).toEqual(["1", "5", "2"]);
+    });
+
+    it("should put the closest match of a search before the sort order", () => {
+      const data = [
+        { key: "calculated", name: "Create calculated channel" },
+        { key: "plain", name: "Create channel" },
+      ];
+      const sort = compare.by((v: (typeof data)[number]) => v.name);
+      const { result } = renderHook(() => List.useStaticData({ data, sort }));
+      expect(result.current.data).toEqual(["calculated", "plain"]);
+      act(() => {
+        result.current.search("Create channel");
+      });
+      expect(result.current.data).toEqual(["plain", "calculated"]);
+      act(() => {
+        result.current.search("");
+      });
+      expect(result.current.data).toEqual(["calculated", "plain"]);
     });
 
     it("should combine filter and sort", () => {
