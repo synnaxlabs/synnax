@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError, UnauthorizedError } from "@/index";
@@ -123,5 +123,79 @@ describe("Deleter", () => {
     await writer.close();
 
     expect(await read()).toEqual([3, 4]);
+  });
+
+  test("Client - keep the samples in ranges, and preview the delete", async () => {
+    const dataCh = await newStoredChannel(client);
+    // A time of its own, because the ranges of the other tests stay in the Core.
+    const start = TimeStamp.now();
+    const at = (seconds: number) => start.add(TimeSpan.seconds(seconds));
+    await client.write(start, {
+      time: Array.from({ length: 10 }, (_, i) => at(i)),
+      [dataCh.key]: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    const range = await client.ranges.create({
+      name: id.create(),
+      timeRange: at(4).range(at(6)),
+    });
+    const bounds = start.range(at(8));
+
+    const preview = await client.previewDelete(dataCh, bounds);
+    expect(preview.ranges.map(({ key, name }) => ({ key, name }))).toEqual([
+      { key: range.key, name: range.name },
+    ]);
+    expect(preview.inRanges.valueOf()).toBeGreaterThan(0);
+    expect(preview.ranges[0].size).toEqual(preview.inRanges);
+    expect(preview.size.valueOf()).toBeGreaterThan(preview.inRanges.valueOf());
+    expect(preview.hiddenRanges).toEqual(0);
+    const kept = await client.previewDelete(dataCh.name, bounds, { keepRanges: true });
+    expect(kept.ranges).toHaveLength(0);
+    expect(kept.inRanges.valueOf()).toEqual(0);
+    expect(kept.size.valueOf()).toBeGreaterThan(0);
+    expect(kept.size.valueOf()).toBeLessThan(preview.size.valueOf());
+    expect((await client.read(TimeRange.MAX, dataCh.key)).length).toEqual(10);
+
+    await client.delete(dataCh, bounds, { keepRanges: true });
+    expect(Array.from(await client.read(TimeRange.MAX, dataCh.key))).toEqual([
+      4, 5, 8, 9,
+    ]);
+  });
+});
+
+describe("diskUsage", () => {
+  test("Client - the usage of channels and the size in time ranges", async () => {
+    const written = await newStoredChannel(client);
+    const empty = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(1), {
+      time: secondsLinspace(1, 10),
+      [written.key]: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    });
+    const usage = await client.diskUsage(
+      [empty.key, written.name],
+      [
+        TimeStamp.seconds(0).range(TimeStamp.seconds(100)),
+        TimeStamp.seconds(200).range(TimeStamp.seconds(300)),
+      ],
+    );
+    expect(usage.channels.map(({ key }) => key)).toEqual([written.key, empty.key]);
+    const [first, second] = usage.channels;
+    expect(first.size.valueOf()).toBeGreaterThan(0);
+    expect(first.deleted.valueOf()).toEqual(0);
+    expect(first.stored?.start).toEqual(TimeStamp.seconds(1));
+    expect(second.size.valueOf()).toEqual(0);
+    expect(second.stored).toBeUndefined();
+    expect(usage.timeRanges.map((s) => s.valueOf())).toEqual([
+      first.size.valueOf() + usage.clocks.size.valueOf(),
+      0,
+    ]);
+    expect(usage.unread).toHaveLength(0);
+  });
+  test("Client - every channel by default, and none for an empty list", async () => {
+    const dataCh = await newStoredChannel(client);
+    const all = await client.diskUsage();
+    expect(all.channels.map(({ key }) => key)).toContain(dataCh.key);
+    const none = await client.diskUsage([], [TimeRange.MAX]);
+    expect(none.channels).toHaveLength(0);
+    expect(none.timeRanges.map((s) => s.valueOf())).toEqual([0]);
   });
 });

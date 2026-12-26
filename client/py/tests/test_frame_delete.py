@@ -17,7 +17,10 @@ import synnax as sy
 from alamos import NOOP
 from synnax.framer import Deleter
 from tests.channel import create_stored
+from x.strings import random_name
 from x.telem import seconds_linspace
+
+SECOND = sy.TimeSpan.SECOND
 
 
 @pytest.mark.framer
@@ -118,6 +121,64 @@ class TestDeleter:
             w.commit()
 
         assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [4.0, 5.0]
+
+    def test_keep_ranges(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should keep the samples in ranges, and preview what the delete takes"""
+        ch = stored_channel
+        # A time of its own, because the ranges of the other tests stay in the Core.
+        start = sy.Timestamp.now()
+        ch.write(start, np.arange(10.0), time=[start + i * SECOND for i in range(10)])
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=sy.TimeRange(start + 4 * SECOND, start + 6 * SECOND),
+        )
+        tr = sy.TimeRange(start, start + 8 * SECOND)
+
+        preview = client.preview_delete(ch, tr)
+        assert [(r.key, r.name) for r in preview.ranges] == [(rng.key, rng.name)]
+        assert preview.ranges[0].size == preview.in_ranges > 0
+        assert preview.size > preview.in_ranges
+        assert preview.hidden_ranges == 0
+        kept = client.preview_delete([ch.name], tr, keep_ranges=True)
+        assert kept.ranges == []
+        assert kept.in_ranges == 0
+        assert 0 < kept.size < preview.size
+        assert ch.read(sy.TimeRange.MAX).to_numpy().size == 10
+
+        client.delete(ch, tr, keep_ranges=True)
+        assert ch.read(sy.TimeRange.MAX).to_numpy().tolist() == [4.0, 5.0, 8.0, 9.0]
+
+
+@pytest.mark.framer
+class TestDiskUsage:
+    def test_channels(self, client: sy.Synnax) -> None:
+        """Should return the usage of each channel, named by its key or its name, and
+        the size in each time range"""
+        written, empty = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
+        written.write(0, np.arange(10.0), time=seconds_linspace(1, count=10))
+        usage = client.disk_usage(
+            [empty.key, written.name],
+            [sy.TimeRange(0, 100 * SECOND), (200 * SECOND, 300 * SECOND)],
+        )
+        assert [ch.key for ch in usage.channels] == [written.key, empty.key]
+        first, second = usage.channels
+        assert first.size >= 80
+        assert first.deleted == 0
+        assert first.stored is not None
+        assert first.stored.start == sy.Timestamp(1 * SECOND)
+        assert second.size == 0
+        assert second.stored is None
+        assert usage.time_ranges == [first.size + usage.clocks.size, 0]
+        assert usage.unread == []
+
+    def test_every_channel(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
+        """Should return the usage of every channel by default, and of none for an
+        empty list"""
+        keys = [ch.key for ch in client.disk_usage().channels]
+        assert stored_channel.key in keys
+        none = client.disk_usage([], [sy.TimeRange.MAX])
+        assert none.channels == []
+        assert none.time_ranges == [0]
 
 
 @pytest.mark.framer

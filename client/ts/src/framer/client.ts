@@ -18,6 +18,7 @@ import {
   type CrudeTimeStamp,
   errors,
   MultiSeries,
+  Size,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
@@ -30,7 +31,7 @@ import {
   channelsOfWrite,
   type CrudeSamples,
 } from "@/framer/adapter";
-import { Deleter } from "@/framer/deleter";
+import { Deleter, type DeleteOptions, splitLookups } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
@@ -41,6 +42,12 @@ import {
   type ReadShape,
 } from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
+import {
+  type DeletePreview,
+  type DiskUsage,
+  diskUsageRequestZ,
+  diskUsageZ,
+} from "@/framer/types.gen";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
 
@@ -398,11 +405,53 @@ export class Client {
    * permanent. In a video channel, a delete keeps the frames that the first frame after
    * the time range needs, back to its keyframe.
    */
-  async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
-    const lookups = channel.lookups(channels);
-    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
-    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
-    const bounds = new TimeRange(timeRange);
-    return await this.deleter.delete({ keys, names, bounds });
+  async delete(
+    channels: channel.Params,
+    timeRange: CrudeTimeRange,
+    options?: DeleteOptions,
+  ): Promise<void> {
+    await this.deleter.delete(channels, timeRange, options);
+  }
+
+  /**
+   * @returns what {@link Client.delete} would take with the same arguments: the size of
+   * the samples, the disk space that comes back, and the ranges that lose samples. It
+   * deletes nothing. The sizes are estimates, because the Core reads no samples for
+   * them.
+   */
+  async previewDelete(
+    channels: channel.Params,
+    timeRange: CrudeTimeRange,
+    options?: DeleteOptions,
+  ): Promise<DeletePreview> {
+    return await this.deleter.preview(channels, timeRange, options);
+  }
+
+  /**
+   * @returns the disk space that the samples of the given channels use, and their size
+   * in each of the time ranges.
+   * @param channels - The channels to measure. Defaults to every channel that the user
+   * can read.
+   * @param timeRanges - The time ranges to measure. Defaults to all time.
+   */
+  async diskUsage(
+    channels?: channel.Params,
+    timeRanges: CrudeTimeRange[] = [],
+  ): Promise<DiskUsage> {
+    const { keys, names } = splitLookups(channels ?? []);
+    if (channels != null && keys.length === 0 && names.length === 0)
+      // The Core reads a request with no channels as one for every channel.
+      return {
+        channels: [],
+        clocks: { size: Size.ZERO, deleted: Size.ZERO },
+        timeRanges: timeRanges.map(() => Size.ZERO),
+        unread: [],
+      };
+    return await this.cfg.unary.send(
+      "/frame/disk-usage",
+      { keys, names, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
+      diskUsageRequestZ,
+      diskUsageZ,
+    );
   }
 }

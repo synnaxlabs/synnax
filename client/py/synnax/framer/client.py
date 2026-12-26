@@ -40,6 +40,7 @@ from synnax.framer.frame import (
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
+from synnax.framer.usage import DeletePreview, DiskUsage, DiskUsageRequest, Usage
 from synnax.framer.writer import (
     AsyncWriter,
     CrudeWriterMode,
@@ -49,10 +50,12 @@ from synnax.framer.writer import (
 )
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeRange,
     CrudeTimeSpan,
     CrudeTimestamp,
     MultiSeries,
     Reduction,
+    Size,
     StrideReduction,
     TimeRange,
     TimeSpan,
@@ -687,7 +690,13 @@ class Client:
         await s._open()
         return s
 
-    def delete(self, channels: channel.Params, tr: TimeRange) -> None:
+    def delete(
+        self,
+        channels: channel.Params,
+        tr: CrudeTimeRange,
+        *,
+        keep_ranges: bool = False,
+    ) -> None:
         """
         delete deletes data in the specified channels in the specified time range.
         The time range is start-inclusive and end-exclusive. Deleting all data in a
@@ -696,8 +705,59 @@ class Client:
         time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
+        :param keep_ranges: keeps the data inside every range, also a range that the
+            user cannot see.
         """
-        self._deleter.delete(channels, tr)
+        self._deleter.delete(channels, tr, keep_ranges=keep_ranges)
+
+    def preview_delete(
+        self,
+        channels: channel.Params,
+        tr: CrudeTimeRange,
+        *,
+        keep_ranges: bool = False,
+    ) -> DeletePreview:
+        """
+        Returns what delete would take with the same arguments, and deletes nothing. The
+        sizes are estimates, because the Core reads no samples for them.
+        :param channels: channels the delete would take data from.
+        :param tr: time range the delete would take data from.
+        :param keep_ranges: true for a delete that keeps the data inside every range.
+        :returns: the size of the data, the disk space that comes back, and the ranges
+            that lose data.
+        """
+        return self._deleter.preview(channels, tr, keep_ranges=keep_ranges)
+
+    def disk_usage(
+        self,
+        channels: channel.Params | None = None,
+        time_ranges: Sequence[CrudeTimeRange] = (),
+    ) -> DiskUsage:
+        """
+        Returns the disk space that the data of channels uses.
+        :param channels: channels to measure. By default, every channel that the user
+            can read.
+        :param time_ranges: time ranges to measure. By default, all time.
+        :returns: the usage of each channel, and the size in each time range.
+        """
+        refs = [] if channels is None else channel.lookups(channels)
+        if channels is not None and len(refs) == 0:
+            # The Core reads a request with no channels as one for every channel.
+            return DiskUsage(
+                channels=[],
+                clocks=Usage(size=Size(0), deleted=Size(0)),
+                time_ranges=[Size(0) for _ in time_ranges],
+                unread=[],
+            )
+        return self._unary_client.send(
+            "/frame/disk-usage",
+            DiskUsageRequest(
+                keys=[r for r in refs if not isinstance(r, str)],
+                names=[r for r in refs if isinstance(r, str)],
+                time_ranges=[TimeRange(tr) for tr in time_ranges],
+            ),
+            DiskUsage,
+        )
 
 
 def _warn_streamer_keep_alive(
