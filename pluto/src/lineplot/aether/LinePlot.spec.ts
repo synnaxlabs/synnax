@@ -1292,29 +1292,34 @@ describe("LinePlot tracks", () => {
     });
     p.render();
     p.render();
-    // Fifteen ticks fit the plot, so they step by 0.5. Fourteen fit once a strip takes
-    // 28 pixels, so they step by 1, and the labels narrow by a character.
+    // Fourteen ticks fit beside a strip of 28 pixels, so they step by 1. Fifteen fit
+    // once the strip goes, so they step by 0.5, and the labels widen by two characters.
     const tickSpacing = Math.floor(box.height(p.region()) / 15);
+    strip.mockImplementation(stripOf(28));
+    p.plot.requestRender("layout");
+    p.render();
+    p.render();
     p.set(["x1", "y1"], lineplot.YAxis.TYPE, {
       location: "left",
-      bounds: { lower: 0, upper: 10 },
+      bounds: { lower: 100, upper: 110 },
       manualBounds: { lower: true, upper: true },
       tickSpacing,
     });
     p.render();
     p.render();
-    const wide = p.plot.state.tracks[Y1].ticks;
-    strip.mockImplementation(stripOf(28));
+    const narrow = p.plot.state.tracks[Y1].ticks;
+    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    strip.mockImplementation(stripOf(0));
     p.plot.requestRender("tool");
     p.render();
     expect(p.asked()).toEqual(["layout"]);
     p.render();
     expect(p.asked()).toEqual(["layout"]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow);
     p.render();
     expect(p.asked()).toEqual([]);
-    expect(p.plot.state.tracks[Y1].ticks).toBe(wide - canvasTest.GLYPH_WIDTH);
-    expect(p.plot.state.tracks[STRIP].size).toBe(28);
+    expect(p.plot.state.tracks[Y1].ticks).toBe(narrow + 2 * canvasTest.GLYPH_WIDTH);
+    expect(p.plot.state.tracks[STRIP].size).toBe(0);
   });
 
   it("should keep the tracks in a frame that draws only tools", () => {

@@ -232,15 +232,12 @@ class LinearTickFactory implements TickFactory {
 
     const count = calcTickCount(size, this.props.tickSpacing);
     const ticks = this.d3Scale.ticks(count);
+    const step = Math.abs(domain.upper - domain.lower) / count;
     this.currTicks = ticks.map((tick) => ({
-      label: this.tickLabel(tick),
+      label: linearTickLabel(tick, step),
       position: this.d3Scale(tick),
     }));
     return this.currTicks;
-  }
-
-  tickLabel(value: number): string {
-    return value.toString();
   }
 }
 
@@ -272,6 +269,22 @@ class RelativeTickFactory implements TickFactory {
     return ticks;
   }
 }
+
+// The most significant digits that tell two float64 values apart.
+const MAX_DIGITS = 17;
+
+// linearTickLabel labels value to the digits that a multiple of step needs, which drops
+// float noise: "5e-31" for 4.9999999999999995e-31. d3 can halve the step it is asked
+// for, so the label keeps one digit past the first digit of step.
+const linearTickLabel = (value: number, step: number): string => {
+  if (value === 0) return "0";
+  const digits = exponentOf(value) - exponentOf(step) + 2;
+  const precision = Math.min(Math.max(digits, 1), MAX_DIGITS);
+  return Number(value.toPrecision(precision)).toString();
+};
+
+// exponentOf returns the power of ten of the first digit of value.
+const exponentOf = (value: number): number => Math.floor(Math.log10(Math.abs(value)));
 
 // anchorLabel labels a date with its day and its time, to the finest unit that is not
 // zero: "Nov 18 10:00", "Nov 18 10:00:30", "Nov 18 10:00:30.25".
