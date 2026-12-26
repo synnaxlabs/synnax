@@ -317,6 +317,24 @@ class TestToDF:
                 {2: []},
                 id="text with no samples",
             ),
+            # A limit reduces the time that a read names, and keeps every text.
+            pytest.param(
+                sy.Frame([1, 2], [_stamps([10, 30], step=2), _values(["a", "b", "c"])]),
+                {1: [10, 30, None], 2: ["a", "b", "c"]},
+                id="reduced time beside a text",
+            ),
+            pytest.param(
+                sy.Frame(
+                    [1, 2, 3],
+                    [
+                        _stamps([10, 30], step=2),
+                        _values([1.0, 3.0], step=2),
+                        _values(["a", "b", "c"]),
+                    ],
+                ),
+                {1: [10, 30, None], 2: [1.0, 3.0, None], 3: ["a", "b", "c"]},
+                id="reduced time and samples beside a text",
+            ),
         ],
     )
     def test_range_index(
