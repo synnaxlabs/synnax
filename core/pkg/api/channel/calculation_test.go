@@ -102,13 +102,7 @@ var _ = Describe("Calculated channels", func() {
 	It("Should keep the output of a calculation in a virtual retrieve", func(
 		ctx SpecContext,
 	) {
-		stored := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &stored)
-		})).To(Succeed())
+		stored := createStored(ctx, telem.TimestampT)
 		output := doubled(ctx, createChannel(ctx, telem.Float32T))
 		keys := func(virtual bool) channel.Keys {
 			GinkgoHelper()

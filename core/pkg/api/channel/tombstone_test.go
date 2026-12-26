@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -29,167 +28,178 @@ import (
 )
 
 var _ = Describe("Tombstone", func() {
+	tombstones := func(ctx SpecContext, ch channel.Key) []channel.Tombstone {
+		GinkgoHelper()
+		var held []channel.Tombstone
+		Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch)),
+			&held).
+			Exec(ctx, db)).To(Succeed())
+		return held
+	}
+
 	It("Should delete a channel that a schematic shows and keep its path", func(
 		ctx SpecContext,
 	) {
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		proj := project.Project{Name: "tombstone"}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := channelSvc.NewWriter(tx).Create(ctx, &ch); err != nil {
-				return err
-			}
-			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-				return err
-			}
-			value.Channel = ch.Key()
-			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-				Name:    "pid",
-				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			})
-		})).To(Succeed())
+		ch := createChannel(ctx, telem.Float32T)
+		createDisplay(ctx, ch.Key())
 		grantOn(
 			ctx,
 			author.ResourceID(),
 			[]access.Action{access.ActionDelete},
-			channel.ResourceID(ch.Key()),
+			ch.ResourceID(),
 		)
 		MustSucceed(deleteChannels(
 			AuthedCtx(ctx, author),
 			apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}},
 		))
-		var tombstones []channel.Tombstone
-		Expect(gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
-			Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())),
-			&tombstones).
-			Exec(ctx, db)).To(Succeed())
-		Expect(tombstones).To(ConsistOf(HaveField("Name", ch.Name)))
+		Expect(tombstones(ctx, ch.Key())).To(ConsistOf(HaveField("Name", ch.Name)))
 	})
 
-	Describe("Create at the path of a deleted channel", func() {
-		var (
-			dead channel.Channel
-			sch  schematic.Schematic
-			u    user.User
+	// taker puts a channel at the path of dead for the subject, and returns its key.
+	type taker = func(ctx SpecContext) (channel.Key, error)
+
+	byCreate := func(ctx SpecContext, u user.User) (channel.Channel, taker) {
+		dead := createChannel(ctx, telem.Float32T)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{access.ActionCreate},
+			resource.ID{Type: resource.TypeChannel},
 		)
-		BeforeEach(func(ctx SpecContext) {
-			dead = createChannel(ctx, telem.Float32T)
-			proj := project.Project{Name: "heal"}
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = dead.Key()
-			sch = schematic.Schematic{
-				Name: "pid",
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-					return err
-				}
-				sch.Project = &proj.Key
-				if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
-					return err
-				}
-				return channelSvc.NewWriter(tx).Delete(ctx, dead.Key(), false)
-			})).To(Succeed())
-			u = CreateUser(ctx, db, layer)
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionCreate},
-				resource.ID{Type: resource.TypeChannel},
-			)
-		})
-		create := func(ctx SpecContext) (apichannel.CreateResponse, error) {
-			return createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
+		return dead, func(ctx SpecContext) (channel.Key, error) {
+			res, err := createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
 				Channels: []apichannel.Channel{{
 					Name:     dead.Name,
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}},
 			})
+			if err != nil {
+				return 0, err
+			}
+			Expect(res.Channels).To(HaveLen(1))
+			return res.Channels[0].Key, nil
 		}
-		held := func(ctx SpecContext) channel.Key {
-			GinkgoHelper()
-			var stored schematic.Schematic
-			Expect(layer.Schematic.NewRetrieve().
-				Where(schematic.MatchKeys(sch.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			value, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
-			Expect(ok).To(BeTrue())
-			return value.Channel
-		}
-		// expectRefused checks that a refused create left no channel at the path and
-		// moved no link.
-		expectRefused := func(ctx SpecContext) {
-			GinkgoHelper()
-			var atPath []channel.Channel
-			Expect(channelSvc.NewRetrieve().
-				Where(channel.MatchNames(dead.Name)).
-				Entries(&atPath).
-				Exec(ctx, db)).To(Succeed())
-			Expect(atPath).To(BeEmpty())
-			Expect(held(ctx)).To(Equal(dead.Key()))
-		}
+	}
 
-		It(
-			"Should move a display to the new channel when the subject can update it",
-			func(ctx SpecContext) {
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionUpdate},
-					sch.ResourceID(),
-				)
-				res := MustSucceed(create(ctx))
-				Expect(res.Channels).To(HaveLen(1))
-				Expect(held(ctx)).To(Equal(res.Channels[0].Key))
+	byMove := func(ctx SpecContext, u user.User) (channel.Channel, taker) {
+		g := createChannelGroup(ctx, UniqueChannelName())
+		dead := createChannel(ctx, telem.Float32T)
+		putIn(ctx, g, &dead)
+		live := createNamedChannel(ctx, dead.Name, telem.Float32T)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{
+				access.ActionRetrieve,
+				access.ActionUpdate,
+				access.ActionDelete,
 			},
+			g.ResourceID(),
+			dead.ResourceID(),
+			live.ResourceID(),
 		)
+		return dead, func(ctx SpecContext) (channel.Key, error) {
+			_, err := dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+				Key: live.Key(),
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"group"},
+					Value: g.Key.String(),
+				})},
+			})
+			return live.Key(), err
+		}
+	}
 
-		It(
-			"Should name a display that the subject can retrieve in a refused create",
-			func(ctx SpecContext) {
-				GrantRetrieve(ctx, db, layer, u, sch.ResourceID())
-				Expect(create(ctx)).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						"%s cannot %s %s",
+	DescribeTableSubtree(
+		"Taking the path of a deleted channel that a schematic shows",
+		func(open func(SpecContext, user.User) (channel.Channel, taker)) {
+			var (
+				u    user.User
+				dead channel.Channel
+				sch  schematic.Schematic
+				take taker
+				// before is each channel with the name of dead once dead is deleted.
+				before []channel.Channel
+			)
+			named := func(ctx SpecContext) (chs []channel.Channel) {
+				GinkgoHelper()
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(dead.Name)).
+					Entries(&chs).
+					Exec(ctx, db)).To(Succeed())
+				return chs
+			}
+			shown := func(ctx SpecContext) channel.Key {
+				GinkgoHelper()
+				var stored schematic.Schematic
+				Expect(layer.Schematic.NewRetrieve().
+					Where(schematic.MatchKeys(sch.Key)).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				value, ok := stored.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
+				Expect(ok).To(BeTrue())
+				return value.Channel
+			}
+			BeforeEach(func(ctx SpecContext) {
+				u = CreateUser(ctx, db, layer)
+				dead, take = open(ctx, u)
+				sch = createDisplay(ctx, dead.Key())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, dead.Key(), false)
+				})).To(Succeed())
+				before = named(ctx)
+				Expect(tombstones(ctx, dead.Key())).To(HaveLen(1))
+			})
+			// expectRefused checks that a refused take moved no channel and no link.
+			expectRefused := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(named(ctx)).To(Equal(before))
+				Expect(shown(ctx)).To(Equal(dead.Key()))
+			}
+
+			It(
+				"Should move the schematic to the channel when the subject can update it",
+				func(ctx SpecContext) {
+					grantOn(
+						ctx,
+						u.ResourceID(),
+						[]access.Action{access.ActionUpdate},
+						sch.ResourceID(),
+					)
+					key := MustSucceed(take(ctx))
+					Expect(shown(ctx)).To(Equal(key))
+					Expect(retrieveChannel(ctx, key).Group).To(Equal(dead.Group))
+					Expect(tombstones(ctx, dead.Key())).To(BeEmpty())
+				},
+			)
+
+			It("Should name a schematic that the subject can retrieve but not update",
+				func(ctx SpecContext) {
+					GrantRetrieve(ctx, db, layer, u, sch.ResourceID())
+					Expect(take(ctx)).Error().To(deniedOn(
 						u.ResourceID(),
 						access.ActionUpdate,
 						sch.ResourceID(),
-					)),
-				))
-				expectRefused(ctx)
-			},
-		)
+					))
+					expectRefused(ctx)
+				})
 
-		It(
-			"Should name no record when the subject cannot retrieve the display",
-			func(ctx SpecContext) {
-				Expect(create(ctx)).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(fmt.Sprintf(
-						"%s cannot update a record that it cannot retrieve: %s",
-						u.ResourceID(),
-						access.ErrDenied,
-					)),
-				))
-				expectRefused(ctx)
-			},
-		)
-	})
+			It("Should name no record when the subject cannot retrieve the schematic",
+				func(ctx SpecContext) {
+					Expect(take(ctx)).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(fmt.Sprintf(
+							"%s cannot update a record that it cannot retrieve: %s",
+							u.ResourceID(),
+							access.ErrDenied,
+						)),
+					))
+					expectRefused(ctx)
+				})
+		},
+		Entry("by a create", byCreate),
+		Entry("by a move", byMove),
+	)
 })
