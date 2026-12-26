@@ -896,17 +896,7 @@ func (s *Symbol) resolvePath(
 	}
 	switch {
 	case member != nil && channel != nil:
-		clash := &pathClashError{Path: path, Module: n.Head}
-		if variable != nil {
-			clash = &pathClashError{
-				Path:     path,
-				Variable: strings.TrimSuffix(path, "."+tail),
-			}
-		}
-		if param != nil {
-			clash = &pathClashError{Path: path, Parameter: n.Head}
-		}
-		return nil, codes.PathClash.Mark(clash)
+		return nil, codes.PathClash.Mark(newPathClashError(n, param, variable, tail))
 	case member != nil:
 		if module != nil && !opts.suppressUsage {
 			module.Used = true
@@ -930,6 +920,26 @@ func (s *Symbol) resolvePath(
 		keyword: keyword,
 		before:  n.Before,
 	})
+}
+
+// newPathClashError returns the error of n, a name of both a channel and a member of
+// param, of variable at tail, or of a module when both are nil.
+func newPathClashError(
+	n parser.Name,
+	param,
+	variable *Symbol,
+	tail string,
+) *pathClashError {
+	clash := &pathClashError{Path: n.String()}
+	switch {
+	case param != nil:
+		clash.Parameter = n.Head
+	case variable != nil:
+		clash.Variable = strings.TrimSuffix(clash.Path, "."+tail)
+	default:
+		clash.Module = n.Head
+	}
+	return clash
 }
 
 // findModule returns the import alias that name refers to from s. Only an import makes
@@ -1258,17 +1268,16 @@ func (s *Symbol) resolveLexical(
 	opts resolveOpts,
 	origin *Symbol,
 ) (*Symbol, error) {
-	if child := s.FindChild(name); child != nil {
-		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
-			if child.Kind == KindModuleAlias && !opts.suppressUsage {
-				child.Used = true
-			}
-			// A second name for a parameter is the parameter.
-			if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
-				return child.Origin, nil
-			}
-			return child, nil
+	if child := s.FindChild(name); child != nil &&
+		(opts.includeInternal || (!child.Internal && child.Kind != KindModule)) {
+		if child.Kind == KindModuleAlias && !opts.suppressUsage {
+			child.Used = true
 		}
+		// A second name for a parameter is the parameter.
+		if !opts.declared && child.Origin != nil && child.Origin.IsBodyInput() {
+			return child.Origin, nil
+		}
+		return child, nil
 	}
 	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
 		return sym, err
