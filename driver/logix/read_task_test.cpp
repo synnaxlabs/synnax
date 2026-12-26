@@ -18,9 +18,13 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/logix/controller/controller.h"
+#include "client/cpp/logix/controller/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/testutil/testutil.h"
@@ -35,6 +39,41 @@
 #include "driver/outbox/testutil/testutil.h"
 
 namespace driver::logix {
+namespace {
+using RetrieveRequest = ::api::logix_controller::pb::RetrieveRequest;
+using RetrieveResponse = ::api::logix_controller::pb::RetrieveResponse;
+
+/// @brief what a Core answers when a task retrieves its controller.
+struct CoreAnswer {
+    synnax::logix::controller::Controller controller;
+    x::errors::Error err;
+};
+
+/// @brief a transport that sends each retrieve of a controller the same answer, which a
+/// test may change between two reads.
+class AnswerClient final : public synnax::logix::controller::RetrieveClient {
+    std::shared_ptr<const CoreAnswer> answer;
+
+public:
+    explicit AnswerClient(std::shared_ptr<const CoreAnswer> answer):
+        answer(std::move(answer)) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
+        if (this->answer->err) return {RetrieveResponse(), this->answer->err};
+        auto [pb, err] = this->answer->controller.to_proto();
+        RetrieveResponse res;
+        *res.add_controllers() = std::move(pb);
+        return {std::move(res), err};
+    }
+};
+}
+
 /// @brief a simulated controller, its record in the Core, and sources that read it.
 class LogixReadTest : public testing::Test {
 protected:
@@ -74,9 +113,21 @@ protected:
     std::string config_error(const std::string &path) {
         x::json::Parser parser(this->config);
         const ReadTaskConfig cfg(this->client, parser);
-        for (const auto &err: parser.error_json()["errors"])
+        const auto errors = parser.error_json();
+        for (const auto &err: errors.at("errors"))
             if (err["path"] == path) return err["message"];
         return "";
+    }
+
+    /// @brief takes the retrieves of controllers from the Core.
+    /// @returns the answer to each later retrieve, which starts as the stored record.
+    std::shared_ptr<CoreAnswer> replace_retrieves() {
+        auto answer = std::make_shared<CoreAnswer>(CoreAnswer{.controller = record});
+        this->client->logix.controllers = synnax::logix::controller::Client(
+            nullptr,
+            std::make_unique<AnswerClient>(answer)
+        );
+        return answer;
     }
 
     /// @returns a source of the config, which has started.
@@ -235,17 +286,43 @@ TEST_F(LogixReadTest, ControllerMoves) {
     this->controller.set<float>("Rate", 2.5F);
     const auto rate = create_stored_channel(*this->client);
     this->bind("Rate", rate);
+    const auto answer = this->replace_retrieves();
     const auto source = this->start_source();
     x::telem::Frame fr;
     ASSERT_NIL(source->read(this->breaker, fr).error);
-    this->record.address.port = moved.port();
-    ASSERT_NIL(this->client->logix.controllers.create(this->record));
+    answer->controller.address.port = moved.port();
     ASSERT_NIL(source->read(this->breaker, fr).error);
     EXPECT_EQ(fr.at<float>(rate.key, 0), 2.5F);
     this->controller.stop();
     ASSERT_OCCURRED_AS(source->read(this->breaker, fr).error, errors::UNREACHABLE);
     ASSERT_NIL(source->read(this->breaker, fr).error);
     EXPECT_EQ(fr.at<float>(rate.key, 0), 7.5F);
+}
+
+/// @brief it should reach the controller again at its last address while the Core is
+/// unavailable, and stop at any other error of the Core.
+TEST_F(LogixReadTest, CoreUnavailable) {
+    this->controller.set<float>("Rate", 2.5F);
+    const auto rate = create_stored_channel(*this->client);
+    this->bind("Rate", rate);
+    const auto answer = this->replace_retrieves();
+    const auto source = this->start_source();
+    x::telem::Frame fr;
+    ASSERT_NIL(source->read(this->breaker, fr).error);
+    answer->err = freighter::UNREACHABLE;
+    this->controller.stop();
+    ASSERT_OCCURRED_AS(source->read(this->breaker, fr).error, errors::UNREACHABLE);
+    this->controller.start();
+    ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(
+        source->read(this->breaker, fr).error,
+        std::chrono::seconds(20),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(fr.at<float>(rate.key, 0), 2.5F);
+    answer->err = x::errors::NOT_FOUND;
+    this->controller.stop();
+    ASSERT_OCCURRED_AS(source->read(this->breaker, fr).error, errors::UNREACHABLE);
+    ASSERT_OCCURRED_AS(source->read(this->breaker, fr).error, x::errors::NOT_FOUND);
 }
 
 /// @brief it should close its connections when it stops, and read again after another

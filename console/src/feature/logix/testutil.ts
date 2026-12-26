@@ -9,6 +9,8 @@
 
 import type { logix, rack, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { expect } from "vitest";
 
 /** Creates a rack for controllers on the live Core. The Core allows no other. */
 export const createRack = async (client: Synnax): Promise<rack.Rack> =>
@@ -28,3 +30,13 @@ export const createController = async (
     address: { host: "127.0.0.1", port: 44818 },
     ...fields,
   });
+
+/** Waits until a tag field is marked, and expects message in its tooltip. */
+export const expectTagError = async (
+  field: HTMLInputElement,
+  message: string,
+): Promise<void> => {
+  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"));
+  fireEvent.pointerOver(field, { pointerType: "mouse" });
+  expect((await screen.findByRole("tooltip")).textContent).toBe(message);
+};

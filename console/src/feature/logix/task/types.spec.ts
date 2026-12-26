@@ -14,7 +14,8 @@ import type * as z from "zod";
 
 import { Logix } from "@/feature/logix";
 
-const { deployReadConfigZ, deployWriteConfigZ } = Logix.Task;
+const { READ_SCHEMAS, WRITE_SCHEMAS, deployReadConfigZ, deployWriteConfigZ } =
+  Logix.Task;
 
 const createRead = (fields: Partial<Logix.Task.ReadChannel> = {}) =>
   logix.readChannelZ.parse({ key: id.create(), tag: "Rate", ...fields });
@@ -23,10 +24,18 @@ const createWrite = (fields: Partial<Logix.Task.WriteChannel> = {}) =>
   logix.writeChannelZ.parse({ key: id.create(), tag: "Rate", ...fields });
 
 const readIssues = (channels: Logix.Task.ReadChannel[]) =>
-  issuesOf(deployReadConfigZ.safeParse({ device: uuid.create(), channels }));
+  issuesOf(
+    deployReadConfigZ.safeParse(
+      READ_SCHEMAS.config.parse({ device: uuid.create(), channels }),
+    ),
+  );
 
 const writeIssues = (channels: Logix.Task.WriteChannel[]) =>
-  issuesOf(deployWriteConfigZ.safeParse({ device: uuid.create(), channels }));
+  issuesOf(
+    deployWriteConfigZ.safeParse(
+      WRITE_SCHEMAS.config.parse({ device: uuid.create(), channels }),
+    ),
+  );
 
 const issuesOf = ({ error }: z.ZodSafeParseResult<unknown>) =>
   (error?.issues ?? []).map(({ message, path }) => ({ message, path }));

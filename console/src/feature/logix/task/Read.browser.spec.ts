@@ -15,7 +15,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController } from "@/feature/logix/testutil";
+import { createController, expectTagError } from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   awaitTare,
@@ -199,7 +199,7 @@ describe("Logix read task form", () => {
     const draft = await createDraft(client, controller.key, [createChannel("")]);
     const { container } = await renderRead(draft.key);
     await clickFailedDeploy(container);
-    expect(await screen.findByText("Tag is required")).toBeTruthy();
+    await expectTagError(screen.getByLabelText("Tag"), "Tag is required");
     expect(await retrieveReads(controller.key)).toEqual([]);
   });
 

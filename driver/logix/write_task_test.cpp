@@ -73,7 +73,8 @@ protected:
     std::string config_error(const std::string &path) {
         x::json::Parser parser(this->config);
         const WriteTaskConfig cfg(this->client, parser);
-        for (const auto &err: parser.error_json()["errors"])
+        const auto errors = parser.error_json();
+        for (const auto &err: errors.at("errors"))
             if (err["path"] == path) return err["message"];
         return "";
     }

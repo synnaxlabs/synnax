@@ -15,7 +15,7 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController } from "@/feature/logix/testutil";
+import { createController, expectTagError } from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -150,7 +150,9 @@ describe("Logix write task form", () => {
     ]);
     const { container } = await renderWrite(draft.key);
     await clickFailedDeploy(container);
-    expect(await screen.findByText("Another channel writes the same tag")).toBeTruthy();
+    const [first, second] = screen.getAllByLabelText<HTMLInputElement>("Tag");
+    await expectTagError(second, "Another channel writes the same tag");
+    expect(first.getAttribute("aria-invalid")).not.toBe("true");
     expect(await retrieveWrites(controller.key)).toEqual([]);
   });
 });
