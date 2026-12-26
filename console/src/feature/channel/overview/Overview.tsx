@@ -48,7 +48,7 @@ const Newest = ({ ch }: ChannelProps): ReactElement | null => {
 };
 
 /** Drops the direction, so uses that all read show with no heading of their own. */
-const withoutDirection = ({ id }: channel.Use): UsedBy.Use => ({ id });
+const withoutDirection = ({ id }: UsedBy.Use): UsedBy.Use => ({ id });
 
 interface UsesProps extends ChannelProps {
   /** Shows between what feeds the channel and what uses it. */

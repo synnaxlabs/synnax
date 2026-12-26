@@ -225,6 +225,27 @@ describe("Channel.Overview", () => {
       expect(entry.tagName).toBe("DIV");
     });
 
+    it("should list a device that keeps the channel after its task moved under Used by", async () => {
+      const ch = await createChannel();
+      const { device, tsk } = await createLabJackRead(ch);
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const old = await createLabJack(rack.key);
+      await client.labjack.devices.dispatch(
+        old.key,
+        labjack.device.set({
+          path: ["ports", "analog_input"],
+          value: { AIN0: ch.key },
+        }),
+      );
+      await renderOverview(ch.key, { items: ITEMS });
+      const entry = await findEntry("Source", tsk.name);
+      await waitFor(() => expect(entry.textContent).toContain(device.name));
+      expect(entry.textContent).not.toContain(old.name);
+      const usedBy = within(await findSection("Used by"));
+      await usedBy.findByText(old.name);
+      expect(usedBy.queryByText("Written by")).toBeNull();
+    });
+
     it("should leave the device of its task out of Source and Used by", async () => {
       const ch = await createChannel();
       const { device, tsk } = await createLabJackRead(ch);
