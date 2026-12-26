@@ -369,10 +369,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 	)
 
 	// A document mid-edit can hold many open brackets. The rewrite must stay linear in
-	// the token count, so a broken program cannot stall the upgrade. The control has
-	// about as many tokens, but its brackets close, so a slow runner slows both alike.
-	// One scan to the end per open bracket takes at least 15 times as long as the
-	// control.
+	// the token count, so a broken program cannot stall the upgrade. The control has at
+	// least as many tokens, but its brackets close, so a slow runner slows both alike.
+	// A scan to the end from each open bracket takes many times as long.
 	DescribeTable("Should stay linear on brackets that never close",
 		func(src, want, control string) {
 			Expect(v4.SwapBrackets(src)).To(Equal(want))
