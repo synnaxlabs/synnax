@@ -27,6 +27,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -349,6 +351,74 @@ var _ = Describe("Links between projects", Ordered, func() {
 			Path:  []string{"project"},
 			Value: stand3.Key,
 		}))).To(crossedLink(icd.ResourceID(ic.Key), stand4))
+	})
+
+	Describe("NI devices", func() {
+		createChassis := func(ctx SpecContext, p *project.Key) chassis.Key {
+			GinkgoHelper()
+			c := chassis.Chassis{
+				Rack:         layer.Rack.EmbeddedKey,
+				Name:         "PXIe-1071",
+				Serial:       uuid.New().String(),
+				ResourceName: uuid.New().String(),
+				Model:        "PXIe-1071",
+				Project:      p,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			return c.Key
+		}
+		// saveDevice creates a device in the chassis in that reads port 0 into ch.
+		saveDevice := func(ctx SpecContext, in chassis.Key, ch channel.Channel) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.NI.Devices.NewWriter(tx).Create(ctx, &device.Device{
+					Rack:         layer.Rack.EmbeddedKey,
+					Name:         "PXI-6255",
+					Serial:       new(uuid.New().String()),
+					ResourceName: uuid.New().String(),
+					Model:        "PXI-6255",
+					Chassis:      &in,
+					AnalogInput: device.AnalogInputPorts{
+						Channels: map[uint16]channel.Key{0: ch.Key()},
+					},
+				})
+			})
+		}
+
+		It("Should refuse a port on a channel of another project", func(
+			ctx SpecContext,
+		) {
+			in := createChassis(ctx, &stand3.Key)
+			foreign := createChannel(ctx, &stand4.Key)
+			Expect(saveDevice(ctx, in, foreign)).
+				To(crossedLink(channel.ResourceID(foreign.Key()), stand4))
+			Expect(saveDevice(ctx, in, createChannel(ctx, &stand3.Key))).To(Succeed())
+			Expect(saveDevice(ctx, in, createChannel(ctx, nil))).To(Succeed())
+		})
+
+		It("Should refuse a chassis move away from the channels of its device", func(
+			ctx SpecContext,
+		) {
+			move := func(key chassis.Key, p project.Project) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.NI.Chassis.NewWriter(tx).Apply(
+						ctx,
+						key,
+						chassis.NewSetAction(chassis.SetPayload{
+							Path: []string{"project"}, Value: p.Key,
+						}),
+					)
+				})
+			}
+			wired, shared := createChassis(ctx, &stand3.Key), createChassis(ctx, nil)
+			ch := createChannel(ctx, &stand3.Key)
+			Expect(saveDevice(ctx, wired, ch)).To(Succeed())
+			Expect(saveDevice(ctx, shared, createChannel(ctx, nil))).To(Succeed())
+			Expect(move(wired, stand4)).
+				To(crossedLink(channel.ResourceID(ch.Key()), stand3))
+			Expect(move(shared, stand4)).To(Succeed())
+		})
 	})
 
 	It("Should let a range use the color of any project", func(ctx SpecContext) {

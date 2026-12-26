@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/control"
@@ -30,18 +31,36 @@ import (
 )
 
 var _ = Describe("Arc deploy check", func() {
-	It("Should record the deployed lists when the Core's Driver configures an Arc "+
-		"task", func(ctx SpecContext) {
+	DescribeTable("Should record the deployed lists when the Core's Driver "+
+		"configures an Arc task", func(ctx SpecContext, owned bool) {
 		n := testutil.NewNode(ctx)
 		l := layer.Start(ctx, n)
+		var owner *project.Key
+		if owned {
+			p := project.Project{Name: "stand_3"}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Project.NewWriter(tx).Create(ctx, &p)
+			})).To(Succeed())
+			owner = &p.Key
+		}
 		// The Core's own Driver runs Arc tasks on its rack, which is not the rack of
 		// the embedded Driver.
 		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
 			ctx,
 			fmt.Sprintf("Node %d", n.Identity.HostKey),
 		))
-		in := channel.Channel{Name: "dc_in", Virtual: true, DataType: telem.Float64T}
-		out := channel.Channel{Name: "dc_out", Virtual: true, DataType: telem.Float64T}
+		in := channel.Channel{
+			Name:     "dc_in",
+			Virtual:  true,
+			DataType: telem.Float64T,
+			Project:  owner,
+		}
+		out := channel.Channel{
+			Name:     "dc_out",
+			Virtual:  true,
+			DataType: telem.Float64T,
+			Project:  owner,
+		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := l.Channel.NewWriter(tx)
 			if err := w.Create(ctx, &in); err != nil {
@@ -50,7 +69,8 @@ var _ = Describe("Arc deploy check", func() {
 			return w.Create(ctx, &out)
 		})).To(Succeed())
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-			Name: "dc_automation",
+			Name:    "dc_automation",
+			Project: owner,
 			Source: arc.Source{Variant: arc.TextSource{
 				Text: text.Text{Raw: "dc_in * 2.0 -> dc_out"},
 			}},
@@ -85,5 +105,8 @@ var _ = Describe("Arc deploy check", func() {
 			g.Expect([2][]channel.Key{rec.Reads, rec.Writes}).
 				To(Equal([2][]channel.Key{{in.Key()}, {out.Key()}}))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
-	})
+	},
+		Entry("Core-wide", false),
+		Entry("in a project", true),
+	)
 })
