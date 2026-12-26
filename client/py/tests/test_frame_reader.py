@@ -477,7 +477,7 @@ class TestReader:
             {"d": None},
         ]
         payloads = [b"", b"\x00", b"\xff\xfe", b"synnax", bytes(range(256))]
-        strings = ["", "a", "héllo wörld", "it's", "x" * 1000]
+        strings = ["", "a", "naïve café", "it's", "x" * 1000]
         text: dict[sy.DataType, tuple[sy.Series, list[str]]] = {
             sy.DataType.STRING: (
                 sy.Series(strings, data_type=sy.DataType.STRING),
