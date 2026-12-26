@@ -34,13 +34,13 @@ from x.telem import CrudeSeries, seconds_linspace
 class TestWriteTime:
     """The time of a write, against a live Core. No index channel is named time."""
 
-    @pytest.mark.parametrize("grouped", [False, True])
-    def test_two_channels(self, client: sy.Synnax, grouped: bool) -> None:
+    @pytest.mark.parametrize("in_group", [False, True])
+    def test_two_channels(self, client: sy.Synnax, in_group: bool) -> None:
         """Should store the time of a write for each channel of the write, and of the
         time group."""
         a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         stamps = seconds_linspace(1, count=2)
-        groups = [[a.key, b.key]] if grouped else None
+        groups = [[a.key, b.key]] if in_group else None
         with client.open_writer(stamps[0], [a.key, b.key], time_groups=groups) as w:
             w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
             w.commit()
@@ -331,7 +331,9 @@ class TestWriter:
             w.commit()
         times = _times(client, ch)
         assert len(times) == 3
-        assert int(before) <= times[0] < times[-1] <= int(sy.Timestamp.now())
+        # The clock of the Core can be a little ahead of this one.
+        latest = sy.Timestamp.now() + sy.TimeSpan.SECOND
+        assert int(before) <= times[0] < times[-1] <= int(latest)
 
     def test_arrival_timed_refuses_given_times(
         self, stored_channel: sy.Channel, client: sy.Synnax
