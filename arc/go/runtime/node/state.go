@@ -12,8 +12,8 @@ package node
 import (
 	"fmt"
 	"math"
+	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -77,108 +77,83 @@ func New(inter ir.IR) (*ProgramState, error) {
 func (s *ProgramState) Node(key string) *State {
 	n := s.ir.Nodes.Get(key)
 	nd := &State{
-		params:       n.Inputs,
-		accumulated:  make([]inputEntry, len(n.Inputs)),
-		literal:      make([]bool, len(n.Inputs)),
-		inputSources: make([]*value, len(n.Inputs)),
-		isReference:  make([]bool, len(n.Inputs)),
-		nodeOutputs:  s.outputs,
-		progRev:      &s.rev,
+		params:  n.Inputs,
+		inputs:  make([]input, 0, len(n.Inputs)),
+		progRev: &s.rev,
 	}
-	nd.ir.inputs = make([]ir.Edge, len(n.Inputs))
-	nd.aligned.data = make([]telem.Series, len(n.Inputs))
-	nd.aligned.time = make([]telem.Series, len(n.Inputs))
-	hasEdgeFed := false
-	for i, p := range n.Inputs {
-		nd.aligned.time[i] = telem.Series{DataType: telem.TimestampT}
-		if s.bindInput(nd, key, i, p) {
-			hasEdgeFed = true
-		}
+	for _, p := range n.Inputs {
+		in := s.bindInput(key, p)
+		nd.edgeFed = nd.edgeFed || !in.reference && !in.literal
+		nd.inputs = append(nd.inputs, in)
 	}
 	// A node with no edge-fed data input never re-arms on its own; its trigger
 	// edges register as gating-only entries so each fire re-runs it exactly once.
 	// SY-4495: registering unconditionally would make multi-trigger nodes await
 	// fresh values on every trigger before running.
-	if !hasEdgeFed {
+	if !nd.edgeFed {
 		s.appendTriggerInputs(nd, n)
 	}
-	nd.rearm = s.rearmRules(n, nd.ir.inputs)
-	nd.stale = make([]bool, len(nd.ir.inputs))
-	nd.inputIndex = make(map[string]int, len(n.Inputs))
-	for i, p := range n.Inputs {
-		nd.inputIndex[p.Name] = i
-	}
-	nd.ir.outputs = lo.Map(n.Outputs, func(item types.Param, _ int) ir.Handle {
-		return ir.Handle{Node: key, Param: item.Name}
-	})
-	nd.outputCache = lo.Map(nd.ir.outputs, func(h ir.Handle, _ int) *value {
-		return s.outputs[h]
-	})
-	for i := range nd.literal {
-		if !nd.literal[i] && !nd.isReference[i] {
-			nd.edgeFed = true
-			break
-		}
+	for _, p := range n.Outputs {
+		nd.outputs = append(nd.outputs, s.outputs[ir.Handle{Node: key, Param: p.Name}])
 	}
 	return nd
 }
 
-// bindInput wires input i of the node to its source and reports whether an edge
-// feeds it data.
-func (s *ProgramState) bindInput(nd *State, key string, i int, p types.Param) bool {
+// bindInput returns the input p of the node at key, wired to its source.
+func (s *ProgramState) bindInput(key string, p types.Param) input {
 	target := ir.Handle{Node: key, Param: p.Name}
-	if p.Type.Kind == types.KindChan {
+	edge, found := s.ir.Edges.FindByTarget(target)
+	switch p.Type.Kind {
+	case types.KindChan:
 		// A channel input is a reference resolved by key in the host functions, not
 		// a value stream. It carries no data series and never gates execution.
-		nd.isReference[i] = true
-		if edge, found := s.ir.Edges.FindByTarget(target); found {
-			nd.ir.inputs[i] = edge
-			nd.inputSources[i] = s.outputs[edge.Source]
+		return input{
+			reference: true,
+			source:    s.outputs[edge.Source],
+			rearm:     s.rearmRule(key, edge.Source.Node),
 		}
-		return false
-	}
-	if p.Type.Kind == types.KindVarRef {
+	case types.KindVarRef:
 		// A var input names its variable's node in Type.Name. It binds that
 		// node's output slot directly: no edge, never gates or wakes.
-		nd.isReference[i] = true
 		src := ir.Handle{Node: p.Type.Name, Param: ir.DefaultOutputParam}
-		nd.ir.inputs[i] = ir.Edge{Source: src, Target: target}
-		nd.inputSources[i] = s.outputs[src]
-		return false
-	}
-	if edge, found := s.ir.Edges.FindByTarget(target); found {
-		nd.ir.inputs[i] = edge
-		nd.aligned.data[i] = telem.Series{
-			DataType: s.outputs[edge.Source].data.DataType,
+		return input{
+			reference: true,
+			source:    s.outputs[src],
+			rearm:     s.rearmRule(key, src.Node),
 		}
-		nd.inputSources[i] = s.outputs[edge.Source]
-		return true
 	}
-	src := ir.Handle{
-		Node:  "__default_" + key + "_" + p.Name,
-		Param: ir.DefaultOutputParam,
+	if found {
+		in := input{
+			source: s.outputs[edge.Source],
+			rearm:  s.rearmRule(key, edge.Source.Node),
+			time:   telem.Series{DataType: telem.TimestampT},
+		}
+		in.data.DataType = in.source.data.DataType
+		return in
 	}
-	nd.ir.inputs[i] = ir.Edge{Source: src, Target: target}
 	dt, ok := slotDataType(p.Type)
 	if !ok {
 		panic("arc: type " + p.Type.String() + " has no data type")
 	}
-	data := telem.NewSeriesFromAny(types.DecodeValue(p.Value, p.Type), dt)
-	time := telem.NewSeriesV[telem.TimeStamp](0)
-	nd.aligned.data[i] = data
-	nd.aligned.time[i] = time
-	nd.accumulated[i] = inputEntry{data: data, time: time}
-	nd.literal[i] = true
-	if _, exists := s.outputs[src]; !exists {
-		s.outputs[src] = &value{data: data, time: time}
+	configured := value{
+		data: telem.NewSeriesFromAny(types.DecodeValue(p.Value, p.Type), dt),
+		time: telem.NewSeriesV[telem.TimeStamp](0),
 	}
-	nd.inputSources[i] = s.outputs[src]
-	return false
+	return input{
+		literal: true,
+		source:  &configured,
+		taken:   configured,
+		data:    configured.data,
+		time:    configured.time,
+	}
 }
 
 // appendTriggerInputs registers the edges into the node that feed no declared input
 // as gating-only entries.
 func (s *ProgramState) appendTriggerInputs(nd *State, n ir.Node) {
+	// A node that feeds a register it reads by var ref is an entry one-shot:
+	// its trigger entries latch on Reset, matching the edge-fed read latch.
+	oneShot := s.writesVarRef(n)
 	for _, e := range s.ir.Edges {
 		if e.Target.Node != n.Key {
 			continue
@@ -186,38 +161,24 @@ func (s *ProgramState) appendTriggerInputs(nd *State, n ir.Node) {
 		if _, ok := n.Inputs.Get(e.Target.Param); ok {
 			continue
 		}
-		nd.ir.inputs = append(nd.ir.inputs, e)
-		nd.aligned.data = append(nd.aligned.data, telem.Series{})
-		nd.aligned.time = append(
-			nd.aligned.time,
-			telem.Series{DataType: telem.TimestampT},
-		)
-		nd.accumulated = append(nd.accumulated, inputEntry{})
-		nd.inputSources = append(nd.inputSources, s.outputs[e.Source])
-		nd.isReference = append(nd.isReference, false)
-		nd.literal = append(nd.literal, false)
-	}
-}
-
-// rearmRules selects the rearm rule of each input. Register reads re-arm on fresh
-// values; deref reads on post-entry values; self-write feeders on Reset only.
-func (s *ProgramState) rearmRules(n ir.Node, inputs []ir.Edge) []rearmRule {
-	rearm := make([]rearmRule, len(inputs))
-	for i := range inputs {
-		rearm[i] = s.registerRearmRule(n.Key, inputs[i])
-	}
-	// A node that feeds a register it reads by var ref is an entry one-shot:
-	// its trigger entries latch on Reset, matching the edge-fed read latch.
-	if s.writesVarRef(n) {
-		for i := len(n.Inputs); i < len(inputs); i++ {
-			rearm[i] = rearmOnReset
+		in := input{
+			source: s.outputs[e.Source],
+			rearm:  s.rearmRule(n.Key, e.Source.Node),
+			time:   telem.Series{DataType: telem.TimestampT},
 		}
+		if oneShot {
+			in.rearm = rearmOnReset
+		}
+		nd.inputs = append(nd.inputs, in)
+		nd.edgeFed = true
 	}
-	return rearm
 }
 
-func (s *ProgramState) registerRearmRule(key string, input ir.Edge) rearmRule {
-	srcNode, found := s.ir.Nodes.Find(input.Source.Node)
+// rearmRule selects the rearm rule of an input of the node at key that source feeds.
+// Register reads re-arm on fresh values; deref reads on post-entry values; self-write
+// feeders on Reset only.
+func (s *ProgramState) rearmRule(key, source string) rearmRule {
+	srcNode, found := s.ir.Nodes.Find(source)
 	if !found ||
 		(srcNode.Type != "variable" && srcNode.Type != "stateful_variable") {
 		return rearmAlways
@@ -250,12 +211,43 @@ func (s *ProgramState) hasEdge(source, target string) bool {
 	return false
 }
 
-type inputEntry struct {
-	data telem.Series
-	time telem.Series
-	// lastRev is the source value's revision when this entry was taken.
-	lastRev  uint64
+// input is one input of a node: where its values come from, and what the node took.
+type input struct {
+	// source is the value that the input reads, or nil when nothing feeds it.
+	source *value
+	// reference marks a channel or variable reference. It carries no data series and
+	// never gates execution.
+	reference bool
+	// literal marks an input fed by a configured value rather than an edge. A
+	// configured value has no time of its own.
+	literal bool
+	// rearm selects when the input fires again after it is consumed.
+	rearm rearmRule
+	// taken is the value last taken from source.
+	taken value
+	// consumed is true once the node ran on taken.
 	consumed bool
+	// stale marks an input whose series an earlier run consumed. It holds only its
+	// last sample until new data arrives.
+	stale bool
+	// data and time are the series that the last run read.
+	data, time telem.Series
+}
+
+// pending reports whether the input holds data that the node has not consumed.
+func (in *input) pending() bool {
+	return !in.reference && in.source != nil && in.source.data.Len() > 0 &&
+		(in.source.rev > in.taken.rev || !in.consumed)
+}
+
+// consume takes the current value of the source and marks it consumed.
+func (in *input) consume() {
+	in.taken, in.consumed = *in.source, true
+}
+
+// reset makes the input fire again on the value that its source holds now.
+func (in *input) reset() {
+	in.taken.rev, in.consumed = 0, false
 }
 
 // rearmRule selects when a consumed input re-arms and fires again.
@@ -275,36 +267,15 @@ const (
 // State provides node-specific access to state, handling input alignment and
 // output storage.
 type State struct {
-	ir struct {
-		inputs  []ir.Edge
-		outputs []ir.Handle
-	}
-	// inputIndex maps an input's parameter name to its position.
-	inputIndex map[string]int
-	// params holds the node's input params with their configured values.
+	// inputs are the declared inputs in order, then the trigger edges that gate a node
+	// with no edge-fed input.
+	inputs []input
+	// params are the declared inputs with their configured values.
 	params types.Params
-	// isReference marks inputs that are channel references rather than value
-	// streams. Reference inputs carry no data series and never gate execution.
-	isReference []bool
-	// literal marks inputs fed by a configured value rather than an edge. A
-	// configured value has no time of its own.
-	literal []bool
 	// edgeFed is true when an edge feeds at least one data input. Reset leaves the
 	// literals of such a node consumed, so only fresh edge data re-runs it.
 	edgeFed bool
-	// rearm[i] selects when a consumed input i fires again.
-	rearm []rearmRule
-	// stale[i] marks an input whose series an earlier run consumed. It holds only
-	// its last sample until new data arrives.
-	stale       []bool
-	accumulated []inputEntry
-	aligned     struct {
-		data []telem.Series
-		time []telem.Series
-	}
-	nodeOutputs  map[ir.Handle]*value
-	inputSources []*value
-	outputCache  []*value
+	outputs []*value
 	// progRev points at the owning ProgramState's write counter.
 	progRev *uint64
 }
@@ -325,7 +296,7 @@ func (s *State) Emit(ctx Context, paramIndex int) {
 // scheduler to propagate from.
 func (s *State) MarkFresh(paramIndex int) {
 	*s.progRev++
-	s.outputCache[paramIndex].rev = *s.progRev
+	s.outputs[paramIndex].rev = *s.progRev
 }
 
 // Reset re-arms the node's inputs when its stage is (re)activated, so a node
@@ -333,22 +304,20 @@ func (s *State) MarkFresh(paramIndex int) {
 // edge-fed input keeps what it consumed: re-arming one makes the node re-emit a
 // value it already emitted, which duplicates writes downstream.
 func (s *State) Reset(Context) {
-	for i := range s.accumulated {
-		switch s.rearm[i] {
+	for i := range s.inputs {
+		in := &s.inputs[i]
+		switch in.rearm {
 		case rearmOnFresh:
 		case rearmOnArrival:
 			s.absorbInput(i)
 		case rearmAlways:
-			if !s.literal[i] || s.edgeFed {
-				continue
+			if in.literal && !s.edgeFed {
+				in.reset()
 			}
-			s.accumulated[i].consumed = false
-			s.accumulated[i].lastRev = 0
 		case rearmOnReset:
-			s.accumulated[i].consumed = false
-			s.accumulated[i].lastRev = 0
+			in.reset()
 		default:
-			panic(fmt.Sprintf("unknown rearm rule %d", s.rearm[i]))
+			panic(fmt.Sprintf("unknown rearm rule %d", in.rearm))
 		}
 	}
 }
@@ -357,30 +326,22 @@ func (s *State) Reset(Context) {
 // the node should execute.
 func (s *State) RefreshInputs() (recalculate bool) {
 	hasDataInput, hasUnconsumed := false, false
-	for i := range s.ir.inputs {
-		if s.isReference[i] {
+	for i := range s.inputs {
+		in := &s.inputs[i]
+		if in.reference {
 			continue
 		}
 		hasDataInput = true
-		src := s.inputSources[i]
-		refreshed := src != nil && src.rev > s.accumulated[i].lastRev
-		s.stale[i] = !refreshed && s.accumulated[i].consumed
+		refreshed := in.source != nil && in.source.rev > in.taken.rev
+		in.stale = !refreshed && in.consumed
 		if refreshed {
-			consumed := false
-			if s.rearm[i] == rearmOnReset {
-				consumed = s.accumulated[i].consumed
-			}
-			s.accumulated[i] = inputEntry{
-				data:     src.data,
-				time:     src.time,
-				lastRev:  src.rev,
-				consumed: consumed,
-			}
+			in.taken = *in.source
+			in.consumed = in.consumed && in.rearm == rearmOnReset
 		}
-		if s.accumulated[i].data.Len() == 0 {
+		if in.taken.data.Len() == 0 {
 			return false
 		}
-		if !s.accumulated[i].consumed {
+		if !in.consumed {
 			hasUnconsumed = true
 		}
 	}
@@ -390,47 +351,43 @@ func (s *State) RefreshInputs() (recalculate bool) {
 	if !hasUnconsumed {
 		return false
 	}
-	for i := range s.ir.inputs {
-		if s.isReference[i] {
+	for i := range s.inputs {
+		in := &s.inputs[i]
+		if in.reference {
 			continue
 		}
-		data, time := s.accumulated[i].data, s.accumulated[i].time
-		if s.stale[i] {
-			if data.Len() > 1 {
-				data = data.Last()
+		in.data, in.time = in.taken.data, in.taken.time
+		if in.stale {
+			if in.data.Len() > 1 {
+				in.data = in.data.Last()
 			}
-			if time.Len() > 1 {
-				time = time.Last()
+			if in.time.Len() > 1 {
+				in.time = in.time.Last()
 			}
 		}
-		s.aligned.data[i] = data
-		s.aligned.time[i] = time
-		s.accumulated[i].consumed = true
+		in.consumed = true
 	}
 	return true
 }
 
 // InputStale reports whether the input at paramIndex was consumed by an earlier run.
 func (s *State) InputStale(paramIndex int) bool {
-	return paramIndex >= 0 && paramIndex < len(s.stale) && s.stale[paramIndex]
+	return paramIndex >= 0 && paramIndex < len(s.inputs) && s.inputs[paramIndex].stale
 }
 
 // RefSourced reports whether the reference input at paramIndex is edge-fed.
 func (s *State) RefSourced(paramIndex int) bool {
-	return paramIndex >= 0 && paramIndex < len(s.inputSources) &&
-		s.isReference[paramIndex] && s.inputSources[paramIndex] != nil
+	return paramIndex >= 0 && paramIndex < len(s.inputs) &&
+		s.inputs[paramIndex].reference && s.inputs[paramIndex].source != nil
 }
 
 // RefInput returns the current data of an edge-fed reference input, or an
 // empty series when the input is unedged.
 func (s *State) RefInput(paramIndex int) telem.Series {
-	if paramIndex >= 0 && paramIndex < len(s.inputSources) &&
-		s.isReference[paramIndex] {
-		if src := s.inputSources[paramIndex]; src != nil {
-			return src.data
-		}
+	if !s.RefSourced(paramIndex) {
+		return telem.Series{}
 	}
-	return telem.Series{}
+	return s.inputs[paramIndex].source.data
 }
 
 // StringInput returns the named input's current value: the referenced
@@ -501,92 +458,49 @@ func periodInput[T telem.NumericSample](v T, factor float64) T {
 // AbsorbInputs marks every data input consumed at its current source timestamp,
 // so only writes after this call re-fire the node.
 func (s *State) AbsorbInputs() {
-	for i := range s.ir.inputs {
+	for i := range s.inputs {
 		s.absorbInput(i)
 	}
 }
 
 // absorbInput marks input i consumed at its current source revision.
 func (s *State) absorbInput(i int) {
-	if s.isReference[i] {
-		return
-	}
-	src := s.inputSources[i]
-	if src == nil {
-		return
-	}
-	s.accumulated[i] = inputEntry{
-		data:     src.data,
-		time:     src.time,
-		lastRev:  src.rev,
-		consumed: true,
+	if in := &s.inputs[i]; !in.reference && in.source != nil {
+		in.consume()
 	}
 }
 
 // ConsumeInput returns input i's unconsumed data and its stamps, marking them consumed.
 // ok is false when input i is a reference or has no new data.
 func (s *State) ConsumeInput(i int) (data, time telem.Series, ok bool) {
-	if i < 0 || i >= len(s.ir.inputs) || s.isReference[i] {
+	if !s.InputFresh(i) {
 		return telem.Series{}, telem.Series{}, false
 	}
-	src := s.inputSources[i]
-	if src == nil || src.data.Len() == 0 {
-		return telem.Series{}, telem.Series{}, false
-	}
-	if src.rev <= s.accumulated[i].lastRev && s.accumulated[i].consumed {
-		return telem.Series{}, telem.Series{}, false
-	}
-	s.accumulated[i] = inputEntry{
-		data:     src.data,
-		time:     src.time,
-		lastRev:  src.rev,
-		consumed: true,
-	}
-	return src.data, src.time, true
+	in := &s.inputs[i]
+	in.consume()
+	return in.taken.data, in.taken.time, true
 }
 
 // InputFresh reports whether input i has unconsumed data, without consuming it.
 func (s *State) InputFresh(i int) bool {
-	if i < 0 || i >= len(s.ir.inputs) || s.isReference[i] {
-		return false
-	}
-	src := s.inputSources[i]
-	if src == nil || src.data.Len() == 0 {
-		return false
-	}
-	return src.rev > s.accumulated[i].lastRev || !s.accumulated[i].consumed
+	return i >= 0 && i < len(s.inputs) && s.inputs[i].pending()
 }
 
 // LastChanged returns the series of the most-recently-changed input, marking it
 // consumed for last-write-wins. ok is false when no input has new data.
 func (s *State) LastChanged() (telem.Series, bool) {
-	best, bestRev, found := -1, uint64(0), false
-	for i := range s.ir.inputs {
-		if s.isReference[i] {
-			continue
-		}
-		src := s.inputSources[i]
-		if src == nil || src.data.Len() == 0 {
-			continue
-		}
-		if src.rev <= s.accumulated[i].lastRev && s.accumulated[i].consumed {
-			continue
-		}
-		if !found || src.rev > bestRev {
-			best, bestRev, found = i, src.rev, true
+	var best *input
+	for i := range s.inputs {
+		in := &s.inputs[i]
+		if in.pending() && (best == nil || in.source.rev > best.source.rev) {
+			best = in
 		}
 	}
-	if !found {
+	if best == nil {
 		return telem.Series{}, false
 	}
-	src := s.inputSources[best]
-	s.accumulated[best] = inputEntry{
-		data:     src.data,
-		time:     src.time,
-		lastRev:  bestRev,
-		consumed: true,
-	}
-	return src.data, true
+	best.consume()
+	return best.taken.data, true
 }
 
 // TimeSourceIdx returns the index of the input a node copies its output timestamps
@@ -595,11 +509,11 @@ func (s *State) LastChanged() (telem.Series, bool) {
 // input up to a longer one.
 func (s *State) TimeSourceIdx() int {
 	best, bestLen := -1, int64(0)
-	for i := range s.ir.inputs {
+	for i := range s.inputs {
 		if !s.HasTime(i) {
 			continue
 		}
-		if l := s.aligned.data[i].Len(); l > bestLen {
+		if l := s.inputs[i].data.Len(); l > bestLen {
 			best, bestLen = i, l
 		}
 	}
@@ -609,8 +523,8 @@ func (s *State) TimeSourceIdx() int {
 // HasTime reports whether the input at paramIndex holds upstream timestamps a node
 // can copy. Literal and reference inputs never do: a configured value has no time.
 func (s *State) HasTime(paramIndex int) bool {
-	return !s.isReference[paramIndex] && !s.literal[paramIndex] &&
-		s.aligned.time[paramIndex].Len() > 0
+	in := &s.inputs[paramIndex]
+	return !in.reference && !in.literal && in.time.Len() > 0
 }
 
 // StampCycle overwrites the output's time series with a single sample of the
@@ -624,25 +538,23 @@ func (s *State) StampCycle(ctx Context, outputIdx int) {
 // InputTime returns the timestamp series for the input at the given parameter
 // index.
 func (s *State) InputTime(paramIndex int) telem.Series {
-	return s.aligned.time[paramIndex]
+	return s.inputs[paramIndex].time
 }
 
 // InitInput initializes an input's source output with dummy values.
 func (s *State) InitInput(paramIndex int, data, time telem.Series) {
-	if paramIndex >= 0 && paramIndex < len(s.ir.inputs) {
-		sourceHandle := s.ir.inputs[paramIndex].Source
-		if v, ok := s.nodeOutputs[sourceHandle]; ok {
-			v.data = data
-			v.time = time
-			*s.progRev++
-			v.rev = *s.progRev
-		}
+	if paramIndex < 0 || paramIndex >= len(s.inputs) {
+		return
+	}
+	if v := s.inputs[paramIndex].source; v != nil {
+		*s.progRev++
+		*v = value{data: data, time: time, rev: *s.progRev}
 	}
 }
 
 // Input returns the data series for the input at the given parameter index.
 func (s *State) Input(paramIndex int) telem.Series {
-	return s.aligned.data[paramIndex]
+	return s.inputs[paramIndex].data
 }
 
 // ErrInputNotFound is returned by ResolveInput when a node has no input param
@@ -653,8 +565,11 @@ var ErrInputNotFound = errors.New("input not found")
 // the node has no such param. Resolve at construction so wiring mistakes fail at
 // load.
 func (s *State) ResolveInput(name string) (int, error) {
-	idx, ok := s.inputIndex[name]
-	if !ok {
+	idx := slices.IndexFunc(
+		s.params,
+		func(p types.Param) bool { return p.Name == name },
+	)
+	if idx < 0 {
 		return 0, errors.Wrapf(ErrInputNotFound, "node has no input named %q", name)
 	}
 	return idx, nil
@@ -663,22 +578,22 @@ func (s *State) ResolveInput(name string) (int, error) {
 // Output returns a mutable pointer to the data series for the output at the
 // given parameter index.
 func (s *State) Output(paramIndex int) *telem.Series {
-	return &s.outputCache[paramIndex].data
+	return &s.outputs[paramIndex].data
 }
 
 // OutputTime returns a mutable pointer to the timestamp series for the output
 // at the given parameter index.
 func (s *State) OutputTime(paramIndex int) *telem.Series {
-	return &s.outputCache[paramIndex].time
+	return &s.outputs[paramIndex].time
 }
 
 // IsOutputTruthy reports whether the output at the given 0-based ordinal
 // is truthy. Out-of-range ordinals report false.
 func (s *State) IsOutputTruthy(outputIdx int) bool {
-	if outputIdx < 0 || outputIdx >= len(s.outputCache) {
+	if outputIdx < 0 || outputIdx >= len(s.outputs) {
 		return false
 	}
-	return isSeriesTruthy(s.outputCache[outputIdx].data)
+	return isSeriesTruthy(s.outputs[outputIdx].data)
 }
 
 func isSeriesTruthy(s telem.Series) bool {
