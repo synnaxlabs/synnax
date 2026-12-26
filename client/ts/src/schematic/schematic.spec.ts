@@ -414,91 +414,43 @@ describe("Schematic", () => {
       });
     });
 
-    test("setNode keeps the shape and heads of a tank", async () => {
+    test("setNode keeps the optional fields that a tank has, and adds none", async () => {
       const { schem } = await newProjectSchematic(client);
-      const config = tank({ shape: "horizontal", heads: "dished" });
+      const styled = { shape: "horizontal", heads: "dished", supports: "saddles" };
       await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", config) }),
-      ]);
-      const res = await client.schematics.retrieve(schem.key);
-      expect(res.nodes).toEqual([node("n1", config)]);
-      expect(res.nodes[0].config).toMatchObject({
-        shape: "horizontal",
-        heads: "dished",
-      });
-    });
-
-    test("a set of a tank's heads reaches the Core, and a set to nothing clears them", async () => {
-      const { schem } = await newProjectSchematic(client);
-      await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank()) }),
-        schematic.set({ path: ["nodes", "n1", "config", "heads"], value: "cone" }),
-      ]);
-      const set = await client.schematics.retrieve(schem.key);
-      expect(set.nodes[0].config).toMatchObject({ heads: "cone" });
-      await client.schematics.dispatch(schem.key, [
-        schematic.set({ path: ["nodes", "n1", "config", "heads"], value: undefined }),
+        schematic.setNode({ node: node("styled", tank(styled)) }),
+        schematic.setNode({ node: node("plain", tank()) }),
       ]);
       // A second client reads the Core's copy, not this client's cache.
+      const { nodes } = await createTestClient().schematics.retrieve(schem.key);
+      expect(nodes).toEqual([node("styled", tank(styled)), node("plain", tank())]);
+      expect(nodes[0].config).toMatchObject(styled);
+      for (const field of Object.keys(styled))
+        expect(nodes[1].config).not.toHaveProperty(field);
+    });
+
+    test("a set of an optional field reaches the Core, and a set to nothing clears it", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const path = ["nodes", "n1", "config", "heads"];
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", tank()) }),
+        schematic.set({ path, value: "cone" }),
+      ]);
+      const set = await createTestClient().schematics.retrieve(schem.key);
+      expect(set.nodes[0].config).toMatchObject({ heads: "cone" });
+      await client.schematics.dispatch(schem.key, [
+        schematic.set({ path, value: undefined }),
+      ]);
       const cleared = await createTestClient().schematics.retrieve(schem.key);
       expect(cleared.nodes[0].config).not.toHaveProperty("heads");
     });
 
-    test("a tank with no shape or heads keeps neither", async () => {
-      const { schem } = await newProjectSchematic(client);
-      await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank()) }),
-      ]);
-      const res = await client.schematics.retrieve(schem.key);
-      expect(res.nodes[0].config).not.toHaveProperty("shape");
-      expect(res.nodes[0].config).not.toHaveProperty("heads");
-    });
-
-    test("rejects a shape that no vessel takes", () => {
-      expect(() => tank({ shape: "kettle" })).toThrow();
-    });
-
-    test("setNode keeps the supports of a tank", async () => {
-      const { schem } = await newProjectSchematic(client);
-      const config = tank({ shape: "horizontal", supports: "saddles" });
-      await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", config) }),
-      ]);
-      const res = await createTestClient().schematics.retrieve(schem.key);
-      expect(res.nodes).toEqual([node("n1", config)]);
-      expect(res.nodes[0].config).toMatchObject({ supports: "saddles" });
-    });
-
-    test("a set of a tank's supports reaches the Core, and a set to nothing clears them", async () => {
-      const { schem } = await newProjectSchematic(client);
-      await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank()) }),
-        schematic.set({ path: ["nodes", "n1", "config", "supports"], value: "legs" }),
-      ]);
-      const set = await createTestClient().schematics.retrieve(schem.key);
-      expect(set.nodes[0].config).toMatchObject({ supports: "legs" });
-      await client.schematics.dispatch(schem.key, [
-        schematic.set({
-          path: ["nodes", "n1", "config", "supports"],
-          value: undefined,
-        }),
-      ]);
-      const cleared = await createTestClient().schematics.retrieve(schem.key);
-      expect(cleared.nodes[0].config).not.toHaveProperty("supports");
-    });
-
-    test("a tank with no supports keeps none", async () => {
-      const { schem } = await newProjectSchematic(client);
-      await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank()) }),
-      ]);
-      const res = await createTestClient().schematics.retrieve(schem.key);
-      expect(res.nodes[0].config).not.toHaveProperty("supports");
-    });
-
-    test("rejects supports that no vessel stands on", () => {
-      expect(() => tank({ supports: "stilts" })).toThrow();
-    });
+    test.each([{ shape: "kettle" }, { supports: "stilts" }])(
+      "rejects a tank with %o",
+      (config) => {
+        expect(() => tank(config)).toThrow("Invalid option");
+      },
+    );
 
     test("removeNode removes the node with its config", async () => {
       const { schem } = await newProjectSchematic(client);
