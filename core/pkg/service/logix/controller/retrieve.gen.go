@@ -48,6 +48,7 @@ type indexes struct {
 	readsChannel  *gorp.KeyReference[Key, *Controller, channel.Key]
 	writesChannel *gorp.KeyReference[Key, *Controller, channel.Key]
 	search        *gorp.SearchIndex[Key, *Controller]
+	sibling       *gorp.UniqueIndex[Key, *Controller, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -228,6 +229,29 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex("device", siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Controller records.
+func siblingOf(e *Controller) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Controller],
+) group.NamedTable[Key, *Controller] {
+	return group.NamedTable[Key, *Controller]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Controller, name string) { e.Name = name },
 	}
 }
 
@@ -237,6 +261,7 @@ func (i indexes) all() []gorp.Index[Key, *Controller] {
 	return []gorp.Index[Key, *Controller]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
