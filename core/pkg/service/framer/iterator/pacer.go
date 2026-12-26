@@ -144,7 +144,7 @@ type pacedModule struct {
 	from telem.TimeStamp
 	// taken is the last stamp up to which the module's inputs are complete.
 	taken telem.TimeStamp
-	// started is true when timeKeys has the first output of the current pass on the
+	// started is true when numbering has the first output of the current pass on the
 	// clock of the module itself, or when the module has no such clock.
 	started bool
 }
@@ -200,8 +200,8 @@ type pacer struct {
 	leads   []int
 	modules []pacedModule
 	calcs   []*calculator.Calculator
-	// timeKeys is the one that the calculators of the read share.
-	timeKeys *calculator.TimeKeys
+	// numbering is the one that the calculators of the read share.
+	numbering *calculator.Numbering
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
@@ -284,7 +284,7 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		wide:        cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
 		// The pacers of one read share it, so that their frames can hold one another's
 		// series.
-		timeKeys: new(calculator.TimeKeys),
+		numbering: new(calculator.Numbering),
 	}
 	defer func() {
 		if err != nil {
@@ -588,7 +588,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 			Frame:   fr,
 			hidden:  p.hidden,
 		}
-		res.alignments, res.visits = p.timeKeys.Alignments(fr)
+		res.alignments, res.visits = p.numbering.Alignments(fr)
 		return signal.SendUnderContext(ctx, p.Out.Inlet(), res)
 	}
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
@@ -620,7 +620,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 		ack.Ack = false
 	}
 	if !p.open() {
-		p.timeKeys.Forget()
+		p.numbering.Forget()
 	}
 	return signal.SendUnderContext(ctx, p.Out.Inlet(), paced{Response: ack})
 }
@@ -1091,12 +1091,14 @@ func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error 
 	for i := range p.modules {
 		m := &p.modules[i]
 		calc, err := calculator.Open(ctx, calculator.Config{
-			Module:   m.Module,
-			TimeKeys: p.timeKeys,
-			From:     m.from,
-			To:       after(end, m.past),
-			Until:    p.untilOf(m),
-			Load:     p.load,
+			Module: m.Module,
+			Load:   p.load,
+			History: &calculator.History{
+				Numbering: p.numbering,
+				From:      m.from,
+				To:        after(end, m.past),
+				Until:     p.untilOf(m),
+			},
 		})
 		if err != nil {
 			return err
@@ -1281,7 +1283,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 				return framer.Frame{}, err
 			}
 			m.started = m.started ||
-				p.timeKeys.Start(uint32(m.Clock), fr, from, p.pass.start)
+				p.numbering.Start(uint32(m.Clock), fr, from, p.pass.start)
 			if kept {
 				out.Append(c, fr, from)
 			}

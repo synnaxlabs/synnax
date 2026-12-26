@@ -17,7 +17,11 @@ import { Tree } from "@/platform/tree";
 const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
 
 const children: Tree.Children = ({ client, id }) => [
-  Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
+  Tree.createSource(
+    client.groups,
+    { scope: "project", parents: [id] },
+    Tree.toResource("group"),
+  ),
   ...Base.VISUALIZATION_TYPES.map((type) =>
     Tree.createSource(
       Base.VISUALIZATIONS[type](client),

@@ -521,9 +521,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(values(ctx, data)).To(Equal([]int64{10, 22}))
 	})
 
-	DescribeTable("Should refuse a delete of samples that a live writer committed and "+
-		"has not synced, and delete them once they are durable",
-		func(ctx SpecContext, synced bool, held telem.TimeRange) {
+	DescribeTable("Should leave the samples that a live writer committed and has not "+
+		"synced, and delete them once they are durable",
+		func(ctx SpecContext, synced bool) {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    testutil.Types(chs...),
 				Channels: keys,
@@ -545,12 +545,8 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(
 				db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, span(10, 12)),
 			).
-				To(SatisfyAll(
-					MatchError(ContainSubstring("reaches samples of another writer "+
-						"that are not durable")),
-					matchHeld(data, held),
-					Not(MatchError(validate.ErrValidation)),
-				))
+				To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(changes).To(BeEmpty())
 			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(
@@ -564,14 +560,8 @@ var _ = Describe("Delete on the pointer log", func() {
 			open(ctx)
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))
 		},
-		Entry("in a pointer with no durable part", false, telem.TimeRange{
-			Start: 10 * telem.SecondTS,
-			End:   11*telem.SecondTS + 1,
-		}),
-		Entry("in the part of a pointer past its durable end", true, telem.TimeRange{
-			Start: 10*telem.SecondTS + 1,
-			End:   11*telem.SecondTS + 1,
-		}),
+		Entry("in a pointer with no durable part", false),
+		Entry("in the part of a pointer past its durable end", true),
 	)
 
 	It("Should refuse a delete of an index range that a data key outside it uses",
@@ -635,10 +625,17 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(changes).To(BeEmpty())
 		})
 
-		It("Should delete no key when a writer claims the range of a key of the call",
+		It("Should delete no key when a bounded writer claims the range of a key of "+
+			"the call",
 			func(ctx SpecContext) {
 				// idx2 has no data: only the claim of w holds it.
-				w := open(ctx, 5)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:    testutil.Types(chs...),
+					Channels: []cesium.ChannelKey{idx2, data2},
+					Clock:    idx2,
+					Start:    10 * telem.SecondTS,
+					Bounded:  true,
+				}))
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data, idx2},
@@ -646,7 +643,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					span(10, 13),
 				)).To(SatisfyAll(
 					MatchError(ContainSubstring("reaches the claim of another writer")),
-					matchHeld(idx2, span(10, 13)),
+					matchHeld(idx2, (10*telem.SecondTS).Range(10*telem.SecondTS+1)),
 					Not(MatchError(validate.ErrValidation)),
 				))
 				Expect(w.Close(ctx)).To(Succeed())
@@ -667,7 +664,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			}))
 		}
 
-		It("Should hold its time, so a delete of that time is refused, and commit",
+		It("Should commit after a delete of its time, which takes nothing",
 			func(ctx SpecContext) {
 				w := open(ctx, 10)
 				MustSucceed2(w.Write(ctx, frame(5, 6, 7), nil))
@@ -676,7 +673,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					[]cesium.ChannelKey{data},
 					nil,
 					span(5, 8),
-				)).To(matchHeld(data, span(5, 8)))
+				)).To(Succeed())
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(values(ctx, data)).To(Equal([]int64{5, 6, 7}))
@@ -955,24 +952,25 @@ var _ = Describe("Delete on the pointer log", func() {
 		Entry("in blocks far apart", 17, 3*segment.BlockSize/64+50),
 	)
 
-	// segments returns the segment files of data.
-	segments := func() int {
+	// segmentsOf returns the number of segment files of key.
+	segmentsOf := func(key cesium.ChannelKey) int {
 		GinkgoHelper()
 		n := 0
-		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(data), 10))) {
+		for _, e := range MustSucceed(fs.List(strconv.FormatUint(uint64(key), 10))) {
 			if strings.HasSuffix(e.Name(), ".seg") {
 				n++
 			}
 		}
 		return n
 	}
-	// reopenCapped reopens db with a segment cap of two samples, so that each
-	// two-sample session writes its own segment instead of taking over the last one.
-	reopenCapped := func(ctx context.Context) {
+	segments := func() int { return segmentsOf(data) }
+	// reopenCapped reopens db with a segment cap of n samples, so that each session of
+	// n samples writes its own segment instead of taking over the last one.
+	reopenCapped := func(ctx context.Context, n int64) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
+		open(ctx, cesium.WithFileSizeCap(telem.Size(8*n)))
 	}
 
 	Describe("An open read across a delete of one key", func() {
@@ -1056,7 +1054,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should let a delete unlink a segment of the key while an idle read of "+
 			"the key stays open", func(ctx SpecContext) {
-			reopenCapped(ctx)
+			reopenCapped(ctx, 2)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			Expect(segments()).To(Equal(2))
@@ -1070,7 +1068,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 		It("Should let a delete unlink a segment of a key while an idle read of "+
 			"another key stays open", func(ctx SpecContext) {
-			reopenCapped(ctx)
+			reopenCapped(ctx, 2)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
@@ -1195,6 +1193,8 @@ var _ = Describe("Delete on the pointer log", func() {
 				WithArguments(dir).
 				WithTimeout(10 * time.Second).
 				Should(BeFalse())
+			// The delete ends after it syncs the removal of the directory.
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
 			write(ctx, 30)
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
@@ -1232,8 +1232,10 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read that seeks on "+
 		"stays open", func(ctx SpecContext) {
+		reopenCapped(ctx, 2)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
+		Expect(segments()).To(Equal(2))
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -1249,8 +1251,10 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete empties while a read with a key that a "+
 		"Delete took stays open", func(ctx SpecContext) {
+		reopenCapped(ctx, 2)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
+		Expect(segments()).To(Equal(2))
 		clock, other, gone := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
 		on := []cesium.ChannelKey{clock, other, gone}
@@ -1351,8 +1355,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			Key: gone, Index: idx, DataType: telem.Int64T,
 		})
 		all := []cesium.ChannelKey{idx, data, gone}
-		// Each writer seals the segments that it takes over, so gone gets one segment
-		// for each, and its Drop buries them all in one publish.
+		// The cap gives each writer its own segment, so the Drop of gone buries them
+		// all in one publish.
+		reopenCapped(ctx, 1)
 		for i := range 100 {
 			start := telem.TimeStamp(10 + i)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1369,6 +1374,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 		}
+		Expect(segmentsOf(gone)).To(Equal(100))
 		var (
 			stop  atomic.Bool
 			seeks sync.WaitGroup
@@ -1673,7 +1679,7 @@ var _ = Describe("Delete on the pointer log of a key whose directory is gone", f
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(mem.Remove(strconv.Itoa(int(key)))).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		// Run would mark the key torn on its next pass after a failed removal.
+		// A failed removal would mark the key torn, which lists it again.
 		Eventually(db.Keys).Should(BeEmpty())
 		Consistently(db.Keys).Should(BeEmpty())
 		Expect(failed).ToNot(Receive())

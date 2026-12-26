@@ -242,7 +242,7 @@ func addCalculationSegments(
 	routeInletsTo = "calculation"
 	p.SetSegment(routeInletsTo, calcs)
 	if sizer != nil {
-		r := newReducer(sizer, sizes, calcs.timeKeys)
+		r := newReducer(sizer, sizes, calcs.numbering)
 		p.SetSegment("reducer", r)
 		p.MustConnect[paced](routeInletsTo, "reducer", 25)
 		p.SetSegment("planner", newRequestPlanner(sizer, r))

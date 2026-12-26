@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -80,6 +81,14 @@ func MatchRacks(vals ...rack.Key) Filter {
 func MatchOnRack(on bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Task] {
 		return r.indexes.rack.FilterHolding(on)
+	}
+}
+
+// MatchProjects returns a filter for tasks whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Task] {
+		return r.indexes.project.Filter(vals...)
 	}
 }
 

@@ -103,3 +103,35 @@ const (
 
 // Sparkline is a small plot of recent samples, which a readout cell draws.
 type Sparkline = v7.Sparkline
+
+// LineStyle is how a line is drawn.
+type LineStyle = v7.LineStyle
+
+const (
+	// LineStyleSolid draws an unbroken line.
+	LineStyleSolid LineStyle = v7.LineStyleSolid
+	// LineStyleDashed draws a dashed line.
+	LineStyleDashed LineStyle = v7.LineStyleDashed
+	// LineStyleDotted draws a dotted line.
+	LineStyleDotted LineStyle = v7.LineStyleDotted
+	// LineStyleNone draws no line, and hides the gridline.
+	LineStyleNone LineStyle = v7.LineStyleNone
+)
+
+// Line is a line on one edge of a cell.
+type Line = v7.Line
+
+// Borders are the lines on the edges of a cell.
+type Borders = v7.Borders
+
+// Gridlines is when a table shows the thin lines between its cells.
+type Gridlines = v7.Gridlines
+
+const (
+	// GridlinesAlways shows the gridlines at all times.
+	GridlinesAlways Gridlines = v7.GridlinesAlways
+	// GridlinesEditing shows the gridlines only while a person edits the table.
+	GridlinesEditing Gridlines = v7.GridlinesEditing
+	// GridlinesNever never shows the gridlines.
+	GridlinesNever Gridlines = v7.GridlinesNever
+)

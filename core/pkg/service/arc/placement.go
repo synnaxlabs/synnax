@@ -17,14 +17,17 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Move moves the Arcs and directories with ids from directory from to directory to.
-// An entry not in from is a validation error.
+// Move moves the Arcs and directories with ids from directory from to directory to, and
+// into the project of to unless to is the root. An entry not in from is a validation
+// error.
 func (w Writer) Move(
 	ctx context.Context,
 	from, to directory.Key,
@@ -136,11 +139,66 @@ func directoryEntry(d directory.Directory) entry {
 	return entry{id: d.ResourceID(), name: d.Name, parent: d.Parent}
 }
 
-// validateEntry checks name for the entry id placed in the directory parent. The name
-// of an identifier entry must be an identifier.
+// placement is the place of an entry: the directory that holds it, and its project, nil
+// for a Core-wide entry.
+type placement struct {
+	directory directory.Key
+	project   *project.Key
+}
+
+// place returns where an entry goes when an edit moves it from prev to next. Below the
+// root, an entry has the project of its directory. So a new directory moves the entry
+// into its project, and a new project with the same directory moves the entry to the
+// root. A directory that does not exist stays, since the write of the entry refuses it.
+func (w Writer) place(ctx context.Context, prev, next placement) (placement, error) {
+	if next.directory == w.root {
+		return next, nil
+	}
+	var d directory.Directory
+	if err := w.directories.NewRetrieve().
+		Where(directory.MatchKeys(next.directory)).
+		Entry(&d).
+		Exec(ctx, w.tx); err != nil {
+		return next, errors.Skip(err, query.ErrNotFound)
+	}
+	if sameProject(d.Project, next.project) {
+		return next, nil
+	}
+	if next.directory == prev.directory {
+		next.directory = w.root
+		return next, nil
+	}
+	next.project = d.Project
+	return next, nil
+}
+
+// placeEntry returns where an edit that moves the entry id from prev to next leaves it
+// (Writer.place), and checks its name there as validateEntry does. A change of the
+// project alone, below the root, needs no check: the whole directory changed project.
+func (w Writer) placeEntry(
+	ctx context.Context,
+	prev, next placement,
+	renamed bool,
+	id resource.ID,
+	name string,
+	identifier bool,
+) (placement, error) {
+	at, err := w.place(ctx, prev, next)
+	if err != nil {
+		return placement{}, err
+	}
+	if !renamed && at.directory == prev.directory && at.directory != w.root {
+		return at, nil
+	}
+	return at, w.validateEntry(ctx, at, id, name, identifier)
+}
+
+// validateEntry checks name for the entry id placed at. The name of an identifier entry
+// must be an identifier. Directly below the root, the entries of another project may
+// hold name, and the Core-wide entries may not.
 func (w Writer) validateEntry(
 	ctx context.Context,
-	parent directory.Key,
+	at placement,
 	id resource.ID,
 	name string,
 	identifier bool,
@@ -152,7 +210,7 @@ func (w Writer) validateEntry(
 			name,
 		)
 	}
-	if parent == w.root && w.reserved.Contains(name) {
+	if at.directory == w.root && w.reserved.Contains(name) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"%q is a standard module name and cannot go directly under Arcs",
@@ -165,25 +223,43 @@ func (w Writer) validateEntry(
 	)
 	if err := gorp.BindValues(w.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
-			return inDirectories(a, parent), nil
+			return inDirectories(a, at.directory), nil
 		})), &arcs).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.directories.NewRetrieve().
-		Where(directory.MatchParents(parent)).
+		Where(directory.MatchParents(at.directory)).
 		Entries(&dirs).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	for _, a := range arcs {
-		if a.ResourceID() != id && a.Base().Name == name {
+	check := func(other resource.ID, held string, owner *project.Key) error {
+		switch {
+		case other == id || held != name:
+			return nil
+		case sameProject(owner, at.project):
 			return errNameUsed(name)
+		case owner == nil:
+			return errors.Wrapf(
+				validate.ErrValidation, "name %q is already used Core-wide", name,
+			)
+		case at.project == nil:
+			return errors.Wrapf(
+				validate.ErrValidation, "name %q is already used in a project", name,
+			)
+		}
+		return nil
+	}
+	for _, a := range arcs {
+		b := a.Base()
+		if err := check(a.ResourceID(), b.Name, b.Project); err != nil {
+			return err
 		}
 	}
 	for _, d := range dirs {
-		if d.ResourceID() != id && d.Name == name {
-			return errNameUsed(name)
+		if err := check(d.ResourceID(), d.Name, d.Project); err != nil {
+			return err
 		}
 	}
 	return nil

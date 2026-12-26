@@ -13,10 +13,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -27,12 +27,7 @@ var _ = Describe("ResolveFIPSMode", func() {
 		logs *observer.ObservedLogs
 	)
 	BeforeEach(func() {
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.InfoLevel)
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.New(core),
-		}))
-		ins = alamos.New("security", alamos.WithLogger(logger))
+		ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
 	})
 	system := func(on bool) func() (bool, error) {
 		return func() (bool, error) { return on, nil }

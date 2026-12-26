@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -37,9 +38,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("DeviceMigration", func() {
@@ -902,10 +901,7 @@ var _ = Describe("DeviceMigration", func() {
 				dev.Properties = map[string]any{kind: "hunter2"}
 				Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 					To(Succeed())
-				core, logs := observer.New(zapcore.WarnLevel)
-				ins := alamos.New("mqtt", alamos.WithLogger(MustSucceed(
-					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-				)))
+				ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return mqttSvc.DeviceMigration(deviceSvc).Run(ctx, tx, ins)
 				})).To(Succeed())

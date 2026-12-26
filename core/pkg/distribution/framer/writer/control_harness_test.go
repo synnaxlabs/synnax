@@ -543,8 +543,8 @@ type storageWriter struct {
 // clock returns the clock that storage picked for key, a stored channel of the writer.
 func (w *storageWriter) clock(key cesium.ChannelKey) cesium.ChannelKey {
 	GinkgoHelper()
-	Expect(w.w.Clocks).To(HaveKey(channel.Key(key)))
-	return uint32(w.w.Clocks[channel.Key(key)])
+	Expect(w.w.Clocks()).To(HaveKey(channel.Key(key)))
+	return uint32(w.w.Clocks()[channel.Key(key)])
 }
 
 // frame returns a frame that holds a sample of each of keys, stored int64 channels, at
@@ -584,8 +584,8 @@ func timedFrame(
 	GinkgoHelper()
 	var fr frame.Frame
 	for i, key := range keys {
-		Expect(w.Clocks).To(HaveKey(key))
-		clock := w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		clock := w.Clocks()[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
 		}
@@ -598,8 +598,8 @@ func timedFrame(
 func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
 	GinkgoHelper()
 	return lo.Uniq(lo.Map(keys, func(key channel.Key, _ int) channel.Key {
-		Expect(w.Clocks).To(HaveKey(key))
-		return w.Clocks[key]
+		Expect(w.Clocks()).To(HaveKey(key))
+		return w.Clocks()[key]
 	}))
 }
 
@@ -687,4 +687,22 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 // virtualChannel returns a virtual channel with the given key.
 func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
 	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
+}
+
+// controlRecorder holds each batch of control transfers that a service delivers.
+type controlRecorder struct {
+	mu      sync.Mutex
+	updates []writer.ControlUpdate
+}
+
+func (r *controlRecorder) record(_ context.Context, u writer.ControlUpdate) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updates = append(r.updates, u)
+}
+
+func (r *controlRecorder) batches() []writer.ControlUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.updates)
 }

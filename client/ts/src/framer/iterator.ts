@@ -23,7 +23,12 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  scopeAlignments,
+} from "@/framer/adapter";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
@@ -55,7 +60,7 @@ export const iteratorResZ = z.object({
 
 export interface IteratorResponse extends z.infer<typeof iteratorResZ> {}
 
-export const iteratorConfigZ = z.object({
+export const iteratorConfigZ = channel.projectOptionsZ.extend({
   /** chunkSize is the maximum number of samples contained per channel in the frame
    * resulting from a call to next with {@link AUTO_SPAN}. A frame of many channels
    * holds fewer.
@@ -116,7 +121,10 @@ export class Iterator {
     opts: IteratorConfig = {},
   ): Promise<Iterator> {
     const cfg = zod.parse(iteratorConfigZ, opts, { label: "iterator config" });
-    const adapter = await ReadAdapter.open(retrieveChannels, channels);
+    const adapter = await ReadAdapter.open(
+      inProject(retrieveChannels, cfg.project),
+      channels,
+    );
     client = client.withCodec(createIteratorCodec(adapter.codec));
     const stream = await client.stream("/frame/iterate", iteratorReqZ, iteratorResZ);
     const iter = new Iterator(stream, adapter);

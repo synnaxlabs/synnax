@@ -21,10 +21,11 @@ import { box, color, type dimensions, narrow, xy } from "@synnaxlabs/x";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createContext, type ReactElement, use } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { page, server } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Node } from "@/schematic/node";
+import { Reported } from "@/schematic/reported";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -145,7 +146,7 @@ describe("GroupBox walls", () => {
             await unmount();
           }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/walls.${server.browser}.json`,
+      "__snapshots__/walls.json",
     );
   });
 
@@ -259,7 +260,7 @@ describe("Trace", () => {
   it("should trace the box that stands in for a custom outline that fails to load", async () => {
     const client = createTestClient();
     const Wrapper = await createAsyncSynnaxWrapper({ client });
-    const store = Node.GroupBox.createTraceStore();
+    const store = Reported.createStore<Node.GroupBox.Trace>();
     // No symbol has this key, so the outline fails to load.
     const wall = createWall(
       { type: "custom", key: "00000000-0000-4000-8000-000000000000" },
@@ -363,7 +364,7 @@ describe("Theme paint", () => {
       await unmount();
     }
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/theme_paint.${server.browser}.json`,
+      "__snapshots__/theme_paint.json",
     );
   });
 });
@@ -485,8 +486,6 @@ describe("Container face", () => {
                       onEditableChange={NOOP}
                       viewport={{ position: xy.ZERO, zoom: 1 }}
                       onViewportChange={NOOP_VIEWPORT}
-                      fitViewOnResize={false}
-                      setFitViewOnResize={NOOP}
                       viewportMode="zoom"
                       onViewportModeChange={NOOP}
                       visible
@@ -636,9 +635,9 @@ describe("Container face", () => {
           type: "svg",
           markup:
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">' +
-            '<defs><clipPath id="artboard"><rect width="100" height="50" ' +
+            '<defs><clipPath id="page"><rect width="100" height="50" ' +
             'fill="#ffffff"/></clipPath></defs>' +
-            '<g clip-path="url(#artboard)">' +
+            '<g clip-path="url(#page)">' +
             '<rect x="2" y="2" width="96" height="46" rx="8" fill="#444444" ' +
             'stroke="#888888"/>' +
             '<rect x="10" y="10" width="20" height="20" fill="#ff0000" ' +
