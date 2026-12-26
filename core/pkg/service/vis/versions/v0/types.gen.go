@@ -13,8 +13,8 @@ package v0
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -113,9 +113,6 @@ type ReadoutConfig struct {
 	// TextColor is the color of the content, a named color or a fixed color. Absent
 	// takes the color from the theme.
 	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// FillColor is the fill behind the content, a named color or a fixed color. Absent
-	// paints no fill.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -132,9 +129,6 @@ func (r ReadoutConfig) Validate() error {
 	v.Exec(r.StalenessConfig.Validate)
 	if r.TextColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.TextColor.Validate(), "text_color") })
-	}
-	if r.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(r.FillColor.Validate(), "fill_color") })
 	}
 	return v.Error()
 }

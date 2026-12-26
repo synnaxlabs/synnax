@@ -15,6 +15,7 @@ import * as z from "zod";
 import { color } from "@/color";
 import { enumeration } from "@/enumeration";
 import { group } from "@/group";
+import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
@@ -514,6 +515,7 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -523,6 +525,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the symbols in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the symbols in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -751,6 +755,8 @@ const symbolZSchema = z.object({
   data: specZ,
   /** group is the group the symbol sits in, if any. */
   group: group.keyZ.optional(),
+  /** project is the project that holds the symbol. Absent when Core-wide. */
+  project: project.keyZ.optional(),
   /**
    * uses are the schematics that use the symbol and that the caller can read, filled
    * only when a retrieve request asks for them.

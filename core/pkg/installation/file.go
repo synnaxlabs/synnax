@@ -11,7 +11,8 @@
 // computer: its state in core.json, the hold of an administrator in hold.json, and the
 // last update in update.json. They are files in the state folder, which every user of
 // the computer can read and only administrators can write. No file holds a secret or a
-// sample.
+// sample. The package also gives an administrator the log of the Core and a support
+// file.
 package installation
 
 import (

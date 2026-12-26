@@ -38,14 +38,14 @@ const NODE_SPECS = [
   "src/task/task.spec.ts",
   "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",
-  // Listen for unhandled rejections on `process`.
-  "src/framer/cache/streamer/streamer.spec.ts",
   // Read the filter vectors from the file system.
   "src/**/where.spec.ts",
   // Reads the frame codec vectors from the file system.
   "src/framer/codec/codec.spec.ts",
   // Reads the orphan vectors from the file system.
   "src/schematic/orphans.spec.ts",
+  // Reads the reduce vectors from the file system.
+  "src/schematic/reduce.vectors.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
   // Reads the username names from the file system.

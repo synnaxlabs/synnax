@@ -9,7 +9,7 @@
 
 import {
   type breaker,
-  Series,
+  type Series,
   sync,
   TimeRange,
   TimeSpan,
@@ -18,6 +18,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
+import { block as cacheBlock } from "@/framer/cache/block";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 
@@ -49,18 +50,6 @@ interface Held {
   // True once a history change named the range. It draws until it reads again.
   stale: boolean;
 }
-
-const retime = (s: Series, tr: TimeRange): Series =>
-  new Series({
-    data: s.data,
-    dataType: s.dataType,
-    timeRange: tr,
-    sampleOffset: s.sampleOffset,
-    alignment: s.alignment,
-    alignmentMultiple: s.alignmentMultiple,
-    clock: s.clock,
-    trusted: true,
-  });
 
 /**
  * Holds the stored sample of a channel nearest one edge of a time range: the newest one
@@ -175,8 +164,8 @@ export class Neighbor {
     const stamp = new TimeStamp(time.at(i) as bigint);
     const span = new TimeRange(stamp, stamp.add(TimeSpan.nanoseconds(1)));
     return {
-      series: retime(s.sub(i, i + 1), span),
-      time: retime(time.sub(i, i + 1), span),
+      series: cacheBlock.derive(s.sub(i, i + 1), { timeRange: span }),
+      time: cacheBlock.derive(time.sub(i, i + 1), { timeRange: span }),
       stamp,
     };
   }

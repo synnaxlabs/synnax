@@ -42,7 +42,7 @@ export enum IteratorResponseVariant {
 }
 export const iteratorResponseVariantZ = z.enum(IteratorResponseVariant);
 const historyChangeZSchema = z.object({
-  /** key is the channel whose stored data changed. */
+  /** key is the channel whose history changed. */
   key: channel.keyZ,
   /** timeRange holds every sample that the change added or removed. */
   timeRange: telem.timeRangeZ,
@@ -50,9 +50,10 @@ const historyChangeZSchema = z.object({
 type HistoryChangeZSchema = typeof historyChangeZSchema;
 export interface HistoryChangeZ extends HistoryChangeZSchema {}
 /**
- * HistoryChange names a time range of a channel's stored data that a delete or a write
- * before the channel's newest data changed. The Core publishes lists of history changes
- * on the sy_history_change channel.
+ * HistoryChange names a time range of a channel's history that changed: by a delete or
+ * a write before the channel's newest data, or by a change to the calculation that
+ * writes the channel or one that it reads through. The Core publishes lists of history
+ * changes on the sy_history_change channel.
  */
 export const historyChangeZ: HistoryChangeZ = historyChangeZSchema;
 export interface HistoryChange extends z.infer<typeof historyChangeZ> {}

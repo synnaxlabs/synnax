@@ -67,7 +67,7 @@ export const Detail = ({ icon, title, aside, children }: DetailProps): ReactElem
         {title}
       </Text.Text>
       {aside != null && (
-        <Text.Text level="small" color={9}>
+        <Text.Text level="small" color={9} gap="medium">
           {aside}
         </Text.Text>
       )}

@@ -42,11 +42,12 @@ var _ = Describe("Loader", func() {
 	BeforeEach(func() {
 		fs = xfs.NewMem()
 	})
+	// The file of the node certificate also holds the CA that signed it.
 	Describe("TrustAnchorsPEM", func() {
 		It("Should return both the CA and the node certificate", func() {
 			testutil.GenerateCerts(fs)
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(2))
+			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(3))
 		})
 
 		It("Should return the node certificate when there is no CA", func() {
@@ -54,7 +55,7 @@ var _ = Describe("Loader", func() {
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 			def := cert.DefaultLoaderConfig
 			Expect(fs.Remove(path.Join(def.CertsDir, def.CACertPath))).To(Succeed())
-			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(1))
+			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(2))
 		})
 
 		It("Should separate a CA certificate with no trailing newline", func() {
@@ -64,7 +65,7 @@ var _ = Describe("Loader", func() {
 			ca := MustSucceed(xfs.ReadFile(fs, caPath))
 			Expect(xfs.WriteFile(fs, caPath, bytes.TrimRight(ca, "\n"))).To(Succeed())
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(2))
+			Expect(countPEMBlocks(MustSucceed(l.TrustAnchorsPEM()))).To(Equal(3))
 		})
 
 		It("Should return an error when no certificates exist", func() {

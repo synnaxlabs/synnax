@@ -501,8 +501,7 @@ var _ = Describe("TopParent", func() {
 	)
 
 	It("Should return the parent at the top of the chain", func() {
-		top, ok := v1.TopParent(inner, byKey)
-		Expect(ok).To(BeTrue())
+		top := MustBeOK(v1.TopParent(inner, byKey))
 		Expect(top).To(Equal(r))
 	})
 

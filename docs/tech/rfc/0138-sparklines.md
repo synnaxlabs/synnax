@@ -252,18 +252,20 @@ beside the line streams every sample.
 ### 3.4 The palette
 
 - The pane of a channel that opens in a plot shows its newest value and a plot of its
-  last 2 min of data, 144 px high, under the facts. A channel that opens in a log or a
+  last 2 min of data, edge to edge above the facts. A channel that opens in a log or a
   video view shows no plot. That leaves out a numeric virtual channel that no
   calculation writes: it stores no samples, so it has no last 2 min to show. A user who
   may not read the data of the channel sees no plot either. The two are one `Value` with
   a sparkline, as in a table, in a worker view of its own (`value.View`), because the
   pane has no table to draw it.
-- A label names the span: "Last 2 min of data". It stays true for a channel that stopped
-  long ago, whose plot ends at its newest sample. The number of a stopped channel takes
-  the warning color and its line dims, as in a table.
-- The plot takes the room that the facts leave, up to 144 px. It keeps at least 72 px
-  beside the list, and 36 px in the shorter pane under the list, where the line goes
-  beside the number and the label hides. Past that, a long calculation fades sooner.
+- Labels name the ends of the line: "2 min ago" and "Now". The plot of a channel that
+  stopped ends at its newest sample, so it shows clock times there, and the age of that
+  sample at the top right. Its number takes the warning color and its line dims, as in a
+  table. Hairlines name the highest and the lowest value on the line.
+- The plot and its number take 44% of the pane between the name and the actions, at
+  least 156 px, whatever the channel holds. A long calculation wraps and fades below
+  them. In the pane under the list, they take the left half and the facts take the
+  right.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -351,7 +353,7 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   tests each place of the number, a cell too small for a line, and that a table from the
   last stable release draws as before. Phase 2 tests that a passed result creates no
   canvas and a stop creates one with no WebGL, that the facts do not wait, that the plot
-  fits under a calculation in a short pane, that a stopped, an empty, and a NaN channel
+  keeps its size above a long calculation, that a stopped, an empty, and a NaN channel
   each say so, that a canvas in a dialog measures from itself, and that the 2D-only form
   draws in both handoff modes.
 - **Compatibility**: The upgrade from table version 6 gives the new group its defaults,

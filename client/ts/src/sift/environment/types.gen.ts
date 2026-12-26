@@ -13,6 +13,7 @@ import { filter, net, uuid, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { group } from "@/group";
+import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -100,6 +101,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   groups?: group.Key[];
   grouped?: boolean;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -113,6 +115,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     groups: zod.nullToUndefined(group.keyZ.array()),
     /** grouped matches the environments in a group, or in no group when false. */
     grouped: z.boolean().optional(),
+    /** projects matches the environments in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -167,6 +171,11 @@ const environmentZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the environment sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
+  /**
+   * project is the project that holds the environment. Absent when the environment is
+   * Core-wide.
+   */
+  project: zod.nullToUndefined(project.keyZ),
 });
 type EnvironmentZSchema = typeof environmentZSchema;
 export interface EnvironmentZ extends EnvironmentZSchema {}
