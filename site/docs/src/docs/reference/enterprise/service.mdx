@@ -451,6 +451,9 @@ The tool shows each step. The Core backs up its metadata first, and when the upd
 fails, the old Core comes back by itself and the tool says why. The update also updates
 the tool.
 
+When the new version failed on your data, the Core does not install it again until you
+allow it. Fix the cause first, then allow the version with the button below the error.
+
 ### Update from the Console
 
 An administrator can also update the Core from a Console on another computer. Allow it
@@ -470,9 +473,7 @@ The Core installs only a version that is newer than its own and has the signatur
 Synnax. When the page cannot start the update, it says why. An update that waits still
 installs after you turn off **Allow updates from the Console**. To stop it, click
 **Cancel update** in Synnax Core. After a version fails and the old Core comes back, fix
-the cause and run
-[`synnax update retry`](/reference/enterprise/cli-reference#update-retry) before you
-install that version again.
+the cause and allow that version again in Synnax Core before you install it again.
 
 The computer of the Console needs internet access to find a new version, and the
 computer of the Core needs it to download that version. With no internet access,

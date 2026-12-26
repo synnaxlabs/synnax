@@ -168,6 +168,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, restart, update, go back, settings     | No               | Yes           |
 | Cancel an update that waits                  | No               | Yes           |
+| Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
 | Log and support file                         | No               | Yes           |
 
@@ -361,6 +362,10 @@ updates".
   30 s. The wait survives a restart and ends with `synnax update cancel`. The window
   names what it waits for and offers to update now, because a task with **Auto start**
   may never stop.
+- **Allow again**: `synnax update retry`. The Core refuses a version whose update it
+  undid. `update.json` then says that the version is refused, and the box with the
+  failure in the window has a button that allows it again. The command and the button
+  both remove that failure from `update.json`.
 - **Go back**: `synnax update undo`. Today it needs a stopped Core, and asks in a
   terminal before it loses telemetry. For a service, it gains the stop and start of
   `synnax update`. The window reads the older version and the loss from `core.json`,
@@ -418,8 +423,9 @@ of a wait, need the same three conditions.
 An update that waits installs also when "Allow updates from the Console" goes off in the
 meantime: the Core took it while it was allowed, and the tool shows it with **Cancel
 update**. The Core refuses a version whose update it undid, and starts no updater for
-it, so `update.json` keeps the cause of the failure. The page then names
-`synnax update retry`, which allows that version again.
+it, so `update.json` keeps the cause of the failure. The page then names the way to
+allow that version again, but has no button for it, because an administrator of the
+computer decides that: the tool, or `synnax update retry` on Linux.
 
 The Console reads the newest version from the feed of §5.4, and the Core makes no
 request of its own for it. When the Console cannot read the feed, the page says so and

@@ -835,14 +835,17 @@ synnax update history
 ### update retry
 
 After a failed update, the Core does not start the failed version on the data. Fix the
-cause, stop the Core, then run this command, and the next start of that version updates
-the data again:
+cause, then run this command, and the next start of that version updates the data again.
+The old Core can run meanwhile:
 
 ```bash
 synnax update retry
 ```
 
-See [When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
+On Windows and macOS, a button in the
+[Synnax Core](/reference/enterprise/service#update-the-core-with-no-terminal) tool does
+the same. See
+[When an update fails](/reference/enterprise/upgrade#when-an-update-fails).
 
 <Divider.Divider x />
 
