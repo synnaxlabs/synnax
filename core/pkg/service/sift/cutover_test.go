@@ -63,7 +63,7 @@ var _ = Describe("DeviceMigration", func() {
 			Location:   "Sift",
 			Make:       mk,
 			Model:      "Sift",
-			Name:       "Production",
+			Name:       "Production " + uuid.New().String(),
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -100,8 +100,13 @@ var _ = Describe("DeviceMigration", func() {
 	}
 
 	It("Should move a device into an environment over TLS", func(ctx SpecContext) {
-		e := move(ctx, "https://api.siftstack.com:443/")
-		Expect(e.Name).To(Equal("Production"))
+		dev := create(ctx, "sift", map[string]any{
+			"uri":     "https://api.siftstack.com:443/",
+			"api_key": apiKey,
+		})
+		run(ctx)
+		e := MustSucceed(retrieve(ctx, dev))
+		Expect(e.Name).To(Equal(dev.Name))
 		Expect(e.Rack).To(Equal(rackKey))
 		Expect(e.APIKey).To(HaveValue(Equal(apiKey)))
 		Expect(e.Address).To(Equal(net.Address{
@@ -194,7 +199,7 @@ var _ = Describe("DeviceMigration", func() {
 				Location:   "Sift",
 				Make:       "sift",
 				Model:      "Sift",
-				Name:       "Production",
+				Name:       "Production " + uuid.New().String(),
 				Properties: props(),
 			}
 			prev := legacydevicev2.Status{
@@ -211,7 +216,7 @@ var _ = Describe("DeviceMigration", func() {
 			})).To(Succeed())
 			run(ctx)
 			e := MustSucceed(retrieve(ctx, dev))
-			Expect(e.Name).To(Equal("Production"))
+			Expect(e.Name).To(Equal(dev.Name))
 			Expect(e.APIKey).To(BeNil())
 			var got environment.Status
 			Expect(statusSvc.NewRetrieve[environment.StatusDetails]().
@@ -219,7 +224,7 @@ var _ = Describe("DeviceMigration", func() {
 				Entry(&got).
 				Exec(ctx, db)).To(Succeed())
 			Expect(got.Variant).To(Equal(status.VariantError))
-			Expect(got.Name).To(Equal("Production"))
+			Expect(got.Name).To(Equal(dev.Name))
 			Expect(got.Message).To(Equal("API key not set"))
 			Expect(got.Description).To(ContainSubstring("Set an API key"))
 			Expect(got.Details.Environment).To(Equal(e.Key))
@@ -260,7 +265,7 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		run(ctx)
 		run(ctx)
-		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
+		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal(dev.Name))
 	})
 
 	It("Should keep the group of a device", func(ctx SpecContext) {

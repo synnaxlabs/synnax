@@ -89,7 +89,7 @@ var _ = Describe("Service", func() {
 		var c cluster.Cluster
 		c.SetDefaults()
 		c.Rack = rackSvc.EmbeddedKey
-		c.Name = "Plant Cluster"
+		c.Name = "Plant Cluster " + uuid.New().String()
 		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
 		return c
 	}

@@ -54,7 +54,7 @@ var _ = Describe("Service", func() {
 	newPort := func() port.Port {
 		return port.Port{
 			Rack: rackKey,
-			Name: "GPS receiver",
+			Name: "GPS receiver " + uuid.New().String(),
 			Path: "/dev/ttyUSB0",
 			Line: port.Line{
 				BaudRate:    9600,
@@ -135,7 +135,7 @@ var _ = Describe("Service", func() {
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
-			Expect(st.Name).To(Equal("GPS receiver"))
+			Expect(st.Name).To(Equal(s.Name))
 			Expect(st.Variant).To(Equal(status.VariantInfo))
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details).
@@ -462,7 +462,7 @@ var _ = Describe("Channels", func() {
 		GinkgoHelper()
 		p := port.Port{
 			Rack: rackKey,
-			Name: "GPS receiver",
+			Name: "GPS receiver " + uuid.New().String(),
 			Path: "/dev/ttyUSB0",
 			Line: port.Line{
 				BaudRate:    9600,
