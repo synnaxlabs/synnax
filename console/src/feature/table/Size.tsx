@@ -120,10 +120,7 @@ export const SizeSection = ({ cellKeys }: SelectionProps): ReactElement => {
   );
   const dispatch = Table.useSingleDispatch();
   const fit = Table.useFit();
-  const handleFit = (): void => {
-    const actions = fit(columns.map(({ key }) => key));
-    if (actions.length > 0) dispatch(actions);
-  };
+  const handleFit = (): void => fit(columns.map(({ key }) => key));
   return (
     <Form.Section title="Size">
       <SizeField

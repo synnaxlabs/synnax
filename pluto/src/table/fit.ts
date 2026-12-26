@@ -7,16 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type enumeration, query, table } from "@synnaxlabs/client";
+import {
+  type channel,
+  type enumeration,
+  type Synnax as Client,
+  table,
+} from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
+import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type bounds, text } from "@synnaxlabs/x";
+import { type bounds, text, unique } from "@synnaxlabs/x";
 
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
-import { type KeyParams, useGetCurrent } from "@/table/queries";
+import { type KeyParams, useDispatch, useGetCurrent } from "@/table/queries";
 import { Scope } from "@/table/scope";
 import { Options } from "@/vis/options";
 import { value } from "@/vis/value/aether";
@@ -62,13 +68,37 @@ const measureWith = (t: theme.ThemeSpec, probe: HTMLElement): Measure => {
   };
 };
 
-interface Context {
+/** What readouts show that their configs only point at. */
+interface References {
+  entries: Map<enumeration.Key, enumeration.Entry[]>;
+  textChannels: Set<channel.Key>;
+}
+
+// A readout draws in the worker, which has its own client, so nothing may have loaded
+// these here.
+const load = async (
+  client: Client,
+  configs: table.CellConfig[],
+): Promise<References> => {
+  const readouts = configs.filter((c) => c.variant === "readout");
+  const names = unique.unique(readouts.flatMap((c) => c.enumeration ?? []));
+  const [enumerations, channels] = await Promise.all([
+    names.length === 0
+      ? []
+      : client.enumerations.retrieve({ where: { key: { in: names } } }),
+    client.channels.retrieve(unique.unique(readouts.map((c) => c.channel))),
+  ]);
+  return {
+    entries: new Map(enumerations.map(({ key, entries }) => [key, entries])),
+    textChannels: new Set(
+      channels.flatMap(({ key, dataType }) => (dataType.isNumeric ? [] : [key])),
+    ),
+  };
+};
+
+interface Context extends References {
   theme: theme.ThemeSpec;
   measure: Measure;
-  /** Reads the entries of an enumeration, or none before they load. */
-  entriesOf: (key: enumeration.Key) => enumeration.Entry[];
-  /** Reports whether a channel holds text, or false before it loads. */
-  holdsText: (key: channel.Key) => boolean;
   /** The current width of the column. */
   size: number;
 }
@@ -78,8 +108,8 @@ const readoutWidth = (
   {
     theme: { sizes, typography },
     measure,
-    entriesOf,
-    holdsText,
+    entries,
+    textChannels,
     size: current,
   }: Context,
 ): number => {
@@ -88,7 +118,7 @@ const readoutWidth = (
   const { size, weight } = typography[level];
   const digits = { level, tabular: true };
   // A readout that names its states leaves room for the longest name.
-  const names = config.enumeration == null ? [] : entriesOf(config.enumeration);
+  const names = entries.get(config.enumeration ?? "") ?? [];
   if (names.length > 0) {
     const widths = names.map((e) =>
       measure(Options.optionName(e), { ...digits, weight }),
@@ -96,7 +126,7 @@ const readoutWidth = (
     return Math.max(...widths) + NAME_ROOM * sizes.base;
   }
   // The next text can have any length, so the column never gets narrower.
-  if (holdsText(config.channel)) return current;
+  if (textChannels.has(config.channel)) return current;
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
   const edge = value.groupEdge({
     base: sizes.base,
@@ -131,42 +161,48 @@ const contentWidth = (
   return Math.max(minWidth ?? 0, label + BUTTON_ROOM * base);
 };
 
-const useFitBase = ({ key }: KeyParams): ((columns: string[]) => table.Action[]) => {
+const cellsIn = ({ columns, rows }: table.Table, keys: string[]): table.CellConfig[] =>
+  columns.flatMap(({ key }, x) =>
+    keys.includes(key) ? rows.map(({ cells }) => cells[x].config) : [],
+  );
+
+const useFitBase = ({ key }: KeyParams): ((columns: string[]) => void) => {
   const getCurrent = useGetCurrent({ key });
+  const { dispatch } = useDispatch();
   const client = Synnax.use();
   const t = Theming.use();
-  const entriesOf = (key: enumeration.Key): enumeration.Entry[] => {
-    const cached = client?.enumerations.watch({ key }).getCached();
-    return query.isLive(cached) ? cached.entries : [];
-  };
-  const holdsText = (key: channel.Key): boolean => {
-    const cached = client?.channels.watch({ key }).getCached();
-    return query.isLive(cached) && !cached.dataType.isNumeric;
-  };
-  return (keys) => {
+  const handleError = Status.useErrorHandler();
+
+  const fit = async (keys: string[]): Promise<void> => {
+    const before = getCurrent();
+    if (client == null || before == null) return;
+    const references = await load(client, cellsIn(before, keys));
+    // The table can change while the references load.
     const current = getCurrent();
-    if (current == null) return [];
+    if (current == null) return;
     const probe = document.createElement("span");
     probe.className = CSS.BE("table", "probe");
     document.body.append(probe);
     const measure = measureWith(t, probe);
-    const actions = current.columns.flatMap((column, x) => {
-      if (!keys.includes(column.key)) return [];
-      const context = { theme: t, measure, entriesOf, holdsText, size: column.size };
-      const widths = current.rows
-        .map(({ cells }) => contentWidth(cells[x].config, context))
+    const actions = current.columns.flatMap(({ key, size }) => {
+      if (!keys.includes(key)) return [];
+      const context = { ...references, theme: t, measure, size };
+      const widths = cellsIn(current, [key])
+        .map((config) => contentWidth(config, context))
         .filter((width) => width != null);
       if (widths.length === 0) return [];
-      const size = Math.max(table.MIN_CELL_DIM, Math.ceil(Math.max(...widths)));
-      return size === column.size ? [] : [table.resizeCol({ key: column.key, size })];
+      const next = Math.max(table.MIN_CELL_DIM, Math.ceil(Math.max(...widths)));
+      return next === size ? [] : [table.resizeCol({ key, size: next })];
     });
     probe.remove();
-    return actions;
+    if (actions.length > 0) dispatch({ key, actions });
   };
+
+  return (keys) => handleError(async () => await fit(keys), "Failed to fit columns");
 };
 
 /**
- * @returns a function that lists the actions that fit columns to their content. An
+ * @returns a function that fits the columns with the given keys to their content. An
  * empty column keeps its size.
  */
 export const useFit = Scope.bindHook(useFitBase);

@@ -456,10 +456,7 @@ export const Table = ({
       dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
   };
 
-  const handleColFit = (colKey: string): void => {
-    const actions = fit(colsOfEdge(colKey));
-    if (actions.length > 0) dispatch({ key, actions });
-  };
+  const handleColFit = (colKey: string): void => fit(colsOfEdge(colKey));
 
   const tableStyle = { width: totalCol, height: totalRow };
 
