@@ -149,6 +149,7 @@ protected:
         );
         this->peer.start();
         this->server.key = x::uuid::UUID{};
+        this->server.name = make_unique_name("websocket server");
         this->server.address.port = this->peer.port();
         this->server.path = "/feed";
         ASSERT_NIL(this->client->websocket.servers.create(this->server));

@@ -88,7 +88,8 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
     EXPECT_EQ(
         statuses[0].description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 
@@ -101,7 +102,8 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnSocketWithNoRemote) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 
@@ -114,7 +116,8 @@ TEST_F(UDPConfigure, RefusesStartRequestOnSocketWithNoRemote) {
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
-        "The socket 'udp socket' has no remote to send to. Set a remote on the socket."
+        "The socket '" + this->socket.name +
+            "' has no remote to send to. Set a remote on the socket."
     );
 }
 
