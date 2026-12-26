@@ -81,7 +81,7 @@ controller = client.logix.controllers.create(
   <Fragment slot="typescript">
 
 ```typescript
-const rack = await client.racks.retrieve({ name: "Node 1" });
+const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
 const controller = await client.logix.controllers.create({
   name: "Pump skid PLC",
   rack: rack.key,
