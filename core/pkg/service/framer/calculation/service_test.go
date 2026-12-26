@@ -2913,6 +2913,69 @@ var _ = Describe("Calculation", Ordered, func() {
 				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
 			},
 		)
+
+		// reported returns the stored status of calc.
+		reported := func(ctx context.Context) (calculation.Status, error) {
+			GinkgoHelper()
+			var st calculation.Status
+			owner := statusOwner(ctx, calc)
+			err := statusSvc.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](owner)).
+				Entry(&st).
+				Exec(ctx, dist.DB)
+			return st, err
+		}
+
+		It(
+			"Should take an edit that a reader refused once the reader stops",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				compileErr.Store(nil)
+				reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: fmt.Sprintf("return i64(1) + %s", calc.Name),
+				}))
+				rm, reading := request(ctx), svc.OpenRequestManager()
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Expect(reading.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
+				expectOutput(1, 2)
+				// The reader cannot add an int64 and the float64 that calc now writes.
+				setExpression(ctx, fmt.Sprintf("return f64(%s) * 3.0", base.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					Should(HaveField("Message", "Failed to compile calculation"))
+				Expect(reading.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
+					)).To(BeTrue())
+					var res framer.StreamerResponse
+					g.Eventually(outlet.Outlet(), 200*time.Millisecond).
+						Should(Receive(&res))
+					g.Expect(res.Frame.Get(calc.Key()).Series[0]).
+						To(MatchSeriesDataV(3.0))
+				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should report a request that fails again with the same error once",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				rm := request(ctx)
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					Should(HaveField("Message", "Failed to request calculation"))
+				first := MustSucceed(reported(ctx))
+				Expect(failures.Load()).To(BeEquivalentTo(1))
+				createDouble(ctx, base)
+				Eventually(failures.Load).Should(BeEquivalentTo(2))
+				// The next request runs after the try that failed again.
+				next := svc.OpenRequestManager()
+				Expect(next.Set(ctx, channel.Keys{base.Key()})).To(Succeed())
+				Expect(next.Close()).To(Succeed())
+				Expect(MustSucceed(reported(ctx)).Time).To(Equal(first.Time))
+			},
+		)
 	})
 
 	Describe("Cancelled Requests", func() {
