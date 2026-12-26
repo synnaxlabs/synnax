@@ -384,6 +384,11 @@ type siblingInfo struct {
 	// is a pointer.
 	Field    string
 	Optional bool
+	// Project is the Go field that holds the record's project, which places the record
+	// when it is in no group. It is empty when the record has none, or is always in a
+	// group. ProjectOptional is true when it is a pointer.
+	Project         string
+	ProjectOptional bool
 	// Name is the Go field that holds the record's name. NameOptional is true when it
 	// is a pointer, and NameDistinct is true when its type is a distinct string type.
 	Name         string
@@ -721,7 +726,7 @@ func newSiblingInfo(
 	name := fields[slices.IndexFunc(fields, func(f resolution.Field) bool {
 		return f.Name == "name"
 	})]
-	return &siblingInfo{
+	info := &siblingInfo{
 		Group: qualify(output.GetPath(groups.Record, "go")),
 		Scope: qualify(enumPath) + naming.GetGoName(groups.Enum) +
 			naming.ToPascalCase(m.Scope.Name),
@@ -731,6 +736,13 @@ func newSiblingInfo(
 		NameOptional: name.Optional,
 		NameDistinct: isDistinct(name.Type, table),
 	}
+	if i := slices.IndexFunc(fields, func(f resolution.Field) bool {
+		return f.Name == "project" && f.Type.Name == projectKeyType
+	}); i >= 0 && m.Field.Optional {
+		info.Project = naming.GetFieldName(fields[i])
+		info.ProjectOptional = fields[i].Optional
+	}
+	return info
 }
 
 // qualifier returns a function that returns the prefix of the names of the package at
@@ -1618,6 +1630,11 @@ func newIndexes() indexes {
 				}
 {{- else}}
 				s.Parent = e.{{.Field}}
+{{- end}}
+{{- if .Project}}
+				if e.{{.Field}} == nil{{if .ProjectOptional}} && e.{{.Project}} != nil{{end}} {
+					s.Project = {{if .ProjectOptional}}*{{end}}e.{{.Project}}
+				}
 {{- end}}
 {{- if .NameOptional}}
 				if e.{{.Name}} != nil {
