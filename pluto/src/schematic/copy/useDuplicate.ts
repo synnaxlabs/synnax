@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { type actions, schematic } from "@synnaxlabs/client";
-import { uuid, xy } from "@synnaxlabs/x";
-import { type RefObject, useRef } from "react";
+import { xy } from "@synnaxlabs/x";
+import { useRef } from "react";
 
+import { containerOf, place, type SelectionParams, take } from "@/schematic/copy/items";
 import { Node } from "@/schematic/node";
-import { useDispatch, useRead } from "@/schematic/queries";
+import { useDispatch, useRead, useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 
 /** The last copy, which the next duplicate of the copy repeats. */
@@ -32,11 +33,7 @@ interface Drag {
   copied: Map<string, xy.XY> | null;
 }
 
-export interface UseDuplicateParams {
-  selected: RefObject<string[] | undefined>;
-  /** Copies the selected nodes moved by offset, and returns their keys mapped to the
-   * keys of their copies. */
-  copy: (offset: xy.XY) => Record<string, string> | null;
+export interface UseDuplicateParams extends SelectionParams {
   /** @returns the shift that puts a copy of the nodes to their right, or null when the
    * diagram is not drawn. */
   besideOf: (keys: string[]) => xy.XY | null;
@@ -62,18 +59,22 @@ export interface UseDuplicateReturn {
  */
 export const useDuplicate = ({
   selected,
-  copy,
+  onSelect,
+  sizeOf,
   besideOf,
 }: UseDuplicateParams): UseDuplicateReturn => {
   const key = Scope.use();
   const read = useRead();
+  const dispatch = useSingleDispatch();
   const { beginTransaction } = useDispatch();
   const repeatRef = useRef<Repeat | null>(null);
   const dragRef = useRef<Drag | null>(null);
 
   const duplicate = (): void => {
-    const keys = new Set(selected.current);
-    const nodes = read()?.nodes.filter((n) => keys.has(n.key)) ?? [];
+    const s = read();
+    if (s == null) return;
+    const items = take(s, selected.current ?? [], "between");
+    const { nodes } = items;
     if (nodes.length === 0) return;
     const last = repeatRef.current;
     let offset: xy.XY | null = null;
@@ -89,10 +90,12 @@ export const useDuplicate = ({
     if (offset == null || xy.equals(offset, xy.ZERO))
       offset = besideOf(nodes.map((n) => n.key));
     if (offset == null) return;
-    const remap = copy(offset);
-    if (remap == null) return;
+    const parentOf = containerOf(s.nodes, sizeOf);
+    const { actions, remap, keys } = place({ items, offset, parentOf });
+    dispatch(actions);
+    onSelect(keys);
     repeatRef.current = {
-      copies: nodes.map((n) => remap[n.key]),
+      copies: [...remap.values()],
       source: nodes[0].position,
       offset,
     };
@@ -103,47 +106,47 @@ export const useDuplicate = ({
     if (s == null) return;
     const tx = beginTransaction({ key });
     dragRef.current = { tx, copied: null };
-    const keys = new Set(dragged.map((n) => n.id));
-    const originals = s.nodes.filter((n) => keys.has(n.key));
-    if (!copy || originals.length === 0) return;
-    const remap = new Map(originals.map((n) => [n.key, uuid.create()]));
-    const moved = (end: schematic.Handle): schematic.Handle => {
-      const node = remap.get(end.node);
-      return node == null ? end : { ...end, node };
-    };
+    const items = take(
+      s,
+      dragged.map((n) => n.id),
+      "between",
+    );
+    const { nodes } = items;
+    if (!copy || nodes.length === 0) return;
     // A copy stays where its original was, so no drag takes it out of its container.
     const containers = new Set(
       s.nodes.filter((n) => Node.GroupBox.isContainer(n.config)).map((n) => n.key),
     );
-    const changes: schematic.Action[] = originals.map(({ parent, ...rest }) => {
-      const node = { ...rest, key: remap.get(rest.key) ?? rest.key };
-      let copied = parent == null ? undefined : remap.get(parent);
-      if (copied == null && parent != null && containers.has(parent)) copied = parent;
-      return schematic.setNode({
-        node: copied == null ? node : { ...node, parent: copied },
-      });
+    const { actions, remap } = place({
+      items,
+      offset: xy.ZERO,
+      parentOf: (_, { parent }) =>
+        parent != null && containers.has(parent) ? parent : undefined,
     });
-    // A pipe inside the drag gets a copy. A pipe out of it moves to the copy.
-    for (const edge of s.edges) {
-      const inside = remap.has(edge.source.node) && remap.has(edge.target.node);
-      const crosses = remap.has(edge.source.node) || remap.has(edge.target.node);
-      const next = { ...edge, source: moved(edge.source), target: moved(edge.target) };
-      if (inside)
-        changes.push(schematic.addEdge({ edge: { ...next, key: uuid.create() } }));
-      else if (crosses)
-        changes.push(
-          schematic.removeEdge({ key: edge.key }),
-          schematic.addEdge({ edge: next }),
-        );
-    }
-    tx.add(changes);
+    // A line with one end in the drag moves to the copy.
+    const moved = s.edges.flatMap((edge) => {
+      const { source, target } = edge;
+      const from = remap.get(source.node);
+      const to = remap.get(target.node);
+      if ((from == null) === (to == null)) return [];
+      const next = {
+        ...edge,
+        source: { ...source, node: from ?? source.node },
+        target: { ...target, node: to ?? target.node },
+      };
+      return [
+        schematic.removeEdge({ key: edge.key }),
+        schematic.addEdge({ edge: next }),
+      ];
+    });
+    tx.add([...actions, ...moved]);
     dragRef.current = {
       tx,
-      copied: new Map(originals.map((n) => [n.key, n.position])),
+      copied: new Map(nodes.map((n) => [n.key, n.position])),
     };
     repeatRef.current = {
-      copies: originals.map((n) => n.key),
-      source: originals[0].position,
+      copies: nodes.map((n) => n.key),
+      source: nodes[0].position,
       offset: xy.ZERO,
     };
   };

@@ -31,9 +31,9 @@ import {
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
-import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
 import { Control } from "@/schematic/control";
+import { Copy } from "@/schematic/copy";
 import { Diagram, FocusContext, MultiContext, SnapContext } from "@/schematic/Diagram";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
@@ -51,6 +51,7 @@ import {
   useAllConfigs,
   useAllEdges,
   useAllNodes,
+  useEdit,
   useGroup,
   useParentOf,
   usePinned,
@@ -65,7 +66,6 @@ import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
 import { useDropChannels } from "@/schematic/useDropChannels";
-import { useDuplicate } from "@/schematic/useDuplicate";
 import type { Hits } from "@/schematic/useHits";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { fade } from "@/vis/fade/aether";
@@ -225,6 +225,7 @@ export const Schematic = ({
   const focused = Group.focusOf(focus, selected ?? [], parentOf);
   const focusRef = useSyncedRef(focused);
   const dispatch = useSingleDispatch();
+  const edit = useEdit();
 
   // Every selection the schematic makes takes the lines its groups hold, and keeps the
   // focus only while the selection stays inside it.
@@ -268,14 +269,8 @@ export const Schematic = ({
     );
   };
 
-  // A lock keeps its items through a delete.
-  const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) => {
-    const free = (key: string) => !pinnedRef.current.has(key);
-    const actions = [
-      ...nodes.filter(free).map((key) => schematic.removeNode({ key })),
-      ...edges.filter(free).map((key) => schematic.removeEdge({ key })),
-    ];
-    if (actions.length > 0) dispatch(actions);
+  const handleDelete = (keys: string[]) => {
+    edit((s) => Group.removeActions(s, keys));
   };
 
   const handleAddNode = useAddNode();
@@ -360,15 +355,15 @@ export const Schematic = ({
   const { undo } = useUndo();
   const { redo } = useRedo();
 
-  const handleClipboardSelect = (keys: string[]) => select(keys, null);
-  const clipboard = useClipboard({
-    selected,
-    onCut: handleClipboardSelect,
-    onPaste: handleClipboardSelect,
-    container: ref,
+  const copyParams: Copy.SelectionParams = {
+    selected: selectedRef,
+    onSelect: (keys) => select(keys, null),
     sizeOf: (node) => measuredRef.current?.sizeOf(node) ?? null,
+  };
+  const { onCopy, onCut, onPaste, copy, cut, paste } = Copy.useClipboard({
+    ...copyParams,
+    container: ref,
   });
-  const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
   const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
@@ -377,9 +372,8 @@ export const Schematic = ({
     });
     focusCanvas();
   };
-  const duplicating = useDuplicate({
-    selected: selectedRef,
-    copy: clipboard.duplicate,
+  const duplicating = Copy.useDuplicate({
+    ...copyParams,
     besideOf: (keys) => placerRef.current?.besideOf(keys) ?? null,
   });
 
@@ -563,11 +557,7 @@ export const Schematic = ({
 
   // The menu deletes the selection as the delete key does.
   const handleDeleteSelected = () => {
-    const keys = new Set(selectedRef.current);
-    handleDelete({
-      nodes: nodesRef.current.filter((n) => keys.has(n.key)).map((n) => n.key),
-      edges: edgesRef.current.filter((e) => keys.has(e.key)).map((e) => e.key),
-    });
+    handleDelete(selectedRef.current ?? []);
     select([]);
   };
 

@@ -68,7 +68,7 @@ interface HarnessProps {
   onPaste?: () => void;
   onCopy?: () => void;
   onCut?: () => void;
-  onDelete?: (keys: Diagram.SelectionKeys) => void;
+  onDelete?: (keys: string[]) => void;
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
@@ -358,20 +358,18 @@ describe("Diagram", () => {
     it.each(["Delete", "Backspace"])(
       "reports a %s as one change and drops it from the selection",
       async (key) => {
-        const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+        const onDelete = vi.fn<(keys: string[]) => void>();
         const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
         fireEvent.click(node("a"));
         container().focus();
         fireEvent.keyDown(container(), { key, code: key });
-        await waitFor(() =>
-          expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
-        );
+        await waitFor(() => expect(onDelete).toHaveBeenCalledWith(["a"]));
         expect(onSelectionChange).toHaveBeenLastCalledWith([]);
       },
     );
 
     it("leaves the selection alone while the focus is outside the diagram", async () => {
-      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      const onDelete = vi.fn<(keys: string[]) => void>();
       await renderDiagram(undefined, { onDelete });
       fireEvent.click(node("a"));
       (document.activeElement as HTMLElement | null)?.blur();
@@ -383,7 +381,7 @@ describe("Diagram", () => {
     });
 
     it("deletes nothing in view mode", async () => {
-      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      const onDelete = vi.fn<(keys: string[]) => void>();
       await renderDiagram(undefined, { onDelete, editable: false });
       fireEvent.click(node("a"));
       container().focus();

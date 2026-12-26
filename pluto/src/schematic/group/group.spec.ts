@@ -738,6 +738,25 @@ describe("group", () => {
     });
   });
 
+  describe("removeActions", () => {
+    it("should remove the keys but for what a lock holds", () => {
+      const nodes = [
+        { ...group("g"), locked: true },
+        node("a", 0, 0, "g"),
+        node("b", 0, 0, "g"),
+        node("c"),
+        node("d"),
+      ];
+      const edges = [pipe("held", "a", "b"), pipe("free", "c", "d")];
+      expect(
+        Group.removeActions({ nodes, edges }, ["g", "a", "held", "c", "free", "gone"]),
+      ).toEqual([
+        schematic.removeNode({ key: "c" }),
+        schematic.removeEdge({ key: "free" }),
+      ]);
+    });
+  });
+
   describe("isInsideAny", () => {
     it("should hold for a key that one of the groups holds at any depth", () => {
       expect(Group.isInsideAny("s6", new Set(["side", "outer"]), forestParentOf)).toBe(

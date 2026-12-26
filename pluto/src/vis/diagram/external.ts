@@ -11,7 +11,6 @@ import type { diagram } from "@/vis/diagram/aether";
 
 export * from "@/vis/diagram/align";
 export * from "@/vis/diagram/Background";
-export * from "@/vis/diagram/clipboard";
 export * from "@/vis/diagram/Commands";
 export * from "@/vis/diagram/Context";
 export * from "@/vis/diagram/controls";

@@ -63,7 +63,6 @@ import { CSS } from "@/css";
 import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
-import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import {
   DELETE_COMMAND,
   TOGGLE_SNAP_COMMAND,
@@ -308,11 +307,11 @@ export interface DiagramProps
    */
   pointedNode?: (client: xy.XY, hit: string | null) => string | null;
   /**
-   * Called when a person deletes the selection. It lists the removed nodes and the
-   * selected edges, but not the edges joined to a removed node, which go with that
-   * node.
+   * Called when a person deletes the selection, with the keys of the removed nodes and
+   * the selected edges. An edge joined to a removed node goes with that node, so it is
+   * not among them.
    */
-  onDelete: (keys: SelectionKeys) => void;
+  onDelete: (keys: string[]) => void;
   /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
   snap?: snap.State;
   /** A junction lets partner snapping follow a straight connection through it. */
@@ -577,10 +576,8 @@ export const create = ({
       nodes: RFNode[];
       edges: RFEdge[];
     }): Promise<boolean> => {
-      onDelete({
-        nodes: removed.nodes.map((n) => n.id),
-        edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
-      });
+      const edges = removed.edges.filter((e) => e.selected === true);
+      onDelete([...removed.nodes, ...edges].map((el) => el.id));
       const gone = new Set([...removed.nodes, ...removed.edges].map((el) => el.id));
       const next = new Set([...selectedRef.current].filter((k) => !gone.has(k)));
       selectedRef.current = next;

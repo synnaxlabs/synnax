@@ -307,6 +307,26 @@ export const pinnedOf = (
   return pinned;
 };
 
+/**
+ * removeActions returns the actions that remove the nodes and lines among the keys, but
+ * for what a lock holds in place.
+ */
+export const removeActions = (
+  { nodes, edges }: Pick<schematic.Schematic, "nodes" | "edges">,
+  keys: readonly string[],
+): schematic.Action[] => {
+  const pinned = pinnedOf(nodes, edges);
+  const removed = new Set(keys.filter((key) => !pinned.has(key)));
+  return [
+    ...nodes
+      .filter((n) => removed.has(n.key))
+      .map(({ key }) => schematic.removeNode({ key })),
+    ...edges
+      .filter((e) => removed.has(e.key))
+      .map(({ key }) => schematic.removeEdge({ key })),
+  ];
+};
+
 /** pinNodes marks each pinned node as neither draggable nor selectable. */
 export const pinNodes = (
   nodes: schematic.Node[],
