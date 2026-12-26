@@ -63,7 +63,8 @@ number.
 ## Resize rows and columns
 
 - Drag the edge of an indicator to resize its row or column. When several rows or
-  columns are selected, they all resize in proportion.
+  columns are selected, they share the drag in proportion, so the block grows as far as
+  you drag. Press **Esc** before you release the pointer to go back to the old size.
 - Double-click the edge of a column's indicator to fit the column to its content. When
   several columns are selected, each one fits its own content.
 - To set exact sizes, select the cells, open the **Arrange** tab, and enter a **Column
@@ -78,7 +79,8 @@ cell, so it does not change width with each new value.
 ## Move rows and columns
 
 While editing is on, drag the indicator of a row or column to a new position. The other
-rows or columns move aside to show where it lands.
+rows or columns move aside to show where it lands. Press **Esc** before you release the
+pointer to cancel.
 
 To move several at once, select their rows or columns, then drag one of the selected
 indicators. The selection moves as one block. One undo reverses the move.
@@ -90,7 +92,7 @@ indicators. The selection moves as one block. One undo reverses the move.
 Press **V** to open the component toolbar. Its **Cells** tab shows each type of cell.
 
 - Drag a type onto a cell. If that cell is one of several selected cells, all of them
-  change.
+  change. The toolbar then opens the **Properties** of what you changed.
 - Or select the cells, click **Change** in the toolbar header, and click a type.
 
 A cell keeps its fill, its borders, and each setting that both types have. If a cell
@@ -261,7 +263,7 @@ The setting applies only to this Console window. Other users and other windows c
 edit the table. You cannot turn on editing while you have control of the table. Open the
 component toolbar and click **Release control and enable editing**.
 
-A table sits in the center of its tab. Click <Icon.Align.BoxCenter /> (**Align table to
+A table sits in the center of its tab. Click <Icon.Align.BoxTopLeft /> (**Align table to
 top left**) to move it to the corner. This setting and the indicators also apply only to
 this Console window.
 
@@ -307,7 +309,7 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
 | Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
 | Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
-| Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
+| Telemetry | Staleness | Timeout          | How long with no new sample before the cell shows the stale indicator. Default 5 s.    |
 | Style     |           | Text, Size       | The color and the size of the value.                                                   |
 | Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
 | Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
@@ -318,7 +320,8 @@ has an enumeration, and shows the number when it has none. **Averaging window**,
 | Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
 When the table opens, each readout cell shows the latest stored sample of its channel.
-If that sample is older than the timeout, the cell shows the stale color at once.
+If that sample is older than the timeout, the cell shows the stale indicator, a clock in
+its top left corner, at once.
 
 ### Control cells
 
@@ -331,7 +334,7 @@ What each cell writes is on the [manual control](/reference/control/manual) page
 | Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
 | Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
 | Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
-| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale indicator. Default 5 s.                    |
 | Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
 | Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
 | Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
@@ -361,7 +364,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
 ## Troubleshooting
 
-### A readout cell is empty
+### A readout cell shows two dashes
 
 <Problem.Body>
 <Problem.Cause>
@@ -377,7 +380,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A readout cell shows the stale color
+### A cell shows the stale indicator
 
 <Problem.Body>
 <Problem.Cause>

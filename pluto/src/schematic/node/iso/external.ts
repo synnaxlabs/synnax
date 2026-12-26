@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export { GROUPS, PREFIX } from "@/schematic/node/iso/group";
-export { BUILTINS, NAMES } from "@/schematic/node/iso/symbols";
+export { DEFINITIONS } from "@/schematic/node/iso/symbols";

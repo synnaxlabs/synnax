@@ -83,6 +83,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)
+					first := segments(fs, idx)
+					Expect(first).To(HaveLen(1))
 					write(3, 5)
 					write(10, 19)
 					bounds := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
@@ -138,15 +140,10 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 								),
 							)).To(Succeed())
 						case s.gc:
-							first := channelKeyToPath(idx) + "/1.domain"
-							Eventually(func(g Gomega) int64 {
-								info, err := fs.Stat(first)
-								if err != nil {
-									g.Expect(fs.Exists(first)).To(BeFalse())
-									return 0
-								}
-								return info.Size()
-							}).WithTimeout(10 * time.Second).Should(BeZero())
+							Eventually(func() []string {
+								return segments(fs, idx)
+							}).WithTimeout(10 * time.Second).
+								ShouldNot(ContainElement(first[0]))
 						case s.race > 0:
 							raced, closed[s.race-1] = true, true
 							go func() {

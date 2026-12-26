@@ -410,6 +410,17 @@ class Table(ConsolePage):
         label = self._get_indicator("y", row).locator(".pluto-table__label")
         self._drag_by(label, 0, dy, f"label for row {row}")
 
+    def drag_fill_handle(self, row: int, col: int) -> None:
+        """Drag the handle at the corner of the selected block onto a cell."""
+        handle = self.page.locator(".pluto-table-frame__fill-handle")
+        start = handle.bounding_box()
+        end = self._get_cell(row, col).bounding_box()
+        if start is None or end is None:
+            raise ValueError(f"Could not locate the fill handle or cell ({row}, {col})")
+        dx = end["x"] + end["width"] / 2 - start["x"] - start["width"] / 2
+        dy = end["y"] + end["height"] / 2 - start["y"] - start["height"] / 2
+        self._drag_by(handle, dx, dy, "fill handle")
+
     def get_cell_key(self, row: int, col: int) -> str:
         """Read the key of the cell at (row, col)."""
         key = self._get_cell(row, col).get_attribute("id")

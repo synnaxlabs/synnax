@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/loop"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -522,7 +523,7 @@ func countLogs(fs xfs.FS, below uint64) (int, error) {
 	}
 	var n int
 	for _, e := range entries {
-		if g, ok := generationOf(e.Name(), ".log"); ok && g < below {
+		if g, ok := names.ParseNumber(e.Name(), ".log"); ok && g < below {
 			n++
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -34,8 +35,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, *ICD, string]
-	search *gorp.SearchIndex[Key, *ICD]
+	name    *gorp.SortedIndex[Key, *ICD, string]
+	project *gorp.KeyReference[Key, *ICD, project.Key]
+	search  *gorp.SearchIndex[Key, *ICD]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -47,6 +49,31 @@ func newIndexes() indexes {
 			"name",
 			func(e *ICD) string { return compare.TextKey(string(e.Name)) },
 		),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *ICD, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *ICD) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ICD,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewWeightedSearchIndex[Key, *ICD](
 			"search",
 			func(e *ICD) []string {
@@ -69,6 +96,14 @@ func (i indexes) all() []gorp.Index[Key, *ICD] {
 	return []gorp.Index[Key, *ICD]{
 		i.name,
 		i.search,
+	}
+}
+
+// references returns the references packaged for registration via
+// gorp.TableConfig.References when opening the underlying table.
+func (i indexes) references() []gorp.Reference[Key, *ICD] {
+	return []gorp.Reference[Key, *ICD]{
+		i.project,
 	}
 }
 
@@ -160,6 +195,23 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *ICD] {
 		return gorp.MatchKeys[Key, *ICD](keys...)
+	}
+}
+
+// MatchProjects returns a filter for icds
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *ICD] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for icds whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *ICD] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

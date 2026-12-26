@@ -26,6 +26,7 @@ import {
   expectDeleted,
   expectLive,
   expectUsesFetchOnlyOnMatch,
+  holdRequests,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
@@ -939,30 +940,47 @@ describe("Secret", () => {
       await expect(res).rejects.toThrow(`secret with key ${keys[0]} not found`);
     });
 
-    it("should deliver the deletion of a secret read with its uses", async () => {
-      const internal: Error[] = [];
-      const client = createTestClient({ onInternalError: (e) => internal.push(e) });
-      const s = await client.secrets.create({
-        name: "Deleted with uses",
-        source: "stored",
-        value: "abc",
-      });
-      const q = { key: s.key, includeUses: true };
-      const results: Array<query.Cached<secret.Secret> | undefined> = [];
-      const off = client.secrets.watch(q).onChange((res) => results.push(res));
-      try {
+    describe("of a secret read with its uses", () => {
+      /** Creates a secret and a client whose internal errors it records. */
+      const createReader = async () => {
+        const internal: Error[] = [];
+        const client = createTestClient({ onInternalError: (e) => internal.push(e) });
+        const s = await client.secrets.create({
+          name: "Deleted with uses",
+          source: "stored",
+          value: "abc",
+        });
+        const q = { key: s.key, includeUses: true };
+        const results: Array<query.Cached<secret.Secret> | undefined> = [];
+        const watch = () =>
+          onTestFinished(client.secrets.watch(q).onChange((r) => results.push(r)));
+        return { client, internal, q, results, watch };
+      };
+
+      it("should reach a watcher before the Core answers the read", async () => {
+        const { client, internal, q, results, watch } = await createReader();
+        // The Core gets the read after the delete, so it never answers with the secret.
+        const hold = holdRequests(client, "/secret/retrieve");
+        watch();
         // The read joins the fetch of the subscription, so that fetch has settled once
         // the read rejects.
-        const reading = expect(client.secrets.retrieve(q)).rejects.toThrow(
-          NotFoundError,
-        );
-        await client.secrets.delete(s.key);
-        await reading;
-        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(s.key);
+        const read = expect(client.secrets.retrieve(q)).rejects.toThrow(NotFoundError);
+        await client.secrets.delete(q.key);
+        hold.release();
+        await read;
+        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(q.key);
         expect(internal).toEqual([]);
-      } finally {
-        off();
-      }
+      });
+
+      it("should reach a watcher after the Core answers the read", async () => {
+        const { client, internal, q, results, watch } = await createReader();
+        watch();
+        await client.secrets.retrieve(q);
+        expect(expectLive(results.at(-1)).uses).toEqual([]);
+        await client.secrets.delete(q.key);
+        expect(expectDeleted(results.at(-1)).corpse.key).toEqual(q.key);
+        expect(internal).toEqual([]);
+      });
     });
   });
 

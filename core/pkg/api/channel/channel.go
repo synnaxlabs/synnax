@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
@@ -295,7 +296,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 // Retrieve retrieves the channels that the request selects and that the subject can
 // retrieve. A channel that the top level of Where names by exact name or path, or that
 // an or of key, name, and path lookups names, needs retrieve, as a named key does,
-// whatever else the request holds.
+// whatever else the request holds. A project that the subject cannot retrieve fails as
+// one that does not exist.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -424,13 +426,22 @@ func (s *Service) retrieve(
 		if err := checkStrict(req); err != nil {
 			return nil, err
 		}
-		return s.lookUp(ctx, snap, req.Where)
+	}
+	if req.Project != nil {
+		if err := channel.CheckProject(
+			ctx,
+			snap,
+			snap.Allowed,
+			*req.Project,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if req.Strict {
+		return s.lookUp(ctx, snap, req.Project, req.Where)
 	}
 	var res []channel.Channel
-	q, err := ApplyRetrieve(
-		req,
-		s.internal.NewRetrieve().AllowFolders(snap.Allowed).Entries(&res),
-	)
+	q, err := ApplyRetrieve(req, s.visible(snap, req.Project).Entries(&res))
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +451,7 @@ func (s *Service) retrieve(
 	unkeyed.Key = nil
 	lookups, _ := lookupsOf(unkeyed)
 	if len(lookups) > 0 {
-		if err = s.enforceLookups(ctx, snap, lookups); err != nil {
+		if err = s.enforceLookups(ctx, snap, req.Project, lookups); err != nil {
 			return nil, err
 		}
 	} else {
@@ -452,12 +463,24 @@ func (s *Service) retrieve(
 	return res, nil
 }
 
+// visible returns a retrieve that reads each path through the folders that the subject
+// of snap can see, in unit (channel.Retrieve.InUnit), or in every unit when unit is
+// nil.
+func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retrieve {
+	r := s.internal.NewRetrieve().AllowFolders(snap.Allowed)
+	if unit != nil {
+		r = r.InUnit(*unit)
+	}
+	return r
+}
+
 // enforceLookups returns access denied when the subject of snap cannot retrieve a
 // channel that one of lookups finds. Each lookup finds its channels alone, so the
 // denial does not depend on the other matches of the where that holds them.
 func (s *Service) enforceLookups(
 	ctx context.Context,
 	snap bind.Snapshot,
+	unit *project.Key,
 	lookups []channel.Where,
 ) error {
 	f, err := channel.MatchWhere(channel.Where{Or: lookups})
@@ -465,8 +488,7 @@ func (s *Service) enforceLookups(
 		return validate.PathedError(err, "where")
 	}
 	var found []channel.Channel
-	if err = s.internal.NewRetrieve().
-		AllowFolders(snap.Allowed).
+	if err = s.visible(snap, unit).
 		SkipMissingKeys().
 		Where(f).
 		Entries(&found).
@@ -484,25 +506,36 @@ func (s *Service) enforceLookups(
 func (s *Service) refuseNamed(
 	ctx context.Context,
 	snap bind.Snapshot,
+	unit *project.Key,
 	lookups []lookup,
 	notFound error,
 ) error {
-	foldersOnly := func(id resource.ID) bool {
-		return id.Type == resource.TypeChannel || snap.Allowed(id)
-	}
-	named := make(channel.Keys, 0, len(lookups))
+	var hidden []resource.ID
 	for _, l := range lookups {
-		keys, err := s.keysOf(ctx, snap, foldersOnly, l)
-		if errors.Is(err, query.ErrNotFound) {
-			_, err = s.keysOf(ctx, snap, snap.Allowed, l)
+		match := channel.MatchKeys(l.key)
+		if l.byPath {
+			match = channel.MatchPaths(l.path)
+		}
+		var found []channel.Channel
+		if err := s.visible(snap, unit).
+			SkipMissingKeys().
+			Where(match).
+			Entries(&found).
+			Exec(ctx, snap); err != nil {
 			return err
 		}
-		if err != nil {
+		if len(found) == 0 {
+			_, err := s.keysOf(ctx, snap, unit, l)
 			return err
 		}
-		named = append(named, keys...)
+		// A path can find a channel in each of several projects. One that the subject
+		// can retrieve answers the lookup.
+		ids := channel.ResourceIDsFromChannels(found)
+		if !slices.ContainsFunc(ids, snap.Allowed) {
+			hidden = append(hidden, ids...)
+		}
 	}
-	if err := snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
+	if err := snap.Enforce(hidden...); err != nil {
 		return err
 	}
 	return notFound
@@ -539,19 +572,26 @@ type lookup struct {
 	byPath bool
 }
 
-// keysOf returns the key of the channel of each of lookups, in order, as a subject that
-// allowed accepts sees snap. The first lookup that finds no channel returns a
-// query.ErrNotFound error. A key finds a channel in any folder.
+// keysOf returns the key of the channel of each of lookups, in order, as the subject of
+// snap sees it. The first lookup that finds no channel returns a query.ErrNotFound
+// error, and the first path that finds one in several projects returns a
+// query.ErrMultipleFound error. A key finds a channel in any folder and any project.
 func (s *Service) keysOf(
 	ctx context.Context,
 	snap bind.Snapshot,
-	allowed func(resource.ID) bool,
+	unit *project.Key,
 	lookups ...lookup,
 ) (channel.Keys, error) {
 	keys := make(channel.Keys, 0, len(lookups))
 	for _, l := range lookups {
 		if l.byPath {
-			found, err := s.internal.KeysByPaths(ctx, snap, allowed, []string{l.path})
+			found, err := s.internal.KeysByPaths(
+				ctx,
+				snap,
+				snap.Allowed,
+				unit,
+				[]string{l.path},
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -564,8 +604,8 @@ func (s *Service) keysOf(
 		if err != nil {
 			return nil, err
 		}
-		if !exists || !allowed(channel.ResourceID(l.key)) {
-			return nil, query.NotFound("%s does not exist", l.key)
+		if !exists || !snap.Allowed(channel.ResourceID(l.key)) {
+			return nil, query.Newf(query.ErrNotFound, "%s does not exist", l.key)
 		}
 		keys = append(keys, l.key)
 	}
@@ -578,21 +618,23 @@ func (s *Service) keysOf(
 // included, in the order of the branches of the or and, within a branch, its keys, then
 // its names, then its paths, so a caller can pair each lookup with its channel. A
 // channel that a lookup finds and the subject cannot retrieve fails with access denied,
-// and a path through a folder that the subject cannot see fails as not found. It
-// returns a validation error when where holds a match other than a key, name, or path,
-// at the top level or as the branches of one or.
+// and a path through a folder that the subject cannot see fails as not found. A name or
+// path at which the subject sees a channel in several projects fails as multiple found.
+// It returns a validation error when where holds a match other than a key, name, or
+// path, at the top level or as the branches of one or.
 func (s *Service) lookUp(
 	ctx context.Context,
 	snap bind.Snapshot,
+	unit *project.Key,
 	where *channel.Where,
 ) ([]channel.Channel, error) {
 	lookups, err := strictLookups(lo.FromPtr(where))
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.keysOf(ctx, snap, snap.Allowed, lookups...)
+	keys, err := s.keysOf(ctx, snap, unit, lookups...)
 	if errors.Is(err, query.ErrNotFound) {
-		return nil, s.refuseNamed(ctx, snap, lookups, err)
+		return nil, s.refuseNamed(ctx, snap, unit, lookups, err)
 	}
 	if err != nil {
 		return nil, err
@@ -847,6 +889,9 @@ func (s *Service) CountLimited(
 type DeleteRequest struct {
 	Keys  channel.Keys `json:"keys"`
 	Names []string     `json:"names"`
+	// Project is the project to read each of Names in, or nil to read them in every
+	// project (channel.Service.KeysByPaths).
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // DeleteResponse holds the key of each channel that a delete removed.
@@ -872,6 +917,7 @@ func (s *Service) Delete(
 		s.internal,
 		access.ActionDelete,
 		resource.TypeChannel,
+		req.Project,
 		req.Names,
 	)
 	if err != nil {
@@ -900,32 +946,33 @@ func (s *Service) Delete(
 	return res, nil
 }
 
-// LookUpToAct returns the key of the channel at each of paths
-// (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
+// LookUpToAct returns the key of the channel at each of paths, read in the project unit
+// (channel.Service.KeysByPaths), as the subject of ctx sees snap to take action on the
 // resources of type object that have the keys of the channels. A channel counts when
 // the subject can retrieve it or take action on its resource of type object. A folder
-// counts when the subject can retrieve it or take action on it. It returns no keys for
-// no paths.
+// counts when the subject can retrieve it or take action on it, and so does a project.
+// It returns no keys for no paths.
 func LookUpToAct(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	rbacSvc *rbac.Service,
 	channels *channel.Service,
 	action access.Action,
 	object resource.Type,
+	unit *project.Key,
 	paths []string,
 ) (channel.Keys, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
 	subject := auth.GetSubject(ctx)
-	policies, err := rbacSvc.NewEnforcer(tx).Policies(ctx, subject)
+	policies, err := rbacSvc.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	retrieve := rbac.Allows(subject, policies, access.ActionRetrieve)
 	act := rbac.Allows(subject, policies, action)
-	return channels.KeysByPaths(ctx, tx, func(id resource.ID) bool {
+	allowed := func(id resource.ID) bool {
 		if retrieve(id) {
 			return true
 		}
@@ -933,7 +980,13 @@ func LookUpToAct(
 			id.Type = object
 		}
 		return act(id)
-	}, paths)
+	}
+	if unit != nil {
+		if err = channel.CheckProject(ctx, snap, allowed, *unit); err != nil {
+			return nil, err
+		}
+	}
+	return channels.KeysByPaths(ctx, snap, allowed, unit, paths)
 }
 
 // EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve

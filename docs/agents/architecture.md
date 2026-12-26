@@ -56,8 +56,9 @@ lower, never the reverse.
   `oracle` uses only `x` + `alamos`.
 - **TS**: `x` → `alamos` → `freighter` → `client` → `pluto` → `console`. `lyra` depends
   only on `x` and feeds `pluto`, `console`, `manager`, and `site/docs`. `manager` uses
-  only the types and parsers of `client`. `drift` depends only on `x`; `arc` is consumed
-  by `pluto` and the sites.
+  only the types and parsers of `client`, and
+  `@synnaxlabs/client/installation/internal`. `drift` depends only on `x`; `arc` is
+  consumed by `pluto` and the sites.
 - **Python**: `x` → `alamos` → `freighter` → `client` (synnax) → `integration`.
 - **C++**: `x` → `freighter` → `client` → `driver`.
 
@@ -76,6 +77,8 @@ Put code in the lowest package that can hold it without gaining a forbidden depe
 - `core` — the server: composes Cesium + Gorp under the 4-layer architecture (see
   `core/AGENTS.md`).
 - `client/*` — cluster API clients, feature parity across languages. No UI, no hardware.
+  The words that the Console and `manager` both show are in
+  `@synnaxlabs/client/installation/internal`, which never publishes.
 - `drift` — multi-window Redux sync. Knows Tauri + Redux, nothing about Synnax.
 - `lyra` — Synnax-blind React primitives. Knows React and the DOM, nothing about the
   Core or Aether.

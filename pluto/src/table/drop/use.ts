@@ -13,8 +13,9 @@ import { type DragEventHandler, useState } from "react";
 
 import { Channel } from "@/channel";
 import { Cell } from "@/table/cells";
-import { type ConfirmLosses, useChannels } from "@/table/drop/useChannels";
-import { findCellPosition, type RowLayout } from "@/table/queries";
+import type { ConfirmLosses } from "@/table/change";
+import { useChannels } from "@/table/drop/useChannels";
+import { findCellPosition, type RowLayout } from "@/table/layout";
 
 export interface UseProps {
   rows: RowLayout[];

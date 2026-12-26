@@ -19,6 +19,7 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 
 namespace x::telem {
@@ -163,6 +164,13 @@ bool with_number(const DataType &dt, const F &f) {
 /// uuid or for a pair of types that do not convert.
 [[nodiscard]] std::pair<Series, errors::Error>
 convert(const Series &s, const DataType &dt);
+
+/// @brief returns the number v converted to dt, a number type or boolean, as convert
+/// converts a sample of a series.
+/// @returns OUT_OF_RANGE when dt does not hold v, and CONVERSION_ERROR when v is not a
+/// number or dt is another type.
+[[nodiscard]] std::pair<SampleValue, errors::Error>
+convert(const SampleValue &v, const DataType &dt);
 
 /// @brief reports whether convert drops the fraction of a sample of from in to: from is
 /// a float type and to is an integer type or a timestamp.

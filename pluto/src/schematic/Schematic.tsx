@@ -727,7 +727,7 @@ export const Schematic = ({
 
   return (
     <Tooltip.HideProvider value={hideTooltip}>
-      <FocusContext value={focused}>
+      <FocusContext value={focused ?? undefined}>
         <SnapContext value={props.snap}>
           <MultiContext value={multi}>
             <Lens.Provider lens={editable === true ? "all" : lens}>

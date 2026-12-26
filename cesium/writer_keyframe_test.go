@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -836,7 +837,8 @@ var _ = Describe("Video files", func() {
 			synced int
 		)
 		var mu sync.Mutex
-		on := &snapFS{inner: disk, onEvent: func() {
+		on := fstestutil.Intercept(disk)
+		on.After(fstestutil.Changes, func() {
 			mu.Lock()
 			defer mu.Unlock()
 			for _, cfg := range []fault.CrashConfig{
@@ -847,7 +849,7 @@ var _ = Describe("Video files", func() {
 					fs: MustSucceed(disk.Crash(cfg)), synced: synced,
 				})
 			}
-		}}
+		})
 		db, closeDB := open(ctx, on, limit)
 		w := openWriter(ctx, db, 0, idx, video)
 		frames := recording(0, 36, 10)

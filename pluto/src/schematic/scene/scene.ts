@@ -127,7 +127,7 @@ const fittingOf = (
 ): Pick<Edge.Lines.End, "fitting" | "start" | "face" | "overlap"> => {
   const config = configs.get(node) as Node.Config | undefined;
   if (config?.variant === "tank") {
-    const start = starts.get(node)?.get(port);
+    const start = starts.get(node)?.().get(port);
     if (start == null) return {};
     const point = xy.translate(at, start);
     // A live level reaches the nozzle face. Only overlap enough to seal the seam.
@@ -141,8 +141,7 @@ const fittingOf = (
   if (config?.variant !== "symbol" || Node.routingOf(config) !== "around") return {};
   if (!Node.takesEnds(config, port)) return {};
   const look = config.ends ?? ends;
-  const { spec } = config;
-  const faced = spec.type === "builtin" && Node.flangeFaced(spec.name);
+  const faced = Node.definitionOf(config.spec)?.flangeFaced === true;
   return { fitting: look === "flanged" && faced ? "mate" : look };
 };
 

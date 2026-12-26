@@ -13,7 +13,7 @@ import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { useContext } from "@/table/menu/context";
-import { extentOf } from "@/table/menu/extent";
+import { targetsOf } from "@/table/menu/targets";
 import { useRows } from "@/table/queries";
 
 const named = ({ length }: number[], noun: string): string =>
@@ -25,7 +25,7 @@ const named = ({ length }: number[], noun: string): string =>
  */
 export const InsertItems = (): ReactElement | null => {
   const { editable, cells, addRows, addColumns } = useContext();
-  const { rows, columns } = extentOf(useRows(), cells);
+  const { rows, columns } = targetsOf(useRows(), cells);
   if (!editable) return null;
   const count = { rows: rows.length, columns: columns.length };
   const bottom = rows[count.rows - 1];

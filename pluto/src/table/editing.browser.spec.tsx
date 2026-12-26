@@ -622,7 +622,7 @@ describe("Table editing", () => {
         items: channels.map(({ key }) => Channel.createHaulItem(key)),
       };
     };
-    const allow = () => vi.fn<Table.Drop.ConfirmLosses>().mockResolvedValue(true);
+    const allow = () => vi.fn<Table.ConfirmLosses>().mockResolvedValue(true);
     const previews = (): HTMLElement[] => [
       ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
     ];
@@ -746,7 +746,7 @@ describe("Table editing", () => {
     it("should tell what a drop removes, and keep the table without a yes", async () => {
       const { items } = await createChannels("_a");
       const confirmLosses = vi
-        .fn<Table.Drop.ConfirmLosses>()
+        .fn<Table.ConfirmLosses>()
         .mockImplementation(async (read) => {
           expect(read()).toMatchObject([{ x: 0, y: 1, lost: ["text"] }]);
           return await Promise.resolve(false);

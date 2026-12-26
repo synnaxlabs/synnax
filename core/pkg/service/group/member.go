@@ -28,6 +28,19 @@ func KeptOnMove(prevHolder, nextHolder resource.ID, prev, next *Key) bool {
 	return prevHolder != nextHolder && prev != nil && next != nil && *prev == *next
 }
 
+// Tiered reports whether a group that holds records of type t can sit both at the top
+// and directly under a project. Such a record is Core-wide or belongs to one project.
+func Tiered(t resource.Type) bool { return memberRules[t].tiered }
+
+func tieredScope(scope resource.Type) bool {
+	for _, r := range memberRules {
+		if r.scope == scope && r.tiered {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckMember returns a validation error when a record of type t cannot sit in the
 // group with key, as seen by tx. The group's scope must hold t. holder is the record
 // that holds a device: its parent, such as a device, chassis, or master, or else its

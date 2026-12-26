@@ -1,5 +1,12 @@
 {
+  "core_commands": [
+    "update 0.64.0 --detached",
+    "update 0.64.0 --detached --when-idle",
+    "update resume",
+    "update resume --when-idle"
+  ],
   "macos": {
+    "state_folder": "/Library/Application Support/synnax-core/state",
     "socket": "/var/run/com.synnaxlabs.core.control.sock",
     "right": "com.synnaxlabs.core.manage",
     "requests": [
@@ -29,6 +36,7 @@
     ]
   },
   "windows": {
+    "state_folder": "C:\\ProgramData\\Synnax\\state",
     "pipe": "\\\\.\\pipe\\synnax-core-",
     "firewall_rules": [
       "Synnax Core (private and domain networks)",

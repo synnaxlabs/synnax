@@ -103,7 +103,7 @@ describe("project tree item", () => {
 });
 
 describe("project tree children", () => {
-  it("should list the project's groups and ungrouped visualizations, not panels", async () => {
+  it("should list only the visualizations and their groups", async () => {
     const p = await createProject();
     const id = project.resourceID(p.key);
     const g = await client.groups.create({ parent: id, name: uniqueName("group") });
@@ -113,6 +113,12 @@ describe("project tree children", () => {
     });
     const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
     await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
+    // The folders of shared items hold no visualizations.
+    await client.groups.create({
+      parent: id,
+      scope: "color",
+      name: uniqueName("palette"),
+    });
     // The panel strip lists panels, so the project tree leaves them out.
     await client.panels.create({
       project: p.key,

@@ -215,7 +215,6 @@ class ReadoutCellConfig(vis.ReadoutConfig):
     variant: Literal["readout"] = "readout"
     level: text.Level = "h5"
     location: spatial.LocationXY | None = None
-    staleness_color: color_.Ref | None = None
     sparkline: Sparkline = Field(default_factory=lambda: Sparkline())
 
 

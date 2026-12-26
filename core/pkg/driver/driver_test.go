@@ -177,8 +177,20 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 var _ = Describe("Integrations", func() {
 	It("Should hold each integration that the Driver runs on some platform", func() {
 		Expect(driver.Integrations()).To(Equal([]string{
-			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
-			"serial", "tcp", "udp", "websocket",
+			"arc",
+			"can",
+			"ethercat",
+			"file",
+			"http",
+			"labjack",
+			"logix",
+			"modbus",
+			"ni",
+			"opc",
+			"serial",
+			"tcp",
+			"udp",
+			"websocket",
 		}))
 	})
 })

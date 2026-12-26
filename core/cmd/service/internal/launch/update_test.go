@@ -11,8 +11,10 @@ package launch_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -52,6 +54,25 @@ var _ = Describe("UpdateArgs", func() {
 		Entry("a tag", "v0.64.0"),
 		Entry("nothing", ""),
 	)
+})
+
+var _ = Describe("ResumeArgs", func() {
+	It("Should return, with UpdateArgs, each command that the Core starts", func() {
+		var contract struct {
+			CoreCommands []string `json:"core_commands"`
+		}
+		// The specs of `synnax update` parse the commands in the same file.
+		Expect(json.Unmarshal(
+			MustSucceed(os.ReadFile("../../../../testdata/manager/requests.json")),
+			&contract,
+		)).To(Succeed())
+		Expect(contract.CoreCommands).To(Equal([]string{
+			strings.Join(MustSucceed(launch.UpdateArgs("0.64.0", false)), " "),
+			strings.Join(MustSucceed(launch.UpdateArgs("0.64.0", true)), " "),
+			strings.Join(launch.ResumeArgs(false), " "),
+			strings.Join(launch.ResumeArgs(true), " "),
+		}))
+	})
 })
 
 var _ = Describe("CancelUpdate", func() {

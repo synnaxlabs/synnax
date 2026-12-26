@@ -221,10 +221,11 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter, orphan, and path specs read the Core's shared vectors.
+  # The client's filter, orphan, path, and reduce specs read the Core's shared vectors.
   - core/testdata/filter/**
   - core/testdata/orphans/**
   - core/testdata/paths/**
+  - core/testdata/schematic_reduce/**
   # The codec specs read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
 

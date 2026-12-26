@@ -25,14 +25,13 @@ export interface Extent {
 
 /** @returns the rows and the columns that hold the cells. */
 export const useExtent = (cellKeys: string[]): Extent => {
-  const selected = new Set(cellKeys);
-  const rows = Table.useRows().filter(({ cells }) =>
-    cells.some((k) => selected.has(k)),
-  );
-  const columns = Table.useColumns().filter((_, x) =>
-    rows.some(({ cells }) => selected.has(cells[x])),
-  );
-  return { rows, columns };
+  const rows = Table.useRows();
+  const columns = Table.useColumns();
+  const { touched } = Table.coverageOf(rows, cellKeys);
+  return {
+    rows: rows.filter((_, y) => touched.rows.includes(y)),
+    columns: columns.filter((_, x) => touched.columns.includes(x)),
+  };
 };
 
 /** @returns the rows or columns, all at their mean size. */

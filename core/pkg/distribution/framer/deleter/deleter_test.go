@@ -49,7 +49,7 @@ var _ = Describe("Deleter", Ordered, func() {
 						Start:          10 * telem.SecondTS,
 						ControlSubject: testSubject,
 					}))
-					clock := w.Clocks[s.keys[0]]
+					clock := w.Clocks()[s.keys[0]]
 					Expect(w.Write(frame.NewMulti(
 						append(channel.Keys{clock}, s.keys...),
 						[]telem.Series{
@@ -252,7 +252,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					return int64(s)
 				})
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[key], key},
+					channel.Keys{w.Clocks()[key], key},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(seconds...),
 						telem.NewSeries(values),

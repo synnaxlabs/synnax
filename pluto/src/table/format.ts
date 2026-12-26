@@ -31,7 +31,7 @@ const write = (path: string[], key: string, value: unknown): table.Action =>
     : { type: "set", set: { path: [...path, key], value, guards: [] } };
 
 /** @returns the actions that give a cell a fill. Undefined clears it. */
-export const setCellFill = (
+export const setCellFillColor = (
   row: string,
   cell: CellFormat,
   fill?: color.Ref,
@@ -56,13 +56,15 @@ export const setGridlines = (gridlines: table.Gridlines): table.Action =>
   write([], "gridlines", gridlines);
 
 /** @returns the actions that give cells a fill. Undefined clears it. */
-export const setFill = (
+export const setFillColor = (
   rows: RowFormat[],
   cellKeys: string[],
   fill?: color.Ref,
 ): table.Action[] => {
   const keys = new Set(cellKeys);
   return rows.flatMap(({ key, cells }) =>
-    cells.flatMap((cell) => (keys.has(cell.key) ? setCellFill(key, cell, fill) : [])),
+    cells.flatMap((cell) =>
+      keys.has(cell.key) ? setCellFillColor(key, cell, fill) : [],
+    ),
   );
 };

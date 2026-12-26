@@ -12,11 +12,11 @@ package cesium
 import (
 	"context"
 	"path"
-	"strconv"
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -61,21 +61,6 @@ func (cfg GCConfig) Validate() error {
 	v.Positive("gc_threshold", cfg.Threshold)
 	v.Positive("gc_rate", cfg.Rate)
 	return v.Error()
-}
-
-func keyToDirName(ch ChannelKey) string { return strconv.FormatUint(uint64(ch), 10) }
-
-// dirNameToKey returns the key whose directory is name. A name that keyToDirName does
-// not write, such as 07, names no channel.
-func dirNameToKey(name string) (ChannelKey, error) {
-	key, err := strconv.ParseUint(name, 10, 32)
-	if err != nil {
-		return 0, err
-	}
-	if keyToDirName(ChannelKey(key)) != name {
-		return 0, errors.Newf("%s is not the directory of a channel", name)
-	}
-	return ChannelKey(key), nil
 }
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
@@ -131,7 +116,7 @@ func removeChannelDir(fs xfs.FS, name string) error {
 	}
 	undone := false
 	for _, e := range entries {
-		if undoneFile(e.Name()) {
+		if names.IsUndone(e.Name()) {
 			undone = true
 			continue
 		}

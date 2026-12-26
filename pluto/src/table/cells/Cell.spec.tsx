@@ -32,6 +32,7 @@ const renderCell = async (variant: Cell.Variant, selected: boolean = false) => {
       ...stateIndicator.REGISTRY,
     },
     telemFactories: [],
+    controlled: true,
     renderContext: canvasTest.record(),
   });
   const { Cell: Component, schema } = Cell.resolveSpec(variant);

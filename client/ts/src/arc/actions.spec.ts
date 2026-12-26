@@ -108,6 +108,22 @@ describe("arc reducer", () => {
     });
   });
 
+  describe("set and remove of the project", () => {
+    it("should move the Arc into the project", () => {
+      const project = uuid.create();
+      const next = apply(empty(), arc.set({ path: ["project"], value: project }));
+      expect(next.project).toEqual(project);
+    });
+    it("should make the Arc Core-wide", () => {
+      const project = uuid.create();
+      const next = apply(
+        { ...empty(), project },
+        arc.remove({ path: [], key: "project" }),
+      );
+      expect(next.project).toBeUndefined();
+    });
+  });
+
   describe("setNode", () => {
     it("should append the node when no node has the same key", () => {
       const state = empty({ nodes: [node("n1", 0, 0)] });

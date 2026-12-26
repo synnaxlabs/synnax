@@ -18,7 +18,7 @@ export const modeZ = z.enum(MODES);
 export type Mode = z.infer<typeof modeZ>;
 
 export const buttonStateZ = z.object({
-  sink: telem.booleanSinkSpecZ.default(telem.noopBooleanSinkSpec),
+  sink: telem.numberSinkSpecZ.default(telem.noopNumericSinkSpec),
   mode: modeZ.default("fire"),
 });
 
@@ -28,9 +28,9 @@ export const buttonMethodsZ = {
 };
 
 interface InternalState {
-  sink: telem.BooleanSink;
-  /** The sink that a momentary press holds at true, until the press ends. */
-  held?: telem.BooleanSink;
+  sink: telem.NumberSink;
+  /** The sink that a momentary press holds at 1, until the press ends. */
+  held?: telem.NumberSink;
 }
 
 export class Button
@@ -54,19 +54,19 @@ export class Button
     const { sink } = this.internal;
     if (mode === "momentary") {
       this.internal.held = sink;
-      sink.set(true);
-    } else if (mode === "pulse") sink.set(true, false);
+      sink.set(1);
+    } else if (mode === "pulse") sink.set(1, 0);
   }
 
   onMouseUp(): void {
     if (this.internal.held != null) return this.endHold();
     const { mode } = this.state;
-    if (mode === "fire") this.internal.sink.set(true);
-    else if (mode === "momentary") this.internal.sink.set(false);
+    if (mode === "fire") this.internal.sink.set(1);
+    else if (mode === "momentary") this.internal.sink.set(0);
   }
 
   private endHold(): void {
-    this.internal.held?.set(false);
+    this.internal.held?.set(0);
     this.internal.held = undefined;
   }
 

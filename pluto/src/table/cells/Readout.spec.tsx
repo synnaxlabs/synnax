@@ -9,7 +9,6 @@
 
 import { color, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color as xcolor, id, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { render, type RenderResult, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -23,7 +22,6 @@ import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
 const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
@@ -104,6 +102,17 @@ class OldSampleFactory implements telem.Factory {
   }
 }
 
+// Reads if the number of the cell is stale, which the page does not show while its
+// channel is deleted.
+class ProbedValue extends value.Value {
+  static stale: () => boolean = () => false;
+
+  override afterUpdate(ctx: aether.Context): void {
+    super.afterUpdate(ctx);
+    ProbedValue.stale = () => this.state.stale;
+  }
+}
+
 const renderLiveReadout = async (
   channel: number,
   config: Partial<table.ReadoutCellConfig> = {},
@@ -112,7 +121,7 @@ const renderLiveReadout = async (
   const Providers = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
-      ...value.REGISTRY,
+      [value.Value.TYPE]: ProbedValue,
       [CapturingBandStrip.TYPE]: CapturingBandStrip,
     },
     telemFactories,
@@ -143,8 +152,21 @@ const renderLiveReadout = async (
   );
 };
 
+const REDLINE: xcolor.Scale = {
+  bands: [
+    {
+      key: "high",
+      threshold: 5,
+      color: xcolor.construct("#ff0000"),
+      flashing: false,
+      normal: false,
+    },
+  ],
+  smooth: false,
+};
+
 describe("Cell.Readout deleted channel", () => {
-  it("should tint Deleted channel with the stale color once its value went stale", async () => {
+  it("should show no stale badge beside the text of a deleted channel", async () => {
     const ch = await client.channels.create({
       name: `cell_${id.create()}`,
       dataType: DataType.FLOAT32,
@@ -152,24 +174,22 @@ describe("Cell.Readout deleted channel", () => {
     });
     await client.channels.delete(ch.key);
     const samples = new OldSampleFactory();
-    const { findByText } = await renderLiveReadout(
+    const { findByText, queryByRole } = await renderLiveReadout(
       ch.key,
-      {
-        stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-        stalenessColor: { type: "fixed", value: [255, 0, 0, 255] },
-      },
+      { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       [samples],
     );
-    const text = await findByText("Deleted channel");
+    await findByText("Deleted channel");
     await expect
       .poll(
         () => {
           samples.send();
-          return getComputedStyle(text).color;
+          return ProbedValue.stale();
         },
         { timeout: 5000 },
       )
-      .toBe("rgb(255, 0, 0)");
+      .toBe(true);
+    expect(queryByRole("img", { name: "Stale" })).toBeNull();
   });
 
   it("should say Deleted channel for a channel the Core deleted", async () => {
@@ -291,19 +311,6 @@ describe("Cell.Readout", () => {
   });
 
   describe("redline", () => {
-    const REDLINE: xcolor.Scale = {
-      bands: [
-        {
-          key: "high",
-          threshold: 5,
-          color: xcolor.construct("#ff0000"),
-          flashing: false,
-          normal: false,
-        },
-      ],
-      smooth: false,
-    };
-
     const renderRedline = async (config: Partial<table.ReadoutCellConfig>) => {
       CapturingValue.states.length = 0;
       CapturingBandStrip.states.length = 0;
@@ -328,62 +335,29 @@ describe("Cell.Readout", () => {
       const { cell, bar, footer, strip } = await renderRedline({
         redline: REDLINE,
         rollingAverage: 4,
+        stalenessTimeout: TimeSpan.seconds(2).nanoseconds,
       });
       expect(bar).not.toBeNull();
       expect(footer).toBeGreaterThan(0);
       expect(strip?.scale).toEqual(REDLINE);
+      expect(strip?.stalenessTimeout).toBe(TimeSpan.seconds(2).nanoseconds);
       expect(strip?.source).toEqual(
-        Value.numberSource({ channel: 7, rollingAverage: 4 }),
+        telem.streamChannelValue({ channel: 7, rollingAverage: 4 }),
       );
       expect(cell?.style.backgroundColor).toBe("");
     });
-
-    it("should tell the bar once its value went stale", async () => {
-      CapturingBandStrip.states.length = 0;
-      const samples = new OldSampleFactory();
-      const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
-      await renderLiveReadout(7, { redline: REDLINE, stalenessTimeout }, [samples]);
-      await expect
-        .poll(
-          () => {
-            samples.send();
-            return CapturingBandStrip.states.at(-1)?.stale;
-          },
-          { timeout: 5000 },
-        )
-        .toBe(true);
-    });
   });
 
-  // A cell with no data stays blank, as a readout with no data does not.
-  it("should send an empty placeholder to the worker", async () => {
-    const before = CapturingValue.states.length;
-    renderReadout({});
-    await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(before));
-    for (const state of CapturingValue.states.slice(before))
-      expect(state.placeholder ?? "").toBe("");
-  });
-
-  it("should send the theme warning color with no staleness color", async () => {
-    renderReadout({});
-    const { warning } = theme.themeZ.parse(theme.SYNNAX_LIGHT).colors;
-    await waitFor(() =>
-      expect(CapturingValue.states.at(-1)?.stalenessColor).toEqual(warning.m1),
-    );
-  });
-
-  it("should send and repaint its named text and staleness colors", async () => {
+  it("should send and repaint its named text color", async () => {
     const client = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { [CapturingValue.TYPE]: CapturingValue },
     });
-    const [text, stale] = await Promise.all(
-      ["#111111", "#333333"].map(
-        async (light) =>
-          await client.colors.create({ name: `value-${id.create()}`, light }),
-      ),
-    );
+    const named = await client.colors.create({
+      name: `value-${id.create()}`,
+      light: "#111111",
+    });
     const { container } = render(
       <table>
         <tbody>
@@ -391,8 +365,7 @@ describe("Cell.Readout", () => {
             <Cell.Readout
               {...table.readoutCellConfigZ.parse({
                 variant: "readout",
-                textColor: { type: "named", key: text.key },
-                stalenessColor: { type: "named", key: stale.key },
+                textColor: { type: "named", key: named.key },
               })}
               cellKey="c1"
               box={box.construct(0, 0, 100, 20)}
@@ -411,30 +384,17 @@ describe("Cell.Readout", () => {
       const parsed = xcolor.crudeZ.safeParse(c);
       return parsed.success ? xcolor.hex(parsed.data) : undefined;
     };
-    const hexes = (cs: string[]): string[] => cs.map((c) => xcolor.hex(c));
     const sent = (): Array<string | undefined> => {
       const state = CapturingValue.states.at(-1);
       const background = container.querySelector("td")?.style.backgroundColor;
       expect(hex(state?.fill)).toBe(hex(background));
-      return [hex(state?.color), hex(background), hex(state?.stalenessColor)];
+      return [hex(state?.color), hex(background)];
     };
-    await waitFor(() =>
-      expect(sent()).toEqual(hexes(["#111111", "#222222", "#333333"])),
+    await waitFor(() => expect(sent()).toEqual(["#111111", "#222222"]));
+    await client.colors.dispatch(
+      named.key,
+      color.set({ path: ["light"], value: xcolor.construct("#444444") }),
     );
-    await Promise.all(
-      [text, stale].map(
-        async ({ key }, i) =>
-          await client.colors.dispatch(
-            key,
-            color.set({
-              path: ["light"],
-              value: xcolor.construct(["#444444", "#666666"][i]),
-            }),
-          ),
-      ),
-    );
-    await waitFor(() =>
-      expect(sent()).toEqual(hexes(["#444444", "#222222", "#666666"])),
-    );
+    await waitFor(() => expect(sent()).toEqual(["#444444", "#222222"]));
   });
 });

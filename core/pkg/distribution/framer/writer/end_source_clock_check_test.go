@@ -67,7 +67,7 @@ var _ = Describe("Check: the end of the clock of a source", func() {
 				return MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
 			}
 			source := open("source", 100, writer.Config{Keys: channel.Keys{src}})
-			clock := source.Clocks[src]
+			clock := source.Clocks()[src]
 			stamp := func(at ...telem.TimeStamp) {
 				GinkgoHelper()
 				Expect(source.Write(frame.NewMulti(

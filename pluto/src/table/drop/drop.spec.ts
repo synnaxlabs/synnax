@@ -157,6 +157,32 @@ describe("a drop of channels on a table", () => {
       expect(lost(plan)).toEqual([]);
     });
 
+    it("should keep the outer line of the table under the rows that it adds", () => {
+      const line = table.lineZ.parse({ width: 2 });
+      const t = tableOf([
+        [NOTE, TEXT],
+        [NOTE, TEXT],
+      ]);
+      t.rows[1].cells.forEach((cell) => (cell.borders.bottom = line));
+      const { next } = drop(t, [PRESSURE, FLOW], null);
+      const drawn = next.rows.map(({ cells }) =>
+        cells.map(({ borders }) => borders.bottom != null),
+      );
+      const none = [false, false];
+      expect(drawn).toEqual([none, none, none, [true, true]]);
+    });
+
+    it("should keep the fill of a cell, and repeat it in the rows that it adds", () => {
+      const fillColor = { type: "fixed", value: color.construct("#ff0000") } as const;
+      const t = tableOf([[NOTE, { variant: "readout" }]]);
+      t.rows[0].cells[1].fillColor = fillColor;
+      const { next } = drop(t, [PRESSURE, FLOW], "b1");
+      expect(next.rows.map(({ cells }) => cells[1].fillColor)).toEqual([
+        fillColor,
+        fillColor,
+      ]);
+    });
+
     it("should plan the sizes that the table has after it", () => {
       const t = tableOf([[NOTE, TEXT]]);
       const plans = [

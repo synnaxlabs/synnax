@@ -608,6 +608,22 @@ describe("icd", () => {
     });
   });
 
+  describe("projects", () => {
+    it("should retrieve the ICDs of a project", async () => {
+      const project = await client.projects.create({ name: "stand_3" });
+      const inProject = await client.icds.create({
+        name: "Flow meter",
+        project: project.key,
+      });
+      await client.icds.create({ name: id.create() });
+      expect(inProject.project).toEqual(project.key);
+      const retrieved = await createTestClient().icds.retrieve({
+        where: { projects: [project.key] },
+      });
+      expect(retrieved.map((i) => i.key)).toEqual([inProject.key]);
+    });
+  });
+
   describe("uses", () => {
     const createJSON = async (c = client): Promise<icd.ICD> =>
       await c.icds.create({

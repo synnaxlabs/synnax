@@ -164,7 +164,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			ControlSubject:   testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
@@ -2692,6 +2692,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			w          *framer.Writer
 			outlet     confluence.Outlet[streamer.Response]
 			compileErr atomic.Pointer[error]
+			compiles   atomic.Int32
 			failures   atomic.Int32
 		)
 		// setUp opens a service whose compiles fail with compileErr, a writer to base,
@@ -2703,6 +2704,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			calc = createDouble(ctx, base)
 			failed := errors.New("compile failed")
 			compileErr.Store(&failed)
+			compiles.Store(0)
 			failures.Store(0)
 			svc = MustOpen(
 				calculation.OpenService(ctx, serviceCfg, calculation.ServiceConfig{
@@ -2711,6 +2713,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						db *gorp.DB,
 						cfgs ...compiler.Config,
 					) (compiler.Module, error) {
+						compiles.Add(1)
 						if err := compileErr.Load(); err != nil {
 							failures.Add(1)
 							return compiler.Module{}, *err
@@ -2911,6 +2914,228 @@ var _ = Describe("Calculation", Ordered, func() {
 					g.Expect(res.Frame.Get(top.Key()).Series[0]).
 						To(MatchSeriesDataV[int64](12))
 				}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+			},
+		)
+
+		// reported returns the stored status of ch.
+		reported := func(
+			ctx context.Context,
+			ch channel.Channel,
+		) (calculation.Status, error) {
+			GinkgoHelper()
+			var st calculation.Status
+			owner := statusOwner(ctx, ch)
+			err := statusSvc.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](owner)).
+				Entry(&st).
+				Exec(ctx, dist.DB)
+			return st, err
+		}
+
+		// edit sets the expression of the calculation that writes ch.
+		edit := func(ctx context.Context, ch channel.Channel, expression string) {
+			GinkgoHelper()
+			Expect(creator.Apply(
+				ctx,
+				ch.Key(),
+				calcsvc.NewSetExpressionAction(calcsvc.SetExpressionPayload{
+					Expression: expression,
+				}),
+			)).To(Succeed())
+		}
+
+		// refuseEdit requests calc and a reader of it, then saves an edit of calc that
+		// the reader cannot compile with. It returns the reader and its requests.
+		refuseEdit := func(
+			ctx context.Context,
+		) (channel.Channel, *calculation.RequestManager) {
+			GinkgoHelper()
+			setUp(ctx)
+			compileErr.Store(nil)
+			reader := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return i64(1) + " + calc.Name,
+			}))
+			rm, reading := request(ctx), svc.OpenRequestManager()
+			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+			Expect(reading.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
+			expectOutput(1, 2)
+			// The reader cannot add an int64 and the float64 that calc now writes.
+			setExpression(ctx, fmt.Sprintf("return f64(%s) * 3.0", base.Name))
+			Eventually(reported, 5*time.Second).WithContext(ctx).WithArguments(calc).
+				Should(HaveField("Message", "Failed to compile calculation"))
+			return reader, reading
+		}
+		// expectEdited waits until calc gives the output of the edit of refuseEdit.
+		expectEdited := func() {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(w.Write(
+					frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1)),
+				)).To(BeTrue())
+				var res framer.StreamerResponse
+				g.Eventually(outlet.Outlet(), 200*time.Millisecond).
+					Should(Receive(&res))
+				g.Expect(res.Frame.Get(calc.Key()).Series[0]).
+					To(MatchSeriesDataV(3.0))
+			}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+		}
+
+		DescribeTable(
+			"Should take an edit that a reader refused once the reader",
+			func(
+				ctx SpecContext,
+				release func(context.Context, channel.Channel, *calculation.RequestManager),
+			) {
+				reader, reading := refuseEdit(ctx)
+				release(ctx, reader, reading)
+				expectEdited()
+				Expect(reading.Close()).To(Succeed())
+			},
+			Entry("stops", func(
+				ctx context.Context,
+				_ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Set(ctx, nil)).To(Succeed())
+			}),
+			Entry("no longer reads it", func(
+				ctx context.Context,
+				reader channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				edit(ctx, reader, "return "+base.Name)
+			}),
+		)
+
+		It(
+			"Should not compile a refused request again for a change that it does not "+
+				"read",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				rm := request(ctx)
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Eventually(failures.Load).Should(BeEquivalentTo(1))
+				createDouble(ctx, createVirtual(ctx, telem.Int64T))
+				Consistently(failures.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
+			},
+		)
+
+		DescribeTable(
+			"Should take an edit refused for a cycle once the calculation between",
+			func(
+				ctx SpecContext,
+				release func(
+					ctx context.Context,
+					middle, top channel.Channel,
+					reading *calculation.RequestManager,
+				),
+			) {
+				setUp(ctx)
+				compileErr.Store(nil)
+				create := func(expression string) channel.Channel {
+					GinkgoHelper()
+					return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       UniqueChannelName(),
+						Expression: expression,
+					}))
+				}
+				middle := create("return " + calc.Name)
+				top := create("return i64(1) + " + middle.Name)
+				rm, reading := request(ctx), svc.OpenRequestManager()
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				Expect(reading.Set(ctx, channel.Keys{top.Key()})).To(Succeed())
+				expectOutput(1, 2)
+				failed := HaveField("Message", "Failed to compile calculation")
+				// The graph keeps the middle that reads calc, since top cannot compile
+				// with the new one. So the edit of calc closes a cycle in the graph,
+				// and none in the store.
+				edit(ctx, middle, fmt.Sprintf("return f64(%s)", base.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(middle).Should(failed)
+				setExpression(ctx, fmt.Sprintf("return i64(%s) + 4", middle.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(calc).Should(failed)
+				release(ctx, middle, top, reading)
+				expectOutput(1, 5)
+				Expect(reading.Close()).To(Succeed())
+			},
+			Entry("stops", func(
+				ctx context.Context,
+				_, _ channel.Channel,
+				reading *calculation.RequestManager,
+			) {
+				Expect(reading.Set(ctx, nil)).To(Succeed())
+			}),
+			// The edit of top lets the graph take the one of middle, and only that lets
+			// it take the one of calc.
+			Entry("changes", func(
+				ctx context.Context,
+				middle, top channel.Channel,
+				_ *calculation.RequestManager,
+			) {
+				edit(ctx, top, "return f64(1) + "+middle.Name)
+			}),
+		)
+
+		It(
+			"Should report an edit when the group of the calculation cannot start",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				compileErr.Store(nil)
+				sibling := createDouble(ctx, base)
+				rm := svc.OpenRequestManager()
+				Expect(rm.Set(ctx, channel.Keys{calc.Key(), sibling.Key()})).
+					To(Succeed())
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				expectOutput(1, 2)
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, sibling.Key(), false)
+				})).To(Succeed())
+				setExpression(ctx, fmt.Sprintf("return %s * 3", base.Name))
+				Eventually(reported, 5*time.Second).WithContext(ctx).
+					WithArguments(calc).
+					Should(HaveField("Message", "Failed to start calculation"))
+			},
+		)
+
+		It(
+			"Should not compile a refused request again when a plot of a channel that "+
+				"it reads opens or closes",
+			func(ctx SpecContext) {
+				setUp(ctx)
+				open := func(key channel.Key) *calculation.RequestManager {
+					GinkgoHelper()
+					rm := svc.OpenRequestManager()
+					DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+					Expect(rm.Set(ctx, channel.Keys{key})).To(Succeed())
+					return rm
+				}
+				readers := channel.Keys{
+					createDouble(ctx, calc).Key(),
+					createDouble(ctx, base).Key(),
+				}
+				flushChanges(ctx)
+				open(readers[0])
+				open(readers[1])
+				Expect(compiles.Load()).To(BeEquivalentTo(2))
+				compileErr.Store(nil)
+				By("Starting a calculation")
+				open(calc.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Requesting a calculation that runs")
+				second := open(calc.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Requesting a channel that no calculation writes")
+				plain := open(base.Key())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Releasing a calculation that still runs")
+				Expect(second.Set(ctx, nil)).To(Succeed())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
+				By("Releasing a channel that no calculation writes")
+				Expect(plain.Set(ctx, nil)).To(Succeed())
+				Expect(compiles.Load()).To(BeEquivalentTo(3))
 			},
 		)
 	})

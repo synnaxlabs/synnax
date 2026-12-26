@@ -24,16 +24,14 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
-import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
+import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-const gaugeState = staleness.stateZ.extend({
-  ...fade.stateZ.shape,
+const gaugeState = live.stateZ.extend({
   box: box.box,
-  telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
+  telem: telem.numberSourceSpecZ,
   level: text.levelZ.default("p"),
   color: color.colorZ.optional(),
   precision: z.number().default(2),
@@ -79,13 +77,7 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
-  fade: fade.Fade;
-  theme: theme.Theme;
-  render: render.Context;
-  telem: telem.StringSource;
-  stopListening?: () => void;
-  staleness: staleness.Registration;
-  requestRender: render.Requestor;
+  live: live.Live<number>;
   strokeColor: color.Color;
   outerRadius: number;
   innerRadius: number;
@@ -111,21 +103,11 @@ export class Gauge
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    i.fade ??= new fade.Fade();
-    i.fade.update(this.state.faded);
-    i.render = render.Context.use(ctx);
-    i.theme = theming.use(ctx);
-    i.requestRender = render.useRequestor(ctx, this.key);
-    i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
-    i.stopListening?.();
-    i.stopListening = i.telem.onChange(() => {
-      i.staleness.received();
-      i.requestRender("data");
-    });
+    i.live = new live.Live(ctx, i.live, this, { source: this.state.telem });
+    const { theme: t } = i.live;
 
     i.strokeColor = fade.ink(
-      this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx)),
+      this.state.color ?? colorFallback(t, aetherColor.useSeries(ctx)),
       this.state.faded,
     );
 
@@ -155,39 +137,34 @@ export class Gauge
     i.unitsTextPos = xy.translateY(i.centerPos, box.height(b) / 9);
 
     const { level } = this.state;
-    i.valueFont = theme.fontString(i.theme, { level, weight: 450, variant: "numeric" });
-    i.unitsFont = theme.fontString(i.theme, {
+    i.valueFont = theme.fontString(t, { level, weight: 450, variant: "numeric" });
+    i.unitsFont = theme.fontString(t, {
       level: text.downLevel(level),
       variant: "numeric",
     });
-    i.labelFont = theme.fontString(i.theme, {
+    i.labelFont = theme.fontString(t, {
       level: text.downLevel(text.downLevel(level)),
       variant: "numeric",
     });
-
-    i.requestRender("layout");
   }
 
   override afterDelete(): void {
-    const { internal: i } = this;
-    i.stopListening?.();
-    i.staleness?.cleanup();
-    i.telem.cleanup?.();
-    i.requestRender("layout");
+    this.internal.live.cleanup();
   }
 
   layout({ viewportScale }: LayoutContext): Layout {
-    this.internal.fade.step();
     const { internal: i } = this;
-    const value = i.telem.value().data;
+    i.live.fade.step();
+    const value = i.live.source.value().data;
+    const { precision, notation: n } = this.state;
     const { lower, upper } = this.state.bounds;
-    const clampedValue = bounds.clamp(
-      bounds.construct(this.state.bounds),
-      notation.parseNumber(value),
-    );
+    // With no data the arc is empty.
+    const clampedValue = Number.isNaN(value)
+      ? lower
+      : bounds.clamp(bounds.construct(this.state.bounds), value);
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
-    const { gray } = i.theme.colors;
+    const { gray } = i.live.theme.colors;
     const label = (
       text: string,
       position: xy.XY,
@@ -203,7 +180,12 @@ export class Gauge
       useAtlas: true,
     });
     const labels = [
-      label(value, i.valueTextPos, i.valueFont, gray.l10),
+      label(
+        Number.isNaN(value) ? "" : notation.stringifyNumber(value, precision, n),
+        i.valueTextPos,
+        i.valueFont,
+        gray.l10,
+      ),
       label(this.state.units, i.unitsTextPos, i.unitsFont, gray.l8),
       label(lower.toString(), i.minLabelPos, i.labelFont, gray.l7),
       label(upper.toString(), i.maxLabelPos, i.labelFont, gray.l7),
@@ -215,7 +197,7 @@ export class Gauge
     });
     const drawn = box.bound([
       ring,
-      ...labels.map((l) => draw2d.textBox(i.render.text, l)),
+      ...labels.map((l) => draw2d.textBox(i.live.renderCtx.text, l)),
     ]);
     return {
       box: viewportScale.box(drawn),
@@ -227,10 +209,10 @@ export class Gauge
 
   draw({ transform, labels, valueAngle }: Layout): void {
     const { internal: i } = this;
-    const { gray } = i.theme.colors;
-    const canvas = i.render.upper2d;
+    const { gray } = i.live.theme.colors;
+    const canvas = i.live.renderCtx.upper2d;
     canvas.setTransform(transform);
-    canvas.globalAlpha = i.fade.opacity;
+    canvas.globalAlpha = i.live.fade.opacity;
     labels.forEach((l) => canvas.text(l));
     canvas.circle({
       stroke: gray.l5,
@@ -249,7 +231,7 @@ export class Gauge
   }
 
   afterDraw(): void {
-    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    this.internal.live.continueFade();
   }
 }
 

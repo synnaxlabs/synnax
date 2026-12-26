@@ -384,11 +384,14 @@ var _ = Describe("Check: use cases of calculations", func() {
 				}, inputs[e.input]))).To(BeTrue())
 			}
 			if len(prior) > 0 {
+				first := c.streamKeys(ctx, slices.Concat(inputs...))
 				w := c.openWriter(ctx, "prior", prior[0].at, groups...)
 				for _, e := range prior {
 					write(w, e)
+					first.skip(inputs[e.input][0], 1)
 				}
 				Expect(w.Close()).To(Succeed())
+				first.close()
 			}
 			for _, inner := range u.chain {
 				c.calculation(ctx, inner[0], inner[1])

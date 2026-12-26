@@ -10,16 +10,14 @@
 import "@/table/fill/Handle.css";
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { math } from "@synnaxlabs/x";
 import type { PointerEventHandler, ReactElement } from "react";
 
 import { CSS } from "@/css";
-import type { Block } from "@/table/queries";
+import type { Block } from "@/table/layout";
+import { offsetOf, type Sizes } from "@/table/sizing";
 
-export interface HandleProps {
+export interface HandleProps extends Sizes {
   block: Block;
-  rowSizes: number[];
-  colSizes: number[];
   /** The size of the strips with the letters and the numbers, in px. */
   inset: number;
   onPointerDown: PointerEventHandler;
@@ -36,8 +34,8 @@ export const Handle = ({
   <div
     className={CSS.cls(CSS.BE("table-frame", "fill-handle"), Cursor.DRAG_CLASS)}
     style={{
-      left: inset + math.sum(colSizes.slice(0, end.x + 1)),
-      top: inset + math.sum(rowSizes.slice(0, end.y + 1)),
+      left: inset + offsetOf(colSizes, end.x + 1),
+      top: inset + offsetOf(rowSizes, end.y + 1),
     }}
     onPointerDown={onPointerDown}
   />

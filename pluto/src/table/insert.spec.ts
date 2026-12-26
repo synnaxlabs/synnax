@@ -10,7 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
-import { addCols, addRows, type InsertOptions } from "@/table/insert";
+import { addCols, addRows, growTo, type InsertOptions } from "@/table/insert";
 
 const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
 
@@ -55,6 +55,23 @@ describe("insert", () => {
     expect(rows.map(({ cells }) => isFilled(cells[0]))).toEqual([true, false]);
   });
 
+  it.each<[string, Add]>([
+    ["row", addRows],
+    ["column", addCols],
+  ])("should keep the units of the cells in a new %s, but no channel", (_, fn) => {
+    const config = { variant: "readout", channel: 9, units: "psi" };
+    const t = table.tableZ.parse({
+      ...TABLE,
+      rows: [{ ...TABLE.rows[0], cells: [{ key: "a", config }] }],
+      columns: TABLE.columns.slice(0, 1),
+    });
+    const { rows } = table.reduceAll(t, fn(t, {})).next;
+    expect(rows.flatMap(({ cells }) => cells).map(({ config }) => config)).toEqual([
+      expect.objectContaining({ channel: 9, units: "psi" }),
+      expect.objectContaining({ channel: 0, units: "psi" }),
+    ]);
+  });
+
   it.each<[string, Add, Add]>([
     ["a row", addRows, addCols],
     ["a column", addCols, addRows],
@@ -65,6 +82,25 @@ describe("insert", () => {
     ]).next;
     expect(columns).toHaveLength(3);
     expect(rows.map(({ cells }) => cells.length)).toEqual([3, 3, 3]);
+  });
+
+  it.each<[string, Add]>([
+    ["rows", addRows],
+    ["columns", addCols],
+  ])("should give an empty table a full grid when it adds %s", (_, fn) => {
+    const empty = { ...TABLE, rows: [], columns: [] };
+    const { rows, columns } = table.reduceAll(empty, fn(empty, { count: 2 })).next;
+    expect(rows).toHaveLength(fn === addRows ? 2 : 1);
+    expect(columns).toHaveLength(fn === addRows ? 1 : 2);
+    expect(new Set(rows.map(({ cells }) => cells.length))).toEqual(
+      new Set([columns.length]),
+    );
+  });
+
+  it("should grow an empty table to the size it is given", () => {
+    const { rows, columns } = growTo({ ...TABLE, rows: [], columns: [] }, 2, 3).grown;
+    expect(columns).toHaveLength(3);
+    expect(rows.map(({ cells }) => cells.length)).toEqual([3, 3]);
   });
 
   it.each<[string, Add, "rows" | "columns"]>([

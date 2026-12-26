@@ -185,6 +185,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/channel/count-limited",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
+			Entry(
+				"unary frame delete outside ranges",
+				http.MethodPost,
+				"/api/v1/frame/delete/outside-ranges",
+			),
 			Entry("unary frame read", http.MethodPost, "/api/v1/frame/read"),
 			Entry(
 				"unary frame time ranges",
@@ -248,6 +253,16 @@ var _ = Describe("HTTP", func() {
 				"unary MQTT broker retrieve",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
+				"unary Logix controller create",
+				http.MethodPost,
+				"/api/v1/logix/controller/create",
+			),
+			Entry(
+				"unary Logix controller retrieve",
+				http.MethodPost,
+				"/api/v1/logix/controller/retrieve",
 			),
 			Entry(
 				"unary Modbus server create",
@@ -515,6 +530,16 @@ var _ = Describe("HTTP", func() {
 				"unary Kafka cluster delete",
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",
+			),
+			Entry(
+				"unary Logix controller dispatch",
+				http.MethodPost,
+				"/api/v1/logix/controller/dispatch",
+			),
+			Entry(
+				"unary Logix controller delete",
+				http.MethodPost,
+				"/api/v1/logix/controller/delete",
 			),
 			Entry(
 				"unary Modbus server dispatch",

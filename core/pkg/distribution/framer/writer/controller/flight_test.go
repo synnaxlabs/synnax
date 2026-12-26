@@ -245,6 +245,20 @@ var _ = Describe("Flight", func() {
 		Expect(nextKept.Pending()).To(BeNil())
 	})
 
+	It("Should wait again after the same write drops a channel and regains it", func() {
+		c := controller.New(key, control.ConcurrencyExclusive)
+		f, other := controller.NewFlight(), controller.NewFlight()
+		g := open(c, "regains", 1, f)
+		Expect(g.Enter()).To(BeTrue())
+		Expect(open(c, "other", 2, other).Enter()).To(BeTrue())
+		Expect(f.Drop(nil, keepNone)).To(ConsistOf(key))
+		g.SetAuthority(3)
+		Expect(g.Enter()).To(BeTrue())
+		Expect(f.Pending()).ToNot(BeNil())
+		other.End()
+		Expect(f.Pending()).To(BeNil())
+	})
+
 	It("Should drop only the gates that lost control", func() {
 		const other channel.Key = 2
 		lost := controller.New(key, control.ConcurrencyExclusive)

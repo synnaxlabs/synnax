@@ -35,7 +35,7 @@ const cellChild = (b: box.Box): MountChild => ({
   state: {
     box: b,
     clip: true,
-    telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+    telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
   },
 });
 

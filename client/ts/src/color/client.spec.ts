@@ -89,6 +89,20 @@ describe("color.Client", () => {
       expect(retrieved.map((n) => n.key)).toEqual([kept.key]);
     });
 
+    it("should retrieve the named colors of a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const named = await client.colors.create({
+        name: "Helium",
+        light: "#0000ff",
+        project: project.key,
+      });
+      await createNamed();
+      expect(named.project).toEqual(project.key);
+      expect(
+        await createTestClient().colors.retrieve({ projects: [project.key] }),
+      ).toEqual([named]);
+    });
+
     it("should retrieve named colors by search term", async () => {
       const prefix = `searchable-${id.create()}`;
       const names = [`${prefix}-1`, `${prefix}-2`];

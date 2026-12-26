@@ -26,6 +26,16 @@ export interface FitOptions extends diagram.FitViewOptions {
   selected?: boolean;
 }
 
+const isAt = (fitted: Viewport, { x, y, zoom }: Viewport): boolean =>
+  fitted.x === x && fitted.y === y && fitted.zoom === zoom;
+
+/** @returns a function that tells whether a view is the one where the last fit of all
+ * the contents of the diagram ends. */
+export const useIsFitted = (): ((viewport: Viewport) => boolean) => {
+  const fittedRef = useFittedContext();
+  return (viewport) => fittedRef?.current != null && isAt(fittedRef.current, viewport);
+};
+
 /**
  * @returns a function that tells whether the diagram changed size since the last fit of
  * all its contents and still shows the view of that fit, with no pan or zoom since.
@@ -41,7 +51,7 @@ export const useIsFitStale = (): (() => boolean) => {
       height,
       transform: [x, y, zoom],
     } = viewportStore.getState();
-    if (x !== current.x || y !== current.y || zoom !== current.zoom) return false;
+    if (!isAt(current, { x, y, zoom })) return false;
     return width !== current.width || height !== current.height;
   };
 };
@@ -147,12 +157,7 @@ export const useReveal = (enabled: boolean): (() => void) => {
     const to = { x: from.x + by.x, y: from.y + by.y, zoom };
     // The person did not move the view, so a fit still holds and is out of date.
     const fitted = fittedRef?.current;
-    if (
-      fittedRef != null &&
-      fitted?.x === from.x &&
-      fitted.y === from.y &&
-      fitted.zoom === zoom
-    )
+    if (fittedRef != null && fitted != null && isAt(fitted, { ...from, zoom }))
       fittedRef.current = { ...to, width: 0, height: 0 };
     panRef.current = to;
     // The smooth default zooms out and in again on the way.

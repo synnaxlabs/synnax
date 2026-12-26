@@ -167,12 +167,7 @@ func (w *waitDB) write(ctx context.Context, commits ...int) {
 
 func (w *waitDB) read(ctx context.Context) []float64 {
 	GinkgoHelper()
-	fr := MustSucceed(w.db.Read(ctx, telem.TimeRangeMax, waitData))
-	out := make([]float64, 0, 4*waitSamples)
-	for _, s := range fr.Get(waitData).Series {
-		out = append(out, s.Unmarshal[float64]()...)
-	}
-	return out
+	return readValues[float64](ctx, w.db, waitData)
 }
 
 // nudge commits one sample to the nudge channel, so the live log holds an entry and a
@@ -181,18 +176,13 @@ func (w *waitDB) nudge(ctx context.Context) {
 	GinkgoHelper()
 	w.nudges++
 	stamp := telem.TimeStamp(10_000+w.nudges) * telem.SecondTS
-	wr := MustSucceed(w.db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: []cesium.ChannelKey{waitNudge},
-		Clock:    waitNudge,
-		Start:    stamp,
-		Types:    testutil.Types(waitChannels...),
-	}))
-	MustSucceed2(wr.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{waitNudge},
-		[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
-	), nil))
-	MustSucceed2(wr.Commit(ctx, nil))
-	Expect(wr.Close(ctx)).To(Succeed())
+	Expect(commitOn(
+		ctx, w.db, waitNudge, stamp, testutil.Types(waitChannels...),
+		telem.MultiFrame(
+			[]cesium.ChannelKey{waitNudge},
+			[]telem.Series{telem.NewSeries([]telem.TimeStamp{stamp})},
+		),
+	)).To(Succeed())
 }
 
 // switchHead moves the clock past the switch interval after a nudge, and waits until

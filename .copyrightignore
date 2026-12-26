@@ -9,6 +9,7 @@
 **/nidaqmx.h
 vendor/open62541/open62541/**
 vendor/libmodbus/libmodbus/**
+vendor/libplctag/libplctag/**
 vendor/soem/SOEM/**
 
 # IgH EtherCAT Master

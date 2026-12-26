@@ -193,6 +193,8 @@ build:tsan --copt=-fsanitize=thread
 build:tsan --copt=-fno-omit-frame-pointer
 build:tsan --copt=-O1
 build:tsan --linkopt=-fsanitize=thread
+# TSan cannot follow the fences of asio, and GCC refuses to build them.
+build:tsan --copt=-DASIO_DISABLE_FENCED_BLOCK
 build:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
 build:tsan --test_timeout=120,600,1800,3600
 test:tsan-no-aslr --config=tsan

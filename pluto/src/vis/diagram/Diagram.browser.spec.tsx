@@ -654,6 +654,16 @@ describe("Diagram", () => {
       expect(live.getAttribute("style")).toBe("");
     });
 
+    it("should give every part the zoom of a fit at once", async () => {
+      const onViewportChange = await renderFocused(<Diagram.Controls.FitView />);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(handleScale(handle("a"))).toBe("0.5"));
+      const steps: string[] = [];
+      onViewportChange.mockImplementation(() => steps.push(handleScale(handle("a"))));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await waitFor(() => expect(steps).toEqual(["1"]));
+    });
+
     it("should write no zoom on a pan", async () => {
       const onViewportChange = await renderFocused(
         <>

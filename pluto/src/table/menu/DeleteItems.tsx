@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { ERASE_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
 import { useContext } from "@/table/menu/context";
-import { extentOf } from "@/table/menu/extent";
+import { targetsOf } from "@/table/menu/targets";
 import { useColumns, useRows } from "@/table/queries";
 
 /**
@@ -27,30 +27,30 @@ export const DeleteItems = (): ReactElement | null => {
   const rows = useRows();
   const columns = useColumns();
   if (!editable || cells.length === 0) return null;
-  const extent = extentOf(rows, cells);
+  const targets = targetsOf(rows, cells);
   const rowName =
-    extent.rows.length === 1
-      ? `row ${extent.rows[0] + 1}`
-      : strings.count(extent.rows.length, "row");
+    targets.rows.length === 1
+      ? `row ${targets.rows[0] + 1}`
+      : strings.count(targets.rows.length, "row");
   const columnName =
-    extent.columns.length === 1
-      ? `column ${Indicator.getCellColumn(extent.columns[0])}`
-      : strings.count(extent.columns.length, "column");
+    targets.columns.length === 1
+      ? `column ${Indicator.getCellColumn(targets.columns[0])}`
+      : strings.count(targets.columns.length, "column");
   return (
     <>
-      {extent.rows.length > 0 && (
+      {targets.rows.length > 0 && (
         <Menu.Item
           itemKey="deleteRow"
-          onClick={() => removeRows(extent.rows.map((y) => rows[y].key))}
+          onClick={() => removeRows(targets.rows.map((y) => rows[y].key))}
         >
           <Icon.Delete.Row />
           {`Delete ${rowName}`}
         </Menu.Item>
       )}
-      {extent.columns.length > 0 && (
+      {targets.columns.length > 0 && (
         <Menu.Item
           itemKey="deleteCol"
-          onClick={() => removeColumns(extent.columns.map((x) => columns[x].key))}
+          onClick={() => removeColumns(targets.columns.map((x) => columns[x].key))}
         >
           <Icon.Delete.Col />
           {`Delete ${columnName}`}

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -47,6 +48,10 @@ var probes = map[string]probe{
 	http.ScanTaskType: {target: resource.TypeHTTPServer, fromArgs: httpFromArgs},
 	kafka.ScanTaskType: {
 		target:   resource.TypeKafkaCluster,
+		fromArgs: isType("test_connection"),
+	},
+	logix.ScanTaskType: {
+		target:   resource.TypeLogixController,
 		fromArgs: isType("test_connection"),
 	},
 	modbus.ScanTaskType: {
@@ -116,11 +121,11 @@ func (s *Service) checkCommands(
 	if err != nil || len(cmds) == 0 {
 		return err
 	}
-	return s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	return s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		var allowed map[access.Action]func(resource.ID) bool
 		for _, cmd := range cmds {
 			var t task.Task
-			err := s.task.NewRetrieve().
+			err := s.cfg.Task.NewRetrieve().
 				Where(task.MatchKeys(cmd.Task)).
 				Entry(&t).
 				Exec(ctx, snap)
@@ -180,7 +185,7 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.access.NewEnforcer(snap).Policies(ctx, subject)
+	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
 	if err != nil {
 		return nil, err
 	}

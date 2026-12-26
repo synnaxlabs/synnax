@@ -10,10 +10,11 @@
 import "@/table/preview/Cells.css";
 
 import { Text } from "@synnaxlabs/lyra/text";
-import { math, type xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { rectOf, type Sizes } from "@/table/sizing";
 
 /** Something that a cell will hold. */
 export interface Label {
@@ -22,11 +23,9 @@ export interface Label {
   empty?: boolean;
 }
 
-export interface CellsProps {
+export interface CellsProps extends Sizes {
   /** The cells that change, by their place in the table. */
   cells: (xy.XY & { labels: Label[] })[];
-  rowSizes: number[];
-  colSizes: number[];
   /** Where the cells start in the space that holds the table. */
   origin: xy.XY;
 }
@@ -43,12 +42,7 @@ export const Cells = ({
       <div
         key={`${x}-${y}`}
         className={CSS.BE("table-preview", "cell")}
-        style={{
-          left: math.sum(colSizes.slice(0, x)),
-          top: math.sum(rowSizes.slice(0, y)),
-          width: colSizes[x],
-          height: rowSizes[y],
-        }}
+        style={rectOf({ rowSizes, colSizes }, { x, y })}
       >
         {labels.map(({ text, empty = false }, i) => (
           <Text.Text

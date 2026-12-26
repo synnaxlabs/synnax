@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -319,6 +320,20 @@ func Bind(layer *api.Layer, router *http.Router) {
 		FrameDelete: unary[framer.DeleteRequest, struct{}](
 			router,
 			"/api/v1/frame/delete",
+		),
+		// This is no field of a delete request: an older Core ignores a field that it
+		// does not know, and would delete the samples in the ranges.
+		FrameDeleteOutsideRanges: unary[framer.DeleteRequest, struct{}](
+			router,
+			"/api/v1/frame/delete/outside-ranges",
+		),
+		FrameDeletePreview: unary[framer.PreviewDeleteRequest, framer.DeletePreview](
+			router,
+			"/api/v1/frame/delete/preview",
+		),
+		FrameDiskUsage: unary[framer.DiskUsageRequest, framer.DiskUsage](
+			router,
+			"/api/v1/frame/disk-usage",
 		),
 		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
 			router,
@@ -811,6 +826,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
 			router,
 			"/api/v1/kafka/cluster/delete",
+		),
+
+		// LOGIX CONTROLLER
+		LogixControllerCreate: unary[
+			logixcontroller.CreateRequest,
+			logixcontroller.CreateResponse,
+		](router, "/api/v1/logix/controller/create"),
+		LogixControllerRetrieve: unary[
+			logixcontroller.RetrieveRequest,
+			logixcontroller.RetrieveResponse,
+		](router, "/api/v1/logix/controller/retrieve"),
+		LogixControllerDispatch: unary[logixcontroller.DispatchRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/dispatch",
+		),
+		LogixControllerDelete: unary[logixcontroller.DeleteRequest, struct{}](
+			router,
+			"/api/v1/logix/controller/delete",
 		),
 
 		// MODBUS SERVER

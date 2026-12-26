@@ -38,9 +38,9 @@ export interface SignProps extends Pick<Text.TextProps, "className"> {}
  * late. Render it within a video view. It shows nothing while the picture is live.
  */
 export const Sign = ({ className }: SignProps): ReactElement | null => {
-  const { live, recorded, playing, time, gap, age, picture } = usePlayback();
+  const { live, hasRecording, playing, time, gap, age, picture } = usePlayback();
   let content: ReactNode;
-  if (!live && recorded)
+  if (!live && hasRecording)
     content = (
       <>
         <span className={CSS.BE("video-sign", "time")}>{time}</span>
