@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import type { box } from "@synnaxlabs/x";
 import { type RefObject, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -18,12 +17,19 @@ export const SCROLL_CLASS = CSS.BE("table-surface", "scroll");
 
 // How close to an edge of the view the pointer scrolls it, in px.
 const REACH = 24;
-// The part of the distance past that line that one frame scrolls.
-const RATE = 0.3;
+// The distance past that line where the scroll is at its fastest, in px.
+const FASTEST = 96;
+// The speed in px per second for each px past that line.
+const RATE = 18;
+// The most time that one scroll covers, in ms, so a slow frame makes no jump.
+const MAX_STEP = 50;
 
 // How far a position is past the line at either edge of the view, or zero between them.
 const past = (pos: number, lower: number, upper: number): number =>
-  Math.min(0, pos - lower - REACH) + Math.max(0, pos - upper + REACH);
+  Math.max(-FASTEST, Math.min(0, pos - lower - REACH)) +
+  Math.min(FASTEST, Math.max(0, pos - upper + REACH));
+
+type Move = Parameters<NonNullable<Cursor.UseDragProps["onMove"]>>;
 
 export interface UseDragProps extends Cursor.UseDragProps {
   /** The table element. */
@@ -42,32 +48,39 @@ export const useDrag = ({
   onCancel,
   ...rest
 }: UseDragProps): Cursor.UseDragStart => {
+  const moveRef = useRef<Move | null>(null);
   const frameRef = useRef<number | null>(null);
   const stop = (): void => {
     if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
   };
   useEffect(() => stop, []);
-  const scroll = (b: box.Box, e: PointerEvent): void => {
-    frameRef.current = null;
-    const view = ref.current?.closest(`.${SCROLL_CLASS}`);
-    if (view == null) return;
-    const { left, right, top, bottom } = view.getBoundingClientRect();
-    const x = past(e.clientX, left, right) * RATE;
-    const y = past(e.clientY, top, bottom) * RATE;
-    if (x === 0 && y === 0) return;
-    const { scrollLeft, scrollTop } = view;
-    view.scrollBy(x, y);
-    if (view.scrollLeft === scrollLeft && view.scrollTop === scrollTop) return;
-    onMove?.(b, e);
-    frameRef.current = requestAnimationFrame(() => scroll(b, e));
+  // Scrolls once a frame until the pointer leaves the edge. scrolledAt is the time of
+  // the last scroll, so the parts of a pixel that a browser drops add up.
+  const scroll = (scrolledAt: number): void => {
+    frameRef.current = requestAnimationFrame((now) => {
+      frameRef.current = null;
+      const view = ref.current?.closest(`.${SCROLL_CLASS}`);
+      if (view == null || moveRef.current == null) return;
+      const [, e] = moveRef.current;
+      const { left, right, top, bottom } = view.getBoundingClientRect();
+      const x = past(e.clientX, left, right);
+      const y = past(e.clientY, top, bottom);
+      if (x === 0 && y === 0) return;
+      const { scrollLeft, scrollTop } = view;
+      const by = (RATE * Math.min(now - scrolledAt, MAX_STEP)) / 1000;
+      view.scrollBy(x * by, y * by);
+      const moved = view.scrollLeft !== scrollLeft || view.scrollTop !== scrollTop;
+      if (moved) onMove?.(...moveRef.current);
+      scroll(moved ? now : scrolledAt);
+    });
   };
   return Cursor.useDrag({
     ...rest,
-    onMove: (b, e) => {
-      stop();
-      onMove?.(b, e);
-      scroll(b, e);
+    onMove: (...move) => {
+      moveRef.current = move;
+      onMove?.(...move);
+      if (frameRef.current == null) scroll(performance.now());
     },
     onEnd: (b, e) => {
       stop();
