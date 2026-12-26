@@ -76,6 +76,10 @@ const (
 type StatusSort string
 
 const (
+	// StatusSortSeverity puts the most severe variant first: error, warning, loading,
+	// info, success, then disabled. Statuses with the same variant are in order of
+	// name.
+	StatusSortSeverity StatusSort = "severity"
 	// StatusSortNewest puts the status with the latest time first.
 	StatusSortNewest StatusSort = "newest"
 	// StatusSortOldest puts the status with the earliest time first.
@@ -88,7 +92,7 @@ const (
 // values.
 func (s StatusSort) IsValid() bool {
 	switch s {
-	case StatusSortNewest, StatusSortOldest, StatusSortName:
+	case StatusSortSeverity, StatusSortNewest, StatusSortOldest, StatusSortName:
 		return true
 	default:
 		return false
@@ -142,7 +146,7 @@ func (StatusView) isViewVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *StatusView) SetDefaults() {
-	s.Sort = StatusSortNewest
+	s.Sort = StatusSortSeverity
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

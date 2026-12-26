@@ -521,6 +521,9 @@ type orderData struct {
 	Name string
 	// Const is the OrderField constant that selects the sort.
 	Const string
+	// Values are the sorts whose values the cursor holds: the sort itself and, for an
+	// enum, the text sort that breaks its ties.
+	Values []orderData
 	// Field is the Cursor field that holds the sort value.
 	Field string
 	// Func is the service function that returns the sort's Order.
@@ -583,15 +586,24 @@ func requestOrders(
 	}
 	var orders []orderData
 	for _, sort := range sorts {
-		goName := naming.ToPascalCase(sort.Name)
-		orders = append(orders, orderData{
-			Name:  sort.Name,
-			Const: "OrderField" + goName,
-			Field: goName,
-			Func:  "OrderBy" + goName,
-		})
+		order := orderOf(sort)
+		order.Values = []orderData{order}
+		if sort.Then != nil {
+			order.Values = append(order.Values, orderOf(*sort.Then))
+		}
+		orders = append(orders, order)
 	}
 	return orders, nil
+}
+
+func orderOf(sort resolution.Sort) orderData {
+	goName := naming.ToPascalCase(sort.Name)
+	return orderData{
+		Name:  sort.Name,
+		Const: "OrderField" + goName,
+		Field: goName,
+		Func:  "OrderBy" + goName,
+	}
 }
 
 func addRequestImports(data requestData, repoRoot string) {
@@ -909,19 +921,29 @@ func retrieveOrder(r RetrieveRequest) ({{$.Service}}Order{{$.Args}}, error) {
 		if r.After == nil {
 			return {{$.Service}}{{.Func}}(dir), nil
 		}
+{{- $order := .}}
+{{- if gt (len .Values) 1}}
+		if err := r.After.Validate(); err != nil {
+			return nil, validate.PathedError(err, "after")
+		}
+{{- end}}
+{{- range .Values}}
 		if r.After.{{.Field}} == nil {
 			return nil, validate.PathedError(
 				errors.Wrap(
 					validate.ErrValidation,
-					"is required to resume an order by {{.Name}}",
+					"is required to resume an order by {{$order.Name}}",
 				),
 				"after",
 				"{{.Name}}",
 			)
 		}
+{{- end}}
 		return {{$.Service}}{{.Func}}After(
 			dir,
+{{- range .Values}}
 			*r.After.{{.Field}},
+{{- end}}
 			r.After.Key,
 		), nil
 {{- end}}

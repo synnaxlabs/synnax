@@ -113,6 +113,20 @@ describe("reverse", () => {
   });
 });
 
+describe("ranked", () => {
+  const cmp = compare.ranked(["high", "mid", "low"]);
+
+  it("should order values by their place in the ranking", () => {
+    expect(["low", "high", "mid"].sort(cmp)).toEqual(["high", "mid", "low"]);
+    expect(cmp("mid", "mid")).toBe(0);
+  });
+
+  it("should put values that are not in the ranking last", () => {
+    expect(cmp("low", "other")).toBeLessThan(0);
+    expect(cmp("other", "another")).toBe(0);
+  });
+});
+
 describe("chain", () => {
   interface Item {
     group: string;

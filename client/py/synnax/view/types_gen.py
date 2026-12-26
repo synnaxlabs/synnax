@@ -59,6 +59,8 @@ CHANNEL_LAYOUT_LIST: Literal["list"] = "list"
 
 ChannelLayout = Literal["tree", "list"]
 
+STATUS_SORT_SEVERITY: Literal["severity"] = "severity"
+
 STATUS_SORT_NEWEST: Literal["newest"] = "newest"
 
 STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
@@ -66,7 +68,7 @@ STATUS_SORT_OLDEST: Literal["oldest"] = "oldest"
 STATUS_SORT_NAME: Literal["name"] = "name"
 
 
-StatusSort = Literal["newest", "oldest", "name"]
+StatusSort = Literal["severity", "newest", "oldest", "name"]
 
 Key: TypeAlias = UUID
 
@@ -168,7 +170,7 @@ class StatusView(Base):
 
     type: Literal["status"] = "status"
     where: status.Where | None = None
-    sort: StatusSort = "newest"
+    sort: StatusSort = "severity"
 
 
 class ChannelView(Base):

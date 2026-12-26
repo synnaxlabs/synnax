@@ -102,6 +102,39 @@ func retrieveOrder(r RetrieveRequest) (servicestatus.Order[any], error) {
 			*r.After.Name,
 			r.After.Key,
 		), nil
+	case OrderFieldVariant:
+		if r.After == nil {
+			return servicestatus.OrderByVariant(dir), nil
+		}
+		if err := r.After.Validate(); err != nil {
+			return nil, validate.PathedError(err, "after")
+		}
+		if r.After.Variant == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by variant",
+				),
+				"after",
+				"variant",
+			)
+		}
+		if r.After.Name == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by variant",
+				),
+				"after",
+				"name",
+			)
+		}
+		return servicestatus.OrderByVariantAfter(
+			dir,
+			*r.After.Variant,
+			*r.After.Name,
+			r.After.Key,
+		), nil
 	case OrderFieldTime:
 		if r.After == nil {
 			return servicestatus.OrderByTime(dir), nil

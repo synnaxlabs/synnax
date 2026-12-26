@@ -175,21 +175,42 @@ export interface OrderBy<R, C> {
   compare: (a: C, b: C, field: string) => number;
 }
 
+/** Tiebreak orders positions that hold the same sort value by a second value. */
+export interface Tiebreak<C, V> {
+  /** field names the second value. */
+  field: string;
+  /** value reads the second value of a position. */
+  value: (cursor: C) => V | undefined;
+  /** compare orders two second values. */
+  compare: (a: V, b: V) => number;
+}
+
+const compareValues = <C, V>(
+  a: C,
+  b: C,
+  { field, value, compare }: Tiebreak<C, V>,
+): number => {
+  const x = value(a);
+  const y = value(b);
+  if (x == null || y == null) throw new Error(`a cursor has no ${field}`);
+  return compare(x, y);
+};
+
 /**
  * @returns an order whose positions cursor finds. value reads the sort value of a
- * position, and compare orders two sort values.
+ * position, and compare orders two sort values. then orders positions whose sort values
+ * are equal.
  */
-export const orderBy = <R, C, V>(
+export const orderBy = <R, C, V, T = never>(
   cursor: (record: R) => C,
   value: (cursor: C) => V | undefined,
   compare: (a: V, b: V) => number,
+  then?: Tiebreak<C, T>,
 ): OrderBy<R, C> => ({
   cursor,
   compare: (a, b, field) => {
-    const x = value(a);
-    const y = value(b);
-    if (x == null || y == null) throw new Error(`a cursor has no ${field}`);
-    return compare(x, y);
+    const c = compareValues(a, b, { field, value, compare });
+    return c === 0 && then != null ? compareValues(a, b, then) : c;
   },
 });
 
