@@ -107,7 +107,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
       ? `Expiry must be at most ${max?.toString()} from now`
       : undefined;
   const handleCreate = (): void => {
-    if (!loaded || empty || customError != null) return;
+    if (busy || !loaded || empty || customError != null) return;
     update({ subject, name: name.trim(), expiry: Expiry.resolve(expiry, customAt) });
   };
   return (
@@ -119,7 +119,8 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
           value={name}
           onChange={setName}
           onKeyDown={(e) => {
-            if (e.key === "Enter") handleCreate();
+            // The Create button takes Mod+Enter as its command.
+            if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) handleCreate();
           }}
           placeholder="Key name"
           aria-label="Key name"
