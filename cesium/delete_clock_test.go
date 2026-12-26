@@ -112,12 +112,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 	}
 	values := func(ctx SpecContext, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
-		out := make([]int64, 0, read.Len())
-		for _, s := range read.Series {
-			out = append(out, s.Unmarshal[int64]()...)
-		}
-		return out
+		return readValues[int64](ctx, db, key)
 	}
 	// clockSize returns the size of the stamps of clock, or false when the DB does not
 	// list clock, or lists it in a delete.
