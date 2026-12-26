@@ -132,15 +132,12 @@ var _ = Describe("Control", func() {
 		}
 		return out
 	}
-	// updates returns the transfers of each update, such as "s1 a@1 -> none". It
-	// asserts that each one starts at the holder that the one before it left, and that
-	// the last holders are the control states.
-	updates := func() [][]string {
+	// recorded returns the transfers of each update, such as "s1 a@1 -> none", and the
+	// last holder of each channel. It asserts that each transfer starts at the holder
+	// that the one before it left.
+	recorded := func() (all [][]string, held map[string]string) {
 		GinkgoHelper()
-		var (
-			all  [][]string
-			held = make(map[string]string)
-		)
+		held = make(map[string]string)
 		for _, u := range rec.batches() {
 			var update []string
 			for _, t := range u.Transfers {
@@ -155,6 +152,13 @@ var _ = Describe("Control", func() {
 			all = append(all, update)
 		}
 		maps.DeleteFunc(held, func(_, h string) bool { return h == "none" })
+		return all, held
+	}
+	// updates returns the transfers of recorded. It asserts that the last holders are
+	// the control states, so it needs every delivery to be complete.
+	updates := func() [][]string {
+		GinkgoHelper()
+		all, held := recorded()
 		Expect(states()).To(Equal(held), "after %v", all)
 		return all
 	}
@@ -483,8 +487,8 @@ var _ = Describe("Control", func() {
 		// flow starts the stream of cfg and returns its ends.
 		flow := func(ctx context.Context, cfg writer.Config) (
 			clocks writer.PickedClocks,
-			requests *confluence.Stream[writer.Request],
-			responses *confluence.Stream[writer.Response],
+			requests confluence.Inlet[writer.Request],
+			responses confluence.Outlet[writer.Response],
 			wait func() error,
 		) {
 			GinkgoHelper()
@@ -737,7 +741,8 @@ var _ = Describe("Control", func() {
 			"holds another delivery", func(ctx SpecContext) {
 			x, release := openHeld(ctx)
 			y := receive(ctx, start(ctx, controlConfig("y", 1, v2)))
-			Expect(slices.Concat(updates()...)).To(ContainElement("v2 none -> y@1"))
+			all, _ := recorded()
+			Expect(slices.Concat(all...)).To(ContainElement("v2 none -> y@1"))
 			release()
 			Expect(receive(ctx, x).Close()).To(Succeed())
 			Expect(y.Close()).To(Succeed())
