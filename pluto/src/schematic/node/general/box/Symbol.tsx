@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/schematic/node/general/box/box.css";
-
 import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
@@ -16,8 +14,8 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
 import { Shell } from "@/schematic/node/common/shell";
+import { Box } from "@/schematic/node/general/box/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
-import { Tank } from "@/schematic/node/vessels/tank";
 
 export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement => {
   const {
@@ -41,11 +39,10 @@ export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement 
         onResize: (dimensions) => onConfigChange({ dimensions }),
       }}
     >
-      <Tank.Primitive
-        className={CSS.B("box")}
+      <Box
         strokeColor={resolve(strokeColor)}
         dimensions={dimensions}
-        boxBorderRadius={borderRadius}
+        borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
         strokeWidth={strokeWidth}
       />
@@ -63,16 +60,15 @@ export const Symbol = (props: NodeProps<schematic.BoxNodeConfig>): ReactElement 
 export const Preview = ({
   strokeColor,
   fillColor,
-  borderRadius = Border.DEFAULT_BOX_RADIUS,
-  dimensions: _dimensions,
-  ...rest
+  borderRadius,
+  strokeWidth,
 }: schematic.BoxNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Tank.Primitive
-      {...rest}
+    <Box
       preview
-      boxBorderRadius={borderRadius}
+      borderRadius={borderRadius}
+      strokeWidth={strokeWidth}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
     />

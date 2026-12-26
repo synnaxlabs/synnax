@@ -26,7 +26,6 @@ import type { NodeProps } from "@/schematic/node/spec";
 import {
   Drawing,
   type Geometry,
-  Tank,
   useGeometry,
 } from "@/schematic/node/vessels/tank/Primitive";
 import { vesselBox } from "@/schematic/node/vessels/tank/shape";
@@ -217,11 +216,11 @@ export const Preview = ({
   ...rest
 }: schematic.TankNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
+  const geometry = useGeometry({ ...rest, dimensions: previewBox(rest.shape) });
   return (
-    <Tank
-      {...rest}
+    <Drawing
       preview
-      dimensions={previewBox(rest.shape)}
+      geometry={geometry}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       tint={fillColor == null ? Flow.TINT.rest : undefined}
