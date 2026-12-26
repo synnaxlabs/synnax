@@ -264,7 +264,7 @@ func (c *change) check(ctx context.Context, to string) (bool, error) {
 	if version.Compare(to, from) < 0 {
 		undo := "run `synnax update undo`"
 		if c.StateDir != "" {
-			undo = "open the Synnax Core window or " + undo
+			undo = "use the Synnax Core window or " + undo
 		}
 		return false, errors.Newf(
 			"Core %s is older than the installed Core %s. To go back, %s.",

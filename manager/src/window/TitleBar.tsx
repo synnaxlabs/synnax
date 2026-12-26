@@ -9,7 +9,7 @@
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Native } from "@/native";
@@ -22,7 +22,13 @@ export const TitleBar = (): ReactElement | null => {
   const { platform } = Native.useBridge();
   if (platform === "windows") return null;
   return (
-    <Flex.Box x center className={CSS.BE("window", "bar")} data-tauri-drag-region>
+    <Flex.Box
+      x
+      align="center"
+      justify="center"
+      className={CSS.BE("window", "bar")}
+      data-tauri-drag-region
+    >
       <Text.Text level="small" weight={500} color={9} data-tauri-drag-region>
         Synnax Core
       </Text.Text>

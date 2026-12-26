@@ -67,13 +67,7 @@ impl Successor {
     }
 
     /// Starts the next copy, if there is one.
-    pub fn start(&self, app: &AppHandle) {
-        // On Windows, a copy that finds another one gives it its arguments and ends. This
-        // one can take a while to end, and must not look like one that goes on.
-        #[cfg(windows)]
-        tauri_plugin_single_instance::destroy(app);
-        #[cfg(target_os = "macos")]
-        let _ = app;
+    pub fn start(&self) {
         if let Some(next) = self.next().take()
             && let Err(e) = next.command().spawn()
         {
@@ -156,6 +150,28 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_the_window_of_the_next_copy_only_when_asked() {
+        for window in [true, false] {
+            let next = Next {
+                program: PathBuf::from("synnax-manager"),
+                window,
+            };
+            let hides = next.command().get_args().any(|arg| arg == BACKGROUND);
+            assert_eq!(hides, !window);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn opens_the_window_for_a_copy_that_comes_while_this_one_ends() {
+        let successor = Successor::default();
+        assert!(!successor.open_window());
+        successor.set(PathBuf::from("synnax-manager"), false);
+        assert!(successor.open_window());
+        assert!(successor.next().as_ref().is_some_and(|next| next.window));
+    }
 
     #[test]
     fn follows_the_copy_on_the_disk() {

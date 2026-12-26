@@ -71,7 +71,9 @@ fn main() -> ExitCode {
 }
 
 fn open(background: bool) {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(copy::Successor::default());
     // macOS opens a program only once by itself.
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -100,7 +102,6 @@ fn open(background: bool) {
             let app = app.handle();
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory)?;
-            app.manage(copy::Successor::default());
             app.manage(Question::default());
             #[cfg(windows)]
             app.manage(webview::Notice::default());
@@ -122,7 +123,13 @@ fn open(background: bool) {
             RunEvent::ExitRequested {
                 api, code: None, ..
             } => api.prevent_exit(),
-            RunEvent::Exit => app.state::<copy::Successor>().start(app),
+            RunEvent::Exit => {
+                // A copy that finds another one gives it its arguments and ends. This one
+                // can take a while to end, and must not look like one that goes on.
+                #[cfg(windows)]
+                tauri_plugin_single_instance::destroy(app);
+                app.state::<copy::Successor>().start();
+            }
             // A second start from Finder or Spotlight reaches the tool that runs.
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
