@@ -221,18 +221,7 @@ func (s *Service) roleOf(
 ) (role.Key, error) {
 	switch subject.Type {
 	case resource.TypeUser:
-		key, err := user.KeyFromResourceID(subject)
-		if err != nil {
-			return uuid.Nil(), err
-		}
-		var u user.User
-		if err := s.cfg.User.NewRetrieve().
-			Where(user.MatchKeys(key)).
-			Entry(&u).
-			Exec(ctx, snap); err != nil {
-			return uuid.Nil(), err
-		}
-		return u.Role, nil
+		return s.userRole(ctx, snap, subject)
 	case resource.TypeRack:
 		key, err := rack.KeyFromResourceID(subject)
 		if err != nil {
@@ -276,6 +265,25 @@ func (s *Service) roleOf(
 			subject,
 		)
 	}
+}
+
+func (s *Service) userRole(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+) (role.Key, error) {
+	key, err := user.KeyFromResourceID(subject)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	var u user.User
+	if err := s.cfg.User.NewRetrieve().
+		Where(user.MatchKeys(key)).
+		Entry(&u).
+		Exec(ctx, snap); err != nil {
+		return uuid.Nil(), err
+	}
+	return u.Role, nil
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read

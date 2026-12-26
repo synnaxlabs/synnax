@@ -365,11 +365,12 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 				early := control.Subject{Key: "early", Name: "Early"}
 				w := open(ctx, early, 10*telem.SecondTS, 0)
 				write(w, 5, 6, 7)
-				Expect(host.Framer.DeleteTimeRange(
-					ctx,
-					keys,
-					(5 * telem.SecondTS).Range(8*telem.SecondTS),
-				)).To(SatisfyAll(
+				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "backfill", Name: "Backfill"},
+					Keys:           keys,
+					Start:          8 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
 					MatchError(ContainSubstring(heldBy(early))),
 				))

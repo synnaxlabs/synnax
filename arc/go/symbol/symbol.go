@@ -1085,6 +1085,28 @@ func (s *Symbol) ResolveChannelKey(ctx context.Context, key uint32) (*Symbol, er
 	})
 }
 
+// ChannelKey returns the key of the channel that s is, or that s is an alias of. It
+// reports false when s is neither.
+func (s *Symbol) ChannelKey(ctx context.Context) (uint32, bool, error) {
+	if s.Kind == KindChannel {
+		return uint32(s.ID), true, nil
+	}
+	if s.SourceID == nil {
+		return 0, false, nil
+	}
+	// The source can also be a variable that holds a calculation.
+	key := uint32(*s.SourceID)
+	channel, err := s.findChannel(
+		ctx,
+		channelLookup{key: key, byKey: true},
+		resolveOpts{},
+	)
+	if channel == nil || err != nil {
+		return 0, false, err
+	}
+	return key, true, nil
+}
+
 // resolveMember finds the member of module s that the caller may see.
 func (s *Symbol) resolveMember(
 	ctx context.Context,

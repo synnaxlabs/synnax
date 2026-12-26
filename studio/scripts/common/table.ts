@@ -67,12 +67,12 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
       await session.click(cell(row, column), { zoom: false });
       await showToolbar();
       await session.click(change, { zoom: false });
-      const option = page
-        .locator(".pluto-table-cell-change-variant__dialog [role='option']")
+      const type = toolbar
+        .locator(".console-table__cells [draggable]")
         .filter({ hasText: "Readout" })
         .first();
-      await session.waitFor(option);
-      await session.click(option, { text: true, zoom: false });
+      await session.waitFor(type);
+      await session.click(type, { zoom: false });
       const telemetry = toolbar.getByText("Telemetry", { exact: true }).first();
       await session.waitFor(telemetry);
       await session.click(telemetry, { text: true, zoom: false });
@@ -89,13 +89,13 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
 };
 
 /**
- * stageStill turns off editing and the indicators and parks the cursor off the panel
- * so the controls fade. A new table sits at the top left.
+ * stageStill turns off editing, moves the table to the top left, and parks the cursor
+ * off the panel so the controls fade.
  */
 export const stageStill = async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await session.click(capture.control(page, "edit-off"), { zoom: false });
-  await session.click(capture.control(page, "invisible"), { zoom: false });
+  await session.click(capture.control(page, "align-box-center"), { zoom: false });
   await capture.hideBottomToolbar(session);
   await session.settleWall(2000);
   await session.settle(500);
@@ -116,7 +116,7 @@ export const recordStill = async (session: capture.CaptureSession): Promise<void
 
 /**
  * openBare opens the Operations panel of the TPC stand, then the table `name` alone in
- * the mosaic, with editing and indicators off.
+ * the mosaic, with editing off and the table at the top left.
  */
 export const openBare = async (
   session: capture.CaptureSession,
@@ -130,8 +130,7 @@ export const openBare = async (
   await session.waitFor(mosaicTab(session, name));
   await isolateTab(session, name);
   const surface = page.locator(".console-mosaic .console-table:visible").first();
-  // Indicators show while editing, so editing goes off before they hide.
-  for (const option of ["Disable editing", "Hide indicators"]) {
+  for (const option of ["Disable editing", "Align table to top left"]) {
     await capture.contextMenu(session, surface, option);
     session.endZoom();
     await session.settle(300);

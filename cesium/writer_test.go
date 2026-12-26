@@ -2713,7 +2713,7 @@ var _ = Describe("Writer Behavior", func() {
 					},
 				)
 				It(
-					"Should not delete the domain of an open writer before its Start",
+					"Should keep the newest sample of an open writer before its Start in a delete",
 					func(ctx SpecContext) {
 						idx, data := createPair()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -2726,15 +2726,16 @@ var _ = Describe("Writer Behavior", func() {
 							ctx, w, idx, data, telem.NewSeriesSecondsTSV(1, 2), 1, 2,
 						)).To(Succeed())
 						mustCommit(ctx, w)
+						Expect(w.Sync(ctx)).To(Succeed())
 						Expect(db.DeleteTimeRange(
 							ctx,
 							[]cesium.ChannelKey{data},
 							nil,
 							(0 * telem.SecondTS).Range(3*telem.SecondTS),
-						)).To(matchHeld(
-							data,
-							(1 * telem.SecondTS).Range(3*telem.SecondTS),
-						))
+						)).To(Succeed())
+						Expect(SeriesAt(
+							MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)), 0,
+						)).To(MatchSeriesDataV[int64](2))
 						Expect(writePair(
 							ctx, w, idx, data, telem.NewSeriesSecondsTSV(4), 3,
 						)).To(Succeed())

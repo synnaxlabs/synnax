@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -248,8 +249,8 @@ private:
         struct Command {
             /// @brief the index of the slave of the entry in slaves.
             size_t slave = 0;
-            /// @brief when the command came, or nullopt once the slave took it or the
-            /// engine dropped it.
+            /// @brief when the command arrived, or nullopt once the slave took it or
+            /// the engine dropped it.
             std::optional<hs_clock::time_point> at;
             /// @brief the write_version of the command.
             uint64_t version = 0;
@@ -608,7 +609,7 @@ public:
             Engine &engine;
             std::unique_lock<std::mutex> lock;
             const Writer &writer;
-            /// @brief when the commands of the transaction came.
+            /// @brief when the transaction started.
             hs_clock::time_point at;
 
         public:
@@ -619,8 +620,13 @@ public:
             Transaction &operator=(Transaction &&) = delete;
 
             /// @brief writes a value to a specific PDO entry by index.
-            [[nodiscard]] x::errors::Error
-            write(size_t pdo_index, const x::telem::SampleValue &value) const;
+            /// @param at when the command arrived, from which the engine ages it.
+            /// Without it, the age counts from the start of the transaction.
+            [[nodiscard]] x::errors::Error write(
+                size_t pdo_index,
+                const x::telem::SampleValue &value,
+                std::optional<hs_clock::time_point> at = std::nullopt
+            ) const;
         };
 
         Writer(Engine &engine, std::shared_ptr<Output> output);

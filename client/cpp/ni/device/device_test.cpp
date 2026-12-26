@@ -128,4 +128,16 @@ TEST(Client, RejectsDispatchToMissingDevice) {
         x::errors::NOT_FOUND
     );
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(Client, RefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ni.devices.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
 }

@@ -412,79 +412,114 @@ x::errors::Error Drainer::write_frames(
     return writer.commit().second;
 }
 
-x::errors::Error Drainer::flush_each(
+x::errors::Error Drainer::flush_groups(
     Header &header,
     std::vector<x::telem::Frame> &frames,
     const std::vector<std::uint64_t> &ends,
     Reader &reader,
     std::vector<std::uint64_t> &removed,
     const std::size_t from,
-    const std::size_t to
+    const std::size_t to,
+    const bool refused
 ) {
-    for (std::size_t i = from; i < to; i++) {
-        auto &fr = frames[i];
-        if (fr.empty()) {
-            if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-            this->count(&Losses::deleted_samples, removed[i]);
-            continue;
-        }
-        const auto start = first_timestamp(fr);
-        x::errors::Error err;
-        if (start) {
-            auto [writer, open_err] = this->open(header, *start);
-            err = open_err;
-            if (!err) {
-                err = this->write_frames(
-                    writer,
+    std::size_t size = to - from;
+    // A refused group ends here, so a smaller group before it finds the refused frame.
+    std::size_t refused_to = refused ? to : from;
+    for (std::size_t i = from; i < to;) {
+        const auto start = first_timestamp(frames[i]);
+        if (!start) {
+            if (const auto err = this->finish_alone(
                     header,
-                    reader,
                     frames,
+                    ends,
+                    reader,
                     removed,
                     i,
-                    i + 1
-                );
-                if (const auto close_err = writer.close(); !err) err = close_err;
-            }
+                    x::errors::NIL
+                ))
+                return err;
+            i++;
+            continue;
         }
-        bool delivered = start && !err;
-        if (!start)
-            this->count(&Losses::frames, 1);
-        else if (err) {
-            if (retries(err)) return err;
-            if (err.matches(x::errors::OVERLAP)) {
-                const auto times = times_of(header, frames, i, i + 1);
-                auto [held, held_err] = this->held_times(header, times);
-                std::set<std::size_t> lost{i};
-                // A frame with no time gives no samples to send again.
-                if (!held_err && !times.front().empty())
-                    std::tie(lost, held_err) = this->flush_missing(
-                        header,
-                        reader,
-                        frames,
-                        removed,
-                        i,
-                        i + 1,
-                        held
-                    );
-                if (held_err && retries(held_err)) return held_err;
-                // A live writer sent the frame before a Core error, so the Core holds
-                // what it refuses.
-                delivered = lost.empty() || reader.sent(ends[i]);
-            }
-            if (!delivered) {
-                LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
-                             << header.subject.name << ": " << err;
-                this->count(&Losses::frames, 1);
-            }
+        if (refused_to > i) size = std::max<std::size_t>((refused_to - i) / 2, 1);
+        const auto j = std::min(i + size, to);
+        auto [writer, open_err] = this->open(header, *start);
+        auto err = open_err;
+        if (!err) {
+            err = this->write_frames(writer, header, reader, frames, removed, i, j);
+            if (const auto close_err = writer.close(); !err) err = close_err;
         }
-        // A retry starts after the frames that are done.
-        if (const auto commit_err = reader.commit(ends[i])) return commit_err;
-        // A refused frame counts in frames, and a delivered one counts the samples
-        // that the drain removed from it.
-        if (delivered) {
-            removed[i] += keep_channels(header, reader, fr);
-            this->count(&Losses::deleted_samples, removed[i]);
+        if (!err) {
+            // A retry starts after the frames that are done.
+            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
+            std::uint64_t done = 0;
+            for (std::size_t k = i; k < j; k++)
+                done += removed[k];
+            this->count(&Losses::deleted_samples, done);
+            size = std::min(2 * size, to - from);
+            i = j;
+            continue;
         }
+        if (retries(err)) return err;
+        // A refused open is a refusal of frame i alone.
+        if (!open_err && j - i > 1) {
+            refused_to = j;
+            continue;
+        }
+        if (const auto alone_err = this->finish_alone(
+                header,
+                frames,
+                ends,
+                reader,
+                removed,
+                i,
+                err
+            ))
+            return alone_err;
+        // Refused frames often come together, so the groups grow again from one frame.
+        if (!open_err) size = 1;
+        i++;
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error Drainer::finish_alone(
+    const Header &header,
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    Reader &reader,
+    std::vector<std::uint64_t> &removed,
+    const std::size_t i,
+    const x::errors::Error &err
+) {
+    bool delivered = frames[i].empty();
+    if (err.matches(x::errors::OVERLAP)) {
+        const auto times = times_of(header, frames, i, i + 1);
+        auto [held, held_err] = this->held_times(header, times);
+        std::set<std::size_t> lost{i};
+        // A frame with no time gives no samples to send again.
+        if (!held_err && !times.front().empty())
+            std::tie(
+                lost,
+                held_err
+            ) = this->flush_missing(header, reader, frames, removed, i, i + 1, held);
+        if (held_err && retries(held_err)) return held_err;
+        // A live writer sent the frame before a Core error, so the Core holds what it
+        // refuses.
+        delivered = lost.empty() || reader.sent(ends[i]);
+    }
+    if (!delivered) {
+        if (err)
+            LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                         << header.subject.name << ": " << err;
+        this->count(&Losses::frames, 1);
+    }
+    if (const auto commit_err = reader.commit(ends[i])) return commit_err;
+    // A refused frame counts in frames, and a delivered one counts the samples that the
+    // drain removed from it.
+    if (delivered) {
+        removed[i] += keep_channels(header, reader, frames[i]);
+        this->count(&Losses::deleted_samples, removed[i]);
     }
     return x::errors::NIL;
 }
@@ -499,25 +534,26 @@ x::errors::Error Drainer::flush_refused(
 ) {
     if (retries(err)) return err;
     const auto size = frames.size();
-    const auto each = [&]() -> x::errors::Error {
-        if (const auto each_err = this->flush_each(
+    const auto split = [&]() -> x::errors::Error {
+        if (const auto split_err = this->flush_groups(
                 header,
                 frames,
                 ends,
                 reader,
                 removed,
                 0,
-                size
+                size,
+                true
             ))
-            return each_err;
+            return split_err;
         frames.clear();
         return x::errors::NIL;
     };
-    if (!err.matches(x::errors::OVERLAP)) return each();
+    if (!err.matches(x::errors::OVERLAP)) return split();
     const auto times = times_of(header, frames, 0, size);
     const auto [held, held_err] = this->held_times(header, times);
-    // The frames that the Core refuses again are read again, one at a time.
-    if (held_err) return each();
+    // The frames that the Core refuses alone are read again, one at a time.
+    if (held_err) return split();
     std::vector<HeldPart> parts;
     parts.reserve(size);
     for (const auto &at: times)
@@ -555,49 +591,17 @@ x::errors::Error Drainer::flush_refused(
         }
         while (j < size && parts[j] == HeldPart::NONE)
             j++;
-        const auto start = first_timestamp(frames[i]);
-        x::errors::Error write_err;
-        if (start) {
-            auto [writer, open_err] = this->open(header, *start);
-            // A refused open is a refusal of frame i alone, so only frame i goes
-            // through its own writer, and the next frames try one writer again.
-            if (open_err && !retries(open_err)) j = i + 1;
-            write_err = open_err;
-            if (!write_err) {
-                write_err = this->write_frames(
-                    writer,
-                    header,
-                    reader,
-                    frames,
-                    removed,
-                    i,
-                    j
-                );
-                if (const auto close_err = writer.close(); !write_err)
-                    write_err = close_err;
-            }
-        } else
-            j = i + 1;
-        if (start && !write_err) {
-            if (const auto commit_err = reader.commit(ends[j - 1])) return commit_err;
-            std::uint64_t done = 0;
-            for (std::size_t k = i; k < j; k++)
-                done += removed[k];
-            this->count(&Losses::deleted_samples, done);
-        } else {
-            // flush_each counts a frame with no start as lost.
-            if (write_err && retries(write_err)) return write_err;
-            if (const auto each_err = this->flush_each(
-                    header,
-                    frames,
-                    ends,
-                    reader,
-                    removed,
-                    i,
-                    j
-                ))
-                return each_err;
-        }
+        if (const auto group_err = this->flush_groups(
+                header,
+                frames,
+                ends,
+                reader,
+                removed,
+                i,
+                j,
+                false
+            ))
+            return group_err;
         i = j;
     }
     frames.clear();
@@ -629,16 +633,17 @@ x::errors::Error Drainer::flush(
         const auto start = first_timestamp(*first);
         if (!start) {
             const auto size = frames.size();
-            if (const auto each_err = this->flush_each(
+            if (const auto group_err = this->flush_groups(
                     header,
                     frames,
                     ends,
                     reader,
                     removed,
                     0,
-                    size
+                    size,
+                    false
                 ))
-                return each_err;
+                return group_err;
             frames.clear();
             return x::errors::NIL;
         }

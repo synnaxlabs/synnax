@@ -135,7 +135,21 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
-	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
+	if t.drifts, err = openDrifts(ctx, cfg); err != nil {
+		return nil, errors.Combine(
+			err,
+			errors.Combine(t.table.Close(), t.directories.Close()),
+		)
+	}
+	return t, nil
+}
+
+// openDrifts opens the table of the drift records of the stored Arcs.
+func openDrifts(
+	ctx context.Context,
+	cfg TableConfig,
+) (*gorp.Table[drift.Key, *drift.Record], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, *drift.Record]{
 		DB:   cfg.DB,
 		Name: DriftTable,
 		References: append(
@@ -144,13 +158,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		),
 		Migrations:      []gorp.Migration{driftv1.Migration},
 		Instrumentation: cfg.Instrumentation,
-	}); err != nil {
-		return nil, errors.Combine(
-			err,
-			errors.Combine(t.table.Close(), t.directories.Close()),
-		)
-	}
-	return t, nil
+	})
 }
 
 // newTaskReference returns the reference from each drift record to its task, so

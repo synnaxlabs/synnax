@@ -17,5 +17,6 @@ export { theming } from "@/theming/aether";
 export { canvas } from "@/vis/canvas/aether";
 export { diagram } from "@/vis/diagram/aether";
 export { eraser } from "@/vis/eraser/aether";
+export { latestSample } from "@/vis/latestSample/aether";
 export { render } from "@/vis/render";
 export { value } from "@/vis/value/aether";

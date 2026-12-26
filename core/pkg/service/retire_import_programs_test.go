@@ -674,10 +674,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			))
 			Expect(names(ctx, l)).To(ConsistOf(channels))
 			Expect(told(ctx, l, "pump")).To(BeEmpty())
-			entry, found := lo.Find(plan.Entries, func(e impact.Entry) bool {
+			entry := MustBeOK(lo.Find(plan.Entries, func(e impact.Entry) bool {
 				return e.Record == channel.ResourceID(daqTime.Key())
-			})
-			Expect(found).To(BeTrue())
+			}))
 			Expect(entry.Effect).To(Equal(effect))
 			Expect(entry.Choices).To(BeEmpty())
 			if path == "" {
