@@ -12,12 +12,12 @@ import { xy } from "@synnaxlabs/x";
 /** RADIUS is the default corner radius, in pixels. */
 const RADIUS = 6;
 
-/** cornerOf returns the radius of the corner at coords[i]. */
-const cornerOf = (coords: xy.XY[], i: number, radius: number): number =>
+/** radiusAt returns the radius that rounded draws the corner at points[i] with. */
+export const radiusAt = (points: xy.XY[], i: number, radius: number): number =>
   Math.min(
     radius,
-    xy.distance(coords[i - 1], coords[i]) / 2,
-    xy.distance(coords[i], coords[i + 1]) / 2,
+    xy.distance(points[i - 1], points[i]) / 2,
+    xy.distance(points[i], points[i + 1]) / 2,
   );
 
 /** inward returns the point `by` along the segment from `from` toward `to`. */
@@ -47,11 +47,11 @@ export const rounded = (
   // An end moves at most to the curve of the corner nearest it. On a path with no
   // corner, the start moves first and the end stops where the start is.
   const headRoom =
-    n > 2 ? span(0, 1) - cornerOf(coords, 1, radius) : span(0, 1) - Math.max(0, tail);
+    n > 2 ? span(0, 1) - radiusAt(coords, 1, radius) : span(0, 1) - Math.max(0, tail);
   const headBy = Math.min(head, headRoom);
   const tailRoom =
     n > 2
-      ? span(n - 1, n - 2) - cornerOf(coords, n - 2, radius)
+      ? span(n - 1, n - 2) - radiusAt(coords, n - 2, radius)
       : span(0, 1) - Math.max(0, headBy);
   const start = inward(coords[0], coords[1], headBy);
   const end = inward(coords[n - 1], coords[n - 2], Math.min(tail, tailRoom));
@@ -60,7 +60,7 @@ export const rounded = (
     const a = coords[i - 1];
     const b = coords[i];
     const c = coords[i + 1];
-    const r = cornerOf(coords, i, radius);
+    const r = radiusAt(coords, i, radius);
     if (r <= 0) {
       path += `L${b.x},${b.y}`;
       continue;

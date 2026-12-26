@@ -407,7 +407,10 @@ describe("Secret", () => {
       }
     });
 
-    it("should drop the uses a list reads before a delete of the secret", async () => {
+    it.each([
+      { name: "a delete of the secret", releaseFirst: true },
+      { name: "a secret is deleted and created again", releaseFirst: false },
+    ])("should drop the uses a list reads before $name", async ({ releaseFirst }) => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
       const c = await client.certificates.create({
@@ -431,54 +434,18 @@ describe("Secret", () => {
             query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
           )
           .toBe(true);
-        release();
-        await fetched;
+        const resolve = async () => {
+          release();
+          await fetched;
+        };
+        if (releaseFirst) await resolve();
         await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
           source: "stored",
           value: "abc",
         });
-        await expect
-          .poll(() => list.getCached()?.records.find((r) => r.key === privateKey)?.uses)
-          .toEqual([]);
-      } finally {
-        off();
-      }
-    });
-
-    it("should drop the uses a list reads before a secret is deleted and created again", async () => {
-      const client = createTestClient();
-      await waitForStreamLive(client.connection);
-      const c = await client.certificates.create({
-        name: "Overtaken key",
-        source: "stored",
-        pem: PEM,
-        privateKeyPem: PRIVATE_KEY,
-      });
-      assert(c.source === "stored" && c.privateKey != null);
-      const { privateKey } = c;
-      await client.secrets.retrieve(privateKey);
-      const { responded, release } = holdResponses(client, "/secret/retrieve");
-      const list = client.secrets.watch({ includeUses: true });
-      const off = list.onChange(() => {});
-      try {
-        const fetched = list.retrieve();
-        await responded;
-        await client.certificates.delete(c.key);
-        await expect
-          .poll(() =>
-            query.Deleted.matches(client.secrets.watch(privateKey).getCached()),
-          )
-          .toBe(true);
-        await client.secrets.create({
-          key: privateKey,
-          name: "Overtaken key",
-          source: "stored",
-          value: "abc",
-        });
-        release();
-        await fetched;
+        if (!releaseFirst) await resolve();
         await expect
           .poll(() => list.getCached()?.records.find((r) => r.key === privateKey)?.uses)
           .toEqual([]);

@@ -131,10 +131,12 @@ const UNITS_WEIGHT = 400;
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
 
-// widestOf returns a text as wide as a number needs in a group with no width. A number
-// inside a range can have a longer exponent than its ends, so only the standard
-// notation reads the range.
-const widestOf = (
+/**
+ * @returns a text as wide as a number needs, or as wide as four digits need when it has
+ * no range. A number inside a range can have a longer exponent than its ends, so only
+ * the standard notation reads the range.
+ */
+export const widestOf = (
   precision: number,
   n: notation.Notation,
   range?: bounds.Bounds,
@@ -149,6 +151,33 @@ const widestOf = (
   }
   const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
   return notation.stringifyNumber(whole, precision, n);
+};
+
+/** What sets the room that {@link groupEdge} returns, in px. */
+export interface GroupEdgeOptions {
+  /** The base size of the theme. */
+  base: number;
+  fontHeight: number;
+  /** The width of a negative sign. */
+  signWidth: number;
+  /** Where the number stays, when it is known. */
+  range?: bounds.Bounds;
+}
+
+/**
+ * @returns the least space on each side of a number and its units. It holds a negative
+ * sign with a gap beside it. A range with no negative number needs no gap, only the
+ * room for the sign of a number outside it.
+ */
+export const groupEdge = ({
+  base,
+  fontHeight,
+  signWidth,
+  range,
+}: GroupEdgeOptions): number => {
+  const sign = Math.floor(fontHeight * NEGATIVE_SIGN_OFFSET);
+  if (range != null && range.lower >= 0) return Math.max(Math.round(base * 1.5), sign);
+  return Math.max(base * 2, Math.ceil(signWidth + base / 2), sign);
 };
 
 // The whole part, the decimals with their point, and the exponent of a shown number.
@@ -334,16 +363,13 @@ export class Value
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 
-  // groupEdge is the least space on each side of a group. It holds a negative sign with
-  // a gap beside it. A range with no negative number needs no gap, only the room for
-  // the sign of a number outside it.
   private get groupEdge(): number {
-    const { base } = this.internal.theme.sizes;
-    const range = this.state.group?.range;
-    const sign = Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET);
-    if (range != null && range.lower >= 0)
-      return Math.max(Math.round(base * 1.5), sign);
-    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2), sign);
+    return groupEdge({
+      base: this.internal.theme.sizes.base,
+      fontHeight: this.fontHeight,
+      signWidth: this.textWidth("-"),
+      range: this.state.group?.range,
+    });
   }
 
   private get defaultGroupWidth(): number {
