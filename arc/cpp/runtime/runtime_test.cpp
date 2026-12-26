@@ -431,9 +431,7 @@ TEST(RuntimeLifecycleTest, StopForgetsTheSamplesOfAChannel) {
     );
     ASSERT_TRUE(runtime.start());
     x::defer::defer stop([&] { runtime.stop(); });
-    ASSERT_NIL(
-        runtime.write(x::telem::Frame(1, x::telem::Series(std::int64_t{42})))
-    );
+    ASSERT_NIL(runtime.write(x::telem::Frame(1, x::telem::Series(std::int64_t{42}))));
     // A whole cycle after the write takes the frame.
     const int before = waits.load();
     ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
