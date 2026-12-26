@@ -15,6 +15,14 @@
     padding: 1rem;
 }
 
+/*
+ * The view controls sit over the top right corner, 2rem from the top. This strip keeps
+ * them off the table, and it stays while they are hidden, so the table never moves.
+ */
+.console-table:has(> .console-controls) {
+    padding-top: calc(var(--pluto-height-small) + 2rem);
+}
+
 .console-table__toolbar-buttons {
     width: 72px;
 }

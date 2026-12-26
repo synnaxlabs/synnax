@@ -91,6 +91,10 @@
         grid-column: 2 / 2;
         grid-row: 1 / 1;
         place-self: start start;
+
+        /* Stays in view while a tall table scrolls down. */
+        position: sticky;
+        top: 1.5rem;
         margin-top: 1.5rem;
     }
 

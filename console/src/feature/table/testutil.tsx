@@ -29,6 +29,7 @@ import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
   createConsoleWrapper,
+  getBySelector,
   renderEnsured,
 } from "@/testutil";
 
@@ -94,6 +95,14 @@ export const cellOf = (t: table.Table, key: string): table.Cell | undefined =>
 /** @returns the config of the cell with the key, or undefined when no row holds it. */
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   cellOf(t, key)?.config;
+
+/** @returns the element that scrolls the mounted table. */
+export const getScrollRegion = (): HTMLElement =>
+  getBySelector(document, ".pluto-table-surface__scroll");
+
+/** @returns the top row of the mounted table: the letters, or the first cells. */
+export const getTopRow = (): HTMLElement =>
+  getBySelector(document, ".pluto-table__row");
 
 /** @returns the state of a table. As in the Console, a selection opens Properties. */
 export const createPreloadedState = (
