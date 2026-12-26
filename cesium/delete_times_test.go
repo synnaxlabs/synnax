@@ -24,10 +24,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -184,6 +186,53 @@ var _ = Describe("A delete of many time ranges", func() {
 		Expect(flushes.Load() - before).To(BeNumerically("<", 10))
 		Expect(all(ctx)).To(Equal(left))
 	})
+
+	It("Should read the stamps of a clock once for all the channels that share them",
+		func(ctx SpecContext) {
+			const n = 200
+			var reads atomic.Int64
+			keys := make([]cesium.ChannelKey, 10)
+			types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
+			series := make([]telem.Series, len(keys))
+			for i := range keys {
+				keys[i] = GenerateChannelKey()
+				types[keys[i]] = telem.Int64T
+				series[i] = telem.NewSeries(make([]int64, n))
+			}
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i) * telem.SecondTS
+			}
+			types[keys[0]], series[0] = telem.TimestampT, telem.NewSeries(stamps)
+			// With a clock that stands still, no background pass reads a segment.
+			db := mustOpenDBOnFS(
+				ctx,
+				countFS{
+					FS:      xfs.NewMem(),
+					counted: channelKeyToPath(keys[0]),
+					reads:   &reads,
+				},
+				cesium.WithClock(timetestutil.NewClock(time.Unix(0, 0))),
+			)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Types:    types,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			// clockReads deletes from keys, and returns how often that read the clock.
+			clockReads := func(keys []cesium.ChannelKey) int64 {
+				GinkgoHelper()
+				before, times := reads.Load(), secondTimes(20, 40, 90, 120)
+				Expect(db.DeleteTimeRange(ctx, keys, nil, times...)).To(Succeed())
+				return reads.Load() - before
+			}
+			one := clockReads(keys[1:2])
+			Expect(one).To(BeNumerically(">", 0))
+			Expect(clockReads(keys[2:])).To(Equal(one))
+		})
 
 	It("Should take nothing with no time range", func(ctx SpecContext) {
 		record(ctx, 0, 20)

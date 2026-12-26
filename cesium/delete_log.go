@@ -1003,7 +1003,6 @@ func (e *engine) deleteTimes(
 		return nil, nil, ErrDBClosed
 	}
 	defer e.appends.exit()
-	var buf []byte
 	// The registered count keeps each segment that BeginDelete returns until the delete
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
@@ -1023,15 +1022,13 @@ func (e *engine) deleteTimes(
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
+	c := &cutter{e: e, rd: rd, found: make(map[cutSearch]foundCut)}
 	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
 	deleted = make([]HistoryChange, 0, len(d.Ends))
 	for _, key := range order {
 		for _, ends := range byKey[key] {
-			if buf == nil && variableEnds(ends) {
-				buf = make([]byte, segment.BlockSize)
-			}
 			n := len(ts)
-			if ts, err = e.addTombstone(rd, buf, ts, ends); err != nil {
+			if ts, err = c.add(ts, ends); err != nil {
 				return nil, nil, errors.Join(err, d.Release())
 			}
 			if len(ts) > n {
@@ -1047,7 +1044,7 @@ func (e *engine) deleteTimes(
 		limit = log.Tombstones(e.reserve / 2)
 	}
 	limit -= len(clocks)
-	ts, rest, err := e.addFree(rd, d, ts, limit)
+	ts, rest, err := c.addFree(d, ts, limit)
 	if err != nil {
 		return nil, nil, errors.Join(err, d.Release())
 	}
@@ -1061,7 +1058,7 @@ func (e *engine) deleteTimes(
 		return nil, nil, err
 	}
 	ended = slices.Clone(d.EndedClocks)
-	if err = e.freeRest(rd, rest, &ended, times, limit); err != nil {
+	if err = c.freeRest(rest, &ended, times, limit); err != nil {
 		e.errorHandler(errors.Wrapf(
 			err,
 			"failed to cut the free stamps of clocks %v from %v",
@@ -1072,10 +1069,37 @@ func (e *engine) deleteTimes(
 	return deleted, ended, nil
 }
 
+// cutter makes the Tombstones of a delete, and reads segments through rd. The channels
+// that a writer wrote together mostly hold the same samples of a clock, so it does each
+// search of the clock once for all of them.
+type cutter struct {
+	e  *engine
+	rd *segment.Reader
+	// buf is scratch space of a block for the segments of variable data types, or nil
+	// before the first.
+	buf   []byte
+	found map[cutSearch]foundCut
+}
+
+// cutSearch is a search of a stampReader for at in the stamps of clock: those of the
+// samples that start at first.
+type cutSearch struct {
+	clock   ChannelKey
+	first   telem.Alignment
+	samples uint32
+	at      telem.TimeStamp
+	left    bool
+}
+
+// foundCut is what the search of a stampReader returns.
+type foundCut struct {
+	k     int
+	stamp telem.TimeStamp
+}
+
 // addFree appends to ts the Tombstones of the free parts of d, up to limit Tombstones
 // in ts. It returns the clocks of the free parts that do not fit.
-func (e *engine) addFree(
-	rd *segment.Reader,
+func (c *cutter) addFree(
 	d *state.Delete,
 	ts []*log.Tombstone,
 	limit int,
@@ -1087,7 +1111,7 @@ func (e *engine) addFree(
 			}), nil
 		}
 		var err error
-		if ts, err = e.addTombstone(rd, nil, ts, ends); err != nil {
+		if ts, err = c.add(ts, ends); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -1098,8 +1122,7 @@ func (e *engine) addFree(
 // times in the stamps of clocks that no key uses, until none is left or an entry takes
 // none, and adds each clock that an entry ends to ended. The keys of the delete hold no
 // samples in times any more, so the delete of each entry names no key.
-func (e *engine) freeRest(
-	rd *segment.Reader,
+func (c *cutter) freeRest(
 	clocks []ChannelKey,
 	ended *[]ChannelKey,
 	times []telem.TimeRange,
@@ -1110,11 +1133,11 @@ func (e *engine) freeRest(
 		if len(clocks) == 0 {
 			return nil
 		}
-		d, err := e.state.BeginDeleteTimes(nil, nil, 0, times, clocks...)
+		d, err := c.e.state.BeginDeleteTimes(nil, nil, 0, times, clocks...)
 		if err != nil {
 			return err
 		}
-		ts, rest, err := e.addFree(rd, d, nil, limit)
+		ts, rest, err := c.addFree(d, nil, limit)
 		if err != nil {
 			return errors.Join(err, d.Release())
 		}
@@ -1129,31 +1152,24 @@ func (e *engine) freeRest(
 	}
 }
 
-// addTombstone appends to ts the Tombstone of ends, with the cuts of its pointers,
-// which it reads through rd. It appends none when the time range of ends falls between
-// two samples of one pointer and holds no sample. Those of one key follow each other in
-// ts, from the newest range to the oldest. buf is scratch space of a block for a
-// segment of a variable-density type.
-func (e *engine) addTombstone(
-	rd *segment.Reader,
-	buf []byte,
-	ts []*log.Tombstone,
-	ends state.Ends,
-) ([]*log.Tombstone, error) {
+// add appends to ts the Tombstone of ends, with the cuts of its pointers. It appends
+// none when the time range of ends falls between two samples of one pointer and holds
+// no
+// sample. Those of one key follow each other in ts, from the newest range to the
+// oldest.
+func (c *cutter) add(ts []*log.Tombstone, ends state.Ends) ([]*log.Tombstone, error) {
 	var (
 		key, tr = ends.Key, ends.TimeRange
 		t       = &log.Tombstone{Key: key, Start: int64(tr.Start), End: int64(tr.End)}
 		err     error
 	)
 	if ends.Left != nil {
-		t.Left, err = e.cutPointer(rd, buf, key, ends.Left, tr.Start, true)
-		if err != nil {
+		if t.Left, err = c.cut(key, ends.Left, tr.Start, true); err != nil {
 			return nil, channel.Wrap(key, err)
 		}
 	}
 	if ends.Right != nil {
-		t.Right, err = e.cutPointer(rd, buf, key, ends.Right, tr.End, false)
-		if err != nil {
+		if t.Right, err = c.cut(key, ends.Right, tr.End, false); err != nil {
 			return nil, channel.Wrap(key, err)
 		}
 	}
@@ -1173,55 +1189,72 @@ func sameSample(a, b *log.Cut) bool {
 	return a != nil && b != nil && a.Segment == b.Segment && a.Alignment == b.Alignment
 }
 
-// variableEnds reports whether an edge of ends is in a segment of a variable data
-// type.
-func variableEnds(ends state.Ends) bool {
-	for _, edge := range []*state.Edge{ends.Left, ends.Right} {
-		if edge != nil &&
-			telem.DataTypeCode(edge.Segment.DataType).DataType().IsVariable() {
-			return true
-		}
-	}
-	return false
-}
-
-// cutPointer returns the cut of the pointer of edge, a pointer of key, at the first
-// sample whose stamp is at or after at: a left cut, which keeps the samples before it,
-// or a right cut, which keeps it and the samples after it. The stamp of a left cut is
-// at least the first stamp of the pointer, which an unchecked stamp of a converted
-// clock can fall below. It reads through rd.
-func (e *engine) cutPointer(
-	rd *segment.Reader,
-	buf []byte,
+// cut returns the cut of the pointer of edge, a pointer of key, at the first sample
+// whose stamp is at or after at: a left cut, which keeps the samples before it, or a
+// right cut, which keeps it and the samples after it. The stamp of a left cut is at
+// least the first stamp of the pointer, which an unchecked stamp of a converted clock
+// can fall below.
+func (c *cutter) cut(
 	key ChannelKey,
 	edge *state.Edge,
 	at telem.TimeStamp,
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c := e.openStamps(rd, edge.Segment.Clock, edge)
-	k, stamp, err := c.search(at, left)
-	if err = errors.Join(err, c.close()); err != nil {
+	found, err := c.search(edge, at, left)
+	if err != nil {
 		return nil, err
 	}
 	if left {
-		stamp = max(stamp, p.First)
+		found.stamp = max(found.stamp, p.First)
 	}
 	var offset uint32
 	dt := telem.DataTypeCode(edge.Segment.DataType).DataType()
 	if dt.IsVariable() {
-		if offset, err = e.variableOffset(rd, buf, key, edge, k); err != nil {
+		if c.buf == nil {
+			c.buf = make([]byte, segment.BlockSize)
+		}
+		offset, err = c.e.variableOffset(c.rd, c.buf, key, edge, found.k)
+		if err != nil {
 			return nil, err
 		}
 	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
+		offset = p.Offset + uint32(dt.Density().Size(int64(found.k)))
 	}
 	return &log.Cut{
 		Segment:   edge.Segment.ID,
 		Offset:    offset,
-		Alignment: uint64(p.Alignment.AddSamples(uint32(k))),
-		Stamp:     int64(stamp),
+		Alignment: uint64(p.Alignment.AddSamples(uint32(found.k))),
+		Stamp:     int64(found.stamp),
 	}, nil
+}
+
+// search does the search of a stampReader in the stamps of the pointer of edge, or
+// returns what it found for another pointer of the same samples.
+func (c *cutter) search(
+	edge *state.Edge,
+	at telem.TimeStamp,
+	left bool,
+) (foundCut, error) {
+	key := cutSearch{
+		clock:   edge.Segment.Clock,
+		first:   edge.Pointer.Alignment,
+		samples: edge.Pointer.Samples,
+		at:      at,
+		left:    left,
+	}
+	found, ok := c.found[key]
+	if ok {
+		return found, nil
+	}
+	r := c.e.openStamps(c.rd, key.clock, edge)
+	var err error
+	found.k, found.stamp, err = r.search(at, left)
+	if err = errors.Join(err, r.close()); err != nil {
+		return foundCut{}, err
+	}
+	c.found[key] = found
+	return found, nil
 }
 
 // stampSpan is the run of stamps of a stampReader that one pointer of the clock holds:
