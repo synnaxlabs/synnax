@@ -19,6 +19,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -119,6 +122,48 @@ var _ = Describe("Links between projects", Ordered, func() {
 				}})
 		})
 	}
+	createChannel := func(ctx SpecContext, p *project.Key) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+			Project:  p,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	moveChannel := func(ctx SpecContext, k channel.Key, p project.Project) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Channel.NewWriter(tx).Apply(
+				ctx,
+				k,
+				channel.NewSetAction(channel.SetPayload{
+					Path: []string{"project"}, Value: p.Key,
+				}),
+			)
+			return err
+		})
+	}
+	// saveSchematic creates a schematic in p that holds one select with cfg.
+	saveSchematic := func(
+		ctx SpecContext,
+		p project.Project,
+		cfg schematic.SelectNodeConfig,
+	) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
+				Name:    uuid.New().String(),
+				Project: &p.Key,
+				Nodes: []schematic.Node{{
+					Key:    "select",
+					Config: defaults.Fill(schematic.NodeConfig{Variant: cfg}),
+				}},
+			})
+		})
+	}
 	// crossedLink matches the error of a link to target, a record of owner.
 	crossedLink := func(target resource.ID, owner project.Project) types.GomegaMatcher {
 		return SatisfyAll(
@@ -144,23 +189,63 @@ var _ = Describe("Links between projects", Ordered, func() {
 			return layer.Enumeration.NewWriter(tx).CreateMany(ctx, enums)
 		})).To(Succeed())
 		save := func(key enumeration.Key) error {
-			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-					Name:    uuid.New().String(),
-					Project: &stand3.Key,
-					Nodes: []schematic.Node{{
-						Key: "select",
-						Config: defaults.Fill(schematic.NodeConfig{
-							Variant: schematic.SelectNodeConfig{Enumeration: &key},
-						}),
-					}},
-				})
+			return saveSchematic(ctx, stand3, schematic.SelectNodeConfig{
+				Enumeration: &key,
 			})
 		}
 		Expect(save(enums[0].Key)).
 			To(crossedLink(enumeration.ResourceID(enums[0].Key), stand4))
 		Expect(save(enums[1].Key)).To(Succeed())
 		Expect(save(enums[2].Key)).To(Succeed())
+	})
+
+	It("Should refuse a schematic of stand_3 that links a channel of stand_4", func(
+		ctx SpecContext,
+	) {
+		foreign := createChannel(ctx, &stand4.Key)
+		save := func(ch channel.Channel) error {
+			return saveSchematic(ctx, stand3, schematic.SelectNodeConfig{
+				StateChannel:   ch.Key(),
+				CommandChannel: ch.Key(),
+			})
+		}
+		Expect(save(foreign)).To(crossedLink(channel.ResourceID(foreign.Key()), stand4))
+		Expect(save(createChannel(ctx, &stand3.Key))).To(Succeed())
+		Expect(save(createChannel(ctx, nil))).To(Succeed())
+	})
+
+	It("Should refuse a move of a channel away from the schematic that links it", func(
+		ctx SpecContext,
+	) {
+		ch := createChannel(ctx, nil)
+		Expect(saveSchematic(ctx, stand3, schematic.SelectNodeConfig{
+			StateChannel: ch.Key(),
+		})).To(Succeed())
+		Expect(moveChannel(ctx, ch.Key(), stand4)).
+			To(crossedLink(channel.ResourceID(ch.Key()), stand4))
+		Expect(moveChannel(ctx, ch.Key(), stand3)).To(Succeed())
+		Expect(moveChannel(ctx, ch.Key(), stand4)).
+			To(crossedLink(channel.ResourceID(ch.Key()), stand4))
+	})
+
+	It("Should check a calculation's inputs against the project of its output", func(
+		ctx SpecContext,
+	) {
+		input := createChannel(ctx, nil)
+		calc := calculation.Calculation{Expression: "return " + input.Name}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Calculation.NewWriter(tx).CreateOutput(
+				ctx,
+				&calc,
+				channel.Channel{Name: UniqueChannelName(), Project: &stand3.Key},
+			)
+			return err
+		})).To(Succeed())
+		Expect(moveChannel(ctx, input.Key(), stand4)).
+			To(crossedLink(channel.ResourceID(input.Key()), stand4))
+		Expect(moveChannel(ctx, input.Key(), stand3)).To(Succeed())
+		Expect(moveChannel(ctx, calc.Output, stand4)).
+			To(crossedLink(channel.ResourceID(input.Key()), stand3))
 	})
 
 	It("Should refuse a Core-wide record that uses a record of a project", func(

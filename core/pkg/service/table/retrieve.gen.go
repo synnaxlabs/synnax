@@ -101,6 +101,7 @@ func newIndexes() indexes {
 			Table:    "project",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
+			Owner:    true,
 			Targets: func(e *Table) []project.Key {
 				if e.Project == nil {
 					return nil
