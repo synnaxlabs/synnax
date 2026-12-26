@@ -126,7 +126,7 @@ func writeOf(m icd.Message, bindings ...icd.WriteBinding) icd.WriteMessage {
 func createValve(ctx context.Context) enumeration.Enumeration {
 	GinkgoHelper()
 	created := []enumeration.Enumeration{{
-		Name: "Valve",
+		Name: "Vent",
 		Entries: []enumeration.Entry{
 			{Key: "closed", Value: 0, Name: "Closed"},
 			{Key: "open", Value: 1, Name: "Open"},

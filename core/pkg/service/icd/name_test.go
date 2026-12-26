@@ -16,12 +16,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 )
 
 var _ = svctestutil.DescribeNames(func(
-	_ SpecContext,
+	ctx SpecContext,
 ) svctestutil.Names[icd.Key, *icd.ICD] {
+	// The suite holds a transaction of its own DB in each spec.
+	db := openDB()
+	svc, _ := openService(ctx, db, imex.NewService())
 	return svctestutil.Names[icd.Key, *icd.ICD]{
 		DB:   db,
 		Kind: "an ICD",

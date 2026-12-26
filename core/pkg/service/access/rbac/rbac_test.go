@@ -34,7 +34,7 @@ import (
 // role with no policies, so it can do nothing.
 func createUser(ctx context.Context, tx gorp.Tx) resource.ID {
 	GinkgoHelper()
-	r := role.Role{Name: "no-access"}
+	r := role.Role{Name: "no-access-" + uuid.New().String()}
 	Expect(rbacSvc.Role.NewWriter(tx, false).Create(ctx, &r)).To(Succeed())
 	u := MustSucceed(userSvc.NewWriter(tx).Create(ctx, user.User{
 		Name: "subject-" + uuid.New().String(),
