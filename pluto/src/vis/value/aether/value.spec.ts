@@ -554,6 +554,17 @@ describe("value/aether/Value", () => {
       expect(styles).not.toContain(color.hex(THEME.colors.gray.l11));
     });
 
+    it("should draw the placeholder in the quiet color of a dark fill", () => {
+      const fill = color.construct("#1a1a1a");
+      const { recorder, draw } = setup({
+        value: NaN,
+        state: { placeholder: "--", fill },
+      });
+      recorder.clear();
+      draw();
+      expect(fillStyles(recorder)).toContain(color.hex(theme.mutedTextOn(THEME, fill)));
+    });
+
     it("should draw the value in its own color once the source sends one", () => {
       const { source, recorder, draw } = setup({
         value: NaN,

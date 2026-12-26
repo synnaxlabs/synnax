@@ -1447,21 +1447,24 @@ describe("Table", () => {
     const A_AND_B = ["a0", "a1", "a2", "b0", "b1", "b2"];
     const ROWS_1_AND_2 = ["a0", "b0", "c0", "a1", "b1", "c1"];
 
-    it("should scale every selected column in proportion", async () => {
-      const c = await renderSizes(A_AND_B);
-      await drag(c.getByLabelText("Resize column A"), 50);
-      await c.expectSizes([150, 300, 50], [40, 60, 80]);
-    });
+    it.each(["A", "B"])(
+      "should grow the selected columns together by the drag of column %s",
+      async (column) => {
+        const c = await renderSizes(A_AND_B);
+        await drag(c.getByLabelText(`Resize column ${column}`), 60);
+        await c.expectSizes([120, 240, 50], [40, 60, 80]);
+      },
+    );
 
-    it("should scale every selected row in proportion", async () => {
+    it("should grow the selected rows together by the drag", async () => {
       const c = await renderSizes(ROWS_1_AND_2);
-      await drag(c.getByLabelText("Resize row 2"), 60);
-      await c.expectSizes([100, 200, 50], [80, 120, 80]);
+      await drag(c.getByLabelText("Resize row 2"), 50);
+      await c.expectSizes([100, 200, 50], [60, 90, 80]);
     });
 
     it("should stop the group when its smallest column reaches the floor", async () => {
       const c = await renderSizes(A_AND_B);
-      await drag(c.getByLabelText("Resize column B"), -190);
+      await drag(c.getByLabelText("Resize column B"), -290);
       await c.expectSizes([32, 64, 50], [40, 60, 80]);
     });
 
@@ -1475,11 +1478,11 @@ describe("Table", () => {
       const c = await renderSizes(A_AND_B);
       const send = spyOnSend(client);
       await press(c.getByLabelText("Resize column A"), 20);
-      fireEvent.pointerMove(window, at(350));
+      fireEvent.pointerMove(window, at(360));
       await act(scheduler.nextFrame);
       expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(0);
-      fireEvent.pointerUp(window, at(350));
-      await c.expectSizes([150, 300, 50], [40, 60, 80]);
+      fireEvent.pointerUp(window, at(360));
+      await c.expectSizes([120, 240, 50], [40, 60, 80]);
       expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(1);
     });
 
@@ -1505,8 +1508,8 @@ describe("Table", () => {
         const c = await renderSizes(A_AND_B);
         const remote = createTestClient();
         await remote.tables.retrieve({ key: c.tableKey });
-        await press(c.getByLabelText("Resize column A"), 50);
-        await waitFor(() => expect(c.width()).toBe("500px"));
+        await press(c.getByLabelText("Resize column A"), 60);
+        await waitFor(() => expect(c.width()).toBe("410px"));
         const edit = async (action: table.Action): Promise<boolean> =>
           await remote.tables.dispatch(c.tableKey, action);
         return { ...c, edit };
@@ -1516,7 +1519,7 @@ describe("Table", () => {
         const c = await renderShared();
         await c.edit(table.resizeCol({ key: "c0", size: 300 }));
         await c.edit(table.resizeCol({ key: "c2", size: 90 }));
-        await waitFor(() => expect(c.width()).toBe("540px"));
+        await waitFor(() => expect(c.width()).toBe("450px"));
         fireEvent.keyDown(window, { key: "Escape" });
         await waitFor(() => expect(c.width()).toBe("590px"));
         fireEvent.pointerUp(window, at(350));
