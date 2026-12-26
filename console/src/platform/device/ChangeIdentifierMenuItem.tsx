@@ -45,10 +45,9 @@ const Internal = ({
         label: "Identifier",
         title: "Device.Identifier",
         icon: Icon.resolve(icon),
+        validate: (name) => identifierZ.safeParse(name).error?.issues[0].message,
       });
       if (newIdentifier == null) return;
-      const parsed = identifierZ.safeParse(newIdentifier);
-      if (!parsed.success) throw new Error(parsed.error.issues[0].message);
       await save({ key: deviceKey, identifier: newIdentifier });
     }, "Failed to change identifier");
   return (
