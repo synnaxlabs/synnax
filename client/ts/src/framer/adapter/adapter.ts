@@ -21,17 +21,30 @@ import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
 import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
+import type { project } from "@/project";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
- * no channels.
+ * no channels. With a project, each path is read from the top of the project and of the
+ * Core-wide part. Without one, it is read in every project.
  * @throws {NotFoundError} if a lookup finds no channel.
+ * @throws {MultipleFoundError} if several projects hold a channel at a path.
  * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
  * that the caller cannot retrieve.
  */
 export type ChannelRetriever = (
   lookups: channel.Lookup[],
+  project?: project.Lookup,
 ) => Promise<channel.Payload[]>;
+
+/** @returns a retriever that reads each path in project, when the caller names one. */
+export const inProject = (
+  retrieveChannels: ChannelRetriever,
+  project?: project.Lookup,
+): ChannelRetriever =>
+  project == null
+    ? retrieveChannels
+    : async (lookups) => await retrieveChannels(lookups, project);
 
 /** @returns payloads with each repeated key dropped, in order. */
 const distinct = (payloads: channel.Payload[]): channel.Payload[] => [

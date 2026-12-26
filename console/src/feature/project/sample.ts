@@ -243,8 +243,8 @@ export interface Programs {
  */
 export const create = async (client: Synnax, programs: Programs): Promise<void> => {
   const ch = await createChannels(client);
-  // A reset keeps the project, so the visualizations that the user added to it stay. The
-  // project also keeps its name when another project holds the name of the sample.
+  // A reset keeps the project, so the visualizations that the user added to it stay.
+  // The project also keeps its name when another project holds the name of the sample.
   if (await exists(client)) {
     const projects = await client.projects.retrieve({});
     if (projects.every(({ name }) => name !== NAME))

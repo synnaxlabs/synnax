@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -316,7 +317,7 @@ func (c *compactor) skip(id uint64, err error) {
 
 // remove removes the file of segment id of key, which a failed rewrite made.
 func (c *compactor) remove(key ChannelKey, id uint64) error {
-	name := segmentName(key, id)
+	name := names.Segment(key, id)
 	return errors.Wrapf(
 		c.e.fs.Remove(name),
 		"removal of the rewrite file %s failed",
@@ -405,7 +406,7 @@ func (c *compactor) write(
 	version uint16,
 	fill func(w *segment.Writer) (bool, error),
 ) (*log.Replace, error) {
-	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(key, id))
+	dst, err := c.e.budget.CreateHeld(c.e.fs, names.Segment(key, id))
 	if err != nil {
 		return nil, err
 	}

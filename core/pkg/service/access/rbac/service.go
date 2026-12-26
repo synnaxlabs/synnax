@@ -255,6 +255,7 @@ func (s *Service) roleOf(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough

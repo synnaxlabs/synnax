@@ -95,7 +95,7 @@ func createRack(ctx SpecContext) rack.Rack {
 func createFileCertificate(ctx SpecContext, rk rack.Key) certificate.Certificate {
 	GinkgoHelper()
 	c := certificate.Certificate{Variant: certificate.FileCertificate{
-		Base: certificate.Base{Name: "Driver"},
+		Base: certificate.Base{Name: uuid.New().String()},
 		Path: "/var/lib/synnax/driver.der",
 		Details: &certificate.Details{
 			Subject:  "CN=driver",
@@ -765,7 +765,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			rk = svc.Rack.EmbeddedKey
 			file = certificate.Certificate{Variant: certificate.FileCertificate{
-				Base: certificate.Base{Name: "Plant"},
+				Base: certificate.Base{Name: uuid.New().String()},
 				Path: "/etc/plant/cert.pem",
 				Rack: rk,
 			}}

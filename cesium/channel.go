@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -68,8 +69,9 @@ type StoredKey struct {
 // with segments or part records, each deleted key whose files have not gone, each
 // directory that an older Core wrote for a virtual channel, and each channel directory
 // that Open skipped or found torn. It leaves out a directory that holds only the files
-// of an undone pointer log layout. A deleted key leaves the list once Run takes it out
-// of the state, while a read may still hold its segment files.
+// of an undone pointer log layout. A deleted key leaves the list once its files have
+// gone, but for those that an undo or a repair set aside. From then on, a write can
+// make the key again.
 //
 // A part that it cannot read goes to the error handler with an error that wraps
 // ErrPartReadFailed, and the Users that only that part names can stay out. A caller
@@ -134,7 +136,7 @@ func (db *DB) dirSize(
 	key ChannelKey,
 	counts func(name string) bool,
 ) (telem.Size, error) {
-	files, err := db.fs.List(keyToDirName(key))
+	files, err := db.fs.List(names.Dir(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -156,5 +158,5 @@ const oldCounterFile = "counter.domain"
 // mayHoldSamples reports whether a file with name in a channel directory can hold
 // samples or tell of some, which any file that no layout names can.
 func mayHoldSamples(name string) bool {
-	return name != channelFile && name != meta.File && name != oldCounterFile
+	return name != names.Channel && name != meta.File && name != oldCounterFile
 }

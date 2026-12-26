@@ -14,7 +14,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { id, color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import {
   createElement,

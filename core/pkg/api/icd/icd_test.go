@@ -258,7 +258,7 @@ var _ = Describe("ICD", func() {
 				t := task.Task{
 					Type: kafka.WriteTaskType,
 					Rack: r,
-					Name: "Setpoints",
+					Name: uuid.New().String(),
 					Config: msgpack.EncodedJSON{"targets": []any{
 						map[string]any{
 							"key":   "plant",
@@ -284,7 +284,7 @@ var _ = Describe("ICD", func() {
 				}
 			}
 			BeforeEach(func(ctx SpecContext) {
-				ic = icd.ICD{Name: "Plant", Messages: []icd.Message{{
+				ic = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 					Key:     uuid.New(),
 					Name:    "Setpoint",
 					Payload: icd.Payload{Variant: icd.JSONPayload{}},
@@ -396,7 +396,7 @@ var _ = Describe("ICD", func() {
 			BeforeEach(func(ctx SpecContext) {
 				valve := []enumeration.Enumeration{
 					{
-						Name: "Valve",
+						Name: uuid.New().String(),
 						Entries: []enumeration.Entry{
 							{Key: "half", Value: 0.5, Name: "Half"},
 						},
@@ -405,7 +405,7 @@ var _ = Describe("ICD", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Enumeration.NewWriter(tx).CreateMany(ctx, valve)
 				})).To(Succeed())
-				halved = icd.ICD{Name: "Bus", Messages: []icd.Message{{
+				halved = icd.ICD{Name: uuid.New().String(), Messages: []icd.Message{{
 					Name: "Status",
 					Payload: icd.Payload{Variant: icd.JSONPayload{
 						Fields: []icd.JSONField{{Variant: icd.IntegerJSONField{

@@ -484,7 +484,7 @@ var _ = Describe("Create in a group", func() {
 				resource.ID{Type: resource.TypeSchematic},
 			)
 			grantUpdateOn(ctx, u.ResourceID(), proj.ResourceID())
-			dest = project.Project{Name: "Create destination"}
+			dest = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return projectSvc.NewWriter(tx).Create(ctx, &dest)
 			})).To(Succeed())
@@ -496,7 +496,7 @@ var _ = Describe("Create in a group", func() {
 		create := func(ctx SpecContext, carried *project.Key) (apischematic.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apischematic.CreateRequest{
 				Schematics: []schematic.Schematic{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				},
 			})
 		}
@@ -649,7 +649,7 @@ var _ = Describe("Dispatch of a move", func() {
 		u = newUser(ctx)
 		target = createSchematic(ctx, "Moved")
 		g = createGroup(ctx, "Source")
-		dest = project.Project{Name: "Destination"}
+		dest = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projectSvc.NewWriter(tx).Create(ctx, &dest)
 		})).To(Succeed())

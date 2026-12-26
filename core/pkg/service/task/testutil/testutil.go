@@ -214,7 +214,7 @@ func (t *Tasks) Create(
 	store config.Store,
 	data msgpack.EncodedJSON,
 ) (task.Key, error) {
-	tsk := task.Task{Name: store.Type(), Type: store.Type(), Config: data}
+	tsk := task.Task{Name: uuid.New().String(), Type: store.Type(), Config: data}
 	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return t.svc.NewWriter(tx).Create(ctx, &tsk)
 	}); err != nil {

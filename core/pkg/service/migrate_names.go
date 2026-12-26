@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -80,8 +81,9 @@ func duplicateNameStatus(renames []group.Rename) status.Status[any] {
 			fmt.Fprintf(&b, "\nThe log of the Core lists %d more.", len(renames)-i)
 			break
 		}
-		noun := strings.ReplaceAll(string(r.ID.Type), "_", " ")
-		fmt.Fprintf(&b, "\n- %s `%s` is now `%s`", noun, r.From, r.To)
+		fmt.Fprintf(
+			&b, "\n- %s `%s` is now `%s`", resource.Noun(r.ID.Type), r.From, r.To,
+		)
 	}
 	return status.Status[any]{
 		Variant:     status.VariantWarning,

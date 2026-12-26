@@ -342,7 +342,7 @@ var _ = Describe("Create in a group", func() {
 		) (apilog.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apilog.CreateRequest{
 				Logs: defaults.Fill([]log.Log{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				}),
 			})
 		}

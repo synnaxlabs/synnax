@@ -327,13 +327,13 @@ var _ = Describe("Dispatch", func() {
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
 			n = createColor(ctx, "Helium")
-			proj = project.Project{Name: "stand_3"}
+			proj = project.Project{Name: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
 					return err
 				}
 				palette = group.Group{
-					Name:   "Coolants",
+					Name:   uuid.New().String(),
 					Scope:  resource.TypeColor,
 					Parent: new(proj.ResourceID()),
 				}

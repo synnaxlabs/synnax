@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
+import { icd, mqtt, NotFoundError, query, task } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
@@ -17,7 +17,7 @@ import {
 import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 
 import { ICD } from "@/icd";
 import {
@@ -141,6 +141,19 @@ describe("ICD queries", () => {
       });
       expect((await client.icds.retrieve({ key })).name).toEqual(name);
     });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { name } = await createICD();
+      const key = uuid.create();
+      const { result } = renderHook(() => ICD.useCreate(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key, name });
+      });
+      expect(result.current.data?.name).toEqual(`${name} (1)`);
+      const cached = client.icds.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual(`${name} (1)`);
+    });
   });
 
   describe("useRename", () => {
@@ -224,7 +237,7 @@ describe("ICD queries", () => {
   });
 
   describe("useImportNew", () => {
-    const importNew = async (name: string, csv: string) => {
+    const importNew = async (name: string, csv: string, stored = name) => {
       const { result } = renderHook(() => ICD.useImportNew(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
@@ -233,7 +246,7 @@ describe("ICD queries", () => {
           data: new TextEncoder().encode(csv),
         });
       });
-      const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
+      const named = (await client.icds.retrieve({})).filter((ic) => ic.name === stored);
       return { status: result.current.status, named };
     };
 
@@ -246,6 +259,16 @@ describe("ICD queries", () => {
       expect(named.map(({ messages }) => messages.map((m) => m.name))).toEqual([
         ["Engine"],
       ]);
+    });
+
+    it("should number the name of an import when it is taken", async () => {
+      const { name } = await createICD();
+      const { named } = await importNew(
+        name,
+        "message,field,start_bit,bit_length\nEngine,Rpm,0,16",
+        `${name} (1)`,
+      );
+      expect(named).toHaveLength(1);
     });
 
     it("should leave no ICD and show the error when the import fails", async () => {

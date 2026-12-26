@@ -47,6 +47,7 @@ describe("Client", () => {
           throw new Unreachable({ message: "core down" });
         },
         retrieveTopLevel: async () => [],
+        lookUpProject: async () => "",
         onRetry: (error) => retries.push(error),
       });
       const feed = unreachable.openFeed({

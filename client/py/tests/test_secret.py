@@ -14,7 +14,7 @@ import pytest
 import synnax as sy
 from synnax import certificate, rack, secret
 from x import filter
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 
 
 @pytest.mark.secret
@@ -73,7 +73,7 @@ class TestSecret:
                 r"and rack\."
             ),
         ):
-            client.secrets.create(**kwargs)
+            untyped(client.secrets.create)(**kwargs)
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple secrets."""

@@ -10,9 +10,10 @@
 import "schemas/x/filter"
 import "schemas/x/patch"
 
-@go output "core/pkg/service/project"
-@py output "client/py/synnax/project"
-@ts output "client/ts/src/project"
+@cpp output "client/cpp/project"
+@go output  "core/pkg/service/project"
+@py output  "client/py/synnax/project"
+@ts output  "client/ts/src/project"
 
 Key = uuid {
     @doc value "is a unique identifier for a project, represented as a UUID."
@@ -47,6 +48,7 @@ Project struct {
 
     action Move = patch.Move
 
+    @cpp omit
     @create
     @doc value     """
         is a named, persistable container that groups the panels of the Console
@@ -61,7 +63,9 @@ Project struct {
 
 Where filter Project {
     key
+    name
 
+    @cpp omit
     @doc value         "is a filter that selects projects."
     @go request_output "core/pkg/api/project"
 }

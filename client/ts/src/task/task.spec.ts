@@ -257,12 +257,12 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       expect((await client.tasks.retrieve(m.key)).name).toBe(name);
-      const name = `task-renamed-${id.create()}`;
+      const renamed = `task-renamed-${id.create()}`;
       await waitForStreamLive(client.connection);
-      await writer.tasks.rename(m.key, name);
+      await writer.tasks.rename(m.key, renamed);
       await expect
         .poll(async () => (await client.tasks.retrieve(m.key)).name)
-        .toBe(name);
+        .toBe(renamed);
     });
     it("should reject an empty name", async () => {
       const name = `task-rename-empty ${id.create()}`;

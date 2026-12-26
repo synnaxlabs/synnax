@@ -30,8 +30,8 @@ type Interner struct {
 	pending []Enumeration
 }
 
-// NewInterner opens an Interner that creates enumerations through w.
-// An enumeration whose name is taken gets a free one.
+// NewInterner opens an Interner that creates enumerations through w. An enumeration
+// whose name is taken gets a free one.
 func (w Writer) NewInterner() *Interner {
 	w = w.WithRenameIfTaken(true)
 	return &Interner{w: &w, made: map[string]Enumeration{}}

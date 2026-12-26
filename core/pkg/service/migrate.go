@@ -103,7 +103,7 @@ func newGroupRemovalReport(
 				if !ok {
 					name = r.Member.Key
 				}
-				noun := strings.ReplaceAll(string(r.Member.Type), "_", " ")
+				noun := resource.Noun(r.Member.Type)
 				s := status.Status[any]{
 					Name:        r.GroupName,
 					Variant:     status.VariantWarning,

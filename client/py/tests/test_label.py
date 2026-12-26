@@ -54,7 +54,7 @@ class TestLabelClient:
     ) -> None:
         """Should reject a keyword create that leaves out the name or the color."""
         with pytest.raises(sy.ValidationError, match="name and a color"):
-            client.labels.create(**kwargs)
+            untyped(client.labels.create)(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
         """Should create a single label and return it."""

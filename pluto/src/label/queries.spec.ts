@@ -114,11 +114,12 @@ describe("queries", () => {
         );
         await waitFor(() => expect(result.current).not.toBeNull());
         expect(result.current).toEqual(labels);
+        const renamed = `updatedLabel ${id.create()}`;
         await client.labels.dispatch(
           labels[0].key,
-          label.set({ path: ["name"], value: "updatedLabel" }),
+          label.set({ path: ["name"], value: renamed }),
         );
-        labels[0] = { ...labels[0], name: "updatedLabel" };
+        labels[0] = { ...labels[0], name: renamed };
         await waitFor(() => {
           expect(result.current).toEqual(expect.arrayContaining(labels));
         });
@@ -131,8 +132,9 @@ describe("queries", () => {
       const { result } = renderHook(() => Label.useCreateForm({ query: null }), {
         wrapper,
       });
+      const created = `newFormLabel ${id.create()}`;
       act(() => {
-        result.current.form.set(path.name, "newFormLabel");
+        result.current.form.set(path.name, created);
         result.current.form.set(path.color, {
           type: "fixed",
           value: color.construct("#FF00FF"),
@@ -143,7 +145,7 @@ describe("queries", () => {
       const { key } = result.current.form.value();
       assert(key != null);
       const stored = await client.labels.retrieve(key);
-      expect(stored.name).toEqual("newFormLabel");
+      expect(stored.name).toEqual(created);
       expect(stored.color).toEqual({
         type: "fixed",
         value: color.construct("#FF00FF"),
@@ -327,7 +329,7 @@ describe("useForm", () => {
 
   const createLabel = async (): Promise<label.Label> =>
     await client.labels.create({
-      name: "Nominal",
+      name: `Nominal ${id.create()}`,
       color: { type: "fixed", value: "#00FF00" },
     });
 
@@ -348,10 +350,11 @@ describe("useForm", () => {
     const lbl = await createLabel();
     const { result } = await renderForm(lbl.key);
     const send = spyOnSend(formClient);
-    act(() => result.current.form.set(path.name, "Anomaly"));
+    const renamed = `Anomaly ${id.create()}`;
+    act(() => result.current.form.set(path.name, renamed));
     await act(async () => expect(await result.current.flush()).toBe(true));
     expect(dispatchesTo(send, "/label/dispatch", lbl.key)).not.toHaveLength(0);
-    expect((await createTestClient().labels.retrieve(lbl.key)).name).toBe("Anomaly");
+    expect((await createTestClient().labels.retrieve(lbl.key)).name).toBe(renamed);
   });
 
   it("should send an edit to the color", async () => {
@@ -373,20 +376,21 @@ describe("useForm", () => {
     const { result } = await renderForm(lbl.key);
     act(() => result.current.form.set(path.name, ""));
     await act(async () => expect(await result.current.flush()).toBe(false));
-    expect((await createTestClient().labels.retrieve(lbl.key)).name).toBe("Nominal");
+    expect((await createTestClient().labels.retrieve(lbl.key)).name).toBe(lbl.name);
   });
 
   it("should show a rename from another client and keep the color", async () => {
     const lbl = await createLabel();
     const { result } = await renderForm(lbl.key);
     const prevColor = result.current.form.get(path.color).value;
+    const renamed = `Anomaly ${id.create()}`;
     await act(async () => {
       await client.labels.dispatch(
         lbl.key,
-        label.set({ path: ["name"], value: "Anomaly" }),
+        label.set({ path: ["name"], value: renamed }),
       );
     });
-    await waitFor(() => expect(result.current.form.value().name).toBe("Anomaly"));
+    await waitFor(() => expect(result.current.form.value().name).toBe(renamed));
     expect(result.current.form.get(path.color).value).toBe(prevColor);
   });
 });

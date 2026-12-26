@@ -172,12 +172,15 @@ func (w Writer) CreateMany(ctx context.Context, tasks *[]Task) error {
 	return nil
 }
 
-func (w Writer) renameStatus(ctx context.Context, key Key, name string) error {
-	// The status API can delete the status of a task that still exists.
-	return errors.Skip(
-		w.status.RenameOwned(ctx, ResourceID(key), name),
-		query.ErrNotFound,
-	)
+// renameStatus gives name to the status of the task with id. The status API can delete
+// the status of a task that still exists, so a missing one is no error.
+func renameStatus(
+	ctx context.Context,
+	statuses status.Writer,
+	id resource.ID,
+	name string,
+) error {
+	return errors.Skip(statuses.RenameOwned(ctx, id, name), query.ErrNotFound)
 }
 
 // Apply applies the actions to the task with the given key and attaches them to the
@@ -239,7 +242,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		return nil, group.SiblingError(err)
 	}
 	if next.Name != prev.Name {
-		if err := w.renameStatus(ctx, key, next.Name); err != nil {
+		if err := renameStatus(ctx, w.status, ResourceID(key), next.Name); err != nil {
 			return nil, err
 		}
 	}

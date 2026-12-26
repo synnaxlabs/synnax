@@ -10,6 +10,8 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -101,7 +103,7 @@ var _ = Describe("Delete by key and by name", func() {
 			}
 		}
 		tsk := task.Task{
-			Name:   "modbus_read",
+			Name:   uuid.New().String(),
 			Type:   "modbus_read",
 			Config: msgpack.EncodedJSON{"device": dev.Key, "channels": entries},
 		}

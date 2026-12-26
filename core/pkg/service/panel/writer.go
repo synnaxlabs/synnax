@@ -42,7 +42,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). The panel
 // must belong to a project. Create returns an error wrapping validate.ErrValidation
-// when a panel with p.Key exists.
+// when a panel with p.Key exists, or another one in its project has its name. A draft
+// can share its name.
 func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()

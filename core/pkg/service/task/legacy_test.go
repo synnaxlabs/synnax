@@ -966,9 +966,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			})
 			return err
 		})).To(Succeed())
+		key := uuid.MustParse(id.Key)
+		// Files of several releases hold one name.
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, key, false)
+			})).To(Succeed())
+		})
 		var imported task.Task
 		Expect(svc.NewRetrieve().
-			Where(task.MatchKeys(uuid.MustParse(id.Key))).
+			Where(task.MatchKeys(key)).
 			Entry(&imported).
 			Exec(ctx, db)).To(Succeed())
 		return env, imported

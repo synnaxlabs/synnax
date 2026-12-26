@@ -95,12 +95,16 @@ message RetrieveRequest {
   optional uint32 limit = 5;
   // include_path includes the path of each record.
   bool include_path = 7;
+  // project is the project to read each path of the where in, and each name of a strict
+  // where: from the top of the project and of the Core-wide part. An absent project
+  // reads them in every project. A project that does not exist fails as not found.
+  optional string project = 8;
   // strict looks up each key, name, and path of the where as the Core does: a name is
   // the channel of that name at the top level, and a missing one fails as not found. A
   // strict where holds only key, name, and path matches, at the top level or as the
   // branches of one or. A strict retrieve takes no search term, order, cursor, or
-  // limit.
-  bool strict = 8;
+  // limit. A name or path at which several projects hold a channel fails.
+  bool strict = 9;
 }
 
 // RetrieveResponse holds the channels a RetrieveRequest selects.

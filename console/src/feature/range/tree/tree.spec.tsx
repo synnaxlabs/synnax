@@ -13,7 +13,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Flux } from "@synnaxlabs/pluto";
-import { id, color as xcolor, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color as xcolor, id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";

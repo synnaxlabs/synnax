@@ -41,7 +41,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 
 // Create creates p, assigning a new key when p.Key is zero. The commit carries a create
 // action that holds the stored project. Create returns an error wrapping
-// validate.ErrValidation when a project with p.Key exists.
+// validate.ErrValidation when a project with p.Key or p.Name exists.
 func (w Writer) Create(ctx context.Context, p *Project) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()

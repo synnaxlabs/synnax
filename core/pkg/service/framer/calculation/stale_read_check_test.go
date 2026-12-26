@@ -160,7 +160,8 @@ var _ = Describe("Check: a channel that reads its old reader", Ordered, func() {
 			Keys:           channel.Keys{in.Key()},
 			ControlSubject: testSubject,
 		}))
-		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+		// A writer that stays open keeps control of in from the next call.
+		defer func() { Expect(w.Close()).To(Succeed()) }()
 		s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
 			Keys:        channel.Keys{out.Key()},
 			SendOpenAck: new(true),
@@ -245,6 +246,23 @@ var _ = Describe("Check: a channel that reads its old reader", Ordered, func() {
 				settle(ctx)
 				expectOutput(ctx, source, top, 6)
 			}
+		},
+	)
+
+	It("Should take an edit that a reader refused once the reader compiles again",
+		func(ctx SpecContext) {
+			source, low, high := create(ctx), create(ctx), create(ctx)
+			save(ctx, low, "return %s * 2", source.Name)
+			save(ctx, high, "return %s", low.Name)
+			request(ctx, high)
+			settle(ctx)
+			expectOutput(ctx, source, high, 2)
+			// high writes int64 and cannot return the float64 that low now writes.
+			save(ctx, low, "return f64(%s) * 3.0", source.Name)
+			settle(ctx)
+			save(ctx, high, "return i64(%s) + 1", low.Name)
+			settle(ctx)
+			expectOutput(ctx, source, high, 4)
 		},
 	)
 })

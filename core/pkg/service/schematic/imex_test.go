@@ -321,7 +321,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				key := MustSucceed(uuid.Parse(id.Key))
@@ -331,7 +334,7 @@ var _ = Describe("ImEx", func() {
 					Where(schematic.MatchKeys(key)).
 					Entry(&res).
 					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Name).To(Equal("round-trip (1)"))
 				Expect(res.Nodes).To(Equal(original.Nodes))
 				Expect(res.Edges).To(Equal(original.Edges))
 			},
@@ -341,8 +344,9 @@ var _ = Describe("ImEx", func() {
 			"Should keep a node's named color only when the Core holds it",
 			func(ctx SpecContext, held bool) {
 				named := servicecolor.Named{
-					Name:  "Custom",
-					Light: MustSucceed(color.Parse("#123456")),
+					Name:    "Custom",
+					Project: &proj.Key,
+					Light:   MustSucceed(color.Parse("#123456")),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return colorSvc.NewWriter(tx).Create(ctx, &named)
@@ -372,7 +376,10 @@ var _ = Describe("ImEx", func() {
 				var id resource.ID
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
-						imex.ImportOptions{Parent: proj.ResourceID()})
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
 					return err
 				})).To(Succeed())
 				var res schematic.Schematic

@@ -48,7 +48,7 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 // Create creates the given video view, assigning a new key when v.Key is zero. The
 // video view must belong to a project. A video view in a group belongs to the project
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
-// video view with v.Key exists.
+// video view with v.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, v *Video) error {
 	if v.Key == uuid.Nil() {
 		v.Key = uuid.New()

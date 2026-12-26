@@ -49,7 +49,7 @@ func plotChannel(ctx SpecContext) (channel.Channel, apilineplot.CreateRequest) {
 	})).To(Succeed())
 	return ch, apilineplot.CreateRequest{
 		LinePlots: defaults.Fill([]lineplot.LinePlot{{
-			Name:     "Plotted",
+			Name:     uuid.New().String(),
 			Project:  &proj.Key,
 			Channels: lineplot.Channels{Y1: []channel.Key{ch.Key()}},
 		}}),
@@ -370,7 +370,7 @@ var _ = Describe("Create in a group", func() {
 		) (apilineplot.CreateResponse, error) {
 			return create(AuthedCtx(ctx, u), apilineplot.CreateRequest{
 				LinePlots: defaults.Fill([]lineplot.LinePlot{
-					{Project: carried, Name: "Elsewhere", Group: &g.Key},
+					{Project: carried, Name: uuid.New().String(), Group: &g.Key},
 				}),
 			})
 		}

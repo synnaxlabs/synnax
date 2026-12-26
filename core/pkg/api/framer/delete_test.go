@@ -10,14 +10,19 @@
 package framer_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -126,4 +131,25 @@ var _ = Describe("Delete by keys and names", func() {
 			Expect(keyHasData()).To(BeTrue())
 		},
 	)
+
+	It("Should read each name in the project of the request", func(ctx SpecContext) {
+		ch, hasData := written(ctx)
+		p := project.Project{Key: uuid.New(), Name: UniqueChannelName()}
+		Expect(gorp.WrapWriter[project.Key, *project.Project](db).Set(ctx, &p)).
+			To(Succeed())
+		missing := uuid.New()
+		req := apiframer.DeleteRequest{
+			Names:   []string{ch.Name},
+			Project: &missing,
+			Bounds:  telem.TimeRangeMax,
+		}
+		Expect(apiSvc.Delete(rootCtx(ctx), db, req)).Error().To(And(
+			MatchError(query.ErrNotFound),
+			MatchError("project "+missing.String()+" not found"),
+		))
+		Expect(hasData()).To(BeTrue())
+		req.Project = &p.Key
+		Expect(apiSvc.Delete(rootCtx(ctx), db, req)).Error().ToNot(HaveOccurred())
+		Expect(hasData()).To(BeFalse())
+	})
 })

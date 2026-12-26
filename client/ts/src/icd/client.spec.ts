@@ -386,7 +386,7 @@ describe("icd", () => {
 
     it("should store an ICD that has problems", async () => {
       const ic = await client.icds.create({
-        name: "ICD",
+        name: id.create(),
         messages: [
           { name: "Mode", payload: { format: "binary" } },
           { name: "Mode", payload: { format: "binary" } },
@@ -424,7 +424,7 @@ describe("icd", () => {
 
     it("should return every problem with its path", async () => {
       const problems = await client.icds.check({
-        name: "ICD",
+        name: id.create(),
         messages: [
           { name: "Mode", payload: { format: "binary" } },
           { name: "Mode", payload: { format: "binary" } },
@@ -697,7 +697,6 @@ describe("icd", () => {
       "should fetch a list that reads uses again only for a foreign ICD it matches",
       { retry: RECONCILE_RETRY },
       async () => {
-        const renamed = `Renamed ${id.create()}`;
         const [key, otherKey] = [uuid.create(), uuid.create()];
         const create = async (k: string) =>
           (await client.icds.create({ key: k, name: id.create(), messages: [] })).key;
@@ -716,6 +715,7 @@ describe("icd", () => {
   describe("rename", () => {
     it("should rename an ICD", async () => {
       const ic = await client.icds.create(createNew());
+      const renamed = `Renamed ${id.create()}`;
       await client.icds.rename(ic.key, renamed);
       const retrieved = await client.icds.retrieve(ic.key);
       expect(retrieved.name).toEqual(renamed);

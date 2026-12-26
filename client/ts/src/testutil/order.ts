@@ -12,6 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import type Synnax from "@/client";
 import type { query } from "@/query";
+import type { rack } from "@/rack";
 
 interface Named {
   name: string;
@@ -30,6 +31,7 @@ interface NameOrdered<N> {
  * Describes the specs that order the records of a rack by name.
  * @param prefix - The prefix of the names of the racks that the specs create.
  * @param createNew - Builds a new record with the name on the rack.
+ * @param integrations - The integrations that the racks run.
  */
 export const describeNameOrder = <N>(
   client: Synnax,
@@ -37,9 +39,11 @@ export const describeNameOrder = <N>(
   {
     prefix,
     createNew,
+    integrations = [],
   }: {
     prefix: string;
     createNew: (rack: number, name: string) => N;
+    integrations?: rack.Integration[];
   },
 ): void => {
   describe("order", () => {
@@ -47,14 +51,17 @@ export const describeNameOrder = <N>(
       await records.create(names.map((name) => createNew(rack, name)));
 
     it("should retrieve records by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: `${prefix}-order` });
+      const r = await client.racks.create({ name: `${prefix}-order`, integrations });
       await createNamed(r.key, ["beta", "Alpha", "gamma"]);
       const got = await records.retrieve({ rack: r.key, order: { field: "name" } });
       expect(got.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
     });
 
     it("should place a created record in a watched list by name", async () => {
-      const r = await client.racks.create({ name: `${prefix}-order-watch` });
+      const r = await client.racks.create({
+        name: `${prefix}-order-watch`,
+        integrations,
+      });
       await createNamed(r.key, ["alpha", "Gamma"]);
       const list = records.watch({
         rack: r.key,

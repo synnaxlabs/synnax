@@ -42,4 +42,20 @@ describe("LinePlot.TABS restore", () => {
     const restored = await createTestClient().lineplots.retrieve(created.key);
     expect(restored.project).toEqual(to.key);
   });
+
+  it("should number a restored line plot whose name another one took", async () => {
+    const { restore } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({ name: uniqueName("to") });
+    const { key } = await client.lineplots.create({ project, name: "taken" });
+    await client.lineplots.retrieve(key);
+    await client.lineplots.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.lineplots.watch(key).getCached())).toBe(true),
+    );
+    await client.lineplots.create({ project, name: "taken" });
+    await restore({ client, project, resource: lineplot.resourceID(key) });
+    const restored = await createTestClient().lineplots.retrieve(key);
+    expect(restored.name).toEqual("taken (1)");
+  });
 });

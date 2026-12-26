@@ -258,6 +258,7 @@ import {
   SiPagerduty,
   SiPnpm,
   SiPython,
+  SiRockwellautomation,
   SiTypescript,
   SiYarn,
 } from "react-icons/si";
@@ -536,6 +537,7 @@ export const Logo = {
   OPCUA,
   PagerDuty: wrapSVGIcon(SiPagerduty, "logo-pagerduty"),
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
+  Rockwell: wrapSVGIcon(SiRockwellautomation, "logo-rockwell"),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
   Windows: wrapSVGIcon(FaWindows, "logo-windows"),

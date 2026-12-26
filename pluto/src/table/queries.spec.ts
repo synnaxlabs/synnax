@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, table } from "@synnaxlabs/client";
+import { NotFoundError, query, table } from "@synnaxlabs/client";
 import {
   createTestClient,
   dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { id, color, deep, uuid } from "@synnaxlabs/x";
+import { color, deep, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
 import {
@@ -156,6 +156,22 @@ describe("table queries", () => {
 
       const retrieved = await client.tables.retrieve(key);
       expect(retrieved.name).toEqual("created_table");
+    });
+
+    it("should number a taken name and cache the stored one", async () => {
+      const { key: project } = await client.projects.create({
+        name: `taken_project ${id.create()}`,
+      });
+      await client.tables.create({ name: "taken", project });
+      const { result } = renderHook(() => Table.useCreate(), { wrapper });
+      const key = uuid.create();
+      await act(async () => {
+        await result.current.updateAsync({ key, name: "taken", project });
+      });
+      expect(result.current.data?.name).toEqual("taken (1)");
+      const cached = client.tables.watch(key).getCached();
+      assert(query.isLive(cached));
+      expect(cached.name).toEqual("taken (1)");
     });
 
     it("should cache the created table for subsequent retrieves", async () => {

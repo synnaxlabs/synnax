@@ -34,7 +34,7 @@ import (
 
 func createLabel(ctx SpecContext) label.Label {
 	GinkgoHelper()
-	l := label.Label{Name: "Nominal", Color: labelColor}
+	l := label.Label{Name: uuid.New().String(), Color: labelColor}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Label.NewWriter(tx).Create(ctx, &l)
 	})).To(Succeed())
@@ -137,7 +137,7 @@ var _ = Describe("Dispatch", func() {
 			AuthedCtx(ctx, u),
 			apilabel.DispatchRequest{Key: l.Key, DispatchKey: "dk", Actions: rename},
 		)).Error().To(MatchError(access.ErrDenied))
-		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal("Nominal"))
+		Expect(retrieveLabel(ctx, l.Key).Name).To(Equal(l.Name))
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
@@ -239,7 +239,7 @@ var _ = Describe("Create", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("label %s already exists", stored.Key)),
 		))
-		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal("Nominal"))
+		Expect(retrieveLabel(ctx, stored.Key).Name).To(Equal(stored.Name))
 	})
 })
 

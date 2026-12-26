@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/encoding"
@@ -29,16 +30,12 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// channelFile is the name of the file in each channel directory of the pointer log
-// layout that holds the channel: a body length, a checksum of the length and the body,
-// and the encoded channel.
-const channelFile = "channel"
-
 // channelHeaderSize is the size of the length and the checksum before the body.
 const channelHeaderSize = 8
 
 // writeChannelFile writes the channel file of ch in database db with codec to fs, the
-// directory of ch, and syncs the file and the directory.
+// directory of ch, and syncs the file and the directory. The file holds a body length,
+// a checksum of the length and the body, and the encoded channel.
 func writeChannelFile(
 	fs xfs.FS,
 	codec encoding.Encoder,
@@ -53,7 +50,7 @@ func writeChannelFile(
 	binary.LittleEndian.PutUint32(b, uint32(len(body)))
 	b = append(b, body...)
 	binary.LittleEndian.PutUint32(b[4:], channelSum(db, ch.Key, b))
-	f, err := fs.Open(channelFile, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
+	f, err := fs.Open(names.Channel, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
 		return err
 	}
@@ -79,23 +76,22 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // files and no meta.json or with the meta.json of the old layout, is skipped: its files
 // stay, and an error that wraps ErrMetaInvalid goes to the error handler. A directory
 // that holds nothing but segment, check, undone, and channel files, or that holds
-// droppedFile, is cut short and removed. Any other directory, such as that of a virtual
-// channel or of a channel that the old layout ignores, loads as torn, with no error.
+// names.Dropped, is cut short and removed. Any other directory, such as that of a
+// virtual channel or of a channel that the old layout ignores, loads as torn, with no
+// error.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
-	infos, err := db.fs.List("")
+	keys, err := names.ListDirs(db.fs)
 	if err != nil {
 		return err
 	}
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	removed := false
-	for _, info := range infos {
-		key, err := dirNameToKey(info.Name())
-		if err != nil || !info.IsDir() || db.mu.deleting.Contains(key) ||
-			db.engine.stored.Contains(key) {
+	for _, key := range keys {
+		if db.mu.deleting.Contains(key) || db.engine.stored.Contains(key) {
 			continue
 		}
-		dropped, err := db.fs.Exists(path.Join(info.Name(), droppedFile))
+		dropped, err := db.fs.Exists(path.Join(names.Dir(key), names.Dropped))
 		if err != nil {
 			return err
 		}
@@ -140,7 +136,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 // meta.json, on which the old layout's Open fails. It reports false for a virtual
 // channel and for one that the old layout ignores.
 func (db *DB) oldDirSkips(key ChannelKey) (bool, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	exists, err := db.fs.Exists(path.Join(dir, meta.File))
 	if err != nil {
 		return false, err
@@ -166,18 +162,18 @@ func (db *DB) holdsOldFile(dir string) (bool, error) {
 func cutShortFile(info xfs.FileInfo) bool {
 	name := info.Name()
 	return !info.IsDir() &&
-		(segmentFile(name) || undoneFile(name) || name == channelFile)
+		(names.IsSegmentOrCheck(name) || names.IsUndone(name) || name == names.Channel)
 }
 
 // removeCutShort removes the directory of key as removeLogDir does, when key has no
 // segment or intent in the state, and the directory holds nothing but segment, check,
-// undone, and leftover channel files, or dropped is true for its droppedFile. Such a
+// undone, and leftover channel files, or dropped is true for its names.Dropped. Such a
 // directory holds no data: it is that of a delete that a crash cut short, or of a
 // channel whose every sample a failed sync took back. It reports whether it did. A
 // failed removal goes to the error handler as ErrCleanFailed, and so does a failed sync
 // after the files went, which counts as done.
 func (db *DB) removeCutShort(key ChannelKey, dropped bool) (bool, error) {
-	dir := keyToDirName(key)
+	dir := names.Dir(key)
 	if !dropped {
 		infos, err := db.fs.List(dir)
 		if err != nil {
@@ -208,7 +204,7 @@ func readChannel(
 	id uint64,
 	key ChannelKey,
 ) (channel.Channel, bool, error) {
-	name := path.Join(keyToDirName(key), channelFile)
+	name := path.Join(names.Dir(key), names.Channel)
 	exists, err := fs.Exists(name)
 	if err != nil || !exists {
 		return channel.Channel{}, false, err

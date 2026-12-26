@@ -119,6 +119,7 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeLogixController,
 		resource.TypeRTSPCamera:
 	case resource.TypeDevice:
 		fallthrough

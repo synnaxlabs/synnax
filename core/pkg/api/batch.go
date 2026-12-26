@@ -52,6 +52,7 @@ const (
 	PathNIDeviceDispatch        = "/ni/device/dispatch"
 	PathNIChassisDispatch       = "/ni/chassis/dispatch"
 	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
+	PathLogixControllerDispatch = "/logix/controller/dispatch"
 	PathModbusServerDispatch    = "/modbus/server/dispatch"
 	PathHTTPServerDispatch      = "/http/server/dispatch"
 	PathEtherCATMasterDispatch  = "/ethercat/master/dispatch"
@@ -110,6 +111,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
 		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
+		PathLogixControllerDispatch: batch.Route(l.LogixController.Dispatch),
 		PathModbusServerDispatch:    batch.Route(l.ModbusServer.Dispatch),
 		PathHTTPServerDispatch:      batch.Route(l.HTTPServer.Dispatch),
 		PathEtherCATMasterDispatch:  batch.Route(l.EtherCATMaster.Dispatch),

@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { table } from "@synnaxlabs/client";
-import { id } from "@synnaxlabs/x";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";

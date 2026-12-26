@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -290,7 +291,7 @@ func (db *DB) mayHideClock(key ChannelKey) bool {
 // makeKeyDir makes the directory of key, which has no segment and no part, and syncs
 // the root, so that the directory is durable before the log names a segment in it.
 func (e *engine) makeKeyDir(key ChannelKey) error {
-	if _, err := e.fs.Sub(keyToDirName(key)); err != nil {
+	if _, err := e.fs.Sub(names.Dir(key)); err != nil {
 		return err
 	}
 	return e.fs.SyncDir("")
