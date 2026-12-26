@@ -74,6 +74,7 @@ describe("Table.Menu", () => {
     cells: [],
     selectAll: vi.fn(),
     selectVariant: vi.fn(),
+    editText: vi.fn(),
     cut: vi.fn(),
     copy: vi.fn(),
     paste: vi.fn(),

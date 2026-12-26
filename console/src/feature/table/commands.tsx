@@ -30,6 +30,20 @@ const EraseCommand = Command.create({
   keys: ["Delete", "Backspace"],
 });
 
+const EditTextCommand = Command.create({
+  key: Table.EDIT_TEXT_COMMAND,
+  name: "Edit cell text",
+  icon: <Icon.Rename />,
+  keys: ["Enter", "F2"],
+});
+
+const ClearSelectionCommand = Command.create({
+  key: Table.CLEAR_SELECTION_COMMAND,
+  name: "Clear selection",
+  icon: <Icon.Close />,
+  keys: ["Escape"],
+});
+
 const SelectAllCommand = Command.create({
   key: Table.SELECT_ALL_COMMAND,
   name: "Select all cells",
@@ -74,7 +88,9 @@ export const PROPERTIES_COMMANDS = {
 export const COMMANDS = [
   CreateCommand,
   EraseCommand,
+  EditTextCommand,
   SelectAllCommand,
+  ClearSelectionCommand,
   SelectVariantCommand,
   BoldCommand,
   ...Object.values(PROPERTIES_COMMANDS),

@@ -222,6 +222,9 @@
         position: relative;
         padding: 0;
 
+        /* Keeps the letters and numbers in view when a key scrolls to a first cell. */
+        scroll-margin: var(--pluto-table-indicator-size);
+
         & > .pluto-table__cell--content {
             overflow: hidden;
             border-radius: inherit;

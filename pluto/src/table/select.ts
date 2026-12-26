@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { type box, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
+import { useDrag } from "@/table/drag";
 import {
   cellsInRegion,
   findCellPosition,
@@ -40,6 +40,20 @@ const indexAt = (items: { size: number }[], pos: number): number => {
   let edge = 0;
   const index = items.findIndex(({ size }) => pos < (edge += size));
   return index === -1 ? items.length - 1 : index;
+};
+
+// stepFrom returns the position one step from another, or the last one that way.
+const stepFrom = (
+  rows: RowLayout[],
+  at: xy.XY,
+  step: xy.XY,
+  toEdge: boolean,
+): xy.XY => {
+  if (!toEdge) return xy.translate(at, step);
+  const last = { x: rows[at.y].cells.length - 1, y: rows.length - 1 };
+  const end = (dir: "x" | "y"): number =>
+    step[dir] === 0 ? at[dir] : step[dir] > 0 ? last[dir] : 0;
+  return { x: end("x"), y: end("y") };
 };
 
 /**
@@ -78,8 +92,11 @@ export interface UseSelectReturn {
   onClick: (e: React.MouseEvent) => void;
   /** Handles a press on the table. A drag from cell to cell selects the block. */
   onPointerDown: (e: React.PointerEvent) => void;
-  /** Handles the arrow keys and Tab. */
-  onKeyDown: (e: React.KeyboardEvent) => void;
+  /**
+   * Handles the arrow keys and Tab, and Enter in the text of a cell. It captures them,
+   * because a text under edit keeps its keys to itself.
+   */
+  onKeyDownCapture: (e: React.KeyboardEvent) => void;
 }
 
 /** Drives which cells of a table are selected, from the pointer and the keyboard. */
@@ -118,7 +135,8 @@ export const useSelect = ({
     return true;
   };
 
-  const startDrag = Cursor.useDrag({
+  const startDrag = useDrag({
+    ref,
     onStart: () => {
       const cell = pressedRef.current;
       selectBlock({ anchor: cell, head: cell });
@@ -185,29 +203,42 @@ export const useSelect = ({
     if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
   };
 
+  // Scrolls no further than it takes to show the cell.
+  const reveal = (cell: string): void =>
+    ref.current
+      ?.querySelector(`td[id="${cell}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
   const handleKeyDown = (e: React.KeyboardEvent): void => {
-    const step = ARROWS[e.key];
     const isTab = e.key === "Tab";
+    const isTyping = isInputOrContentEditable(e);
+    // An Enter that picks a word of an input method is not the end of the text.
+    const isEnter = e.key === "Enter" && isTyping && !e.nativeEvent.isComposing;
+    const back = e.shiftKey ? -1 : 1;
+    const step = isEnter ? { x: 0, y: back } : isTyping ? undefined : ARROWS[e.key];
     if (!editable || (step == null && !isTab)) return;
-    if (isInputOrContentEditable(e)) {
-      // Arrow keys move the caret. Tab commits the edit and moves to the next cell.
-      if (!isTab) return;
+    // Tab and Enter commit the text under edit, and move to the next cell.
+    if (isTyping) {
+      e.preventDefault();
+      e.stopPropagation();
       ref.current?.focus({ preventScroll: true });
     }
     const block = blockRef.current;
     if (block == null) return;
     const rows = rowsRef.current;
-    const extend = !isTab && e.shiftKey;
+    const extend = !isTab && !isEnter && e.shiftKey;
     const at = findCellPosition(rows, extend ? block.head : block.anchor);
     if (at == null) return;
     e.preventDefault();
-    const next = isTab
-      ? nextCellPosition(rows, at, e.shiftKey ? -1 : 1)
-      : xy.translate(at, step);
+    const next =
+      step == null
+        ? nextCellPosition(rows, at, back)
+        : stepFrom(rows, at, step, e.metaKey || e.ctrlKey);
     const key = next == null ? undefined : rows[next.y]?.cells[next.x];
     if (key == null) return;
     if (extend) selectBlock({ anchor: block.anchor, head: key });
     else select([key]);
+    reveal(key);
   };
 
   return {
@@ -223,6 +254,6 @@ export const useSelect = ({
     selectAll,
     onClick: handleClick,
     onPointerDown: handlePointerDown,
-    onKeyDown: handleKeyDown,
+    onKeyDownCapture: handleKeyDown,
   };
 };

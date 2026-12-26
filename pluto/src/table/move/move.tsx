@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { useDrag } from "@/table/drag";
 import { Indicator } from "@/table/indicator";
 import { transform } from "@/table/shift";
 import { offsetOf, pointIn, type Sized } from "@/table/sizing";
@@ -123,7 +124,8 @@ export const use = ({
     setHeld(null);
     return last;
   };
-  const startDrag = Cursor.useDrag({
+  const startDrag = useDrag({
+    ref,
     onStart: (start: xy.XY) => {
       const items = itemsRef.current;
       const { key, keys } = pressedRef.current;
