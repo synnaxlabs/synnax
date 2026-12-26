@@ -19,8 +19,8 @@ import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
-import type { CellProps } from "@/table/cells/Cells";
+import { Content } from "@/table/cells/Cell";
+import type { VariantProps } from "@/table/cells/Cells";
 import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { BandStrip } from "@/vis/bandStrip";
@@ -36,7 +36,7 @@ export type ReadoutConfig = table.ReadoutCellConfig;
 
 interface KindProps
   extends
-    CellProps<ReadoutConfig>,
+    VariantProps<ReadoutConfig>,
     Pick<BaseReadout.UseKindReturn, "loading" | "deleted"> {}
 
 /** @returns the key of the canvas element that draws the redline of a readout. */
@@ -90,15 +90,7 @@ const Bar = ({ cell, bottomInset, children }: BarProps): ReactElement => {
 
 interface FrameProps extends Pick<
   KindProps,
-  | "cellKey"
-  | "box"
-  | "borderRadius"
-  | "selected"
-  | "onSelect"
-  | "fill"
-  | "bottomInset"
-  | "level"
-  | "deleted"
+  "box" | "bottomInset" | "level" | "deleted"
 > {
   stale: boolean;
   /** What the bar under the content shows. A cell with no bar leaves it out. */
@@ -107,12 +99,7 @@ interface FrameProps extends Pick<
 }
 
 const Frame = ({
-  cellKey,
   box: b,
-  borderRadius,
-  selected,
-  onSelect,
-  fill,
   bottomInset = 0,
   level,
   deleted,
@@ -125,20 +112,11 @@ const Frame = ({
   // clear the bar. The text on the page gets the room that moves it the same way.
   const digits = typography[level].size * sizes.base * DIGIT_HEIGHT;
   const room = 2 * (footerOf(bottomInset) + value.FOOTER_GAP) + digits - box.height(b);
-  const cellStyle = {
+  const style = {
     [BAR_ROOM]: bar == null ? undefined : `${Math.max(0, room)}px`,
   };
   return (
-    <Base
-      cellKey={cellKey}
-      box={b}
-      borderRadius={borderRadius}
-      fill={fill}
-      selected={selected}
-      onSelect={onSelect}
-      style={cellStyle}
-      className={CSS.BEM("table", "cell", "readout")}
-    >
+    <Content kind="readout" style={style}>
       {deleted && <Channel.Deleted />}
       {stale && !deleted && <StaleBadge />}
       {children}
@@ -147,7 +125,7 @@ const Frame = ({
           {bar}
         </Bar>
       )}
-    </Base>
+    </Content>
   );
 };
 
@@ -359,7 +337,7 @@ const KINDS: Record<BaseReadout.Kind, FC<KindProps>> = {
 };
 
 /** Readout is a cell that shows the latest sample of any channel. */
-export const Readout = (props: CellProps<ReadoutConfig>): ReactElement => {
+export const Readout = (props: VariantProps<ReadoutConfig>): ReactElement => {
   const { kind, loading, deleted } = BaseReadout.useKind(props);
   const Kind = KINDS[kind];
   return <Kind {...props} loading={loading} deleted={deleted} />;

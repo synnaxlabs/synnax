@@ -28,8 +28,9 @@ import {
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
-import { Cell as Base } from "@/table/cells/Cell";
-import type { CellProps } from "@/table/cells/Cells";
+import { Content } from "@/table/cells/Cell";
+import type { VariantProps } from "@/table/cells/Cells";
+import { useEditable } from "@/table/cells/editable";
 import { StaleBadge } from "@/table/cells/StaleBadge";
 import { telem } from "@/telem/aether";
 import { Control } from "@/telem/control";
@@ -78,7 +79,7 @@ const stateBox = (cell: box.Box): box.Box => {
   );
 };
 
-interface StatefulProps extends Pick<CellProps, "box"> {
+interface StatefulProps extends Pick<VariantProps, "box"> {
   stateChannel: channel.Key;
 }
 
@@ -117,13 +118,7 @@ const useCommand = (
   };
 };
 
-interface FrameProps
-  extends
-    PropsWithChildren,
-    Pick<
-      CellProps,
-      "cellKey" | "box" | "borderRadius" | "fill" | "selected" | "editable" | "onSelect"
-    > {
+interface FrameProps extends PropsWithChildren, Pick<VariantProps, "cellKey"> {
   variant: Variant;
   deleted: boolean;
   stale?: boolean;
@@ -137,56 +132,45 @@ interface FrameProps
 const Frame = ({
   variant,
   cellKey,
-  box: b,
-  borderRadius,
-  fill,
-  selected,
-  editable,
-  onSelect,
   deleted,
   stale = false,
   state,
   controlRef,
   children,
-}: FrameProps): ReactElement => (
-  <Base
-    cellKey={cellKey}
-    box={b}
-    borderRadius={borderRadius}
-    fill={fill}
-    selected={selected}
-    onSelect={onSelect}
-    className={CSS.BEM("table", "cell", "control")}
-  >
-    {deleted ? (
-      <Channel.Deleted />
-    ) : (
-      <>
-        {state}
-        <div
-          ref={controlRef}
-          className={CSS.cls(
-            CSS.BE("table", "control"),
-            CSS.BEM("table", "control", variant),
-          )}
-          inert={editable}
-        >
-          {children}
-        </div>
-        {stale && <StaleBadge />}
-      </>
-    )}
-    <Control.Parts.Icon
-      part={cellKey}
-      inert={editable}
-      propagateClick={editable}
-      room
-    />
-  </Base>
-);
+}: FrameProps): ReactElement => {
+  const editable = useEditable();
+  return (
+    <Content kind="control">
+      {deleted ? (
+        <Channel.Deleted />
+      ) : (
+        <>
+          {state}
+          <div
+            ref={controlRef}
+            className={CSS.cls(
+              CSS.BE("table", "control"),
+              CSS.BEM("table", "control", variant),
+            )}
+            inert={editable}
+          >
+            {children}
+          </div>
+          {stale && <StaleBadge />}
+        </>
+      )}
+      <Control.Parts.Icon
+        part={cellKey}
+        inert={editable}
+        propagateClick={editable}
+        room
+      />
+    </Content>
+  );
+};
 
 /** Button is a cell that sends a command on a press. */
-export const Button = (props: CellProps<table.ButtonCellConfig>): ReactElement => {
+export const Button = (props: VariantProps<table.ButtonCellConfig>): ReactElement => {
   const { cellKey, commandChannel, mode, onClickDelay, label } = props;
   const resolve = Color.useResolve();
   const { deleted, disabled, guard } = useCommand("button", props);
@@ -225,7 +209,7 @@ const SWITCH_STATES: Options.State[] = [OFF, ON];
  * never what was sent. A click asks for the value when the device reports neither side,
  * or does not follow the last command.
  */
-export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement => {
+export const Switch = (props: VariantProps<table.SwitchCellConfig>): ReactElement => {
   const { cellKey, commandChannel, stateChannel, stalenessTimeout, onClickDelay } =
     props;
   const resolve = Color.useResolve();
@@ -294,7 +278,7 @@ export const Switch = (props: CellProps<table.SwitchCellConfig>): ReactElement =
   );
 };
 
-interface StateProps extends PropsWithChildren, Pick<CellProps, "box"> {
+interface StateProps extends PropsWithChildren, Pick<VariantProps, "box"> {
   stale: boolean;
 }
 
@@ -311,7 +295,7 @@ const State = ({ box: b, stale, children }: StateProps): ReactElement => {
 };
 
 interface NumberStateProps extends Pick<
-  CellProps<table.SetpointCellConfig>,
+  VariantProps<table.SetpointCellConfig>,
   "cellKey" | "box" | "fill" | "stateChannel" | "stalenessTimeout" | "level"
 > {}
 
@@ -343,7 +327,9 @@ const NumberState = ({
  * Setpoint is a cell that sends a number. Its field holds the last commanded number,
  * and the number that the device reports shows beside it.
  */
-export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactElement => {
+export const Setpoint = (
+  props: VariantProps<table.SetpointCellConfig>,
+): ReactElement => {
   const { cellKey, commandChannel, units, level, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { deleted, disabled, guard } = useCommand("setpoint", props);
@@ -377,7 +363,7 @@ export const Setpoint = (props: CellProps<table.SetpointCellConfig>): ReactEleme
 
 // OptionState shows the name of the state that the device reports. A number that no
 // entry names shows as itself.
-const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => {
+const OptionState = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, box: b, fill, stateChannel, enumeration, stalenessTimeout } = props;
   const t = Theming.use();
   const { ready, entry, unnamed, stale } = Readout.useEntry({
@@ -408,7 +394,7 @@ const OptionState = (props: CellProps<table.SelectCellConfig>): ReactElement => 
  * Select is a cell that sends one of the states of an enumeration. Its field holds the
  * last commanded state, and the state that the device reports shows beside it.
  */
-export const Select = (props: CellProps<table.SelectCellConfig>): ReactElement => {
+export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
   const { cellKey, commandChannel, enumeration, onClickDelay } = props;
   const resolve = Color.useResolve();
   const { states: options } = Options.use(enumeration);

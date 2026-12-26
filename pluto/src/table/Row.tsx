@@ -11,8 +11,8 @@ import { table } from "@synnaxlabs/client";
 import { type border, box, xy } from "@synnaxlabs/x";
 import { memo, type ReactElement } from "react";
 
-import { Color } from "@/color";
 import { Aether } from "@/aether";
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { table as aetherTable } from "@/table/aether";
 import type { Borders } from "@/table/borders";
@@ -20,7 +20,6 @@ import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { useCell, useDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
-import { Shift } from "@/table/shift";
 
 export interface RowProps extends Pick<
   Indicator.ItemProps,
@@ -110,7 +109,6 @@ export const Row = memo(
             height={size}
             borderRadius={borderRadii[i]}
             bottomInset={bottomInsets[i]}
-            editable={editable}
             onSelect={onCellSelect}
             shiftX={colShifts?.[i] ?? 0}
             shiftY={shift}
@@ -131,19 +129,15 @@ interface VariantCellProps {
   height: number;
   borderRadius?: border.CrudeRadius;
   bottomInset: number;
-  editable: boolean;
   onSelect: (cellKey: string, ev: React.MouseEvent) => void;
   shiftX: number;
   shiftY: number;
 }
 
-// VariantCell is the bridge between the connected Table and the per-variant cell
-// components in @/table/cells. The variant component renders its own <td> (via the Cell
-// primitive); VariantCell wires it to Flux state and a dispatch-backed onChange
-// handler. It takes no position, so a resize renders only the cells of the row or column
-// that it resizes. The table on the canvas places what the cell draws there.
-// Selection is read via Selection.useIsMember so a cell re-renders only when its own
-// selection flips, not on every selection event elsewhere in the table.
+// VariantCell renders the <td> of a cell, and in it the content of its variant. It
+// takes no position, so a resize renders only the cells of its row or column: the table
+// on the canvas places what they draw. Its content does not know if the cell is
+// selected, so a selection renders only the <td> of the cells that it changes.
 const VariantCell = memo(
   ({
     resourceKey,
@@ -154,7 +148,6 @@ const VariantCell = memo(
     height,
     borderRadius,
     bottomInset,
-    editable,
     onSelect,
     shiftX,
     shiftY,
@@ -173,6 +166,7 @@ const VariantCell = memo(
     const shift = { x: shiftX, y: shiftY };
     if (cell == null) return null;
     const { config, fillColor } = cell;
+    const fill = resolve(fillColor);
     const handleChange = (next: table.CellConfig) => {
       dispatch({
         key: resourceKey,
@@ -182,20 +176,25 @@ const VariantCell = memo(
     const Spec = Cell.resolveSpec(config.variant);
     return (
       <Aether.Composite path={path}>
-        <Shift value={shift}>
-          <Spec.Cell
+        <Cell.Cell
+          cellKey={cellKey}
+          box={b}
+          borderRadius={borderRadius}
+          fill={fill}
+          shift={shift}
+          selected={selected}
+          onSelect={onSelect}
+        >
+          <Spec.Content
             cellKey={cellKey}
             box={b}
             borderRadius={borderRadius}
-            fill={resolve(fillColor)}
+            fill={fill}
             bottomInset={bottomInset}
-            selected={selected}
-            editable={editable}
-            onSelect={onSelect}
             onChange={handleChange}
             {...config}
           />
-        </Shift>
+        </Cell.Cell>
       </Aether.Composite>
     );
   },

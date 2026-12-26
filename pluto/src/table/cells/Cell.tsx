@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { border, box, color } from "@synnaxlabs/x";
+import { border, box, color, type xy } from "@synnaxlabs/x";
 import type { CSSProperties, PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { transform, useShift } from "@/table/shift";
+import { transform } from "@/table/shift";
 
 export interface CellProps extends PropsWithChildren {
   cellKey: string;
@@ -22,10 +22,10 @@ export interface CellProps extends PropsWithChildren {
   borderRadius?: border.CrudeRadius;
   /** The color behind the content. */
   fill?: color.Color;
+  /** How far the cell slides while a move previews where it lands. */
+  shift: xy.XY;
   selected: boolean;
   onSelect: (key: string, ev: React.MouseEvent) => void;
-  style?: CSSProperties;
-  className?: string;
 }
 
 const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
@@ -36,25 +36,25 @@ const cssRadius = (radius?: border.CrudeRadius): string | undefined => {
     .join(" ");
 };
 
-/** Cell is the <td> of every cell variant. A click or a context menu selects it. */
+/**
+ * Cell is the <td> that holds the {@link Content} of a variant. A click or a context
+ * menu selects it.
+ */
 export const Cell = ({
   cellKey,
   box: b,
   borderRadius,
   fill,
+  shift,
   selected,
   onSelect,
-  style,
-  className,
   children,
 }: CellProps): ReactElement => {
-  const shift = useShift();
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // The canvas draws into the box, so the <td> takes the stored size, not the size of
   // its content: with hidden indicators, the first data row sets the width of each
   // column.
   const cellStyle = {
-    ...style,
     borderRadius: cssRadius(borderRadius),
     backgroundColor: color.cssString(fill),
     width: box.width(b),
@@ -72,10 +72,27 @@ export const Cell = ({
         CSS.selected(selected),
         Menu.CONTEXT_TARGET,
         selected && Menu.CONTEXT_SELECTED,
-        className,
       )}
     >
-      <div className={CSS.BEM("table", "cell", "content")}>{children}</div>
+      {children}
     </td>
   );
 };
+
+export interface ContentProps extends PropsWithChildren {
+  kind: "text" | "readout" | "control";
+  style?: CSSProperties;
+}
+
+/** Content is the root of what a cell variant shows. It fills the cell. */
+export const Content = ({ kind, style, children }: ContentProps): ReactElement => (
+  <div
+    className={CSS.cls(
+      CSS.BEM("table", "cell", "content"),
+      CSS.BEM("table", "cell", kind),
+    )}
+    style={style}
+  >
+    {children}
+  </div>
+);

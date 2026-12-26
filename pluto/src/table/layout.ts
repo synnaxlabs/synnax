@@ -18,9 +18,9 @@ export interface RowLayout {
 }
 
 /**
- * @returns the rows, without the cells that have no column. An undo can bring a row back
- * after another client removed a column, so a row can hold more cells than the table has
- * columns.
+ * @returns the rows, without the cells that have no column. An undo can bring a row
+ * back after another client removed a column, so a row can hold more cells than the
+ * table has columns.
  */
 export const placedRows = ({
   rows,

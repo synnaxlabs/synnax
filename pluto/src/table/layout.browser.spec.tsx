@@ -640,7 +640,9 @@ describe("Table layout", () => {
 
     it("should light its row and its column, and no other", async () => {
       const Layout = await setup();
-      await renderThemed(<Layout editable showIndicators selected={["bottom-right"]} />);
+      await renderThemed(
+        <Layout editable showIndicators selected={["bottom-right"]} />,
+      );
       await expect.element(page.getByText("A", { exact: true })).toBeVisible();
       const lit = resolve("var(--pluto-primary-z-15)", "background-color");
       const plain = resolve("var(--pluto-gray-l2)", "background-color");

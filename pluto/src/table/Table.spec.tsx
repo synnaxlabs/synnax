@@ -778,20 +778,23 @@ describe("Table", () => {
     };
 
     // The table hides its indicators, so all four of its corners are round. Returns the
-    // keys of the cells that render for each new set of props.
-    const renderCounted = async (props: Partial<Table.TableProps>) => {
+    // keys of the cells whose content renders for each new set of props.
+    const renderCounted = async (
+      props: Partial<Table.TableProps>,
+      variant: "text" | "readout" = "text",
+    ) => {
       const project = await client.projects.create({ name: "renders" });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
         name: "renders_table",
         rows: INDICES.map((y) => ({
           size: ROW_SIZE,
-          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant: "text" } })),
+          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant } })),
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
       await loadTable(wrapper, tableKey);
-      const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
+      const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
       const element = (props: Partial<Table.TableProps>): ReactElement => (
         <Haul.Provider>
@@ -811,7 +814,7 @@ describe("Table", () => {
     };
 
     it.each([false, true])(
-      "should render only the cells that the selection takes or leaves with editable %s",
+      "should render the content of no cell when the selection moves with editable %s",
       async (editable) => {
         const props = {
           editable,
@@ -819,9 +822,17 @@ describe("Table", () => {
           onSelectionChange: vi.fn(),
         };
         const rerender = await renderCounted({ ...props, selected: ["11"] });
-        expect(rerender({ ...props, selected: ["12"] })).toEqual(["11", "12"]);
+        expect(rerender({ ...props, selected: ["12"] })).toEqual([]);
+        expect(document.querySelector(".pluto-table__cell.lyra--selected")?.id).toEqual(
+          "12",
+        );
       },
     );
+
+    it("should render no readout when editing starts", async () => {
+      const rerender = await renderCounted({ editable: false }, "readout");
+      expect(rerender({ editable: true })).toEqual([]);
+    });
 
     it("should render no cell when the table moves in its container", async () => {
       const rerender = await renderCounted({ centered: false });
@@ -830,7 +841,7 @@ describe("Table", () => {
 
     it("should render no cell while a cell type drags over the table", async () => {
       await renderCounted({ editable: true, onChangeVariant: vi.fn() });
-      const cell = vi.mocked(Cell.REGISTRY.text.Cell);
+      const cell = vi.mocked(Cell.REGISTRY.text.Content);
       cell.mockClear();
       fireEvent.click(screen.getByText("Drag"));
       ["00", "11"].forEach((key, x) => {

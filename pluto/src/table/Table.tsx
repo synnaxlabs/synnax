@@ -609,47 +609,49 @@ export const Table = ({
             >
               <tbody>
                 <Aether.Composite path={path}>
-                  <Selection.Context value={selected}>
-                    {showIndicators && (
-                      <Indicator.Columns
-                        columns={columns}
-                        selected={touched.columns}
-                        allSelected={
-                          rows.length > 0 && whole.rows.length === rows.length
-                        }
-                        editable={editable}
-                        onSelect={handleColSelect}
-                        onSelectAll={selection.selectAll}
-                        onResizeStart={handleColResizeStart}
-                        onFit={handleColFit}
-                        onMovePress={editable ? colMove.press : undefined}
-                        shifts={colShifts}
-                      />
-                    )}
-                    {rows.map((row, rowIndex) => (
-                      <Row
-                        key={row.key}
-                        index={rowIndex}
-                        itemKey={row.key}
-                        resourceKey={key}
-                        cells={row.cells}
-                        columns={columns}
-                        size={row.size}
-                        selected={touched.rows.includes(rowIndex)}
-                        editable={editable}
-                        last={rowIndex === rows.length - 1}
-                        corners={corners}
-                        bottomInsets={bottomInsets[rowIndex]}
-                        showIndicator={showIndicators}
-                        onSelect={handleRowSelect}
-                        onResizeStart={handleRowResizeStart}
-                        onCellSelect={selection.selectCell}
-                        onMovePress={editable ? rowMove.press : undefined}
-                        shift={rowShifts?.[rowIndex]}
-                        colShifts={colShifts}
-                      />
-                    ))}
-                  </Selection.Context>
+                  <Cell.Editable value={editable}>
+                    <Selection.Context value={selected}>
+                      {showIndicators && (
+                        <Indicator.Columns
+                          columns={columns}
+                          selected={touched.columns}
+                          allSelected={
+                            rows.length > 0 && whole.rows.length === rows.length
+                          }
+                          editable={editable}
+                          onSelect={handleColSelect}
+                          onSelectAll={selection.selectAll}
+                          onResizeStart={handleColResizeStart}
+                          onFit={handleColFit}
+                          onMovePress={editable ? colMove.press : undefined}
+                          shifts={colShifts}
+                        />
+                      )}
+                      {rows.map((row, rowIndex) => (
+                        <Row
+                          key={row.key}
+                          index={rowIndex}
+                          itemKey={row.key}
+                          resourceKey={key}
+                          cells={row.cells}
+                          columns={columns}
+                          size={row.size}
+                          selected={touched.rows.includes(rowIndex)}
+                          editable={editable}
+                          last={rowIndex === rows.length - 1}
+                          corners={corners}
+                          bottomInsets={bottomInsets[rowIndex]}
+                          showIndicator={showIndicators}
+                          onSelect={handleRowSelect}
+                          onResizeStart={handleRowResizeStart}
+                          onCellSelect={selection.selectCell}
+                          onMovePress={editable ? rowMove.press : undefined}
+                          shift={rowShifts?.[rowIndex]}
+                          colShifts={colShifts}
+                        />
+                      ))}
+                    </Selection.Context>
+                  </Cell.Editable>
                 </Aether.Composite>
               </tbody>
             </table>

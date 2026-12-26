@@ -22,6 +22,7 @@ import { userEvent } from "vitest/browser";
 import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
+import { TestCell } from "@/table/cells/testutil";
 import {
   click,
   createControl,
@@ -116,7 +117,6 @@ const setup = async (
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const { Cell: Component, schema } = Cell.resolveSpec(config.variant);
   const { container, unmount } = await renderThemed(
     <Wrapper>
       <TestProvider>
@@ -125,16 +125,13 @@ const setup = async (
             <tbody>
               <tr className="pluto-table__row">
                 <Counted id="c1">
-                  <Component
-                    {...schema.parse({ commandChannel: COMMAND, ...config })}
-                    cellKey="c1"
+                  <TestCell
+                    config={{ commandChannel: COMMAND, ...config }}
                     box={box.construct(0, 0, width, 36)}
                     fill={fill}
                     borderRadius={borderRadius}
-                    selected={false}
                     editable={editable}
                     onSelect={onSelect}
-                    onChange={vi.fn()}
                   />
                 </Counted>
               </tr>
