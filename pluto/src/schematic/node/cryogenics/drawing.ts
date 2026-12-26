@@ -20,20 +20,10 @@ import { Tube } from "@/schematic/tube";
 type Point = Sketch.Point;
 
 const { WALL } = Tube;
-/** STUB is how far a blind nozzle stands out of its wall, to the seam of its blind
- * flange, as a tank's does. */
-const STUB = 12;
-/** NECK is the length of pipe between a nozzle's fillets and its flange, as a tank's
- * is. */
-const NECK = 2.5;
+const { STUB, LIQUID, GAS, FROST, TAPER, surfaceOf } = Sketch;
 /** FLANGED is how far past its outline a flanged nozzle's line meets it: at the seam
  * of its flange pair, as a radar meets its flange. */
-const FLANGED = Sketch.VESSEL_FILLET + NECK + Part.FLANGE / 2;
-/** LIQUID and GAS are how strongly a liquid and a gas tint what holds them. */
-const LIQUID = 0.3;
-const GAS = 0.1;
-/** FROST is how strongly gas frozen on a cold surface whitens it. */
-const FROST = 0.2;
+const FLANGED = Sketch.VESSEL_FILLET + Sketch.NECK + Part.FLANGE / 2;
 /** GLOW is how strongly a discharge lights an ion pump's cells. */
 const GLOW = 0.28;
 
@@ -61,50 +51,26 @@ const GAS_CLASS = "pluto-cryogenic__gas";
 /** READING marks the segments of a display that light up to the value read. */
 const READING = "pluto-cryogenic__reading";
 
-const { round: n, dot, polyline, xy, front: F } = Sketch;
-
-/** rect is a rectangle from (x0, y0) to (x1, y1), with corners of radius r. */
-const rect = (x0: number, y0: number, x1: number, y1: number, r: number = 0): string =>
-  Sketch.rounded(
-    (x0 + x1) / 2,
-    (y0 + y1) / 2,
-    x1 - x0,
-    y1 - y0,
-    Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2),
-  );
+const { round: n, dot, box, polyline, xy, front: F, plate, tint } = Sketch;
 
 /** solid draws d filled with fill and edged in edge, w wide. */
 const solid = (d: string, fill: string, edge: string, w: number = 1): string =>
   `<path d="${d}" fill="${fill}" stroke="${edge}" stroke-width="${n(w)}" ` +
   `stroke-linejoin="round" />`;
 
-const plate = Sketch.plate;
-
 /** walls strokes d in the node's color: the walls of what holds a medium. */
 const walls = (d: string, w: number = WALL, cap: "round" | "butt" = "round"): string =>
   Sketch.stroke(d, Sketch.COLOR, w, { cap, className: WALL_CLASS });
 
-/** tint fills d in the node's color at opacity, as a medium fills what holds it. */
-const tint = (d: string, opacity: number, className: string = Custom.SOLID): string =>
-  Sketch.fill(d, Sketch.COLOR, className, ` fill-opacity="${opacity}"`);
-
 /** tube draws a passage w wide along d that a medium fills: its walls, the ground, and
  * the medium's tint. */
 const tube = (d: string, w: number, opacity: number): string =>
-  walls(d, w, "butt") +
-  Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" }) +
-  Sketch.stroke(d, Sketch.COLOR, w - 2 * WALL, {
-    cap: "butt",
-    className: WALL_CLASS,
-    extra: ` stroke-opacity="${opacity}"`,
-  });
+  walls(d, w, "butt") + Sketch.bore(d, w - 2 * WALL, WALL_CLASS, opacity);
 
 /** passage draws a vacuum passage w wide along d: hollow walls around the ground. */
 const passage = (d: string, w: number = Tube.DEFAULT_WIDTH): string =>
   Sketch.stroke(d, Sketch.HOLLOW, w, { cap: "butt" }) +
   Sketch.stroke(d, Sketch.GROUND, w - 2 * WALL, { cap: "butt" });
-
-const TAPER = 6;
 
 const adapter = (
   at: Point,
@@ -115,7 +81,7 @@ const adapter = (
   opacity?: number,
 ): string => {
   if (width == null || width === size) return "";
-  const { outer, inner } = Sketch.taper(at, side, TAPER, size, width, px);
+  const { outer, inner } = Sketch.taper(at, side, size, width, px);
   const hollow = opacity == null;
   return (
     Sketch.fill(
@@ -275,8 +241,7 @@ interface Held {
  * color.
  */
 const held = (b: Body, { surface, full = false }: Held = {}): string =>
-  Sketch.fill(b.inside, Sketch.GROUND) +
-  tint(b.inside, full ? LIQUID : GAS) +
+  Sketch.inside(b.inside, full ? LIQUID : GAS) +
   (surface == null
     ? ""
     : tint(`${polyline(Sketch.cut(b.points, "y", surface))}Z`, LIQUID)) +
@@ -286,14 +251,9 @@ const held = (b: Body, { surface, full = false }: Held = {}): string =>
     "butt",
   );
 
-/** surfaceOf is the height of the surface of a liquid that fills the share level of a
- * body from y0 to y1. */
-const surfaceOf = (y0: number, y1: number, level: number): number =>
-  y1 - level * (y1 - y0);
-
 /** screen is the dark window of a display. */
 const screen = (x: number, y: number, w: number, h: number): string =>
-  Sketch.fill(rect(x, y, x + w, y + h, 1.5), Sketch.GROUND);
+  Sketch.fill(box(x, x + w, y, y + h, 1.5), Sketch.GROUND);
 
 /** segments are the segments from i0 up to i1 of the count in a display's window. */
 const segments = (
@@ -307,13 +267,7 @@ const segments = (
   const seg = (w - 4) / count;
   let d = "";
   for (let i = i0; i < i1; i++)
-    d += rect(
-      x + 2 + i * seg + 0.4,
-      y + 2,
-      x + 2 + (i + 1) * seg - 0.4,
-      y + h - 2,
-      0.4,
-    );
+    d += box(x + 2 + i * seg + 0.4, x + 2 + (i + 1) * seg - 0.4, y + 2, y + h - 2, 0.4);
   return d;
 };
 
@@ -358,7 +312,7 @@ const chamber = (width: Sketch.Width): Sketch.Sketch => {
     },
     plate(x - 16, low - 3, 32, 3),
   ]);
-  const glass = rect(w / 2 + 2, -2.5, w / 2 + 7.75, 2.5, 0.75);
+  const glass = box(w / 2 + 2, w / 2 + 7.75, -2.5, 2.5, 0.75);
   return {
     shapes:
       F(...saddles) +
@@ -448,24 +402,23 @@ const coldHead = (y0: number, s: 1 | -1, { l1, l2, w1, w2 }: Head): string => {
   ];
   for (const [hw, a, b] of stages) {
     const [ya, yb] = Y(a, b);
-    finger += rect(-hw, ya, hw, yb);
+    finger += box(-hw, hw, ya, yb);
     fingerWalls += `M${n(-hw)} ${n(ya)}V${n(yb)}M${n(hw)} ${n(ya)}V${n(yb)}`;
   }
   for (const [hw, a, b] of matrices) {
     if (hw < 2 || b - a < 4) continue;
     const [ya, yb] = Y(a, b);
-    regen += rect(-hw, ya, hw, yb, 1);
-    const box = { x0: -hw, x1: hw, y0: ya, y1: yb };
+    regen += box(-hw, hw, ya, yb, 1);
+    const bounds = { x0: -hw, x1: hw, y0: ya, y1: yb };
     const count = Math.ceil((yb - ya + 2 * hw) / 3.2);
     for (let i = 0; i < count; i++) {
       const y = ya + i * 3.2;
-      hatch += clipped([-hw, y], [hw, y - 2 * hw], box);
+      hatch += clipped([-hw, y], [hw, y - 2 * hw], bounds);
     }
   }
   const [r0, r1] = Y(t1 - 9, t1 + 6);
   return (
-    Sketch.fill(finger, Sketch.GROUND) +
-    tint(finger, GAS) +
+    Sketch.inside(finger, GAS) +
     walls(fingerWalls, WALL, "butt") +
     (regen === ""
       ? ""
@@ -519,7 +472,7 @@ const cryopump = (width: Sketch.Width): Sketch.Sketch => {
       shell(can(-26, 26, -22, 16, 5)) +
       Sketch.stroke(`${louvers}M0 -18V-1`, Sketch.REST, WALL) +
       Sketch.fill(
-        arrays.map((y) => rect(-16, y - 1, 16, y + 3.6, 2.2)).join(""),
+        arrays.map((y) => box(-16, 16, y - 1, y + 3.6, 2.2)).join(""),
         Sketch.KEY,
         FROST_CLASS,
         ` fill-opacity="${FROST}"`,
@@ -547,9 +500,9 @@ const ionPump = (width: Sketch.Width): Sketch.Sketch => {
   const b = body(Sketch.boxPoints(0, 0, w, h, 8), [
     { side: "top", at: 0, flanged: true, portSize: width("1") },
   ]);
-  const cells = [-14, 0, 14].map((y) => rect(-5.5, y - 5, 5.5, y + 5, 1)).join("");
+  const cells = [-14, 0, 14].map((y) => box(-5.5, 5.5, y - 5, y + 5, 1)).join("");
   const magnet = (x: number): Sketch.Shape => ({
-    d: rect(x, -30, x + 12, 30, 2),
+    d: box(x, x + 12, -30, 30, 2),
     lit: `M${n(x + 1.2)} -29.4H${n(x + 10.8)}`,
   });
   return {
@@ -615,14 +568,14 @@ const coldTrap = (width: Sketch.Width): Sketch.Sketch => {
 const rga = (width: Sketch.Width, px: number, tubes?: Custom.Tubes): Sketch.Sketch => {
   const pipe = tubes?.get("1") ?? Tube.DEFAULT_WIDTH;
   const spectrum = [3, 10, 5, 13, 4, 7]
-    .map((t, i) => rect(-6.6 + i * 2.3, -70 - t, -5.1 + i * 2.3, -70))
+    .map((t, i) => box(-6.6 + i * 2.3, -5.1 + i * 2.3, -70 - t, -70))
     .join("");
   return {
     shapes:
       passage(pipe === Tube.DEFAULT_WIDTH ? "M0 1V-40" : `M0 ${-TAPER}V-40`) +
       adapter([0, 0], "bottom", Tube.DEFAULT_WIDTH, pipe, px) +
       Sketch.stroke("M-1.6 -11V-37M1.6 -11V-37", Sketch.REST, 1, { cap: "butt" }) +
-      Sketch.stroke(rect(-2.9, -11, 2.9, -3, 1), Sketch.REST, 0.9) +
+      Sketch.stroke(box(-2.9, 2.9, -11, -3, 1), Sketch.REST, 0.9) +
       Sketch.stroke("M-1.6 -6.4Q0 -4.6 1.6 -6.4", Sketch.KEY, 1.2, {
         className: GLOW_CLASS,
       }) +
@@ -661,7 +614,7 @@ const leakDetector = (width: Sketch.Width): Sketch.Sketch => {
   const [x, y, w, h] = [-4, -18, 38, 10];
   return {
     shapes:
-      F({ d: rect(-42, -27, 42, 27, 5), lit: "M-37 -26.4H37" }) +
+      F({ d: box(-42, 42, -27, 27, 5), lit: "M-37 -26.4H37" }) +
       F(
         plate(12, -32.5, 3.5, 5.5, 0.5),
         plate(28.5, -32.5, 3.5, 5.5, 0.5),
@@ -672,7 +625,7 @@ const leakDetector = (width: Sketch.Width): Sketch.Sketch => {
         plate(-36, 27, 11, 3, 1),
         plate(25, 27, 11, 3, 1),
       ) +
-      solid(rect(-37, -21, -11, 21, 2), Sketch.GROUND, Sketch.BACK.edge) +
+      solid(box(-37, -11, -21, 21, 2), Sketch.GROUND, Sketch.BACK.edge) +
       passage(`M${xp} -28V-7M${xp} 7V21`, 8) +
       solid(dot(xp, 0, 9.2), Sketch.GROUND, Sketch.HOLLOW, WALL) +
       Sketch.stroke(blades + dot(xp, 0, 2.6), Sketch.REST, 1.1, { className: ROTOR }) +
@@ -705,12 +658,12 @@ const bakeOut: LineKind = (a) => {
     .join("");
   return {
     shapes:
-      solid(rect(-L / 2, -h, L / 2, h, 6), Sketch.BACK.fill, Sketch.STEEL.edge) +
+      solid(box(-L / 2, L / 2, -h, h, 6), Sketch.BACK.fill, Sketch.STEEL.edge) +
       Sketch.stroke(seams, Sketch.BACK.edge, 1) +
       heater(zigzag(-40, 40, 0, 4.5), 1.2) +
       F(
-        { d: rect(-51, -h - 1.5, -45, h + 1.5, 1) },
-        { d: rect(45, -h - 1.5, 51, h + 1.5, 1) },
+        { d: box(-51, -45, -h - 1.5, h + 1.5, 1) },
+        { d: box(45, 51, -h - 1.5, h + 1.5, 1) },
         plate(-9, -h - 9, 18, 9, 1.5),
       ),
     x0: -L / 2 - 0.5,
@@ -754,7 +707,7 @@ const stage = (): Sketch.Sketch => {
  * heats, helium fills the gap and the switch conducts.
  */
 const heatSwitch = (): Sketch.Sketch => {
-  const gap = rect(-10, -30, 10, 30);
+  const gap = box(-10, 10, -30, 30);
   const fins =
     [-6.5, 0, 6.5].map((x) => `M${x} -30V9`).join("") +
     [-3.25, 3.25].map((x) => `M${x} 30V-9`).join("");
@@ -773,7 +726,7 @@ const heatSwitch = (): Sketch.Sketch => {
         plate(34, -6, 8, 12, 1.2),
       ) +
       walls("M10 0H22", 2.4, "butt") +
-      solid(rect(22, -10, 34, 10, 3), Sketch.GROUND, Sketch.REST, 1.1) +
+      solid(box(22, 34, -10, 10, 3), Sketch.GROUND, Sketch.REST, 1.1) +
       Sketch.stroke("M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31", Sketch.QUIET, 1.2, {
         extra: ' stroke-dasharray="1 1.4"',
       }) +
@@ -877,7 +830,7 @@ const magnet = (): Sketch.Sketch => {
     { x0: -ro, x1: -ri, y0: -hl, y1: hl },
     { x0: ri, x1: ro, y0: -hl, y1: hl },
   ];
-  const outlines = blocks.map((b) => rect(b.x0, b.y0, b.x1, b.y1, 1.5)).join("");
+  const outlines = blocks.map((b) => box(b.x0, b.x1, b.y0, b.y1, 1.5)).join("");
   let hatch = "";
   for (let i = 0; i < 28; i++)
     for (const b of blocks)

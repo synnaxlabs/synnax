@@ -19,8 +19,6 @@ type Point = Sketch.Point;
 const WIRE = 2;
 /** TINT is how strongly a window, a face, and a winding tint in their medium. */
 const TINT = 0.22;
-/** CHARGE is how strongly a battery's charge fills it, as a liquid tints a vessel. */
-const CHARGE = 0.3;
 
 /** EDGE is the edge of a window cut into the steel. */
 const EDGE = "var(--pluto-gray-l4)";
@@ -45,7 +43,7 @@ const CHARGED = "pluto-power__charge";
 /** FRONT marks the line along the front of a battery's charge, which moves with it. */
 const FRONT = "pluto-power__front";
 
-const { round: n, dot, polyline, xy, front: F, create: sketch } = Sketch;
+const { round: n, dot, polyline, xy, front: F, create: sketch, marked } = Sketch;
 
 /** path draws d filled in c and edged in e, w wide, with its ends round when round is
  * set. */
@@ -77,10 +75,6 @@ type CapOptions = Pick<Sketch.StrokeOptions, "cap">;
 /** mark strokes d, w wide, in the color of its device's state. */
 const mark = (d: string, w: number, { cap }: CapOptions = {}): string =>
   Sketch.stroke(d, Sketch.COLOR, w, { cap, className: MARK });
-
-/** show wraps body in a group of the class, which shows only in one state. */
-const show = (className: string, body: string): string =>
-  Sketch.group(` class="${className}"`, body);
 
 /** box is a steel case w by h centered on (x, y), with corners of radius r. */
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
@@ -245,7 +239,7 @@ const battery = (): Sketch.Sketch => {
       d,
       Sketch.COLOR,
       `${Custom.SOLID} ${CHARGED}`,
-      ` fill-opacity="${CHARGE}"`,
+      ` fill-opacity="${Sketch.LIQUID}"`,
     ) +
     ink(`M${-w / 2} ${-h / 2}V${h / 2}`, 1.2, { cap: "butt", className: FRONT }) +
     ink(seams, 1, { cap: "butt", extra: ' opacity="0.5"' }) +
@@ -361,7 +355,7 @@ const knobs = (x: number, at: Array<[y: number, deg: number]>): string => {
   const r = 3.6;
   const pointers = at
     .map(([y, deg]) => {
-      const a = (deg * Math.PI) / 180;
+      const a = Sketch.rad(deg);
       const along = (d: number): Point => [x + Math.cos(a) * d, y + Math.sin(a) * d];
       return `M${xy(along(0.8))}L${xy(along(r - 1))}`;
     })
@@ -492,15 +486,15 @@ const QUALIFIERS = {
 const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
   const { w, h, hinge, jaw, open } = SWITCH;
   const [pw, ph] = SWITCH.pane;
-  const a = (-open * Math.PI) / 180;
+  const a = Sketch.rad(-open);
   const tip: Point = [hinge + (jaw - hinge) * Math.cos(a), (jaw - hinge) * Math.sin(a)];
   const q: Qualifier = QUALIFIERS[qualifier];
   return (
     F(box(0, 0, w, h)) +
     pane(0, 0, pw, ph) +
     conductor(`M${-reach} 0H${hinge}`) +
-    show(ON, conductor(`M${hinge} 0H${reach}`)) +
-    show(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
+    marked(ON, conductor(`M${hinge} 0H${reach}`)) +
+    marked(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
     mark(q.d(jaw), q.w)
   );
 };
@@ -527,7 +521,7 @@ const contactor = (): Sketch.Sketch => {
       extra: ' stroke-dasharray="2 1.6"',
     }) +
     path(coil, Sketch.GROUND, Sketch.REST, 1.4) +
-    show(
+    marked(
       ON,
       `<path d="${coil}" fill="${Sketch.KEY}" fill-opacity="0.85" ` +
         `stroke="${Sketch.KEY}" stroke-width="1.4" stroke-linejoin="round" />`,

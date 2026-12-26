@@ -19,8 +19,6 @@ import { Tube } from "@/schematic/tube";
 type Point = Sketch.Point;
 
 const TAU = 2 * Math.PI;
-/** FILLET is the radius where a pipe wall turns into a casing wall. */
-const FILLET = 3;
 const { WALL } = Tube;
 /** SIZE is how much larger than its lines a pump draws, so it reads as a machine. */
 const SIZE = 1.1;
@@ -31,12 +29,6 @@ const UNIT = SIZE / Primitive.BASE_SCALE;
 const VOLUTE = 18;
 /** CASE is the radius of a round casing. */
 const CASE = 17;
-/**
- * LAP is how far a pump's walls and casing run on past each port, in pixels on the
- * screen at any width and scale. A pipe ends half a pixel out of the port, so the pump
- * draws over the end of its pipe with no seam.
- */
-const LAP = 1;
 /** CASING_FILL is how strong a running pump's casing fills, so a driven part stands
  * out from a line at rest. */
 const CASING_FILL = 0.4;
@@ -50,7 +42,7 @@ const CASING = "pluto-pump__casing";
 const ROTOR = "pluto-pump__rotor";
 const WALL_CLASS = "pluto-pump__wall";
 
-const { round: n } = Sketch;
+const { round: n, FILLET } = Sketch;
 const wrap = (a: number): number => a - TAU * Math.round(a / TAU);
 const dist = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -757,7 +749,6 @@ const KINDS = {
 /** KindName names a kind of pump. */
 export type KindName = keyof typeof KINDS;
 
-const ACTIVE = "active";
 const NOMINAL = 0.25;
 
 const measured = (spec: schematic.symbol.Spec, value?: number): number => {
@@ -769,7 +760,7 @@ const measured = (spec: schematic.symbol.Spec, value?: number): number => {
 const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   ease: 0.6,
   speed: (spec, readings) => {
-    const active = readings[ACTIVE];
+    const active = readings[Custom.ACTIVE];
     const rate = readings[Flow.RATE.key];
     if (
       active?.stale ||
@@ -779,7 +770,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
     )
       return undefined;
     if (active == null) return 0;
-    const state = spec.states.find((s) => s.key === ACTIVE);
+    const state = spec.states.find((s) => s.key === Custom.ACTIVE);
     if (state == null || Custom.matched(state, active.value) !== 1) return 0;
     return measured(spec, rate?.value);
   },
@@ -798,13 +789,7 @@ const cycle = ({ attribute, value }: Pump["motion"]): Custom.Cycle => ({
   },
 });
 
-const RUNNING = Custom.whenActive(1);
-
-const CASING_PART: schematic.symbol.Part = {
-  key: "casing",
-  name: "Casing",
-  selectors: [`.${CASING}`],
-};
+const CASING_PART = Sketch.part("casing", "Casing", CASING);
 
 /** MARGIN is the room around a pump's geometry for half its stroke, in pixels. */
 const MARGIN = 1;
@@ -842,9 +827,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
     `<g transform="translate(${n(w / 2)} ${n(h / 2)}) scale(${n(UNIT * 1e4) / 1e4})">` +
     `${pump.markup}</g></svg>`;
   const rotor: schematic.symbol.Part = {
-    key: "rotor",
-    name: kind.rotor,
-    selectors: [`.${ROTOR}`],
+    ...Sketch.part("rotor", kind.rotor, ROTOR),
     ...(pump.pivot == null ? {} : { pivot: at(pump.pivot) }),
   };
   const jet = pump.jet === true;
@@ -868,8 +851,7 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
       {
         key: "running",
         part: rotor.key,
-        when: RUNNING,
-        stroke: Custom.LIT,
+        ...Sketch.LIT_WHILE_ON,
         ...(jet ? { hidden: false } : {}),
       },
     ],
@@ -899,7 +881,7 @@ export const sized = (name: KindName, frame: number): Custom.Sized => {
         right: half("right"),
         bottom: kind.stub === true ? half("bottom") : 0,
       };
-      const lap = n(LAP / px);
+      const lap = n(Sketch.LAP / px);
       const key = `${pipe.left} ${pipe.right} ${pipe.bottom} ${lap}`;
       return cached(key, () =>
         layout(kind, {

@@ -60,8 +60,7 @@ const CLOSED = "pluto-sensor__closed";
  * that fills while the switch is made. */
 const LIGHT = "pluto-sensor__light";
 
-const { round: n, front: F, dot: ring } = Sketch;
-const rad = (deg: number): number => (deg * Math.PI) / 180;
+const { round: n, front: F, dot: ring, rad } = Sketch;
 
 /** path draws d with attrs, each of which has a leading space. */
 const path = (d: string, attrs: string): string => `<path d="${d}"${attrs} />`;
@@ -475,7 +474,7 @@ const lvdt = (): Sketch.Sketch => {
   return {
     shapes:
       B(stub(-10, -20, 0, 20, ["top", "bottom"])) +
-      Sketch.group(` class="${CORE}"`, core) +
+      Sketch.marked(CORE, core) +
       F(Sketch.plate(0, -7.5, 6, 15, 1)) +
       F({
         d: Sketch.rounded(L / 2 + 6, 0, L, 2 * r, 2),

@@ -21,16 +21,6 @@ type Point = Sketch.Point;
 const { WALL } = Tube;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
 const BODY = { x: 18, y: 9.5 };
-/** BORE is how strongly the medium tints a meter's bore: as strongly as it tints the
- * bore of a pipe at rest, so the meter's bore runs on from its pipe's. */
-const BORE = Flow.TINT.rest;
-/**
- * LAP is how far a meter's walls and bore run on past each port, in pixels on the
- * screen at any width and scale. A pipe ends half a pixel out of the port, and its ends
- * look starts a pixel further on, so the meter draws over the end of its pipe with no
- * seam and covers none of the look.
- */
-const LAP = 1;
 
 /** WALL_CLASS marks the walls that hold the medium, and the other strokes in the node's
  * color. */
@@ -345,7 +335,7 @@ const thermal: Kind["draw"] = (pipe) => {
       walls(element, 1, "butt") +
       walls(tube, 4) +
       Sketch.stroke(tube, Sketch.GROUND, 1.6) +
-      walls(tube, 1.6, "round", ` stroke-opacity="${BORE}"`) +
+      walls(tube, 1.6, "round", ` stroke-opacity="${Flow.TINT.rest}"`) +
       Sketch.stroke(coils, Sketch.REST, 1.2) +
       Sketch.head(0, y - 2.5, READING),
     x0: o.ports[0][0] - pipe.lap - WALL / 2,
@@ -696,7 +686,7 @@ export const sized = (
           half: [half(widths[0]), half(widths[1])],
           room: kind.room,
           px,
-          lap: n(LAP / px),
+          lap: n(Sketch.LAP / px),
         });
         const reach = Math.max(...widths) / (2 * px);
         if (upright) {

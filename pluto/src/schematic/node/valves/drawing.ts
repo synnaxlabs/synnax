@@ -50,42 +50,19 @@ const SENSE = 14 * S;
  * scale of 1. A valve sizes to its pipe, so it is one share of L at every width. */
 const PIPE = L / (2 * REACH);
 
-const { round: n } = Sketch;
-
-interface Box {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
-
-const union = (a: Box, b: Box): Box => ({
-  x0: Math.min(a.x0, b.x0),
-  x1: Math.max(a.x1, b.x1),
-  y0: Math.min(a.y0, b.y0),
-  y1: Math.max(a.y1, b.y1),
-});
+const { round: n, rounded, union } = Sketch;
+type Box = Sketch.Box;
 
 const ring = (r: number, cx = 0, cy = 0): string =>
   `M${n(cx - r)} ${n(cy)}A${n(r)} ${n(r)} 0 1 1 ${n(cx + r)} ${n(cy)}` +
   `A${n(r)} ${n(r)} 0 1 1 ${n(cx - r)} ${n(cy)}Z`;
-
-const rounded = (cx: number, cy: number, w: number, h: number, r: number): string => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  const a = `A${n(r)} ${n(r)} 0 0 1`;
-  return (
-    `M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}${a} ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}` +
-    `${a} ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}${a} ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}` +
-    `${a} ${n(x0 + r)} ${n(y0)}Z`
-  );
-};
 
 /** arm is one triangle of the bowtie: its tip at the center, its base l along angle a,
  * in degrees. */
 const arm = (l: number, a: number): string => {
   const [h, t, k] = [l * SLOPE, l * 0.118, 0.45];
   const len = Math.hypot(l, h);
-  const [c, s] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+  const [c, s] = [Math.cos(Sketch.rad(a)), Math.sin(Sketch.rad(a))];
   const p = (x: number, y: number): string => `${n(x * c - y * s)} ${n(x * s + y * c)}`;
   const [ux, uy] = [-l / len, h / len];
   return (
@@ -564,31 +541,10 @@ export interface Valve {
   extra?: Record<string, ActuatorHandle>;
 }
 
-const BODY_PART: schematic.symbol.Part = {
-  key: "body",
-  name: "Body",
-  selectors: [`.${BODY}`],
-};
-
-const ACTUATOR_PART: schematic.symbol.Part = {
-  key: "actuator",
-  name: "Actuator",
-  selectors: [`.${ACTUATOR}`],
-};
-
-const OPEN_PART: schematic.symbol.Part = {
-  key: "open",
-  name: "Open",
-  selectors: [`.${OPEN_CLASS}`],
-};
-
-const SHUT_PART: schematic.symbol.Part = {
-  key: "shut",
-  name: "Shut",
-  selectors: [`.${SHUT_CLASS}`],
-};
-
-const ACTIVE = "active";
+const BODY_PART = Sketch.part("body", "Body", BODY);
+const ACTUATOR_PART = Sketch.part("actuator", "Actuator", ACTUATOR);
+const OPEN_PART = Sketch.part("open", "Open", OPEN_CLASS);
+const SHUT_PART = Sketch.part("shut", "Shut", SHUT_CLASS);
 
 /**
  * travelLooks shows one of the two parts that mark the ends of an actuator's travel,
@@ -596,7 +552,7 @@ const ACTIVE = "active";
  * and driven while it is driven.
  */
 const travelLooks = (rest: string, driven: string): schematic.symbol.Look[] => {
-  const driving = { type: "equals" as const, state: ACTIVE, values: [1] };
+  const driving = Custom.whenActive(1);
   return [
     { key: driven, part: driven, hidden: true },
     { key: `${driven}_driven`, part: driven, when: driving, hidden: false },
@@ -724,7 +680,7 @@ const layout = (
     y: n(((y * k - y0) / h) * 1e6) / 1e6,
   });
   const handles: schematic.symbol.Handle[] = b.ports.map(([a, key]) => {
-    const rad = (a * Math.PI) / 180;
+    const rad = Sketch.rad(a);
     const role = a === 180 ? "in" : a === 0 && b.ports.length === 2 ? "out" : undefined;
     return {
       key: (role != null ? keys[role] : undefined) ?? key,

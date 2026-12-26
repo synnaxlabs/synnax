@@ -56,7 +56,7 @@ const HINGE_X = CABINET_WALL / 2 - 4.5;
 const MOUNT = 10;
 const SCOPE_WIDTH = 1.25;
 
-const at = (v: number): number => Math.round(v * 100) / 100;
+const { round: at } = Sketch;
 
 /** FaceShape is a shape that an outline fills: each closed run of its edge, in pixels
  * of the container, and its fill. */

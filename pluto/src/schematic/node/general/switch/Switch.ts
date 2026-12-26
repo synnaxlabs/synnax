@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import svg from "@/schematic/node/general/switch/Switch.svg?raw";
 
-const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
+const ON = Custom.whenActive(1);
 
 // The track fills while on, and the far knob takes the place of the near one.
 export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({

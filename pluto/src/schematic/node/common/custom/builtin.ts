@@ -14,7 +14,8 @@ import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import type { Reading } from "@/schematic/node/common/custom/motion";
 import { Primitive } from "@/schematic/node/common/primitive";
 
-const ACTIVE = "active";
+/** ACTIVE is the key of the enumeration state of a family. */
+export const ACTIVE = "active";
 
 /** VALUE is the key of the number state of a reading, charge, or position. */
 export const VALUE = "value";

@@ -112,24 +112,11 @@ const flanges = (x: number, a: number): string => {
   return fill(rings[0]) + fill(seam, true) + fill(rings[1]);
 };
 
-/** Extent is how far a part reaches from the point its pipe meets, on each side. */
-interface Extent {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
-
-/** Drawn is a part for one pipe width: its shapes, in pass order, and its extent. */
-export interface Drawn extends Extent, Pick<Sketch.Sketch, "padding"> {
-  shapes: string;
-}
-
 /** Part draws a part on a pipe of half width a, along x, with the pipe meeting it at
  * the origin. */
-type Part = (a: number, px: number, tubes?: Custom.Tubes) => Drawn;
+type Part = (a: number, px: number, tubes?: Custom.Tubes) => Sketch.Sketch;
 
-const around = (a: number, x: number): Extent => ({
+const around = (a: number, x: number): Sketch.Box => ({
   x0: -x,
   x1: x,
   y0: -a - OUT,
@@ -150,7 +137,7 @@ interface ArrestorOptions {
 
 const arrestor =
   ({ elements = 1, heavy = false, hood = false }: ArrestorOptions) =>
-  (a: number, px: number, tubes?: Custom.Tubes): Drawn => {
+  (a: number, px: number, tubes?: Custom.Tubes): Sketch.Sketch => {
     const wall = heavy ? 2 * WALL : WALL;
     // Size the body and its mesh in drawing units. Only the openings follow the pipe.
     const radius = a * px;
@@ -201,7 +188,7 @@ const arrestor =
 /** How far a thermowell reaches past the pipe center by default. */
 export const WELL_TIP = 2;
 
-export const well = (a: number, tip = WELL_TIP): Drawn => ({
+export const well = (a: number, tip = WELL_TIP): Sketch.Sketch => ({
   shapes:
     fill(box(-2.75, 2.75, -a - 7.5, -a - 5, 0.75)) +
     fill(box(-1.25, 1.25, -a - 5.5, tip, 1.25)),
@@ -485,7 +472,7 @@ const PARTS = {
   fireDetonationArrestor: arrestor({ elements: 2, hood: true }),
 } as const satisfies Record<string, Part>;
 
-function spectacle(a: number, px: number, closed: boolean): Drawn {
+function spectacle(a: number, px: number, closed: boolean): Sketch.Sketch {
   const y = -a - 10;
   const solid = closed ? "" : ` class="${Custom.SOLID}"`;
   const paddle =
@@ -507,10 +494,8 @@ export type Kind = keyof typeof PARTS;
 
 /** shapesOf returns the shapes of a part of kind on a pipe of half width a, along x,
  * with the pipe meeting it at the origin. px is the diagram pixels per drawing unit. */
-export const shapesOf = (kind: Kind, a: number, px = 1): Drawn => PARTS[kind](a, px);
-
-/** Port places a handle of a part on one side of its drawing. */
-export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];
+export const shapesOf = (kind: Kind, a: number, px = 1): Sketch.Sketch =>
+  PARTS[kind](a, px);
 
 /**
  * draw returns a part of kind for a pipe of outer width tube. Its drawing centers on
@@ -519,7 +504,7 @@ export type Port = [key: string, side: "left" | "right" | "top" | "bottom"];
  */
 const draw = (
   kind: Kind,
-  ports: readonly Port[],
+  ports: readonly Sketch.Port[],
   tube: number = Tube.DEFAULT_WIDTH,
   scale?: number,
   tubes?: Custom.Tubes,
@@ -529,7 +514,10 @@ const draw = (
   return specOf(PARTS[kind](tube / (2 * px), px, tubes), ports);
 };
 
-const specOf = (sketch: Drawn, ports: readonly Port[]): schematic.symbol.Spec =>
+const specOf = (
+  sketch: Sketch.Sketch,
+  ports: readonly Sketch.Port[],
+): schematic.symbol.Spec =>
   Sketch.createBuiltin(
     Sketch.layoutOnLine(sketch, ports, 1),
     sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
@@ -540,17 +528,17 @@ export const drawWell = (a: number, depth: number): schematic.symbol.Spec =>
   specOf({ ...well(a, depth - a), y1: Math.max(a, depth - a) }, INLINE);
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */
-export const INLINE: readonly Port[] = [
+export const INLINE: readonly Sketch.Port[] = [
   ["1", "left"],
   ["2", "right"],
 ];
 
 /** END places the one handle of a part at the end of a pipe. */
-export const END: readonly Port[] = [["1", "left"]];
+export const END: readonly Sketch.Port[] = [["1", "left"]];
 
 /** Line maps the names of built-in line parts to the kind each draws and its
  * handles. */
-export type Line = Record<string, readonly [Kind, readonly Port[]]>;
+export type Line = Record<string, readonly [Kind, readonly Sketch.Port[]]>;
 
 /** specs returns each part of line drawn for a pipe of the default width. */
 export const specs = <L extends Line>(

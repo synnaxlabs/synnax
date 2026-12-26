@@ -62,16 +62,8 @@ const CASING = "pluto-agitator__casing";
 /** ROTOR marks a mixer's rotor, lit while it runs. */
 const ROTOR = "pluto-agitator__rotor";
 
-const { round: n, polyline, part } = Sketch;
-const rad = (d: number): number => (d * Math.PI) / 180;
+const { round: n, polyline, part, rad, union } = Sketch;
 const TAU = 2 * Math.PI;
-
-const union = (a: Sketch.Box, b: Sketch.Box): Sketch.Box => ({
-  x0: Math.min(a.x0, b.x0),
-  x1: Math.max(a.x1, b.x1),
-  y0: Math.min(a.y0, b.y0),
-  y1: Math.max(a.y1, b.y1),
-});
 
 const boxOf = (pts: Point[], pad: number): Sketch.Box => ({
   x0: Math.min(...pts.map(([x]) => x)) - pad,
@@ -885,18 +877,6 @@ const MIXER: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
 /** KindName names a kind of agitator or mixer. */
 export type KindName = MountName | "rotorStator";
 
-/** round lays out a sketch whose box and handles round alike, so a handle on the edge
- * of the box stays on it. */
-const round = (s: Sketch.Sketch): Sketch.Layout =>
-  Sketch.layout({
-    ...s,
-    x0: n(s.x0),
-    x1: n(s.x1),
-    y0: n(s.y0),
-    y1: n(s.y1),
-    handles: (s.handles ?? []).map(([key, side, p]) => [key, side, [n(p[0]), n(p[1])]]),
-  });
-
 /** Box is the box that an agitator or a mixer keeps, in pixels, and where its handle
  * sits in that box, as a share of its size. */
 export interface Box {
@@ -931,7 +911,7 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
     return cached(key, () => {
       const sketch = mount(hubs, half, lengths);
       const s = kind === "side" ? sideways(sketch) : sketch;
-      const laid = round(s);
+      const laid = Sketch.layout(Sketch.snap(s));
       const looks = Sketch.looksOf(laid.svg, ROLES);
       return Sketch.createBuiltin(laid, { family: "pump", ...looks });
     });
