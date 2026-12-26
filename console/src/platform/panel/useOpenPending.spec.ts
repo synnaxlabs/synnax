@@ -9,9 +9,10 @@
 
 import { panel, type project, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
@@ -35,6 +36,7 @@ describe("Panel.useOpenPending", () => {
   let store: TestStore;
   let old: panel.Panel;
   let pending: Session.Link.Pending;
+  let messages: () => string[];
 
   // The window shows a panel of one project while a table of another project waits.
   beforeEach(async () => {
@@ -47,7 +49,14 @@ describe("Panel.useOpenPending", () => {
     });
     const { key } = await client.tables.create({ project, name: uniqueName("table") });
     pending = { project, resource: table.resourceID(key) };
-    renderHook(() => Panel.useOpenPending(), { wrapper: console.wrapper });
+    const { result } = renderHook(
+      () => {
+        Panel.useOpenPending();
+        return Status.useNotifications().statuses;
+      },
+      { wrapper: console.wrapper },
+    );
+    messages = () => result.current.map(({ message }) => message);
   });
 
   const selectPending = (): void =>
@@ -66,7 +75,7 @@ describe("Panel.useOpenPending", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     expect(tab.resource).toEqual(pending.resource);
     expect(Session.Panel.selectSelected(store.getState())).toEqual(next.key);
-    expect(Session.Link.selectPending(store.getState())).toBeNull();
+    expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull();
     const { root } = await client.panels.retrieve(old.key);
     expect(panel.tabs(root)).toEqual([]);
   });
@@ -79,12 +88,12 @@ describe("Panel.useOpenPending", () => {
     await act(async () => {
       await client.panels.retrieve({ where: panel.visibleTo(pending.project, user) });
     });
-    expect(Session.Link.selectPending(store.getState())).toEqual(pending);
+    expect(store.getState()[Session.Link.SLICE_NAME].pending).toEqual(pending);
     act(() => {
       store.dispatch(Session.Panel.select({ key: next.key }));
     });
     await waitFor(() =>
-      expect(Session.Link.selectPending(store.getState())).toBeNull(),
+      expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull(),
     );
   });
 
@@ -99,5 +108,14 @@ describe("Panel.useOpenPending", () => {
     const key = Session.Panel.selectSelected(store.getState());
     if (key == null) throw new Error("no panel selected");
     expect((await client.panels.retrieve(key)).project).toEqual(pending.project);
+  });
+
+  it("should report a failure and stop waiting", async () => {
+    vi.spyOn(client.users.current, "retrieve").mockRejectedValueOnce(
+      new Error("unreachable"),
+    );
+    selectPending();
+    await waitFor(() => expect(messages()).toEqual(["Failed to open resource"]));
+    expect(store.getState()[Session.Link.SLICE_NAME].pending).toBeNull();
   });
 });

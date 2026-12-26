@@ -90,7 +90,7 @@ describe("Panel.useOpenResource", () => {
     await waitFor(() =>
       expect(Session.Project.selectSelected(store.getState())).toEqual(other.key),
     );
-    expect(Session.Link.selectPending(store.getState())).toEqual({
+    expect(store.getState()[Session.Link.SLICE_NAME].pending).toEqual({
       project: other.key,
       resource: table.resourceID(key),
     });

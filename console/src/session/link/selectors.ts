@@ -26,7 +26,6 @@ const selectInvite = (state: StoreState): Invite | null => state[SLICE_NAME].inv
 
 export const useSelectInvite = (): Invite | null => useSelector(selectInvite);
 
-export const selectPending = (state: StoreState): Pending | null =>
-  state[SLICE_NAME].pending;
+const selectPending = (state: StoreState): Pending | null => state[SLICE_NAME].pending;
 
 export const useSelectPending = (): Pending | null => useSelector(selectPending);
