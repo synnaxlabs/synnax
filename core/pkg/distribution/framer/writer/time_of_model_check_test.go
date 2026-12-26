@@ -241,7 +241,7 @@ func framesAt(
 	var fr frame.Frame
 	for _, k := range keys {
 		key := channel.Key(k)
-		clock := w.Clocks[key]
+		clock := w.Clocks()[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesV(times...))
 		}

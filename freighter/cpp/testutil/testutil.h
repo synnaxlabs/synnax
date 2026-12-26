@@ -10,10 +10,15 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
+#include <deque>
+#include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -90,4 +95,79 @@ private:
     MiddlewareCollector<RQ, RS> mw;
     mutable std::mutex requests_mu;
 };
+
+/// @brief what a ScriptedStream returns and records. The test keeps it while the client
+/// under test owns the stream. Use it on one thread.
+template<typename RQ, typename RS>
+struct Script {
+    /// @brief the responses to return, in order.
+    std::deque<RS> responses;
+    /// @brief the error to return after the last response.
+    x::errors::Error status = ERR_EOF;
+    /// @brief the number of requests to take. A later send returns STREAM_CLOSED.
+    std::size_t takes = std::numeric_limits<std::size_t>::max();
+    /// @brief the requests that the stream took.
+    std::vector<RQ> requests;
+};
+
+/// @brief a stream that plays a Script.
+template<typename RQ, typename RS>
+class ScriptedStream final : public Stream<RQ, RS> {
+    std::shared_ptr<Script<RQ, RS>> script;
+
+public:
+    explicit ScriptedStream(std::shared_ptr<Script<RQ, RS>> script):
+        script(std::move(script)) {}
+
+    std::pair<RS, x::errors::Error> receive() override {
+        RS res;
+        if (!this->read(res)) return {RS(), this->script->status};
+        return {std::move(res), x::errors::NIL};
+    }
+
+    bool read(RS &res) override {
+        if (this->script->responses.empty()) return false;
+        res = std::move(this->script->responses.front());
+        this->script->responses.pop_front();
+        return true;
+    }
+
+    x::errors::Error send(RQ &request) const override {
+        if (this->script->requests.size() == this->script->takes) return STREAM_CLOSED;
+        this->script->requests.push_back(request);
+        return x::errors::NIL;
+    }
+
+    void close_send() override {}
+
+    void cancel() override {}
+};
+
+/// @brief a stream transport that opens the one stream it is given.
+template<typename RQ, typename RS>
+class StreamClient final : public freighter::StreamClient<RQ, RS> {
+    std::unique_ptr<Stream<RQ, RS>> next;
+
+public:
+    explicit StreamClient(std::unique_ptr<Stream<RQ, RS>> stream):
+        next(std::move(stream)) {}
+
+    void use(std::shared_ptr<Middleware>) override {}
+
+    std::pair<std::unique_ptr<Stream<RQ, RS>>, x::errors::Error>
+    stream(const std::string &) override {
+        if (this->next == nullptr)
+            throw std::runtime_error("mock stream client has no stream left!");
+        return {std::move(this->next), x::errors::NIL};
+    }
+};
+
+/// @returns a transport whose one stream plays script.
+template<typename RQ, typename RS>
+std::unique_ptr<StreamClient<RQ, RS>>
+scripted_client(std::shared_ptr<Script<RQ, RS>> script) {
+    return std::make_unique<StreamClient<RQ, RS>>(
+        std::make_unique<ScriptedStream<RQ, RS>>(std::move(script))
+    );
+}
 }

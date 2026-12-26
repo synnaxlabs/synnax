@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -56,12 +57,12 @@ func (rp *repairer) checkFiles() error {
 // listUnnamed lists each old data file left without a segment. Several segments can
 // name one file, including records that the repair put back from parts.
 func (rp *repairer) listUnnamed() error {
-	keys, err := rp.keyDirs()
+	keys, err := names.ListDirs(rp.fs)
 	if err != nil {
 		return err
 	}
 	for _, key := range keys {
-		infos, err := rp.fs.List(keyToDirName(key))
+		infos, err := rp.fs.List(names.Dir(key))
 		if err != nil {
 			return err
 		}
@@ -83,7 +84,7 @@ func (rp *repairer) listUnnamed() error {
 			files.Remove(seg.File)
 		}
 		for _, file := range slices.Sorted(maps.Keys(files)) {
-			rp.rep.Unnamed = append(rp.rep.Unnamed, dataFileName(key, 0, file))
+			rp.rep.Unnamed = append(rp.rep.Unnamed, names.Data(key, 0, file))
 		}
 	}
 	return nil
@@ -136,7 +137,7 @@ func (rp *repairer) setAside(key ChannelKey, seg state.Segment, reason string) e
 	if seg.File != 0 {
 		o.size = int64(seg.Length)
 	} else {
-		o.aside = unrecoveredFile(info.Name())
+		o.aside = names.IsUnrecovered(info.Name())
 	}
 	rp.unrecover(o, reason)
 	if _, _, ok := rp.state.ReplaySegment(seg.ID); !ok {
@@ -152,12 +153,12 @@ func (rp *repairer) openSegment(
 	segment uint64,
 	file uint16,
 ) (xfs.File, error) {
-	name := dataFileName(key, segment, file)
+	name := names.Data(key, segment, file)
 	f, err := rp.fs.Open(name, os.O_RDONLY)
 	if file != 0 || !errors.Is(err, os.ErrNotExist) {
 		return f, err
 	}
-	return rp.fs.Open(name+unrecoveredSuffix, os.O_RDONLY)
+	return rp.fs.Open(name+names.UnrecoveredSuffix, os.O_RDONLY)
 }
 
 // readCommitted checks old data whenever the state has its Check record, even when
@@ -174,7 +175,8 @@ func (rp *repairer) readCommitted(
 		return rp.checked, nil
 	}
 	var err error
-	com.Checks, err = new(segmentHandles).loadChecks(rp.fs, checkName(key, seg.ID), com)
+	file := names.Check(key, seg.ID)
+	com.Checks, err = new(segmentHandles).loadChecks(rp.fs, file, com)
 	if err != nil {
 		return com, errors.Wrapf(err, "key %d", key)
 	}
@@ -272,12 +274,12 @@ func (rp *repairer) statSegment(
 	segment uint64,
 	file uint16,
 ) (os.FileInfo, error) {
-	name := dataFileName(key, segment, file)
+	name := names.Data(key, segment, file)
 	info, err := rp.fs.Stat(name)
 	if file != 0 || !errors.Is(err, os.ErrNotExist) {
 		return info, err
 	}
-	return rp.fs.Stat(name + unrecoveredSuffix)
+	return rp.fs.Stat(name + names.UnrecoveredSuffix)
 }
 
 // dropMissing takes each segment of segs whose file is gone out of segs and the state,

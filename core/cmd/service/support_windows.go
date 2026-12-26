@@ -14,15 +14,9 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
-
-// readLog returns the end of the log in the file at path, up to limit bytes.
-func readLog(path string, limit int) ([]byte, error) {
-	return installation.ReadLog(path, limit)
-}
 
 // answerData gives c a hidden flag that sends what read returns to the pipe with an ID,
 // and nowhere else. The management tool then saves the bytes with the rights of its

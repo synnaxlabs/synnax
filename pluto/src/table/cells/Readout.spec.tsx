@@ -23,7 +23,6 @@ import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { Value } from "@/vis/value";
 import { value } from "@/vis/value/aether";
 
 const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
@@ -228,10 +227,11 @@ describe("Cell.Readout", () => {
     });
 
     it("should place its value at its location only while visible", async () => {
-      const valueLocation = location.TOP_RIGHT;
-      expect((await stateOf({ valueLocation })).location).toEqual(location.CENTER);
-      const visible = await stateOf({ visible: true, valueLocation });
-      expect(visible.location).toEqual(valueLocation);
+      const config = { location: location.TOP_RIGHT };
+      expect((await stateOf({}, config)).location).toEqual(location.CENTER);
+      const visible = await stateOf({ visible: true }, config);
+      expect(visible.location).toEqual(location.TOP_RIGHT);
+      expect((await stateOf({ visible: true })).location).toEqual(location.CENTER_LEFT);
     });
 
     it("should leave no room for units while visible", async () => {
@@ -327,40 +327,17 @@ describe("Cell.Readout", () => {
       const { cell, bar, footer, strip } = await renderRedline({
         redline: REDLINE,
         rollingAverage: 4,
+        stalenessTimeout: TimeSpan.seconds(2).nanoseconds,
       });
       expect(bar).not.toBeNull();
       expect(footer).toBeGreaterThan(0);
       expect(strip?.scale).toEqual(REDLINE);
+      expect(strip?.stalenessTimeout).toBe(TimeSpan.seconds(2).nanoseconds);
       expect(strip?.source).toEqual(
-        Value.numberSource({ channel: 7, rollingAverage: 4 }),
+        telem.streamChannelValue({ channel: 7, rollingAverage: 4 }),
       );
       expect(cell?.style.backgroundColor).toBe("");
     });
-
-    it("should tell the bar once its value went stale", async () => {
-      CapturingBandStrip.states.length = 0;
-      const samples = new OldSampleFactory();
-      const stalenessTimeout = TimeSpan.seconds(1).nanoseconds;
-      await renderLiveReadout(7, { redline: REDLINE, stalenessTimeout }, [samples]);
-      await expect
-        .poll(
-          () => {
-            samples.send();
-            return CapturingBandStrip.states.at(-1)?.stale;
-          },
-          { timeout: 5000 },
-        )
-        .toBe(true);
-    });
-  });
-
-  // A cell with no data stays blank, as a readout with no data does not.
-  it("should send an empty placeholder to the worker", async () => {
-    const before = CapturingValue.states.length;
-    renderReadout({});
-    await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(before));
-    for (const state of CapturingValue.states.slice(before))
-      expect(state.placeholder ?? "").toBe("");
   });
 
   it("should send the theme warning color with no staleness color", async () => {
@@ -371,14 +348,14 @@ describe("Cell.Readout", () => {
     );
   });
 
-  it("should send and repaint its named text, fill, and staleness colors", async () => {
+  it("should send and repaint its named text and staleness colors", async () => {
     const client = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: { [CapturingValue.TYPE]: CapturingValue },
     });
-    const [text, fill, stale] = await Promise.all(
-      ["#111111", "#222222", "#333333"].map(
+    const [text, stale] = await Promise.all(
+      ["#111111", "#333333"].map(
         async (light) =>
           await client.colors.create({ name: `value-${id.create()}`, light }),
       ),
@@ -391,11 +368,11 @@ describe("Cell.Readout", () => {
               {...table.readoutCellConfigZ.parse({
                 variant: "readout",
                 textColor: { type: "named", key: text.key },
-                fillColor: { type: "named", key: fill.key },
                 stalenessColor: { type: "named", key: stale.key },
               })}
               cellKey="c1"
               box={box.construct(0, 0, 100, 20)}
+              fill={xcolor.construct("#222222")}
               selected={false}
               editable={false}
               onSelect={vi.fn()}
@@ -421,60 +398,19 @@ describe("Cell.Readout", () => {
       expect(sent()).toEqual(hexes(["#111111", "#222222", "#333333"])),
     );
     await Promise.all(
-      [text, fill, stale].map(
+      [text, stale].map(
         async ({ key }, i) =>
           await client.colors.dispatch(
             key,
             color.set({
               path: ["light"],
-              value: xcolor.construct(["#444444", "#555555", "#666666"][i]),
+              value: xcolor.construct(["#444444", "#666666"][i]),
             }),
           ),
       ),
     );
     await waitFor(() =>
-      expect(sent()).toEqual(hexes(["#444444", "#555555", "#666666"])),
+      expect(sent()).toEqual(hexes(["#444444", "#222222", "#666666"])),
     );
-  });
-});
-
-describe("Cells.Text", () => {
-  it("should fill with its named color and repaint when the color changes", async () => {
-    const client = createTestClient();
-    const wrapper = await createAsyncSynnaxWrapper({ client });
-    const named = await client.colors.create({
-      name: `fill-${id.create()}`,
-      light: "#123456",
-    });
-    const { container } = render(
-      <table>
-        <tbody>
-          <tr>
-            <Cell.Text
-              {...table.textCellConfigZ.parse({
-                variant: "text",
-                value: "A",
-                fillColor: { type: "named", key: named.key },
-              })}
-              cellKey="c1"
-              box={box.construct(0, 0, 100, 20)}
-              selected={false}
-              editable={false}
-              onSelect={vi.fn()}
-              onChange={vi.fn()}
-            />
-          </tr>
-        </tbody>
-      </table>,
-      { wrapper },
-    );
-    const fill = (): string | undefined =>
-      container.querySelector<HTMLElement>("#c1")?.style.backgroundColor;
-    await waitFor(() => expect(fill()).toBe("rgb(18, 52, 86)"));
-    await client.colors.dispatch(
-      named.key,
-      color.set({ path: ["light"], value: xcolor.construct("#654321") }),
-    );
-    await waitFor(() => expect(fill()).toBe("rgb(101, 67, 33)"));
   });
 });

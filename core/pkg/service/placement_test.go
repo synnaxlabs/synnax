@@ -18,12 +18,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
@@ -41,6 +43,8 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		lp   lineplot.LinePlot
 		lg   log.Log
 		tb   table.Table
+		sym  symbol.Symbol
+		flow icd.ICD
 	)
 
 	BeforeAll(func(ctx SpecContext) {
@@ -70,9 +74,33 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Log.NewWriter(tx).Create(ctx, &lg)
 		})).To(Succeed())
-		tb = table.Table{Name: "Table", Project: &proj.Key, Group: &g.Key}
+		tb = defaults.Fill(
+			table.Table{Name: "Table", Project: &proj.Key, Group: &g.Key},
+		)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
+		})).To(Succeed())
+		valves := group.Group{
+			Name:   "Valves",
+			Scope:  resource.TypeSchematicSymbol,
+			Parent: new(project.ResourceID(proj.Key)),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Group.NewWriter(tx).Create(ctx, &valves)
+		})).To(Succeed())
+		sym = defaults.Fill(symbol.Symbol{
+			Name: "Relief valve",
+			Data: symbol.Spec{
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+			},
+			Group: &valves.Key,
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Schematic.Symbol.NewWriter(tx).Create(ctx, &sym)
+		})).To(Succeed())
+		flow = icd.ICD{Name: "Flow meter", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.ICD.NewWriter(tx).Create(ctx, &flow)
 		})).To(Succeed())
 		pn := panel.Panel{Name: "Panel", Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -97,6 +125,8 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		Entry("line plot", func() resource.ID { return lp.ResourceID() }),
 		Entry("log", func() resource.ID { return lg.ResourceID() }),
 		Entry("table", func() resource.ID { return tb.ResourceID() }),
+		Entry("symbol", func() resource.ID { return sym.ResourceID() }),
+		Entry("ICD", func() resource.ID { return flow.ResourceID() }),
 	)
 
 	It("Should leave the placement out of every member of a project bundle", func(

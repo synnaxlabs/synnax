@@ -7,18 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { color as clientColor, DataType, table } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, id, scheduler, xy } from "@synnaxlabs/x";
-import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type border, box, color, id, scheduler, xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -111,6 +122,7 @@ describe("Table", () => {
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
+      controlled: true,
     });
     const project = await client.projects.create({ name: "center" });
     // A value cell, not a text cell: value is the variant that draws on the
@@ -181,6 +193,15 @@ describe("Table", () => {
   // call on the upper2d canvas carries the box the cell last drew at.
   const lastCellBox = (): box.Box => lastScissor().args[0] as box.Box;
 
+  const drawnAt = (): xy.XY => {
+    const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
+    if (set == null) throw new Error("no cell draw was recorded");
+    // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
+    const [kx, , , ky, tx, ty] = set.args as number[];
+    const { x, y } = box.topLeft(lastCellBox());
+    return { x: kx * x + tx, y: ky * y + ty };
+  };
+
   const expectPlacement = async (
     frame: () => HTMLElement,
     offset: xy.XY,
@@ -190,9 +211,10 @@ describe("Table", () => {
       expect(offsetOf(frame().style.transform)).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
-      expect(box.topLeft(b)).toEqual(
-        xy.translate(offset, { x: Indicator.SIZE, y: Indicator.SIZE }),
-      );
+      const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
+      expect(drawnAt()).toEqual(xy.translate(offset, origin));
+      // The cell keeps its box while the table moves, so it does not render again.
+      expect(box.topLeft(b)).toEqual(origin);
       expect(box.dims(b)).toEqual({ width: COL_SIZE, height: rowSize });
     });
 
@@ -251,15 +273,6 @@ describe("Table", () => {
 
   describe("scrolling", () => {
     const ORIGIN: xy.XY = { x: Indicator.SIZE, y: Indicator.SIZE };
-
-    const drawnAt = (): xy.XY => {
-      const set = recorder.upper2d.raw.calls.findLast((c) => c.op === "setTransform");
-      if (set == null) throw new Error("no cell draw was recorded");
-      // The recorder's device pixel ratio is 1, so the matrix maps drawing units.
-      const [kx, , , ky, tx, ty] = set.args as number[];
-      const { x, y } = box.topLeft(lastCellBox());
-      return { x: kx * x + tx, y: ky * y + ty };
-    };
 
     const scrollTo = (scroller: () => HTMLElement, to: xy.XY): void => {
       const el = scroller();
@@ -518,12 +531,178 @@ describe("Table", () => {
     });
   });
 
+  describe("cell format", () => {
+    const SOLID = table.lineZ.parse({});
+    const THICK = table.lineZ.parse({ width: 3 });
+    const RED = { type: "fixed", value: color.construct("#ff0000") } as const;
+    const EDGES = { left: SOLID, right: SOLID, top: SOLID };
+
+    interface CellInput extends Partial<Pick<table.Cell, "fillColor" | "borders">> {
+      config: z.input<typeof table.cellConfigZ>;
+    }
+
+    const createReadout = async () => {
+      const { key: channel } = await client.channels.create({
+        name: `format_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      return { variant: "readout", channel, units: "psi" } as const;
+    };
+
+    const HEADER: CellInput = { config: { variant: "text", value: "Tank" } };
+
+    // Creates a table from a grid of cells, and renders it while it is edited.
+    const renderGrid = async (grid: CellInput[][]) => {
+      const project = await client.projects.create({ name: id.create() });
+      const created = await client.tables.create({
+        project: project.key,
+        name: "format",
+        rows: grid.map((cells, y) => ({
+          key: `r${y}`,
+          size: 40 + y,
+          cells: cells.map((cell, x) => ({ key: `${y}-${x}`, borders: {}, ...cell })),
+        })),
+        columns: grid[0].map((_, x) => ({ key: `c${x}`, size: 90 + x })),
+      });
+      await loadTable(wrapper, created.key);
+      const { container } = render(
+        <Table.Suspended tableKey={created.key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const retrieve = async () => await client.tables.retrieve(created.key);
+      return {
+        container,
+        retrieve,
+        add: async (axis: "row" | "col"): Promise<table.Table> => {
+          const button = await waitFor(() => {
+            const el = container.querySelector(
+              `.pluto-table-frame__add-${axis} button`,
+            );
+            if (el == null) throw new Error("the control did not render");
+            return el;
+          });
+          const lines = axis === "row" ? "rows" : "columns";
+          fireEvent.click(button);
+          return await waitFor(async () => {
+            const next = await retrieve();
+            expect(next[lines]).toHaveLength(created[lines].length + 1);
+            return next;
+          });
+        },
+      };
+    };
+
+    const drawn = ({ borders }: table.Cell): table.Borders =>
+      Object.fromEntries(Object.entries(borders).filter(([, line]) => line != null));
+
+    it("should add a row like the last one, with no text and no channel", async () => {
+      const config = await createReadout();
+      const { add } = await renderGrid([
+        [HEADER, HEADER],
+        [{ ...HEADER, fillColor: RED, borders: EDGES }, { config }],
+      ]);
+      const { rows } = await add("row");
+      expect(rows[2].size).toBe(rows[1].size);
+      const [text, readout] = rows[2].cells;
+      expect(text).toMatchObject({ config: { variant: "text", value: "" } });
+      expect(text.fillColor).toEqual(RED);
+      expect(drawn(text)).toEqual({ left: SOLID, right: SOLID });
+      expect(readout.config).toMatchObject({ ...config, channel: 0 });
+    });
+
+    it("should add a column like the last one", async () => {
+      const config = await createReadout();
+      const { add } = await renderGrid([
+        [HEADER, { ...HEADER, borders: { bottom: THICK, left: SOLID } }],
+        [HEADER, { config, fillColor: RED }],
+      ]);
+      const { rows, columns } = await add("col");
+      expect(columns[2].size).toBe(columns[1].size);
+      const [header, readout] = rows.map(({ cells }) => cells[2]);
+      expect(drawn(header)).toEqual({ bottom: THICK });
+      expect(readout).toMatchObject({ config: { ...config, channel: 0 } });
+      expect(readout.fillColor).toEqual(RED);
+    });
+
+    it("should move the outer line to a new last row and column", async () => {
+      const grid = [
+        [HEADER, { ...HEADER, borders: { right: THICK } }],
+        [
+          { ...HEADER, borders: { bottom: THICK } },
+          { ...HEADER, borders: { right: THICK, bottom: THICK } },
+        ],
+      ];
+      const { add } = await renderGrid(grid);
+      const bordersOf = (t: table.Table) => t.rows.map((r) => r.cells.map(drawn));
+      expect(bordersOf(await add("row"))).toEqual([
+        [{}, { right: THICK }],
+        [{}, { right: THICK }],
+        [{ bottom: THICK }, { right: THICK, bottom: THICK }],
+      ]);
+      expect(bordersOf(await add("col"))).toEqual([
+        [{}, {}, { right: THICK }],
+        [{}, {}, { right: THICK }],
+        [{ bottom: THICK }, { bottom: THICK }, { right: THICK, bottom: THICK }],
+      ]);
+    });
+
+    it("should leave the line under a lone header in place", async () => {
+      const { add } = await renderGrid([[{ ...HEADER, borders: { bottom: THICK } }]]);
+      const { rows } = await add("row");
+      expect(rows.map(({ cells }) => drawn(cells[0]))).toEqual([{ bottom: THICK }, {}]);
+    });
+
+    it("should leave the line beside a lone column in place", async () => {
+      const { add } = await renderGrid([[{ ...HEADER, borders: { right: THICK } }]]);
+      const { rows } = await add("col");
+      expect(rows[0].cells.map(drawn)).toEqual([{ right: THICK }, {}]);
+    });
+
+    it("should repaint a cell when its named fill changes", async () => {
+      const named = await client.colors.create({ name: id.create(), light: "#123456" });
+      const { container } = await renderGrid([
+        [{ ...HEADER, fillColor: { type: "named", key: named.key } }],
+      ]);
+      const fill = (): string | undefined =>
+        container.querySelector<HTMLElement>("[id='0-0']")?.style.backgroundColor;
+      await waitFor(() => expect(fill()).toBe("rgb(18, 52, 86)"));
+      await client.colors.dispatch(
+        named.key,
+        clientColor.set({ path: ["light"], value: color.construct("#654321") }),
+      );
+      await waitFor(() => expect(fill()).toBe("rgb(101, 67, 33)"));
+    });
+
+    it("should keep a line when its named color is deleted", async () => {
+      const named = await client.colors.create({ name: id.create(), light: "#123456" });
+      const bottom = { ...THICK, color: { type: "named", key: named.key } } as const;
+      const { container, retrieve } = await renderGrid([
+        [{ ...HEADER, borders: { bottom } }],
+      ]);
+      const line = (): string | null | undefined =>
+        container
+          .querySelector(".pluto-table-borders__line:not([class*='--grid'])")
+          ?.getAttribute("style");
+      await waitFor(() => expect(line()).toBe("--pluto-table-line: #123456;"));
+      await client.colors.delete(named.key);
+      await waitFor(async () => {
+        const [{ cells }] = (await retrieve()).rows;
+        expect(cells[0].borders.bottom?.color).toEqual({
+          type: "fixed",
+          value: color.construct("#123456"),
+        });
+      });
+      expect(line()).toBe("--pluto-table-line: #123456;");
+    });
+  });
+
   describe("corner radius", () => {
+    const SQUARE = { topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 };
     const corner = (name: keyof border.Radius): Record<string, number> => ({
-      topLeft: 0,
-      topRight: 0,
-      bottomRight: 0,
-      bottomLeft: 0,
+      ...SQUARE,
       [name]: RADIUS,
     });
 
@@ -574,7 +753,7 @@ describe("Table", () => {
     // bottom-right cell as the only data cell at a corner.
     it("rounds only the bottom-right cell when the indicators are shown", async () => {
       const radii = await renderGrid("indicated", 2, 2, true);
-      expect(radii).toEqual([undefined, undefined, undefined, corner("bottomRight")]);
+      expect(radii).toEqual([SQUARE, SQUARE, SQUARE, corner("bottomRight")]);
     });
 
     it("rounds all four corners when the indicators are hidden", async () => {
@@ -587,6 +766,82 @@ describe("Table", () => {
         undefined,
         corner("bottomRight"),
       ]);
+    });
+  });
+
+  describe("renders", () => {
+    const INDICES = [0, 1, 2];
+
+    const Source = (): ReactElement => {
+      const haul = Haul.useContext();
+      const items = [Cell.createHaulItem("readout")];
+      return <button onClick={() => haul?.start(Haul.ZERO_ITEM, items)}>Drag</button>;
+    };
+
+    // The table hides its indicators, so all four of its corners are round. Returns the
+    // keys of the cells that render for each new set of props.
+    const renderCounted = async (props: Partial<Table.TableProps>) => {
+      const project = await client.projects.create({ name: "renders" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "renders_table",
+        rows: INDICES.map((y) => ({
+          size: ROW_SIZE,
+          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant: "text" } })),
+        })),
+        columns: INDICES.map(() => ({ size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
+      const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
+      const element = (props: Partial<Table.TableProps>): ReactElement => (
+        <Haul.Provider>
+          <Source />
+          <Table.Suspended tableKey={tableKey}>
+            <Table.Table visible showIndicators={false} {...props} />
+          </Table.Suspended>
+        </Haul.Provider>
+      );
+      const { rerender } = render(element(props), { wrapper });
+      await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      return (next: Partial<Table.TableProps>): string[] => {
+        cell.mockClear();
+        rerender(element(next));
+        return rendered();
+      };
+    };
+
+    it.each([false, true])(
+      "should render only the cells that the selection takes or leaves with editable %s",
+      async (editable) => {
+        const props = {
+          editable,
+          showIndicators: editable,
+          onSelectionChange: vi.fn(),
+        };
+        const rerender = await renderCounted({ ...props, selected: ["11"] });
+        expect(rerender({ ...props, selected: ["12"] })).toEqual(["11", "12"]);
+      },
+    );
+
+    it("should render no cell when the table moves in its container", async () => {
+      const rerender = await renderCounted({ centered: false });
+      expect(rerender({ centered: true })).toEqual([]);
+    });
+
+    it("should render no cell while a cell type drags over the table", async () => {
+      await renderCounted({ editable: true, onChangeVariant: vi.fn() });
+      const cell = vi.mocked(Cell.REGISTRY.text.Cell);
+      cell.mockClear();
+      fireEvent.click(screen.getByText("Drag"));
+      ["00", "11"].forEach((key, x) => {
+        const el = document.getElementById(key);
+        assertDefined(el);
+        fireEvent.dragEnter(el);
+        fireEvent.dragOver(el, { screenX: x });
+        expect(document.querySelectorAll(".pluto-table-drop__target")).toHaveLength(1);
+      });
+      expect(cell).not.toHaveBeenCalled();
     });
   });
 
@@ -756,6 +1011,24 @@ describe("Table", () => {
       expect(c.container.querySelector(".pluto-table-frame__move-source")).toBeNull();
     });
 
+    it("should slide the lines of a row to preview where it lands", async () => {
+      const tableKey = await createGrid();
+      const path = ["rows", "r0", "cells", "00", "borders", "top"];
+      const value = table.lineZ.parse({ width: 4 });
+      await client.tables.dispatch(tableKey, [
+        table.resizeRow({ key: "r1", size: 50 }),
+        { type: "set", set: { path, value, guards: [] } },
+      ]);
+      const c = await renderGrid(tableKey, true);
+      const lineY = (): string | null | undefined =>
+        c.container.querySelector("line[stroke-width='4']")?.getAttribute("y1");
+      // An outer line sits inside the table. An inner one is centered on its edge.
+      expect(lineY()).toBe("2");
+      press(c.getByText("1"), { x: 5, y: 60 });
+      await frame();
+      expect(lineY()).toBe("50");
+    });
+
     it("should hold the landing while the pressed indicator slides", async () => {
       const tableKey = await createGrid();
       const c = await renderGrid(tableKey, true);
@@ -858,13 +1131,17 @@ describe("Table", () => {
       await expectStored(tableKey, [CELLS[2], CELLS[0], CELLS[1]]);
     });
 
-    it("should drop a move when the pointer is cancelled", async () => {
+    it.each([
+      ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+      ["a lost pointer", () => fireEvent.pointerCancel(window, at({ x: 200, y: 5 }))],
+    ])("should drop a move on %s", async (_, cancel) => {
       const tableKey = await createGrid();
       const onSelectionChange = vi.fn();
       const c = await renderGrid(tableKey, true, onSelectionChange);
       press(c.getByText("A"), { x: 200, y: 5 });
       await frame();
-      fireEvent.pointerCancel(window, at({ x: 200, y: 5 }));
+      cancel();
+      fireEvent.pointerUp(window, at({ x: 200, y: 5 }));
       expect(c.container.querySelector(".pluto-table-frame--moving")).toBeNull();
       expect(onSelectionChange).not.toHaveBeenCalled();
       await expectStored(tableKey, CELLS);
@@ -987,6 +1264,283 @@ describe("Table", () => {
       expect(c.container.querySelector(".pluto-table-frame--moving")).toBeNull();
       release({ x: 200, y: 5 });
       await expectStored(tableKey, CELLS);
+    });
+  });
+
+  describe("selecting cells", () => {
+    const BINDINGS = { [Table.SELECT_ALL_COMMAND]: ["Mod+A"] };
+
+    // renderSelectable renders a table of four rows and three columns that keeps its
+    // selection. The cell in column b of row 2 has the key b2.
+    const renderSelectable = async () => {
+      const project = await client.projects.create({ name: "select" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "select_table",
+        rows: [1, 2, 3, 4].map((y) => ({
+          key: `r${y}`,
+          size: ROW_SIZE,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: ["a", "b", "c"].map((x) => ({ key: x, size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const onSelectionChange = vi.fn();
+      const Stateful = (): ReactElement => {
+        const [selected, setSelected] = useState<string[]>([]);
+        onSelectionChange.mockImplementation(setSelected);
+        return (
+          <Table.Table
+            editable
+            visible
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+          />
+        );
+      };
+      const c = render(
+        <Shortcut.Provider bindings={BINDINGS} os="Linux">
+          <Table.Suspended tableKey={tableKey}>
+            <Stateful />
+          </Table.Suspended>
+        </Shortcut.Provider>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a1")).toBeTruthy());
+      const press = (key: string, init: KeyboardEventInit = {}): void => {
+        fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
+      };
+      const expectSelected = (...cells: string[]): void =>
+        expect(onSelectionChange).toHaveBeenLastCalledWith(cells);
+      return { ...c, press, expectSelected, onSelectionChange };
+    };
+
+    const SHIFT = { shiftKey: true };
+
+    it("should grow and shrink the block with Shift and the arrow keys", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b2"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("b2", "c2", "b3", "c3");
+      c.press("ArrowLeft", SHIFT);
+      c.press("ArrowLeft", SHIFT);
+      c.expectSelected("a2", "b2", "a3", "b3");
+    });
+
+    it("should start a new block after a click on the same cell", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a1", "a2");
+    });
+
+    it("should stop the block at the edge of the table", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.onSelectionChange.mockClear();
+      c.press("ArrowUp", SHIFT);
+      expect(c.onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should move from the anchor on an arrow key without Shift", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell a1"));
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowRight", SHIFT);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+
+    it("should extend a row by whole rows", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      c.press("ArrowDown", SHIFT);
+      c.expectSelected("a2", "b2", "c2", "a3", "b3", "c3");
+    });
+
+    it("should keep the anchor through several Shift clicks on row numbers", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("2"));
+      fireEvent.click(c.getByText("4"), SHIFT);
+      fireEvent.click(c.getByText("1"), SHIFT);
+      c.expectSelected("a1", "b1", "c1", "a2", "b2", "c2");
+    });
+
+    it("should select whole columns from a cell to a Shift click on a letter", async () => {
+      const c = await renderSelectable();
+      fireEvent.click(c.getByText("cell b3"));
+      fireEvent.click(c.getByText("C"), SHIFT);
+      c.expectSelected("b1", "c1", "b2", "c2", "b3", "c3", "b4", "c4");
+    });
+
+    it("should select every cell on Mod+A from anywhere in the tab", async () => {
+      const c = await renderSelectable();
+      expect(document.activeElement).toBe(document.body);
+      c.press("a", { code: "KeyA", ctrlKey: true });
+      expect(c.onSelectionChange.mock.lastCall?.[0]).toHaveLength(12);
+      c.press("ArrowDown");
+      c.expectSelected("a2");
+    });
+  });
+
+  describe("resizing rows and columns", () => {
+    const at = (p: number) => ({
+      pointerId: 1,
+      button: 0,
+      isPrimary: true,
+      clientX: p,
+      clientY: p,
+    });
+
+    const press = async (handle: HTMLElement, by: number): Promise<void> => {
+      fireEvent.pointerDown(handle, at(300));
+      fireEvent.pointerMove(window, at(300 + by));
+      await act(scheduler.nextFrame);
+    };
+
+    const drag = async (handle: HTMLElement, by: number): Promise<void> => {
+      await press(handle, by);
+      fireEvent.pointerUp(window, at(300 + by));
+    };
+
+    const renderSizes = async (selected: string[]) => {
+      const project = await client.projects.create({ name: "resize" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "resize_table",
+        rows: [40, 60, 80].map((size, y) => ({
+          key: `r${y}`,
+          size,
+          cells: ["a", "b", "c"].map((x) => ({
+            key: `${x}${y}`,
+            config: { variant: "text" as const, value: `cell ${x}${y}` },
+          })),
+        })),
+        columns: [100, 200, 50].map((size, x) => ({ key: `c${x}`, size })),
+      });
+      await loadTable(wrapper, tableKey);
+      const c = render(
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      await waitFor(() => expect(c.getByText("cell a0")).toBeTruthy());
+      const expectSizes = async (columns: number[], rows: number[]): Promise<void> =>
+        await waitFor(async () => {
+          const stored = await client.tables.retrieve({ key: tableKey });
+          expect(stored.columns.map(({ size }) => size)).toEqual(columns);
+          expect(stored.rows.map(({ size }) => size)).toEqual(rows);
+        });
+      const width = (): string | undefined =>
+        c.container.querySelector<HTMLElement>(".pluto-table")?.style.width;
+      return { ...c, tableKey, expectSizes, width };
+    };
+
+    const A_AND_B = ["a0", "a1", "a2", "b0", "b1", "b2"];
+    const ROWS_1_AND_2 = ["a0", "b0", "c0", "a1", "b1", "c1"];
+
+    it.each(["A", "B"])(
+      "should grow the selected columns together by the drag of column %s",
+      async (column) => {
+        const c = await renderSizes(A_AND_B);
+        await drag(c.getByLabelText(`Resize column ${column}`), 60);
+        await c.expectSizes([120, 240, 50], [40, 60, 80]);
+      },
+    );
+
+    it("should grow the selected rows together by the drag", async () => {
+      const c = await renderSizes(ROWS_1_AND_2);
+      await drag(c.getByLabelText("Resize row 2"), 50);
+      await c.expectSizes([100, 200, 50], [60, 90, 80]);
+    });
+
+    it("should stop the group when its smallest column reaches the floor", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column B"), -290);
+      await c.expectSizes([32, 64, 50], [40, 60, 80]);
+    });
+
+    it("should resize one column alone when it is not selected", async () => {
+      const c = await renderSizes(A_AND_B);
+      await drag(c.getByLabelText("Resize column C"), 30);
+      await c.expectSizes([100, 200, 80], [40, 60, 80]);
+    });
+
+    it("should send one resize, on the release, however long the drag takes", async () => {
+      const c = await renderSizes(A_AND_B);
+      const send = spyOnSend(client);
+      await press(c.getByLabelText("Resize column A"), 20);
+      fireEvent.pointerMove(window, at(360));
+      await act(scheduler.nextFrame);
+      expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(0);
+      fireEvent.pointerUp(window, at(360));
+      await c.expectSizes([120, 240, 50], [40, 60, 80]);
+      expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(1);
+    });
+
+    it.each([
+      ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+      ["a lost pointer", () => fireEvent.pointerCancel(window, at(350))],
+    ])("should go back on %s and leave nothing to undo", async (_, cancel) => {
+      const c = await renderSizes(A_AND_B);
+      const before = c.width();
+      await press(c.getByLabelText("Resize column A"), 50);
+      await waitFor(() => expect(c.width()).not.toBe(before));
+      cancel();
+      fireEvent.pointerUp(window, at(350));
+      await waitFor(() => expect(c.width()).toBe(before));
+      expect(client.tables.hasUndo(c.tableKey)).toBe(false);
+      // A later resize reaches the Core, so an earlier one would have too.
+      await drag(c.getByLabelText("Resize row 1"), 10);
+      await c.expectSizes([100, 200, 50], [50, 60, 80]);
+    });
+
+    describe("while another person changes the table", () => {
+      const renderShared = async () => {
+        const c = await renderSizes(A_AND_B);
+        const remote = createTestClient();
+        await remote.tables.retrieve({ key: c.tableKey });
+        await press(c.getByLabelText("Resize column A"), 60);
+        await waitFor(() => expect(c.width()).toBe("410px"));
+        const edit = async (action: table.Action): Promise<boolean> =>
+          await remote.tables.dispatch(c.tableKey, action);
+        return { ...c, edit };
+      };
+
+      it("should keep the dragged size over theirs, and go back to theirs on Escape", async () => {
+        const c = await renderShared();
+        await c.edit(table.resizeCol({ key: "c0", size: 300 }));
+        await c.edit(table.resizeCol({ key: "c2", size: 90 }));
+        await waitFor(() => expect(c.width()).toBe("450px"));
+        fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(c.width()).toBe("590px"));
+        fireEvent.pointerUp(window, at(350));
+        await c.expectSizes([300, 200, 90], [40, 60, 80]);
+      });
+
+      it("should end the drag and send nothing when they delete the column", async () => {
+        const c = await renderShared();
+        const send = spyOnSend(client);
+        await c.edit(table.removeCol({ key: "c0" }));
+        await waitFor(() => expect(c.width()).toBe("250px"));
+        fireEvent.pointerUp(window, at(350));
+        await c.expectSizes([200, 50], [40, 60, 80]);
+        expect(dispatchesTo(send, "/table/dispatch", c.tableKey)).toHaveLength(0);
+      });
+    });
+
+    it("should resize one column alone when only some of its cells are selected", async () => {
+      const c = await renderSizes(["a0", "b0"]);
+      await drag(c.getByLabelText("Resize column A"), 30);
+      await c.expectSizes([130, 200, 50], [40, 60, 80]);
     });
   });
 

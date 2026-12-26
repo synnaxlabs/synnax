@@ -34,7 +34,7 @@ message StatusDetails {
 
 // Server is a WebSocket server that a rack's Driver connects to.
 message Server {
-  reserved 11, 12;
+  reserved 11, 12, 15;
   // key uniquely identifies the server.
   string key = 1;
   // rack is the key of the rack whose Driver connects to the server.
@@ -98,6 +98,7 @@ message GroupKeyList {
 
 // Where is a filter that selects WebSocket servers.
 message Where {
+  reserved 9;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.

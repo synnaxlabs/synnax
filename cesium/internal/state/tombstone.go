@@ -11,6 +11,7 @@ package state
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"iter"
 	"maps"
@@ -461,16 +462,16 @@ func (c *core) tombstones(ts []*log.Tombstone) error {
 		}
 		if s.dur.sealed && samples(dur) < samples(s.dur.pointers) {
 			// A part may hold the record before the cut.
-			ch.kill(Kill{Key: ch.key, Segment: s.vis.ID, Generation: c.generation})
+			ch.kill(Kill{Key: ch.next.Key, Segment: s.vis.ID, Generation: c.generation})
 		}
 		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
 		s.dur.pointers, s.dur.span = dur, spanOf(dur)
 	}
 	for _, t := range ts {
-		if telem.TimeStamp(t.End) > ch.partedLast {
+		if telem.TimeStamp(t.End) > ch.next.PartedLast {
 			// The range holds every sample of a part at or after its start.
 			before := max(telem.TimeStamp(t.Start), telem.TimeStampMin+1) - 1
-			ch.partedLast = min(ch.partedLast, before)
+			ch.next.PartedLast = min(ch.next.PartedLast, before)
 		}
 	}
 	// Published Channels share the sealed views, so the cut views go in new arrays.
@@ -614,7 +615,7 @@ type Ends struct {
 // pointer of c lies in the range. With pre, the records of pre stand for the segments
 // that a part holds.
 func (c *keyEntry) ends(start, end telem.TimeStamp, pre *Preload) (Ends, bool) {
-	e, found := Ends{Key: c.key}, false
+	e, found := Ends{Key: c.next.Key}, false
 	for seg, ptrs := range c.stored(pre) {
 		found = e.add(seg, ptrs, start, end) || found
 	}
@@ -683,7 +684,7 @@ func (c *keyEntry) unsaved(start telem.TimeStamp) iter.Seq2[*Writer, span] {
 // for the segments that a part holds.
 func (c *keyEntry) tip(cl *claim, pre *Preload) telem.TimeStamp {
 	start := max(cl.start, cl.since)
-	if p, ok := cl.w.lastOf(c.key); ok && p.Last >= start {
+	if p, ok := cl.w.lastOf(c.next.Key); ok && p.Last >= start {
 		return p.Last
 	}
 	tip := telem.TimeStampMin
@@ -899,7 +900,7 @@ func (r *beginDeleteRequest) claim(
 	free []Free,
 ) {
 	for i, ch := range entries {
-		ch.claims = append(ch.claims, r.d.claimOf(ch.key))
+		ch.claims = append(ch.claims, r.d.claimOf(ch.next.Key))
 		if pres[i] != nil {
 			s.core.putBack(ch, pres[i].Segments)
 		}
@@ -998,8 +999,8 @@ func (r *beginDeleteRequest) leave(
 	for moved := true; moved; {
 		moved = false
 		for _, ch := range entries {
-			if end := r.stampsFrom(s, ch, users); end < r.d.EndOf(ch.key) {
-				r.d.endAt(ch.key, end)
+			if end := r.stampsFrom(s, ch, users); end < r.d.EndOf(ch.next.Key) {
+				r.d.endAt(ch.next.Key, end)
 				moved = true
 			}
 		}
@@ -1009,7 +1010,7 @@ func (r *beginDeleteRequest) leave(
 		loads = make([]*Preload, 0, len(pres))
 	)
 	for i, ch := range entries {
-		if r.d.EndOf(ch.key) > r.start {
+		if r.d.EndOf(ch.next.Key) > r.start {
 			left, loads = append(left, ch), append(loads, pres[i])
 		}
 	}
@@ -1104,7 +1105,7 @@ func (r *beginDeleteRequest) bounds(
 		free []Free
 	)
 	for i, ch := range entries {
-		end := r.d.EndOf(ch.key)
+		end := r.d.EndOf(ch.next.Key)
 		if e, ok := ch.ends(r.start, end, pres[i]); ok {
 			s.addStamps(&r.d.pre, e.Left)
 			s.addStamps(&r.d.pre, e.Right)
@@ -1176,7 +1177,7 @@ func (c *keyEntry) writesFrom() telem.TimeStamp {
 		case !cl.live() || cl.idle:
 		case cl.pinned:
 			from = min(from, cl.start)
-		case cl.w.cfg.Clock == c.key:
+		case cl.w.cfg.Clock == c.next.Key:
 			from = min(from, cl.w.withheldFrom())
 		}
 	}
@@ -1190,13 +1191,13 @@ func (s *State) usersOf(
 	users partUsers,
 ) iter.Seq2[uint32, Pointers] {
 	return func(yield func(uint32, Pointers) bool) {
-		for seg := range s.core.clocks[ch.key] {
-			if seg.key != ch.key && (!yield(seg.key, seg.vis.Pointers) ||
+		for seg := range s.core.clocks[ch.next.Key] {
+			if seg.key != ch.next.Key && (!yield(seg.key, seg.vis.Pointers) ||
 				!yield(seg.key, seg.dur.pointers)) {
 				return
 			}
 		}
-		for key, records := range users[ch.key] {
+		for key, records := range users[ch.next.Key] {
 			for _, seg := range records {
 				if !yield(key, seg.Pointers) {
 					return
@@ -1412,24 +1413,19 @@ func (s *State) beginDelete(
 		d.intents = r.keys
 	}
 	r.d = d
-	for {
+	if err := s.retry(context.Background(), func() (<-chan struct{}, error) {
 		r.released = nil
-		if err := s.preloaded(&d.pre, func() error {
+		err := s.preloaded(&d.pre, func() error {
 			if err := s.enqueue(&r); err != nil {
 				return err
 			}
 			return wait(s, d.done)
-		}); err != nil {
-			return nil, err
-		}
-		if r.released == nil {
-			return d, nil
-		}
-		select {
-		case <-r.released:
-		case <-s.exit:
-		}
+		})
+		return r.released, err
+	}); err != nil {
+		return nil, err
 	}
+	return d, nil
 }
 
 type logDeleteRequest struct {
@@ -1451,7 +1447,7 @@ func (r *logDeleteRequest) run(s *State) {
 	}
 	ts := slices.DeleteFunc(slices.Clone(r.ts), func(t *log.Tombstone) bool {
 		return slices.ContainsFunc(ended, func(ch *keyEntry) bool {
-			return ch.key == t.Key
+			return ch.next.Key == t.Key
 		})
 	})
 	err = s.checkDelete(r.d, ts)
@@ -1475,13 +1471,13 @@ func (r *logDeleteRequest) run(s *State) {
 		r.d.logged = &first
 	}
 	for _, ch := range ended {
-		intent := &log.Intent{Key: ch.key}
+		intent := &log.Intent{Key: ch.next.Key}
 		e.Add(intent)
 		if r.d.logged == nil {
 			r.d.logged = intent
 		}
 		r.d.claimAll(ch)
-		r.d.EndedClocks = append(r.d.EndedClocks, ch.key)
+		r.d.EndedClocks = append(r.d.EndedClocks, ch.next.Key)
 	}
 	s.deletes = append(s.deletes, r.d)
 	s.cfg.Append(&e)
@@ -1545,14 +1541,14 @@ func (s *State) clockUsed(
 			return true
 		}
 	}
-	for seg := range s.core.clocks[ch.key] {
-		if seg.key != ch.key && keeps(seg.key, seg.vis.Pointers) {
+	for seg := range s.core.clocks[ch.next.Key] {
+		if seg.key != ch.next.Key && keeps(seg.key, seg.vis.Pointers) {
 			return true
 		}
 	}
 	users := partUsers{}
 	s.core.addUsers(users, pre, ch, telem.TimeStampMin, telem.TimeStampMax)
-	for key, records := range users[ch.key] {
+	for key, records := range users[ch.next.Key] {
 		for _, seg := range records {
 			if keeps(key, seg.Pointers) {
 				return true
@@ -1570,12 +1566,12 @@ func (s *State) usersInFlight(
 	users partUsers,
 ) <-chan struct{} {
 	var entries []*keyEntry
-	for seg := range s.core.clocks[ch.key] {
-		if seg.key != ch.key {
+	for seg := range s.core.clocks[ch.next.Key] {
+		if seg.key != ch.next.Key {
 			entries = append(entries, s.core.channels[seg.key])
 		}
 	}
-	for key := range users[ch.key] {
+	for key := range users[ch.next.Key] {
 		if user := s.core.channels[key]; user != nil {
 			entries = append(entries, user)
 		}
@@ -1621,10 +1617,10 @@ func (d *Delete) endAt(key uint32, end telem.TimeStamp) {
 // keyEntry.keepLive says. It returns an error that wraps validate.ErrValidation when
 // the range covers both samples of a live writer and newer ones.
 func (d *Delete) keepLive(ch *keyEntry, pre *Preload, start telem.TimeStamp) error {
-	end := d.EndOf(ch.key)
+	end := d.EndOf(ch.next.Key)
 	kept, newer := ch.keepLive(pre, start, end)
 	if newer != telem.TimeStampMax {
-		return channel.Wrap(ch.key, errors.Wrapf(
+		return channel.Wrap(ch.next.Key, errors.Wrapf(
 			validate.ErrValidation,
 			"cannot delete %v in one call while a writer records the channel, because "+
 				"the channel also holds newer data from %v. Delete the time before "+
@@ -1634,7 +1630,7 @@ func (d *Delete) keepLive(ch *keyEntry, pre *Preload, start telem.TimeStamp) err
 			newer,
 		))
 	}
-	d.endAt(ch.key, kept)
+	d.endAt(ch.next.Key, kept)
 	return nil
 }
 
