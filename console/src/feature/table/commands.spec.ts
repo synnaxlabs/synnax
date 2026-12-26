@@ -9,15 +9,23 @@
 
 import { table } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
-import { describe, expect, it } from "vitest";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { render, screen } from "@testing-library/react";
+import { createElement, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { Table } from "@/feature/table";
 import { client, project } from "@/feature/table/testutil";
-import { expectOffered, expectWithheld } from "@/platform/command/testutil";
+import type { Command } from "@/platform/command";
+import {
+  expectOffered,
+  expectWithheld,
+  findCommand,
+} from "@/platform/command/testutil";
 import { createActiveState } from "@/platform/project/testutil";
 import { Session } from "@/session";
-import { resolveFocusedTab } from "@/testutil";
+import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
 
 const roles = new RoleClients(client);
 
@@ -36,6 +44,35 @@ describe("Table Commands", () => {
     expect(tab.resource.type).toBe(table.TYPE_RESOURCE_ID.type);
     const created = await client.tables.retrieve(tab.resource.key);
     expect(created.name).toBe("Table");
+  });
+});
+
+describe("Edit cell text", () => {
+  const run = vi.fn();
+  const edit = findCommand(Table.COMMANDS, "Edit cell text");
+  const erase = findCommand(Table.COMMANDS, "Erase selected cells");
+
+  // Stands in for a table with one text cell selected.
+  const Provides = (): null => {
+    Shortcut.useCommand(edit.key, run);
+    Shortcut.useCommand(erase.key, run);
+    return null;
+  };
+
+  const Listed = ({ command }: { command: Command.Command }): ReactElement | null =>
+    command.useVisible?.() ? createElement("p", null, command.commandName) : null;
+
+  it("should stay out of the palette, which takes the focus from the text", async () => {
+    const { wrapper } = await createConsoleWrapper({ client });
+    const provides = createElement(Provides, { key: "provides" });
+    const { rerender } = render([provides], { wrapper });
+    rerender([
+      provides,
+      createElement(Listed, { key: "edit", command: edit }),
+      createElement(Listed, { key: "erase", command: erase }),
+    ]);
+    expect(await screen.findByText("Erase selected cells")).toBeDefined();
+    expect(screen.queryByText("Edit cell text")).toBeNull();
   });
 });
 

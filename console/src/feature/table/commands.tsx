@@ -34,6 +34,7 @@ const EditTextCommand = Command.create({
   key: Table.EDIT_TEXT_COMMAND,
   name: "Edit cell text",
   icon: <Icon.Rename />,
+  useVisible: Command.useHidden,
   keys: ["Enter", "F2"],
 });
 
