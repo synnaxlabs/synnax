@@ -157,23 +157,6 @@ export const createFillLook = (
 
 const ACTIVE_LOOKS = [STROKE_LOOK, createFillLook(1)];
 
-/**
- * DETAIL_LINES gives the `.pluto--detail` lines of a drawing the black or white that
- * reads on its fill while active. It keeps the default stroke and fill looks.
- */
-export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
-  parts: [{ key: "detail", name: "Detail", selectors: [".pluto--detail"] }],
-  looks: [
-    ...ACTIVE_LOOKS,
-    {
-      key: "detail",
-      part: "detail",
-      when: whenActive(1),
-      stroke: { type: "contrast", state: ACTIVE },
-    },
-  ],
-};
-
 /** SOLID marks shapes that fill with the symbol or entry color. */
 export const SOLID = "pluto--solid";
 
@@ -203,15 +186,6 @@ export const NODE_STROKE_LOOK: schematic.symbol.Look = { key: "stroke", stroke: 
 export const SOLID_SHAPES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
   parts: [SOLID_PART],
   looks: [NODE_STROKE_LOOK, createSolidLook(NODE)],
-};
-
-/**
- * ACTIVE_SOLID_SHAPES fills the `.pluto--solid` shapes of a drawing with the color of
- * the active entry, as its stroke draws. It keeps the default stroke and fill looks.
- */
-export const ACTIVE_SOLID_SHAPES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
-  parts: [SOLID_PART],
-  looks: [...ACTIVE_LOOKS, createSolidLook(ENTRY)],
 };
 
 type Behavior = Pick<

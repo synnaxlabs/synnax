@@ -22,15 +22,7 @@ export const Symbol = ({
   onNameChange,
   onConfigChange,
   selected,
-  config: {
-    label,
-    places,
-    orientation = "left",
-    fillColor,
-    strokeColor,
-    dimensions,
-    borderRadius,
-  },
+  config: { label, places, orientation = "left", fillColor, strokeColor, dimensions },
 }: NodeProps<schematic.CylinderNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
   return (
@@ -54,7 +46,6 @@ export const Symbol = ({
         orientation={orientation}
         strokeColor={resolve(strokeColor)}
         dimensions={dimensions}
-        borderRadius={borderRadius}
         fillColor={resolve(fillColor)}
       />
     </Grid.Grid>

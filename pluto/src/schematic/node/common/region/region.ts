@@ -200,7 +200,7 @@ const hasName = (el: Element): boolean =>
   el.id.length > 0 || (el.getAttribute(REGION_ID_ATTRIBUTE) ?? "") !== "";
 
 /** Returns a CSS selector that matches the element within its SVG. */
-export const selector = (element: Element): string => {
+const selector = (element: Element): string => {
   if (element.id) return `#${CSS.escape(element.id)}`;
   const dataRegionId = element.getAttribute(REGION_ID_ATTRIBUTE);
   if (dataRegionId) return `[data-region-id="${CSS.escape(dataRegionId)}"]`;
