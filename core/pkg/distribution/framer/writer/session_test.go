@@ -462,7 +462,7 @@ var _ = Describe("Session", func() {
 			s.play(ctx, s.visible, setStep("a", 5).holds("A 10 | 12"),
 				commitStep("a", after(10), false),
 				commitStep("a", after(10), true),
-				writeStep("a", 15, keyA),
+				writeStep("a", 15, keyA).holds("A 10 | 12 14"),
 				commitStep("a", after(15), true).holds("A 10 | 12 14 | 15"),
 			)
 		})
