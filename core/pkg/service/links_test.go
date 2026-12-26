@@ -158,7 +158,9 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Name:    "imported",
 			Project: &proj.Key,
 		}
-		tbl := table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key}
+		tbl := defaults.Fill(
+			table.Table{Key: uuid.New(), Name: "imported", Project: &proj.Key},
+		)
 		row := table.Row{Key: "r0", Size: 30}
 		for i, k := range keys {
 			var value schematic.ReadoutNodeConfig

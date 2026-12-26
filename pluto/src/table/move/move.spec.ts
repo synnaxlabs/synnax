@@ -19,12 +19,14 @@ const RANGE = [...Array(N).keys()];
 const createTable = (): table.Table => ({
   key: "00000000-0000-0000-0000-000000000001",
   name: "t",
+  gridlines: "always",
   rows: RANGE.map((y) => ({
     key: `r${y}`,
     size: 40 + y,
     cells: RANGE.map((x) => ({
       key: `${y}${x}`,
       config: table.cellConfigZ.parse({ variant: "text" }),
+      borders: {},
     })),
   })),
   columns: RANGE.map((x) => ({ key: `c${x}`, size: 80 + x })),

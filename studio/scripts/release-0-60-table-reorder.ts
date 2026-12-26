@@ -75,19 +75,25 @@ type CellConfig = Cell["config"];
 /** readings lays out a header and each reading's label, units, and live value. */
 const readings = (keys: Map<string, channel.Key>): table.New => {
   let count = 0;
-  const add = (config: CellConfig): Cell => ({ key: `cell-${count++}`, config });
+  const add = (config: CellConfig, fillColor?: Cell["fillColor"]): Cell => ({
+    key: `cell-${count++}`,
+    config,
+    fillColor,
+  });
   const header = {
     key: "header",
     size: HEADER_HEIGHT,
     cells: ["Sensor", "Units", "Value"].map((value) =>
-      add({
-        variant: "text",
-        value,
-        level: "h5",
-        weight: 600,
-        align: "start",
-        fillColor: HEADER_FILL,
-      }),
+      add(
+        {
+          variant: "text",
+          value,
+          level: "h5",
+          weight: 600,
+          align: "start",
+        },
+        HEADER_FILL,
+      ),
     ),
   };
   const rows = READINGS.map(([label, name, kind]) => {

@@ -208,6 +208,7 @@ interface InternalState {
   telem: telem.StringSource;
   stopListening?: () => void;
   requestRender: render.Requestor;
+  // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
@@ -238,6 +239,7 @@ export class Value
     i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.textColor = this.pickTextColor();
     i.requestRender = render.useRequestor(ctx, this.key);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
@@ -298,11 +300,16 @@ export class Value
     return theme.typography[this.state.level].size * theme.sizes.base;
   }
 
-  private getTextColor(): color.Color {
-    const { l0, l11 } = this.internal.theme.colors.gray;
-    const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
-    if (stale && stalenessColor != null) return stalenessColor;
-    if (c == null) return l11;
+  private get textColor(): color.Color {
+    const { stale, stalenessColor } = this.state;
+    return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
+  }
+
+  private pickTextColor(): color.Color {
+    const { theme: t } = this.internal;
+    const { l0, l11 } = t.colors.gray;
+    const { fill = color.TRANSPARENT, color: c } = this.state;
+    if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
     const reads = (on: color.Color): boolean =>
@@ -465,7 +472,7 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: empty ? theme.colors.gray.l9 : this.getTextColor(),
+      color: empty ? theme.colors.gray.l9 : this.textColor,
       clip,
       sparkline: plot ?? null,
       width,
@@ -502,7 +509,7 @@ export class Value
       font: this.internal.fontString,
       textAlign: "left",
       textBaseline: "alphabetic",
-      fillStyle: color.hex(this.getTextColor()),
+      fillStyle: color.hex(this.textColor),
     };
   }
 

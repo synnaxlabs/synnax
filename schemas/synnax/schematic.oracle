@@ -491,6 +491,12 @@ NodeConfig union on variant {
         @doc value "is the configuration for text box annotation symbols."
     }
     readout extends LabeledConfig, vis.ReadoutConfig {
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill behind the content, a named color or a fixed color. Absent
+                paints no fill.
+            """
+        }
         stroke_color color.Ref? {
             @doc value """
                 is the color of the readout's border and units divider, a named color or

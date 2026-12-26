@@ -613,7 +613,8 @@ describe("value/aether/Value", () => {
       ["swap a color that only reads on the background", l11, l11, l0],
       ["read a clear fill as the background", l0, color.setOpacity(l11, 0.02), l11],
       ["swap a color the theme hides", l0, color.setOpacity(l11, 0.3), l11],
-      ["keep the theme's gray on any fill with no color", undefined, l11, l11],
+      ["turn light on a dark fill with no color", undefined, l11, l0],
+      ["keep the theme's gray on a light fill with no color", undefined, l0, l11],
     ])("should %s", (_, textColor, fill, expected) => {
       const { recorder, draw } = setup({
         value: "1",
@@ -622,6 +623,14 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(expected));
+    });
+
+    it("should follow the fill when it changes", () => {
+      const { h, component, recorder, draw } = setup({ value: "1" });
+      h.setChildState("v", value.Value.TYPE, { ...component.state, fill: l11 });
+      recorder.clear();
+      draw();
+      expect(fillStyles(recorder)).toContain(color.hex(l0));
     });
   });
 
