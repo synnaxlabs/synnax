@@ -11,11 +11,16 @@ import { logix, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Logix } from "@/feature/logix";
-import { createController, expectTagError } from "@/feature/logix/testutil";
+import {
+  createBrowsedController,
+  createController,
+  createItem,
+  expectTagError,
+} from "@/feature/logix/testutil";
 import {
   awaitEditableForm,
   clickFailedDeploy,
@@ -25,6 +30,7 @@ import {
   reportTaskStopped,
   selectFromDropdown,
 } from "@/platform/task/testutil";
+import { dragOnto } from "@/testutil";
 
 const client = createTestClient();
 
@@ -139,6 +145,26 @@ describe("Logix write task form", () => {
     expect(await retrieveWrites(controller.key)).toEqual([
       { tag, channel: after.cmdChannel },
     ]);
+  });
+
+  it("should add a command channel for a dropped tag", async () => {
+    const { controller } = await createBrowsedController(client, {
+      tags: [createItem("Program:Main.Rate", { type: "DINT", dataType: "int32" })],
+    });
+    const draft = await createDraft(client, controller.key, []);
+    await renderWrite(draft.key);
+    dragOnto(await screen.findByText("Main"), screen.getByText(/^No channels in task/));
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    await screen.findByText("Main_Rate_cmd");
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Logix.Task.WRITE_SCHEMAS,
+      });
+      expect(config.channels).toMatchObject([
+        { tag: "Program:Main.Rate", dataType: "int32", cmdChannel: 0 },
+      ]);
+    });
   });
 
   it("should not start with two writes of one tag", async () => {

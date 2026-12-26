@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/logix/task/Task.css";
+
 import { logix } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
@@ -20,13 +23,14 @@ import type { FC, ReactElement } from "react";
 import { Controller } from "@/feature/logix/controller";
 import { newChannelName, planChannels } from "@/feature/logix/task/configure";
 import type { Side } from "@/feature/logix/task/side";
-import type { Channel } from "@/feature/logix/task/types";
+import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
 
 const COLUMNS: List.Column[] = [
-  { name: "Tag", width: "minmax(40rem, 1.5fr)", field: true },
-  { name: "Data type", width: "24rem", field: true },
+  { name: "Tag", width: "minmax(32rem, 1.2fr)", field: true },
+  { name: "Data type", width: "20rem", field: true },
 ];
 
 interface FieldProps {
@@ -78,6 +82,16 @@ const DataTypeField = ({ path }: FieldProps): ReactElement => {
   );
 };
 
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+const EMPTY_CONTENT = (
+  <Empty.Action message="No channels in task. Drag a tag from the browser, or add a channel." />
+);
+
+const NOUNS = { device: "controller", found: "tag", source: "item" };
+
+const NAMING_NOTE = "The name of each new channel comes from its tag.";
+
 export interface CreateFormParams<C extends Channel> {
   /** The path of the channels in the task form. */
   path: deep.Path<C[]>;
@@ -126,10 +140,51 @@ export const createForm = <C extends Channel>({
       [{ key: controller.key, bindings: controller[side.bindings], channels }],
       (planner) => [planChannels(planner, controller, channels, side)],
     );
+    const ctx = PForm.useContext();
+    const { push } = PForm.useFieldList(path);
+    // Another task's browser can still drag here in preview, so the list takes no drop.
+    const isPreview = Task.useIsPreview();
+    const newChannels = (tags: Controller.TagNode[]): C[] => {
+      const held = new Set(ctx.get(path).value.map(({ tag }) => tagKey(tag)));
+      return tags.flatMap(({ key: tag, dataType }) => {
+        if (dataType === "" || held.has(tagKey(tag))) return [];
+        held.add(tagKey(tag));
+        return [{ ...createChannel([]), tag, dataType }];
+      });
+    };
+    const addFound = Device.useAddFound({
+      path,
+      device: controller.key,
+      nouns: NOUNS,
+      namingNote: NAMING_NOTE,
+      newChannels,
+    });
+    const isOwnTag = (item: Haul.Item): item is Controller.HaulItem =>
+      Controller.isHaulItem(item) && item.data.controller === controller.key;
+    const canDrop = ({ items }: Haul.DraggingState): boolean => items.some(isOwnTag);
+    const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
+      const dropped = items.filter(isOwnTag);
+      const nodes = dropped.map(({ data }) => data);
+      push(newChannels(nodes.filter(Controller.isReadable)));
+      const containers = nodes.filter(Controller.isContainer);
+      if (containers.length > 0)
+        addFound({
+          sources: containers.map(({ name }) => name),
+          search: async (client) =>
+            await Controller.findTags(client, controller, containers),
+        });
+      return dropped;
+    };
+    const dropProps = Haul.useDropTarget({
+      type: Controller.HAUL_TYPE,
+      canDrop,
+      onDrop: handleDrop,
+    });
     const resolve = (c: C): Partial<C> | null =>
       plan == null || c.disabled ? null : side.set(plan.channels.get(c.key) ?? 0);
     return (
       <Task.PlannedNames value={plan?.creates ?? NO_NAMES}>
+        {!isPreview && <Controller.Browser controller={controller} />}
         <Task.Views.List
           path={path}
           createChannel={createChannel}
@@ -139,6 +194,8 @@ export const createForm = <C extends Channel>({
           resolve={resolve}
           columns={COLUMNS}
           checkable
+          emptyContent={isPreview ? undefined : EMPTY_CONTENT}
+          {...(isPreview ? {} : dropProps)}
         />
       </Task.PlannedNames>
     );
@@ -151,5 +208,3 @@ export const createForm = <C extends Channel>({
     Content,
   });
 };
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();

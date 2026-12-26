@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -101,7 +102,8 @@ Handle::Handle(
     std::size_t &load,
     const Group group,
     const std::string &name,
-    const std::size_t count
+    const std::size_t count,
+    const bool list
 ):
     config(config), batch(batch), load(load), status(PLCTAG_STATUS_PENDING) {
     this->load++;
@@ -111,7 +113,8 @@ Handle::Handle(
                             "&connection_retry_max_delay_ms=" +
                             std::to_string(MAX_RECONNECT_DELAY.count()) +
                             "&elem_count=" + std::to_string(count) + "&allow_packing=" +
-                            (count > MAX_PACKED_ELEMENTS ? "0" : "1") + "&name=" + name;
+                            (list || count > MAX_PACKED_ELEMENTS ? "0" : "1") +
+                            (list ? "&data_format=json" : "") + "&name=" + name;
     this->batch.add();
     this->id = plc_tag_create_ex(attributes.c_str(), &Handle::on_event, this, 0);
     if (this->id < 0) this->finish(this->id);
@@ -214,6 +217,12 @@ std::size_t Handle::size() const {
     return static_cast<std::size_t>(std::max(0, plc_tag_get_size(this->id)));
 }
 
+std::string Handle::text() const {
+    std::vector<std::uint8_t> data(this->size());
+    if (!this->get(data)) return "";
+    return {data.begin(), data.end()};
+}
+
 bool Handle::get(const std::span<std::uint8_t> out) const {
     return plc_tag_get_raw_bytes(
                this->id,
@@ -245,29 +254,46 @@ Client::Client(Config config, Batch &batch, std::vector<Group> groups):
     loads(this->groups.size()) {}
 
 std::unique_ptr<Handle> Client::open(const std::string &name, const std::size_t count) {
+    return this->open(name, count, false);
+}
+
+std::unique_ptr<Handle>
+Client::open(const std::string &name, const std::size_t count, const bool list) {
     auto place = std::ranges::find_if(this->loads, [](const std::size_t load) {
         return load < TAGS_PER_CONNECTION;
     });
     if (place == this->loads.end()) place = std::ranges::min_element(this->loads);
     const auto group = this->groups[place - this->loads.begin()];
     return std::unique_ptr<Handle>(
-        new Handle(this->config, this->batch, *place, group, name, count)
+        new Handle(this->config, this->batch, *place, group, name, count, list)
     );
 }
 
-std::unique_ptr<Handle> Client::open_identity() {
-    auto handle = this->open("@identity");
-    // The library sends nothing for this name until the first explicit read.
+std::unique_ptr<Handle> Client::open_special(const std::string &name, const bool list) {
+    auto handle = this->open(name, 1, list);
+    // The library sends nothing for these names until the first explicit read.
     if (!handle->error()) handle->read();
     return handle;
+}
+
+std::unique_ptr<Handle> Client::open_identity() {
+    return this->open_special("@identity", false);
+}
+
+std::unique_ptr<Handle> Client::open_tags() {
+    return this->open_special("@tags", true);
+}
+
+std::unique_ptr<Handle> Client::open_members(const std::uint16_t structure) {
+    return this->open_special("@udt/" + std::to_string(structure), true);
 }
 
 x::errors::Error Client::unreachable() const {
     return unreachable_error(this->config);
 }
 
-x::errors::Error Client::wait() const {
-    switch (this->batch.wait(REQUEST_TIMEOUT)) {
+x::errors::Error Client::wait(const std::chrono::milliseconds timeout) const {
+    switch (this->batch.wait(timeout)) {
         case Wait::DONE:
             return x::errors::NIL;
         case Wait::INTERRUPTED:

@@ -34,6 +34,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/can/bus/where.gen";
+import { project } from "@/project";
 import { statused } from "@/statused";
 import type { util } from "@/util";
 
@@ -79,8 +80,8 @@ export class Client extends statused.Client<
       resourceID,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(project.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
