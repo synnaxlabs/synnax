@@ -75,8 +75,7 @@ var _ = Describe("Old time-series files", func() {
 		}
 	}
 	// convert updates dir from 0.62.0 to 0.63.0, which backs up the old layout, and
-	// lets
-	// the engine check each old file.
+	// lets the engine check each old file.
 	convert := func(ctx context.Context) {
 		GinkgoHelper()
 		_, stop := start(ctx)

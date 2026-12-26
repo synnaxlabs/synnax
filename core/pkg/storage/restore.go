@@ -267,9 +267,8 @@ func (b *Backups) undoRestoresOldLayout() (bool, error) {
 }
 
 // needOldFiles reports whether a Restore or an Undo can go back to the old layout,
-// which
-// reads the old time-series files: a backup holds that layout, or a Core that does not
-// convert those files recorded the version of the data.
+// which reads the old time-series files: a backup holds that layout, or a Core that
+// does not convert those files recorded the version of the data.
 func (b *Backups) needOldFiles() (bool, error) {
 	recorded, err := b.readVersion()
 	if err != nil {

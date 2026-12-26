@@ -526,20 +526,33 @@ While an undo can restore the old layout, compaction and progression encoding sk
 version 0 file, so only a delete or a drop can remove one. An undo restores the old
 layout only from an update backup taken from a Core older than the first release that
 writes segments, a version constant in the binary that the Phase 8 release sets (RFC
-0102 §3.1 keeps the newest 3 backups). So at each start the Core lists its backups and
-passes `WithVersion0Rewritable` (NEW, false by default) to `Open` when none of them is
-that old. A backup whose name holds no version (`before-0.61.0`,
-`core/pkg/storage/version.go:34`) counts as that old. Nothing stores it: the backup list
-is the fact. From then, compaction and progression encoding treat a version 0 segment
-that has its check file as a sealed version 1 segment, and the compactor takes each one
-as a candidate once: they copy its live ranges, checked, to a new segment, and the files
-of the old segment go, by the rule above, when their pins drop. The orphan pass names
-the ones that parts hold (§5.5 step 10), and the compactor puts back the record of one
-at a time. The copy always goes in. When the progressions of a clock fail the half rule
-(§5.6), or the encoding refuses a repeated stamp, its copy is version 1, with a Kept
-record for the copy in the same entry. So no Kept record names a version 0 segment. A
-site that runs with `--no-update-backup` has no such backup and restores its own
+0102 §3.1 keeps the newest 3 backups). So at each start the Core passes
+`WithVersion0Rewritable` (off by default) to `Open` when no backup holds the old layout
+and the recorded version of the data is not that old. It reads the archive of each
+backup, since a name can hold no version (`before-0.61.0`,
+`core/pkg/storage/version.go:34`). A backup that it cannot read, and data with no
+recorded version, count as that old. Nothing stores the answer: the backups are the
+fact. A site that runs with `--no-update-backup` has no such backup and restores its own
 snapshot of the whole data directory, so its files are rewritable from the first start.
+
+With the option, the compactor copies each old file into segment files once, and the old
+file goes, by the rule above, when the pins of its segments drop. It gets the live
+version 0 segments from the orphan pass (§5.5 step 10). They are no candidates of the
+state, which would hold the record of each one in memory and write it in each head. It
+takes a whole file at a time, and only when each live segment in it has its check file,
+since a copy of a part of a file frees nothing. It puts back the record of one segment
+at a time, reads the live ranges against the check file, and logs a Create and a
+Replace. The copy always goes in: as version 2 when the progressions of a clock pass the
+half rule (§5.6), else with the version of new segments. A raw copy of a clock is a new
+segment that gets its own try, which ends in a Kept, so no Kept record names a version 0
+segment. A block that fails its check keeps the whole file until the next open.
+
+An old file whose dead bytes pass the threshold of compaction goes with the rewrites
+that free space, and can use the same room as they do. Each other old file goes last,
+and only when its copy fits in the free space above twice the disk reserve of the Core.
+Without that rule, the copies of files of up to 1 GB would stop each recording on a disk
+that is nearly full.
+
 A binary refuses to open on a format version it does not know.
 
 ### 5.2 Pointer log
@@ -947,12 +960,14 @@ The writer reads the end of its channel and goes on after it.
    continues at the next 4 KiB boundary: the writer starts each frame at one offset, so
    no other frame can continue there. A record in a valid frame that breaks a rule of
    §5.2 refuses the open. Replay checks no Commit against a part: its writer made that
-   check before it logged. A Replace or a Drop makes its kill with no read of a part: a
-   Drop holds the key, and the Create of the new segment of a Replace holds it too. A
-   Kept names no segment that a part holds (§5.6). On a bad part, a Check does nothing:
-   it ends no record, so a kill would lose the samples of its segment, and the check
-   pass of a later open logs it again. A Tombstone names a time range, so it needs the
-   records of the part, and the open returns `ErrCorrupt`.
+   check before it logged. A Drop makes its kill with no read of a part, since it holds
+   the key. A Replace of a version 0 segment first puts back the record from its part,
+   so that the old file goes after the replay (§5.1). The Create of the new segment
+   holds its key, and the pointers hold its stamps. A Kept names no segment that a part
+   holds (§5.6). On a bad part, a Replace makes its kill alone, and the old file stays.
+   A Check does nothing there: it ends no record, so a kill would lose the samples of
+   its segment, and the check pass of a later open logs it again. A Tombstone names a
+   time range, so it needs the records of the part, and the open returns `ErrCorrupt`.
 6. At the first position `X` where no valid frame continues log `h`, at the end of the
    last frame or at the next 4 KiB boundary, look at log `h + 1`. A header there that
    passes and links to the last valid frame ends log `h`: go on in log `h + 1`.
