@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -41,7 +42,28 @@ type Report = func(
 	st Status,
 ) bool
 
-type Group []*Calculator
+// Member is a calculator of a Group, with what the group reported of it.
+type Member struct {
+	*Calculator
+	// Failed is true while the stored status is an error or a warning, which the first
+	// clean step with output then replaces. Set it when an earlier calculator left one.
+	Failed bool
+	// missing holds the inputs of the last "Input has no value" status that was saved,
+	// until a clean step with output.
+	missing []int
+	// waited counts the steps since the last output that found an input missing.
+	waited int
+	// status is the last status that was reported, without the skipped samples.
+	status Status
+	// skips holds each channel with samples that the calculator did not use, once.
+	skips []channels.Skip
+	// savedSkips counts the skips that the last saved status names.
+	savedSkips int
+}
+
+// Group holds the calculators that run on the same frames, each after the ones it
+// reads.
+type Group []*Member
 
 func (g Group) ReadFrom() channel.Keys {
 	keys := make(set.Set[channel.Key])
@@ -81,14 +103,14 @@ func (g Group) Next(
 		output  Output
 		changed bool
 	)
-	for _, c := range g {
+	for _, m := range g {
 		from := len(shared.RawKeys())
-		next, changedLocal, err := c.Next(ctx, shared, shared)
-		c.skips = append(c.skips, c.state.channel.TakeSkips()...)
+		next, changedLocal, err := m.Next(ctx, shared, shared)
+		m.skips = append(m.skips, m.state.channel.TakeSkips()...)
 		if err != nil {
-			c.failed, c.missing, c.waited = true, nil, 0
-			c.save(ctx, report, Status{
-				Name:        c.Channel().Name,
+			m.Failed, m.missing, m.waited = true, nil, 0
+			m.save(ctx, report, Status{
+				Name:        m.Channel().Name,
 				Variant:     status.VariantError,
 				Message:     "Failed to run calculation",
 				Description: err.Error(),
@@ -96,17 +118,17 @@ func (g Group) Next(
 			continue
 		}
 		shared = next
-		output.Append(c, shared, from)
+		output.Append(m.Calculator, shared, from)
 		if !changedLocal {
-			c.reportMissing(ctx, report)
-			c.reportSkips(ctx, report)
+			m.reportMissing(ctx, report)
+			m.reportSkips(ctx, report)
 			continue
 		}
-		changed, c.waited = true, 0
-		if (c.failed || len(c.missing) > 0) && c.save(ctx, report, c.running()) {
-			c.failed, c.missing = false, nil
+		changed, m.waited = true, 0
+		if (m.Failed || len(m.missing) > 0) && m.save(ctx, report, m.running()) {
+			m.Failed, m.missing = false, nil
 		}
-		c.reportSkips(ctx, report)
+		m.reportSkips(ctx, report)
 	}
 	return output.Frame(), changed
 }
@@ -124,66 +146,66 @@ func (g Group) Wait() (wait telem.TimeSpan, ok bool) {
 
 // reportMissing counts a step with no output that found an input missing, and from
 // missingSteps on saves a status that names the missing inputs, once for each set.
-func (c *Calculator) reportMissing(ctx context.Context, report Report) {
-	missing := c.join.missing
+func (m *Member) reportMissing(ctx context.Context, report Report) {
+	missing := m.join.missing
 	if len(missing) == 0 {
 		return
 	}
-	c.waited++
-	if c.waited < missingSteps || slices.Equal(missing, c.missing) {
+	m.waited++
+	if m.waited < missingSteps || slices.Equal(missing, m.missing) {
 		return
 	}
 	sentences := make([]string, len(missing))
 	for i, in := range missing {
 		sentences[i] = fmt.Sprintf(
 			"%s has no value yet, so %s has no output.",
-			c.cfg.Module.JoinInputs[in].Name,
-			c.Channel().Name,
+			m.cfg.Module.JoinInputs[in].Name,
+			m.Channel().Name,
 		)
 	}
-	if c.save(ctx, report, Status{
-		Name:    c.Channel().Name,
+	if m.save(ctx, report, Status{
+		Name:    m.Channel().Name,
 		Variant: status.VariantWarning,
 		Message: "Input has no value",
 		// The samples and the stamps of one channel are two inputs.
 		Description: strings.Join(lo.Uniq(sentences), " "),
 	}) {
-		c.missing = slices.Clone(missing)
+		m.missing = slices.Clone(missing)
 	}
 }
 
-// running returns the status of c after a clean step with output.
-func (c *Calculator) running() Status {
+// running returns the status of m after a clean step with output.
+func (m *Member) running() Status {
 	return Status{
-		Name:    c.Channel().Name,
+		Name:    m.Channel().Name,
 		Variant: status.VariantSuccess,
 		Message: "Calculation running",
 	}
 }
 
-// reportSkips saves the status of c again when it does not name every skip yet.
-func (c *Calculator) reportSkips(ctx context.Context, report Report) {
-	if c.savedSkips == len(c.skips) {
+// reportSkips saves the status of m again when it does not name every skip yet.
+func (m *Member) reportSkips(ctx context.Context, report Report) {
+	if m.savedSkips == len(m.skips) {
 		return
 	}
-	st := c.status
+	st := m.status
 	if st.Variant == "" {
-		st = c.running()
+		st = m.running()
 	}
-	c.save(ctx, report, st)
+	m.save(ctx, report, st)
 }
 
-// save reports st with the skips of c, and returns true when report saved it.
-func (c *Calculator) save(ctx context.Context, report Report, st Status) bool {
-	c.status = st
-	if len(c.skips) > 0 {
-		sentences := make([]string, len(c.skips), len(c.skips)+1)
-		for i, skip := range c.skips {
+// save reports st with the skips of m, and returns true when report saved it.
+func (m *Member) save(ctx context.Context, report Report, st Status) bool {
+	m.status = st
+	if len(m.skips) > 0 {
+		sentences := make([]string, len(m.skips), len(m.skips)+1)
+		for i, skip := range m.skips {
 			sentences[i] = fmt.Sprintf(
 				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
 					"times did not arrive. The stored data is complete. Check the "+
 					"writer that gives the times of %[2]s.",
-				c.Channel().Name,
+				m.Channel().Name,
 				skip.Name,
 				skip.Key,
 			)
@@ -196,10 +218,10 @@ func (c *Calculator) save(ctx context.Context, report Report, st Status) bool {
 		}
 		st.Description = strings.Join(sentences, " ")
 	}
-	if !report(ctx, c.Channel().Key(), c.expression(), st) {
+	if !report(ctx, m.Channel().Key(), m.expression(), st) {
 		return false
 	}
-	c.savedSkips = len(c.skips)
+	m.savedSkips = len(m.skips)
 	return true
 }
 

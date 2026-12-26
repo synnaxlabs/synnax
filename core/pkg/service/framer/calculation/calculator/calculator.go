@@ -62,7 +62,6 @@ type Calculator struct {
 	state     calcState
 	scheduler *scheduler.Scheduler
 	cfg       Config
-	deps      runtime.Dependencies
 	// timeKey is the key of the time of the output in the frame that Next returns.
 	timeKey uint32
 	// pastKeys holds the earlier values of timeKey that TimeKeys still resolves.
@@ -77,22 +76,9 @@ type Calculator struct {
 	closers   closers
 	// err is the first node error of the running Next call.
 	err error
-	// failed is true from a failed step until the next clean step with output.
-	failed bool
 	// budget limits the loop iterations and function calls of each step.
 	budget runtime.Budget
 	join   *joinState
-	// missing holds the inputs of the last "Input has no value" status that Group
-	// saved, until a clean step with output.
-	missing []int
-	// waited counts the steps since the last output that found an input missing.
-	waited int
-	// status is the last status that Group reported, without the skipped samples.
-	status Status
-	// skips holds each channel with samples that the calculator did not use, once.
-	skips []stlchannels.Skip
-	// savedSkips counts the skips that the last saved status names.
-	savedSkips int
 }
 
 // joinState is what a calculator and its join node tell each other during a step.
@@ -129,11 +115,6 @@ type TimeKeys struct {
 		// own counts the calculators that use each clock of a calculation itself: more
 		// than one while a changed calculation replaces the running one.
 		own map[uint32]int
-		// numbers holds the alignments of the outputs of each calculation on a clock of
-		// its own that a history read runs.
-		numbers map[uint32]*numbers
-		// sources holds what the alignments of each domain on such a clock count.
-		sources map[join.Source][]join.Source
 	}
 }
 
@@ -210,8 +191,7 @@ type Config struct {
 	Module compiler.Module
 	// TimeKeys gives the key of the time of the output in the frame that Next returns.
 	// The calculators of one graph share it, and each gives its key back when it
-	// closes. Output puts the clock back. In a history read, TimeKeys.Alignments gives
-	// the alignments of the outputs.
+	// closes. Output puts the clock back.
 	//
 	// [OPTIONAL] - Defaults to nil, for the clock of the output itself.
 	TimeKeys *TimeKeys
@@ -224,11 +204,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to the monotonic time since Open.
 	Elapsed func() telem.TimeSpan
-	// Failed opens the calculator with an error or a warning of an earlier calculator
-	// still stored, so Group reports a success on its first clean step with output.
-	//
-	// [OPTIONAL] - Defaults to false.
-	Failed bool
 	// Load returns the stored samples of a channel of Module.JoinInputs that the read
 	// or stream may not bring. See the Load of stljoin.Config.
 	//
@@ -239,19 +214,31 @@ type Config struct {
 		at, before telem.TimeStamp,
 		count int64,
 	) ([]stljoin.Part, error)
-	// From is the first stamp of a history read that gets an output.
-	//
-	// [OPTIONAL] - Only for a history read. Defaults to 0.
-	From telem.TimeStamp
-	// To is the end of a history read, from which on no sample gets an output.
-	//
-	// [OPTIONAL] - Only for a history read. Defaults to telem.TimeStampMax.
-	To telem.TimeStamp
-	// Until returns the stamp up to which a history read has stepped each input that it
-	// still steps, or telem.TimeStampMax once it has read all of them. It makes the
-	// calculator one of a history read.
+	// History makes the calculator one of a history read.
 	//
 	// [OPTIONAL] - Defaults to nil, for a live calculator.
+	History *History
+}
+
+// History is what a calculator of a history read needs beside the rest of its Config.
+type History struct {
+	// Numbering takes the alignments of the outputs. The calculators of one read share
+	// it, and it takes the place of their TimeKeys.
+	//
+	// [OPTIONAL] - Defaults to nil, for the alignments that the join gives.
+	Numbering *Numbering
+	// From is the first stamp that gets an output.
+	//
+	// [OPTIONAL] - Defaults to 0.
+	From telem.TimeStamp
+	// To is the stamp from which on no sample gets an output.
+	//
+	// [OPTIONAL] - Defaults to telem.TimeStampMax.
+	To telem.TimeStamp
+	// Until returns the stamp up to which the read has stepped each input that it still
+	// steps, or telem.TimeStampMax once it has read all of them.
+	//
+	// [REQUIRED]
 	Until func() telem.TimeStamp
 }
 
@@ -263,11 +250,8 @@ func (c Config) Override(other Config) Config {
 	c.TimeKeys = override.Nil(c.TimeKeys, other.TimeKeys)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Elapsed = override.Nil(c.Elapsed, other.Elapsed)
-	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
 	c.Load = override.Nil(c.Load, other.Load)
-	c.From = override.Zero(c.From, other.From)
-	c.To = override.Zero(c.To, other.To)
-	c.Until = override.Nil(c.Until, other.Until)
+	c.History = override.Nil(c.History, other.History)
 	return c
 }
 
@@ -275,6 +259,9 @@ func (c Config) Override(other Config) Config {
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NonZeroable("module", c.Module)
+	if c.History != nil {
+		v.NotNil("history.until", c.History.Until)
+	}
 	return v.Error()
 }
 
@@ -290,6 +277,9 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	}, cfgs...)
 	if err != nil {
 		return nil, err
+	}
+	if h := cfg.History; h != nil && h.Numbering != nil {
+		cfg.TimeKeys = &h.Numbering.keys
 	}
 	var (
 		cs      calcState
@@ -363,9 +353,24 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	c := newCalculator(cfg, sched, cs, closers, budget)
-	c.timeKey = timeKey
-	c.join = js
+	c := &Calculator{
+		cfg:       cfg,
+		scheduler: sched,
+		state:     cs,
+		closers:   closers,
+		clock:     telem.MonoClock{Source: cfg.Now},
+		timeKey:   timeKey,
+		timeClock: clock,
+		budget:    budget,
+		join:      js,
+	}
+	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
+		func(_ context.Context, _ string, err error) {
+			if c.err == nil {
+				c.err = err
+			}
+		},
+	))
 	closers = nil
 	return c, nil
 }
@@ -374,23 +379,23 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 // finds missing to js.
 func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 	jc := stljoin.Config{
-		Live:    cfg.Until == nil,
+		Live:    cfg.History == nil,
 		Clock:   uint32(cfg.Module.Clock),
 		ClockOf: cfg.TimeKeys.clockOf,
-		From:    cfg.From,
-		To:      cfg.To,
-		Until:   cfg.Until,
 		Missing: js.addMissing,
 		More:    func() bool { return js.more },
 	}
-	if cfg.TimeKeys != nil && cfg.Until != nil {
-		jc.Give = func(
-			outputs telem.Alignments,
-			domains []join.Domain,
-		) telem.Alignment {
-			return cfg.TimeKeys.give(jc.Clock, outputs, domains)
+	if h := cfg.History; h != nil {
+		jc.From, jc.To, jc.Until = h.From, h.To, h.Until
+		if h.Numbering != nil {
+			jc.Give = func(
+				outputs telem.Alignments,
+				domains []join.Domain,
+			) telem.Alignment {
+				return h.Numbering.give(jc.Clock, outputs, domains)
+			}
+			jc.Given = h.Numbering.given
 		}
-		jc.Given = cfg.TimeKeys.given
 	}
 	if cfg.Load != nil {
 		jc.Load = loadOnce(cfg)
@@ -446,36 +451,6 @@ func loadOnce(cfg Config) func(
 		}
 		return stamps, nil
 	}
-}
-
-// newCalculator returns a calculator that runs sched and keeps the first error of a
-// step.
-func newCalculator(
-	cfg Config,
-	sched *scheduler.Scheduler,
-	cs calcState,
-	closers closers,
-	budget runtime.Budget,
-) *Calculator {
-	c := &Calculator{
-		cfg:       cfg,
-		scheduler: sched,
-		state:     cs,
-		deps:      cfg.Module.Dependencies,
-		closers:   closers,
-		clock:     telem.MonoClock{Source: cfg.Now},
-		timeClock: uint32(cfg.Module.Clock),
-		failed:    cfg.Failed,
-		budget:    budget,
-	}
-	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
-		func(_ context.Context, _ string, err error) {
-			if c.err == nil {
-				c.err = err
-			}
-		},
-	))
-	return c
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
@@ -582,9 +557,13 @@ func openGuest(
 	}, budget, nil
 }
 
-func (c *Calculator) WriteTo() channel.Keys { return c.deps.Writes.Slice() }
+func (c *Calculator) WriteTo() channel.Keys {
+	return c.cfg.Module.Dependencies.Writes.Slice()
+}
 
-func (c *Calculator) ReadFrom() channel.Keys { return c.deps.Reads.Slice() }
+func (c *Calculator) ReadFrom() channel.Keys {
+	return c.cfg.Module.Dependencies.Reads.Slice()
+}
 
 func (c *Calculator) Channel() channel.Channel { return c.cfg.Module.Channel }
 
