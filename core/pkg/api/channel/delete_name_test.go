@@ -100,15 +100,14 @@ var _ = Describe("Delete by key and by name", func() {
 		a, b := createChannel(ctx, telem.Float32T), createChannel(ctx, telem.Float32T)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		tsk := modbustestutil.NewReadTask(dev.Key, a.Key())
-		tsk.Config["channels"] = append(
-			tsk.Config["channels"].([]any),
-			map[string]any{
-				"type":    "coil",
-				"key":     UniqueChannelName(),
-				"address": 1,
-				"channel": b.Key(),
-			},
-		)
+		channels, ok := tsk.Config["channels"].([]any)
+		Expect(ok).To(BeTrue())
+		tsk.Config["channels"] = append(channels, map[string]any{
+			"type":    "coil",
+			"key":     UniqueChannelName(),
+			"address": 1,
+			"channel": b.Key(),
+		})
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
