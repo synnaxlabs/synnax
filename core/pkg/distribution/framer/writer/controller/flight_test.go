@@ -19,16 +19,6 @@ import (
 )
 
 var _ = Describe("Flight", func() {
-	newController := func(
-		k channel.Key,
-		concurrency control.Concurrency,
-	) *controller.Controller {
-		GinkgoHelper()
-		return MustSucceed(controller.New(controller.Config{
-			Key:         k,
-			Concurrency: concurrency,
-		}))
-	}
 	open := func(
 		c *controller.Controller,
 		name string,
@@ -36,9 +26,7 @@ var _ = Describe("Flight", func() {
 		f *controller.Flight,
 	) *controller.Gate {
 		GinkgoHelper()
-		cfg := baseConfig()
-		cfg.Subject = control.Subject{Key: name, Name: name}
-		cfg.Authority = auth
+		cfg := gateConfig(name, auth)
 		cfg.Flight = f
 		g, _ := MustSucceed2(c.OpenGate(cfg))
 		return g
@@ -46,7 +34,7 @@ var _ = Describe("Flight", func() {
 	keepNone := func(channel.Key) bool { return false }
 
 	It("Should mark the write of a gate only while the gate has control", func() {
-		c := newController(key, control.ConcurrencyExclusive)
+		c := controller.New(key, control.ConcurrencyExclusive)
 		open(c, "holder", 2, nil)
 		f := controller.NewFlight()
 		g := open(c, "low", 1, f)
@@ -66,7 +54,7 @@ var _ = Describe("Flight", func() {
 				next *controller.Flight,
 			) *controller.Gate,
 		) {
-			c := newController(key, concurrency)
+			c := controller.New(key, concurrency)
 			oldFlight, nextFlight := controller.NewFlight(), controller.NewFlight()
 			old := open(c, "old", 2, oldFlight)
 			Expect(old.Enter()).To(BeTrue())
@@ -137,7 +125,7 @@ var _ = Describe("Flight", func() {
 			concurrency control.Concurrency,
 			transfer func(c *controller.Controller, old *controller.Gate),
 		) {
-			c := newController(key, concurrency)
+			c := controller.New(key, concurrency)
 			oldFlight := controller.NewFlight()
 			old := open(c, "old", 2, oldFlight)
 			Expect(old.Enter()).To(BeTrue())
@@ -179,7 +167,7 @@ var _ = Describe("Flight", func() {
 	It(
 		"Should hold no write of a gate that lost control with no write in flight",
 		func() {
-			c := newController(key, control.ConcurrencyExclusive)
+			c := controller.New(key, control.ConcurrencyExclusive)
 			open(c, "old", 1, controller.NewFlight())
 			next := controller.NewFlight()
 			Expect(open(c, "next", 2, next).Enter()).To(BeTrue())
@@ -190,7 +178,7 @@ var _ = Describe("Flight", func() {
 	It(
 		"Should hold the next holder until the last write that lost control ends",
 		func() {
-			c := newController(key, control.ConcurrencyShared)
+			c := controller.New(key, control.ConcurrencyShared)
 			first, second := controller.NewFlight(), controller.NewFlight()
 			Expect(open(c, "first", 1, first).Enter()).To(BeTrue())
 			Expect(open(c, "second", 1, second).Enter()).To(BeTrue())
@@ -207,7 +195,7 @@ var _ = Describe("Flight", func() {
 		"Should end the next holder's wait when a transfer lands as the write ends",
 		func() {
 			for range 200 {
-				c := newController(key, control.ConcurrencyExclusive)
+				c := controller.New(key, control.ConcurrencyExclusive)
 				old := controller.NewFlight()
 				Expect(open(c, "old", 1, old).Enter()).To(BeTrue())
 				ended := make(chan struct{})
@@ -224,7 +212,7 @@ var _ = Describe("Flight", func() {
 	)
 
 	It("Should hold a later holder until the writes of every earlier loss end", func() {
-		c := newController(key, control.ConcurrencyExclusive)
+		c := controller.New(key, control.ConcurrencyExclusive)
 		first, second := controller.NewFlight(), controller.NewFlight()
 		Expect(open(c, "first", 1, first).Enter()).To(BeTrue())
 		secondGate := open(c, "second", 2, second)
@@ -239,8 +227,8 @@ var _ = Describe("Flight", func() {
 
 	It("Should keep a lost gate that keep reports stale until the write ends", func() {
 		const other channel.Key = 2
-		keptC := newController(key, control.ConcurrencyExclusive)
-		droppedC := newController(other, control.ConcurrencyExclusive)
+		keptC := controller.New(key, control.ConcurrencyExclusive)
+		droppedC := controller.New(other, control.ConcurrencyExclusive)
 		f := controller.NewFlight()
 		Expect(open(keptC, "old", 1, f).Enter()).To(BeTrue())
 		Expect(open(droppedC, "old", 1, f).Enter()).To(BeTrue())
@@ -257,10 +245,24 @@ var _ = Describe("Flight", func() {
 		Expect(nextKept.Pending()).To(BeNil())
 	})
 
+	It("Should wait again after the same write drops a channel and regains it", func() {
+		c := controller.New(key, control.ConcurrencyExclusive)
+		f, other := controller.NewFlight(), controller.NewFlight()
+		g := open(c, "regains", 1, f)
+		Expect(g.Enter()).To(BeTrue())
+		Expect(open(c, "other", 2, other).Enter()).To(BeTrue())
+		Expect(f.Drop(nil, keepNone)).To(ConsistOf(key))
+		g.SetAuthority(3)
+		Expect(g.Enter()).To(BeTrue())
+		Expect(f.Pending()).ToNot(BeNil())
+		other.End()
+		Expect(f.Pending()).To(BeNil())
+	})
+
 	It("Should drop only the gates that lost control", func() {
 		const other channel.Key = 2
-		lost := newController(key, control.ConcurrencyExclusive)
-		kept := newController(other, control.ConcurrencyExclusive)
+		lost := controller.New(key, control.ConcurrencyExclusive)
+		kept := controller.New(other, control.ConcurrencyExclusive)
 		f := controller.NewFlight()
 		Expect(open(lost, "old", 1, f).Enter()).To(BeTrue())
 		Expect(open(kept, "old", 1, f).Enter()).To(BeTrue())

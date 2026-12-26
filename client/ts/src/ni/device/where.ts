@@ -9,9 +9,11 @@
 
 import { group } from "@/group";
 import type { Lines } from "@/ni/device/where.gen";
+import { project } from "@/project";
 
 /** The typed lines of an NI device Where. */
 export const LINES: Lines = {
   ...group.MEMBER_LINES,
+  ...project.MEMBER_LINES,
   nested: (device, nested) => (device.chassis != null) === nested,
 };

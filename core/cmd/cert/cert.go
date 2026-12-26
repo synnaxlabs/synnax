@@ -32,16 +32,17 @@ func BuildLoaderConfig(v *viper.Viper, ins alamos.Instrumentation) cert.LoaderCo
 	}
 }
 
-// BuildCertFactoryConfig builds a cert.FactoryConfig using the viper configuration.
+// BuildCertFactoryConfig builds a cert.FactoryConfig from the settings in v.
 func BuildCertFactoryConfig(
+	v *viper.Viper,
 	ins alamos.Instrumentation,
 	hosts ...string,
 ) cert.FactoryConfig {
 	return cert.FactoryConfig{
-		LoaderConfig:  BuildLoaderConfig(viper.GetViper(), ins),
-		AllowKeyReuse: new(viper.GetBool(FlagAllowKeyReuse)),
-		KeySize:       viper.GetInt(FlagKeySize),
-		KeyAlgorithm:  cert.KeyAlgorithm(viper.GetString(FlagKeyAlgorithm)),
+		LoaderConfig:  BuildLoaderConfig(v, ins),
+		AllowKeyReuse: new(v.GetBool(FlagAllowKeyReuse)),
+		KeySize:       v.GetInt(FlagKeySize),
+		KeyAlgorithm:  cert.KeyAlgorithm(v.GetString(FlagKeyAlgorithm)),
 		Hosts:         hosts,
 	}
 }

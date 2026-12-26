@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -179,6 +180,33 @@ func skipping(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
 		return nil
 	}
 	return set.New(keys...).Contains
+}
+
+// segmentFiles returns the size of each segment file of key in fs, by name.
+func segmentFiles(fs fs.FS, key cesium.ChannelKey) map[string]int64 {
+	GinkgoHelper()
+	sizes := make(map[string]int64)
+	for _, info := range MustSucceed(fs.List(channelKeyToPath(key))) {
+		if strings.HasSuffix(info.Name(), ".seg") {
+			sizes[info.Name()] = info.Size()
+		}
+	}
+	return sizes
+}
+
+// readValues returns every sample of key in db.
+func readValues[T telem.Sample](
+	ctx context.Context,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+) []T {
+	GinkgoHelper()
+	series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+	values := make([]T, 0, len(series))
+	for _, s := range series {
+		values = append(values, s.Unmarshal[T]()...)
+	}
+	return values
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }

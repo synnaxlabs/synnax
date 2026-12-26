@@ -12,7 +12,9 @@ package session
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/spf13/viper"
@@ -61,6 +63,21 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Resume func(context.Context) error
+	// Describe returns the state of the service in the operating system, as text.
+	//
+	// [OPTIONAL]
+	Describe func() (string, error)
+	// Restart makes the operating system restart the service. It returns before the
+	// Core stops. When it is nil, Run ends with an error for a restart, because the
+	// service manager then starts the Core again.
+	//
+	// [OPTIONAL]
+	Restart func() error
+	// Updater updates the Core for its clients, as installation.ServiceConfig.Updater
+	// does.
+	//
+	// [OPTIONAL] - Defaults to nil. Clients then cannot update the Core.
+	Updater *installation.Updater
 }
 
 // Run runs the Core until it fails, or until ctx ends, which is the request of the
@@ -87,6 +104,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
 	}
+	reporter.ConsoleUpdates(installation.ConsoleUpdates(cfg.Path))
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
@@ -103,11 +121,19 @@ func Run(ctx context.Context, cfg Config) error {
 	if err = configErr; err == nil {
 		err = run(ctx, cfg, ins, reporter, reportGoBack)
 	}
-	if err = errors.Skip(err, context.Canceled); err != nil {
+	err = errors.Skip(err, context.Canceled)
+	restart := errors.Is(err, start.ErrRestart)
+	if restart {
+		ins.L.Info(err.Error())
+	} else if err != nil {
 		ins.L.Error("service failed", zap.Error(err))
 	}
 	if ctx.Err() != nil {
 		err = nil
+	}
+	if restart {
+		reporter.Close(nil)
+		return err
 	}
 	// The start of a new version can fail before the Core serves.
 	if err != nil {
@@ -130,13 +156,13 @@ func readConfig(path string) (
 ) {
 	closeLog = func() error { return nil }
 	viper.SetConfigFile(path)
-	if err = viper.ReadInConfig(); err != nil {
+	if err = start.ReadConfigFile(viper.GetViper()); err != nil {
 		return ins, closeLog, "", errors.Mark(
 			errors.Wrap(err, "failed to read service configuration"),
 			validate.ErrValidation,
 		)
 	}
-	if data, err = dataDir(); err != nil {
+	if data, err = start.DataDir(); err != nil {
 		return ins, closeLog, "", err
 	}
 	configured, closeFile, err := instrumentation.Configure()
@@ -144,16 +170,6 @@ func readConfig(path string) (
 		return ins, closeLog, data, err
 	}
 	return configured, closeFile, data, nil
-}
-
-// dataDir returns the absolute path of the data folder in the config, or an empty path
-// when the config names none or keeps the data in memory.
-func dataDir() (string, error) {
-	data := viper.GetString(start.FlagData)
-	if data == "" || viper.GetBool(start.FlagMem) {
-		return "", nil
-	}
-	return filepath.Abs(data)
 }
 
 func run(
@@ -173,7 +189,29 @@ func run(
 	if err != nil {
 		return err
 	}
-	core, err := start.New(coreCfg, start.CoreConfig{Reporter: reporter})
+	restarts := start.NewRestarts()
+	service, err := installation.NewService(installation.ServiceConfig{
+		Instrumentation: ins.Child("installation"),
+		Reporter:        reporter,
+		ConfigPath:      cfg.Path,
+		LogPath:         viper.GetString(instrumentation.FlagLogFilePath),
+		Describe:        cfg.Describe,
+		Updater:         cfg.Updater,
+		Restart: func() error {
+			if cfg.Restart != nil {
+				return cfg.Restart()
+			}
+			restarts.Request()
+			return nil
+		},
+	})
+	if err != nil {
+		ins.L.Warn("clients cannot see the service of the Core", zap.Error(err))
+	}
+	core, err := start.New(coreCfg, start.CoreConfig{
+		Reporter:     reporter,
+		Installation: service,
+	})
 	if err != nil {
 		return err
 	}
@@ -189,34 +227,39 @@ func run(
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
 		reportGoBack()
-		defer resumeWhenIdle(ctx, cfg, ins, reporter)()
+		defer watch(ctx, cfg, ins, reporter)()
 	}
+	var stopped error
 	select {
 	case err = <-result:
 		return err
 	case <-ctx.Done():
+	case <-restarts:
+		stopped = start.ErrRestart
 	}
 	core.Stop()
 	select {
 	case err = <-result:
-		return err
+		if err = errors.Skip(err, context.Canceled); err != nil {
+			return err
+		}
+		return stopped
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}
 }
 
-// resumeWhenIdle calls idle.Watch in the background. The caller must call the result to
-// end it.
-func resumeWhenIdle(
+// watch starts an update that waits, and reports the setting for updates from the
+// Console, in the background. The caller must call the result to end it.
+func watch(
 	ctx context.Context,
 	cfg Config,
 	ins alamos.Instrumentation,
 	reporter *installation.Reporter,
 ) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		idle.Watch(ctx, idle.Config{
 			Instrumentation: ins,
 			StateDir:        cfg.StateDir,
@@ -224,6 +267,41 @@ func resumeWhenIdle(
 			Resume:          cfg.Resume,
 			Clock:           xtime.Real,
 		})
-	}()
-	return func() { cancel(); <-done }
+	})
+	wg.Go(func() { watchConsoleUpdates(ctx, cfg.Path, reporter) })
+	return func() { cancel(); wg.Wait() }
+}
+
+// settingInterval is the time between two looks at the config file.
+const settingInterval = time.Second
+
+// watchConsoleUpdates reports the setting for updates from the Console each time the
+// config file at path changes, until ctx is done. The setting itself needs no watch,
+// because the Core reads it for each request.
+func watchConsoleUpdates(
+	ctx context.Context,
+	path string,
+	reporter *installation.Reporter,
+) {
+	ticker := time.NewTicker(settingInterval)
+	defer ticker.Stop()
+	var last os.FileInfo
+	for {
+		// Windows cannot replace a file that is open, so an unchanged file stays
+		// closed.
+		info, err := os.Stat(path)
+		if err != nil {
+			reporter.ConsoleUpdates(false)
+			last = nil
+		} else if last == nil || !os.SameFile(info, last) ||
+			!info.ModTime().Equal(last.ModTime()) || info.Size() != last.Size() {
+			reporter.ConsoleUpdates(installation.ConsoleUpdates(path))
+			last = info
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

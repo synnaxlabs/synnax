@@ -36,13 +36,9 @@ func (db *DB) timeOfClock(
 	if err := db.restartError(); err != nil {
 		return 0, err
 	}
-	db.mu.RLock()
-	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
-	var err error
-	if gone {
-		err = db.noChannelError(source)
-	}
-	db.mu.RUnlock()
+	db.engine.keys.RLock()
+	err := db.engine.usable(source)
+	db.engine.keys.RUnlock()
 	if err != nil {
 		return 0, refuse(err)
 	}
@@ -171,6 +167,9 @@ func (w *logWriter) moveClock(
 		w.clock = clock
 		return nil
 	}
+	if err := w.sealReclaimable(false); err != nil {
+		return err
+	}
 	if err := w.syncIn(ctx, false, false); err != nil {
 		return err
 	}
@@ -178,7 +177,7 @@ func (w *logWriter) moveClock(
 	for _, lk := range w.keys {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
-			lk.h, lk.w = nil, nil
+			lk.h, lk.w, lk.ends = nil, nil, false
 		}
 	}
 	if err != nil {

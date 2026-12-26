@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"sync"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -17,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -56,6 +59,87 @@ var _ = Describe("Keys", func() {
 		Expect(keys[3]).To(Equal(cesium.StoredKey{Key: deleted, Deleted: true}))
 		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(db.Keys).Should(HaveLen(3))
+	})
+
+	It(
+		"Should end a Delete, and list a key whose files stay as not deleted, when "+
+			"the removal of those files fails on the one thread that the Delete waits for",
+		func(ctx SpecContext) {
+			disk := fstestutil.Intercept(xfs.NewMem())
+			serial := newBrkSerial()
+			DeferCleanup(serial.stop)
+			errs := &errorLog{}
+			db := mustOpenDBOnFS(
+				ctx,
+				disk,
+				errs.handler(),
+				cesium.WithExecutor(serial.run),
+			)
+			index, data, other := GenerateChannelKey(), GenerateChannelKey(),
+				GenerateChannelKey()
+			writeSamples(ctx, db, 1, index, data)
+			writeSamples(ctx, db, 1, other)
+			read := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+			Expect(read.SeekFirst(ctx)).To(BeTrue())
+			held, freed := make(chan struct{}), make(chan struct{})
+			free := sync.OnceFunc(func() { close(freed) })
+			DeferCleanup(free)
+			disk.Add(func(c *fstestutil.Call) bool {
+				return c.Op == fstestutil.OpRemove && c.Path == channelKeyToPath(data)
+			}, func(*fstestutil.Call, func() error) error {
+				close(held)
+				<-freed
+				return errRemoveRefused
+			})
+			// The call holds the directory of data, so its removal comes after it.
+			Expect(read.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+				deleteKeys(db, data)
+				return nil
+			})).To(BeTrue())
+			Eventually(held).Should(BeClosed())
+			Expect(db.Keys()).
+				To(ContainElement(cesium.StoredKey{Key: data, Deleted: true}))
+			waiting, deleted := serial.waiting(), make(chan error, 1)
+			go func() { deleted <- db.Delete([]cesium.ChannelKey{other}) }()
+			// The Delete holds the lock of the keys once its log step waits for the
+			// thread.
+			Eventually(serial.waiting).Should(BeNumerically(">", waiting))
+			free()
+			Eventually(deleted).Should(Receive(BeNil()))
+			Eventually(db.Keys).Should(ContainElement(cesium.StoredKey{Key: data}))
+			Expect(errs.sent()).To(ConsistOf(beMarked(cesium.ErrRemoveFailed)))
+			Expect(read.Close()).To(Succeed())
+		},
+	)
+
+	It("Should list a skipped directory once after its removal fails, and once while "+
+		"a second Delete removes it", func(ctx SpecContext) {
+		disk := fstestutil.Intercept(xfs.NewMem())
+		skipped := GenerateChannelKey()
+		dir := MustSucceed(disk.Sub(channelKeyToPath(skipped)))
+		Expect(xfs.WriteFile(dir, "1.domain", []byte("12345"))).To(Succeed())
+		db := mustOpenDBOnFS(ctx, disk, cesium.WithErrorHandler(func(error) {}))
+		removal := func(c *fstestutil.Call) bool {
+			return c.Op == fstestutil.OpRemove && c.Path == channelKeyToPath(skipped)
+		}
+		refuse := disk.Add(removal, func(*fstestutil.Call, func() error) error {
+			return errRemoveRefused
+		})
+		Expect(db.Delete([]cesium.ChannelKey{skipped})).To(Succeed())
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{skipped})).
+			To(beMarked(cesium.ErrRemoveFailed))
+		Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped}}))
+		refuse.Stop()
+		gate := disk.Hold(removal)
+		Expect(db.Delete([]cesium.ChannelKey{skipped})).To(Succeed())
+		Eventually(gate.Held).Should(BeClosed())
+		Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped, Deleted: true}}))
+		gate.Release()
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{skipped})).To(Succeed())
+		Expect(db.Keys()).To(BeEmpty())
 	})
 
 	It("Should list a channel directory that Open skipped, with the size of its files",

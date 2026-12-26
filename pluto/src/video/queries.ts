@@ -51,6 +51,8 @@ export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 export const useChannel = Scope.bindHook(createSelector(({ channel }) => channel));
 
+export const useRange = Scope.bindHook(createSelector(({ range }) => range));
+
 export const {
   useDispatch,
   useUndo: useUndoBase,

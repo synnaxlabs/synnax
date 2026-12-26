@@ -173,7 +173,7 @@ var _ = Describe("One clock model check", func() {
 			Eventually(db.writes.Outlet()).Should(Receive(&res))
 			Expect(
 				res.Frame.ToStorage().KeysSlice(),
-			).To(ConsistOf(uint32(s.Clocks[channel.Key(d2)]), d2))
+			).To(ConsistOf(uint32(s.Clocks()[channel.Key(d2)]), d2))
 			end, authorized := MustSucceed2(s.Commit())
 			Expect(authorized).To(BeFalse())
 			Expect(end).To(Equal(12*telem.SecondTS + 1))

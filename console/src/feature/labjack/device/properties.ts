@@ -11,6 +11,7 @@ import {
   type channel,
   labjack,
   NotFoundError,
+  type project,
   type rack,
   type Synnax,
 } from "@synnaxlabs/client";
@@ -294,6 +295,7 @@ export interface NewPortChannel {
  * devices can have one identifier. The Core refuses a name that the user gave when a
  * channel has it.
  * @param create - Creates the channels that do not exist, once every check passes.
+ * @param openProject - The open project, in which each default name is read.
  * @throws {Error} if a default name exists with another data type, or belongs to
  * another port or device.
  */
@@ -302,6 +304,7 @@ export const createChannels = async (
   create: Task.CreateChannels,
   channels: NewPortChannel[],
   properties: Properties,
+  openProject?: project.Key,
 ): Promise<channel.Channel[]> => {
   const isNamed = ({ name }: NewPortChannel): boolean => primitive.isNonZero(name);
   const defaults = channels.filter((c) => !isNamed(c));
@@ -309,7 +312,10 @@ export const createChannels = async (
   const found =
     names.length === 0
       ? []
-      : await client.channels.retrieve({ where: { path: { in: names } } });
+      : await client.channels.retrieve({
+          where: { path: { in: names } },
+          project: openProject,
+        });
   const existing = new Map(found.map((c) => [c.name, c]));
   const taken = portKeys(properties);
   const devices = found.length === 0 ? [] : await client.labjack.devices.retrieve({});

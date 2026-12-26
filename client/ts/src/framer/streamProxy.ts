@@ -26,10 +26,6 @@ export class StreamProxy<RQ extends z.ZodType, RS extends z.ZodType> {
     return await this.stream.receive();
   }
 
-  received(): boolean {
-    return this.stream.received();
-  }
-
   async closeAndAck(): Promise<void> {
     this.stream.closeSend();
     while (true) {

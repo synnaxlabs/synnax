@@ -74,8 +74,7 @@ var _ = Describe("States", func() {
 			[]codec.JSONMessage{message(f, telem.Float64T, held)},
 		))
 		samples := [][][]byte{make([][]byte, 1)}
-		_, ok := decode(dec, []byte(`{}`), samples)
-		Expect(ok).To(BeTrue())
+		MustBeOK(decode(dec, []byte(`{}`), samples))
 		Expect(sampleJSON(telem.Float64T, samples[0][0])).To(Equal(1.0))
 	})
 

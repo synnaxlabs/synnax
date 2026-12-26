@@ -363,7 +363,8 @@ var _ = Describe("Symbol node bindings", func() {
 		save := func(ctx SpecContext, act symbol.Action) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				_, err := svc.Symbol.NewWriter(tx).Apply(ctx, sym.Key, act)
+				return err
 			})).To(Succeed())
 		}
 		stored := func(ctx SpecContext) schematic.Schematic {

@@ -13,6 +13,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Indicator } from "@/table/indicator";
 
+const createResize = () => ({ show: vi.fn(), commit: vi.fn(), cancel: vi.fn() });
+
 const renderIndicator = (props: Partial<React.ComponentProps<typeof Indicator.Item>>) =>
   render(
     <table>
@@ -24,7 +26,7 @@ const renderIndicator = (props: Partial<React.ComponentProps<typeof Indicator.It
             itemKey="c0"
             value={80}
             editable
-            onChange={() => {}}
+            onResizeStart={() => createResize()}
             onSelect={() => {}}
             {...props}
           />
@@ -67,15 +69,33 @@ describe("Indicator.Item", () => {
 describe("Indicator.Item resize", () => {
   const at = (x: number) => ({ pointerId: 1, button: 0, isPrimary: true, clientX: x });
 
-  it("reports the new size with the key of its row or column", async () => {
-    const onChange = vi.fn();
-    const { getByLabelText } = renderIndicator({ editable: true, onChange });
+  const drag = async () => {
+    const resize = createResize();
+    const onResizeStart = vi.fn(() => resize);
+    const { getByLabelText } = renderIndicator({ editable: true, onResizeStart });
     fireEvent.pointerDown(getByLabelText("Resize column A"), at(100));
     fireEvent.pointerMove(window, at(130));
     // Moves are coalesced and delivered on the next animation frame.
     await act(scheduler.nextFrame);
+    return { onResizeStart, resize };
+  };
+
+  it("starts with the key of its row or column and commits the distance shown", async () => {
+    const { onResizeStart, resize } = await drag();
+    expect(resize.commit).not.toHaveBeenCalled();
     fireEvent.pointerUp(window, at(130));
-    expect(onChange).toHaveBeenLastCalledWith(110, "c0");
+    expect(onResizeStart).toHaveBeenCalledExactlyOnceWith("c0");
+    expect(resize.show).toHaveBeenLastCalledWith(30);
+    expect(resize.commit).toHaveBeenCalledTimes(1);
+    expect(resize.cancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels on Escape", async () => {
+    const { resize } = await drag();
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(window, at(130));
+    expect(resize.cancel).toHaveBeenCalledTimes(1);
+    expect(resize.commit).not.toHaveBeenCalled();
   });
 });
 
@@ -114,7 +134,7 @@ describe("Indicator.Columns", () => {
             editable
             onSelect={() => {}}
             onSelectAll={() => {}}
-            onResize={() => {}}
+            onResizeStart={() => createResize()}
           />
         </tbody>
       </table>,

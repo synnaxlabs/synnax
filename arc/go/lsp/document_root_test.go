@@ -109,7 +109,7 @@ var _ = Describe("NewDocumentRoot", func() {
 		Entry("a function block", blockURI, "return sensor"),
 	)
 
-	It("Should not build a document root for completion or hover", func(
+	It("Should not build a document root for hover or for completion of a name", func(
 		ctx SpecContext,
 	) {
 		var calls atomic.Int32
@@ -128,6 +128,52 @@ var _ = Describe("NewDocumentRoot", func() {
 		Completion(server, ctx, programURI, 0, 25)
 		Hover(server, ctx, programURI, 0, 25)
 		Expect(calls.Load()).To(BeEquivalentTo(1))
+	})
+
+	Describe("Completion of an import path", func() {
+		const content = "import limits_"
+		setup := func(
+			ctx SpecContext,
+			newDocumentRoot func(uri.URI) (*symbol.Symbol, error),
+		) []protocol.CompletionItem {
+			GinkgoHelper()
+			server, _, _ := SetupTestServerWithClient(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewModuleRoot(map[string]string{"limits_shared": ""})
+				},
+				NewDocumentRoot: func(
+					_ context.Context,
+					doc uri.URI,
+				) (*symbol.Symbol, lsp.Check, error) {
+					root, err := newDocumentRoot(doc)
+					return root, nil, err
+				},
+			})
+			OpenArcDocument(server, ctx, programURI, content)
+			return Completion(server, ctx, programURI, 0, uint32(len(content))).Items
+		}
+
+		It("Should offer the modules of the root of the document", func(
+			ctx SpecContext,
+		) {
+			items := setup(ctx, func(doc uri.URI) (*symbol.Symbol, error) {
+				Expect(doc).To(Equal(programURI))
+				return NewModuleRoot(map[string]string{
+					"limits_own": "", "limits_shared": "",
+				}), nil
+			})
+			Expect(items).To(HaveLen(2))
+			Expect(HasCompletion(items, "limits_own")).To(BeTrue())
+			Expect(HasCompletion(items, "limits_shared")).To(BeTrue())
+		})
+
+		It("Should offer no module when the root of the document fails", func(
+			ctx SpecContext,
+		) {
+			Expect(setup(ctx, func(uri.URI) (*symbol.Symbol, error) {
+				return nil, errors.New("record read failed")
+			})).To(BeEmpty())
+		})
 	})
 
 	DescribeTable(
