@@ -19,7 +19,6 @@ import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
@@ -196,11 +195,11 @@ const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
   const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
   const handleTabChange = (tab: PProperties.TabKey) =>
     sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
-  const arrangeable = arrangeableOf(selected, configByKey, parentOf, pinned);
+  const targets = Schematic.Arrange.targetsOf(selected, configByKey, parentOf, pinned);
   const total = totalOf(configByKey);
 
   const tabs: PProperties.TabKey[] = [];
-  if (hasArrange(configByKey, arrangeable)) tabs.push("arrange");
+  if (hasArrange(configByKey, targets)) tabs.push("arrange");
   if (hasStyle(configByKey, parentOf)) tabs.push("style");
   if (hasLabel(configByKey)) tabs.push("label");
   if (hasTelemetry(configByKey)) tabs.push("telemetry");
@@ -213,7 +212,7 @@ const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
             configs={configByKey}
             total={total}
             keys={selected}
-            {...arrangeable}
+            {...targets}
           />
         </Tabs.Content>
         <Tabs.Content itemKey="style">
