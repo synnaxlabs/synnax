@@ -401,7 +401,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
-// MoveGroups moves the channels in groups into the project top, or makes them Core-wide
+// MoveGroups moves the channels in groups into the project top, or makes them global
 // when top is nil, in tx, after those groups move under top. It returns an error
 // wrapping validate.ErrValidation when groups hold a channel and top is not a project.
 func (s *Service) MoveGroups(

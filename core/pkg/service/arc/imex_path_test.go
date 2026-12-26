@@ -102,7 +102,7 @@ var _ = Describe("ImEx paths", func() {
 	})
 
 	It("Should read a bare name past a channel of a project, since an import is "+
-		"Core-wide", func(ctx SpecContext) {
+		"global", func(ctx SpecContext) {
 		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
 		createIn(ctx, folder, name)
 		stand := project.Project{Name: "stand_" + rand.Text()}

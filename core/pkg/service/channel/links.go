@@ -200,7 +200,7 @@ type LinkReader struct {
 }
 
 // NewLinkReader returns a LinkReader that resolves paths against snap as a record of
-// project reads them, or as a Core-wide record does when project is zero, through the
+// project reads them, or as a global record does when project is zero, through the
 // folders and channels that readable allows, or through every one when readable is nil.
 // Pass one value to every file of one import, so that Err lists every path that matches
 // nothing. The reader keeps each folder that a path passes, so snap must be one read

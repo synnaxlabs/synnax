@@ -192,7 +192,7 @@ func (w Writer) computed(ctx context.Context, key Key) (bool, error) {
 const builtinNeed = "a built-in channel"
 
 // Vacate renames each channel and each channel folder that refuses name to a new record
-// of the Core-wide top: one at that top, or at the top of a project. Each stays in its
+// of the top of Global: one at that top, or at the top of a project. Each stays in its
 // place and gets the first free suffix (_2, _3). Vacate writes a warning status for
 // each, which says what the Core needs the name for: need, such as "its metrics
 // folder". It returns an error when a built-in channel holds name.

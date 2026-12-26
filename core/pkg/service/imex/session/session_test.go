@@ -132,7 +132,7 @@ var _ = Describe("Session", func() {
 				stand,
 			),
 			Entry(
-				"an Arc, which is Core-wide under any parent",
+				"an Arc, which is global under any parent",
 				resource.TypeArc,
 				project.ResourceID(stand),
 				uuid.Nil(),

@@ -308,7 +308,7 @@ var _ = Describe("Channels in projects", func() {
 			}
 		})
 
-		It("Should miss a path in a project for a Core-wide record", func(
+		It("Should miss a path in a project for a global record", func(
 			ctx SpecContext,
 		) {
 			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
@@ -386,12 +386,12 @@ var _ = Describe("Channels in projects", func() {
 				func() *project.Key { return &stand3.Key },
 			),
 			Entry(
-				"in the Core-wide part after a project",
+				"in Global after a project",
 				func() *project.Key { return &stand3.Key },
 				func() *project.Key { return nil },
 			),
 			Entry(
-				"in a project after the Core-wide part",
+				"in a project after Global",
 				func() *project.Key { return nil },
 				func() *project.Key { return &stand3.Key },
 			),

@@ -57,8 +57,7 @@ var _ = Describe("Projects", Ordered, func() {
 		stand3, stand4 = create("stand_3"), create("stand_4")
 	})
 
-	// folderAt creates a folder at the top of the project p, or of the Core-wide part
-	// for nil.
+	// folderAt creates a folder at the top of the project p, or of Global for nil.
 	folderAt := func(ctx SpecContext, p *project.Key, name string) group.Group {
 		GinkgoHelper()
 		g := group.Group{Name: name, Scope: resource.TypeChannel}
@@ -113,7 +112,7 @@ var _ = Describe("Projects", Ordered, func() {
 	}
 	// fn returns the text of an Arc function that returns body.
 	fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
-	// arcOf creates an Arc in the project p, or a Core-wide one for nil, that reads the
+	// arcOf creates an Arc in the project p, or a global one for nil, that reads the
 	// channel at path.
 	arcOf := func(ctx SpecContext, p *project.Key, path string) arc.Key {
 		GinkgoHelper()
@@ -233,7 +232,7 @@ var _ = Describe("Projects", Ordered, func() {
 		Entry("planned under the write lock", false),
 	)
 
-	It("Should edit the text of every project for a Core-wide folder", func(
+	It("Should edit the text of every project for a global folder", func(
 		ctx SpecContext,
 	) {
 		folder, name := folderAt(ctx, nil, UniqueChannelName()), UniqueChannelName()

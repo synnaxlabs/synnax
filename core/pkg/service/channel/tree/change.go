@@ -30,7 +30,7 @@ import (
 )
 
 // place is where a channel or a folder sits: the project whose top its path starts at,
-// zero for the top of the Core-wide part, and its path as dotted text.
+// zero for the top of Global, and its path as dotted text.
 type place struct {
 	project project.Key
 	path    string
@@ -42,9 +42,8 @@ func (p place) in(name string) place {
 	return p
 }
 
-// named reports whether the text of a record of the project reader, zero for a
-// Core-wide record, can name p: text names the channels of its own project and the
-// Core-wide ones.
+// named reports whether the text of a record of the project reader, zero for a global
+// record, can name p: text names the channels of its own project and the global ones.
 func (p place) named(reader project.Key) bool {
 	return p.project == uuid.Nil() || p.project == reader
 }
@@ -69,8 +68,7 @@ type changes struct {
 	read map[readers]change
 }
 
-// readers is the project of a record before and after a change, zero for the Core-wide
-// part.
+// readers is the project of a record before and after a change, zero for Global.
 type readers struct{ before, after project.Key }
 
 func (c *changes) equal(o *changes) bool {
@@ -250,7 +248,7 @@ func folderPlace(
 }
 
 // parentPlace returns the place that holds the folders whose parent is parent, as snap
-// sees it: a folder, the top of a project, or the top of the Core-wide part for nil.
+// sees it: a folder, the top of a project, or the top of Global for nil.
 func parentPlace(
 	ctx context.Context,
 	snap gorp.Snapshot,

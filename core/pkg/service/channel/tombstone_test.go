@@ -396,7 +396,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				name := UniqueChannelName()
 				first, firstDead := deleteIn(ctx, stand3, name, false)
 				second, secondDead := deleteIn(ctx, stand4, name, false)
-				coreWide := deleteHeld(ctx, channel.Channel{Name: name})
+				inGlobal := deleteHeld(ctx, channel.Channel{Name: name})
 				moves := map[group.Key]*group.Key{first: nil, second: nil}
 				Expect(svc.DroppedTombstones(ctx, db, moves)).To(BeEmpty())
 				move(ctx, moves)
@@ -404,7 +404,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 					To(HaveValue(Equal(stand3)))
 				Expect(MustBeOK(tombstoneOf(ctx, secondDead)).Project).
 					To(HaveValue(Equal(stand4)))
-				Expect(MustBeOK(tombstoneOf(ctx, coreWide.Key())).Project).To(BeNil())
+				Expect(MustBeOK(tombstoneOf(ctx, inGlobal.Key())).Project).To(BeNil())
 				third, thirdDead := deleteIn(ctx, stand3, name, false)
 				Expect(keysOf(MustSucceed(svc.DroppedTombstones(
 					ctx, db, map[group.Key]*group.Key{third: nil},
@@ -417,17 +417,17 @@ var _ = Describe("Tombstone", Ordered, func() {
 				stand3 := createProject(ctx)
 				name := UniqueChannelName()
 				dead := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
-				coreWide := deleteHeld(ctx, channel.Channel{Name: name})
+				inGlobal := deleteHeld(ctx, channel.Channel{Name: name})
 				Expect(MustBeOK(tombstoneOf(ctx, dead.Key()))).
 					To(Equal(channel.Tombstone{
 						Key: dead.Key(), Name: name, Project: &stand3,
 					}))
-				Expect(MustBeOK(tombstoneOf(ctx, coreWide.Key())).Project).To(BeNil())
+				Expect(MustBeOK(tombstoneOf(ctx, inGlobal.Key())).Project).To(BeNil())
 				again := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
 				MustBeOK(tombstoneOf(ctx, again.Key()))
 				_, ok := tombstoneOf(ctx, dead.Key())
 				Expect(ok).To(BeFalse())
-				MustBeOK(tombstoneOf(ctx, coreWide.Key()))
+				MustBeOK(tombstoneOf(ctx, inGlobal.Key()))
 			})
 
 			It("Should name only the folder of a channel deleted from one", func(

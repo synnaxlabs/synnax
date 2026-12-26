@@ -147,7 +147,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// writePaths writes, in each text of a, the path of each Core-wide channel of tx in a
+// writePaths writes, in each text of a, the path of each global channel of tx in a
 // folder that a bare name reads, when only that channel holds the name
 // (channel.ImportRename). It returns the lists of a: the channels in folders that the
 // texts still read and write by a bare name (channelv1.Rewriter.Held). For each name

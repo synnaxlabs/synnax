@@ -35,7 +35,7 @@ var _ = Describe("Readers in projects", Ordered, func() {
 		svc            *channel.Service
 		groups         *group.Service
 		stand3, stand4 *project.Key
-		// at3 and at4 share one path in two projects, and wide is Core-wide.
+		// at3 and at4 share one path in two projects, and wide is global.
 		at3, at4, wide channel.Channel
 		path, widePath string
 	)
@@ -85,13 +85,13 @@ var _ = Describe("Readers in projects", Ordered, func() {
 		Expect(resolver.New(svc, db, stand4).Resolve(ctx, path)).To(id(at4))
 	})
 
-	It("Should resolve a Core-wide path for every reader", func(ctx SpecContext) {
+	It("Should resolve a global path for every reader", func(ctx SpecContext) {
 		for _, reader := range []*project.Key{nil, stand3, stand4} {
 			Expect(resolver.New(svc, db, reader).Resolve(ctx, widePath)).To(id(wide))
 		}
 	})
 
-	It("Should not resolve the path of a project for a Core-wide reader", func(
+	It("Should not resolve the path of a project for a global reader", func(
 		ctx SpecContext,
 	) {
 		Expect(resolver.New(svc, db, nil).Resolve(ctx, path)).Error().

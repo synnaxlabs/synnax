@@ -38,7 +38,7 @@ def create_at(
     client: sy.Synnax, folder: str, project: sy.project.Project | None = None
 ) -> sy.Channel:
     """Creates a channel named pt_01 in a new folder, at the top of the project or of
-    the Core-wide part.
+    Global.
     """
     g = client.groups.create(
         folder,
@@ -207,34 +207,34 @@ class TestChannelProject:
 
 @pytest.mark.channel
 class TestChannelsOfTwoProjects:
-    """Tests of the channels of two projects and of the Core-wide part."""
+    """Tests of the channels of two projects and of Global."""
 
     def test_find_three_channels(self, client: sy.Synnax) -> None:
         """Should find a different channel at one path in each project, and at a
-        Core-wide path.
+        global path.
         """
         pressure, facility = random_name(), random_name()
         stands = [
             client.projects.create(name=f"stand_{n}_{random_name()}") for n in (3, 4)
         ]
         in_3, in_4 = (create_at(client, pressure, stand) for stand in stands)
-        core_wide = create_at(client, facility)
+        in_global = create_at(client, facility)
         path = f"{pressure}.pt_01"
         found = [
             client.channels.retrieve(path, project=stands[0]),
             client.channels.retrieve(path, project=stands[1]),
             client.channels.retrieve(f"{facility}.pt_01"),
         ]
-        assert [ch.key for ch in found] == [in_3.key, in_4.key, core_wide.key]
+        assert [ch.key for ch in found] == [in_3.key, in_4.key, in_global.key]
         assert len({ch.key for ch in found}) == 3
         assert [ch.project for ch in found] == [stands[0].key, stands[1].key, None]
         with pytest.raises(sy.MultipleFoundError):
             client.channels.retrieve(path)
 
-    def test_refuse_a_core_wide_folder(
+    def test_refuse_a_global_folder(
         self, client: sy.Synnax, project: sy.project.Project
     ) -> None:
-        """Should refuse a Core-wide folder of a name that a folder in a project has,
+        """Should refuse a global folder of a name that a folder in a project has,
         and name the project.
         """
         folder = random_name()

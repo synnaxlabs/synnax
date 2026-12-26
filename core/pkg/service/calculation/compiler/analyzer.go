@@ -42,7 +42,7 @@ type cachingResolver struct {
 		// channel at the same path resolves first.
 		unstored map[unstoredPlace]*symbol.Symbol
 	}
-	// reader is the project of the output of the analysis, or nil for a Core-wide one.
+	// reader is the project of the output of the analysis, or nil for a global one.
 	reader     *project.Key
 	unresolved set.Set[string]
 	readErr    error
@@ -53,7 +53,7 @@ type cachingResolver struct {
 
 // unstoredPlace is the place of an analyzed channel that is not stored yet.
 type unstoredPlace struct {
-	// project is the project of the channel, or zero for a Core-wide one.
+	// project is the project of the channel, or zero for a global one.
 	project project.Key
 	path    string
 }
@@ -168,7 +168,7 @@ func (r *cachingResolver) Resolve(
 }
 
 // unstored returns the analyzed channel at path that is not stored yet, in the project
-// of r or in the Core-wide part.
+// of r or in Global.
 func (r *cachingResolver) unstored(path string) (*symbol.Symbol, bool) {
 	at := unstoredPlace{project: lo.FromPtr(r.reader), path: path}
 	if s, ok := r.temp.unstored[at]; ok {
@@ -263,13 +263,13 @@ func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
 
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. The names in expression
-// read the channels of the project of output and of the Core-wide part. A derivative
-// makes the output a float64 channel. Later calls resolve the output with its analyzed
-// type. kept holds the channels that the stored calculation reads: an expression whose
-// bare name reads another channel in place of one of kept fails, as resolver.BareGuard
-// describes. Analyzing with kept needs WithChannels. An expression that fails analysis
-// returns *diagnostics.Diagnostics, with positions in the expression. A channel read
-// that fails returns its error.
+// read the channels of the project of output and of Global. A derivative makes the
+// output a float64 channel. Later calls resolve the output with its analyzed type. kept
+// holds the channels that the stored calculation reads: an expression whose bare name
+// reads another channel in place of one of kept fails, as resolver.BareGuard describes.
+// Analyzing with kept needs WithChannels. An expression that fails analysis returns
+// *diagnostics.Diagnostics, with positions in the expression. A channel read that fails
+// returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,

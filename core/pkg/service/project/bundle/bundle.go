@@ -599,7 +599,7 @@ func (s *Service) read(files zip.Files, file string) (Bundle, error) {
 
 // decodeMembers migrates each member of b, except panels, with its channel paths
 // resolved against snap. The import makes a new project, which holds no channel yet, so
-// each path names a Core-wide channel. It must not open a transaction, write, or call
+// each path names a global channel. It must not open a transaction, write, or call
 // gorp.DB.WithSnapshot, since each deadlocks inside the snapshot.
 func (s *Service) decodeMembers(
 	ctx context.Context,
