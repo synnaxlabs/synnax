@@ -1146,8 +1146,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       commit: (applied?: Applied<Action>) => {
         let moved = entry;
         if (side === "redo" && applied != null) {
-          // The doc can have changed since the edit, so an undo reverses the redo. Only a
-          // change after the redo makes it stale.
+          // The doc can have changed since the edit, so an undo reverses the redo, and
+          // only a change after the redo makes it stale.
           const { inverse, targets } = applied;
           moved = { ...entry, inverse, targets, tick: ++this.tick };
         }
