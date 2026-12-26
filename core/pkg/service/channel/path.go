@@ -67,7 +67,8 @@ func matchPaths(known map[string]group.Key, paths ...string) Filter {
 func MatchSiblings(places ...group.Sibling) Filter {
 	normal := make([]group.Sibling, len(places))
 	for i, p := range places {
-		normal[i] = group.Sibling{Parent: p.Parent, Name: normalizeName(p.Name)}
+		p.Name = normalizeName(p.Name)
+		normal[i] = p
 	}
 	return func(r Retrieve) gorp.Filter[Key, *Channel] {
 		return r.indexes.sibling.Filter(normal...)
@@ -159,16 +160,16 @@ func (s *Service) VacantPlace(
 	if err != nil || !found {
 		return Place{}, false, err
 	}
-	p := Place{Name: at.Name}
-	if at.Parent != (group.Key{}) {
-		p.Group = &at.Parent
-	}
-	held, err := s.nameHeld(ctx, snap, p.Name, p.Group)
+	held, err := s.placeHeld(ctx, snap, at)
 	if err == nil && held {
-		p.Name, err = s.freeName(ctx, snap, p.Name, p.Group, nil)
+		at.Name, err = s.freeName(ctx, snap, at, nil)
 	}
 	if err != nil {
 		return Place{}, false, err
+	}
+	p := Place{Name: at.Name}
+	if at.Parent != (group.Key{}) {
+		p.Group = &at.Parent
 	}
 	return p, true, nil
 }
