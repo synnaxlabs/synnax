@@ -96,10 +96,9 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 }
 
 // samples returns the channels of ts that store samples and the second of each sample,
-// such as "A 10 11 | 20". A bar parts two domains: an end of domain starts a new one,
-// and
-// so does the first write of a new holder. It asserts that each sample is at its own
-// time, since its value is its second.
+// such as "A 10 11 | 20". A bar parts two domains: a write starts one after an end of
+// the domain, and when another writer held the channel before it. samples asserts that
+// each sample is at its own time, since its value is its second.
 func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
 	out := []string{}
@@ -304,9 +303,8 @@ func endStep(name string, authorized bool, keys ...channel.Key) storeStep {
 	}}
 }
 
-// at returns the time of a second, and after the end of a commit whose last sample is
-// at
-// the second.
+// at returns the time of a second, and after the end of a commit that has its last
+// sample there.
 func at(second telem.TimeStamp) telem.TimeStamp    { return second * telem.SecondTS }
 func after(second telem.TimeStamp) telem.TimeStamp { return at(second) + 1 }
 
