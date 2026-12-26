@@ -26,9 +26,7 @@ Commit struct {
         @key
     }
     project project.Key?    {
-        @doc value     """
-            is the project that is the unit. Absent for the Core-wide part.
-        """
+        @doc value     "is the project that is the unit. Absent for the Core-wide part."
         @ref kind      place
         @ref on_delete cascade
     }

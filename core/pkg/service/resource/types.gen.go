@@ -107,6 +107,8 @@ const (
 	TypeRTSPCamera Type = versions.TypeRTSPCamera
 	// TypeVideo identifies a video view.
 	TypeVideo Type = versions.TypeVideo
+	// TypeCommit identifies the commit that a unit last applied.
+	TypeCommit Type = versions.TypeCommit
 )
 
 // ID is a unique identifier for a Resource. An example:
