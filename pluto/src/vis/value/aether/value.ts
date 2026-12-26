@@ -68,6 +68,9 @@ const valueState = staleness.stateZ.extend({
   width: z.number().optional(),
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
+  // side is the space from a side of the box to the digits of a number there, in px. It
+  // holds a negative sign. Absent, it follows the height of the text.
+  side: z.number().optional(),
   // clip restricts canvas drawing to the configured box. Use when the
   // host can't grow to fit the natural text width (e.g. a table cell);
   // overflow gets truncated at the cell edge instead of bleeding past.
@@ -105,6 +108,8 @@ const valueState = staleness.stateZ.extend({
   // missing reports why the sparkline has no line after its read: the channel has no
   // samples, or it has only NaN.
   missing: missingZ.optional(),
+  // gutter is the width at the right of the sparkline that its marks take, in px.
+  gutter: z.number().default(0),
 });
 
 type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
@@ -172,6 +177,8 @@ interface Layout extends render.BoxedLayout {
   groupWidth?: number;
   /** Why the sparkline has no line. Undefined while it has one, or is absent. */
   missing?: Missing;
+  /** The width at the right of the sparkline that its marks take. */
+  gutter: number;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -201,6 +208,7 @@ interface InternalState {
   telem: telem.StringSource;
   stopListening?: () => void;
   requestRender: render.Requestor;
+  // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
@@ -231,6 +239,7 @@ export class Value
     i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.textColor = this.pickTextColor();
     i.requestRender = render.useRequestor(ctx, this.key);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
@@ -291,11 +300,16 @@ export class Value
     return theme.typography[this.state.level].size * theme.sizes.base;
   }
 
-  private getTextColor(): color.Color {
-    const { l0, l11 } = this.internal.theme.colors.gray;
-    const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
-    if (stale && stalenessColor != null) return stalenessColor;
-    if (c == null) return l11;
+  private get textColor(): color.Color {
+    const { stale, stalenessColor } = this.state;
+    return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
+  }
+
+  private pickTextColor(): color.Color {
+    const { theme: t } = this.internal;
+    const { l0, l11 } = t.colors.gray;
+    const { fill = color.TRANSPARENT, color: c } = this.state;
+    if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
     const reads = (on: color.Color): boolean =>
@@ -419,8 +433,7 @@ export class Value
         fontHeight,
       );
     const offset = { ...xy.ZERO };
-    // The side of the text holds a negative sign.
-    const side = 6 + fontHeight * 0.75;
+    const { side = 6 + fontHeight * 0.75 } = this.state;
     if (group != null) offset.x = group.x;
     else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
@@ -459,12 +472,13 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: empty ? theme.colors.gray.l9 : this.getTextColor(),
+      color: empty ? theme.colors.gray.l9 : this.textColor,
       clip,
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
       missing: this.missing,
+      gutter: plot?.gutter ?? 0,
     };
   }
 
@@ -495,7 +509,7 @@ export class Value
       font: this.internal.fontString,
       textAlign: "left",
       textBaseline: "alphabetic",
-      fillStyle: color.hex(this.getTextColor()),
+      fillStyle: color.hex(this.textColor),
     };
   }
 
@@ -506,9 +520,6 @@ export class Value
     canvas.setTransform(layout.transform);
     canvas.globalAlpha = this.internal.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
-    canvas.font = this.internal.fontString;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "alphabetic";
     if (layout.sparkline != null)
       this.internal.sparkline?.draw(
         canvas,
@@ -516,6 +527,9 @@ export class Value
         this.internal.fade.opacity,
         this.state.stale,
       );
+    canvas.font = this.internal.fontString;
+    canvas.textAlign = "left";
+    canvas.textBaseline = "alphabetic";
     canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
     // A negative sign draws apart from the digits, so the first digit stays in place
     // for any sign.
@@ -531,14 +545,15 @@ export class Value
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     if (this.internal.fade.easing) this.internal.requestRender("tool");
-    const { width, groupWidth, missing } = layout;
+    const { width, groupWidth, missing, gutter } = layout;
     const { state } = this;
     if (
       width === state.width &&
       groupWidth === state.groupWidth &&
-      missing === state.missing
+      missing === state.missing &&
+      gutter === state.gutter
     )
       return;
-    this.setState((p) => ({ ...p, width, groupWidth, missing }));
+    this.setState((p) => ({ ...p, width, groupWidth, missing, gutter }));
   }
 }

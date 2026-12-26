@@ -11,12 +11,20 @@
 
 .pluto-video {
     position: relative;
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    container: pluto-video / inline-size;
 
     &:focus,
     &:focus-visible {
         outline: none;
     }
+}
+
+.pluto-video__picture {
+    flex: 1;
+    min-height: 0;
 }
 
 /* Fades in only once a wait has lasted a while, so a fast start shows nothing. */

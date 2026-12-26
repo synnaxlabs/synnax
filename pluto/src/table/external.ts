@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export { Borders } from "@/table/borders";
 export * from "@/table/cells";
 export * from "@/table/clipboard";
 export * from "@/table/commands";
+export { type CellFormat, type RowFormat, setFill, setGridlines } from "@/table/format";
 export * from "@/table/Icons";
 export * from "@/table/queries";
 export { Scope } from "@/table/scope";

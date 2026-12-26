@@ -56,6 +56,29 @@ var _ = Describe("The status command", func() {
 		Expect(cmd.Execute()).To(Succeed())
 		Expect(out.String()).To(ContainSubstring("Configuration:\n"))
 	})
+
+	DescribeTable("Should show each address of the config file",
+		func(listen, want string) {
+			GinkgoT().Setenv("ProgramData", GinkgoT().TempDir())
+			Expect(os.MkdirAll(service.ConfigDir(), 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				service.ConfigPath(),
+				[]byte("data: 'C:\\data'\nlisten:"+listen),
+				0o600,
+			)).To(Succeed())
+			cmd := service.NewCmd()
+			out := new(bytes.Buffer)
+			cmd.SetOut(out)
+			cmd.SetArgs([]string{"status"})
+			Expect(cmd.Execute()).To(Succeed())
+			Expect(out.String()).To(ContainSubstring("  Listen:       " + want + "\n"))
+		},
+		Entry("an address", " localhost:9091\n", "localhost:9091"),
+		Entry("a list", "\n  - address: localhost:9091\n    loopback: true\n"+
+			"  - address: 10.0.0.5:9092\n", "localhost:9091, 10.0.0.5:9092"),
+		Entry("a list with an item that is no map",
+			"\n  - 7\n  - address: localhost:9091\n", "localhost:9091"),
+	)
 })
 
 var _ = Describe("WriteConfig", func() {
@@ -282,6 +305,16 @@ var _ = Describe("The answer flag", func() {
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
 	})
 
+	It("Should refuse a path, which the rights of an administrator would open", func() {
+		cmd := service.NewCmd()
+		cmd.SilenceErrors = true
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd.SetArgs([]string{"support-file", path, "--answer", id})
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(MatchError(ContainSubstring("takes no path")))
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
 	It("Should be on each command of the management tool", func() {
 		checked := 0
 		for _, line := range contract.Windows.Commands {
@@ -296,7 +329,7 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(5))
+		Expect(checked).To(Equal(11))
 	})
 
 	It("Should not follow the folder that the user set", func() {

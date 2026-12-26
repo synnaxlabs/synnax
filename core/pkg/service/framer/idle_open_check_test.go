@@ -76,10 +76,13 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 		r.output = r.calculation(ctx, "use_out", expression)
 		r.echo = r.calculation(ctx, "echo", lead+" * 1")
 		r.w = r.openWriter(ctx, "rig", 0, r.pressure, r.flow)
+		first := r.streamKeys(ctx, r.flow)
 		for range 3 {
 			write(r, "pf")
 		}
 		MustSucceed2(r.w.Commit())
+		first.skip(r.flow[0], 3*frameSize)
+		first.close()
 		return r
 	}
 

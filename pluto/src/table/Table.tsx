@@ -14,15 +14,18 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { box, id, math, xy } from "@synnaxlabs/x";
+import { box, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
   type ReactElement,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { z } from "zod";
 
@@ -30,11 +33,14 @@ import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
+import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
+import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
+import { addCols, addRows, type InsertOptions } from "@/table/insert";
 import { Move } from "@/table/move";
 import {
   cellsInRegion,
@@ -43,6 +49,9 @@ import {
   type RowLayout,
   useColumns,
   useDispatch,
+  useFormats,
+  useGetCurrent,
+  useGridlines,
   useRedo,
   useRows,
   useUndo,
@@ -54,8 +63,6 @@ import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
@@ -95,16 +102,17 @@ const displacedCells = (
   return keys;
 };
 
-// centerOffset returns the offset that centers content of the given size in region.
-const centerOffset = (region: box.Box, width: number, height: number): xy.XY => ({
-  x: Math.max(0, Math.floor((box.width(region) - width) / 2)),
-  y: Math.max(0, Math.floor((box.height(region) - height) / 2)),
-});
+// centerOffset returns where the frame starts along one axis to center the cells. The
+// indicators take no part, so the cells keep their place when they show or hide.
+const centerOffset = (space: number, cells: number, indicatorSize: number): number =>
+  Math.max(0, Math.floor((space - cells) / 2) - indicatorSize);
 
-const newDefaultCell = (): table.Cell => ({
-  key: id.create(),
-  config: Cell.defaultConfig("text"),
-});
+// arrange returns the items in the order that a move in progress gives them.
+const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
+  move == null ? items : Move.order(items.length, move).map((i) => items[i]);
+
+const arrangeCells = (rows: RowFormat[], move: Move.Plan | null): RowFormat[] =>
+  move == null ? rows : rows.map((r) => ({ ...r, cells: arrange(r.cells, move) }));
 
 export interface TableProps
   extends
@@ -134,7 +142,11 @@ export interface TableProps
   // context menu while editable is false. The callback receives the next visibility
   // value.
   onShowIndicatorsChange?: (next: boolean) => void;
-  /** Centers the table in its container. No effect on an axis it overflows. */
+  /**
+   * Centers the cells in the container. The indicators do not move them, unless the
+   * space beside the cells is too small to hold the indicators. No effect on an axis
+   * the table overflows.
+   */
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the context menu. */
   onCenteredChange?: (next: boolean) => void;
@@ -164,34 +176,29 @@ export const Table = ({
   const rows = useRows({ key });
   const columns = useColumns({ key });
   const { dispatch } = useDispatch();
-
-  const addRow = (atIndex?: number, count: number = 1) => {
-    if (count < 1) return;
-    const actions: table.Action[] = [];
-    for (let i = 0; i < count; i++)
-      actions.push(
-        table.addRow({
-          index: atIndex ?? math.MAX_UINT32,
-          size: BASE_ROW_SIZE,
-          cells: [],
-          cellTemplate: newDefaultCell(),
-        }),
-      );
-    dispatch({ key, actions });
+  const formats = useFormats({ key });
+  const gridlines = useGridlines({ key });
+  const { sizes } = Theming.use();
+  const strokeOptions = {
+    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
+    indicators: showIndicators,
   };
-  const addCol = (atIndex?: number, count: number = 1) => {
-    if (count < 1) return;
-    const actions: table.Action[] = [];
-    for (let i = 0; i < count; i++)
-      actions.push(
-        table.addCol({
-          index: atIndex ?? math.MAX_UINT32,
-          size: BASE_COL_SIZE,
-          cells: [],
-          cellTemplate: newDefaultCell(),
-        }),
-      );
-    dispatch({ key, actions });
+  const strokes = Borders.construct(formats, strokeOptions);
+  const bottomInsets = Borders.bottomInsets(strokes);
+  const corners = Borders.corners(strokes, {
+    indicators: showIndicators,
+    radius: sizes.border.radius.small * sizes.base,
+  });
+
+  const getCurrent = useGetCurrent({ key });
+
+  const addRow = (options: InsertOptions) => {
+    const current = getCurrent();
+    if (current != null) dispatch({ key, actions: addRows(current, options) });
+  };
+  const addCol = (options: InsertOptions) => {
+    const current = getCurrent();
+    if (current != null) dispatch({ key, actions: addCols(current, options) });
   };
   const removeRow = (keys: string[]) => {
     if (keys.length === 0) return;
@@ -253,7 +260,7 @@ export const Table = ({
     />
   );
 
-  const { path, setState } = Aether.useLifecycle({
+  const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
     schema: aetherTable.Table.stateZ,
     initialState: { region: box.ZERO, visible },
@@ -261,11 +268,14 @@ export const Table = ({
 
   useEffect(() => setState((s) => ({ ...s, visible })), [visible]);
 
-  const [region, setRegion] = useState<box.Box>(box.ZERO);
-  const canvasRef = Canvas.useRegion((b) => {
-    setRegion(b);
-    setState((s) => ({ ...s, region: b }));
-  });
+  // The browser reports a size right before it paints. React renders a store change
+  // before that paint and a state update after it, so state would draw a centered table
+  // at the top left for one frame.
+  const width = useSyncExternalStore(subscribe, () => box.width(getSnapshot().region));
+  const height = useSyncExternalStore(subscribe, () =>
+    box.height(getSnapshot().region),
+  );
+  const canvasRef = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
 
   const handleScroll = ({
     currentTarget: { scrollLeft, scrollTop },
@@ -326,6 +336,13 @@ export const Table = ({
   const rowShifts = rowMove.move == null ? undefined : Move.shifts(rows, rowMove.move);
   const colShifts =
     colMove.move == null ? undefined : Move.shifts(columns, colMove.move);
+  // The lines take the order that a move previews, as its cells do.
+  const { move: movedRows } = rowMove;
+  const { move: movedCols } = colMove;
+  const drawnRows = arrange(rowSizes, movedRows);
+  const drawnCols = arrange(colSizes, movedCols);
+  const drawnFormats = arrangeCells(arrange(formats, movedRows), movedCols);
+  const drawnStrokes = Borders.construct(drawnFormats, strokeOptions);
   // The canvas does not slide, so value cells a move displaces draw nothing until it
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
@@ -489,9 +506,12 @@ export const Table = ({
   const tableStyle = { width: totalCol, height: totalRow };
 
   const indicatorSize = showIndicators ? Indicator.SIZE : 0;
-  // One offset feeds the frame's translate and the canvas cell boxes.
+  // One offset feeds the frame's translate and the canvas.
   const liveOffset = centered
-    ? centerOffset(region, totalCol + indicatorSize, totalRow + indicatorSize)
+    ? {
+        x: centerOffset(width, totalCol, indicatorSize),
+        y: centerOffset(height, totalRow, indicatorSize),
+      }
     : xy.ZERO;
   // A live offset would slide a dragged edge out from under the cursor.
   const [held, setHeld] = useState<xy.XY | null>(null);
@@ -506,19 +526,35 @@ export const Table = ({
     window.addEventListener("pointerup", release, { signal: listening.signal });
     window.addEventListener("pointercancel", release, { signal: listening.signal });
   };
+  // A drag that ends on the blank space also clicks it, so a click counts only when its
+  // press was there too.
+  const pressedRef = useRef<EventTarget | null>(null);
+  const handlePress = ({ target }: React.PointerEvent) => {
+    pressedRef.current = target;
+  };
+  const handleBlankClick = ({ target, currentTarget }: React.MouseEvent) => {
+    if (!editable || target !== currentTarget || target !== pressedRef.current) return;
+    lastSelectedRef.current = null;
+    if (selected.length > 0) onSelectionChange?.([]);
+  };
   const offset = centered ? (held ?? liveOffset) : xy.ZERO;
+  const { x: offsetX, y: offsetY } = offset;
+  // The canvas moves the whole table, so a new offset renders no cell again.
+  useLayoutEffect(
+    () => setState((s) => ({ ...s, offset: { x: offsetX, y: offsetY } })),
+    [offsetX, offsetY],
+  );
   const frameStyle =
     offset.x === 0 && offset.y === 0
       ? undefined
       : { transform: `translate(${offset.x}px, ${offset.y}px)` };
 
   const rowYs: number[] = [];
-  let rowYCursor = offset.y + indicatorSize;
+  let rowYCursor = indicatorSize;
   for (const row of rows) {
     rowYs.push(rowYCursor);
     rowYCursor += row.size;
   }
-  const cellXOrigin = offset.x + indicatorSize;
   return (
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
@@ -542,7 +578,12 @@ export const Table = ({
           )}
         </>
       )}
-      <div className={CSS.BE("table-surface", "scroll")} onScroll={handleScroll}>
+      <div
+        className={CSS.BE("table-surface", "scroll")}
+        onScroll={handleScroll}
+        onPointerDownCapture={handlePress}
+        onClick={handleBlankClick}
+      >
         <div
           className={CSS.cls(
             CSS.B("table-frame"),
@@ -551,6 +592,7 @@ export const Table = ({
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
+          onClick={handleBlankClick}
         >
           <Menu.ContextMenu menu={renderMenu} {...menuProps}>
             <table
@@ -586,11 +628,13 @@ export const Table = ({
                         resourceKey={key}
                         cells={row.cells}
                         columns={colSizes}
-                        x={cellXOrigin}
+                        x={indicatorSize}
                         y={rowYs[rowIndex]}
                         size={row.size}
                         editable={editable}
                         last={rowIndex === rows.length - 1}
+                        corners={corners}
+                        bottomInsets={bottomInsets[rowIndex]}
                         showIndicator={showIndicators}
                         onSelect={handleRowSelect}
                         onResize={handleRowResize}
@@ -605,6 +649,23 @@ export const Table = ({
               </tbody>
             </table>
           </Menu.ContextMenu>
+          <Borders.Overlay
+            strokes={drawnStrokes}
+            corners={corners}
+            columns={drawnCols}
+            rows={drawnRows}
+            inset={indicatorSize}
+          />
+          {selected.length > 0 && (
+            <Borders.Overlay
+              className={CSS.BM("table-borders", "selection")}
+              strokes={Borders.outline(drawnFormats, selected)}
+              corners={corners}
+              columns={drawnCols}
+              rows={drawnRows}
+              inset={indicatorSize}
+            />
+          )}
           {rowMove.move != null && rowShifts != null && (
             <Move.Overlay
               direction="y"
@@ -628,12 +689,12 @@ export const Table = ({
               <AddCountControl
                 className={CSS.BE("table-frame", "add-col")}
                 resourceName="column"
-                onAdd={(n) => addCol(undefined, n)}
+                onAdd={(count) => addCol({ count })}
               />
               <AddCountControl
                 className={CSS.BE("table-frame", "add-row")}
                 resourceName="row"
-                onAdd={(n) => addRow(undefined, n)}
+                onAdd={(count) => addRow({ count })}
               />
             </>
           )}

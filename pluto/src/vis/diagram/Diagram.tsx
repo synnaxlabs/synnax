@@ -73,6 +73,7 @@ import {
 import { Context } from "@/vis/diagram/Context";
 import type { snap } from "@/vis/diagram/snap";
 import { Guides, useSnap } from "@/vis/diagram/useSnap";
+import { useWriteZoom } from "@/vis/diagram/useWriteZoom";
 import {
   BOX_SELECTOR,
   calculateCursorPosition,
@@ -284,8 +285,6 @@ export interface DiagramProps
   onEditableChange: (v: boolean) => void;
   onViewportChange: (vp: diagram.Viewport) => void;
   viewport: diagram.Viewport;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -333,11 +332,6 @@ const ZOOMS = record.keys(ZOOM_COMMANDS);
 const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
 
 const NOOP = (): void => {};
-
-// Handles keep their size on screen up to 100% and grow with the square root of the
-// zoom above it, so they stay easy to see and hit when zoomed in.
-const handleScale = (zoom: number): number =>
-  zoom <= 1 ? 1 / zoom : 1 / Math.sqrt(zoom);
 
 export const create = ({
   node: nodeRenderer,
@@ -418,8 +412,6 @@ export const create = ({
     viewport,
     gestures = BaseViewport.ZOOM_GESTURES,
     onViewportChange,
-    fitViewOnResize,
-    setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
     minZoom = diagram.MIN_ZOOM,
@@ -459,11 +451,22 @@ export const create = ({
     useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
-    const debouncedFitView = useDebouncedCallback(
-      (args: diagram.FitViewOptions) => fitView(args),
+    const isFitStale = View.useIsFitStale();
+    // Edit mode keeps the view, so opening a toolbar does not move the symbols.
+    const fitIfStale = (): void => {
+      if (!editable && isFitStale()) fitView(fitViewOptions);
+    };
+    const reveal = View.useReveal(editable);
+    const debouncedResize = useDebouncedCallback(
+      () => {
+        reveal();
+        fitIfStale();
+      },
       FIT_VIEW_DEBOUNCE,
-      [fitView],
+      [reveal, fitIfStale],
     );
+    // The pane can change size in edit mode, as when a toolbar opens and stays open.
+    useEffect(fitIfStale, [editable]);
 
     // React Flow fits its view against the container it mounts into, so mounting
     // against an unsized one (a tab whose content is not currently hosted in the DOM)
@@ -471,28 +474,24 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      if (fitViewOnResize) debouncedFitView(fitViewOptions);
+      debouncedResize();
       setState((prev) => ({ ...prev, region }));
     });
 
     View.useInitialFit(visible && isSized, fitViewOptions);
 
     const flowRef = useRef<HTMLDivElement>(null);
+    const writeZoom = useWriteZoom(flowRef);
     const viewportRef = useRef<RFViewport | null>(null);
     const handleViewportChange = (vp: RFViewport): void => {
-      // Set before the dedupe: a remounted React Flow reports an unchanged viewport
-      // on a fresh element that has no variable yet.
-      const style = flowRef.current?.style;
-      style?.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
-      style?.setProperty(
-        CSS.variable("diagram-handle-scale"),
-        `${handleScale(vp.zoom)}`,
-      );
+      if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
+      // Before the dedupe: a remounted React Flow reports an unchanged viewport on a
+      // new element.
+      writeZoom(vp.zoom);
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;
       viewportRef.current = vp;
-      if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
       setState((prev) => ({ ...prev, position: vp, zoom: vp.zoom }));
       onViewportChange(diagram.translateViewportBackward(vp));
     };
@@ -683,8 +682,6 @@ export const create = ({
       visible,
       editable,
       onEditableChange,
-      fitViewOnResize,
-      setFitViewOnResize,
       fitViewOptions,
       viewportMode,
       onViewportModeChange,
@@ -699,7 +696,7 @@ export const create = ({
       setResizePosition,
     };
 
-    const defautlViewport = diagram.translateViewportForward(viewport);
+    const defaultViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
 
@@ -805,7 +802,7 @@ export const create = ({
                 connectionLineComponent={
                   connectionLineRenderer != null ? ConnectionLine : undefined
                 }
-                defaultViewport={defautlViewport}
+                defaultViewport={defaultViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
                 minZoom={minZoom}
@@ -837,9 +834,11 @@ export const create = ({
 
   const Diagram: FC<DiagramProps> = (props) => (
     <ReactFlowProvider>
-      <Provider>
-        <Base {...props} />
-      </Provider>
+      <View.FitProvider>
+        <Provider>
+          <Base {...props} />
+        </Provider>
+      </View.FitProvider>
     </ReactFlowProvider>
   );
 

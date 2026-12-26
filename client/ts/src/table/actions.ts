@@ -60,23 +60,38 @@ const move = <T>(items: T[], from: number, to: number): void => {
 };
 
 // expandTemplate returns count replicas of template with keys derived via deriveKey.
-// Each replica holds its own copy of the config, as an edit to one changes it in place.
+// Each replica is its own copy, as an edit to one changes it in place.
 const expandTemplate = (template: Cell, count: number): Cell[] =>
   Array.from({ length: count }, (_, i) => ({
+    ...structuredClone(template),
     key: deriveKey(template.key, i),
-    config: structuredClone(template.config),
   }));
+
+// fitCells returns the cells for a new row or column across an axis of count entries. A
+// template fills the entries that cells does not reach, and with one, extra cells are
+// dropped. Another client can change the axis after the cells were made.
+const fitCells = (cells: Cell[], template: Cell | undefined, count: number): Cell[] =>
+  template == null
+    ? cells
+    : [
+        ...cells.slice(0, count),
+        ...expandTemplate(template, Math.max(0, count - cells.length)),
+      ];
 
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders"]);
 
-// A path into the rows goes into the config of one cell. The result targets the cell.
+// A path into the rows goes into the config, fill, or borders of one cell. The result
+// targets the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
   if (path[0] !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
-  if (path.length < 5 || path[2] !== CELLS_FIELD || path[4] !== CONFIG_FIELD)
-    throw new Error("[Table] - a path into rows must go into the config of one cell");
+  if (path.length < 5 || path[2] !== CELLS_FIELD || !CELL_FIELDS.has(path[4]))
+    throw new Error(
+      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
+    );
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;
   return { ...result, targets: [path[3]] };
@@ -120,14 +135,12 @@ const handlers: Handlers = {
   },
 
   addRow: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.columns.length === 0 && state.rows.length === 0
-            ? 1
-            : state.columns.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.columns.length,
+    );
     const inverse: Action[] = [removeRow({ key: payload.key })];
     if (state.columns.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {
@@ -163,12 +176,12 @@ const handlers: Handlers = {
   },
 
   addCol: (state, payload) => {
-    const cells = payload.cellTemplate
-      ? expandTemplate(
-          payload.cellTemplate,
-          state.rows.length === 0 && state.columns.length === 0 ? 1 : state.rows.length,
-        )
-      : payload.cells;
+    const isEmpty = state.columns.length === 0 && state.rows.length === 0;
+    const cells = fitCells(
+      payload.cells,
+      payload.cellTemplate,
+      isEmpty ? Math.max(1, payload.cells.length) : state.rows.length,
+    );
     const inverse: Action[] = [removeCol({ key: payload.key })];
     if (state.rows.length === 0 && cells.length > 0)
       for (let i = 0; i < cells.length; i++) {

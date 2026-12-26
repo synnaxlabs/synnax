@@ -367,6 +367,33 @@ describe("value/aether/Value", () => {
       expect(fillTextAt(lined.recorder, "5")).toEqual(fillTextAt(plain.recorder, "5"));
     });
 
+    it("should draw the number in its own font after marks in another", () => {
+      const { recorder, draw } = setup({
+        value: "5",
+        state: { sparkline: { ...sparkline(), region: BOX, marked: true } },
+      });
+      recorder.clear();
+      draw();
+      expect(fillTexts(recorder)).toEqual(["3.00", "1.00", "5"]);
+      const fonts = drawCalls(recorder, "set:font").map(({ args }) => args[0]);
+      expect(new Set(fonts).size).toBe(2);
+    });
+
+    it("should report the room that the marks take", () => {
+      const { component, draw, h } = setup({
+        value: "5",
+        state: { sparkline: { ...sparkline(), region: BOX, marked: true } },
+      });
+      draw();
+      expect(component.state.gutter).toBeGreaterThan(0);
+      h.setChildState("v", value.Value.TYPE, {
+        ...component.state,
+        sparkline: undefined,
+      });
+      draw();
+      expect(component.state.gutter).toBe(0);
+    });
+
     describe("missing", () => {
       const setupEmpty = () => {
         const average = createPoints();
@@ -586,7 +613,8 @@ describe("value/aether/Value", () => {
       ["swap a color that only reads on the background", l11, l11, l0],
       ["read a clear fill as the background", l0, color.setOpacity(l11, 0.02), l11],
       ["swap a color the theme hides", l0, color.setOpacity(l11, 0.3), l11],
-      ["keep the theme's gray on any fill with no color", undefined, l11, l11],
+      ["turn light on a dark fill with no color", undefined, l11, l0],
+      ["keep the theme's gray on a light fill with no color", undefined, l0, l11],
     ])("should %s", (_, textColor, fill, expected) => {
       const { recorder, draw } = setup({
         value: "1",
@@ -595,6 +623,14 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).toContain(color.hex(expected));
+    });
+
+    it("should follow the fill when it changes", () => {
+      const { h, component, recorder, draw } = setup({ value: "1" });
+      h.setChildState("v", value.Value.TYPE, { ...component.state, fill: l11 });
+      recorder.clear();
+      draw();
+      expect(fillStyles(recorder)).toContain(color.hex(l0));
     });
   });
 
@@ -939,6 +975,20 @@ describe("value/aether/Value", () => {
       recorder.clear();
       draw();
       expect(fillStyles(recorder)).not.toContain(color.hex(stale));
+    });
+  });
+
+  describe("side", () => {
+    it.each([
+      ["left", box.left(BOX) + 18],
+      ["right", box.right(BOX) - 18 - GLYPH_WIDTH],
+    ] as const)("should put a number on the %s that far from its side", (x, at) => {
+      const { recorder, draw } = setup({
+        value: "5",
+        state: { side: 18, location: { x, y: "center" } },
+      });
+      draw();
+      expect(fillTextAt(recorder, "5")?.x).toBeCloseTo(at);
     });
   });
 

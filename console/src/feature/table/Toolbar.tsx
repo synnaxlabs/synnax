@@ -9,7 +9,7 @@
 
 import "@/feature/table/Table.css";
 
-import { table } from "@synnaxlabs/client";
+import { type color, table } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -20,6 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Access,
+  Color,
   Panel as PPanel,
   type Properties,
   Staleness,
@@ -28,6 +29,13 @@ import {
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import {
+  BordersSection,
+  colorRefs,
+  FillField,
+  setColors,
+  TableForm,
+} from "@/feature/table/Format";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -86,7 +94,7 @@ const Internal = (): ReactElement => {
         {!canEdit ? (
           <NotEditableContent name={name} />
         ) : liveCellCount === 0 ? (
-          <EmptyContent />
+          <TableForm />
         ) : singleSelectedKey != null ? (
           // A variant's form holds that variant's config, so a swap remounts it.
           <CellForm
@@ -174,6 +182,11 @@ const buildVariantSwapActions = (
   return actions;
 };
 
+const useFormatOf = (cellKey: string): Table.CellFormat | undefined => {
+  const rows = Table.useFormats();
+  return rows.flatMap(({ cells }) => cells).find(({ key }) => key === cellKey);
+};
+
 interface CellFormProps {
   cellKey: string;
 }
@@ -187,18 +200,21 @@ const CellForm = ({ cellKey }: CellFormProps): ReactElement => {
   const { form } = Table.useCellForm({ cellKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
   const C = Table.Cell.REGISTRY[variant];
+  const format = useFormatOf(cellKey);
+  const resolve = Color.useResolve();
+  const cellKeys = [cellKey];
   return (
     <Form.Form<typeof Table.Cell.configZ> {...form}>
-      <C.Form tab={tab} onTabChange={handleTabChange} />
+      <C.Form
+        tab={tab}
+        onTabChange={handleTabChange}
+        fill={resolve(format?.fillColor)}
+        fillField={<FillField cellKeys={cellKeys} />}
+        bordersSection={<BordersSection cellKeys={cellKeys} />}
+      />
     </Form.Form>
   );
 };
-
-const EmptyContent = (): ReactElement => (
-  <Text.Text status="disabled" center>
-    No cell selected. Select a cell to view its properties.
-  </Text.Text>
-);
 
 interface NotEditableContentProps {
   name: string;
@@ -224,6 +240,8 @@ const FIELDS = MultiEdit.fieldsByVariant(table.CELL_CONFIG_SCHEMAS);
 // Every stored color field that Selection lists.
 const COLOR_FIELDS = ["textColor", "fillColor", "stalenessColor"] as const;
 
+type ConfigUpdate = MultiEdit.Update<Table.Cell.Config>;
+
 interface MultiCellFormProps {
   cellKeys: string[];
 }
@@ -233,26 +251,42 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const dispatch = Table.useSingleDispatch();
   const setChanged = Table.useSetChanged();
   const theme = Theming.use();
+  const resolve = Color.useResolve();
+  const formats = Table.useFormats();
+  const toActions = (updates: ConfigUpdate[]): table.Action[] =>
+    setChanged(
+      updates.map(({ key, base, next }) => ({
+        key,
+        base,
+        next: Table.Cell.configZ.parse(next),
+      })),
+    );
 
   // One dispatch per change so undo collapses to one step.
   const selection = MultiEdit.selection({
     configs: cellsByKey,
     fields: FIELDS,
-    onChange: (updates) =>
-      dispatch(
-        setChanged(
-          updates.map(({ key, base, next }) => ({
-            key,
-            base,
-            next: Table.Cell.configZ.parse(next),
-          })),
-        ),
-      ),
+    onChange: (updates) => dispatch(toActions(updates)),
   });
 
-  const selectionRefs = Array.from(cellsByKey).flatMap(([key, cell]) =>
+  const fillOf = new Map(
+    formats.flatMap(({ cells }) => cells.map((c) => [c.key, c.fillColor])),
+  );
+  const configRefs = Array.from(cellsByKey).flatMap(([key, cell]) =>
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
+  const handleColors = (refs: MultiEdit.ColorRef[], value: color.Ref): void => {
+    const actions = setColors(formats, cellKeys, refs, value);
+    MultiEdit.selection({
+      configs: cellsByKey,
+      fields: FIELDS,
+      onChange: (updates) => actions.push(...toActions(updates)),
+    }).setColors(
+      refs.filter(({ path }) => COLOR_FIELDS.some((field) => field === path)),
+      value,
+    );
+    dispatch(actions);
+  };
 
   return (
     <Form.Sections x>
@@ -260,24 +294,28 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
         {selection.has("textColor") && (
           <MultiEdit.ColorField
             label="Text"
-            values={selection.colors("textColor", () =>
-              Table.Cell.colorFallbacks.textColor(theme),
+            values={selection.colors("textColor", (_, key) =>
+              Table.Cell.colorFallbacks.textColor(theme, resolve(fillOf.get(key))),
             )}
             onChange={(c) => selection.set("textColor", c)}
           />
         )}
-        <MultiEdit.ColorField
-          label="Fill"
-          values={selection.colors("fillColor", (cell) =>
-            Table.Cell.fillFallback(cell, theme),
-          )}
-          onChange={(c) => selection.set("fillColor", c)}
-        />
+        <FillField cellKeys={cellKeys} />
+        {selection.has("fillColor") && (
+          <MultiEdit.ColorField
+            label="Control"
+            values={selection.colors("fillColor", () =>
+              Table.Cell.colorFallbacks.controlColor(theme),
+            )}
+            onChange={(c) => selection.set("fillColor", c)}
+          />
+        )}
         <MultiEdit.SelectionColors
-          refs={selectionRefs}
-          onChange={selection.setColors}
+          refs={[...configRefs, ...colorRefs(formats, cellKeys)]}
+          onChange={handleColors}
         />
       </MultiEdit.ColorsSection>
+      <BordersSection cellKeys={cellKeys} />
       {selection.has("level") && (
         <Form.Section title="Text">
           <Input.Item label="Size" padHelpText={false}>

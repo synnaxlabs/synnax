@@ -21,7 +21,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("DataTypes", func() {
+var _ = Describe("Stored samples", func() {
 	var (
 		node testutil.Node
 		svc  *channel.Service
@@ -69,6 +69,18 @@ var _ = Describe("DataTypes", func() {
 			)).To(Equal([]telem.DataType{telem.StringT}))
 		},
 	)
+
+	It("Should return the time ranges of the stored samples of a channel", func(
+		ctx SpecContext,
+	) {
+		const s = telem.SecondTS
+		Expect(svc.TimesWithData(ctx, data.Key(), telem.TimeRangeMax)).To(BeEmpty())
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2), telem.NewSeriesV[float32](1, 2))
+		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](3, 4))
+		Expect(svc.TimesWithData(ctx, data.Key(), (2 * s).Range(10*s))).To(
+			Equal([]telem.TimeRange{(2 * s).Range(2*s + 1), (5 * s).Range(6*s + 1)}),
+		)
+	})
 
 	It("Should return no types for a channel with no stored samples", func(
 		ctx SpecContext,

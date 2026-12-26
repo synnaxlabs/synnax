@@ -93,7 +93,7 @@ func initConfig(pathPassed bool) error {
 		return nil
 	}
 	viper.SetConfigFile(cfgFile)
-	err := viper.ReadInConfig()
+	err := start.ReadConfigFile(viper.GetViper())
 	if !pathPassed && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

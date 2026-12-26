@@ -12,7 +12,6 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { narrow, type xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { server } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { Lines } from "@/schematic/edge/common/lines";
@@ -177,7 +176,7 @@ describe("Wall crossings", () => {
     expect(record.shield.dark).toEqual([]);
     expect(record.scope.dark).toEqual([]);
     await expect(`${JSON.stringify(record, sortKeys, 2)}\n`).toMatchFileSnapshot(
-      `__snapshots__/marks.${server.browser}.json`,
+      "__snapshots__/marks.json",
     );
   });
 

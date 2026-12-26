@@ -30,14 +30,16 @@ export interface HandleProps
     Omit<plot.Props, "readLatest">,
     Omit<points.Props, "readLatest">,
     latest.Props,
-    video.Props {
+    video.Props,
+    Pick<video.RecordingProps, "recordings"> {
   /** Called once when the subscription closes. */
   onClose: () => void;
   /** Logs the errors that change handlers throw. */
   instrumentation?: alamos.Instrumentation;
 }
 
-type Consumer = plot.Plot | points.Points | latest.Latest | video.Video;
+type Consumer =
+  plot.Plot | points.Points | latest.Latest | video.Video | video.Recording;
 
 const isPlot = (request: SubscribeRequest): request is PlotRequest =>
   request.limit.variant === "plot";
@@ -97,8 +99,17 @@ export class Handle implements Subscription {
     keys.forEach((key) => {
       const c = this.consumers.get(key);
       if (isVideo(request)) {
-        if (c == null)
-          this.consumers.set(key, new video.Video(this.props, key, this.notify));
+        const { window } = request;
+        if (c instanceof video.Recording && window != null) c.update(window);
+        else if (!(c instanceof video.Video) || window != null) {
+          c?.close();
+          this.consumers.set(
+            key,
+            window == null
+              ? new video.Video(this.props, key, this.notify)
+              : new video.Recording(this.props, key, window, this.notify),
+          );
+        }
       } else if (isPlot(request)) {
         const { window, limit } = request;
         if (c instanceof plot.Plot) c.update(window, limit);

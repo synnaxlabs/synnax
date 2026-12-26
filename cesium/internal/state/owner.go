@@ -707,9 +707,11 @@ func (r *durableRequest) run(s *State) {
 }
 
 // sealDeleted logs the Seal of each segment that a Tombstone of records left with no
-// live pointer, so its file goes once the Seal is durable: each open segment that no
-// writer holds, and each segment whose Seal the log refused. The entry may use the
-// delete reserve, since on a full disk no switch comes to seal the segment.
+// live pointer, or with enough dead bytes for a rewrite, since only a sealed segment
+// gives space back: each open segment that no writer holds, and each segment whose Seal
+// the log refused. The entry may use the delete reserve, since on a full disk no switch
+// comes to seal the segment. It calls OnReclaimable of the writer of each such segment
+// that a writer holds.
 func (s *State) sealDeleted(records []log.Record) {
 	var (
 		e  log.Entry
@@ -725,7 +727,15 @@ func (s *State) sealDeleted(records []log.Record) {
 		}
 		sealed := false
 		for _, seg := range ch.segs {
-			if !seg.unused() || (seg.vis.Sealed && !seg.sealDue) {
+			if seg.holder != nil {
+				if call := seg.holder.cfg.OnReclaimable; call != nil &&
+					s.core.shrinks(seg) {
+					call()
+				}
+				continue
+			}
+			if (seg.vis.Sealed && !seg.sealDue) || !seg.dur.created ||
+				(!seg.unused() && !s.core.shrinks(seg)) {
 				continue
 			}
 			if !seg.vis.Sealed {

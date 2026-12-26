@@ -268,7 +268,8 @@
 - The legend uses the same icons, with absolute control on a line of its own. Pointing
   at an icon marks its line, and pointing at a line keeps only its symbols bright. A
   click on a line's icon takes or returns all of its symbols. A click on its name opens
-  the color picker.
+  the color picker. The legend hides while the schematic is edited, since nobody can
+  take control then.
 - The context menu of a symbol holds Take control, Take absolute control, and Return
   control. The control button of the schematic takes everything. While the schematic has
   control of any symbol, the button shows that, and a click releases all of them. The
@@ -1028,6 +1029,13 @@
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
   size. The grid draws under every fill, so a tank or a group box covers it.
+- In view mode, a resize of the pane fits the schematic again while the view is still
+  the last fit. A pan or a zoom keeps its view until the next fit. In edit mode a resize
+  keeps the zoom, so an opened toolbar does not move the symbols under the pointer. If
+  the resize hides a selected symbol, the view pans the least distance that shows it, at
+  the same zoom. The fit then runs when edit mode ends.
+- The fit button fits once. It is not a toggle, and no setting turns the refit on a
+  resize on or off.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
