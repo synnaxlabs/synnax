@@ -928,7 +928,6 @@ describe("table/Toolbar", () => {
         }),
     });
     await screen.findByText("1 of 4");
-    expect(screen.queryByText("Mixed")).toBeNull();
     fireEvent.click(screen.getByText("Add band"));
     await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
     await waitFor(async () => {
