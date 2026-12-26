@@ -83,7 +83,7 @@ export interface ClientConfig {
   retrieveChannels: ChannelRetriever;
   /**
    * Retrieves the channels of names that are in no group, in the project and the
-   * Core-wide part, or in every project without one. It leaves out a name that finds no
+   * Global tier, or in every project without one. It leaves out a name that finds no
    * channel, or one that the caller cannot retrieve.
    */
   retrieveTopLevel: (
