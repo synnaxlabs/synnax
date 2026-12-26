@@ -17,7 +17,7 @@ use std::time::Duration;
 use security_framework::authorization::{Authorization, AuthorizationItemSetBuilder, Flags};
 use security_framework_sys::authorization::errAuthorizationCanceled;
 
-use super::{Answer, Content, Input, Refusal, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, on_or_off, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Phase, Report, Service};
 
 /// The control job of the Core, which does what this tool asks as root.
@@ -131,6 +131,10 @@ fn line(change: Change, held: bool) -> String {
         Change::Stop => "stop".to_owned(),
         Change::Restart => "restart".to_owned(),
         Change::SetPort { port } => format!("set port {port}"),
+        Change::SetEncryption { on } => format!("set encryption {}", on_or_off(on)),
+        Change::SetOtherComputers { on } => {
+            format!("set other-computers {}", on_or_off(on))
+        }
         Change::Log => "log".to_owned(),
         Change::SupportFile => "support-file".to_owned(),
         Change::Update { version, when_idle } => {
@@ -159,6 +163,8 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::Stop
         | Change::Restart
         | Change::SetPort { .. }
+        | Change::SetEncryption { .. }
+        | Change::SetOtherComputers { .. }
         | Change::Log
         | Change::SupportFile
         | Change::Setup
@@ -216,6 +222,11 @@ pub fn is_file_vault_on() -> bool {
         .arg("isactive")
         .output()
         .is_ok_and(|output| output.status.success())
+}
+
+/// The firewall of macOS needs no rule for a signed program.
+pub fn is_firewall_open() -> Option<bool> {
+    None
 }
 
 /// Opens an address or a file in the program that the user has for it.

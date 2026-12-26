@@ -116,8 +116,32 @@ var _ = Describe("Calculation", Ordered, func() {
 		})).To(Succeed())
 		return ch
 	}
+	// startStream streams key until stop, or until the spec ends.
+	startStream := func(key channel.Key) (
+		outlet confluence.Outlet[streamer.Response],
+		stop context.CancelFunc,
+	) {
+		GinkgoHelper()
+		streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        channel.Keys{key},
+			SendOpenAck: new(true),
+		}))
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
+		DeferCleanup(cancel)
+		_, sOutlet := confluencetestutil.Attach(streamer, 1)
+		streamer.Flow(sCtx)
+		Eventually(sOutlet.Outlet()).Should(Receive())
+		return sOutlet, cancel
+	}
+	// openStream streams key until the spec ends.
+	openStream := func(key channel.Key) confluence.Outlet[streamer.Response] {
+		GinkgoHelper()
+		outlet, _ := startStream(key)
+		return outlet
+	}
 	// store writes samples to ch in a session of its own, from the stamp first, step
-	// apart.
+	// apart. It returns once they have passed the relay, so a stream that opens next
+	// does not get them.
 	store := func(
 		ctx context.Context,
 		ch channel.Channel,
@@ -130,6 +154,8 @@ var _ = Describe("Calculation", Ordered, func() {
 		for i := range stamps {
 			stamps[i] = first.Add(telem.TimeSpan(i) * step)
 		}
+		passed, stop := startStream(ch.Key())
+		defer stop()
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 			Start:            first,
 			Keys:             channel.Keys{ch.Key()},
@@ -142,20 +168,13 @@ var _ = Describe("Calculation", Ordered, func() {
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-	}
-	// openStream streams key until the spec ends.
-	openStream := func(key channel.Key) confluence.Outlet[streamer.Response] {
-		GinkgoHelper()
-		streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
-			Keys:        channel.Keys{key},
-			SendOpenAck: new(true),
-		}))
-		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
-		DeferCleanup(cancel)
-		_, sOutlet := confluencetestutil.Attach(streamer, 1)
-		streamer.Flow(sCtx)
-		Eventually(sOutlet.Outlet()).Should(Receive())
-		return sOutlet
+		for left := samples.Len(); left > 0; {
+			var res streamer.Response
+			Eventually(passed.Outlet()).Should(Receive(&res))
+			for _, d := range res.Frame.Get(ch.Key()).Series {
+				left -= d.Len()
+			}
+		}
 	}
 	createBases := func(ctx context.Context, bases *[]channel.Channel) {
 		GinkgoHelper()

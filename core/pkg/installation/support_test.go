@@ -203,6 +203,8 @@ license-key: ""
 listen:
   - address: 0.0.0.0:9090
     cert: {source: file, cert: a.crt, key: a.key}
+    loopback: true
+    plain-loopback: true
     token: ` + secret + `
 oidc-providers:
   - name: main
@@ -216,7 +218,9 @@ oidc-providers:
 					"cert": map[string]any{
 						"source": "file", "cert": "a.crt", "key": "a.key",
 					},
-					"token": "<removed>",
+					"loopback":       true,
+					"plain-loopback": true,
+					"token":          "<removed>",
 				}},
 				"oidc-providers": []any{map[string]any{
 					"name":          "main",

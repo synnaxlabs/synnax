@@ -30,12 +30,10 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -693,28 +691,6 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					)),
 				))
 		})
-	})
-})
-
-var _ = Describe("DriverTrustAnchors", func() {
-	It("Should return nil in insecure mode", func() {
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(true, cert.LoaderConfig{}),
-		)).To(BeNil())
-	})
-
-	It("Should return the CA and node certificates", func() {
-		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(false, cert.LoaderConfig{FS: fs}),
-		)).ToNot(BeEmpty())
-	})
-
-	It("Should fail when no certificates exist", func() {
-		Expect(start.DriverTrustAnchors(false, cert.LoaderConfig{FS: xfs.NewMem()})).
-			Error().
-			To(MatchError(validate.ErrValidation))
 	})
 })
 

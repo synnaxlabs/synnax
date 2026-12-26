@@ -20,8 +20,9 @@ import {
 } from "@/core/snapshot";
 
 /** @returns the host and port that a person types to reach the Core. */
-export const formatAddress = ({ host, port }: installation.Address): string =>
-  url.formatAddress(host, port);
+export const formatAddress = ({ host, port, loopback }: installation.Address): string =>
+  // Another computer cannot use the address, so it must not look like it can.
+  url.formatAddress(loopback ? "localhost" : host, port);
 
 // The tooltip of the icon has the same words, in `src-tauri/src/tray.rs`.
 const TITLES: Record<Condition, string> = {

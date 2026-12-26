@@ -11,9 +11,12 @@
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::watch::Watcher;
+
 pub const LABEL: &str = "window";
 const WIDTH: f64 = 420.0;
-const HEIGHT: f64 = 580.0;
+// Windows leaves 672 above its taskbar on a Full HD screen at 150 %.
+const HEIGHT: f64 = 640.0;
 
 /// Opens the window, or brings it to the front when it is open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
@@ -22,6 +25,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         crate::webview::explain(app);
         return Ok(());
     }
+    app.state::<Watcher>().check_firewall();
     // Without this, macOS shows the window in no window switcher.
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Regular)?;

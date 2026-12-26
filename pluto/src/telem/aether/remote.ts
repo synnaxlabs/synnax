@@ -19,6 +19,7 @@ import {
   aggregationZ,
   bounds,
   type breaker,
+  type CrudeTimeRange,
   DataType,
   type destructor,
   MultiSeries,
@@ -57,13 +58,15 @@ import {
 
 /** The slice of a Synnax client that remote telemetry sources consume. */
 export interface Client {
-  feed: Pick<framer.Feed, "subscribe" | "firstTime">;
+  feed: Pick<framer.Feed, "subscribe" | "firstTime" | "onHistoryChange">;
   channels: {
     retrieve: (ch: channel.Key | channel.Name) => Promise<channel.Channel>;
     watch: (
       key: channel.Key,
     ) => Pick<query.Live<channel.Channel>, "getCached" | "onChange">;
   };
+  /** Reads the time ranges in tr that the channel holds stored samples for. */
+  timesWithData: (tr: CrudeTimeRange, channel: channel.Key) => Promise<TimeRange[]>;
   /** @returns the current time on the Core's clock, which stamps every sample. */
   now: () => TimeStamp;
 }
