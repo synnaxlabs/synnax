@@ -84,6 +84,8 @@ export class Strip {
   private span = START_SPAN;
   // The end of the window, or null when it follows now.
   private pinned: TimeStamp | null = null;
+  // Whether the window came from a time range.
+  private ranged = false;
   private readonly annotations: strip.Annotations;
   private readonly ticks = axis.newTickFactory({ type: "time" });
 
@@ -118,11 +120,14 @@ export class Strip {
     const from = start.sub(Math.round(Math.max(0, span) * MARGIN));
     this.setSpan(span * (1 + 2 * MARGIN));
     this.moveTo(from.add(this.span), now);
+    this.ranged = true;
   }
 
-  /** Follows now again. */
+  /** Follows now again, at the first span if the window came from a time range. */
   showNow(): void {
     this.pinned = null;
+    if (this.ranged) this.span = START_SPAN;
+    this.ranged = false;
   }
 
   /** Scales the window by the factor around x. */

@@ -47,6 +47,17 @@ class TestVideo:
         assert made.channel == camera.key
         assert client.videos.retrieve(key=made.key) == made
 
+    def test_create_at_range(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should create a video view that opens at a range."""
+        rng = client.ranges.create(
+            name="Hot fire",
+            time_range=sy.TimeStamp.now().span_range(1 * sy.TimeSpan.SECOND),
+        )
+        made = client.videos.create(
+            name="Test Stand", project=project.key, range=rng.key
+        )
+        assert made.range == rng.key
+
     def test_create_many(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should create a list of video views, which may show no channel."""
         made = client.videos.create(

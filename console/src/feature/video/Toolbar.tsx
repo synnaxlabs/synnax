@@ -21,12 +21,14 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
 import type { Panel } from "@/platform/panel";
+import { Range } from "@/platform/range";
 import { Toolbar as Base } from "@/platform/toolbar";
 
 const QUERY: Channel.ListQuery = {
   where: { dataType: { eq: DataType.VIDEO } },
 };
 
+const RANGE_QUERY: ranger.RetrieveMultipleParams = { order: Range.NEWEST };
 const LIVE_TRIGGER_PROPS = { placeholder: "Live" };
 
 const Internal = (): ReactElement => {
@@ -69,6 +71,7 @@ const Internal = (): ReactElement => {
               value={range}
               onChange={handleRangeChange}
               allowNone
+              query={RANGE_QUERY}
               triggerProps={range == null ? LIVE_TRIGGER_PROPS : undefined}
               disabled={!editable}
             />

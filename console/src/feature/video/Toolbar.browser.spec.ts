@@ -11,7 +11,7 @@ import { DataType, TimeSpan, TimeStamp, video } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
@@ -85,6 +85,27 @@ describe("Video toolbar", () => {
       expect((await reader.videos.retrieve(key)).range).toBeUndefined(),
     );
     expect(await screen.findByText("Live")).toBeTruthy();
+  });
+
+  it("should list the newest range first", async () => {
+    // Later than the ranges of every other spec, so they fill the top of the list.
+    const start = TimeStamp.now().add(TimeSpan.days(20_000));
+    const prefix = uniqueName("fire");
+    const created = await client.ranges.create(
+      [2, 4, 1, 3].map((day) => ({
+        name: `${prefix}_${day}`,
+        timeRange: start.add(TimeSpan.days(day)).spanRange(TimeSpan.HOUR),
+      })),
+    );
+    onTestFinished(async () => {
+      await client.ranges.delete(created.map(({ key }) => key));
+    });
+    await renderVideo(Toolbar);
+    fireEvent.click(await screen.findByText("Live"));
+    const listed = await screen.findAllByText(new RegExp(`^${prefix}`));
+    expect(listed.map((e) => e.textContent)).toEqual(
+      [4, 3, 2, 1].map((day) => `${prefix}_${day}`),
+    );
   });
 
   it("should not say Live for a deleted range", async () => {

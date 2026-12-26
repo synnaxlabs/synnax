@@ -40,6 +40,7 @@ import {
 import { type ReactElement, type ReactNode, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
 const ROLLING_PRESETS = Session.Range.BUILTIN.map(({ span }) => span);
@@ -87,8 +88,6 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
 };
 
 const rangeItem = Component.renderProp(RangeItem);
-
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
 
 interface RollingTagProps {
   onRemove: () => void;
@@ -344,7 +343,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (c) => c.ranges,
-    { name: "ranges", query: { order: NEWEST } },
+    { name: "ranges", query: { order: Range.NEWEST } },
   );
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
   const clock = useClock();

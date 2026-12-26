@@ -14,9 +14,9 @@ import { Flux, Ranger } from "@synnaxlabs/pluto";
 import { array, map, TimeStamp, unique } from "@synnaxlabs/x";
 import { useState } from "react";
 
+import { Range } from "@/platform/range";
 import { Session } from "@/session";
 
-const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
 // Recent shows how long ago each range ended, so it sorts by the end.
 const LATEST_END: ranger.Order = { field: "time_range_end", descending: true };
 const RUNNING_PAGE = 100;
@@ -62,7 +62,7 @@ export const useGroups = (): Groups => {
   const [runningSize, setRunningSize] = useState(RUNNING_PAGE);
   const runningList = Flux.useList((c) => c.ranges, {
     name: "ranges",
-    query: { where: Ranger.stageWhere("in_progress", at), order: NEWEST },
+    query: { where: Ranger.stageWhere("in_progress", at), order: Range.NEWEST },
     initialSize: runningSize,
     eager: true,
   });

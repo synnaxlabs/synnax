@@ -70,7 +70,7 @@ var _ = Describe("Range reference", func() {
 	It("Should keep a deleted range, and find it again once it is restored", func(
 		ctx SpecContext,
 	) {
-		key := ranger.Key(uuid.New())
+		key := uuid.New()
 		createRange(ctx, key)
 		v := createVideo(ctx, video.Video{Name: "Weak", Range: &key})
 		rec := &Recorder[video.Key, video.Action]{}
@@ -92,7 +92,7 @@ var _ = Describe("Range reference", func() {
 	It("Should refuse the zero range", func(ctx SpecContext) {
 		tx := DeferClose(db.OpenTx())
 		Expect(svc.NewWriter(tx).Create(ctx, &video.Video{
-			Name: "Zero", Project: &proj.Key, Range: new(ranger.Key(uuid.Nil())),
+			Name: "Zero", Project: &proj.Key, Range: new(uuid.Nil()),
 		})).To(MatchError(ContainSubstring("was never issued")))
 	})
 })
@@ -116,7 +116,7 @@ var _ = Describe("ImEx", func() {
 
 	It("Should import an exported video view under a new key", func(ctx SpecContext) {
 		v := createVideo(ctx, video.Video{
-			Name: "Exported", Channel: &ch, Range: new(ranger.Key(uuid.New())),
+			Name: "Exported", Channel: &ch, Range: new(uuid.New()),
 		})
 		env := MustSucceed(imexSvc.Export(ctx, db, v.ResourceID()))
 		Expect(env.Version).To(Equal(versions.Latest))
@@ -148,7 +148,7 @@ var _ = Describe("ImEx", func() {
 	)
 
 	It("Should keep a range that this Core does not hold", func(ctx SpecContext) {
-		key := ranger.Key(uuid.New())
+		key := uuid.New()
 		id := MustSucceed(importVideo(ctx, envelope(
 			`{"version": 0, "type": "video", "name": "Other Core", "range": "`+
 				key.String()+`"}`,

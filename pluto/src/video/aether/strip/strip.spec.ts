@@ -140,10 +140,19 @@ describe("video/aether/strip", () => {
       expect(age(WIDTH)).toBe(0);
     });
 
-    it("should follow now again on request, at the same span", () => {
-      s.show(new TimeRange(ago(2000), ago(1000)), NOW);
+    it("should follow now again at its first span", () => {
+      const first = age(0);
+      s.show(new TimeRange(ago(8), ago(1)), NOW);
       s.showNow();
-      expect([age(0), age(WIDTH)]).toEqual([1060, 0]);
+      expect([age(0), age(WIDTH)]).toEqual([first, 0]);
+    });
+
+    it("should keep the span of a zoom when it follows now again", () => {
+      s.zoom(WIDTH, WIDTH, 2, NOW);
+      const zoomed = age(0);
+      s.pan(-WIDTH, WIDTH, NOW);
+      s.showNow();
+      expect([age(0), age(WIDTH)]).toEqual([zoomed, 0]);
     });
   });
 
