@@ -17,7 +17,7 @@ public class L {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
   public static List<IntPtr> Of(uint id, bool visible, string cls) { var found = new List<IntPtr>();
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(128); GetClassName(h, s, 128);
-      if (p == id && IsWindowVisible(h) == visible && (cls == null || s.ToString() == cls)) found.Add(h); return true; }, IntPtr.Zero); return found; }
+      if (p == id && IsWindowVisible(h) == visible && (String.IsNullOrEmpty(cls) || s.ToString() == cls)) found.Add(h); return true; }, IntPtr.Zero); return found; }
 }
 "@
 [void][L]::SetProcessDPIAware()
@@ -47,7 +47,9 @@ foreach ($theme in "dark", "light") {
     $p = Get-Process synnax-manager -ErrorAction SilentlyContinue
     if (-not $p) { $p = Start-Process $tool -PassThru -RedirectStandardError "$Out\$Name $theme.txt"; Start-Sleep 12 } else { Start-Sleep 4 }
     # The second theme changes under the open window.
-    foreach ($h in [L]::Of($p.Id, $true, $null)) {
+    $shown = [L]::Of($p.Id, $true, "")
+    if (-not $shown) { "no window in $theme" }
+    foreach ($h in $shown) {
         $r = New-Object R; [void][L]::GetWindowRect($h, [ref]$r); $c = New-Object R; [void][L]::GetClientRect($h, [ref]$c)
         "$theme window: outer $($r.Rt - $r.L) x $($r.B - $r.T), page $($c.Rt) x $($c.B)"
         Photo "$theme window" $h; Photo "$theme window corner" $h 8 60
