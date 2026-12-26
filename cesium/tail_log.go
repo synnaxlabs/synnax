@@ -117,8 +117,8 @@ func (e *engine) scanTails() tails {
 		if seg.Length == 0 {
 			continue
 		}
-		h := e.budget.Open(e.fs, names.Segment(key, seg.ID))
-		s := e.committed(key, seg)
+		h := e.files.open(key, seg)
+		s := e.files.committed(key, seg)
 		from, short, err := e.inspectTail(rd, h, s)
 		if closeErr := h.Close(); closeErr != nil {
 			err, short = errors.Join(err, closeErr), false
@@ -510,8 +510,8 @@ func (e *engine) sampleBoundary(
 	k uint32,
 	from int64,
 ) (uint32, int64, error) {
-	h := e.budget.Open(e.dataFS(seg.File), names.Data(key, seg.ID, seg.File))
-	s := e.committed(key, *seg)
+	h := e.files.open(key, *seg)
+	s := e.files.committed(key, *seg)
 	n, off, err := s.Cut(h, int64(p.Offset), p.Samples, k, from)
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, 0, errors.Wrapf(err, "cut of segment %d of channel %d", seg.ID, key)
@@ -557,8 +557,8 @@ func (e *engine) stampIn(
 		if a < p.Alignment || a >= p.Alignment.AddSamples(p.Samples) {
 			continue
 		}
-		h := e.budget.Open(e.dataFS(seg.File), names.Data(clock, seg.ID, seg.File))
-		s := e.committed(clock, *seg)
+		h := e.files.open(clock, *seg)
+		s := e.files.committed(clock, *seg)
 		stamp, err := s.Stamp(
 			segment.NewReader(nil),
 			h,

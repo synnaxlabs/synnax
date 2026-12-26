@@ -175,8 +175,7 @@ func (rp *repairer) readCommitted(
 		return rp.checked, nil
 	}
 	var err error
-	file := names.Check(key, seg.ID)
-	com.Checks, err = new(segmentHandles).loadChecks(rp.fs, file, com)
+	com.Checks, err = readChecks(rp.fs, com)
 	if err != nil {
 		return com, errors.Wrapf(err, "key %d", key)
 	}

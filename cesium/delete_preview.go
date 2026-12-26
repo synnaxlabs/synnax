@@ -216,7 +216,7 @@ func (c *deleteCount) addOldFiles() error {
 // its own, frees when it leaves left stream bytes of its samples. It leaves out what a
 // rewrite frees without the delete.
 func (e *engine) freed(key ChannelKey, seg state.Segment, left int64) telem.Size {
-	com := e.committed(key, seg)
+	com := e.files.committed(key, seg)
 	before, after := com.Length, int64(0)
 	if seg.Part == 0 {
 		before = e.state.RewrittenLength(&seg, int64(seg.Pointers.Size()))

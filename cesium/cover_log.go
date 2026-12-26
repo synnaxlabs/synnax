@@ -322,12 +322,9 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	var err error
 	for _, d := range dead {
-		segErr := e.closeHandle(d.Key, d.Segment)
+		segErr := e.files.closeSegment(d.Key, d.Segment)
 		if e.lastOfFile(d) {
-			segErr = errors.Join(
-				segErr,
-				e.dataFS(d.File).Remove(names.Data(d.Key, d.Segment, d.File)),
-			)
+			segErr = errors.Join(segErr, e.files.remove(d.Key, d.Segment, d.File))
 		}
 		if d.Checked {
 			segErr = errors.Join(segErr, e.fs.Remove(names.Check(d.Key, d.Segment)))
@@ -451,7 +448,7 @@ var errUnsynced = errors.New("files removed before a failed sync")
 // error handler. A key whose files fail to go stays dropped until a later dropDir or
 // the next Open. A failed sync after its files went is marked with errUnsynced.
 func (e *engine) removeDir(key ChannelKey) error {
-	if err := e.closeHandles(key); err != nil {
+	if err := e.files.closeKey(key); err != nil {
 		e.errorHandler(removeFailedError(key, err))
 	}
 	kept, err := removeLogDir(e.fs, names.Dir(key))
