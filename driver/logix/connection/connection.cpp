@@ -223,7 +223,7 @@ bool Handle::get(const std::span<std::uint8_t> out) const {
            ) == PLCTAG_STATUS_OK;
 }
 
-bool Handle::set(const std::span<const std::uint8_t> data) {
+bool Handle::set(const std::span<const std::uint8_t> data) const {
     if (data.size() != this->size()) return false;
     std::vector<std::uint8_t> copy(data.begin(), data.end());
     return plc_tag_set_raw_bytes(
@@ -234,7 +234,7 @@ bool Handle::set(const std::span<const std::uint8_t> data) {
            ) == PLCTAG_STATUS_OK;
 }
 
-bool Handle::set_bit(const bool on) {
+bool Handle::set_bit(const bool on) const {
     return plc_tag_set_bit(this->id, 0, on ? 1 : 0) == PLCTAG_STATUS_OK;
 }
 

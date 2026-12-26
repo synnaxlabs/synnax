@@ -31,11 +31,11 @@ import { WebSocket } from "@/feature/websocket";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
+  Logix.Task.INTEGRATION,
   EtherCAT.Task.INTEGRATION,
   HTTP.Task.INTEGRATION,
   Kafka.Task.INTEGRATION,
   LabJack.Task.INTEGRATION,
-  Logix.Task.INTEGRATION,
   Modbus.Task.INTEGRATION,
   MQTT.Task.INTEGRATION,
   NI.Task.INTEGRATION,

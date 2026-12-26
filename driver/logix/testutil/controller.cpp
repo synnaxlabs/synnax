@@ -13,6 +13,7 @@
 #include <future>
 #include <ranges>
 #include <stdexcept>
+#include <utility>
 
 #include "asio/buffer.hpp"
 #include "asio/ip/address.hpp"
@@ -241,7 +242,7 @@ private:
     }
 };
 
-Controller::Controller(const Config config): config(config) {}
+Controller::Controller(Config config): config(std::move(config)) {}
 
 Controller::~Controller() {
     this->stop();

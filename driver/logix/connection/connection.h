@@ -141,11 +141,11 @@ public:
 
     /// @brief replaces the data to write.
     /// @returns false when the size differs from size().
-    [[nodiscard]] bool set(std::span<const std::uint8_t> data);
+    [[nodiscard]] bool set(std::span<const std::uint8_t> data) const;
 
     /// @brief replaces the bit to write, on a handle whose name ends in a bit number.
     /// The controller changes only that bit.
-    [[nodiscard]] bool set_bit(bool on);
+    [[nodiscard]] bool set_bit(bool on) const;
 };
 
 /// @brief the connections of one task to one controller. Not safe for concurrent use,
