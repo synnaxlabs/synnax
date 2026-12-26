@@ -31,7 +31,7 @@ import * as z from "zod";
 import { actions } from "@/actions";
 import { DisconnectedError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
-import { type project } from "@/project";
+import type { project } from "@/project";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";

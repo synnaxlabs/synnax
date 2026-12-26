@@ -91,10 +91,10 @@ var _ = Describe("Projects", func() {
 			Source:  arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		}))
 	}
-	// createIn creates a module in the directory parent.
-	createIn := func(ctx SpecContext, parent directory.Key, name, raw string) arc.Arc {
+	// createIn creates the module limits in the directory parent.
+	createIn := func(ctx SpecContext, parent directory.Key) arc.Arc {
 		GinkgoHelper()
-		a := createArc(ctx, arc.TypeModule, nil, name, raw)
+		a := createArc(ctx, arc.TypeModule, nil, "limits", moduleF)
 		Expect(write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, parent, a.ResourceID())
 		})).To(Succeed())
@@ -183,7 +183,7 @@ var _ = Describe("Projects", func() {
 			ctx SpecContext,
 		) {
 			d := createDirectory(ctx, "interlocks", root, stand3)
-			a := createIn(ctx, d.Key, "limits", moduleF)
+			a := createIn(ctx, d.Key)
 			stored := storedArc(ctx, a)
 			Expect(stored.Project).To(Equal(stand3))
 			Expect(stored.Directory).To(HaveValue(Equal(d.Key)))
@@ -193,7 +193,7 @@ var _ = Describe("Projects", func() {
 			ctx SpecContext,
 		) {
 			d := createDirectory(ctx, "interlocks", root, stand3)
-			a := createIn(ctx, d.Key, "limits", moduleF)
+			a := createIn(ctx, d.Key)
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.Move(ctx, d.Key, root, a.ResourceID())
 			})).To(Succeed())
@@ -203,7 +203,7 @@ var _ = Describe("Projects", func() {
 		DescribeTable("Should move an Arc to the root when only its project changes",
 			func(ctx SpecContext, core bool) {
 				d := createDirectory(ctx, "interlocks", root, stand3)
-				a := createIn(ctx, d.Key, "limits", moduleF)
+				a := createIn(ctx, d.Key)
 				to := stand4
 				if core {
 					to = nil
@@ -232,8 +232,8 @@ var _ = Describe("Projects", func() {
 			func(ctx SpecContext, move func(SpecContext, directory.Key) error) {
 				parent := createDirectory(ctx, "interlocks", root, nil)
 				child := createDirectory(ctx, "valves", parent.Key, nil)
-				outer := createIn(ctx, parent.Key, "limits", moduleF)
-				inner := createIn(ctx, child.Key, "limits", moduleF)
+				outer := createIn(ctx, parent.Key)
+				inner := createIn(ctx, child.Key)
 				Expect(move(ctx, parent.Key)).To(Succeed())
 				Expect(storedDirectory(ctx, parent.Key).Project).To(Equal(stand3))
 				Expect(storedDirectory(ctx, child.Key).Project).To(Equal(stand3))
@@ -265,7 +265,7 @@ var _ = Describe("Projects", func() {
 			ctx SpecContext,
 		) {
 			d := createDirectory(ctx, "interlocks", root, stand3)
-			a := createIn(ctx, d.Key, "limits", moduleF)
+			a := createIn(ctx, d.Key)
 			rec := &Recorder[arc.Key, arc.Action]{}
 			DeferCleanup(svc.OnAction(rec.Record))
 			Expect(moveArc(ctx, a, stand4)).To(Succeed())
@@ -447,7 +447,7 @@ var _ = Describe("Projects", func() {
 			ctx SpecContext,
 		) {
 			d := createDirectory(ctx, "interlocks", root, stand4)
-			createIn(ctx, d.Key, "limits", moduleF)
+			createIn(ctx, d.Key)
 			const raw = "import interlocks.limits\n\n" +
 				"func g() i64 { return limits.f() }"
 			Expect(compile(ctx, stand3, raw)).To(unknown("interlocks.limits"))
@@ -551,9 +551,10 @@ var _ = Describe("Projects", func() {
 			OpenArcDocument(server, ctx, doc, raw)
 			return func(line, char uint32) []string {
 				GinkgoHelper()
-				var labels []string
-				for _, item := range Completion(server, ctx, doc, line, char).Items {
-					labels = append(labels, item.Label)
+				items := Completion(server, ctx, doc, line, char).Items
+				labels := make([]string, len(items))
+				for i, item := range items {
+					labels[i] = item.Label
 				}
 				return labels
 			}, client
