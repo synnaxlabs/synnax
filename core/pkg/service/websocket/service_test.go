@@ -83,37 +83,44 @@ var _ = bustestutil.DescribeService(
 	},
 )
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := openWebSocket(ctx, services)
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			var d server.Server
+			d.SetDefaults()
+			d.Key, d.Rack, d.Name = key, rack, "Feed"
+			d.Address = net.Address{Host: "feed.example.com"}
+			return svc.Servers.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := server.NewSetAction(server.SetPayload(set))
+			return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := openWebSocket(ctx, services)
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				var d server.Server
-				d.SetDefaults()
-				d.Key, d.Rack, d.Name = key, rack, "Feed"
-				d.Address = net.Address{Host: "feed.example.com"}
-				return svc.Servers.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := server.NewSetAction(server.SetPayload(set))
-				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"path"}, Value: "/v2/feed"},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, server.ResourceID)
 
 var _ = It(
 	"Should change the config hash of a task with a new value of the private key "+

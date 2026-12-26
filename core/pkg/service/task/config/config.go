@@ -114,16 +114,21 @@ type Store interface {
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
-	// OnRewrite sets the hook that runs in the transaction of each delete or retarget
-	// that rewrites a record, with the key of the record. An error from the hook fails
-	// the delete or retarget. Set it before the store serves either.
-	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
-	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record depends on, as the OnTargetSet of
-	// gorp.TableConfig defines it, with the key of the record. The hook runs once for
-	// each record that the write sets, so it can run more than once in one write. An
-	// error from the hook fails the write. Set it before the store serves writes.
-	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
+	// SetHooks sets the hooks of the store. Call it before the store serves writes.
+	SetHooks(hooks Hooks)
+}
+
+// Hooks holds the functions that a Store runs in the transactions that affect its
+// records, each with the key of the record. A nil hook does nothing.
+type Hooks struct {
+	// OnRewrite runs in the transaction of each delete or retarget that rewrites a
+	// record. An error from it fails the delete or retarget.
+	OnRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
+	// OnTargetSet runs in the transaction of each write that sets a record of one of
+	// HashedTables that a record depends on, as the OnTargetSet of gorp.TableConfig
+	// defines it. It runs once for each record that the write sets, so it can run more
+	// than once in one write. An error from it fails the write.
+	OnTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 }
 
 // Decoded is a config blob in the current stored shape that is not yet checked against
@@ -397,10 +402,7 @@ func (c ServiceConfig[T, E]) Validate() error {
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
-	// onRewrite is nil until OnRewrite sets it.
-	onRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
-	// onTargetSet is nil until OnTargetSet sets it.
-	onTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
+	hooks Hooks
 }
 
 // OpenService opens a Service for one task type. The service must be closed by
@@ -438,10 +440,10 @@ func OpenService[T any, E entry[T]](
 			cfg.References...,
 		),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
-			if s.onRewrite == nil {
+			if s.hooks.OnRewrite == nil {
 				return nil
 			}
-			return s.onRewrite(ctx, tx, e.GorpKey())
+			return s.hooks.OnRewrite(ctx, tx, e.GorpKey())
 		},
 		OnTargetSet:     onTargetSet,
 		Instrumentation: cfg.Instrumentation,
@@ -894,25 +896,14 @@ func (s *Service[T, E]) moveTargets(
 // Version implements Store.
 func (s *Service[T, E]) Version() imex.Version { return s.cfg.Ladder.Latest }
 
-// OnRewrite implements Store.
-func (s *Service[T, E]) OnRewrite(
-	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
-) {
-	s.onRewrite = hook
-}
-
-// OnTargetSet implements Store.
-func (s *Service[T, E]) OnTargetSet(
-	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
-) {
-	s.onTargetSet = hook
-}
+// SetHooks implements Store.
+func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }
 
 func (s *Service[T, E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
-	if s.onTargetSet == nil {
+	if s.hooks.OnTargetSet == nil {
 		return nil
 	}
-	return s.onTargetSet(ctx, tx, e.GorpKey())
+	return s.hooks.OnTargetSet(ctx, tx, e.GorpKey())
 }
 
 func (s *Service[T, E]) retrieve(
@@ -961,9 +952,8 @@ func (r Registry) Store(t string) (Store, bool) {
 }
 
 // Points returns where the task whose config record holder is uses each of its
-// channels,
-// as Store.Points does, by channel and in the order of the config. It returns none when
-// holder is not a config record.
+// channels, as Store.Points does, by channel and in the order of the config. It returns
+// none when holder is not a config record.
 func (r Registry) Points(
 	ctx context.Context,
 	snap gorp.Snapshot,

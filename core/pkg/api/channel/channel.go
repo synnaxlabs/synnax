@@ -417,20 +417,21 @@ func (s *Service) fillUses(
 	}
 	// Each record and each device is read once, though many channels name it.
 	holders := make(map[gorp.Target]useHolder)
-	devices := make(map[resource.ID]bool)
+	// devices holds nil for a device that the subject cannot retrieve.
+	devices := make(map[resource.ID]*resource.ID)
 	toPoint := func(p taskconfig.Point, _ int) Point {
 		res := Point{Address: p.Address, Disabled: p.Disabled}
 		if p.Device.IsZero() {
 			return res
 		}
-		allowed, ok := devices[p.Device]
+		device, ok := devices[p.Device]
 		if !ok {
-			allowed = snap.Allowed(p.Device)
-			devices[p.Device] = allowed
+			if snap.Allowed(p.Device) {
+				device = &p.Device
+			}
+			devices[p.Device] = device
 		}
-		if allowed {
-			res.Device = &p.Device
-		}
+		res.Device = device
 		return res
 	}
 	total := 0

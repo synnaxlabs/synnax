@@ -27,12 +27,21 @@ func lineAddress(port uint16, line uint8) string {
 	return fmt.Sprintf("port%d/line%d", port, line)
 }
 
+// analogReadAddress names the port that ch reads. The built-in temperature sensor of a
+// device has none.
+func analogReadAddress(ch AIChannel) string {
+	if _, ok := ch.Variant.(AITempBuiltinChannel); ok {
+		return ""
+	}
+	return fmt.Sprintf("ai%d", aiField[uint16](ch, "Port"))
+}
+
 func analogReadPoints(c *AnalogReadConfig) []config.Point {
 	return lo.FilterMap(c.Channels, func(ch AIChannel, _ int) (config.Point, bool) {
 		return config.Point{
 			Channel:  aiField[channel.Key](ch, "Channel"),
 			Device:   deviceID(aiDevice(ch)),
-			Address:  fmt.Sprintf("ai%d", aiField[uint16](ch, "Port")),
+			Address:  analogReadAddress(ch),
 			Disabled: aiDisabled(ch),
 		}, ch.Variant != nil
 	})

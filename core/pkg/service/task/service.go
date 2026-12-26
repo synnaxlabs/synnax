@@ -196,12 +196,14 @@ func OpenService(
 	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
-		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).syncConfig(ctx, key)
-		})
-		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			_, err := s.NewWriter(tx).targetSet(ctx, key)
-			return err
+		store.SetHooks(config.Hooks{
+			OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				return s.NewWriter(tx).syncConfig(ctx, key)
+			},
+			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+				_, err := s.NewWriter(tx).targetSet(ctx, key)
+				return err
+			},
 		})
 	}
 	if cfg.Signals != nil {

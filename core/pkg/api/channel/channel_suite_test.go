@@ -97,6 +97,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: layer.Calculation,
 		Holders:     layer.TaskHolders,
+		TaskPoints:  layer.TaskPoints,
 		Impact:      layer.Impact,
 		Tree:        layer.Tree,
 	}))

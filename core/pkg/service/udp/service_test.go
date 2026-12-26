@@ -115,41 +115,48 @@ var _ = Describe("Service", func() {
 	})
 })
 
+// openDevices opens a service on the services of the suite. Its read store comes first,
+// then its write store.
+func openDevices(ctx context.Context) bustestutil.Devices {
+	GinkgoHelper()
+	svc := MustOpen(udp.OpenService(ctx, udp.ServiceConfig{
+		DB:      services.DB,
+		Channel: services.Channel,
+		ICD:     services.ICD,
+		Status:  services.Status,
+	}))
+	return bustestutil.Devices{
+		Services: services,
+		Stores:   []config.Store{svc.Read, svc.Write},
+		Create: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			rack rack.Key,
+		) error {
+			d := socket.Socket{
+				Key:   key,
+				Rack:  rack,
+				Name:  "Sensor",
+				Local: net.BindAddress{Port: new(uint16(4000))},
+			}
+			return svc.Sockets.NewWriter(tx).Create(ctx, &d)
+		},
+		Set: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			key uuid.UUID,
+			set patch.Set,
+		) error {
+			act := socket.NewSetAction(socket.SetPayload(set))
+			return svc.Sockets.NewWriter(tx).Apply(ctx, key, act)
+		},
+	}
+}
+
 var _ = bustestutil.DescribeDeviceEdits(
-	func(ctx context.Context) bustestutil.Devices {
-		svc := MustOpen(udp.OpenService(ctx, udp.ServiceConfig{
-			DB:      services.DB,
-			Channel: services.Channel,
-			ICD:     services.ICD,
-			Status:  services.Status,
-		}))
-		return bustestutil.Devices{
-			Services: services,
-			Stores:   []config.Store{svc.Read, svc.Write},
-			Create: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				rack rack.Key,
-			) error {
-				d := socket.Socket{
-					Key:   key,
-					Rack:  rack,
-					Name:  "Sensor",
-					Local: net.BindAddress{Port: new(uint16(4000))},
-				}
-				return svc.Sockets.NewWriter(tx).Create(ctx, &d)
-			},
-			Set: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				key uuid.UUID,
-				set patch.Set,
-			) error {
-				act := socket.NewSetAction(socket.SetPayload(set))
-				return svc.Sockets.NewWriter(tx).Apply(ctx, key, act)
-			},
-		}
-	},
+	openDevices,
 	patch.Set{Path: []string{"local", "port"}, Value: 4001},
 )
+
+var _ = bustestutil.DescribePoints(openDevices, socket.ResourceID)

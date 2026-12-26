@@ -32,6 +32,7 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:     &channel.Service{},
 			Calculation: &calculation.Service{},
 			Holders:     taskconfig.NewHolders(arc.DriftTable),
+			TaskPoints:  taskconfig.Registry{}.Points,
 			Impact:      &impact.Service{},
 			Tree:        &tree.Service{},
 		}
@@ -75,6 +76,11 @@ var _ = Describe("ServiceConfig", func() {
 				"holders: must be non-nil",
 			),
 			Entry(
+				"task points",
+				func(c *apichannel.ServiceConfig) { c.TaskPoints = nil },
+				"task_points: must be non-nil",
+			),
+			Entry(
 				"impact",
 				func(c *apichannel.ServiceConfig) { c.Impact = nil },
 				"impact: must be non-nil",
@@ -96,6 +102,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
+			Expect(merged.TaskPoints).ToNot(BeNil())
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})
@@ -107,6 +114,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Calculation).To(BeIdenticalTo(cfg.Calculation))
+			Expect(merged.TaskPoints).ToNot(BeNil())
 			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 			Expect(merged.Tree).To(BeIdenticalTo(cfg.Tree))
 		})

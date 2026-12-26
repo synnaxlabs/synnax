@@ -264,6 +264,63 @@ var _ = Describe("Service", func() {
 		Entry("zero sample rate", 0.0, 0.0, "sample_rate: must be greater than 0"),
 		Entry("zero stream rate", 10.0, 0.0, "stream_rate: must be greater than 0"),
 	)
+
+	Describe("Points", func() {
+		var (
+			channels svcchannel.Keys
+			plc      controller.Controller
+		)
+		BeforeEach(func(ctx SpecContext) {
+			channels = MustSucceed(
+				channeltestutil.CreateVirtual(ctx, db, channelSvc, 2),
+			)
+			plc = controller.Controller{
+				Rack:    racks.EmbeddedKey,
+				Name:    "Pump PLC",
+				Address: net.Address{Host: "localhost"},
+				Path:    "1,0",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Controllers.NewWriter(tx).Create(ctx, &plc)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return the tag that a task reads or writes each "+
+			"channel at",
+			func(ctx SpecContext, store func() config.Store, channelField string) {
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": plc.Key,
+					"channels": []any{
+						map[string]any{
+							"key":        "a",
+							"tag":        "Program:Main.Speed",
+							channelField: channels[0],
+						},
+						map[string]any{
+							"key":        "b",
+							"tag":        "Valves[3].Open",
+							channelField: channels[1],
+							"disabled":   true,
+						},
+						map[string]any{"key": "c", "tag": "Level"},
+					},
+				}))
+				id := controller.ResourceID(plc.Key)
+				Expect(store().Points(ctx, db, key)).To(Equal([]config.Point{
+					{Channel: channels[0], Device: id, Address: "Program:Main.Speed"},
+					{
+						Channel:  channels[1],
+						Device:   id,
+						Address:  "Valves[3].Open",
+						Disabled: true,
+					},
+					{Device: id, Address: "Level"},
+				}))
+			},
+			Entry("read", func() config.Store { return svc.Read }, "channel"),
+			Entry("write", func() config.Store { return svc.Write }, "cmd_channel"),
+		)
+	})
 })
 
 var _ = bustestutil.DescribeDeviceEdits(
