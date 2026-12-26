@@ -531,6 +531,7 @@ namedcolor
 navigations
 nbirth
 ncmd
+nctx
 ndeath
 neondatabase
 nestif
@@ -570,6 +571,7 @@ nptype
 nrse
 nsis
 ntdll
+nyquist
 objcopy
 oici
 okalias
