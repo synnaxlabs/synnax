@@ -1134,9 +1134,10 @@ The writer reads the end of its channel and goes on after it.
   disk does not wait while the compactor encodes old segments, such as each clock
   segment that the conversion made. The tries go on after the last segment that the pass
   before tried, and wrap around, so a clock that deletes keep changing holds up no
-  other. Each try waits for the limit of the check files (§5.1) and counts as a file. A
-  rewrite that frees space does neither, so a new delete waits at most for one try and
-  its wait for the limit, which is at most half a second at the default rate.
+  other. Each try, and each copy of a version 0 segment that frees no space, waits for
+  the limit of the check files (§5.1) and counts as a file. A rewrite that frees space
+  does neither, so a new delete waits at most for one try or one such file and its wait
+  for the limit.
 
 ### 5.7 Alignment
 

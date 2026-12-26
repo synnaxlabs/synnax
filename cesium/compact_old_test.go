@@ -131,17 +131,24 @@ var _ = Describe("Copies of old data files", func() {
 	}
 	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
 	// writeAt writes to disk, in the old layout, the index and the data channel with a
-	// sample at each of stamps, each channel in one file.
-	writeAt := func(stamps []telem.TimeStamp) {
+	// sample at each of stamps, each channel in one file, with each samples a pointer.
+	writeAt := func(stamps []telem.TimeStamp, each int) {
 		GinkgoHelper()
 		n := len(stamps)
 		values := make([]float64, n)
 		for i := range n {
 			values[i] = float64(i)
 		}
-		ptrs := []oldlayout.Pointer{{
-			Start: stamps[0], End: stamps[n-1] + 1, File: 1, Size: uint32(8 * n),
-		}}
+		ptrs := make([]oldlayout.Pointer, 0, n/each)
+		for i := 0; i < n; i += each {
+			ptrs = append(ptrs, oldlayout.Pointer{
+				Start:  stamps[i],
+				End:    stamps[i+each-1] + 1,
+				File:   1,
+				Offset: uint32(8 * i),
+				Size:   uint32(8 * each),
+			})
+		}
 		Expect(oldlayout.Write(disk, oldlayout.Key{
 			Channel: oldlayout.Channel{
 				Name:     "time",
@@ -166,14 +173,18 @@ var _ = Describe("Copies of old data files", func() {
 			Files:    map[uint16][]byte{1: telem.NewSeries(values).Data},
 		})).To(Succeed())
 	}
-	// write is writeAt for each of n seconds from second 1 on.
-	write := func(n int) {
-		GinkgoHelper()
+	// secondsTo returns the stamps of the n seconds from second 1 on.
+	secondsTo := func(n int) []telem.TimeStamp {
 		stamps := make([]telem.TimeStamp, n)
 		for i := range n {
 			stamps[i] = stamp(i)
 		}
-		writeAt(stamps)
+		return stamps
+	}
+	// write is writeAt for each of n seconds from second 1 on, in one pointer.
+	write := func(n int) {
+		GinkgoHelper()
+		writeAt(secondsTo(n), n)
 	}
 
 	It("Should replace each old data file with files of new data and keep each sample",
@@ -228,7 +239,7 @@ var _ = Describe("Copies of old data files", func() {
 		for i := range stamps {
 			stamps[i] = stamp(i) + telem.TimeStamp(jitter.IntN(1e8))
 		}
-		writeAt(stamps)
+		writeAt(stamps, len(stamps))
 		held := check(ctx, 1)
 		var created atomic.Int32
 		fs := createFS{FS: disk, onCreate: func(name string) {
@@ -432,13 +443,17 @@ var _ = Describe("Copies of old data files", func() {
 
 	DescribeTable(
 		"Should copy the old data files at the pace of the background work",
-		func(ctx SpecContext, deleted int, least, most time.Duration) {
-			write(oldSamples)
+		func(ctx SpecContext, segments, deleted int, least, most time.Duration) {
+			each := oldSamples
+			if segments > 1 {
+				each = oldSamples / (segments * oldBound)
+			}
+			writeAt(secondsTo(oldSamples), each)
 			fake := timetestutil.NewClock(time.Unix(0, 0))
 			db, closeDB := open(ctx, nil, cesium.WithClock(fake))
 			Eventually(func() (map[cesium.ChannelKey]int, error) {
 				return checkFiles(disk, keys...)
-			}).Should(HaveEach(1))
+			}).Should(HaveEach(segments))
 			Expect(db.DeleteTimeRange(
 				ctx, keys, nil, stamp(0).Range(stamp(deleted)),
 			)).To(Succeed())
@@ -468,13 +483,11 @@ var _ = Describe("Copies of old data files", func() {
 			closeDB()
 			Expect(errs.sent()).To(BeEmpty())
 		},
-		Entry(
-			"one for each 4 MiB when they free nothing",
-			0,
-			4*time.Second,
-			6*time.Second,
-		),
-		Entry("with no wait for the files when they free space", oldSamples/2,
+		Entry("one for each 4 MiB when they free nothing", 1, 0,
+			4*time.Second, 6*time.Second),
+		Entry("one segment for each 4 MiB when a file holds two", 2, 0,
+			8*time.Second, 10*time.Second),
+		Entry("with no wait for the files when they free space", 1, oldSamples/2,
 			time.Duration(0), 2*time.Second),
 	)
 
