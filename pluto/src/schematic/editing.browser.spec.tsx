@@ -22,7 +22,7 @@ import { height } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   box,
-  type color,
+  color,
   type direction,
   type location,
   scale,
@@ -6960,14 +6960,9 @@ describe("Schematic editing", () => {
       );
     });
 
-    it.each([
-      ["stands still", []],
-      [
-        "moves",
-        [{ key: "spin", part: "fan", motion: { type: "spin" as const, rate: 1 } }],
-      ],
-    ])("should show a label on a drawing that %s", async (_, looks) => {
-      const symbol = await client.schematics.symbols.create({
+    /** fan is a red symbol with a part that turns, or none that moves. */
+    const fan = async (turning: boolean): Promise<schematic.symbol.Ref> => {
+      const { key } = await client.schematics.symbols.create({
         name: `fan_${uuid.create()}`,
         data: {
           drawing: {
@@ -6979,31 +6974,49 @@ describe("Schematic editing", () => {
           handles: [{ key: "1", position: { x: 0, y: 0.5 }, orientation: "left" }],
           states: [],
           commands: [],
-          looks,
+          looks: turning
+            ? [{ key: "spin", part: "fan", motion: { type: "spin", rate: 1 } }]
+            : [],
           interactions: [],
           scale: 1,
           strokeScaled: false,
           previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
         },
       });
+      return { type: "custom", key };
+    };
+
+    // A pump draws in a frame, so its drawing is positioned.
+    const pump = async (): Promise<schematic.symbol.Ref> => ({
+      type: "builtin",
+      name: "pump",
+    });
+
+    it.each<[string, () => Promise<schematic.symbol.Ref>, boolean]>([
+      ["a drawing that stands still", async () => await fan(false), false],
+      ["a drawing that moves", async () => await fan(true), false],
+      ["a drawing that moves, in edit mode", async () => await fan(true), true],
+      ["a drawing in a frame", pump, false],
+      ["a drawing in a frame, in edit mode", pump, true],
+    ])("should show a label on %s", async (_, createSpec, editable) => {
       const node: NewNode = {
         key: "f",
         name: "\u2588\u2588\u2588",
         position: { x: 100, y: 100 },
         config: {
           variant: "symbol",
-          spec: { type: "custom", key: symbol.key },
+          spec: await createSpec(),
+          color: { type: "fixed", value: color.construct("#ff0000") },
           places: {
             items: [{ item: "label", side: "top", nudge: { x: 0, y: 50 } }],
             sides: [],
           },
         },
       };
-      await renderSchematic([node], [], [], { editable: false });
+      await renderSchematic([node], [], [], { editable });
       const label = query(`.${CSS.BE("symbol", "label")}`);
-      const at = center(label);
-      const [[red]] = await pixels([at]);
-      expect(red).toBeLessThan(100);
+      const [shown] = await pixels([center(label)]);
+      expect(shown).toEqual(srgb(getComputedStyle(label).color).slice(0, 3));
     });
   });
 
