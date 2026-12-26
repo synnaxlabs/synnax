@@ -27,9 +27,8 @@ import (
 type Call struct {
 	// Op is the kind of the call.
 	Op Op
-	// Path is the path of the call from the root of the intercepted file system,
-	// through
-	// each Sub. The root itself is ".".
+	// Path is the path from the root of the Interceptor, through each Sub. The root
+	// itself is ".".
 	Path string
 	// To is the new path of a rename, from the same root.
 	To string
