@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -131,6 +132,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     }
 };
 
+/// @brief how long every sample must be late before a task warns that it is slow. One
+/// late sample is normal on a busy network.
+constexpr std::chrono::seconds SLOW_WARNING_DELAY{1};
+
 /// @brief the warning of a task whose reads take longer than its sample period. It
 /// holds no measured rate, so its text stays the same from read to read.
 const common::Warning SLOW_WARNING{
@@ -153,6 +158,9 @@ class ReadTaskSource final : public common::Source {
     /// @brief whether the last read lost the controller, which can have moved.
     bool lost = false;
     x::loop::Timer timer;
+    /// @brief when the first of the late samples in a row ended, or nothing when the
+    /// last sample was on time.
+    std::optional<std::chrono::steady_clock::time_point> late_since;
     /// @brief the samples of each channel in the current read.
     std::vector<x::telem::Series> samples;
     /// @brief the time of each sample of the timed channels in the current read.
@@ -226,6 +234,27 @@ class ReadTaskSource final : public common::Source {
         return x::errors::NIL;
     }
 
+    /// @brief waits for the next sample period, and notes whether this one was late.
+    void wait(x::breaker::Breaker &breaker) {
+        if (this->timer.wait(breaker).second)
+            this->late_since.reset();
+        else if (!this->late_since.has_value())
+            this->late_since = std::chrono::steady_clock::now();
+    }
+
+    /// @brief starts a new sample period, for a task that did not read for a while.
+    void restart_timer() {
+        this->timer = x::loop::Timer(this->cfg.sample_rate);
+        this->late_since.reset();
+    }
+
+    /// @returns whether every sample has been late for SLOW_WARNING_DELAY.
+    [[nodiscard]] bool slow() const {
+        return this->late_since.has_value() &&
+               std::chrono::steady_clock::now() - this->late_since.value() >=
+                   SLOW_WARNING_DELAY;
+    }
+
 public:
     /// @param groups the connections that the task may open.
     ReadTaskSource(
@@ -259,7 +288,7 @@ public:
         this->batch.resume();
         this->lost = false;
         this->locator.forget();
-        this->timer = x::loop::Timer(this->cfg.sample_rate);
+        this->restart_timer();
         return this->locate();
     }
 
@@ -277,14 +306,12 @@ public:
             s.clear();
         this->stamps.clear();
         this->faults.assign(this->cfg.channels.size(), x::errors::NIL);
-        bool slow = false;
         for (std::size_t i = 0; i < this->cfg.samples_per_chan; i++) {
             if (res.error = this->sample(); res.error) {
-                // An outage is not a slow read, so the next sample starts a new period.
-                this->timer = x::loop::Timer(this->cfg.sample_rate);
+                this->restart_timer();
                 break;
             }
-            if (!this->timer.wait(breaker).second) slow = true;
+            this->wait(breaker);
         }
         fr.clear();
         const auto timed = std::ranges::any_of(this->cfg.channels, [](const auto &ch) {
@@ -300,7 +327,7 @@ public:
             if (const auto &[tag, _, ch] = this->cfg.channels[i]; this->faults[i])
                 problems.add(ch.name, tag, this->faults[i]);
         res.warning = problems.warning("Received bad values");
-        if (slow && res.warning.empty()) res.warning = SLOW_WARNING;
+        if (this->slow() && res.warning.empty()) res.warning = SLOW_WARNING;
         return res;
     }
 };
