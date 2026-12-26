@@ -370,8 +370,8 @@ export class PlayVideo
     }
   }
 
-  // Returns the time of the picture that shows. After a pause of live, the player has no
-  // picture, and its position can be between two, so a read gives the time.
+  // Returns the time of the picture that shows. After a pause of live, the player has
+  // no picture, and its position can be between two, so a read gives the time.
   private async standing(current: () => boolean): Promise<TimeStamp | null> {
     const { picture, position } = this;
     if (picture != null || position == null) return picture?.sample.time ?? null;

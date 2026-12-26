@@ -10,7 +10,7 @@
 import { type Synnax as Client, video } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Panel as PlutoPanel, Video } from "@synnaxlabs/pluto";
-import { aether, video as aetherVideo } from "@synnaxlabs/pluto/ether";
+import { aether, video as pVideo } from "@synnaxlabs/pluto/ether";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render } from "@testing-library/react";
@@ -25,17 +25,13 @@ export const client = createTestClient();
 // The real worker needs a canvas and a camera. This one moves its state alone, and the
 // view shows its empty content.
 class WorkerStub
-  extends aether.Leaf<
-    typeof aetherVideo.videoStateZ,
-    object,
-    typeof aetherVideo.videoMethodsZ
-  >
-  implements aether.HandlersFromSchema<typeof aetherVideo.videoMethodsZ>
+  extends aether.Leaf<typeof pVideo.videoStateZ, object, typeof pVideo.videoMethodsZ>
+  implements aether.HandlersFromSchema<typeof pVideo.videoMethodsZ>
 {
-  static readonly TYPE = aetherVideo.Video.TYPE;
-  static readonly METHODS = aetherVideo.videoMethodsZ;
-  override schema = aetherVideo.videoStateZ;
-  override methods = aetherVideo.videoMethodsZ;
+  static readonly TYPE = pVideo.Video.TYPE;
+  static readonly METHODS = pVideo.videoMethodsZ;
+  override schema = pVideo.videoStateZ;
+  override methods = pVideo.videoMethodsZ;
 
   pause(): void {
     this.set({ live: false, playing: false });
@@ -66,7 +62,7 @@ class WorkerStub
 
   wheelStrip(): void {}
 
-  protected set(playback: Partial<aetherVideo.PlaybackState>): void {
+  protected set(playback: Partial<pVideo.PlaybackState>): void {
     this.setState((s) => ({ ...s, playback: { ...s.playback, ...playback } }));
   }
 }

@@ -90,7 +90,7 @@ var _ = Describe("Writer", func() {
 		It("Should broadcast the create after the commit", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			rec := &Recorder[video.Key, video.Action]{}
-			DeferCleanup(svc.OnAction(rec.Record))
+			DeferCleanup(svc.Actions().OnChange(rec.Record))
 			v := video.Video{Name: "Broadcast", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).WithDispatchKey("dk-1").Create(ctx, &v)).
 				To(Succeed())
@@ -162,7 +162,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			rec := &Recorder[video.Key, video.Action]{}
-			DeferCleanup(svc.OnAction(rec.Record))
+			DeferCleanup(svc.Actions().OnChange(rec.Record))
 			acts := []video.Action{setName("After")}
 			Expect(dispatch(ctx, v.Key, "dk-2", acts)).To(Succeed())
 			Expect(retrieveVideo(ctx, v.Key).Name).To(Equal("After"))
@@ -176,7 +176,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should refuse the whole batch and broadcast nothing",
 			func(ctx SpecContext, invalid video.Action, message string) {
 				rec := &Recorder[video.Key, video.Action]{}
-				DeferCleanup(svc.OnAction(rec.Record))
+				DeferCleanup(svc.Actions().OnChange(rec.Record))
 				Expect(dispatch(ctx, v.Key, "", []video.Action{
 					setName("After"), invalid,
 				})).To(SatisfyAll(
