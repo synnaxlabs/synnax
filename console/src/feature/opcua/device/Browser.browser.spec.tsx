@@ -517,6 +517,43 @@ describe("Browser details", () => {
 });
 
 describe("Browser limits", () => {
+  it("should warn when the server lists a root node that has no usable ID", async () => {
+    const client = createTestClient();
+    const { scan, device: dev } = await createScannedDevice(client);
+    const description =
+      "Nodes left out because their identifiers are not valid UTF-8: 1.";
+    const root = await answerNextCommand(client, scan, {
+      type: "browse",
+      variant: "warning",
+      message: "Failed to list all nodes",
+      description,
+      data: { channels: [TANK] },
+    });
+    const { wrapper } = await createConsoleWrapper({ client });
+    let statuses: Status.NotificationSpec[] = [];
+    render(
+      <>
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await root.answered;
+    await screen.findByText("TankPressure");
+    await waitFor(() =>
+      expect(statuses).toEqual([
+        expect.objectContaining({
+          variant: "warning",
+          name: dev.name,
+          message: "Some nodes are missing",
+          description,
+        }),
+      ]),
+    );
+  });
+
   it("should warn only when the server lists more nodes than the Driver loads", async () => {
     const client = createTestClient();
     const { scan, device: dev } = await createScannedDevice(client);
