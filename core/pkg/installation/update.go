@@ -193,9 +193,8 @@ func (s *Service) checkNotRefused(to string) error {
 		"tool or with `synnax update retry`")
 }
 
-// refusedVersion returns the version whose update of the data in dir failed, or nil
-// when
-// there is none.
+// refusedVersion returns the version whose update of the data in dir failed. It returns
+// nil when there is none.
 func refusedVersion(dir string) (*string, error) {
 	if dir == "" {
 		return nil, nil
