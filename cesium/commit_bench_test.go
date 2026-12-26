@@ -21,8 +21,9 @@ import (
 )
 
 // BenchmarkWrite writes and commits one frame of 100 samples on an index and a data
-// channel per iteration. In contended runs, a second writer on the same channels
-// retries a write that its predicate skips in a loop the whole time.
+// channel per iteration. With contended, a second writer writes the same channels the
+// whole time with every channel skipped, as the framer does for a writer that does not
+// have control.
 func BenchmarkWrite(b *testing.B) {
 	for _, fsName := range []string{"mem", "os"} {
 		for _, name := range []string{"single", "contended"} {
@@ -55,11 +56,13 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	b.ReportAllocs()
 	start := telem.SecondTS
 	for b.Loop() {
-		writeAndCommit(b, w, benchFrame(
-			benchKeys,
-			benchStamps(samples, start, 1),
-			floats(samples),
-		))
+		fr := benchFrame(benchKeys, benchStamps(samples, start, 1), floats(samples))
+		if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := w.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
 		start += samples
 	}
 	b.StopTimer()
@@ -162,7 +165,8 @@ func benchmarkCommit(b *testing.B, clocks, perClock, samples int, grouped bool) 
 		stamps := telem.NewSeries(benchStamps(samples, start, 1))
 		series := make([]telem.Series, len(keys))
 		for i := range series {
-			if series[i] = data; i%(1+perClock) == 0 {
+			series[i] = data
+			if i%(1+perClock) == 0 {
 				series[i] = stamps
 			}
 		}
@@ -265,7 +269,7 @@ func BenchmarkCommitParts(b *testing.B) {
 func benchmarkCommitParts(b *testing.B, parts int, ahead, reopened bool) {
 	b.Helper()
 	const samples = 10
-	d := openDays(b, telem.Byte)
+	d := openDailyDB(b, telem.Byte)
 	defer func() { d.end() }()
 	keys, far := benchRange(1, 33), benchRange(1000, 2)
 	for i := range parts {

@@ -108,8 +108,9 @@ func (f *unlinkFS) Sub(name string) (xfs.FS, error) {
 func (f *unlinkFS) Remove(name string) error {
 	err := f.FS.Remove(name)
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err == nil && name == f.target {
+	watched := name == f.target
+	f.mu.Unlock()
+	if err == nil && watched {
 		f.unlinked <- struct{}{}
 	}
 	return err
@@ -224,8 +225,9 @@ func BenchmarkEncode(b *testing.B) {
 
 // BenchmarkWriteLatency measures each auto-commit Write of a live writer on disk, once
 // a millisecond, beside background work: none; the roll of a file about every 50
-// writes; the encoding of a clock of 64 MiB at the default rate; or the rewrite of a 64
-// MiB segment whose middle half a delete took out, at a rate. A window of an iteration
+// writes; the encoding of a clock of 64 MiB at the default rate; the delete of the
+// middle half of a 64 MiB segment; or that delete and the rewrite that follows it, at a
+// rate. A window of an iteration
 // lasts a second, or as long as its work. It reports the p50, p99, and max of the times
 // of the Writes in the windows, and their count.
 func BenchmarkWriteLatency(b *testing.B) {
@@ -241,13 +243,19 @@ func BenchmarkWriteLatency(b *testing.B) {
 			opt    cesium.Option
 			window latencyWindow
 		}{
-			{"none", atRate(heldRate), idleWindow},
+			{"none", atRate(0), idleWindow},
 			{
 				"roll",
 				cesium.WithFileSizeCap(telem.Size(50 * 8 * shape.samples)),
 				idleWindow,
 			},
 			{"encode", atRate(0), encodeWindow},
+			{
+				// No dead share is above 1, so no segment is due for a rewrite.
+				"delete",
+				cesium.WithGCConfig(cesium.GCConfig{Threshold: 1}),
+				deleteWindow,
+			},
 			{"rewrite-16MiB", atRate(16 << 20), rewriteWindow},
 			{"rewrite-64MiB", atRate(64 << 20), rewriteWindow},
 			{"rewrite-256MiB", atRate(256 << 20), rewriteWindow},
@@ -261,13 +269,13 @@ func BenchmarkWriteLatency(b *testing.B) {
 				b.ResetTimer()
 				for i := range b.N {
 					b.StopTimer()
-					c.window(bench, i, func(work func()) {
-						stop := l.start()
-						b.StartTimer()
-						work()
-						b.StopTimer()
-						took = append(took, stop()...)
-					})
+					work, after := c.window(bench, i)
+					stop := l.start()
+					b.StartTimer()
+					work()
+					b.StopTimer()
+					took = append(took, stop()...)
+					after()
 					b.StartTimer()
 				}
 				b.StopTimer()
@@ -278,15 +286,15 @@ func BenchmarkWriteLatency(b *testing.B) {
 	}
 }
 
-// latencyWindow prepares the work of iteration i, and calls beside once with it. beside
-// does the work while the live writer writes.
-type latencyWindow func(c *compactBench, i int, beside func(work func()))
+// latencyWindow prepares iteration i. work goes on while the live writer writes, and
+// after cleans up when the window is over.
+type latencyWindow func(c *compactBench, i int) (work, after func())
 
-func idleWindow(_ *compactBench, _ int, beside func(func())) {
-	beside(func() { time.Sleep(time.Second) })
+func idleWindow(*compactBench, int) (work, after func()) {
+	return func() { time.Sleep(time.Second) }, func() {}
 }
 
-func encodeWindow(c *compactBench, i int, beside func(func())) {
+func encodeWindow(c *compactBench, i int) (work, after func()) {
 	c.b.Helper()
 	const n = 1 << 17
 	clock := []cesium.ChannelKey{cesium.ChannelKey(1_000 + i)}
@@ -298,23 +306,35 @@ func encodeWindow(c *compactBench, i int, beside func(func())) {
 		start = stamps[n-1] + telem.MillisecondTS + 1
 	}
 	closeWriters(c.b, w)
-	beside(func() {
+	return func() {
 		sealAfter(c.b, c.db, clock, start)
 		// The default rate keeps the encoding past this sleep, and a poll would add
 		// load.
 		time.Sleep(8 * time.Second)
 		awaitEncoded(c.b, c.fs, clock...)
-	})
+	}, func() {}
 }
 
-func rewriteWindow(c *compactBench, i int, beside func(func())) {
+func rewriteWindow(c *compactBench, i int) (work, after func()) {
 	c.b.Helper()
 	middle, whole := c.prepare(i, 64<<20)
-	beside(func() {
+	return func() {
 		c.delete(benchKeys[1:], middle)
 		<-c.fs.unlinked
-	})
-	c.delete(benchKeys, whole)
+	}, func() { c.delete(benchKeys, whole) }
+}
+
+// deleteWindow makes the delete of rewriteWindow on a database that rewrites nothing.
+func deleteWindow(c *compactBench, i int) (work, after func()) {
+	c.b.Helper()
+	middle, whole := c.prepare(i, 64<<20)
+	return func() {
+			c.delete(benchKeys[1:], middle)
+			time.Sleep(time.Second)
+		}, func() {
+			c.delete(benchKeys, whole)
+			<-c.fs.unlinked
+		}
 }
 
 // live is an auto-commit writer of int64 channels of its own.

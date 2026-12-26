@@ -13,9 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"runtime"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,6 +43,44 @@ func benchRoot(b *testing.B, mem bool) xfs.FS {
 	return root
 }
 
+// openIdle opens the database in root with the identity that root holds, with no Run,
+// and returns the time that the open took.
+func openIdle(
+	b *testing.B,
+	root xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, time.Duration) {
+	b.Helper()
+	id, _, err := cesium.RootIdentity(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+	opts = append([]cesium.Option{
+		cesium.WithFS(root),
+		cesium.WithIdentity(id),
+		cesium.WithInstrumentation(alamos.New("bench")),
+	}, opts...)
+	began := time.Now()
+	db, err := cesium.Open(b.Context(), "", opts...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return db, time.Since(began)
+}
+
+// runBench runs db, and returns a function that ends it.
+func runBench(b *testing.B, db *cesium.DB) (end func()) {
+	b.Helper()
+	stop := xtestutil.GoRun(b.Context(), db.Run)
+	return func() {
+		b.Helper()
+		// The context of b ends before its cleanups.
+		if err := errors.Join(stop(), db.Close(context.Background())); err != nil {
+			b.Error(err)
+		}
+	}
+}
+
 // openBench opens and runs the database in root with the identity that root holds, and
 // returns a function that ends it.
 func openBench(
@@ -53,25 +89,8 @@ func openBench(
 	opts ...cesium.Option,
 ) (db *cesium.DB, end func()) {
 	b.Helper()
-	id, _, err := cesium.RootIdentity(root)
-	if err != nil {
-		b.Fatal(err)
-	}
-	if db, err = cesium.Open(b.Context(), "", append([]cesium.Option{
-		cesium.WithFS(root),
-		cesium.WithIdentity(id),
-		cesium.WithInstrumentation(alamos.New("bench")),
-	}, opts...)...); err != nil {
-		b.Fatal(err)
-	}
-	stop := xtestutil.GoRun(b.Context(), db.Run)
-	return db, func() {
-		b.Helper()
-		// The context of b ends before its cleanups.
-		if err := errors.Join(stop(), db.Close(context.Background())); err != nil {
-			b.Error(err)
-		}
-	}
+	db, _ = openIdle(b, root, opts...)
+	return db, runBench(b, db)
 }
 
 // openBenchDB opens and runs a new database until b ends.
@@ -134,7 +153,8 @@ func benchConfig(keys []cesium.ChannelKey, dt telem.DataType) cesium.WriterConfi
 }
 
 // serveSyncDue syncs each of writers when its SyncDue fires, on a goroutine of its own,
-// until stop is called or b ends.
+// until stop is called or b ends. Without it, the work that only a Sync releases piles
+// up.
 func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 	b.Helper()
 	ctx, cancel := context.WithCancel(b.Context())
@@ -224,7 +244,10 @@ func storeBench(
 	b.Helper()
 	cfg := benchConfig(keys, data.DataType)
 	cfg.Start = stamps[0]
-	w := openBenchWriter(b, db, cfg)
+	w, err := db.OpenWriter(b.Context(), cfg)
+	if err != nil {
+		b.Fatal(err)
+	}
 	writeAndCommit(b, w, benchFrame(keys, stamps, data))
 	closeWriters(b, w)
 }
@@ -254,18 +277,21 @@ func createIndexedChannels(
 	return keys, channels
 }
 
-// countSamples reads every sample of an iterator of cfg and returns the number read.
+// countSamples reads every sample of an iterator of cfg, span at a time, and returns
+// the
+// number read.
 func countSamples(
 	ctx context.Context,
 	db *cesium.DB,
 	cfg cesium.IteratorConfig,
+	span telem.TimeSpan,
 ) (int, error) {
 	iter, err := db.OpenIterator(cfg)
 	if err != nil {
 		return 0, err
 	}
 	read := 0
-	for iter.SeekFirst(ctx); iter.Next(ctx, cesium.AutoSpan); {
+	for iter.SeekFirst(ctx); iter.Next(ctx, span); {
 		for _, series := range iter.Value().SeriesSlice() {
 			read += int(series.Len())
 		}
@@ -280,7 +306,7 @@ func readAll(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey, want int) {
 	read, err := countSamples(b.Context(), db, cesium.IteratorConfig{
 		Bounds:   telem.TimeRangeMax,
 		Channels: keys,
-	})
+	}, cesium.AutoSpan)
 	if err != nil {
 		b.Error(err)
 	} else if read != want {
@@ -288,9 +314,9 @@ func readAll(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey, want int) {
 	}
 }
 
-// loopReaders makes b.N reads on at least readers goroutines. Each goroutine calls
-// start with random numbers of its own, and then the function that it returns for each
-// read.
+// loopReaders makes b.N reads on readers goroutines. It calls start for each goroutine,
+// with random numbers of its own, and the goroutine calls the function that start
+// returns for each read.
 func loopReaders(b *testing.B, readers int, start func(*rand.Rand) (read func())) {
 	b.Helper()
 	b.ReportAllocs()
@@ -301,16 +327,20 @@ func loopReaders(b *testing.B, readers int, start func(*rand.Rand) (read func())
 		}
 		return
 	}
-	procs := runtime.GOMAXPROCS(0)
-	b.SetParallelism((readers + procs - 1) / procs)
+	reads := make([]func(), readers)
+	for i := range reads {
+		reads[i] = start(rand.New(rand.NewPCG(uint64(i+1), 2)))
+	}
 	b.ResetTimer()
-	var stream atomic.Uint64
-	b.RunParallel(func(pb *testing.PB) {
-		read := start(rand.New(rand.NewPCG(stream.Add(1), 2)))
-		for pb.Next() {
-			read()
-		}
-	})
+	var wg sync.WaitGroup
+	for i, read := range reads {
+		wg.Go(func() {
+			for j := i; j < b.N; j += readers {
+				read()
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // waitUntil waits until done returns true. It fails b with the name of what it waits
@@ -337,9 +367,9 @@ func benchClock() *timetestutil.Clock {
 	return timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 }
 
-// days is a database in memory whose switches a benchmark makes by moving its clock,
+// dailyDB is a database in memory whose switches a benchmark makes by moving its clock,
 // one a day.
-type days struct {
+type dailyDB struct {
 	b     *testing.B
 	fs    xfs.FS
 	clock *timetestutil.Clock
@@ -351,18 +381,18 @@ type days struct {
 	head int
 }
 
-// openDays opens a database with the part size size, which keeps every record in the
-// state when it is zero.
-func openDays(b *testing.B, size telem.Size, opts ...cesium.Option) *days {
+// openDailyDB opens a database with the part size size, or for zero the default of 8
+// MiB, which these benchmarks never fill.
+func openDailyDB(b *testing.B, size telem.Size, opts ...cesium.Option) *dailyDB {
 	b.Helper()
-	d := &days{b: b, fs: xfs.NewMem(), clock: benchClock(), size: size, opts: opts}
+	d := &dailyDB{b: b, fs: xfs.NewMem(), clock: benchClock(), size: size, opts: opts}
 	d.db, d.end = d.open(d.fs)
 	d.head = 1
 	return d
 }
 
 // open opens the database in fs on the clock of d.
-func (d *days) open(fs xfs.FS) (*cesium.DB, func()) {
+func (d *dailyDB) open(fs xfs.FS) (*cesium.DB, func()) {
 	d.b.Helper()
 	return openBench(d.b, fs, append([]cesium.Option{
 		cesium.WithClock(d.clock),
@@ -370,14 +400,14 @@ func (d *days) open(fs xfs.FS) (*cesium.DB, func()) {
 	}, d.opts...)...)
 }
 
-func (d *days) reopen() {
+func (d *dailyDB) reopen() {
 	d.b.Helper()
 	d.end()
 	d.db, d.end = d.open(d.fs)
 }
 
 // pass moves the clock by a day and waits for the head of the switch.
-func (d *days) pass() {
+func (d *dailyDB) pass() {
 	d.b.Helper()
 	d.head++
 	name := fmt.Sprintf("%016x.head", d.head)

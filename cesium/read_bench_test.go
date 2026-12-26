@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -252,7 +251,6 @@ func BenchmarkReadWindow(b *testing.B) {
 // readWindow reads n samples of the data channel, a millisecond apart, from the stamp
 // first.
 func readWindow(b *testing.B, db *cesium.DB, first telem.TimeStamp, n int) {
-	b.Helper()
 	tr := first.Range(first + telem.TimeStamp(n-1)*telem.MillisecondTS + 1)
 	fr, err := db.Read(b.Context(), tr, benchKeys[1])
 	if err != nil {
@@ -263,28 +261,41 @@ func readWindow(b *testing.B, db *cesium.DB, first telem.TimeStamp, n int) {
 }
 
 // BenchmarkIterate moves the bounds of an open iterator to samples samples from a
-// random stamp, seeks to their start, and reads them with one Next.
+// random stamp and seeks to their start. With next=true, it reads them with one Next.
 func BenchmarkIterate(b *testing.B) {
-	const total = 100_000
-	for _, n := range []int{1, 100, 10_000} {
-		b.Run(fmt.Sprintf("samples=%d", n), func(b *testing.B) {
-			db := openBenchDB(b, true)
-			stamps := storeMillis(b, db, benchKeys, total, 0)
-			span := telem.TimeSpan(n) * telem.Millisecond
-			loopReaders(b, 1, func(r *rand.Rand) func() {
-				iter := openBenchIterator(b, db)
-				return func() {
-					iter.SetBounds(stamps[r.IntN(total-n)].SpanRange(span))
-					if !iter.SeekFirst(b.Context()) || !iter.Next(b.Context(), span) {
-						b.Fatal("the iterator found no sample")
-					}
-					if got := iter.Value().Get(benchKeys[1]).Len(); got != int64(n) {
-						b.Fatalf("read %d samples, want %d", got, n)
-					}
-				}
+	for _, next := range []bool{false, true} {
+		for _, n := range []int{1, 100, 10_000} {
+			b.Run(fmt.Sprintf("next=%t/samples=%d", next, n), func(b *testing.B) {
+				benchmarkIterate(b, next, n)
 			})
-		})
+		}
 	}
+}
+
+func benchmarkIterate(b *testing.B, next bool, n int) {
+	b.Helper()
+	const total = 100_000
+	db := openBenchDB(b, true)
+	stamps := storeMillis(b, db, benchKeys, total, 0)
+	span := telem.TimeSpan(n) * telem.Millisecond
+	loopReaders(b, 1, func(r *rand.Rand) func() {
+		iter := openBenchIterator(b, db)
+		return func() {
+			iter.SetBounds(stamps[r.IntN(total-n)].SpanRange(span))
+			if !iter.SeekFirst(b.Context()) {
+				b.Fatal("the seek found no sample")
+			}
+			if !next {
+				return
+			}
+			if !iter.Next(b.Context(), span) {
+				b.Fatal("the iterator read no sample")
+			}
+			if got := iter.Value().Get(benchKeys[1]).Len(); got != int64(n) {
+				b.Fatalf("read %d samples, want %d", got, n)
+			}
+		}
+	})
 }
 
 // openBenchIterator opens an iterator of the data channel over all time until b ends.
@@ -409,7 +420,7 @@ func BenchmarkReadTimed(b *testing.B) {
 					Channels: data,
 					Timed:    data,
 					Bounds:   telem.TimeRangeMax,
-				})
+				}, wholeSpan)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -541,7 +552,7 @@ func benchmarkReadMovedKey(b *testing.B, mem bool, shape movedShape) {
 		}
 		w := openBenchWriter(b, db, cfg)
 		stamps := benchStamps(count, next, telem.MillisecondTS)
-		all := append(slices.Clone(w.Clocks()), keys...)
+		all := append(w.Clocks(), keys...)
 		writeAndCommit(b, w, benchFrame(all, stamps, floats(count)))
 		closeWriters(b, w)
 		next += telem.TimeStamp(count) * telem.MillisecondTS
@@ -577,8 +588,8 @@ func benchmarkReadMovedKey(b *testing.B, mem bool, shape movedShape) {
 
 // BenchmarkReadParts reads two keys after daily switches, with the records of each day
 // in a part or in the state. The reads take all days, the last day, or by turns the
-// first and the last. An iteration of cache=cold is the first read of each reader after
-// a fresh open and one append.
+// first and the last. With cache=cold, each batch of one read per reader follows a
+// fresh open and one append.
 func BenchmarkReadParts(b *testing.B) {
 	for _, days := range []int{10, 100} {
 		for _, parted := range []bool{false, true} {
@@ -619,7 +630,7 @@ func benchmarkReadParts(
 	if parted {
 		size, parts = telem.Byte, count
 	}
-	d := openDays(b, size)
+	d := openDailyDB(b, size)
 	for i := range count {
 		storeDays(b, d.db, benchKeys, i*perDay, perDay)
 		d.pass()
@@ -659,7 +670,7 @@ func benchmarkReadParts(
 		got, err := countSamples(b.Context(), db, cesium.IteratorConfig{
 			Bounds:   bounds,
 			Channels: benchKeys,
-		})
+		}, cesium.AutoSpan)
 		if err != nil {
 			b.Error(err)
 		} else if got != 2*want {
@@ -679,12 +690,13 @@ func benchmarkReadParts(
 		return
 	}
 	b.ReportAllocs()
-	for b.Loop() {
+	b.ResetTimer()
+	for i := 0; i < b.N; i += readers {
 		b.StopTimer()
 		db, end := open()
 		var wg sync.WaitGroup
 		b.StartTimer()
-		for range readers {
+		for range min(readers, b.N-i) {
 			wg.Go(func() { read(db, false) })
 		}
 		wg.Wait()

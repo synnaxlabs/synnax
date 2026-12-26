@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -71,7 +72,7 @@ func BenchmarkOpenWriterStamps(b *testing.B) {
 
 func benchmarkOpenWriterStamps(b *testing.B, parts, recorded bool) {
 	b.Helper()
-	d := openDays(b, 64*telem.Kilobyte, cesium.WithClockKeys((&clockLease{}).take))
+	d := openDailyDB(b, 64*telem.Kilobyte, cesium.WithClockKeys((&clockLease{}).take))
 	defer d.end()
 	indexed, own := benchRange(1, 1_000), benchRange(5_000, 2)
 	storeDays(b, d.db, indexed, 0, 10)
@@ -104,7 +105,7 @@ func benchmarkOpenWriterStamps(b *testing.B, parts, recorded bool) {
 		series := slices.Repeat([]telem.Series{telem.NewSeriesV(int64(1))}, 1+len(keys))
 		// own[0] holds stamps, as the clock of the group does.
 		series[0], series[1] = stamps, stamps
-		all := append(slices.Clone(w.Clocks()), keys...)
+		all := append(w.Clocks(), keys...)
 		writeAndCommit(b, w, telem.MultiFrame(all, series))
 		closeWriters(b, w)
 		stop()
@@ -151,7 +152,7 @@ func BenchmarkDeleteGap(b *testing.B) {
 			if parted {
 				size = telem.Byte
 			}
-			d := openDays(b, size)
+			d := openDailyDB(b, size)
 			for i := range stretches {
 				storeDays(b, d.db, benchKeys, i*samples, samples)
 			}
@@ -243,24 +244,17 @@ func BenchmarkOpen(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		openAndClose(b, root, id)
+		db, err := cesium.Open(
+			b.Context(), "", cesium.WithFS(root), cesium.WithIdentity(id),
+		)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err = db.Close(b.Context()); err != nil {
+			b.Fatal(err)
+		}
 	}
 	b.ReportMetric(float64(commits), "commits")
-}
-
-// openAndClose opens the database in root, whose identity is id, or 0 for a root of the
-// old layout, and closes it, with no Run.
-func openAndClose(b *testing.B, root xfs.FS, id uint64) {
-	b.Helper()
-	db, err := cesium.Open(
-		b.Context(), "", cesium.WithFS(root), cesium.WithIdentity(id),
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	if err = db.Close(b.Context()); err != nil {
-		b.Fatal(err)
-	}
 }
 
 // fillFirstLog commits and syncs one stamp at a time to a database in fs until its
@@ -346,9 +340,16 @@ func BenchmarkConvert(b *testing.B) {
 					if err = oldlayout.Write(root, old...); err != nil {
 						b.Fatal(err)
 					}
+					syncFiles(b, root)
 					b.StartTimer()
-					openAndClose(b, root, 0)
+					db, err := cesium.Open(b.Context(), "", cesium.WithFS(root))
+					if err != nil {
+						b.Fatal(err)
+					}
 					b.StopTimer()
+					if err = db.Close(b.Context()); err != nil {
+						b.Fatal(err)
+					}
 					if id, _, err := cesium.RootIdentity(root); err != nil || id == 0 {
 						b.Fatalf("the open converted nothing: %v", err)
 					}
@@ -358,6 +359,31 @@ func BenchmarkConvert(b *testing.B) {
 					b.StartTimer()
 				}
 			})
+		}
+	}
+}
+
+// syncFiles syncs each file in the directories of root, so that a benchmark does not
+// time the writes of its setup.
+func syncFiles(b *testing.B, root xfs.FS) {
+	b.Helper()
+	dirs, err := root.List("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, dir := range dirs {
+		files, err := root.List(dir.Name())
+		if err != nil {
+			b.Fatal(err)
+		}
+		for _, info := range files {
+			f, err := root.Open(dir.Name()+"/"+info.Name(), os.O_RDWR)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if err = errors.Join(f.Sync(), f.Close()); err != nil {
+				b.Fatal(err)
+			}
 		}
 	}
 }
@@ -399,8 +425,8 @@ func benchmarkOpenBacklog(b *testing.B, opts ...cesium.Option) {
 		end()
 		b.ReportMetric(float64(newestHead(b, root)), "head-bytes")
 		began := time.Now()
-		_, end = openBench(b, root, at(rate)...)
-		opened = time.Since(began)
+		db, opened = openIdle(b, root, at(rate)...)
+		end = runBench(b, db)
 		awaitEncoded(b, root, keys...)
 		cleared = time.Since(began)
 		end()
@@ -410,10 +436,9 @@ func benchmarkOpenBacklog(b *testing.B, opts ...cesium.Option) {
 		_, _, unlimited := encode(fastRate)
 		root, opened, cleared := encode(0)
 		b.ReportMetric(float64(newestHead(b, root)), "head-clear-bytes")
-		began := time.Now()
-		_, end := openBench(b, root, at(0)...)
-		b.ReportMetric(float64(time.Since(began)), "open-clear-ns")
-		end()
+		db, openedClear := openIdle(b, root, at(0)...)
+		b.ReportMetric(float64(openedClear), "open-clear-ns")
+		runBench(b, db)()
 		b.ReportMetric(float64(opened), "open-ns")
 		b.ReportMetric(float64(cleared), "backlog-ns")
 		b.ReportMetric(float64(unlimited)/clocks, "clock-ns")
