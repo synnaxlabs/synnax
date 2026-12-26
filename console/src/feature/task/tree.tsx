@@ -16,6 +16,7 @@ const TreeItem = Tree.createItem({
   icon: <Icon.Task />,
   typeName: "Task",
   useOnSelect: Panel.useOpenResource,
+  haulItems: ({ id }) => [Panel.createHaulItem(id)],
 });
 
 export const TREE_ITEMS = { task: TreeItem } satisfies Tree.Items;
