@@ -219,6 +219,7 @@ type flipFS struct {
 	xfs.FS
 	mu     sync.Mutex
 	suffix string
+	from   int64
 	masks  []byte
 	reads  map[string]int
 }
@@ -241,17 +242,20 @@ func (f *flipFS) Open(name string, flag int) (xfs.File, error) {
 // arm changes, from now on, read i at each offset of each file whose name ends with
 // suffix by masks[i]. The reads after the last mask, and the reads of the other files,
 // return the bytes on the disk.
-func (f *flipFS) arm(suffix string, masks ...byte) {
+func (f *flipFS) arm(suffix string, masks ...byte) { f.armFrom(0, suffix, masks...) }
+
+// armFrom is arm for the offsets from from on.
+func (f *flipFS) armFrom(from int64, suffix string, masks ...byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.suffix, f.masks, f.reads = suffix, masks, make(map[string]int)
+	f.from, f.suffix, f.masks, f.reads = from, suffix, masks, make(map[string]int)
 }
 
 // flip returns the mask of the first byte of a read at off of name.
 func (f *flipFS) flip(name string, off int64) byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if !strings.HasSuffix(name, f.suffix) {
+	if off < f.from || !strings.HasSuffix(name, f.suffix) {
 		return 0
 	}
 	at := name + "@" + strconv.FormatInt(off, 10)

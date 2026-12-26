@@ -312,22 +312,27 @@ var _ = Describe("Copies of old data files", func() {
 				Expect(errs.sent()).To(BeEmpty())
 			})
 
-		It("Should copy no segment of a file before each one has its checks", func(
+		It("Should copy no segment of a file with one that failed its check", func(
 			ctx SpecContext,
 		) {
-			gate := newOpGateFS(disk)
-			gate.armAfter(2, "create", ".chk")
-			db, _ := openConverted(ctx, gate, options(roomy)...)
-			release := sync.OnceFunc(func() { close(gate.release) })
-			DeferCleanup(release)
-			Eventually(gate.waiting).Should(Receive())
+			// Only the last segment reaches the second block of the file.
+			flip := &flipFS{FS: disk}
+			_, closeDB := startPass(
+				ctx,
+				flip,
+				func() { flip.armFrom(8*blockSamples, "1/1.domain", 1, 2, 3) },
+				options(roomy)...,
+			)
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, keys...)
+			}).Should(HaveEach(2))
 			Consistently(func() []string { return segFiles(disk, oldIndex) }).
 				Should(BeEmpty())
-			held := bytesOf(ctx, db, keys)
-			release()
-			Eventually(olds).Should(BeEmpty())
-			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
-			Expect(errs.sent()).To(BeEmpty())
+			closeDB()
+			Expect(errs.sent()).To(ConsistOf(
+				MatchError(ContainSubstring("stays unchecked")),
+			))
+			Expect(olds()).To(Equal([]string{"1/1.domain"}))
 		})
 
 		It(

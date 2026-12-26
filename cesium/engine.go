@@ -626,8 +626,6 @@ func (e *engine) durable(sequence uint64, records []log.Record) {
 			})
 		case *log.Seal:
 			rewrites = true
-		case *log.Drop:
-			e.rewrites.change(r.Key, telem.TimeRangeMax)
 		}
 	}
 	if rewrites {
