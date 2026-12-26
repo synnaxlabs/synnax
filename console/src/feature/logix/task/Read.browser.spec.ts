@@ -7,13 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { logix, status, type Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  channel,
+  logix,
+  panel,
+  project,
+  rack,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement, Fragment } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Logix } from "@/feature/logix";
 import {
@@ -38,7 +50,12 @@ import {
   reportTaskStopped,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { dragOnto, findIconButton } from "@/testutil";
+import {
+  dragOnto,
+  findDialogTriggerByText,
+  findIconButton,
+  isPlutoDisabled,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -64,9 +81,9 @@ const createDraft = async (
     Logix.Task.READ_SCHEMAS,
   );
 
-const renderRead = async (taskKey: string) => {
+const renderRead = async (taskKey: string, as: Synnax = client) => {
   const rendered = await renderTaskFormTab(Logix.Task.FORMS[Logix.Task.READ_TYPE], {
-    client,
+    client: as,
     taskKey,
   });
   await awaitEditableForm();
@@ -109,7 +126,7 @@ describe("Logix read task form", () => {
     const draft = await createDraft(client, controller.key, [
       createChannel(tags[0]),
       createChannel(tags[1], { dataType: "int16" }),
-      createChannel(tags[2], { dataType: "uint8" }),
+      createChannel(tags[2], { dataType: "boolean" }),
     ]);
     const { rack, config } = await deploy(draft.key);
     expect(rack).toBe(controller.rack);
@@ -120,7 +137,7 @@ describe("Logix read task form", () => {
     expect(created.map((c) => [c.name, c.dataType.toString()])).toEqual([
       [`Main_${prefix}`, "float32"],
       [`${prefix}_3_`, "int16"],
-      [`${prefix}_Valve`, "uint8"],
+      [`${prefix}_Valve`, "boolean"],
     ]);
     expect(await retrieveReads(controller.key)).toEqual(
       tags.map((tag, i) => ({ tag, channel: keys[i] })),
@@ -140,17 +157,19 @@ describe("Logix read task form", () => {
     expect(await retrieveReads(controller.key)).toEqual(reads);
   });
 
-  it("should read a tag of another task into the same channel, whatever its case", async () => {
+  it("should read a tag of another task into its channel, whatever its case or data type", async () => {
     const controller = await createController(client);
     const tag = uniqueName("Rate");
     const first = await deploy(
       (await createDraft(client, controller.key, [createChannel(tag)])).key,
     );
-    const second = await deploy(
-      (await createDraft(client, controller.key, [createChannel(tag.toUpperCase())]))
-        .key,
-    );
-    expect(second.config.channels[0].channel).toBe(first.config.channels[0].channel);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(tag.toUpperCase(), { dataType: "int32" }),
+    ]);
+    const [{ channel: key }] = (await deploy(draft.key)).config.channels;
+    expect(key).toBe(first.config.channels[0].channel);
+    const { dataType } = await client.channels.retrieve(key);
+    expect(dataType.toString()).toBe("float32");
   });
 
   it("should give two reads of one tag their own channels", async () => {
@@ -169,7 +188,7 @@ describe("Logix read task form", () => {
     expect(names).toEqual([tag, `${tag}_2`]);
   });
 
-  it("should create a new channel for a new data type", async () => {
+  it("should change the data type of the channel for a new data type", async () => {
     const controller = await createController(client);
     const tag = uniqueName("Rate");
     const draft = await createDraft(client, controller.key, [createChannel(tag)]);
@@ -177,22 +196,148 @@ describe("Logix read task form", () => {
     const { container } = await renderRead(draft.key);
     await screen.findByText(tag);
     await selectFromDropdown("float32", "int32");
+    await waitFor(async () => {
+      const { dataType } = await client.channels.retrieve(before.channel);
+      expect(dataType.toString()).toBe("int32");
+    });
     const { config } = await deployAndAwaitTask(
       client,
       container,
       draft.key,
       Logix.Task.READ_SCHEMAS,
     );
-    const [after] = config.channels;
-    expect(after.channel).not.toBe(before.channel);
-    const created = await client.channels.retrieve(after.channel);
-    expect(created.name).toBe(`${tag}_2`);
-    expect(created.dataType.toString()).toBe("int32");
-    // Other tasks and plots can still use the first channel.
+    // Plots and other tasks keep getting data from the channel that they use.
+    expect(config.channels).toMatchObject([
+      { channel: before.channel, dataType: "int32" },
+    ]);
     expect(await retrieveReads(controller.key)).toEqual([
       { tag, channel: before.channel },
-      { tag, channel: after.channel },
     ]);
+  });
+
+  it("should show and keep a channel whose data type changed elsewhere", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const draft = await createDraft(client, controller.key, [createChannel(tag)]);
+    const [before] = (await deploy(draft.key)).config.channels;
+    await client.channels.dispatch(before.channel, [
+      channel.set({ path: ["data_type"], value: "float64" }),
+    ]);
+    const { container } = await renderRead(draft.key);
+    expect(await screen.findByText("float64")).toBeTruthy();
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    expect(config.channels[0].channel).toBe(before.channel);
+    const { dataType } = await client.channels.retrieve(before.channel);
+    expect(dataType.toString()).toBe("float64");
+  });
+
+  it("should not change a channel that the controller binds to another tag", async () => {
+    const controller = await createController(client);
+    const first = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+    ]);
+    const [{ channel: key }] = (await deploy(first.key)).config.channels;
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Speed"), { channel: key, dataType: "int16" }),
+    ]);
+    const { container } = await renderRead(draft.key);
+    await selectFromDropdown("int16", "int32");
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Logix.Task.READ_SCHEMAS,
+    );
+    const [created, old] = await Promise.all(
+      [config.channels[0].channel, key].map(
+        async (k) => await client.channels.retrieve(k),
+      ),
+    );
+    expect(created.key).not.toBe(key);
+    expect(created.dataType.toString()).toBe("int32");
+    expect(old.dataType.toString()).toBe("float32");
+  });
+
+  it("should show the data type of the channel that another task gave a tag", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const first = await createDraft(client, controller.key, [createChannel(tag)]);
+    await deploy(first.key);
+    const second = await createDraft(client, controller.key, [
+      createChannel(tag, { dataType: "int16" }),
+    ]);
+    await renderRead(second.key);
+    expect(await findDialogTriggerByText("float32")).toBeTruthy();
+  });
+
+  it("should give an added channel the data type that the last one shows", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+    ]);
+    const [{ channel: key }] = (await deploy(draft.key)).config.channels;
+    await client.channels.dispatch(key, [
+      channel.set({ path: ["data_type"], value: "float64" }),
+    ]);
+    await renderRead(draft.key);
+    await screen.findByText("float64");
+    fireEvent.click(screen.getByText("Add channel"));
+    await waitFor(() => expect(screen.getAllByText("float64")).toHaveLength(2));
+  });
+
+  it("should not take the channel of another task when no tag has its data type", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const first = await createDraft(client, controller.key, [createChannel(tag)]);
+    const [{ channel: key }] = (await deploy(first.key)).config.channels;
+    await client.channels.dispatch(key, [
+      channel.set({ path: ["data_type"], value: "string" }),
+    ]);
+    const second = await createDraft(client, controller.key, [createChannel(tag)]);
+    expect((await deploy(second.key)).config.channels[0].channel).not.toBe(key);
+    // The first task keeps its own, so the Driver can name the channel to fix.
+    expect((await deploy(first.key)).config.channels[0].channel).toBe(key);
+  });
+
+  it("should lock the data type of a channel that the user cannot edit", async () => {
+    const controller = await createController(client);
+    const draft = await createDraft(client, controller.key, [
+      createChannel(uniqueName("Rate")),
+      createChannel("", { dataType: "int16", disabled: true }),
+    ]);
+    await deploy(draft.key);
+    const restricted = await createTestClientWithPolicy(client, [
+      {
+        name: "logix channels",
+        objects: [
+          channel.TYPE_RESOURCE_ID,
+          logix.controller.TYPE_RESOURCE_ID,
+          rack.TYPE_RESOURCE_ID,
+          status.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      },
+      {
+        name: "logix task form",
+        objects: [
+          panel.TYPE_RESOURCE_ID,
+          project.TYPE_RESOURCE_ID,
+          task.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve", "create", "update"],
+      },
+    ]);
+    onTestFinished(async () => await restricted.close());
+    await renderRead(draft.key, restricted);
+    await waitFor(async () =>
+      expect(isPlutoDisabled(await findDialogTriggerByText("float32"))).toBe(true),
+    );
+    expect(isPlutoDisabled(await findDialogTriggerByText("int16"))).toBe(false);
   });
 
   it("should trim a typed tag and show the name of its new channel", async () => {
@@ -347,7 +492,7 @@ describe("Logix read task form", () => {
         structures: {
           300: [
             createItem("Level"),
-            createItem("Full", { type: "BOOL", dataType: "uint8" }),
+            createItem("Full", { type: "BOOL", dataType: "boolean" }),
           ],
         },
       });
@@ -362,7 +507,7 @@ describe("Logix read task form", () => {
       await waitFor(async () =>
         expect(await retrieveTags(draft.key)).toEqual([
           { tag: "tank.level", dataType: "float32" },
-          { tag: "Tank.Full", dataType: "uint8" },
+          { tag: "Tank.Full", dataType: "boolean" },
         ]),
       );
     });

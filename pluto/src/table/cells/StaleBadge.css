@@ -33,8 +33,8 @@
             var(--pluto-gray-l0);
 
         & .pluto-stale-badge__icon {
-            width: 1.6667rem;
-            height: 1.6667rem;
+            width: round(1.6667rem, 1px);
+            height: round(1.6667rem, 1px);
         }
     }
 }

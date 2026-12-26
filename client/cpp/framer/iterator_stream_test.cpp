@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <deque>
 #include <memory>
 #include <string>
 #include <utility>
@@ -17,6 +16,7 @@
 
 #include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
+#include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -24,15 +24,8 @@
 
 namespace synnax::framer {
 namespace {
-/// @brief what a scripted iterator stream holds: the responses it returns in order,
-/// the status it returns after them, the number of requests sent to it, and whether
-/// each request asks for contiguous alignments.
-struct Script {
-    std::deque<grpc::framer::IteratorResponse> responses;
-    x::errors::Error status = freighter::ERR_EOF;
-    int sent = 0;
-    std::vector<bool> contiguous;
-};
+using Script = freighter::testutil::
+    Script<grpc::framer::IteratorRequest, grpc::framer::IteratorResponse>;
 
 grpc::framer::IteratorResponse ack(const bool ok) {
     grpc::framer::IteratorResponse res;
@@ -64,59 +57,11 @@ grpc::framer::IteratorResponse clocked(const std::int64_t at) {
     return res;
 }
 
-class ScriptedStream final : public IteratorStream {
-    std::shared_ptr<Script> script;
-
-public:
-    explicit ScriptedStream(std::shared_ptr<Script> script):
-        script(std::move(script)) {}
-
-    std::pair<grpc::framer::IteratorResponse, x::errors::Error> receive() override {
-        if (this->script->responses.empty())
-            return {grpc::framer::IteratorResponse(), this->script->status};
-        auto res = this->script->responses.front();
-        this->script->responses.pop_front();
-        return {res, x::errors::NIL};
-    }
-
-    bool read(grpc::framer::IteratorResponse &res) override {
-        if (this->script->responses.empty()) return false;
-        res = this->script->responses.front();
-        this->script->responses.pop_front();
-        return true;
-    }
-
-    x::errors::Error send(grpc::framer::IteratorRequest &req) const override {
-        this->script->sent++;
-        this->script->contiguous.push_back(req.contiguous());
-        return x::errors::NIL;
-    }
-
-    void close_send() override {}
-
-    void cancel() override {}
-};
-
-class ScriptedClient final : public IteratorClient {
-    std::shared_ptr<Script> script;
-
-public:
-    explicit ScriptedClient(std::shared_ptr<Script> script):
-        script(std::move(script)) {}
-
-    void use(std::shared_ptr<freighter::Middleware>) override {}
-
-    std::pair<std::unique_ptr<IteratorStream>, x::errors::Error>
-    stream(const std::string &) override {
-        return {std::make_unique<ScriptedStream>(this->script), x::errors::NIL};
-    }
-};
-
 Client scripted_client(const std::shared_ptr<Script> &script) {
     return {
         nullptr,
         nullptr,
-        std::make_unique<ScriptedClient>(script),
+        freighter::testutil::scripted_client(script),
         channel::Client(),
     };
 }
@@ -142,7 +87,9 @@ TEST(IteratorStream, OpenAsksForContiguousAlignments) {
     const auto client = scripted_client(script);
     auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
     ASSERT_NIL_P(iter.next());
-    ASSERT_EQ(script->contiguous, std::vector<bool>({true, false}));
+    ASSERT_EQ(script->requests.size(), 2);
+    EXPECT_TRUE(script->requests[0].contiguous());
+    EXPECT_FALSE(script->requests[1].contiguous());
 }
 
 /// @brief it should return the error that ended the stream from the call and from
@@ -167,9 +114,9 @@ TEST(IteratorStream, StopsAfterFrameThatDoesNotDecode) {
     const auto client = scripted_client(script);
     auto iter = ASSERT_NIL_P(client.open_iterator(CONFIG));
     ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
-    const auto sent = script->sent;
+    const auto sent = script->requests.size();
     ASSERT_OCCURRED_AS_P(iter.next(), x::errors::DECODE);
-    EXPECT_EQ(script->sent, sent);
+    EXPECT_EQ(script->requests.size(), sent);
     EXPECT_TRUE(iter.value.empty());
     ASSERT_OCCURRED_AS(iter.close(), x::errors::DECODE);
 }
