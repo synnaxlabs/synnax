@@ -284,8 +284,6 @@ export interface DiagramProps
   onEditableChange: (v: boolean) => void;
   onViewportChange: (vp: diagram.Viewport) => void;
   viewport: diagram.Viewport;
-  fitViewOnResize: boolean;
-  setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -418,8 +416,6 @@ export const create = ({
     viewport,
     gestures = BaseViewport.ZOOM_GESTURES,
     onViewportChange,
-    fitViewOnResize,
-    setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
     minZoom = diagram.MIN_ZOOM,
@@ -464,13 +460,14 @@ export const create = ({
     const fitIfStale = (): void => {
       if (!editable && isFitStale()) fitView(fitViewOptions);
     };
-    const debouncedFitView = useDebouncedCallback(
+    const reveal = View.useReveal(editable);
+    const debouncedResize = useDebouncedCallback(
       () => {
-        if (fitViewOnResize) fitView(fitViewOptions);
-        else fitIfStale();
+        reveal();
+        fitIfStale();
       },
       FIT_VIEW_DEBOUNCE,
-      [fitView, fitViewOnResize, fitViewOptions, fitIfStale],
+      [reveal, fitIfStale],
     );
     // The pane can change size in edit mode, as when a toolbar opens and stays open.
     useEffect(fitIfStale, [editable]);
@@ -481,7 +478,7 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      debouncedFitView();
+      debouncedResize();
       setState((prev) => ({ ...prev, region }));
     });
 
@@ -693,8 +690,6 @@ export const create = ({
       visible,
       editable,
       onEditableChange,
-      fitViewOnResize,
-      setFitViewOnResize,
       fitViewOptions,
       viewportMode,
       onViewportModeChange,

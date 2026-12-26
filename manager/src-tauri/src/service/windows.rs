@@ -47,7 +47,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use windows_registry::CURRENT_USER;
 
-use super::{Content, Input, Refusal, open_content, read_answer};
+use super::{Answer, Content, Input, Refusal, open_content, read_answer};
 use crate::snapshot::{Change, Observation, Report, Service};
 
 const NAME: PCWSTR = w!("SynnaxCore");
@@ -232,12 +232,13 @@ fn program_of(command: &str) -> &str {
     rest.split_once(end).map_or(rest, |(program, _)| program)
 }
 
-/// Makes the change. It blocks until the change is done, and asks for an administrator
-/// first when the change needs one.
-pub fn change(change: Change, held: bool, input: Input) -> Result<(), Refusal> {
+/// Makes the change, and returns the data that the Core answers. It blocks until the
+/// change is done, and asks for an administrator first when the change needs one.
+pub fn change(change: Change, held: bool, input: Input) -> Answer {
     if change == Change::Start && !held {
         // SAFETY: The service has the right to start, and gets no arguments.
-        return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) });
+        return read_start(unsafe { StartServiceW(open(NAME, SERVICE_START)?.0, None) })
+            .map(|()| Vec::new());
     }
     elevate(&command(change), open_content(change, input)?)
 }
@@ -249,6 +250,8 @@ fn command(change: Change) -> String {
         Change::Stop => "service stop --hold".to_owned(),
         Change::Restart => "service restart".to_owned(),
         Change::SetPort { port } => format!("service set port {port}"),
+        Change::Log => "service log".to_owned(),
+        Change::SupportFile => "service support-file".to_owned(),
         Change::Update { version, when_idle } => {
             format!("update {version}{}", when_idle_flag(when_idle))
         }
@@ -284,7 +287,7 @@ fn read_start(answer: windows::core::Result<()>) -> Result<(), Refusal> {
 
 /// Does a `synnax` command as an administrator, which Windows asks for, and returns the
 /// answer that the command sends through a pipe. The same pipe gives it the content.
-fn elevate(command: &str, content: Option<Content>) -> Result<(), Refusal> {
+fn elevate(command: &str, content: Option<Content>) -> Answer {
     // The program of the Core has the name that its installer or its user gave it.
     let program = HSTRING::from(program(&open(NAME, SERVICE_QUERY_CONFIG)?)?);
     let id = format!("{:032x}", random()?);
@@ -300,44 +303,64 @@ fn elevate(command: &str, content: Option<Content>) -> Result<(), Refusal> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    // SAFETY: The texts live until after the call, and the process handle closes once.
-    unsafe {
-        ShellExecuteExW(&raw mut info).map_err(|e| {
-            if e.code() == ERROR_CANCELLED.to_hresult() {
-                Refusal::Declined
-            } else {
-                e.into()
-            }
-        })?;
-    }
+    // SAFETY: The texts live until after the call.
+    unsafe { ShellExecuteExW(&raw mut info) }.map_err(|e| {
+        if e.code() == ERROR_CANCELLED.to_hresult() {
+            Refusal::Declined
+        } else {
+            e.into()
+        }
+    })?;
     // The command can refuse before it reads the content, and its answer says why.
     if let Some(content) = content
         && let Err(e) = send(&mut pipe, info.hProcess, content)
     {
         eprintln!("failed to send the content: {e}");
     }
-    // SAFETY: Windows gave the handle to this function, which uses it no more.
-    unsafe {
-        WaitForSingleObject(info.hProcess, INFINITE);
-        CloseHandle(info.hProcess)?;
-    }
-    // The answer waits in the pipe. A read of a pipe that nothing opened fails at once.
-    let mut answer = String::new();
-    if let Err(e) = pipe.read_to_string(&mut answer) {
+    let ended = || ends_within(info.hProcess, OPEN_INTERVAL);
+    let answer = read_pipe(&mut pipe, ended).unwrap_or_else(|e| {
         eprintln!("failed to read the answer: {e}");
-    }
+        Vec::new()
+    });
+    ends_within(info.hProcess, INFINITE);
+    // SAFETY: Windows gave the handle to this function, which uses it no more.
+    unsafe { CloseHandle(info.hProcess)? };
     read_answer(&answer)
+}
+
+/// Waits for the end of the process, and returns whether it came in time.
+fn ends_within(process: HANDLE, milliseconds: u32) -> bool {
+    // SAFETY: The caller closes the handle after this.
+    unsafe { WaitForSingleObject(process, milliseconds) != WAIT_TIMEOUT }
+}
+
+/// Reads all that a process writes to the pipe. `ended` waits a moment for the end of the
+/// process, and returns whether it came. The process waits while the pipe is full, so
+/// the read must start before the process ends.
+fn read_pipe(pipe: &mut File, ended: impl Fn() -> bool) -> std::io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    loop {
+        let last = ended();
+        match pipe.read_to_end(&mut data) {
+            // The process did not open the pipe yet.
+            Err(e) if !last && is_listening(&e) => {}
+            result => return result.map(|_| data),
+        }
+    }
+}
+
+/// Returns whether the error says that no process opened the pipe yet.
+fn is_listening(error: &std::io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_PIPE_LISTENING.0.cast_signed())
 }
 
 /// Sends the content once the command opens the pipe, unless the command ends first.
 fn send(pipe: &mut File, command: HANDLE, content: Content) -> std::io::Result<()> {
-    let listening = ERROR_PIPE_LISTENING.0.cast_signed();
     while let Err(e) = pipe.write_all(&content.size) {
-        if e.raw_os_error() != Some(listening) {
+        if !is_listening(&e) {
             return Err(e);
         }
-        // SAFETY: The caller closes the handle after this.
-        if unsafe { WaitForSingleObject(command, OPEN_INTERVAL) } != WAIT_TIMEOUT {
+        if ends_within(command, OPEN_INTERVAL) {
             return Ok(());
         }
     }
@@ -436,11 +459,11 @@ pub fn is_taskbar_light() -> bool {
         .is_ok_and(|value| value == 1)
 }
 
-/// Opens the address in the browser of the user.
-pub fn open_url(url: &str) -> std::io::Result<()> {
-    let url = HSTRING::from(OsStr::new(url));
+/// Opens an address or a file in the program that the user has for it.
+pub fn show(target: &OsStr) -> std::io::Result<()> {
+    let target = HSTRING::from(target);
     // SAFETY: The text lives until after the call. The result is an error up to 32.
-    let result = unsafe { ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL) };
+    let result = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
     if result.0 as usize > 32 {
         Ok(())
     } else {
@@ -450,6 +473,8 @@ pub fn open_url(url: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::super::testutil::{changes, contract};
     use super::*;
 
@@ -516,9 +541,7 @@ mod tests {
         let mut command = std::fs::OpenOptions::new().write(true).open(&name).unwrap();
         command.write_all(b"no license\n").unwrap();
         drop(command);
-        let mut answer = String::new();
-        pipe.read_to_string(&mut answer).unwrap();
-        assert_eq!(answer, "no license\n");
+        assert_eq!(read_pipe(&mut pipe, || true).unwrap(), b"no license\n");
         // A command cannot read from a tool that sends nothing.
         let id = format!("{:032x}", random().unwrap());
         let _pipe = open_pipe(&id, false).unwrap();
@@ -537,7 +560,7 @@ mod tests {
         let want = data.clone();
         let command = std::thread::spawn(move || {
             // The command opens the pipe a while after its start.
-            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(200));
             let mut pipe = std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -554,9 +577,7 @@ mod tests {
         let process = unsafe { GetCurrentProcess() };
         send(&mut pipe, process, content(&data)).unwrap();
         assert!(command.join().unwrap() == want);
-        let mut answer = String::new();
-        pipe.read_to_string(&mut answer).unwrap();
-        assert_eq!(answer, "ok\n");
+        assert_eq!(read_pipe(&mut pipe, || true).unwrap(), b"ok\n");
     }
 
     #[test]
@@ -575,7 +596,28 @@ mod tests {
             content(b"a Core"),
         )
         .unwrap();
-        assert!(pipe.read_to_string(&mut String::new()).is_err());
+        assert!(read_pipe(&mut pipe, || true).is_err());
+    }
+
+    #[test]
+    fn reads_an_answer_that_is_larger_than_the_pipe() {
+        let id = format!("{:032x}", random().unwrap());
+        let mut pipe = open_pipe(&id, false).unwrap();
+        let data = vec![b'a'; 1 << 20];
+        let process = std::thread::spawn({
+            let data = data.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(50));
+                let name = format!("{PIPE}{id}");
+                let mut command = std::fs::OpenOptions::new().write(true).open(name).unwrap();
+                command.write_all(&data).unwrap();
+            }
+        });
+        let ended = || {
+            std::thread::sleep(Duration::from_millis(1));
+            process.is_finished()
+        };
+        assert!(read_pipe(&mut pipe, ended).unwrap() == data);
     }
 
     #[test]
@@ -596,6 +638,6 @@ mod tests {
     #[test]
     fn does_not_wait_for_an_answer_that_never_came() {
         let mut pipe = open_pipe(&format!("{:032x}", random().unwrap()), false).unwrap();
-        assert!(pipe.read_to_string(&mut String::new()).is_err());
+        assert!(read_pipe(&mut pipe, || true).is_err());
     }
 }

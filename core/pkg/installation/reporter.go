@@ -31,7 +31,7 @@ type ReporterConfig struct {
 	alamos.Instrumentation
 	// Dir is the state folder. The Reporter creates it, and sets its access.
 	//
-	// [REQUIRED]
+	// [OPTIONAL] - Empty for a Reporter that keeps the state in memory only.
 	Dir string
 	// Version is the version of the Core.
 	//
@@ -67,7 +67,6 @@ func (c ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 // Validate implements config.Config.
 func (c ReporterConfig) Validate() error {
 	v := validate.New()
-	v.NotEmptyString("dir", c.Dir)
 	v.NotEmptyString("version", c.Version)
 	v.Positive("interval", c.Interval)
 	v.NotNil("clock", c.Clock)
@@ -128,6 +127,9 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 		Addresses:  []Address{},
 		Activities: []Activity{},
 	}
+	if cfg.Dir == "" {
+		return r, nil
+	}
 	// A user can write to a folder that is not secure, so its cause is not the Core's.
 	if err = secureDir(cfg.Dir); err == nil {
 		r.writing.secured = true
@@ -140,6 +142,16 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	}
 	r.flush()
 	return r, nil
+}
+
+// state returns the state of the Core now, which can be newer than the one in
+// core.json.
+func (r *Reporter) state() State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state := r.mu.state
+	state.Updated = telem.NewTimeStamp(r.cfg.Clock.Now())
+	return state
 }
 
 // Step reports that the start of the Core reached step.
@@ -172,6 +184,20 @@ func (r *Reporter) Activities(activities []Activity) {
 	r.mu.Unlock()
 	if !same {
 		r.update(func(s *State) { s.Activities = activities })
+	}
+}
+
+// DiskFull reports whether the disk of the data is full, so that the Core saves
+// nothing. It writes nothing when that is the same as before.
+func (r *Reporter) DiskFull(full bool) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	same := r.mu.state.DiskFull == full
+	r.mu.Unlock()
+	if !same {
+		r.update(func(s *State) { s.DiskFull = full })
 	}
 }
 
@@ -228,7 +254,11 @@ func (r *Reporter) Close(cause *Cause) {
 	r.mu.state.Cause = cause
 	r.mu.state.Addresses = []Address{}
 	r.mu.state.Activities = []Activity{}
+	r.mu.state.DiskFull = false
 	r.mu.Unlock()
+	if r.cfg.Dir == "" {
+		return
+	}
 	r.writing.Lock()
 	defer r.writing.Unlock()
 	r.write(true)
@@ -250,7 +280,7 @@ func (r *Reporter) update(f func(*State)) {
 
 // schedule makes a write due at the earliest time. The caller holds mu.
 func (r *Reporter) schedule() {
-	if r.mu.due == nil {
+	if r.cfg.Dir != "" && r.mu.due == nil {
 		r.mu.due = r.cfg.Clock.RunAt(r.mu.next, r.flush)
 	}
 }
@@ -297,9 +327,10 @@ func (r *Reporter) writeState(state State, last bool) error {
 		r.writing.secured = true
 	}
 	err := write(r.cfg.Dir, stateFile, state)
-	if err == nil || !last {
+	if err == nil || (!last && !state.DiskFull) {
 		return err
 	}
-	// A full disk has no space for a second file, and the last state tells about it.
+	// A full disk can have no space for a second file, and only these states tell the
+	// person about it.
 	return overwrite(r.cfg.Dir, stateFile, state)
 }
