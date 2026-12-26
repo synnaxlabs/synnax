@@ -973,8 +973,8 @@ func (r *beginDeleteRequest) leaveStamps(
 		if !r.d.keys.Contains(key) {
 			continue
 		}
-		for i, tr := range r.d.left(key, ptrs) {
-			moved = r.d.endAt(ch.key, i, tr.Start) || moved
+		for i, sp := range r.d.left(key, ptrs) {
+			moved = r.d.endAt(ch.key, i, sp.first) || moved
 		}
 	}
 	return moved
@@ -1191,8 +1191,8 @@ func (s *State) freeParts(
 		used = append(used, claimed(cl.start, end))
 	}
 	for key, ptrs := range s.usersOf(ch, users) {
-		for _, tr := range d.left(key, ptrs) {
-			used = append(used, tr)
+		for _, sp := range d.left(key, ptrs) {
+			used = append(used, claimed(sp.first, sp.last))
 		}
 	}
 	return telem.SubtractTimeRanges(free, used)

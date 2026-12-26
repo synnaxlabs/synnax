@@ -81,11 +81,19 @@ func held(
 	)
 }
 
+// endOf returns the end of the one time that d takes of key.
+func endOf(d *state.Delete, key uint32) telem.TimeStamp {
+	GinkgoHelper()
+	times := d.Times(key)
+	Expect(times).To(HaveLen(1))
+	return times[0].End
+}
+
 // expectEnd checks that a delete of tr from key ends at end for key.
 func expectEnd(s *state.State, key uint32, tr telem.TimeRange, end telem.TimeStamp) {
 	GinkgoHelper()
 	d := MustSucceed(s.BeginDelete([]uint32{key}, s.Drops(), tr.Start, tr.End))
-	Expect(d.EndOf(key)).To(Equal(end))
+	Expect(endOf(d, key)).To(Equal(end))
 	Expect(d.Release()).To(Succeed())
 }
 

@@ -52,7 +52,18 @@ var _ = Describe("A delete with an end for each key", func() {
 		ends map[uint32]telem.TimeStamp,
 		clocks ...uint32,
 	) (*state.Delete, error) {
-		return s.BeginDeleteTo(keys, ends, s.Drops(), 0, 100, clocks...)
+		all := telem.TimeRange{Start: 0, End: 100}
+		early := make(map[uint32][]telem.TimeRange, len(ends))
+		for key, end := range ends {
+			early[key] = []telem.TimeRange{{Start: all.Start, End: end}}
+		}
+		return s.BeginDeleteTimes(
+			keys,
+			early,
+			s.Drops(),
+			[]telem.TimeRange{all},
+			clocks...,
+		)
 	}
 
 	It("Should claim each key up to its own end", func(ctx SpecContext) {
@@ -60,8 +71,8 @@ var _ = Describe("A delete with an end for each key", func() {
 		end()
 		w := MustSucceed(open(ctx, 6, 60))
 		d := MustSucceed(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 60}))
-		Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(60)))
-		Expect(d.EndOf(7)).To(Equal(telem.TimeStamp(100)))
+		Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(60)))
+		Expect(endOf(d, 7)).To(Equal(telem.TimeStamp(100)))
 		Expect(open(ended, 6, 59)).Error().To(MatchError(context.Canceled))
 		Expect(open(ended, 7, 99)).Error().To(MatchError(context.Canceled))
 		MustOpen(open(ctx, 7, 100))
@@ -103,7 +114,7 @@ var _ = Describe("A delete with an end for each key", func() {
 				HaveField("Next.Pointer", pointer(1, 0, 10, 30, 0, 24, 3)),
 			),
 		))
-		Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(25)))
+		Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(25)))
 		Expect(d.Release()).To(Succeed())
 	})
 
@@ -111,12 +122,12 @@ var _ = Describe("A delete with an end for each key", func() {
 		d := MustSucceed(begin([]uint32{6}, map[uint32]telem.TimeStamp{6: 25}, 5))
 		Expect(d.Free).To(ConsistOf(
 			SatisfyAll(
-				HaveField("Start", telem.TimeStamp(0)),
-				HaveField("End", telem.TimeStamp(25)),
+				HaveField("TimeRange.Start", telem.TimeStamp(0)),
+				HaveField("TimeRange.End", telem.TimeStamp(25)),
 			),
 			SatisfyAll(
-				HaveField("Start", telem.TimeStamp(31)),
-				HaveField("End", telem.TimeStamp(100)),
+				HaveField("TimeRange.Start", telem.TimeStamp(31)),
+				HaveField("TimeRange.End", telem.TimeStamp(100)),
 			),
 		))
 		Expect(d.Release()).To(Succeed())
