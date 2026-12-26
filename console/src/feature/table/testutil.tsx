@@ -48,18 +48,6 @@ export const preloadTab = async (): Promise<void> => {
   await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
 };
 
-const stubStateZ = z.looseObject({});
-
-class TableStub extends aether.Composite<typeof stubStateZ> {
-  static readonly TYPE = "Table";
-  override schema = stubStateZ;
-}
-
-/** Stubs the Aether worker of a table, so the table lays out with no canvas. */
-export const STUB_REGISTRY: aether.ComponentRegistry = {
-  [TableStub.TYPE]: TableStub,
-};
-
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
