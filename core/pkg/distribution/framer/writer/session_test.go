@@ -15,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -101,20 +102,20 @@ func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
 	out := []string{}
 	for i, key := range []channel.Key{keyA, keyA2, keyB} {
-		text := []string{"A", "A2", "B"}[i]
+		parts := []string{[]string{"A", "A2", "B"}[i]}
 		series := MustSucceed(ts.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Series
 		var times []telem.TimeStamp
 		for j, sr := range series {
 			domain := sr.Alignment.DomainIndex()
 			if j > 0 && domain != series[j-1].Alignment.DomainIndex() {
-				text += " |"
+				parts = append(parts, "|")
 			}
 			for _, pair := range lo.Chunk(sr.Unmarshal[int64](), 2) {
 				if len(pair) == 2 && pair[0]%10 == 0 && pair[1] == pair[0]+1 {
-					text += " " + strconv.FormatInt(pair[0]/10, 10)
+					parts = append(parts, strconv.FormatInt(pair[0]/10, 10))
 				} else {
-					text += fmt.Sprint(" part of a write ", pair)
+					parts = append(parts, fmt.Sprint("part of a write ", pair))
 				}
 				for _, v := range pair {
 					times = append(times, telem.TimeStamp(v)*telem.SecondTS)
@@ -124,6 +125,7 @@ func samples(ctx context.Context, ts *cesium.DB) []string {
 		if len(times) == 0 {
 			continue
 		}
+		text := strings.Join(parts, " ")
 		Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(times), text)
 		Expect(series[0].TimeRange.Start.Range(series[len(series)-1].TimeRange.End)).
 			To(Equal(times[0].Range(times[len(times)-1]+1)), text)
