@@ -82,16 +82,7 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		}
 		s.Project = proj
 	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if err := validateKeys(*s); err != nil {
-		return err
-	}
-	if err := validateNozzles(*s); err != nil {
-		return err
-	}
-	if err := validateParents(*s); err != nil {
+	if err := validateDocument(*s); err != nil {
 		return err
 	}
 	return project.CheckMember(s.Project)
@@ -190,16 +181,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err := next.Validate(); err != nil {
-				return nil, err
-			}
-			if err := validateKeys(next); err != nil {
-				return nil, err
-			}
-			if err := validateNozzles(next); err != nil {
-				return nil, err
-			}
-			if err := validateParents(next); err != nil {
+			if err := validateDocument(next); err != nil {
 				return nil, err
 			}
 			if err := w.checkBindings(ctx, next, only); err != nil {
@@ -214,6 +196,20 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateDocument returns an error when s breaks a rule that needs no other record.
+func validateDocument(s Schematic) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := validateKeys(s); err != nil {
+		return err
+	}
+	if err := validateNozzles(s); err != nil {
+		return err
+	}
+	return validateParents(s)
 }
 
 // validateKeys returns an error wrapping validate.ErrValidation when a node or edge of

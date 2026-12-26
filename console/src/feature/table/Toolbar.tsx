@@ -18,14 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import {
-  Access,
-  Color,
-  Panel as PPanel,
-  Properties,
-  Staleness,
-  Table,
-} from "@synnaxlabs/pluto";
+import { Access, Color, Panel as PPanel, Properties, Table } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -224,7 +217,7 @@ const NotEditableContent = ({ name }: NotEditableContentProps): ReactElement => 
 };
 
 // Every stored color field that Selection lists.
-const COLOR_FIELDS = ["textColor", "fillColor", "stalenessColor"] as const;
+const COLOR_FIELDS = ["textColor", "fillColor"] as const;
 
 type ConfigUpdate = MultiEdit.Update<Table.Cell.Config>;
 
@@ -359,17 +352,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
               mixed={MultiEdit.common(timeouts) == null}
               timeout={selection.first("stalenessTimeout")}
               onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-            >
-              {selection.has("stalenessColor") && (
-                <MultiEdit.ColorField
-                  label="Color"
-                  values={selection.colors("stalenessColor", () =>
-                    Staleness.resolveColor(undefined, theme),
-                  )}
-                  onChange={(c) => selection.set("stalenessColor", c)}
-                />
-              )}
-            </MultiEdit.StalenessSection>
+            />
           )}
           {precisions.length > 0 && (
             <MultiEdit.NumberFormatSection
