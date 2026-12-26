@@ -11,17 +11,14 @@ import {
   binary,
   type destructor,
   disposable,
-  scheduler,
   type Size,
   TimeRange,
   TimeStamp,
-  unique,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { isConnectionError, UnexpectedError } from "@/errors";
+import { UnexpectedError } from "@/errors";
 import { join } from "@/framer/cache/join";
-import { points } from "@/framer/cache/points";
 import { reader } from "@/framer/cache/reader";
 import { store } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -60,8 +57,6 @@ interface SampleQuery {
   earliest: boolean;
   contiguous?: boolean;
 }
-
-type SampleEntry = scheduler.BatcherEntry<SampleQuery, Frame>;
 
 /** Props for {@link Feed}, including the transport it reads and streams through. */
 export interface FeedProps
@@ -122,13 +117,13 @@ export class Feed {
   private readonly reader: reader.Reader;
   private readonly streamer: cacheStreamer.Multiplexed;
   private readonly tiles: tile.Reader;
-  private readonly ranges: points.Reader;
+  private readonly reduced: reader.Reduced;
   private readonly recordings: video.Recordings;
   private readonly store: store.Store;
   private readonly openStreamer: cacheStreamer.HardenedOpener;
   private readonly joins: join.Joins;
   private readonly joiner: join.Joiner;
-  private readonly samples: scheduler.Batcher<SampleQuery, Frame>;
+  private readonly samples: reader.Shared<SampleQuery>;
   private readonly props: FeedProps;
   private readonly handles = new Set<Handle>();
   // listening is true once a subscription asked for the history changes, and signals
@@ -168,14 +163,8 @@ export class Feed {
       fetchTimeout,
       now,
     });
-    this.tiles = new tile.Reader({
-      readRemote,
-      store: this.store,
-      batchDebounce,
-      fetchTimeout,
-      now,
-    });
-    this.ranges = new points.Reader({ readRemote, batchDebounce, fetchTimeout });
+    this.reduced = reader.createReduced({ readRemote, batchDebounce, fetchTimeout });
+    this.tiles = new tile.Reader({ reduced: this.reduced, store: this.store, now });
     this.recordings = new video.Recordings({
       readRemote,
       retrieveChannels,
@@ -212,42 +201,15 @@ export class Feed {
       now: this.now,
       breaker,
     });
-    this.samples = new scheduler.Batcher({
-      interval: batchDebounce ?? reader.DEFAULT_BATCH_DEBOUNCE,
-      exec: async (entries) => {
-        // Requests of one end, count, and range share one read.
-        const groups = Map.groupBy(
-          entries,
-          ({ req: { earliest, contiguous = false, count, tr } }) =>
-            `${earliest}/${contiguous}/${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
-        );
-        await Promise.all(
-          [...groups.values()].map(async (group) => await this.fetchSamples(group)),
-        );
-      },
+    this.samples = new reader.Shared({
+      batchDebounce,
+      id: ({ earliest, contiguous = false, count, tr }) =>
+        `${earliest}/${contiguous}/${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
+      read: async ({ earliest, contiguous, count, tr }, keys) =>
+        earliest
+          ? await props.readEarliest(keys, count, tr)
+          : await props.readLatest(keys, count, tr, contiguous),
     });
-  }
-
-  // Never throws: every outcome settles the entries, which share an end, a count, and a
-  // range.
-  private async fetchSamples(entries: SampleEntry[]): Promise<void> {
-    const { earliest, contiguous, count, tr } = entries[0].req;
-    try {
-      const keys = unique.unique(entries.flatMap(({ req }) => req.keys));
-      const frame = earliest
-        ? await this.props.readEarliest(keys, count, tr)
-        : await this.props.readLatest(keys, count, tr, contiguous);
-      entries.forEach(({ resolve }) => resolve(frame));
-    } catch (e) {
-      const byKeys = Map.groupBy(entries, ({ req }) => req.keys.join());
-      // One channel's error fails a read of several, so each request reads again alone
-      // and gets its own result.
-      if (byKeys.size > 1 && !isConnectionError(e))
-        await Promise.all(
-          [...byKeys.values()].map(async (group) => await this.fetchSamples(group)),
-        );
-      else entries.forEach(({ reject }) => reject(e));
-    }
   }
 
   private get now(): () => TimeStamp {
@@ -285,16 +247,16 @@ export class Feed {
         joins: this.joins,
         reader: this.reader,
         tiles: this.tiles,
-        ranges: this.ranges,
+        reduced: this.reduced,
         recordings: this.recordings,
         streamer: this.streamer,
         openStreamer: this.openStreamer,
         joiner: this.joiner,
         retrieveChannels: this.props.retrieveChannels,
         readLatest: async (keys, count, tr, contiguous) =>
-          await this.samples.enqueue({ keys, count, tr, earliest: false, contiguous }),
+          await this.samples.read({ keys, count, tr, earliest: false, contiguous }),
         readEarliest: async (keys, count, tr) =>
-          await this.samples.enqueue({ keys, count, tr, earliest: true }),
+          await this.samples.read({ keys, count, tr, earliest: true }),
         now: this.now,
         breaker: this.props.breaker,
         onClose: () => this.handles.delete(handle),
@@ -357,14 +319,13 @@ export class Feed {
     if (this.closed) return;
     this.closed = true;
     this.handles.forEach((h) => h.close());
-    this.samples.close(new UnexpectedError("telemetry feed is closed"));
+    this.samples.close();
     this.joiner.close();
     this.signals?.close();
     this.signals = null;
     await this.streamer.close();
     await this.reader.close();
-    this.tiles.close();
-    this.ranges.close();
+    this.reduced.close();
     await this.recordings.close();
     this.joins.close();
     this.store.close();
