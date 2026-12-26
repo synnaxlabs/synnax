@@ -54,9 +54,14 @@ protected:
 
     /// @returns the answer to a connection test with args.
     synnax::task::Status test_connection(const x::json::json &args) {
+        return this->exec(TEST_CONNECTION_CMD_TYPE, args);
+    }
+
+    /// @returns the answer to a command.
+    synnax::task::Status exec(const std::string &type, const x::json::json &args) {
         synnax::task::Command cmd{
             .task = this->task.key,
-            .type = TEST_CONNECTION_CMD_TYPE,
+            .type = type,
             .key = "test",
             .args = args,
         };
@@ -172,6 +177,68 @@ TEST_F(LogixScanTest, TestConnectionInvalid) {
     const auto status = this->test_connection({{"path", "1,0"}});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to parse test command");
+}
+
+/// @brief it should answer a browse with the tags of the controller, and close its
+/// connection.
+TEST_F(LogixScanTest, BrowseTags) {
+    this->controller.list("", {{"Rate", 0xCA}});
+    const auto status = this->exec(BROWSE_CMD_TYPE, this->args());
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Browsed tags");
+    EXPECT_EQ(status.details.cmd, "test");
+    const x::json::json expected{
+        {"items",
+         {{
+             {"name", "Rate"},
+             {"type", "REAL"},
+             {"data_type", "float32"},
+             {"dims", x::json::json::array()},
+         }}},
+        {"truncated", false},
+    };
+    EXPECT_EQ(status.details.data, expected);
+    ASSERT_EVENTUALLY_EQ(this->controller.connections(), 0);
+}
+
+/// @brief it should answer a browse of a structure with its members, and say so when
+/// the controller no longer has the structure.
+TEST_F(LogixScanTest, BrowseMembers) {
+    this->controller.set_layout(291, "MotorData", {{"Speed", 0xCA}});
+    auto args = this->args();
+    args["structure"] = 291;
+    auto status = this->exec(BROWSE_CMD_TYPE, args);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.details.data["items"][0]["name"], "Speed");
+
+    args["structure"] = 292;
+    this->ctx->clear();
+    status = this->exec(BROWSE_CMD_TYPE, args);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to browse tags");
+    EXPECT_EQ(
+        status.description,
+        "The controller no longer has this structure. Browse again."
+    );
+}
+
+/// @brief it should not wait for a whole listing when the controller is off.
+TEST_F(LogixScanTest, BrowseOff) {
+    const auto args = this->args();
+    this->controller.stop();
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = this->exec(BROWSE_CMD_TYPE, args);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, BROWSE_TIMEOUT / 2);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to browse tags");
+    EXPECT_TRUE(status.description.contains("No answer from 127.0.0.1"));
+}
+
+/// @brief it should fail a browse without an address.
+TEST_F(LogixScanTest, BrowseInvalid) {
+    const auto status = this->exec(BROWSE_CMD_TYPE, {{"path", "1,0"}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse browse command");
 }
 
 /// @brief it should leave a command that it does not know to the scan task.

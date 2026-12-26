@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -27,6 +29,7 @@
 #include "driver/common/common.h"
 #include "driver/common/scan_task.h"
 #include "driver/common/status.h"
+#include "driver/logix/browse/browse.h"
 #include "driver/logix/connection/batch.h"
 #include "driver/logix/connection/connection.h"
 #include "driver/logix/errors/errors.h"
@@ -39,6 +42,22 @@ namespace ctl = ::synnax::logix::controller;
 
 namespace {
 const std::string LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task] ";
+
+/// @brief reads the address and the path of the controller that a command names.
+ctl::Controller parse_controller(x::json::Parser &parser) {
+    ctl::Controller controller;
+    controller.address = x::net::Address::parse(parser.child("address"));
+    controller.path = parser.field<std::string>("path", controller.path);
+    return controller;
+}
+
+/// @brief asks the controller what it is.
+std::pair<connection::Identity, x::errors::Error> identify(connection::Client &client) {
+    const auto handle = client.open_identity();
+    if (const auto err = client.wait()) return {{}, err};
+    if (const auto err = handle->error()) return {{}, err};
+    return connection::read_identity(*handle);
+}
 }
 
 Scanner::Scanner(
@@ -144,17 +163,19 @@ bool Scanner::exec(
     const synnax::task::Task &,
     const std::shared_ptr<task::Context> &
 ) {
-    if (cmd.type != TEST_CONNECTION_CMD_TYPE) return false;
-    this->test_connection(cmd);
+    if (cmd.type == TEST_CONNECTION_CMD_TYPE)
+        this->test_connection(cmd);
+    else if (cmd.type == BROWSE_CMD_TYPE)
+        this->browse(cmd);
+    else
+        return false;
     return true;
 }
 
 void Scanner::test_connection(const synnax::task::Command &cmd) const {
     auto status = common::command_status(this->task, cmd);
     x::json::Parser parser(cmd.args);
-    ctl::Controller controller;
-    controller.address = x::net::Address::parse(parser.child("address"));
-    controller.path = parser.field<std::string>("path", controller.path);
+    const auto controller = parse_controller(parser);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());
@@ -168,10 +189,7 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
         // A connection of its own shows whether the controller accepts a new one.
         connection::Batch test_batch;
         connection::Client client(config, test_batch, this->groups->take(1));
-        const auto handle = client.open_identity();
-        err = client.wait();
-        if (!err) err = handle->error();
-        if (!err) std::tie(identity, err) = connection::read_identity(*handle);
+        std::tie(identity, err) = identify(client);
     }
     if (err && !err.matches(errors::REFUSED)) {
         status.message = "Failed to connect to device";
@@ -188,6 +206,59 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
             identity.major_revision,
             identity.minor_revision
         );
+    this->ctx->set_status(status);
+}
+
+std::pair<browse::Listing, x::errors::Error> Scanner::list(
+    const ctl::Controller &controller,
+    const std::optional<std::uint16_t> &structure
+) const {
+    const auto [config, config_err] = connection::from_controller(controller);
+    if (config_err) return {{}, config_err};
+    connection::Batch batch;
+    connection::Client client(config, batch, this->groups->take(1));
+    // A list can take long, so this finds a controller that is off first.
+    if (const auto err = identify(client).second; err && !err.matches(errors::REFUSED))
+        return {{}, err};
+    const auto handle = structure.has_value() ? client.open_members(*structure)
+                                              : client.open_tags();
+    if (const auto err = client.wait(BROWSE_TIMEOUT)) return {{}, err};
+    if (const auto err = handle->error()) {
+        if (!err.matches(errors::REFUSED) || !structure.has_value()) return {{}, err};
+        return {
+            {},
+            x::errors::Error(
+                errors::REFUSED,
+                "The controller no longer has this structure. Browse again."
+            )
+        };
+    }
+    return structure.has_value() ? browse::parse_members(handle->text())
+                                 : browse::parse_tags(handle->text());
+}
+
+void Scanner::browse(const synnax::task::Command &cmd) const {
+    auto status = common::command_status(this->task, cmd);
+    x::json::Parser parser(cmd.args);
+    const auto controller = parse_controller(parser);
+    std::optional<std::uint16_t> structure;
+    if (parser.has("structure")) structure = parser.field<std::uint16_t>("structure");
+    if (!parser.ok()) {
+        status.message = "Failed to parse browse command";
+        status.description = common::config_err_description(parser.error());
+        status.details.data = parser.error_json();
+        this->ctx->set_status(status);
+        return;
+    }
+    const auto [listing, err] = this->list(controller, structure);
+    if (err) {
+        status.message = "Failed to browse tags";
+        status.description = common::error_sentence(err);
+    } else {
+        status.variant = synnax::status::VARIANT_SUCCESS;
+        status.message = "Browsed tags";
+        status.details.data = listing.to_json();
+    }
     this->ctx->set_status(status);
 }
 }
