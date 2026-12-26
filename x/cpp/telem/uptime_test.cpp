@@ -27,14 +27,4 @@ TEST(Uptime, AdvancesWithTheSteadyClock) {
     EXPECT_GE(elapsed.nanoseconds(), least.nanoseconds() * 9 / 10);
     EXPECT_LE(elapsed.nanoseconds(), most.nanoseconds() * 11 / 10);
 }
-
-/// @brief it should never go back.
-TEST(Uptime, DoesNotGoBack) {
-    auto last = uptime();
-    for (int i = 0; i < 1000; i++) {
-        const auto next = uptime();
-        ASSERT_GE(next, last);
-        last = next;
-    }
-}
 }

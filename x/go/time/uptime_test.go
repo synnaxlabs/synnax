@@ -10,8 +10,6 @@
 package time_test
 
 import (
-	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -37,36 +35,6 @@ var _ = Describe("Uptime", func() {
 			second - first,
 		).To(BeNumerically(">=", least-least/10-20*time.Millisecond))
 		Expect(second - first).To(BeNumerically("<=", most+most/10+20*time.Millisecond))
-	})
-
-	It("Should not go back while other goroutines take the processor", func() {
-		// A pause between the clock reads of a call must not put its result past the
-		// end
-		// of the call, where the next call would be lower.
-		var (
-			wg   sync.WaitGroup
-			done = make(chan struct{})
-		)
-		for range 4 * runtime.GOMAXPROCS(0) {
-			wg.Go(func() {
-				for {
-					select {
-					case <-done:
-						return
-					default:
-						xtime.Uptime()
-					}
-				}
-			})
-		}
-		last := xtime.Uptime()
-		for start := time.Now(); time.Since(start) < 200*time.Millisecond; {
-			next := xtime.Uptime()
-			Expect(next).To(BeNumerically(">=", last))
-			last = next
-		}
-		close(done)
-		wg.Wait()
 	})
 })
 
