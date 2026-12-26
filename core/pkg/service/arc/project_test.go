@@ -494,11 +494,11 @@ var _ = Describe("Projects", func() {
 				)
 				moved := false
 				s := openService(ctx, compileThen(func(
-					cctx context.Context,
+					compileCtx context.Context,
 					_ arc.AutomationArc,
 				) {
 					// A resync compiles too, on a context of its own.
-					if cctx.Value(deployMarker{}) == nil || moved {
+					if compileCtx.Value(deployMarker{}) == nil || moved {
 						return
 					}
 					moved = true
@@ -624,9 +624,9 @@ var _ = Describe("Projects", func() {
 		configHash := func(ctx SpecContext, key task.Key) func() string {
 			return func() string { return retrieveTask(ctx, db, key).ConfigHash }
 		}
-		// resynced waits for a debounced resync, which can take over a second to
+		// afterResync waits for a debounced resync, which can take over a second to
 		// compile on a loaded computer.
-		resynced := func(actual any) AsyncAssertion {
+		afterResync := func(actual any) AsyncAssertion {
 			GinkgoHelper()
 			return Eventually(actual).WithTimeout(5 * time.Second)
 		}
@@ -634,7 +634,7 @@ var _ = Describe("Projects", func() {
 		settled := func(ctx SpecContext, key task.Key) string {
 			GinkgoHelper()
 			var hash string
-			resynced(func(g Gomega) {
+			afterResync(func(g Gomega) {
 				hash = configHash(ctx, key)()
 				g.Consistently(
 					configHash(ctx, key), 30*time.Millisecond, 5*time.Millisecond,
@@ -692,7 +692,7 @@ var _ = Describe("Projects", func() {
 					Path: []string{"name"}, Value: "pressure_interlock",
 				}),
 			})).To(Succeed())
-			resynced(func() *project.Key {
+			afterResync(func() *project.Key {
 				return retrieveTask(ctx, db, key).Project
 			}).Should(Equal(stand3))
 		})
@@ -710,8 +710,8 @@ var _ = Describe("Projects", func() {
 				replaceText(ctx, storedArc(ctx, m), 700, "edit", strings.Replace(
 					moduleF, "return 1", "return 2", 1,
 				))
-				resynced(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
-				resynced(configHash(ctx, other)).ShouldNot(Equal(otherBefore))
+				afterResync(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
+				afterResync(configHash(ctx, other)).ShouldNot(Equal(otherBefore))
 			},
 		)
 
@@ -730,7 +730,7 @@ var _ = Describe("Projects", func() {
 			replaceText(ctx, storedArc(ctx, m), 701, "edit", strings.Replace(
 				moduleF, "return 1", "return 2", 1,
 			))
-			resynced(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
+			afterResync(configHash(ctx, own)).ShouldNot(Equal(ownBefore))
 			Expect(settled(ctx, other)).To(Equal(otherBefore))
 		})
 
@@ -743,7 +743,7 @@ var _ = Describe("Projects", func() {
 			))
 			before := settled(ctx, key)
 			Expect(moveArc(ctx, m, stand4)).To(Succeed())
-			resynced(configHash(ctx, key)).ShouldNot(Equal(before))
+			afterResync(configHash(ctx, key)).ShouldNot(Equal(before))
 		})
 	})
 
