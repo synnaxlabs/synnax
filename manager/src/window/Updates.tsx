@@ -87,7 +87,7 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
       </Button.Button>
     );
   // The failure has the same button until the person dismisses it.
-  if (latest != null && latest === refused && update == null && Core.canUpdate(core))
+  if (refused != null && update == null && Core.canUpdate(core))
     return (
       <Change.Button size="tiny" change={{ type: "retry_update" }}>
         Allow {refused} again

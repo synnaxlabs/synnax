@@ -724,7 +724,7 @@ describe("Window", () => {
   });
 
   describe("a version that the Core refuses", () => {
-    const refusing = (latest: string): Core.Snapshot =>
+    const refusing = (latest?: string): Core.Snapshot =>
       pretendSnapshot("running", {
         state: { goBack: PRETEND_GO_BACK },
         snapshot: {
@@ -751,6 +751,12 @@ describe("Window", () => {
       const { change } = renderWindow({ ...refusing("0.64.0"), update: undefined });
       expect(screen.queryByText("Failed to update to 0.64.0")).toBeNull();
       expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
+    });
+
+    it("should allow it again when the tool knows no release", () => {
+      const { change } = renderWindow({ ...refusing(), update: undefined });
       fireEvent.click(button(/^Allow 0\.64\.0 again/));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
     });
