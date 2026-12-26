@@ -282,6 +282,16 @@ var _ = Describe("The answer flag", func() {
 		Expect(answer.Read(pipe)).To(MatchError(want.Error()))
 	})
 
+	It("Should refuse a path, which the rights of an administrator would open", func() {
+		cmd := service.NewCmd()
+		cmd.SilenceErrors = true
+		path := filepath.Join(GinkgoT().TempDir(), "support.zip")
+		cmd.SetArgs([]string{"support-file", path, "--answer", id})
+		cmd.SetErr(GinkgoWriter)
+		Expect(cmd.Execute()).To(MatchError(ContainSubstring("takes no path")))
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
 	It("Should be on each command of the management tool", func() {
 		checked := 0
 		for _, line := range contract.Windows.Commands {
@@ -296,7 +306,7 @@ var _ = Describe("The answer flag", func() {
 			Expect(cmd.ParseFlags(rest)).To(Succeed(), line)
 			Expect(cmd.ValidateArgs(cmd.Flags().Args())).To(Succeed(), line)
 		}
-		Expect(checked).To(Equal(5))
+		Expect(checked).To(Equal(7))
 	})
 
 	It("Should not follow the folder that the user set", func() {

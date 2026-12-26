@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,10 +24,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/start/testutil"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -92,6 +96,9 @@ var _ = Describe("Run", func() {
 			if other.Ready != nil {
 				cfg.Ready = other.Ready
 			}
+			if other.Restart != nil {
+				cfg.Restart = other.Restart
+			}
 		}
 		errs := make(chan error, 1)
 		go func() { errs <- session.Run(ctx, cfg) }()
@@ -136,6 +143,122 @@ var _ = Describe("Run", func() {
 		// Windows deletes no file that is open.
 		Expect(os.Remove(path)).To(Succeed())
 	}, SpecTimeout(2*time.Minute))
+
+	Describe("Requests of an administrator", func() {
+		const secret = "synnax-test-password"
+		logIn := func() testutil.Client {
+			GinkgoHelper()
+			address := read().Addresses[0]
+			return testutil.LogIn(
+				net.JoinHostPort(address.Host, strconv.Itoa(int(address.Port))),
+				secret,
+			)
+		}
+
+		It("Should end with an error for a restart, and report no failure", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			errs := run(ctx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			var err error
+			Eventually(errs).WithContext(ctx).Should(Receive(&err))
+			Expect(err).To(MatchError(start.ErrRestart))
+			// The service manager starts the Core again after this code.
+			Expect(exit.Code(err)).To(Equal(exit.Failure))
+			Expect(read().Phase).To(Equal(installation.PhaseStopped))
+			Expect(read().Cause).To(BeNil())
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should leave a restart to the function that does it", func(
+			ctx SpecContext,
+		) {
+			write(valid)
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			restarts := make(chan struct{}, 1)
+			errs := run(runCtx, session.Config{
+				Restart: func() error { restarts <- struct{}{}; return nil },
+			})
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			logIn().Post("installation/restart", struct{}{})
+			Expect(restarts).To(Receive())
+			Consistently(errs).ShouldNot(Receive())
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+
+		It("Should send a support file with no secret", func(ctx SpecContext) {
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write(valid + "log-file-path: '" + path + "'\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+			var files zip.Files
+			Expect(zip.Codec.Decode(
+				logIn().Post("installation/support-file", struct{}{}),
+				&files,
+			)).To(Succeed())
+			Expect(files).To(And(
+				HaveKey("summary.json"),
+				HaveKey("config.yaml"),
+				HaveKey("state/core.json"),
+				HaveKey("logs/synnax.log"),
+			))
+			for _, data := range files {
+				Expect(string(data)).ToNot(ContainSubstring(secret))
+			}
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		}, SpecTimeout(2*time.Minute))
+	})
+
+	DescribeTable("Should keep a secret out of the log and the state",
+		func(ctx SpecContext, content string) {
+			const secret = "hunter2-secret-value"
+			path := filepath.Join(GinkgoT().TempDir(), "synnax.log")
+			DeferCleanup(debug.SetCrashOutput, (*os.File)(nil), debug.CrashOptions{})
+			write("listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\nmem: true\n" +
+				"verbose: true\nlog-file-path: '" + path + "'\n" +
+				strings.ReplaceAll(content, "SECRET", secret) + "\n")
+			runCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			errs := run(runCtx)
+			Eventually(phase).WithContext(ctx).Should(Or(
+				Equal(installation.PhaseRunning),
+				Equal(installation.PhaseFailed),
+			))
+			stop()
+			Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(os.ReadFile(filepath.Clean(filepath.Join(state, "core.json")))).
+				ToNot(ContainSubstring(secret))
+			log, err := os.ReadFile(filepath.Clean(path))
+			// The Core has no log yet when it cannot read the config file.
+			Expect(errors.Skip(err, os.ErrNotExist)).To(Succeed())
+			Expect(string(log)).ToNot(ContainSubstring(secret))
+		},
+		Entry("a password", "password: SECRET", SpecTimeout(time.Minute)),
+		Entry("a password that YAML reads as an alias", "password: *SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a password that is a list", "password: [SECRET]",
+			SpecTimeout(time.Minute)),
+		Entry("a license key", "password: synnax-password\nlicense-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("an encryption key", "password: synnax-password\nsecrets-key: SECRET",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret of a provider with no issuer",
+			"password: synnax-password\noidc-providers: [{client-secret: SECRET}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret that is a list",
+			"password: synnax-password\noidc-providers: [{client-secret: [SECRET]}]",
+			SpecTimeout(time.Minute)),
+		Entry("a client secret where the list has text",
+			"password: synnax-password\noidc-providers: SECRET",
+			SpecTimeout(time.Minute)),
+	)
 
 	It("Should stop a Core that still starts", func(ctx SpecContext) {
 		write(valid)

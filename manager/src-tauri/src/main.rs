@@ -12,6 +12,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod copy;
+mod export;
 mod panel;
 mod release;
 mod service;
@@ -162,8 +163,18 @@ fn core(watcher: State<'_, Watcher>) -> Snapshot {
 }
 
 #[tauri::command]
-fn change(app: AppHandle, watcher: State<'_, Watcher>, change: Change, password: Option<String>) {
-    watcher.change(&app, change, password);
+fn change(
+    app: AppHandle,
+    window: WebviewWindow,
+    watcher: State<'_, Watcher>,
+    change: Change,
+    password: Option<String>,
+) {
+    match change {
+        Change::Log => export::open_log(&app),
+        Change::SupportFile => export::save_support_file(&window),
+        _ => watcher.change(&app, change, password, |_| Ok(())),
+    }
 }
 
 #[tauri::command]

@@ -76,8 +76,9 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
-				GoBack: findGoBack,
-				Resume: func(context.Context) error { return RequestResume() },
+				GoBack:   findGoBack,
+				Resume:   func(context.Context) error { return RequestResume() },
+				Describe: describeStatus,
 			})
 		},
 	}, &cobra.Command{
@@ -108,9 +109,16 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Set: func(setting, value string) error {
 					return changeSetting(c.Context(), io.Discard, setting, value)
 				},
+				Log:         recentLog,
+				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
+}
+
+// readLog returns the end of the log in the file at path, up to limit bytes.
+func readLog(path string, limit int) ([]byte, error) {
+	return installation.ReadLog(path, limit)
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.
