@@ -178,6 +178,19 @@ describe("group tree item", () => {
     expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
+  it("should offer ungroup for channel groups under different parents", async () => {
+    const a = await createGroup();
+    const b = await createGroup((await createGroup()).key);
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(a), groupResource(b)],
+      parentID: null,
+    });
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.getByText("Ungroup")).toBeTruthy();
+  });
+
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
     const parent = await createGroup();
     const child = await createGroup(parent.key);
@@ -516,6 +529,24 @@ describe("permission to write the group", () => {
 });
 
 describe("ungrouping under a rack", () => {
+  it("should not offer ungroup for groups under different parents", async () => {
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const DeviceItem = Group.createTreeItems([NI.Chassis.GROUP_MEMBER]).group;
+    assertDefined(DeviceItem.ContextMenu);
+    await renderTreeContextMenu(DeviceItem.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+      rootID: Device.SCOPE_RESOURCE_ID,
+      parentID: null,
+    });
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.queryByText("Ungroup")).toBeNull();
+  });
+
   it("should move the typed records of the group back to the rack", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     const g = await client.groups.create({
