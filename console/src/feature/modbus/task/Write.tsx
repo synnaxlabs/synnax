@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, type modbus, type Synnax } from "@synnaxlabs/client";
+import { channel, type modbus, type project, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
@@ -46,6 +46,7 @@ import {
   type WriteSchemas,
 } from "@/feature/modbus/task/types";
 import { Task } from "@/platform/task";
+import { Session } from "@/session";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
@@ -207,6 +208,7 @@ const planWrites = async (
   client: Synnax,
   server: modbus.server.Server,
   channels: WriteChannel[],
+  openProject?: project.Key,
   signal?: AbortSignal,
 ): Promise<WritePlan> => {
   const safeName = channel.escapeInvalidName(server.name);
@@ -215,7 +217,7 @@ const planWrites = async (
     .map((c) => commandName(safeName, c));
   const [servers, named] = await Promise.all([
     client.modbus.servers.retrieve({}),
-    names.length === 0 ? [] : client.channels.retrieve(names),
+    names.length === 0 ? [] : client.channels.retrieve(names, { project: openProject }),
   ]);
   signal?.throwIfAborted();
   const bound = new Set(servers.flatMap(({ writes }) => writes.map((w) => w.channel)));
@@ -230,6 +232,7 @@ const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const Form: FC = () => {
   const client = PSynnax.use();
+  const openProject = Session.Project.useSelectOptionalSelected();
   const dev = Server.useFromConfig();
   const channels = PForm.useFieldValue(path.config.channels);
   const held = heldBy(channels);
@@ -244,7 +247,7 @@ const Form: FC = () => {
       setNames(NO_NAMES);
       if (client == null || dev == null) return;
       try {
-        const plan = await planWrites(client, dev, channels, signal);
+        const plan = await planWrites(client, dev, channels, openProject, signal);
         if (!signal.aborted) setNames(plan.creates);
       } catch (e) {
         if (signal.aborted) return;
@@ -253,6 +256,7 @@ const Form: FC = () => {
     },
     [
       client,
+      openProject,
       dev?.key,
       dev?.name,
       JSON.stringify(dev?.writes),
@@ -280,10 +284,13 @@ const Form: FC = () => {
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _name,
+  _key,
+  openProject,
 ) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
-  const plan = await planWrites(client, server, config.channels);
+  const plan = await planWrites(client, server, config.channels, openProject);
   const bound = new Map(plan.channels);
   const toCreate = config.channels.filter((c) => plan.creates.has(c.key));
   await Task.withNewChannels(client, async (create) => {
