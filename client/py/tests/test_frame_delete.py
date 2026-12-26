@@ -157,7 +157,21 @@ class TestDeleter:
 
     def test_keep_ranges_older_core(self) -> None:
         """Should fail, and delete nothing, on a Core that cannot keep ranges"""
-        server = _OlderCore(("localhost", 0), _OlderCoreHandler)
+        deletes = 0
+
+        class OlderCore(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                nonlocal deletes
+                self.rfile.read(int(self.headers["Content-Length"]))
+                known = self.path.rstrip("/").endswith("/frame/delete")
+                deletes += known
+                self.send_response(200 if known else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+        server = HTTPServer(("localhost", 0), OlderCore)
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         try:
             unary = Transport(
@@ -169,32 +183,12 @@ class TestDeleter:
             deleter = Deleter(client=unary, instrumentation=NOOP)
             with pytest.raises(HTTPStatusError, match="404"):
                 deleter.delete(1, sy.TimeRange.MAX, keep_ranges=True)
-            assert server.deletes == 0
+            assert deletes == 0
             deleter.delete(1, sy.TimeRange.MAX)
-            assert server.deletes == 1
+            assert deletes == 1
         finally:
             server.shutdown()
             server.server_close()
-
-
-class _OlderCore(HTTPServer):
-    """Knows only the delete that takes every sample, and counts its calls."""
-
-    deletes = 0
-
-
-class _OlderCoreHandler(BaseHTTPRequestHandler):
-    server: _OlderCore
-
-    def do_POST(self) -> None:
-        self.rfile.read(int(self.headers["Content-Length"]))
-        known = self.path.endswith("/frame/delete")
-        self.server.deletes += known
-        self.send_response(200 if known else 404)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", "2")
-        self.end_headers()
-        self.wfile.write(b"{}")
 
 
 @pytest.mark.framer
