@@ -107,9 +107,8 @@ func (f *files) reopen(key ChannelKey, id uint64) (*segment.Handle, error) {
 	return f.budget.OpenHeld(f.fs, names.Segment(key, id))
 }
 
-// remove removes the file of segment id of key, whose old data file is old for version
-// 0
-// and zero otherwise. closeSegment must come first.
+// remove removes the file of segment id of key. old is the old data file of a version 0
+// segment and zero otherwise. closeSegment must come first.
 func (f *files) remove(key ChannelKey, id uint64, old uint16) error {
 	return f.data(old).Remove(names.Data(key, id, old))
 }
@@ -256,8 +255,7 @@ func (f *files) giveReader(rd *segment.Reader) {
 	}
 }
 
-// committed returns the identity, block layout, and committed part of seg, a segment of
-// key.
+// committed returns the identity, block layout, and committed part of seg of key.
 func (f *files) committed(key ChannelKey, seg state.Segment) segment.Committed {
 	return committedOf(f.db, key, seg)
 }
