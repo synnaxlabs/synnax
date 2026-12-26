@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { installation } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,7 +18,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import * as z from "zod";
 
 import { Address } from "@/platform/address";
@@ -106,7 +107,7 @@ const triggerPropsOf = (
  * with them keeps the value, so a save does not drop it and the user can pick it again.
  */
 const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
-  const reason = Session.Core.proxyReasonOf(true);
+  const reason = Session.Core.proxyReasonOf({ cnsa2: true });
   const security = Form.useFieldValue<Security>(path.security);
   const cnsa2 = Session.Runtime.TLS_PROXY != null || reason != null || storedCNSA2;
   return (
@@ -140,10 +141,39 @@ const SecurityField = ({ storedCNSA2 }: SecurityFieldProps): ReactElement => {
   );
 };
 
+interface CertificateProps {
+  /** The SHA-256 of the CA certificate that a person accepted for the Core. */
+  ca: string;
+  onForget: () => void;
+}
+
+/** The accepted certificate of a Core, which the Console asks about again once gone. */
+const Certificate = ({ ca, onForget }: CertificateProps): ReactElement | null => {
+  const security = Form.useFieldValue<Security>(path.security);
+  if (security !== "tls") return null;
+  return (
+    <Flex.Box x align="center" justify="between">
+      <Text.Text color={9}>
+        Certificate code
+        <Text.Code>{installation.certificateCode(ca)}</Text.Code>
+      </Text.Text>
+      <Button.Button
+        variant="outlined"
+        size="small"
+        onClick={onForget}
+        tooltip="Compare the code again at the next login"
+      >
+        Forget
+      </Button.Button>
+    </Flex.Box>
+  );
+};
+
 const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, void>) => {
   const dispatch = Session.useDispatch();
   const isEdit = coreKey != null;
   const existing = Session.Core.useSelectState(coreKey);
+  const [ca, setCA] = useState(existing?.ca);
   const methods = Form.use<typeof FORM_SCHEMA>({
     schema: FORM_SCHEMA,
     values:
@@ -166,6 +196,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
       ...address,
       insecure: security === "none",
       cnsa2: security === "cnsa2",
+      ca: security === "tls" ? ca : undefined,
     };
     if (isEdit && existing != null) {
       const { username, password, lastLogin, token } = existing;
@@ -207,6 +238,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             </Form.Field>
             <SecurityField storedCNSA2={isEdit && existing?.cnsa2 === true} />
           </Flex.Box>
+          {ca != null && <Certificate ca={ca} onForget={() => setCA(undefined)} />}
         </Modal.Body>
       </Form.Form>
       <Modal.Footer>

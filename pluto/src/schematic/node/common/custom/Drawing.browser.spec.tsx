@@ -697,6 +697,31 @@ describe("Custom.Drawing inline styles", () => {
   });
 });
 
+describe("Custom.Drawing layer", () => {
+  const spin: schematic.symbol.Look = {
+    key: "spin",
+    part: "main",
+    motion: { type: "spin", rate: 1 },
+  };
+  // Only WebKit on Apple systems has this font, and only WebKit gains from the layer.
+  const LAYER = window.CSS.supports("font: -apple-system-body") ? "transform" : "auto";
+
+  it.each([
+    ["a drawing that moves", { ...SPEC, looks: [spin] }, false, LAYER],
+    ["a drawing that never moves", SPEC, false, "auto"],
+    ["a thumbnail of a drawing that moves", { ...SPEC, looks: [spin] }, true, "auto"],
+  ])("should give %s its layer", async (_, spec, still, expected) => {
+    const { container } = await render(
+      <Custom.MotionProvider>
+        <Primitive.Div>
+          <Custom.Drawing spec={spec} still={still} />
+        </Primitive.Div>
+      </Custom.MotionProvider>,
+    );
+    expect(computed(container.querySelector("svg")!, "will-change")).toBe(expected);
+  });
+});
+
 describe("Custom.Drawing orientation", () => {
   describe.each(DRAWINGS)("%s", (_, drawing) => {
     const spec = createOrientedSpec(drawing);

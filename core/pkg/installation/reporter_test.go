@@ -166,9 +166,11 @@ var _ = Describe("Reporter", func() {
 	It("Should write each phase of a Core that serves", func(ctx SpecContext) {
 		r := open()
 		addresses := []installation.Address{{
-			Host:   "localhost",
-			Port:   9090,
-			Secure: true,
+			Host:          "localhost",
+			Port:          9090,
+			Secure:        true,
+			Loopback:      true,
+			PlainLoopback: true,
 		}}
 		activities := []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -264,6 +266,22 @@ var _ = Describe("Reporter", func() {
 		Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
 		Expect(read().Step).To(Equal(installation.StepConfig))
 	})
+
+	It("Should write the authority of the Core, also after the stop", func(
+		ctx SpecContext,
+	) {
+		r := open()
+		ca := installation.Authority{
+			Certificate: "-----BEGIN CERTIFICATE-----",
+			Fingerprint: "0a1b",
+			Expires:     telem.NewTimeStamp(start),
+		}
+		r.Authority(ca)
+		clock.Advance(time.Second)
+		eventually(ctx, current).Should(HaveField("Ca", HaveValue(Equal(ca))))
+		r.Close(nil)
+		Expect(read().Ca).To(HaveValue(Equal(ca)))
+	}, SpecTimeout(time.Minute))
 
 	Describe("With no folder", func() {
 		It("Should keep the state in memory and write nothing", func() {
@@ -388,6 +406,7 @@ var _ = Describe("Reporter", func() {
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)
+		r.Authority(installation.Authority{})
 		r.Stopping()
 		r.Close(nil)
 		Expect(dir).ToNot(BeADirectory())
