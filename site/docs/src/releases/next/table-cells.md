@@ -14,3 +14,6 @@ section: minor
 - With several table cells selected, the component toolbar has the same tabs as a
   schematic. It tells you how many cells each group changes, and sets the weight and the
   alignment of every text cell.
+- Press **Esc** while you drag to resize or move rows and columns of a table, and it
+  goes back to how it was. One undo now takes back a whole resize, also when the drag
+  pauses.

@@ -18,6 +18,8 @@ The control cells of a table are in `symbols.md`.
 
 - A drag on the edge of one of several selected rows or columns resizes all of them in
   proportion, from their sizes at the start of the drag.
+- Escape cancels a drag that resizes or moves rows or columns. The table goes back to
+  how it was, and the selection stays.
 - A column that fits its content has room for a wide number in the format of each
   readout, so a new value never needs a new width.
 - Several cells use the tabs of the schematic, with **Arrange** first. A field shows

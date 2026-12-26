@@ -48,8 +48,8 @@ export interface UseProps {
   /** The table element. Rows and columns start one indicator in from its corner. */
   ref: RefObject<HTMLElement | null>;
   /**
-   * Called on release with the finished move, resolved against the latest items. A
-   * cancelled pointer drops the move.
+   * Called on release with the finished move, resolved against the latest items. Escape
+   * and a lost pointer drop the move.
    */
   onMove: (move: Plan) => void;
 }
@@ -123,6 +123,13 @@ export const use = ({
   // How far the pointer sits past the leading edge of the moved block.
   const grabRef = useRef(0);
   const movedRef = useRef(false);
+  const end = (): Held | null => {
+    const last = heldRef.current;
+    heldRef.current = null;
+    Cursor.clearGlobalStyle();
+    setHeld(null);
+    return last;
+  };
   const startDrag = Cursor.useDrag({
     onStart: (start: xy.XY) => {
       const items = itemsRef.current;
@@ -152,15 +159,12 @@ export const use = ({
       heldRef.current = { keys: current.keys, to };
       setHeld(heldRef.current);
     },
-    onEnd: (_: box.Box, e: PointerEvent) => {
-      const current = heldRef.current;
-      heldRef.current = null;
-      Cursor.clearGlobalStyle();
-      setHeld(null);
-      if (current == null || e.type === "pointercancel") return;
-      const move = resolve(itemsRef.current, current);
+    onEnd: () => {
+      const last = end();
+      const move = last == null ? null : resolve(itemsRef.current, last);
       if (move != null) onMoveRef.current(move);
     },
+    onCancel: end,
   });
   const press = (key: string, e: ReactPointerEvent) => {
     movedRef.current = false;
