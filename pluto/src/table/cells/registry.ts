@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, table } from "@synnaxlabs/client";
+import { type channel, NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
@@ -135,25 +135,74 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
 
 /**
- * @returns the config with no channel and no text, so a new cell can take the look and
- * the settings of another.
+ * @returns the config with each channel changed. The slot names the place of the channel
+ * in the config. A sparkline drops a channel that changes to 0.
  */
-export const clearContent = (config: Config): Config => {
+export const mapChannels = (
+  config: Config,
+  change: (key: channel.Key, slot: string) => channel.Key,
+): Config => {
   switch (config.variant) {
     case "text":
-      return { ...config, value: "" };
+      return config;
     case "readout":
       return {
         ...config,
-        channel: 0,
-        sparkline: { ...config.sparkline, channels: [] },
+        channel: change(config.channel, "channel"),
+        sparkline: {
+          ...config.sparkline,
+          channels: config.sparkline.channels
+            .map((key, i) => change(key, `sparkline.${i}`))
+            .filter((key) => key !== 0),
+        },
       };
     case "button":
-      return { ...config, commandChannel: 0, label: "" };
+      return {
+        ...config,
+        commandChannel: change(config.commandChannel, "commandChannel"),
+      };
     default:
-      return { ...config, commandChannel: 0, stateChannel: 0 };
+      return {
+        ...config,
+        stateChannel: change(config.stateChannel, "stateChannel"),
+        commandChannel: change(config.commandChannel, "commandChannel"),
+      };
   }
 };
+
+/** @returns the text that the cell itself holds, or null for a type that has none. */
+export const textOf = (config: Config): string | null => {
+  switch (config.variant) {
+    case "text":
+      return config.value;
+    case "button":
+      return config.label;
+    default:
+      return null;
+  }
+};
+
+/** @returns the config with the text, for a type that has one. */
+export const setText = (config: Config, text: string): Config => {
+  switch (config.variant) {
+    case "text":
+      return { ...config, value: text };
+    case "button":
+      return { ...config, label: text };
+    default:
+      return config;
+  }
+};
+
+/**
+ * @returns the config with no channel and no text, so a new cell can take the look and
+ * the settings of another.
+ */
+export const clearContent = (config: Config): Config =>
+  setText(
+    mapChannels(config, () => 0),
+    "",
+  );
 
 // The settings that describe the values of one channel.
 const CHANNEL_FACTS = ["units", "redline", "enumeration"];
