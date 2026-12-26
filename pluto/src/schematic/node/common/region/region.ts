@@ -121,7 +121,7 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
 
 /// VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
 /// participate in region extraction and color normalization.
-export const VISUAL_ELEMENTS = [
+const VISUAL_ELEMENTS = [
   "path",
   "rect",
   "circle",
@@ -155,7 +155,7 @@ export const isRendered = (el: Element): boolean => {
 
 /// collectVisualElements returns every painted shape in the tree, skipping shapes that
 /// live inside non-rendering containers (defs, clipPath, mask, ...).
-export const collectVisualElements = (svg: Element): SVGElement[] =>
+const collectVisualElements = (svg: Element): SVGElement[] =>
   VISUAL_ELEMENTS.flatMap((tag) =>
     Array.from(svg.querySelectorAll<SVGElement>(tag)),
   ).filter(isRendered);
