@@ -344,19 +344,19 @@ var _ = Describe("Projects", func() {
 				"in one project",
 				func() *project.Key { return stand3 },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used`,
+				`name: "limits" is already used`,
 			),
 			Entry(
 				"in a project, held Core-wide",
 				func() *project.Key { return nil },
 				func() *project.Key { return stand3 },
-				`name "limits" is already used in Global`,
+				`name: "limits" is already used in Global`,
 			),
 			Entry(
 				"Core-wide, held in a project",
 				func() *project.Key { return stand3 },
 				func() *project.Key { return nil },
-				`name "limits" is already used in a project`,
+				`name: "limits" is already used in a project`,
 			),
 		)
 
@@ -368,7 +368,7 @@ var _ = Describe("Projects", func() {
 			Expect(write(ctx, func(w arc.Writer) error {
 				return w.CreateDirectory(ctx, &d, root)
 			})).To(MatchError(ContainSubstring(
-				`name "limits" is already used in Global`,
+				`name: "limits" is already used in Global`,
 			)))
 		})
 
@@ -377,7 +377,7 @@ var _ = Describe("Projects", func() {
 				a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 				createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 				Expect(moveArc(ctx, a, nil)).To(MatchError(ContainSubstring(
-					`name "limits" is already used in a project`,
+					`name: "limits" is already used in a project`,
 				)))
 				Expect(storedArc(ctx, a).Project).To(Equal(stand3))
 			},
@@ -389,7 +389,7 @@ var _ = Describe("Projects", func() {
 			a := createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
 			createArc(ctx, arc.TypeModule, stand4, "limits", moduleF)
 			Expect(moveArc(ctx, a, stand4)).To(MatchError(ContainSubstring(
-				`name "limits" is already used`,
+				`name: "limits" is already used`,
 			)))
 		})
 

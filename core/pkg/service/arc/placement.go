@@ -204,17 +204,11 @@ func (w Writer) validateEntry(
 	identifier bool,
 ) error {
 	if identifier && !validate.IsIdentifier(name) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"name %q must contain only letters, digits, and underscores",
-			name,
-		)
+		return errName("%q must contain only letters, digits, and underscores", name)
 	}
 	if at.directory == w.root && w.reserved.Contains(name) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"%q is a standard module name and cannot go directly under Arcs",
-			name,
+		return errName(
+			"%q is a standard module name and cannot go directly under Arcs", name,
 		)
 	}
 	var (
@@ -241,13 +235,9 @@ func (w Writer) validateEntry(
 		case sameProject(owner, at.project):
 			return errNameUsed(name)
 		case owner == nil:
-			return errors.Wrapf(
-				validate.ErrValidation, "name %q is already used in Global", name,
-			)
+			return errName("%q is already used in Global", name)
 		case at.project == nil:
-			return errors.Wrapf(
-				validate.ErrValidation, "name %q is already used in a project", name,
-			)
+			return errName("%q is already used in a project", name)
 		}
 		return nil
 	}
@@ -266,9 +256,12 @@ func (w Writer) validateEntry(
 }
 
 func errNameUsed(name string) error {
-	return errors.Wrapf(
-		validate.ErrValidation, "name %q is already used in this directory", name,
-	)
+	return errName("%q is already used in this directory", name)
+}
+
+// errName returns a validation error at the path of a name.
+func errName(format, name string) error {
+	return validate.PathedError(validate.Errorf(format, name), "name")
 }
 
 func errRoot(verb string) error {
