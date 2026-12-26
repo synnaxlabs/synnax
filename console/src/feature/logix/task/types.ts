@@ -62,18 +62,16 @@ export const READ_TYPE = `${PREFIX}_read`;
 
 const readConfigZ = logix.readConfigZ;
 
-export const deployReadConfigZ = logix.readConfigZ
-  .safeExtend({
-    device: Task.deviceKeyZ,
-    channels: logix.readChannelZ
-      .array()
-      .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel)
-      .check(validateTags),
-    sampleRate: z.number().positive().max(10000),
-    streamRate: z.number().positive().max(10000),
-  })
-  .check(Task.validateStreamRate);
+export const deployReadConfigZ = logix.readConfigZ.safeExtend({
+  device: Task.deviceKeyZ,
+  channels: logix.readChannelZ
+    .array()
+    .check(Task.validateReadChannels)
+    .check(Task.validateEnabledChannel)
+    .check(validateTags),
+  sampleRate: z.number().positive().max(10000),
+  streamRate: z.number().positive().max(10000),
+});
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

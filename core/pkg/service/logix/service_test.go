@@ -164,6 +164,16 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
+		It("Should lower a stream rate above the sample rate to the sample rate", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"sample_rate": 2,
+			}))
+			data := MustSucceed(svc.Read.Read(ctx, db, key))
+			Expect(data["stream_rate"]).To(BeNumerically("==", 2))
+		})
+
 		It("Should apply write channel schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
