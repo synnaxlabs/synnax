@@ -65,7 +65,9 @@ const headings: MarkdownHeading[] = notes.map(({ slug, text }) => ({
                 <>
                     {i > 0 && <Divider.Divider x />}
                     <div class="release-wrapper">
-                        <h6 id={slug}>{text}</h6>
+                        <h6 id={slug} aria-level="2">
+                            {text}
+                        </h6>
                         <ReleasesComponents.Release {...data}>
                             <Content />
                         </ReleasesComponents.Release>

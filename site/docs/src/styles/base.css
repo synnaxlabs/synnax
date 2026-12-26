@@ -31,7 +31,10 @@ html {
 
     /* Docs body text - softer than l10 */
     --docs-body-color: #363837;
-    --docs-marker-color: var(--pluto-gray-l8);
+    --docs-marker-color: var(--site-muted-color);
+
+    /* Muted text. The gray step it starts from is too faint for text on a light page. */
+    --site-muted-color: #686868;
 
     /* Box geometry shared by notes, code blocks, and media */
     --docs-block-padding: 3rem;
@@ -86,6 +89,7 @@ html {
     :root {
         --docs-body-color: #a9abaa;
         --pluto-gray-l8: #838383;
+        --site-muted-color: var(--pluto-gray-l8);
         --pluto-shadow-v1:
             lch(0% 0 0deg / 18.8%) 0px 3px 8px, lch(0% 0 0deg / 18.8%) 0px 2px 5px,
             lch(0% 0 0deg / 18.8%) 0px 1px 1px;
@@ -119,7 +123,18 @@ body {
         "cv04" 1;
 }
 
-/* Link styles - exclude Pluto buttons which have their own styling */
+/* A link inside text is underlined, so color is not its only mark. A link with a class
+   has its own look. */
+main :is(p, li, small, td, small > span) > a:not([class]) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentcolor 50%, transparent);
+
+    &:hover {
+        text-decoration-color: currentcolor;
+    }
+}
 
 /* List styles */
 li {
@@ -244,7 +259,7 @@ table td:first-child {
 table td:first-child small {
     display: block;
     font-size: var(--pluto-small-size);
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
 }
 
 /* A mark answers yes or no in a cell: a check, or a quieter dash. */
@@ -264,7 +279,7 @@ table .docs-mark--no {
 
 @media (prefers-color-scheme: dark) {
     table .docs-mark--no {
-        color: var(--pluto-gray-l8);
+        color: var(--site-muted-color);
     }
 }
 
@@ -301,7 +316,7 @@ table thead th {
     font-size: var(--pluto-small-size);
     line-height: var(--pluto-small-line-height);
     font-weight: 500;
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
 }
 
 table thead tr {

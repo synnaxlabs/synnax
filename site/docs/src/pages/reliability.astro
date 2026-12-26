@@ -217,7 +217,7 @@ const skipped = Object.entries(
                         </Text.Text>
                         <Text.Text
                             level="small"
-                            color={8}
+                            color="var(--site-muted-color)"
                             className="reliability-note-detail"
                         >
                             {run.manual_note}
@@ -236,7 +236,7 @@ const skipped = Object.entries(
                         </Text.Text>
                         <Text.Text
                             level="small"
-                            color={8}
+                            color="var(--site-muted-color)"
                             className="reliability-note-detail"
                         >
                             <span>
@@ -257,7 +257,11 @@ const skipped = Object.entries(
                         </Text.Text>
                     </Flex.Box>
                 )}
-                <Text.Text level="small" color={8} className="reliability-prose">
+                <Text.Text
+                    level="small"
+                    color="var(--site-muted-color)"
+                    className="reliability-prose"
+                >
                     <span>
                         Tested {date} in CI run <a href={run.url}>#{run.id}</a>
                     </span>
@@ -282,7 +286,13 @@ const skipped = Object.entries(
                         style={{ gridColumn: `span ${span}` }}
                     >
                         <Flex.Box x justify="between" align="center">
-                            <Text.Text level="h4" x gap="medium" align="center">
+                            <Text.Text
+                                level="h4"
+                                aria-level={3}
+                                x
+                                gap="medium"
+                                align="center"
+                            >
                                 <span class="reliability-badge">
                                     <TileIcon />
                                 </span>
@@ -298,7 +308,7 @@ const skipped = Object.entries(
                         <Subsystems product={p} />
                         <Text.Text
                             level="small"
-                            color={8}
+                            color="var(--site-muted-color)"
                             className="reliability-footer"
                         >
                             {footer(p)}
@@ -557,7 +567,7 @@ const skipped = Object.entries(
     .reliability-skipped-list a:last-child {
         justify-self: end;
         white-space: nowrap;
-        color: var(--pluto-gray-l8);
+        color: var(--site-muted-color);
     }
 
     .reliability-skipped {

@@ -26,10 +26,20 @@ const { title, description, action, href, primary = false } = Astro.props;
     <span class="docs-choice__icon">
         <slot name="icon" />
     </span>
-    <Text.Text level="h5" weight={500} color={11} className="docs-choice__title">
+    <Text.Text
+        level="h5"
+        aria-level={2}
+        weight={500}
+        color={11}
+        className="docs-choice__title"
+    >
         {title}
     </Text.Text>
-    <Text.Text level="p" color={8} className="docs-choice__description">
+    <Text.Text
+        level="p"
+        color="var(--site-muted-color)"
+        className="docs-choice__description"
+    >
         {description}
     </Text.Text>
     <Button.Button

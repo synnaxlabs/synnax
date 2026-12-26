@@ -23,7 +23,7 @@
     font-family: var(--pluto-code-font-family);
     font-size: var(--pluto-small-size);
     line-height: 1;
-    color: var(--pluto-gray-l8);
+    color: var(--site-muted-color);
     user-select: none;
 }
 
