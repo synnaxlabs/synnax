@@ -80,6 +80,8 @@ pub enum Change {
     /// Installs the update that waits now.
     ResumeUpdate,
     CancelUpdate,
+    /// Lets the Core install the version that failed again.
+    RetryUpdate,
     /// Undoes the last update.
     GoBack,
     /// Sets the first password. The password itself is never a part of a change, because

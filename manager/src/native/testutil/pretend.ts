@@ -114,6 +114,7 @@ export const pretendUpdate = (
   step: "install",
   whenIdle: false,
   undo: false,
+  refused: false,
   process: 512,
   started: ago(TimeSpan.seconds(40)),
   updated: TimeStamp.now(),
@@ -304,6 +305,19 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           step: "restore",
           error:
             "the new Core did not start: failed to open the engine: too many open files",
+        }),
+      },
+    }),
+  update_refused: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          refused: true,
+          error:
+            "Update to Core 0.64.0 failed. Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
         }),
       },
     }),

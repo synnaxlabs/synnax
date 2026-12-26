@@ -34,6 +34,8 @@ export const changeZ = z.discriminatedUnion("type", [
   /** Installs the update that waits now. */
   z.object({ type: z.literal("resume_update") }),
   z.object({ type: z.literal("cancel_update") }),
+  /** Lets the Core install the version that failed again. */
+  z.object({ type: z.literal("retry_update") }),
   /** Undoes the last update. */
   z.object({ type: z.literal("go_back") }),
   /**
@@ -68,6 +70,7 @@ const FAILURES: Record<Change["type"], string> = {
   update_file: "Failed to update the Core",
   resume_update: "Failed to update the Core",
   cancel_update: "Failed to cancel the update",
+  retry_update: "Failed to allow the version again",
   go_back: "Failed to go back",
   setup: "Failed to set the password",
   uninstall: "Failed to uninstall the Core",

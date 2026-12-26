@@ -55,6 +55,7 @@ describe("snapshot", () => {
       { type: "update_file", whenIdle: false },
       { type: "resume_update" },
       { type: "cancel_update" },
+      { type: "retry_update" },
       { type: "go_back" },
       { type: "setup" },
       { type: "uninstall" },

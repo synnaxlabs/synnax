@@ -148,6 +148,7 @@ fn line(change: Change, held: bool) -> String {
         }
         Change::ResumeUpdate => "update-resume".to_owned(),
         Change::CancelUpdate => "update-cancel".to_owned(),
+        Change::RetryUpdate => "update-retry".to_owned(),
         Change::GoBack => "undo".to_owned(),
         Change::Setup => "setup".to_owned(),
         Change::Uninstall => "uninstall".to_owned(),
@@ -171,6 +172,7 @@ fn answer_timeout(change: Change) -> Option<Duration> {
         | Change::SetConsoleUpdates { .. }
         | Change::Log
         | Change::SupportFile
+        | Change::RetryUpdate
         | Change::Setup
         | Change::Uninstall => Some(ANSWER_TIMEOUT),
         Change::Update { .. }

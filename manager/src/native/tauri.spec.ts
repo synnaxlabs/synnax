@@ -87,6 +87,7 @@ describe("Native.tauri", () => {
       step: "install",
       when_idle: false,
       undo: false,
+      refused: false,
       process: 512,
       started: String(STARTED),
       updated: String(STARTED),

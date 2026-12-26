@@ -209,11 +209,19 @@ export const Updates = ({ onAsk }: UpdatesProps): ReactElement => {
   );
 };
 
-/** Says that the last update failed, and why. Empty when it did not. */
+/**
+ * Says that the last update failed, and why, and allows a version again that the Core
+ * refuses since then. Empty when the update did not fail.
+ */
 export const UpdateFailure = (): ReactElement | null => {
   const { dismissUpdate } = Native.useBridge();
   const { update } = Native.useCore();
   if (update?.phase !== "failed") return null;
+  const dismiss = (
+    <Button.Button size="tiny" onClick={dismissUpdate}>
+      Dismiss
+    </Button.Button>
+  );
   return (
     <Group>
       <Line
@@ -227,9 +235,7 @@ export const UpdateFailure = (): ReactElement | null => {
         <Text.Text level="small" color={9}>
           {Core.formatTime(update.updated)}
         </Text.Text>
-        <Button.Button size="tiny" onClick={dismissUpdate}>
-          Dismiss
-        </Button.Button>
+        {!update.refused && dismiss}
       </Line>
       <Text.Text
         level="small"
@@ -239,6 +245,20 @@ export const UpdateFailure = (): ReactElement | null => {
       >
         {strings.completeSentence(update.error ?? "")}
       </Text.Text>
+      {update.refused && (
+        <>
+          <Text.Text level="small" color={9} overflow="wrap">
+            The Core put the data back. Fix the cause before you install {update.to}{" "}
+            again.
+          </Text.Text>
+          <Line>
+            <Change.Button size="tiny" change={{ type: "retry_update" }}>
+              Allow {update.to} again
+            </Change.Button>
+            {dismiss}
+          </Line>
+        </>
+      )}
     </Group>
   );
 };

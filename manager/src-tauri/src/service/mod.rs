@@ -159,6 +159,7 @@ pub mod testutil {
             Change::UpdateFile { when_idle: true },
             Change::ResumeUpdate,
             Change::CancelUpdate,
+            Change::RetryUpdate,
             Change::GoBack,
             Change::Setup,
             #[cfg(target_os = "macos")]

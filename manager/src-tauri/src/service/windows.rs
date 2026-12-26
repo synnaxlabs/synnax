@@ -270,6 +270,7 @@ fn command(change: Change) -> String {
         }
         Change::ResumeUpdate => "update resume".to_owned(),
         Change::CancelUpdate => "update cancel".to_owned(),
+        Change::RetryUpdate => "update retry".to_owned(),
         // The window asked what the command would ask.
         Change::GoBack => "update undo --yes".to_owned(),
         Change::Setup => "service setup".to_owned(),

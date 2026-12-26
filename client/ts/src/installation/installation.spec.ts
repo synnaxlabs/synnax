@@ -52,6 +52,7 @@ const UPDATE: installation.Update = {
   step: "download",
   whenIdle: false,
   undo: false,
+  refused: false,
   process: 412,
   started: TimeStamp.now(),
   updated: TimeStamp.now(),

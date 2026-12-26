@@ -670,6 +670,24 @@ describe("Window", () => {
       );
       expect(screen.getByText("Failed to update to 0.64.0")).toBeTruthy();
       expect(screen.getByText("The disk is full.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
+      fireEvent.click(button("Dismiss"));
+      expect(dismissUpdate).toHaveBeenCalledOnce();
+    });
+
+    it("should allow a version again that the Core refuses", () => {
+      const update = pretendUpdate({
+        phase: "failed",
+        refused: true,
+        error: "the Driver does not load",
+      });
+      const { change, dismissUpdate } = renderWindow(
+        pretendSnapshot("running", { snapshot: { update } }),
+      );
+      expect(screen.getByText("The Driver does not load.")).toBeTruthy();
+      expect(screen.getByText(/^The Core put the data back\./)).toBeTruthy();
+      fireEvent.click(button(/^Allow 0\.64\.0 again/));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type: "retry_update" });
       fireEvent.click(button("Dismiss"));
       expect(dismissUpdate).toHaveBeenCalledOnce();
     });
