@@ -55,7 +55,7 @@ import {
 import { Row } from "@/table/Row";
 import { useSelect } from "@/table/select";
 import { Selection } from "@/table/selection";
-import { scale } from "@/table/sizing";
+import { scale, type Sized } from "@/table/sizing";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
@@ -102,6 +102,10 @@ const displacedCells = (
 // indicators take no part, so the cells keep their place when they show or hide.
 const centerOffset = (space: number, cells: number, indicatorSize: number): number =>
   Math.max(0, Math.floor((space - cells) / 2) - indicatorSize);
+
+// useSizes is a hook because the compiler caches a hook's result, which keeps the rows
+// from rendering on each change of the selection.
+const useSizes = (items: Sized[]): number[] => items.map(({ size }) => size);
 
 // arrange returns the items in the order that a move in progress gives them.
 const arrange = <T,>(items: T[], move: Move.Plan | null): T[] =>
@@ -175,11 +179,11 @@ export const Table = ({
   const formats = useFormats({ key });
   const gridlines = useGridlines({ key });
   const { sizes } = Theming.use();
-  const strokeOptions = {
-    gridlines: gridlines === "always" || (gridlines === "editing" && editable),
+  const drawsGrid = gridlines === "always" || (gridlines === "editing" && editable);
+  const strokes = Borders.construct(formats, {
+    gridlines: drawsGrid,
     indicators: showIndicators,
-  };
-  const strokes = Borders.construct(formats, strokeOptions);
+  });
   const bottomInsets = Borders.bottomInsets(strokes);
   const corners = Borders.corners(strokes, {
     indicators: showIndicators,
@@ -334,9 +338,9 @@ export const Table = ({
   const consumeRowMoved = rowMove.consumeMoved;
   const consumeColMoved = colMove.consumeMoved;
 
-  const rowSizes = rows.map((r) => r.size);
+  const rowSizes = useSizes(rows);
   const totalRow = math.sum(rowSizes);
-  const colSizes = columns.map((c) => c.size);
+  const colSizes = useSizes(columns);
   const totalCol = math.sum(colSizes);
   const rowShifts = rowMove.move == null ? undefined : Move.shifts(rows, rowMove.move);
   const colShifts =
@@ -347,7 +351,11 @@ export const Table = ({
   const drawnRows = arrange(rowSizes, movedRows);
   const drawnCols = arrange(colSizes, movedCols);
   const drawnFormats = arrangeCells(arrange(formats, movedRows), movedCols);
-  const drawnStrokes = Borders.construct(drawnFormats, strokeOptions);
+  // An object shared with the lines above would render every row again.
+  const drawnStrokes = Borders.construct(drawnFormats, {
+    gridlines: drawsGrid,
+    indicators: showIndicators,
+  });
   // The canvas does not slide, so value cells a move displaces draw nothing until it
   // ends.
   const hidden = displacedCells(rows, rowShifts, colShifts);
@@ -365,7 +373,7 @@ export const Table = ({
   };
 
   // A drag on the edge of one of several selected rows or columns resizes all of them.
-  // Both read the table at the press, so a new selection renders no row again.
+  // Both read the table at the press, so a new selection makes no new handlers.
   const handleRowResizeStart = (rowKey: string) => {
     const start = rowsRef.current;
     const selected = fullySelectedRows(start, selectedRef.current);
@@ -454,6 +462,7 @@ export const Table = ({
         <>
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
           <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+          <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selection.selectAll} />
           {/* Erase keys act only from the table, so Delete elsewhere in the tab cannot
           wipe cells. */}
           {selected.length > 0 && (
@@ -464,12 +473,6 @@ export const Table = ({
               />
             </Shortcut.Area>
           )}
-          <Shortcut.Area active keysActive={tableHasFocus}>
-            <Shortcut.Handler
-              command={SELECT_ALL_COMMAND}
-              onRun={selection.selectAll}
-            />
-          </Shortcut.Area>
         </>
       )}
       <div

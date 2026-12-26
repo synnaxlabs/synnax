@@ -77,7 +77,6 @@ export const Row = memo(
       cellXs.push(xCursor);
       xCursor += columns[i];
     }
-    // Only the values are stable: each render of the table makes a new corners object.
     const { topLeft, topRight, bottomLeft, bottomRight } = corners;
     const top = index === 0;
     const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
