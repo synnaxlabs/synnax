@@ -20,7 +20,6 @@ import { type ReactElement, useRef } from "react";
 import type { SelectionProps } from "@/feature/table/Format";
 import { MultiEdit } from "@/platform/multiedit";
 
-const BOUNDS = { lower: table.MIN_CELL_DIM, upper: Infinity };
 // A twentieth of the default drag speed sideways, and a quarter of it up or down.
 const DRAG_SCALE = { x: 0.5, y: 0.25 };
 
@@ -91,9 +90,9 @@ const SizeField = ({
             dragRef.current = null;
           }}
           endContent="px"
+          // The Core and the client keep the smallest size. A bound here would move a
+          // drag from Mixed, which starts at zero.
           integer
-          // A drag from Mixed starts at zero, which a bound would move.
-          bounds={shown == null ? undefined : BOUNDS}
           dragScale={DRAG_SCALE}
         />
         {onFit != null && (

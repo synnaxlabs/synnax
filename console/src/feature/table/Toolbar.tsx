@@ -310,7 +310,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (timeouts.length > 0 || precisions.length > 0) tabs.push("telemetry");
   const reach = ({ length }: unknown[]): ReactElement => (
-    <MultiEdit.Reach count={length} total={cellKeys.length} />
+    <MultiEdit.Reach count={length} total={cellsByKey.size} />
   );
   return (
     <Properties.Tabs tabs={tabs} {...tabProps}>
