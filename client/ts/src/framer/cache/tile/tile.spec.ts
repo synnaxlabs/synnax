@@ -53,6 +53,7 @@ const createReader = (
   const calls: Call[] = [];
   const store = new cacheStore.Store({ budget, staleThreshold, now });
   const reduced = cacheReader.createReduced({
+    paired: true,
     batchDebounce: TimeSpan.milliseconds(5),
     readRemote: async (tr, keys, reduction) => {
       calls.push({ tr, keys, reduction });

@@ -126,7 +126,11 @@ const createPlot = (
     batchDebounce: DEBOUNCE,
     now,
   });
-  const reduced = cacheReader.createReduced({ readRemote, batchDebounce: DEBOUNCE });
+  const reduced = cacheReader.createReduced({
+    readRemote,
+    batchDebounce: DEBOUNCE,
+    paired: true,
+  });
   const tiles = new cacheTile.Reader({ reduced, store, now });
   const streamer = new cacheStreamer.Multiplexed({
     store,

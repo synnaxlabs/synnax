@@ -21,6 +21,12 @@ export interface SharedProps<Q> {
   /** Reads the channels from the Core as the request asks. */
   read: (request: Q, keys: channel.Key[]) => Promise<Frame>;
   /**
+   * True when the requests that share a read need one group size, as channels drawn as
+   * a pair do. After a refusal, those that pass alone then share a read again.
+   * @default false
+   */
+  paired?: boolean;
+  /**
    * Window in which requests with one id merge into one read.
    * @default TimeSpan.milliseconds(50)
    */
@@ -29,17 +35,24 @@ export interface SharedProps<Q> {
 
 /**
  * Reads frames from the Core, where requests with one id share a read. When the Core
- * refuses a read of several requests, each one that fails alone gets its own error, and
- * the others share a read again, so channels drawn as a pair share one group size. When
- * every request passes alone, all of them reject with the error of the shared read.
+ * refuses a read of several requests, each one reads again alone and gets its own
+ * result. In a paired reader only a request that fails alone does. The others share a
+ * read again, or all reject with the error of the shared read when none fails alone.
  */
 export class Shared<Q extends { keys: channel.Key[] }> {
   private readonly readRemote: SharedProps<Q>["read"];
+  private readonly paired: boolean;
   private readonly batcher: scheduler.Batcher<Q, Frame>;
   private closed = false;
 
-  constructor({ id, read, batchDebounce = DEFAULT_BATCH_DEBOUNCE }: SharedProps<Q>) {
+  constructor({
+    id,
+    read,
+    paired = false,
+    batchDebounce = DEFAULT_BATCH_DEBOUNCE,
+  }: SharedProps<Q>) {
     this.readRemote = read;
+    this.paired = paired;
     this.batcher = new scheduler.Batcher({
       interval: batchDebounce,
       exec: async (entries) => {
@@ -68,6 +81,10 @@ export class Shared<Q extends { keys: channel.Key[] }> {
       const rejectAll = (): void => entries.forEach(({ reject }) => reject(err));
       const requests = [...Map.groupBy(entries, ({ req }) => req.keys.join()).values()];
       if (requests.length === 1 || isConnectionError(err)) return rejectAll();
+      if (!this.paired) {
+        await Promise.all(requests.map(async (r) => await this.fetch(r)));
+        return;
+      }
       const alone = await Promise.allSettled(
         requests.map(async (r) => await this.load(r)),
       );

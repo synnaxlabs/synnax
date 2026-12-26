@@ -117,6 +117,7 @@ export class Feed {
   private readonly reader: reader.Reader;
   private readonly streamer: cacheStreamer.Multiplexed;
   private readonly tiles: tile.Reader;
+  private readonly pairs: reader.Reduced;
   private readonly reduced: reader.Reduced;
   private readonly recordings: video.Recordings;
   private readonly store: store.Store;
@@ -163,8 +164,10 @@ export class Feed {
       fetchTimeout,
       now,
     });
-    this.reduced = reader.createReduced({ readRemote, batchDebounce, fetchTimeout });
-    this.tiles = new tile.Reader({ reduced: this.reduced, store: this.store, now });
+    const reducedProps = { readRemote, batchDebounce, fetchTimeout };
+    this.reduced = reader.createReduced(reducedProps);
+    this.pairs = reader.createReduced({ ...reducedProps, paired: true });
+    this.tiles = new tile.Reader({ reduced: this.pairs, store: this.store, now });
     this.recordings = new video.Recordings({
       readRemote,
       retrieveChannels,
@@ -326,6 +329,7 @@ export class Feed {
     await this.streamer.close();
     await this.reader.close();
     this.reduced.close();
+    this.pairs.close();
     await this.recordings.close();
     this.joins.close();
     this.store.close();

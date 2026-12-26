@@ -25,7 +25,12 @@ import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
-import { UnexpectedError, UnsupportedError, ValidationError } from "@/index";
+import {
+  NotFoundError,
+  UnexpectedError,
+  UnsupportedError,
+  ValidationError,
+} from "@/index";
 import { SyntheticCore, type SyntheticCoreProps } from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
@@ -531,6 +536,87 @@ describe("Feed.subscribe", () => {
       } finally {
         release();
         stop();
+        sub.close();
+        await feed.close();
+      }
+    });
+  });
+
+  describe("shared reads", () => {
+    const window = staticWindow({ start: START, end: START.add(TimeSpan.minutes(5)) });
+
+    // A channel can be created between the shared read and the reads alone.
+    it.each<[string, Omit<framer.SubscribeRequest, "keys">]>([
+      [
+        "points",
+        { window, limit: { variant: "points", count: 50, aggregation: "average" } },
+      ],
+      ["latest", { limit: { variant: "latest", count: 5 } }],
+    ])(
+      "should load the %s of each channel when only their shared read fails",
+      async (_, request) => {
+        const core = createCore({ channels: 2 });
+        const keys = core.data.map(({ key }) => key);
+        let refused = 0;
+        const refuse = (read: channel.Key[]): void => {
+          if (read.length === 1) return;
+          refused++;
+          throw new NotFoundError("channel not found");
+        };
+        const feed = core.openFeed({
+          ...OPTIONS,
+          batchDebounce: TimeSpan.milliseconds(50),
+          readRemote: async (tr, keys, reduction) => {
+            refuse(keys);
+            return await core.readTimed(tr, keys, reduction);
+          },
+          readLatest: async (keys, count, tr) => {
+            refuse(keys);
+            return await core.readLatestTimed(keys, count, tr);
+          },
+        });
+        const subs = keys.map((key) =>
+          feed.subscribe({ ...request, keys: [key] } as framer.SubscribeRequest),
+        );
+        try {
+          for (const [i, sub] of subs.entries()) {
+            const [first] = await loaded(sub, keys[i]);
+            expect(first.length).toBeGreaterThan(0);
+          }
+          expect(refused).toBeGreaterThan(0);
+        } finally {
+          subs.forEach((sub) => sub.close());
+          await feed.close();
+        }
+      },
+    );
+
+    it("should read the tiles of the other channels together when one fails", async () => {
+      const core = createCore({ channels: 3 });
+      const [a, bad, b] = core.data.map(({ key }) => key);
+      const reads: string[] = [];
+      const feed = core.openFeed({
+        ...OPTIONS,
+        batchDebounce: TimeSpan.milliseconds(50),
+        readRemote: async (tr, keys, reduction) => {
+          if (reduction != null) reads.push(keys.toSorted().join());
+          if (keys.includes(bad)) throw new NotFoundError("channel not found");
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const sub = feed.subscribe({
+        keys: [a, bad, b],
+        window,
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
+      });
+      try {
+        // A plot reads the tiles that a call of value finds missing, so each poll asks
+        // for all three channels.
+        await expect
+          .poll(() => [a, bad, b].map((key) => sub.value(key).status.variant), POLL)
+          .toEqual(["success", "error", "success"]);
+        expect(reads).toContain([a, b].toSorted().join());
+      } finally {
         sub.close();
         await feed.close();
       }

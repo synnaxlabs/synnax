@@ -33,7 +33,7 @@ export type Reduced = Shared<ReducedRequest>;
 
 export interface ReducedProps extends Pick<
   SharedProps<ReducedRequest>,
-  "batchDebounce"
+  "batchDebounce" | "paired"
 > {
   /** Reads reduced ranges from the Core. */
   readRemote: Remote;
@@ -49,10 +49,12 @@ export interface ReducedProps extends Pick<
 export const createReduced = ({
   readRemote,
   batchDebounce,
+  paired,
   fetchTimeout = DEFAULT_FETCH_TIMEOUT,
 }: ReducedProps): Reduced =>
   new Shared({
     batchDebounce,
+    paired,
     id: ({ range, pointLimit, aggregation }) =>
       `${range.start.valueOf()}/${range.end.valueOf()}/${pointLimit}/${aggregation}`,
     read: async ({ range, pointLimit, aggregation }, keys) =>
