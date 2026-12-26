@@ -53,7 +53,8 @@ const measure = (el: HTMLElement, root: HTMLElement): box.Box => {
 export interface UseCanvasBoxReturn<E extends HTMLElement> {
   /** ref takes the element to measure. */
   ref: RefCallback<E>;
-  /** box is the element's content box in diagram coordinates. Empty before mount. */
+  /** box is the element's content box in diagram coordinates. Empty until the browser
+   * lays the element out. */
   box: box.Box;
 }
 
@@ -95,8 +96,8 @@ export const useCanvasBox = <E extends HTMLElement>(
     disconnectRef.current = () => observer.disconnect();
   };
   useLayoutEffect(() => {
-    // The observer reports the first box once every symbol has drawn. A read here would
-    // lay the page out once per symbol.
+    // The observer reports the first box once every symbol has drawn. A read on mount
+    // would lay the page out once per symbol.
     if (layoutRef.current === layout) return;
     layoutRef.current = layout;
     updateRef.current?.();
