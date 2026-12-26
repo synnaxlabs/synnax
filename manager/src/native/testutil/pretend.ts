@@ -326,7 +326,7 @@ const SCENES: Record<string, () => Core.Snapshot> = {
           step: "restore",
           refused: true,
           error:
-            "Update to Core 0.64.0 failed. Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
+            "Core 0.63.0 runs again. Cause: the Core did not start: the license does not cover this version",
         }),
       },
     }),

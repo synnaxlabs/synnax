@@ -50,8 +50,11 @@ export const canAsk = (question: Question, snapshot: Snapshot): boolean => {
       return connections?.otherComputers === false;
     case "other_computers_off":
       return connections?.otherComputers === true;
-    case "update":
-      return canUpdate(snapshot) && latest != null;
+    case "update": {
+      // The Core refuses this version until an administrator allows it again.
+      const refused = update?.refused === true && update.to === latest;
+      return canUpdate(snapshot) && latest != null && !refused;
+    }
     case "update_file":
       return canUpdate(snapshot);
     case "resume_update":

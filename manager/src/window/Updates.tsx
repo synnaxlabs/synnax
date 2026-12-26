@@ -86,7 +86,7 @@ const Offer = ({ onAsk }: UpdatesProps): ReactElement | null => {
         Update to {latest}
       </Button.Button>
     );
-  if (Core.canAsk("go_back", core))
+  if (latest == null && Core.canAsk("go_back", core))
     return (
       <Button.Button size="tiny" disabled={waiting} onClick={() => onAsk("go_back")}>
         Go back to {state?.goBack?.version}

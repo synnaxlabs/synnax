@@ -275,6 +275,26 @@ describe("questions", () => {
       expect(Core.canAsk("update_file", pretendSnapshot("held"))).toBe(false);
     });
 
+    it("should not offer a version that the Core refuses, only a newer one", () => {
+      const update = pretendUpdate({ phase: "failed", refused: true });
+      const offers = (question: Core.Question, latest: string): boolean =>
+        Core.canAsk(
+          question,
+          pretendSnapshot("running", { snapshot: { update, latest } }),
+        );
+      expect(offers("update", "0.64.0")).toBe(false);
+      expect(offers("update", "0.64.1")).toBe(true);
+      expect(offers("update_file", "0.64.0")).toBe(true);
+    });
+
+    it("should offer a version again that failed but is not refused", () => {
+      const update = pretendUpdate({ phase: "failed" });
+      const snapshot = { update, latest: "0.64.0" };
+      expect(Core.canAsk("update", pretendSnapshot("running", { snapshot }))).toBe(
+        true,
+      );
+    });
+
     it("should offer to install an update now only while it waits", () => {
       const update = pretendUpdate({ phase: "waiting" });
       const waiting = pretendSnapshot("running", { snapshot: { update } });

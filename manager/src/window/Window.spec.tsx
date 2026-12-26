@@ -717,6 +717,30 @@ describe("Window", () => {
     });
   });
 
+  describe("a version that the Core refuses", () => {
+    const refusing = (latest: string): Core.Snapshot =>
+      pretendSnapshot("running", {
+        state: { goBack: PRETEND_GO_BACK },
+        snapshot: {
+          latest,
+          update: pretendUpdate({ phase: "failed", refused: true, error: "raw" }),
+        },
+      });
+
+    it("should offer no update to it, and no older version instead", () => {
+      renderWindow(refusing("0.64.0"));
+      expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Go back/ })).toBeNull();
+    });
+
+    it("should offer a newer version", () => {
+      renderWindow(refusing("0.64.1"));
+      expect(button(/^Update to 0\.64\.1/)).toBeTruthy();
+      expect(button(/^Allow 0\.64\.0 again/)).toBeTruthy();
+    });
+  });
+
   describe("title bar", () => {
     it("should leave the window buttons to macOS", () => {
       renderWindow(pretendSnapshot(), "macos");
