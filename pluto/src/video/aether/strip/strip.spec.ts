@@ -143,7 +143,7 @@ describe("video/aether/strip", () => {
     it("should follow now again at its first span", () => {
       const first = age(0);
       s.show(new TimeRange(ago(8), ago(1)), NOW);
-      s.showNow();
+      s.followNow();
       expect([age(0), age(WIDTH)]).toEqual([first, 0]);
     });
 
@@ -151,7 +151,7 @@ describe("video/aether/strip", () => {
       s.zoom(WIDTH, WIDTH, 2, NOW);
       const zoomed = age(0);
       s.pan(-WIDTH, WIDTH, NOW);
-      s.showNow();
+      s.followNow();
       expect([age(0), age(WIDTH)]).toEqual([zoomed, 0]);
     });
   });

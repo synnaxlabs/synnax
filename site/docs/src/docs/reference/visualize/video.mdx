@@ -36,8 +36,9 @@ Click <Icon.Pause /> (**Pause video**) or press **H** to hold the picture. To pl
 from there, click <Icon.Play /> or press **H** again. When the channel stores no video,
 the view returns to live instead.
 
-Pause and playback apply only to your screen. Other people keep the live picture, and a
-view always opens live.
+Pause and playback apply only to your screen, and the view does not save them. Other
+people keep the live picture. A view opens live, unless it has a
+[range](#open-at-a-range).
 
 <Divider.Divider x />
 
@@ -63,6 +64,21 @@ reaches a camera that still records goes on live.
 
 <Divider.Divider x />
 
+## Open at a range
+
+Give the view a [range](/reference/ranges) to open it at a recorded operation, not at
+the live picture.
+
+1. Press **V** to open the component toolbar.
+2. In the **Range** field, select a range.
+
+The view opens paused at the start of the range, and the time strip shows all of it. For
+a range longer than 12 hours, the strip shows the first 12. Click **Live** to watch the
+camera until you open the view again. To always open live, select **Live** in the
+**Range** field.
+
+<Divider.Divider x />
+
 ## Read the state of the picture
 
 | The view shows                    | Meaning                                                                                |
@@ -73,6 +89,8 @@ reaches a camera that still records goes on live.
 | A time                            | The view plays back recorded video, or is paused in it.                                |
 | Not recorded                      | The channel stores no video for this time.                                             |
 | Deleted channel                   | The channel of the view was deleted. Select another one in the component toolbar.      |
+| Deleted range                     | The range of the view was deleted. Select another one, or **Live**.                    |
+| Unavailable range                 | The range did not load. Check that you can read ranges.                                |
 | This computer does not play H.265 | The computer or the browser cannot decode H.265. Set the camera to H.264.              |
 | This browser does not play video  | The browser has no video decoder. Update it, or use the desktop Console.               |
 | Video needs a secure connection   | The browser Console is open over HTTP. Open it over HTTPS, or use the desktop Console. |

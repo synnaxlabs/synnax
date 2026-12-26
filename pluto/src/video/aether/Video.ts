@@ -173,7 +173,7 @@ export class Video
     });
     if (!deep.equal(s.range, i.range)) {
       i.range = s.range;
-      if (s.range == null) i.strip.showNow();
+      if (s.range == null) i.strip.followNow();
       else i.strip.show(s.range, this.now);
     }
     i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
@@ -228,7 +228,7 @@ export class Video
   }
 
   live(): void {
-    this.internal.strip.showNow();
+    this.internal.strip.followNow();
     this.player.live();
   }
 
@@ -357,8 +357,7 @@ export class Video
     const age = end?.span(position);
     // A seek to a recorded time shows the picture before it until it lands.
     const gap =
-      shared.recorded &&
-      (landed || !recorded.some((tr) => tr.contains(position))) &&
+      (landed || (shared.recorded && !recorded.some((tr) => tr.contains(position)))) &&
       (age == null || age.nanoseconds > this.state.stalenessTimeout);
     // A picture shows until the next one, so a paused view gives the time of its
     // picture.

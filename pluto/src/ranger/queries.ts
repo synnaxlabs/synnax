@@ -130,8 +130,8 @@ export const { use, useEnsure, useTombstone, createSelector, useResult } =
   });
 
 /**
- * @returns the text to show in place of the range when the Core deleted it or the user
- * cannot read it.
+ * @returns the text to show in place of a range that the Core deleted or that does not
+ * load, as when the user cannot read it.
  */
 export const missingText = (result: Flux.Result<ranger.Range>): string | undefined => {
   if (Flux.isDeleted(result)) return "Deleted range";

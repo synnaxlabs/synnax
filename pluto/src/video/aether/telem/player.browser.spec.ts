@@ -178,6 +178,26 @@ describe("PlayVideo", () => {
       await expect.poll(shown).toBe(2);
     });
 
+    it("should read nothing more once it closes before its picture lands", async () => {
+      camera.record(START, film());
+      const subscribe = vi.spyOn(client.feed, "subscribe");
+      open(5);
+      player.value();
+      player.cleanup();
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      expect(subscribe).toHaveBeenCalledOnce();
+    });
+
+    it("should play on from its picture before it knows what is recorded", async () => {
+      camera.record(START, film());
+      client.timesWithData = async () => await new Promise(() => {});
+      open(3);
+      await expect.poll(shown).toBe(3);
+      player.play();
+      expect(player.playing).toBe(true);
+      await expect.poll(shown).toBe(7);
+    });
+
     it("should show no picture at a start with none before it", async () => {
       camera.record(at(50), film());
       open(10);

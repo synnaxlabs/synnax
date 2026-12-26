@@ -214,8 +214,10 @@ export class PlayVideo
 
   play(): void {
     if (this.position == null || this.playing) return;
-    // With nothing recorded, a pause only held the live picture.
-    if (this.recorded.length === 0) return this.live();
+    // The recorded time ranges can load after the picture. With neither, a pause only
+    // held the live picture.
+    if (this.recorded.length === 0 && this.picture == null && !this.seeking)
+      return this.live();
     this.playing = true;
     this.observer.notify();
     this.roll();
@@ -262,7 +264,7 @@ export class PlayVideo
     this.held = held;
     if (this.open) this.stored.setOpen(!held);
     if (held) this.halt();
-    else if (this.open && this.waiting) void this.work();
+    else if (this.waiting) void this.work();
     else this.roll();
   }
 
@@ -309,9 +311,9 @@ export class PlayVideo
   // pictures even when they come slower than the pointer moves. The steps that wait
   // become one move, so a held key stops when it is released.
   private async work(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || !this.open) return;
     this.busy = true;
-    while (this.waiting)
+    while (this.open && this.waiting)
       try {
         const { target, steps } = this;
         if (target == null) {

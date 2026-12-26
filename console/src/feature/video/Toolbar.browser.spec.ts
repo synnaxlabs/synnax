@@ -87,6 +87,19 @@ describe("Video toolbar", () => {
     expect(await screen.findByText("Live")).toBeTruthy();
   });
 
+  it("should list Live under the ranges, and go back to it", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("fire"),
+      timeRange: TimeStamp.now().spanRange(TimeSpan.HOUR),
+    });
+    const { key } = await renderVideo(Toolbar, { video: { range: range.key } });
+    fireEvent.click(await screen.findByText(range.name));
+    fireEvent.click(await screen.findByRole("option", { name: "Live" }));
+    await waitFor(async () =>
+      expect((await createTestClient().videos.retrieve(key)).range).toBeUndefined(),
+    );
+  });
+
   it("should list the newest range first", async () => {
     // Later than the ranges of every other spec, so they fill the top of the list.
     const start = TimeStamp.now().add(TimeSpan.days(20_000));

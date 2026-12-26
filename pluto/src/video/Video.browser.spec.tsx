@@ -53,6 +53,9 @@ const DragSource = ({ channelKey }: { channelKey: channel.Key }): ReactElement =
   );
 };
 
+const createStoredChannel = async (): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType: DataType.VIDEO });
+
 const createChannel = async (
   dataType: DataType = DataType.VIDEO,
 ): Promise<channel.Channel> =>
@@ -173,7 +176,7 @@ describe("Video", () => {
       );
 
     it("should open at the start of the range, and span it", async () => {
-      const { key: channel } = await createChannel();
+      const { key: channel } = await createStoredChannel();
       const range = await createRange();
       const { key } = await createVideo(channel, range.key);
       await renderVideo(key);
@@ -186,7 +189,7 @@ describe("Video", () => {
     });
 
     it("should say that the Core deleted the range, until it is restored", async () => {
-      const { key: channel } = await createChannel();
+      const { key: channel } = await createStoredChannel();
       const range = await createRange();
       const { key } = await createVideo(channel, range.key);
       await renderVideo(key);
@@ -202,8 +205,16 @@ describe("Video", () => {
       expect(screen.queryByText("Deleted range")).toBeNull();
     });
 
-    it("should show no live video for a range that this Core does not hold", async () => {
+    it("should say that a channel that stores nothing has no recording", async () => {
       const { key: channel } = await createChannel();
+      const { key } = await createVideo(channel, (await createRange()).key);
+      await renderVideo(key);
+      expect(await screen.findByText("Not recorded")).toBeTruthy();
+      expect(streams()).toEqual([]);
+    });
+
+    it("should show no live video for a range that this Core does not hold", async () => {
+      const { key: channel } = await createStoredChannel();
       const { key } = await createVideo(channel, uuid.create());
       await renderVideo(key);
       expect(await screen.findByText("Deleted range")).toBeTruthy();
@@ -211,7 +222,7 @@ describe("Video", () => {
     });
 
     it("should show no live video for a range that the user cannot read", async () => {
-      const ch = await createChannel();
+      const ch = await createStoredChannel();
       const { key } = await createVideo(ch.key, (await createRange()).key);
       await connect(
         await createTestClientWithPolicy(client, {

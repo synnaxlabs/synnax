@@ -73,6 +73,7 @@ export const Video = ({
     },
   });
 
+  const missingRange = Ranger.missingText(rangeResult);
   let message: string | undefined;
   if (channel == null) message = "No channel";
   else if (Flux.isDeleted(result)) message = Channel.DELETED_TEXT;
@@ -82,7 +83,9 @@ export const Video = ({
     !result.data.dataType.equals(DataType.VIDEO)
   )
     message = `${result.data.name} holds no video`;
-  else message = Ranger.missingText(rangeResult);
+  else if (missingRange != null) message = missingRange;
+  // The Core refuses a read of a channel that stores nothing.
+  else if (range != null && result.data?.virtual === true) message = "Not recorded";
   const notice =
     message == null ? undefined : (
       <Status.Summary center level="h3" variant="disabled" hideIcon message={message} />

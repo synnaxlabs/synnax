@@ -23,6 +23,7 @@ const MAX_SPAN = TimeSpan.hours(12);
 const START_SPAN = TimeSpan.minutes(6);
 // A window that ends this close to now, as a part of its span, follows now.
 const FOLLOW = 0.01;
+// The room at each end of a time range, as a part of its span.
 const MARGIN = 0.03;
 // A press this close to the end of a window that follows now returns to live.
 const LIVE_SNAP = 8;
@@ -124,7 +125,7 @@ export class Strip {
   }
 
   /** Follows now again, at the first span if the window came from a time range. */
-  showNow(): void {
+  followNow(): void {
     this.pinned = null;
     if (this.ranged) this.span = START_SPAN;
     this.ranged = false;

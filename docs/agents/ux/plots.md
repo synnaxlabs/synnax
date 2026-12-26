@@ -100,9 +100,11 @@
 - A tile under 480px wide hides the speed and the step buttons. The arrow keys still
   step.
 - A view with a saved range opens paused at the start of the range, with the strip over
-  all of it. "Live" leaves the range, and the strip follows now again. An empty range
-  field says "Live". A deleted range says "Deleted range" and shows no picture: live
-  video in its place would pass for the recording.
+  all of it. "Live" leaves the range, and the strip follows now again. A deleted range
+  says "Deleted range", and a camera with nothing recorded says "Not recorded". Neither
+  shows a picture: live video in its place would pass for the recording.
+- An empty range field says "Live", and so does the option under its list that empties
+  it.
 - The sign has an l2 background and an l7 border, so it reads over any picture.
 - The pause button keeps the corner, so it does not move when the text of the sign
   changes.

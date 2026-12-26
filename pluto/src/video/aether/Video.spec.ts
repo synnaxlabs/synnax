@@ -387,6 +387,16 @@ describe("video/aether/Video", () => {
       expect(h.state.playback).toMatchObject({ gap: true, age: "" });
     });
 
+    it("should show a gap for a time of a channel with nothing recorded", () => {
+      const h = mount();
+      player.hold(at);
+      player.seek(at);
+      expect(h.state.playback.gap).toBe(false);
+      player.land(null);
+      expect(h.state.empty).toBe(true);
+      expect(h.state.playback).toMatchObject({ gap: true, age: "", recorded: false });
+    });
+
     it("should stay empty while a drag goes on before the first picture", () => {
       const h = mountRecorded();
       const before = recorded[0].start.sub(TimeSpan.MINUTE);
