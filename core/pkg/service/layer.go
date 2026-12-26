@@ -2501,6 +2501,23 @@ func arcDeleter(svc *arc.Service) impact.Deleter {
 	}
 }
 
+// planProjectDelete returns the effects of the delete of the projects keys, less those
+// on tombstones, and the keys of those tombstones.
+func planProjectDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	svc *project.Service,
+	keys []project.Key,
+) (gorp.DeleteEffects, []channel.Key, error) {
+	effects, err := svc.PlanDelete(ctx, snap, keys)
+	if err != nil {
+		return gorp.DeleteEffects{}, nil, err
+	}
+	var dead []channel.Key
+	effects.Cascades, dead, err = channel.WithoutTombstones(effects.Cascades)
+	return effects, dead, err
+}
+
 // projectDeleter returns the impact.Deleter of projects. The delete of a project takes
 // every record that the project holds, and the tombstones of its deleted channels,
 // which t lists.
@@ -2515,21 +2532,6 @@ func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 		}
 		return keys, nil
 	}
-	// plan returns the effects of the delete of keys, less those on tombstones, and the
-	// keys of those tombstones.
-	plan := func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		keys []project.Key,
-	) (gorp.DeleteEffects, []channel.Key, error) {
-		effects, err := svc.PlanDelete(ctx, snap, keys)
-		if err != nil {
-			return gorp.DeleteEffects{}, nil, err
-		}
-		var dead []channel.Key
-		effects.Cascades, dead, err = channel.WithoutTombstones(effects.Cascades)
-		return effects, dead, err
-	}
 	return impact.Deleter{
 		Plan: func(
 			ctx context.Context,
@@ -2540,7 +2542,7 @@ func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 			if err != nil {
 				return nil, gorp.DeleteEffects{}, err
 			}
-			effects, _, err := plan(ctx, snap, keys)
+			effects, _, err := planProjectDelete(ctx, snap, svc, keys)
 			return ids, effects, err
 		},
 		Delete: func(
@@ -2565,7 +2567,7 @@ func projectDeleter(svc *project.Service, t *tree.Service) impact.Deleter {
 			if err != nil {
 				return nil, err
 			}
-			_, dead, err := plan(ctx, snap, keys)
+			_, dead, err := planProjectDelete(ctx, snap, svc, keys)
 			if err != nil {
 				return nil, err
 			}
