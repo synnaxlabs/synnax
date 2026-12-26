@@ -11,6 +11,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/labjack/device/proto.gen.h"
@@ -39,14 +40,7 @@ x::errors::Error Client::create(std::vector<Device> &devices) const {
     }
     auto [res, err] = this->create_client->send("/labjack/device/create", req);
     if (err) return err;
-    if (res.devices_size() != static_cast<int>(devices.size()))
-        return errors::unexpected_missing_error("device");
-    for (std::size_t i = 0; i < devices.size(); i++) {
-        auto [key, key_err] = x::uuid::UUID::parse(res.devices(i).key());
-        if (key_err) return key_err;
-        devices[i].key = key;
-    }
-    return x::errors::NIL;
+    return common::set_keys("device", devices, res.devices());
 }
 
 x::errors::Error Client::create(Device &device) const {
@@ -63,13 +57,12 @@ Client::retrieve(const Key &key, const RetrieveOptions &options) const {
 
 std::pair<std::vector<Device>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [req, req_err] = RetrieveRequest::from(where, options).to_proto();
-    if (req_err) return {{}, req_err};
-    auto [res, err] = this->retrieve_client->send("/labjack/device/retrieve", req);
-    if (err) return {{}, err};
-    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
-    return {std::move(decoded.devices), x::errors::NIL};
+    auto [res, err] = common::send<RetrieveResponse>(
+        *this->retrieve_client,
+        "/labjack/device/retrieve",
+        RetrieveRequest::from(where, options)
+    );
+    return {std::move(res.devices), err};
 }
 
 std::pair<Device, x::errors::Error> Client::retrieve(
@@ -86,11 +79,7 @@ x::errors::Error
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
     grpc::labjack_device::DispatchRequest req;
     req.set_key(key.to_string());
-    for (const auto &action: actions) {
-        auto [encoded, err] = x::json::encode(to_json(action));
-        if (err) return err;
-        req.add_actions(std::move(encoded));
-    }
+    if (const auto err = common::add_actions(req, actions)) return err;
     return this->dispatch_client->send("/labjack/device/dispatch", req).second;
 }
 

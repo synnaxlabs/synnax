@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/secret/proto.gen.h"
 #include "client/cpp/secret/secret.h"
@@ -57,13 +58,12 @@ std::pair<Secret, x::errors::Error> Client::retrieve(const Key &key) const {
 
 std::pair<std::vector<Secret>, x::errors::Error>
 Client::retrieve(const std::vector<Key> &keys) const {
-    auto [req, pb_err] = RetrieveRequest::from(Where{.key = keys}).to_proto();
-    if (pb_err) return {{}, pb_err};
-    auto [res, err] = this->retrieve_client->send("/secret/retrieve", req);
-    if (err) return {{}, err};
-    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
-    return {std::move(decoded.secrets), x::errors::NIL};
+    auto [res, err] = common::send<RetrieveResponse>(
+        *this->retrieve_client,
+        "/secret/retrieve",
+        RetrieveRequest::from(Where{.key = keys})
+    );
+    return {std::move(res.secrets), err};
 }
 
 std::pair<Grant, x::errors::Error>

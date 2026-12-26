@@ -18,6 +18,7 @@
 #include "client/cpp/certificate/actions.gen.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/certificate/proto.gen.h"
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
 
@@ -82,13 +83,12 @@ std::pair<Certificate, x::errors::Error> Client::retrieve(const Key &key) const 
 
 std::pair<std::vector<Certificate>, x::errors::Error>
 Client::retrieve(const Where &where, const RetrieveOptions &options) const {
-    auto [req, pb_err] = RetrieveRequest::from(where, options).to_proto();
-    if (pb_err) return {{}, pb_err};
-    auto [res, err] = this->retrieve_client->send("/certificate/retrieve", req);
-    if (err) return {{}, err};
-    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
-    return {std::move(decoded.certificates), x::errors::NIL};
+    auto [res, err] = common::send<RetrieveResponse>(
+        *this->retrieve_client,
+        "/certificate/retrieve",
+        RetrieveRequest::from(where, options)
+    );
+    return {std::move(res.certificates), err};
 }
 
 x::errors::Error

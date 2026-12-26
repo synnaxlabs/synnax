@@ -23,6 +23,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/color",
+        "//client/cpp/common",
         "//client/cpp/errors",
         "//client/cpp/resource",
         "//core/pkg/api/enumeration:enumeration_grpc",

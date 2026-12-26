@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/common/common.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/icd/proto.gen.h"
@@ -35,13 +36,12 @@ Client::retrieve(const std::vector<Key> &keys) const {
 
 std::pair<std::vector<ICD>, x::errors::Error>
 Client::retrieve(const Where &where) const {
-    auto [req, req_err] = RetrieveRequest::from(where).to_proto();
-    if (req_err) return {std::vector<ICD>(), req_err};
-    auto [res, err] = this->retrieve_client->send("/icd/retrieve", req);
-    if (err) return {std::vector<ICD>(), err};
-    auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {std::vector<ICD>(), decode_err};
-    return {std::move(decoded.icds), x::errors::NIL};
+    auto [res, err] = common::send<RetrieveResponse>(
+        *this->retrieve_client,
+        "/icd/retrieve",
+        RetrieveRequest::from(where)
+    );
+    return {std::move(res.icds), err};
 }
 
 x::errors::Error Client::create(ICD &ic) const {
