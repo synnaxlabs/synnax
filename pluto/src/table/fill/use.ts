@@ -8,15 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { box, deep, xy } from "@synnaxlabs/x";
-import {
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect } from "react";
 
 import { extentAt } from "@/table/fill/extent";
 import type { Extent } from "@/table/fill/plan";
@@ -43,7 +37,7 @@ export interface UseReturn {
   /** How far the drag goes, or null between drags. */
   extent: Extent | null;
   /** Handles a press on the handle. */
-  press: (e: ReactPointerEvent) => void;
+  press: Cursor.UseDragStart;
 }
 
 /** Drives a fill of the selected block by its handle. Escape cancels the drag. */
@@ -57,19 +51,15 @@ export const use = ({
   onSelect,
 }: UseProps): UseReturn => {
   const block = enabled ? blockOf(rows, selected) : null;
-  const [extent, setExtent] = useState<Extent | null>(null);
-  const extentRef = useRef<Extent | null>(null);
+  const [extent, setExtent, extentRef] = useCombinedStateAndRef<Extent | null>(null);
   const stateRef = useSyncedRef({ rows, columns, block, selected });
   const fill = useFill({ onFill: onSelect });
 
-  const change = (next: Extent | null): void => {
-    if (deep.equal(extentRef.current, next)) return;
-    extentRef.current = next;
-    setExtent(next);
-  };
-  const startDrag = Cursor.useDrag({
+  const press = Cursor.useDrag({
+    // The table keeps the focus, so its keys still act on the selection.
+    preventDefault: true,
     onStart: () => {
-      change({ direction: "y", count: 0 });
+      setExtent({ direction: "y", count: 0 });
       Cursor.setGlobalStyle("crosshair");
     },
     onMove: (_: box.Box, e: PointerEvent) => {
@@ -84,14 +74,16 @@ export const use = ({
         x: columns.map(({ size }) => size),
         y: rows.map(({ size }) => size),
       };
-      change(extentAt(sizes, block, pointer));
+      const next = extentAt(sizes, block, pointer);
+      if (!deep.equal(extentRef.current, next)) setExtent(next);
     },
     onEnd: (_: box.Box, e: PointerEvent) => {
       const done = extentRef.current;
-      change(null);
+      setExtent(null);
       Cursor.clearGlobalStyle();
-      if (done == null || done.count === 0 || e.type === "pointercancel") return;
-      fill({ ...done, selected: stateRef.current.selected });
+      const { block, selected } = stateRef.current;
+      if (done == null || block == null || e.type === "pointercancel") return;
+      if (done.count !== 0) fill({ ...done, selected });
     },
   });
   const isFilling = extent != null;
@@ -102,7 +94,6 @@ export const use = ({
       if (e.key !== "Escape") return;
       // The selection stays.
       e.stopPropagation();
-      extentRef.current = null;
       setExtent(null);
       Cursor.clearGlobalStyle();
     };
@@ -112,10 +103,5 @@ export const use = ({
     });
     return () => listeners.abort();
   }, [isFilling]);
-  const press = (e: ReactPointerEvent): void => {
-    // The press must not start a drag that selects cells.
-    e.stopPropagation();
-    startDrag(e);
-  };
   return { block, extent: block == null ? null : extent, press };
 };

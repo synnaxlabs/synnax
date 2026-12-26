@@ -112,19 +112,23 @@ const setup = async ({
   const onChangeVariant = vi.fn();
   const Editor = (): ReactElement => {
     const [selected, setSelected] = useState(start);
+    const [editable, setEditable] = useState(true);
     return (
-      <Table.Table
-        visible
-        editable
-        menu={MENU}
-        selected={selected}
-        onSelectionChange={(cells) => {
-          onSelectionChange(cells);
-          setSelected(cells);
-        }}
-        onChangeVariant={onChangeVariant}
-        {...props}
-      />
+      <>
+        <button className="view" onClick={() => setEditable(false)} />
+        <Table.Table
+          visible
+          editable={editable}
+          menu={MENU}
+          selected={selected}
+          onSelectionChange={(cells) => {
+            onSelectionChange(cells);
+            setSelected(cells);
+          }}
+          onChangeVariant={onChangeVariant}
+          {...props}
+        />
+      </>
     );
   };
   const statuses = vi.fn<() => unknown[]>().mockReturnValue([]);
@@ -472,6 +476,38 @@ describe("Table editing", () => {
       await expect
         .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[0].config))
         .toMatchObject([1, 2, 3, 4, 5].map((n) => ({ value: `text ${n}` })));
+    });
+
+    it("should fill nothing when editing turns off during the drag", async () => {
+      const { onSelectionChange, retrieve } = await setup({ start: ["a1"] });
+      const before = await retrieve();
+      const to = dragBy(2);
+      await expect.poll(previews).toHaveLength(2);
+      await clickInPage(get(".view"));
+      expect(previews()).toHaveLength(0);
+      fireEvent.pointerUp(document.body, { pointerId: 1, clientY: to });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should keep the focus of the table and select no text", async () => {
+      await setup({ start: ["a1"] });
+      await userEvent.click(cellOf("a1"));
+      const el = get(".pluto-table");
+      expect(document.activeElement).toBe(el);
+      let dragged = "";
+      const read = () => (dragged = window.getSelection()?.toString() ?? "");
+      window.addEventListener("pointerup", read, { once: true, capture: true });
+      await userEvent.dragAndDrop(
+        page.elementLocator(get(HANDLE)),
+        page.elementLocator(cellOf("b3")),
+      );
+      expect(dragged).toBe("");
+      expect(document.activeElement).toBe(el);
+      await userEvent.click(page.elementLocator(get(HANDLE)));
+      expect(document.activeElement).toBe(el);
+      expect(computed(get(HANDLE), "touch-action")).toBe("none");
     });
 
     it("should leave the table and the selection when Escape cancels it", async () => {

@@ -9,6 +9,7 @@
 
 import "@/table/fill/Handle.css";
 
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { math } from "@synnaxlabs/x";
 import type { PointerEventHandler, ReactElement } from "react";
 
@@ -33,7 +34,7 @@ export const Handle = ({
   onPointerDown,
 }: HandleProps): ReactElement => (
   <div
-    className={CSS.BE("table-frame", "fill-handle")}
+    className={CSS.cls(CSS.BE("table-frame", "fill-handle"), Cursor.DRAG_CLASS)}
     style={{
       left: inset + math.sum(colSizes.slice(0, end.x + 1)),
       top: inset + math.sum(rowSizes.slice(0, end.y + 1)),
