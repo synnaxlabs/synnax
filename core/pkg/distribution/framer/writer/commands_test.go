@@ -11,7 +11,9 @@ package writer_test
 
 import (
 	"context"
+	"runtime"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -29,6 +31,21 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
+
+// waitsToLock reports whether a call of fn waits for the write lock of a group.
+func waitsToLock(fn string) func() bool {
+	return func() bool {
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		for g := range strings.SplitSeq(string(stacks), "\n\n") {
+			if strings.Contains(g, "sync.(*RWMutex).Lock(") &&
+				strings.Contains(g, fn) {
+				return true
+			}
+		}
+		return false
+	}
+}
 
 // commander is an open stream writer of commands.
 type commander struct {
