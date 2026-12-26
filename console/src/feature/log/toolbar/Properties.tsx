@@ -15,6 +15,7 @@ import type { bounds, TimeZone } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { Log as PlatformLog } from "@/platform/log";
 
 const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 9 };
 
@@ -53,7 +54,7 @@ export const Properties = (): ReactElement => {
           <Input.Numeric
             value={timestampPrecision}
             onChange={handlePrecisionChange}
-            resetValue={0}
+            resetValue={PlatformLog.DEFAULT_TIMESTAMP_PRECISION}
             bounds={TIMESTAMP_PRECISION_BOUNDS}
             integer
             disabled={!hasEditPermission || timestampsHidden}

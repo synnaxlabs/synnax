@@ -111,6 +111,7 @@ describe("Open.use", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     const opened = await client.logs.retrieve({ key: tab.resource.key });
     expect(opened.channels.map((c) => c.channel)).toEqual([ch.key]);
+    expect(opened.timestampPrecision).toBe(3);
   });
 
   it("should open a video channel in a video view, even with a log in focus", async () => {
