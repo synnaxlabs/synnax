@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pydantic
@@ -57,7 +58,7 @@ class TestColorClient:
 
     @pytest.mark.parametrize("kwargs", [{"name": "Nominal"}, {"light": "#FF0000"}])
     def test_create_requires_name_and_light(
-        self, client: sy.Synnax, kwargs: dict[str, str]
+        self, client: sy.Synnax, kwargs: dict[str, Any]
     ) -> None:
         """Should reject a keyword create that leaves out the name or the light
         color."""
@@ -196,6 +197,15 @@ class TestColorClient:
             key=[in_palette.key, loose.key], grouped=False
         )
         assert ungrouped == [loose]
+
+    def test_retrieve_by_project(self, client: sy.Synnax) -> None:
+        """Should create a named color in a project and retrieve it by that project."""
+        project = client.projects.create(name=str(uuid4()))
+        named = client.colors.create(
+            name=f"Helium {uuid4()}", light="#0000FF", project=project.key
+        )
+        assert named.project == project.key
+        assert client.colors.retrieve(projects=project.key) == [named]
 
     def test_retrieve_every(self, client: sy.Synnax) -> None:
         """Should retrieve every named color when given no arguments."""

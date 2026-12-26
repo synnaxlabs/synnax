@@ -37,7 +37,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         )
     )
     return client.tasks.create(
-        name="read",
+        name=f"read {uuid4()}",
         type="modbus_read",
         rack=rack.key,
         config={
@@ -130,7 +130,7 @@ class TestImpact:
         role = client.access.roles.create(sy.Role(name=f"impact_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="impact",
+                name=f"impact_{random_name()}",
                 objects=[virtual_channel.resource_id],
                 actions=["retrieve", "delete"],
                 role=role.key,

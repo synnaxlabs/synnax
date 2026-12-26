@@ -23,7 +23,7 @@ describe("Task.useLink", () => {
   it("should open the task's resource tab for the retrieved task", async () => {
     const rack = await client.racks.create({ name: `test-rack-${id.create()}` });
     const task = await rack.createTask({
-      name: "Analog Read",
+      name: `Analog Read ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: {},
     });

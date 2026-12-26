@@ -714,6 +714,7 @@ Schematic struct {
     }
     name    string       {
         @doc value         "is a human-readable name for the schematic."
+        @index sibling     group project
         @index sorted
         @patch
         @search

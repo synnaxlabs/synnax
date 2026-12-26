@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +30,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	tbl        *gorp.Table[Key, *Table]
+	named      group.NamedTable[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -36,6 +38,13 @@ type Writer struct {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to a table whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
 	return w
 }
 
@@ -66,7 +75,7 @@ func (w Writer) Create(ctx context.Context, t *Table) error {
 	if err := validateRowLengths(*t); err != nil {
 		return err
 	}
-	if err := w.tbl.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, t); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -207,7 +216,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return nil, group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil

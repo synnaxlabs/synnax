@@ -9,7 +9,7 @@
 
 import { log, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import {
   createElement,
@@ -328,7 +328,7 @@ describe("log queries", () => {
   describe("useCreate", () => {
     it("should create a new log and cache it", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
       const { result } = renderHook(() => Log.useCreate(), { wrapper });
       const key = uuid.create();

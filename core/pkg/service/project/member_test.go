@@ -144,6 +144,21 @@ var _ = Describe("GroupProject", func() {
 			To(Equal(&p.Key))
 	})
 
+	It(
+		"Should return the project of a palette under a project",
+		func(ctx SpecContext) {
+			p := createProject(ctx)
+			g := createGroup(ctx, new(p.ResourceID()), resource.TypeColor)
+			Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).
+				To(Equal(&p.Key))
+		},
+	)
+
+	It("Should return nil for a Core-wide palette", func(ctx SpecContext) {
+		g := createGroup(ctx, nil, resource.TypeColor)
+		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeColor)).To(BeNil())
+	})
+
 	It("Should refuse a group under no project", func(ctx SpecContext) {
 		// The writer refuses such a group, so the spec stores it as a v0.62 Core did.
 		g := group.Group{Key: uuid.New(), Name: "Folder", Scope: resource.TypeProject}
@@ -189,6 +204,17 @@ var _ = Describe("ValidateGroup", func() {
 				p.Key,
 			))))
 	})
+
+	It("Should refuse a Core-wide palette", func(ctx SpecContext) {
+		p := createProject(ctx)
+		g := createGroup(ctx, nil, resource.TypeColor)
+		Expect(project.ValidateGroup(ctx, db, p.Key, &g.Key, resource.TypeColor)).
+			To(MatchError(ContainSubstring(fmt.Sprintf(
+				"group: group %s is not in project %s",
+				g.Key,
+				p.Key,
+			))))
+	})
 })
 
 var _ = Describe("TopParentProject", func() {
@@ -212,6 +238,19 @@ var _ = Describe("TopParentProject", func() {
 		Entry("a range", new(ranger.ResourceID(uuid.New()))),
 	)
 
+	It("Should return nil for a color with no top parent", func() {
+		Expect(project.TopParentProject(nil, resource.TypeColor)).To(BeNil())
+	})
+
+	It("Should refuse a color whose top parent is not a project", func() {
+		Expect(project.TopParentProject(
+			new(ranger.ResourceID(uuid.New())),
+			resource.TypeColor,
+		)).Error().To(MatchError(ContainSubstring(
+			"group: a color sits only in a group under a project",
+		)))
+	})
+
 	It("Should refuse a project key that is not a UUID", func() {
 		Expect(project.TopParentProject(
 			&resource.ID{Type: resource.TypeProject, Key: "bad"},
@@ -222,21 +261,28 @@ var _ = Describe("TopParentProject", func() {
 
 var _ = Describe("Place", func() {
 	var (
-		p, other   project.Project
-		g, otherG  group.Group
-		placements = func(
+		p, other  project.Project
+		g, otherG group.Group
+		placeType = func(
 			ctx SpecContext,
+			t resource.Type,
 			prev, next project.Placement,
 		) (project.Placement, []patch.Action, error) {
 			return project.Place(
 				ctx,
 				db,
-				resource.TypeLineplot,
+				t,
 				prev,
 				next,
 				func(s patch.Set) patch.Action { return s },
 				func(r patch.Remove) patch.Action { return r },
 			)
+		}
+		placements = func(
+			ctx SpecContext,
+			prev, next project.Placement,
+		) (project.Placement, []patch.Action, error) {
+			return placeType(ctx, resource.TypeLineplot, prev, next)
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -328,6 +374,69 @@ var _ = Describe("Place", func() {
 			Expect(added).To(BeEmpty())
 		},
 	)
+
+	Context("a record that can be Core-wide", func() {
+		var projectPalette, corePalette group.Group
+		BeforeEach(func(ctx SpecContext) {
+			projectPalette = createGroup(ctx, new(p.ResourceID()), resource.TypeColor)
+			corePalette = createGroup(ctx, nil, resource.TypeColor)
+		})
+		DescribeTable(
+			"Should follow its group between the project and the Core-wide part",
+			func(
+				ctx SpecContext,
+				move func() (prev, next, want project.Placement, added []patch.Action),
+			) {
+				prev, next, want, wantAdded := move()
+				placed, added := MustSucceed2(
+					placeType(ctx, resource.TypeColor, prev, next),
+				)
+				Expect(placed).To(Equal(want))
+				Expect(added).To(Equal(wantAdded))
+			},
+			Entry("into a palette of a project", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				at := project.Placement{Group: &projectPalette.Key, Project: &p.Key}
+				return project.Placement{Group: &corePalette.Key},
+					project.Placement{Group: &projectPalette.Key},
+					at,
+					[]patch.Action{
+						patch.Set{Path: []string{"project"}, Value: p.Key},
+					}
+			}),
+			Entry("into a Core-wide palette", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &projectPalette.Key, Project: &p.Key},
+					project.Placement{Group: &corePalette.Key, Project: &p.Key},
+					project.Placement{Group: &corePalette.Key},
+					[]patch.Action{patch.Remove{Key: "project"}}
+			}),
+			Entry("between Core-wide palettes", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				at := project.Placement{Group: &corePalette.Key}
+				return project.Placement{}, at, at, nil
+			}),
+			Entry("out of its project", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &projectPalette.Key, Project: &p.Key},
+					project.Placement{Group: &projectPalette.Key},
+					project.Placement{},
+					[]patch.Action{patch.Remove{Key: "group"}}
+			}),
+			Entry("into a project from a Core-wide palette", func() (
+				prev, next, want project.Placement, added []patch.Action,
+			) {
+				return project.Placement{Group: &corePalette.Key},
+					project.Placement{Group: &corePalette.Key, Project: &p.Key},
+					project.Placement{Project: &p.Key},
+					[]patch.Action{patch.Remove{Key: "group"}}
+			}),
+		)
+	})
 
 	It("Should refuse a group that does not exist", func(ctx SpecContext) {
 		missing := uuid.New()

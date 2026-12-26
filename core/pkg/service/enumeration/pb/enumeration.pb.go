@@ -476,12 +476,12 @@ const file_core_pkg_service_enumeration_pb_enumeration_proto_rawDesc = "" +
 	"\x05color\x18\x05 \x01(\v2\x15.service.color.pb.RefH\x00R\x05color\x88\x01\x01B\b\n" +
 	"\x06_color\"A\n" +
 	"\x0eResourceIdList\x12/\n" +
-	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xa8\x01\n" +
+	"\x06values\x18\x01 \x03(\v2\x17.service.resource.pb.IDR\x06values\"\xae\x01\n" +
 	"\vEnumeration\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x127\n" +
 	"\aentries\x18\x03 \x03(\v2\x1d.service.enumeration.pb.EntryR\aentries\x12:\n" +
-	"\x04uses\x18\x04 \x01(\v2&.service.enumeration.pb.ResourceIdListR\x04uses\"B\n" +
+	"\x04uses\x18\x04 \x01(\v2&.service.enumeration.pb.ResourceIdListR\x04usesJ\x04\b\x05\x10\x06\"B\n" +
 	"\tWhereList\x125\n" +
 	"\x06values\x18\x01 \x03(\v2\x1d.service.enumeration.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -489,7 +489,7 @@ const file_core_pkg_service_enumeration_pb_enumeration_proto_rawDesc = "" +
 	"\aUuidSet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\tH\x00R\x02eq\x88\x01\x01\x120\n" +
 	"\x02in\x18\x02 \x01(\v2 .service.enumeration.pb.UuidListR\x02inB\x05\n" +
-	"\x03_eq\"\xa4\x02\n" +
+	"\x03_eq\"\xaa\x02\n" +
 	"\x05Where\x123\n" +
 	"\x03and\x18\x01 \x01(\v2!.service.enumeration.pb.WhereListR\x03and\x121\n" +
 	"\x02or\x18\x02 \x01(\v2!.service.enumeration.pb.WhereListR\x02or\x124\n" +
@@ -498,7 +498,7 @@ const file_core_pkg_service_enumeration_pb_enumeration_proto_rawDesc = "" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
-	"\x05_nameB\xe1\x01\n" +
+	"\x05_nameJ\x04\b\x06\x10\aB\xe1\x01\n" +
 	"\x1acom.service.enumeration.pbB\x10EnumerationProtoP\x01Z7github.com/synnaxlabs/synnax/pkg/service/enumeration/pb\xa2\x02\x03SEP\xaa\x02\x16Service.Enumeration.Pb\xca\x02\x16Service\\Enumeration\\Pb\xe2\x02\"Service\\Enumeration\\Pb\\GPBMetadata\xea\x02\x18Service::Enumeration::Pbb\x06proto3"
 
 var (

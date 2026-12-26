@@ -36,6 +36,7 @@ export const useImport = (): ((groupKey: group.Key) => void) => {
             ...imex.JSON_OPTIONS,
             filename: file.name,
             group: groupKey,
+            renameIfTaken: true,
           });
         },
         onSuccess: ({ name }) =>

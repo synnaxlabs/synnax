@@ -670,7 +670,10 @@ protected:
             x::telem::FLOAT64_T,
             true
         ));
-        auto task = synnax::task::Task{.name = name, .type = "ni_analog_write"};
+        auto task = synnax::task::Task{
+            .name = make_unique_channel_name(name),
+            .type = "ni_analog_write"
+        };
         ASSERT_NIL(this->rack.tasks.create(task));
         const x::json::json j{
             {"data_saving_disabled", false},

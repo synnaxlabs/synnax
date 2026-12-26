@@ -97,6 +97,7 @@ const renderWithScale = async (customScale: NI.Task.Scale) => {
   const draft = await client.tasks.create(
     { ...ZERO_DRAFT, config },
     NI.Task.ANALOG_READ_SCHEMAS,
+    { renameIfTaken: true },
   );
   return await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
     client,

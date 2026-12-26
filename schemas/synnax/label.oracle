@@ -27,7 +27,8 @@ Label struct {
         @key
     }
     name  string    {
-        @doc value    "is a human-readable name for the label."
+        @doc value     "is a human-readable name for the label."
+        @index sibling
         @index sorted
         @patch
         @search

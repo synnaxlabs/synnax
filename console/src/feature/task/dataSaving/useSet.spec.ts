@@ -42,7 +42,7 @@ describe("DataSaving.useSet", () => {
 
   it("should enable data saving on a task with the field in config", async () => {
     const t = await rack.createTask({
-      name: "read-task",
+      name: `read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: true, sampleRate: 100 },
     });
@@ -56,7 +56,7 @@ describe("DataSaving.useSet", () => {
 
   it("should disable data saving on a task with the field in config", async () => {
     const t = await rack.createTask({
-      name: "read-task",
+      name: `read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: false, sampleRate: 100 },
     });
@@ -70,7 +70,7 @@ describe("DataSaving.useSet", () => {
 
   it("should restart a running task with the config hash of the edit", async () => {
     const t = await rack.createTask({
-      name: "running-read-task",
+      name: `running-read-task ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: true, sampleRate: 100 },
     });
@@ -97,7 +97,7 @@ describe("DataSaving.useSet", () => {
 
   it("should skip tasks without the field in config", async () => {
     const alertTask = await rack.createTask({
-      name: "alert-task",
+      name: `alert-task ${id.create()}`,
       type: PagerDuty.Task.ALERT_TYPE,
       config: {},
     });
@@ -108,7 +108,7 @@ describe("DataSaving.useSet", () => {
 
   it("should skip tasks already at the desired dataSaving value", async () => {
     const t = await rack.createTask({
-      name: "already-enabled",
+      name: `already-enabled ${id.create()}`,
       type: NI.Task.ANALOG_READ_TYPE,
       config: { dataSavingDisabled: false },
     });

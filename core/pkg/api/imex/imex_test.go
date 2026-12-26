@@ -277,7 +277,10 @@ var _ = Describe("Import", func() {
 					Name: "importer-" + uuid.New().String(),
 				}),
 			)
-			g = group.Group{Name: "Imported", Scope: resource.TypeSchematicSymbol}
+			g = group.Group{
+				Name:  "Imported " + uuid.New().String(),
+				Scope: resource.TypeSchematicSymbol,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
@@ -302,6 +305,20 @@ var _ = Describe("Import", func() {
 			return importEnvelope(fctx, env)
 		}
 		symbolType := resource.ID{Type: resource.TypeSchematicSymbol}
+		importNamed := func(ctx SpecContext, options string) (resource.ID, error) {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(
+				`{"version":2,"type":"log","name":"Fridge","channels":[]}`,
+			), &env)).To(Succeed())
+			fctx := subjectCtx(ctx, u)
+			fctx.Set("params", fmt.Sprintf(
+				`{"filename":"Fridge.json","parent":"project:%s"%s}`,
+				proj.Key,
+				options,
+			))
+			return importEnvelope(fctx, env)
+		}
 		importLog := func(ctx SpecContext, link string) (resource.ID, error) {
 			return importLogAs(subjectCtx(ctx, u), link)
 		}
@@ -320,6 +337,23 @@ var _ = Describe("Import", func() {
 					To(Equal(resource.TypeSchematicSymbol))
 			},
 		)
+		It("Should number a taken name when the params ask for it", func(
+			ctx SpecContext,
+		) {
+			grantLogImport(ctx)
+			MustSucceed(importNamed(ctx, ""))
+			Expect(importNamed(ctx, "")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Fridge already exists")),
+			))
+			id := MustSucceed(importNamed(ctx, `,"rename_if_taken":true`))
+			var l log.Log
+			Expect(logSvc.NewRetrieve().
+				Where(log.MatchKeys(uuid.MustParse(id.Key))).
+				Entry(&l).
+				Exec(ctx, db)).To(Succeed())
+			Expect(l.Name).To(Equal("Fridge (1)"))
+		})
 		It("Should reject the request without create on the record", func(
 			ctx SpecContext,
 		) {
@@ -391,7 +425,8 @@ func importLogAs(fctx freighter.Context, link string) (resource.ID, error) {
 		link,
 	), &env)).To(Succeed())
 	fctx.Set("params", fmt.Sprintf(
-		`{"filename":"Pressures.json","parent":"project:%s"}`, proj.Key,
+		`{"filename":"Pressures.json","parent":"project:%s","rename_if_taken":true}`,
+		proj.Key,
 	))
 	return importEnvelope(fctx, env)
 }

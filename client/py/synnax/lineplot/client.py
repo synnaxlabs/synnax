@@ -36,6 +36,7 @@ from x.lists import normalize
 
 class _CreateRequest(BaseModel):
     line_plots: list[LinePlot]
+    rename_if_taken: bool = False
 
 
 class _CreateResponse(BaseModel):
@@ -55,13 +56,29 @@ class Client:
         self._channels = channels
 
     @overload
-    def create(self, *, name: str, project: project_.Key) -> LinePlot: ...
+    def create(
+        self,
+        *,
+        name: str,
+        project: project_.Key,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: LinePlot) -> LinePlot: ...
+    def create(
+        self,
+        line_plots: LinePlot,
+        *,
+        rename_if_taken: bool = ...,
+    ) -> LinePlot: ...
 
     @overload
-    def create(self, line_plots: list[LinePlot]) -> list[LinePlot]: ...
+    def create(
+        self,
+        line_plots: list[LinePlot],
+        *,
+        rename_if_taken: bool = ...,
+    ) -> list[LinePlot]: ...
 
     def create(
         self,
@@ -69,6 +86,7 @@ class Client:
         *,
         name: str = "",
         project: project_.Key | None = None,
+        rename_if_taken: bool = False,
     ) -> LinePlot | list[LinePlot]:
         """Create one or more line plots.
 
@@ -78,6 +96,9 @@ class Client:
         :param name: The name of the line plot to create when ``line_plots`` is omitted.
         :param project: The key of the project that holds the line plot when
             ``line_plots`` is omitted.
+        :param rename_if_taken: Whether a line plot whose name is taken gets the first
+            free number, such as ``"Overview (1)"``. When False, a taken name raises a
+            ValidationError.
         :returns: The created line plot, or a list of created line plots when
             ``line_plots`` is a list.
         :raises ValidationError: If a line plot does not belong to a project.
@@ -85,7 +106,9 @@ class Client:
         is_single = not isinstance(line_plots, list)
         if line_plots is None:
             line_plots = LinePlot(name=name, project=project)
-        req = _CreateRequest(line_plots=normalize(line_plots))
+        req = _CreateRequest(
+            line_plots=normalize(line_plots), rename_if_taken=rename_if_taken
+        )
         res = self._client.send("/lineplot/create", req, _CreateResponse)
         return res.line_plots[0] if is_single else res.line_plots
 

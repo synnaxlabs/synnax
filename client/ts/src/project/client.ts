@@ -51,7 +51,11 @@ const retrieveMultiParamsZ = z.union([
   util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
+const createReqZ = z.object({
+  projects: projectZ.array(),
+  dispatchKey: z.string(),
+  renameIfTaken: z.boolean().optional(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
@@ -60,32 +64,38 @@ const importParamsZ = z
   .object({
     filename: z.string().min(1).optional(),
     fileName: z.string().min(1).optional(),
+    renameIfTaken: z.boolean().optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
     error: "required",
     path: ["filename"],
   })
-  .transform(({ filename, fileName }) => ({ filename: filename ?? fileName }));
+  .transform(({ filename, fileName, ...rest }) => ({
+    ...rest,
+    filename: filename ?? fileName,
+  }));
 
 const createResZ = z.object({ projects: projectZ.array() });
 const importResZ = z.object({ project: projectZ });
 const emptyResZ = z.object({});
 
 /** Options for a project import call. */
-export type ImportOptions =
-  | {
-      /**
-       * The name of the uploaded archive or picked directory. Its extension-stripped
-       * form names the project when the bundle carries no name.
-       */
-      filename: string;
-      fileName?: never;
-    }
-  | {
-      /** @deprecated Use `filename`. The next minor release removes it. */
-      fileName: string;
-      filename?: never;
-    };
+export type ImportOptions = query.NameOptions &
+  (
+    | {
+        /**
+         * The name of the uploaded archive or picked directory. Its extension-stripped
+         * form names the project when the bundle carries no name.
+         */
+        filename: string;
+        fileName?: never;
+      }
+    | {
+        /** @deprecated Use `filename`. The next minor release removes it. */
+        fileName: string;
+        filename?: never;
+      }
+  );
 
 export interface ClientConfig {
   unary: UnaryClient;
@@ -131,14 +141,14 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     this.dispatcher = dispatcher;
   }
 
-  async create(project: New, opts?: query.WriteOptions<Project[]>): Promise<Project>;
+  async create(project: New, opts?: query.CreateOptions<Project[]>): Promise<Project>;
   async create(
     projects: New[],
-    opts?: query.WriteOptions<Project[]>,
+    opts?: query.CreateOptions<Project[]>,
   ): Promise<Project[]>;
   async create(
     projects: New | New[],
-    opts: query.WriteOptions<Project[]> = {},
+    opts: query.CreateOptions<Project[]> = {},
   ): Promise<Project | Project[]> {
     const isMany = Array.isArray(projects);
     const optimistic = array
@@ -156,7 +166,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
           commit: async () =>
             await this.cfg.unary.send(
               "/project/create",
-              { projects: optimistic, dispatchKey },
+              { projects: optimistic, dispatchKey, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

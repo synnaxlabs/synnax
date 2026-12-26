@@ -94,12 +94,16 @@ class ImportPlanParams(BaseModel):
             holds no name.
         parent: Is the record to create the imported record under.
         group: Is the group to put the imported record in.
+        rename_if_taken: Gives the imported record the first free number, such as
+            "Overview (1)", when its name is taken. Without it, a taken name fails the
+            import.
         picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     filename: str
     parent: resource.ID | None = None
     group: group_.Key | None = None
+    rename_if_taken: bool = False
     picks: dict[str, Effect] = Field(default_factory=dict)
 
 

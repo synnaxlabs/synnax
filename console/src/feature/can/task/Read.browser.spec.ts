@@ -9,6 +9,7 @@
 
 import type { can } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -41,7 +42,7 @@ const addEntry = async (props: Partial<can.bus.New> = {}): Promise<HTMLElement> 
   const dev = await createBus(client, (await createBusRack(client)).key, props);
   const draft = await client.tasks.create(
     {
-      name: "read task",
+      name: `read task ${id.create()}`,
       type: CAN.Task.READ_TYPE,
       config: CAN.Task.READ_SCHEMAS.config.parse({ device: dev.key, entries: [] }),
     },

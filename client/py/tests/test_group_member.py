@@ -68,7 +68,7 @@ def _device(
 
 
 def _create_sift(e: Env) -> sift.environment.Environment:
-    key = e.client.secrets.create(name="Sift API key", value="sift-key").key
+    key = e.client.secrets.create(name=f"Sift API key {uuid4()}", value="sift-key").key
     return e.client.sift.environments.create(
         sift.environment.Environment(
             rack=e.rack.key,

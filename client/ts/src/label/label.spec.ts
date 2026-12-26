@@ -35,7 +35,7 @@ describe("Label", () => {
   describe("create", () => {
     it("should create a label", async () => {
       const v = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       expect(v.key).not.toHaveLength(0);
@@ -45,7 +45,7 @@ describe("Label", () => {
   describe("retrieve", () => {
     it("should retrieve a label by its key", async () => {
       const v = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const retrieved = await client.labels.retrieve(v.key);
@@ -117,7 +117,7 @@ describe("Label", () => {
     });
     it("should drop the keys that do not exist from a flat key list", async () => {
       const lbl = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const labels = await client.labels.retrieve({ key: [lbl.key, uuid.create()] });
@@ -190,7 +190,7 @@ describe("Label", () => {
     });
     it("should throw a NotFoundError when a plain key and name match nothing", async () => {
       const lbl = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const name = `other-${id.create()}`;
@@ -202,7 +202,7 @@ describe("Label", () => {
     });
     it("should throw a NotFoundError for a missing key in a key list", async () => {
       const lbl = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const missing = uuid.create();
@@ -212,7 +212,7 @@ describe("Label", () => {
     });
     it("should drop the keys that do not exist from a filter on keys", async () => {
       const lbl = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       const labels = await client.labels.retrieve({ key: [lbl.key, uuid.create()] });
@@ -223,7 +223,7 @@ describe("Label", () => {
   describe("delete", () => {
     it("should delete a label by its key", async () => {
       const v = await client.labels.create({
-        name: "Label",
+        name: `Label ${id.create()}`,
         color: { type: "fixed", value: "#E774D0" },
       });
       await client.labels.delete(v.key);
@@ -236,8 +236,8 @@ describe("Label", () => {
   describe("delete", () => {
     it("should detach a deleted label from the statuses that hold it", async () => {
       const [kept, deleted] = await client.labels.create([
-        { name: "Kept", color: { type: "fixed", value: "#E774D0" } },
-        { name: "Deleted", color: { type: "fixed", value: "#E774D0" } },
+        { name: `Kept ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
+        { name: `Deleted ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
       ]);
       const st = await client.statuses.set({
         variant: "info",
@@ -380,17 +380,19 @@ describe("rename", () => {
     });
 
   it("should rename a label and keep its color", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel();
-    await client.labels.rename(lbl.key, "Anomaly");
+    await client.labels.rename(lbl.key, renamed);
     const stored = await createTestClient().labels.retrieve(lbl.key);
-    expect(stored).toEqual({ ...lbl, name: "Anomaly" });
+    expect(stored).toEqual({ ...lbl, name: renamed });
   });
 
   it("should rename a label that is not cached", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel();
-    await createTestClient().labels.rename(lbl.key, "Anomaly");
+    await createTestClient().labels.rename(lbl.key, renamed);
     const stored = await createTestClient().labels.retrieve(lbl.key);
-    expect(stored.name).toBe("Anomaly");
+    expect(stored.name).toBe(renamed);
   });
 
   it("should refuse an empty name and keep the cached label", async () => {
@@ -413,26 +415,28 @@ describe("dispatch", () => {
   const rename = (value: string) => label.set({ path: ["name"], value });
 
   it("should store the actions and keep them in the cached label", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel();
     expect(
       await client.labels.dispatch(lbl.key, [
-        rename("Anomaly"),
+        rename(renamed),
         label.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }),
       ]),
     ).toBe(true);
     const stored = await createTestClient().labels.retrieve(lbl.key);
-    expect(stored.name).toBe("Anomaly");
+    expect(stored.name).toBe(renamed);
     expect(stored.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });
     const cached = expectLive(client.labels.watch(lbl.key).getCached());
-    expect(cached.name).toBe("Anomaly");
+    expect(cached.name).toBe(renamed);
     expect(cached.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });
   });
 
   it("should throw without a send when the label is not cached", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel(remote);
     const fresh = createTestClient();
     const send = spyOnSend(fresh);
-    await expect(fresh.labels.dispatch(lbl.key, rename("Anomaly"))).rejects.toThrow(
+    await expect(fresh.labels.dispatch(lbl.key, rename(renamed))).rejects.toThrow(
       NotCachedError,
     );
     expect(requestsTo(send, "/label/dispatch")).toEqual([]);
@@ -447,30 +451,32 @@ describe("dispatch", () => {
   });
 
   it("should send a transaction as one dispatch", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel();
     const send = spyOnSend(client);
     const tx = client.labels.beginTransaction(lbl.key);
-    tx.add(rename("Anomaly"));
+    tx.add(rename(renamed));
     tx.add(label.set({ path: ["color"], value: { type: "fixed", value: "#ff0000" } }));
-    expect(expectLive(client.labels.watch(lbl.key).getCached()).name).toBe("Anomaly");
+    expect(expectLive(client.labels.watch(lbl.key).getCached()).name).toBe(renamed);
     expect(await tx.commit()).toBe(true);
     expect(dispatchesTo(send, "/label/dispatch", lbl.key)).toHaveLength(1);
     const stored = await createTestClient().labels.retrieve(lbl.key);
-    expect(stored.name).toBe("Anomaly");
+    expect(stored.name).toBe(renamed);
     expect(stored.color).toEqual({ type: "fixed", value: color.construct("#ff0000") });
   });
 
   it("applies another client's dispatch to a cached label", async () => {
+    const renamed = `Anomaly ${id.create()}`;
     const lbl = await createLabel();
     await remote.labels.retrieve(lbl.key);
     await waitForStreamLive(remote.connection);
-    await client.labels.dispatch(lbl.key, rename("Anomaly"));
+    await client.labels.dispatch(lbl.key, rename(renamed));
     await expect
       .poll(() => {
         const cached = remote.labels.watch(lbl.key).getCached();
         return query.isLive(cached) ? cached.name : undefined;
       })
-      .toBe("Anomaly");
+      .toBe(renamed);
   });
 
   it("ingests a label that another client creates", async () => {

@@ -220,6 +220,7 @@ const { useUpdate: useCreateBase } = Flux.createUpdate<CreateParams, table.Table
   verbs: verbs.CREATE,
   update: async ({ client, data, onOptimisticComplete }) =>
     await client.tables.create(data, {
+      renameIfTaken: true,
       onOptimistic: async ([optimistic]) => await onOptimisticComplete(optimistic),
     }),
 });

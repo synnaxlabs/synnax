@@ -81,7 +81,10 @@ const ZERO_DRAFT: task.New<EtherCAT.Task.WriteSchemas> = {
 const createDraft = async (
   client: Synnax,
   config: z.infer<EtherCAT.Task.WriteSchemas["config"]>,
-) => await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS);
+) =>
+  await client.tasks.create({ ...ZERO_DRAFT, config }, EtherCAT.Task.WRITE_SCHEMAS, {
+    renameIfTaken: true,
+  });
 
 const writeConfig = (
   channels: EtherCAT.Task.WriteChannel[],

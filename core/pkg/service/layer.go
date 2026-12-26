@@ -613,7 +613,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Group, err = group.OpenService(ctx, group.ServiceConfig{
 		Instrumentation: cfg.Child("group"),
 		DB:              cfg.Distribution.DB,
-		// The visualization services open after the group service, so the hook reads
+		// The services of the members open after the group service, so the hook reads
 		// them when it runs.
 		MoveMembers: func(
 			ctx context.Context,
@@ -627,6 +627,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
+				l.Color.MoveGroups,
+				l.Schematic.Symbol.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1220,8 +1222,26 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Project, err = project.OpenService(ctx, project.ServiceConfig{
 		Instrumentation: cfg.Child("project"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 	}); !ok(err, l.Project) {
+		return nil, err
+	}
+	if err = l.Signals.PublishTable(
+		ctx,
+		signals.TableConfig[project.Key, *project.Project]{
+			Changes:  l.Project.Changes,
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
+		return nil, err
+	}
+	if err = l.Signals.PublishActions(
+		ctx,
+		signals.ActionConfig[project.Key, project.Action]{
+			Name:     "sy_project_action_set",
+			Actions:  l.Project.Actions(),
+			Resource: project.ResourceID,
+		},
+	); !ok(err, nil) {
 		return nil, err
 	}
 	imports := indexImport{
@@ -1791,6 +1811,27 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				unlist:       unlistStreamed(l.Sift.Stream),
 			}.migration(),
 			newGraphMigration(l.Arc, l.Status),
+			newDuplicateNameMigration(
+				l.Status,
+				l.Project,
+				l.Group,
+				l.Schematic,
+				l.Schematic.Symbol,
+				l.LinePlot,
+				l.Log,
+				l.Table,
+				l.Video,
+				l.Panel,
+				l.Enumeration,
+				l.ICD,
+				l.Color,
+				l.Task,
+				l.Label,
+				l.RBAC.Role,
+				l.RBAC.Policy,
+				l.Secret,
+				l.Certificate,
+			),
 		),
 	}); !ok(err, nil) {
 		return nil, err

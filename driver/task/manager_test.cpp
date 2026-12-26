@@ -632,8 +632,8 @@ void send_pinned_start(
     );
 }
 
-/// @brief creates a task on rack and writes it to task. Call it in
-/// ASSERT_NO_FATAL_FAILURE so a failed create stops the test.
+/// @brief creates a task on rack with a unique name that starts with name, and writes
+/// it to task. Call it in ASSERT_NO_FATAL_FAILURE so a failed create stops the test.
 void create_task(
     synnax::task::Task &task,
     const synnax::rack::Rack &rack,
@@ -643,7 +643,7 @@ void create_task(
 ) {
     task = synnax::task::Task{
         .rack = rack.key,
-        .name = name,
+        .name = make_unique_channel_name(name),
         .type = type,
         .config = std::move(config),
     };
@@ -820,7 +820,7 @@ protected:
     ) {
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t",
+            .name = make_unique_channel_name("t"),
             .type = SYNTHETIC_TASK_TYPE,
             .config = x::json::json{{"rate", 50}},
         };
@@ -2640,7 +2640,7 @@ TEST_F(TaskManagerTest, IgnoresForeignRack) {
     auto other = ASSERT_NIL_P(client->racks.create("other"));
     auto task = synnax::task::Task{
         .rack = other.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(other.tasks.create(task));
@@ -2796,7 +2796,7 @@ public:
     ) override {
         this->initial = {
             .rack = rack.key,
-            .name = "scanner",
+            .name = make_unique_channel_name("scanner"),
             .type = SYNTHETIC_TASK_TYPE
         };
         if (const auto err = rack.tasks.create(this->initial)) {
@@ -3734,13 +3734,13 @@ TEST_F(TaskManagerTest, StopAnswersAStartQueuedBehindABusyWorker) {
     start_manager(std::move(factory), {.worker_count = 1});
     auto busy = synnax::task::Task{
         .rack = rack.key,
-        .name = "busy",
+        .name = make_unique_channel_name("busy"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(busy));
     auto queued = synnax::task::Task{
         .rack = rack.key,
-        .name = "queued",
+        .name = make_unique_channel_name("queued"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(queued));
@@ -3784,13 +3784,13 @@ TEST_F(TaskManagerTest, StopRunsAfterAQueuedBootDeploy) {
     f->held = true;
     auto a = synnax::task::Task{
         .rack = rack.key,
-        .name = "a",
+        .name = make_unique_channel_name("a"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(a));
     auto b = synnax::task::Task{
         .rack = rack.key,
-        .name = "b",
+        .name = make_unique_channel_name("b"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(b));
@@ -4449,7 +4449,7 @@ TEST_F(ShutdownTest, DuringConfiguration) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -4476,7 +4476,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
     for (int i = 0; i < 3; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = ALT_SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4563,7 +4563,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -4638,7 +4638,7 @@ TEST_F(ShutdownTest, ParallelTaskStop) {
     for (int i = 0; i < 4; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4705,7 +4705,7 @@ TEST_F(ShutdownTest, StopsMoreTasksThanWorkersAtOnce) {
     for (int i = 0; i < TASKS; i++) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = "t" + std::to_string(i),
+            .name = make_unique_channel_name("t" + std::to_string(i)),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4774,7 +4774,7 @@ protected:
     void expect_stopped_start(const std::function<void()> &before_start = [] {}) {
         auto task = synnax::task::Task{
             .rack = this->rack.key,
-            .name = "cut",
+            .name = make_unique_channel_name("cut"),
             .type = SYNTHETIC_TASK_TYPE,
         };
         const auto set_ch = ASSERT_NIL_P(
@@ -4908,7 +4908,7 @@ TEST_F(ShutdownTest, CancelsAnOperationClaimedAfterTheStop) {
     for (const auto *const name: {"first", "second"}) {
         auto task = synnax::task::Task{
             .rack = rack.key,
-            .name = name,
+            .name = make_unique_channel_name(name),
             .type = SYNTHETIC_TASK_TYPE,
         };
         ASSERT_NIL(rack.tasks.create(task));
@@ -4977,7 +4977,7 @@ TEST_F(ShutdownTest, StuckWorkerDetach) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5072,13 +5072,13 @@ TEST_F(ShutdownTest, DeleteDuringShutdownDoesNotWaitOutTheTimeout) {
     );
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(deleted));
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5145,7 +5145,7 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "capture_task",
+        .name = make_unique_channel_name("capture_task"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5212,7 +5212,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
 
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "initial_state_capture_task",
+        .name = make_unique_channel_name("initial_state_capture_task"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5278,12 +5278,12 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = open_context(client, rack);
     auto running = synnax::task::Task{
         .rack = rack.key,
-        .name = "running",
+        .name = make_unique_channel_name("running"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto failed = synnax::task::Task{
         .rack = rack.key,
-        .name = "failed",
+        .name = make_unique_channel_name("failed"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(running));
@@ -5462,12 +5462,12 @@ TEST_F(TaskManagerTest, RackMoveDropsStatusFromResend) {
     start_manager(std::move(factory));
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto moved = synnax::task::Task{
         .rack = rack.key,
-        .name = "moved",
+        .name = make_unique_channel_name("moved"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5543,7 +5543,7 @@ TEST_F(TaskManagerTest, RackMoveDuringDeployDropsStatusFromResend) {
     start_manager(std::move(factory));
     auto moved = synnax::task::Task{
         .rack = rack.key,
-        .name = "moved",
+        .name = make_unique_channel_name("moved"),
         .type = ALT_SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(moved));
@@ -5576,7 +5576,7 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     start_manager(std::move(factory));
     auto task = synnax::task::Task{
         .rack = rack.key,
-        .name = "t",
+        .name = make_unique_channel_name("t"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(task));
@@ -5673,12 +5673,12 @@ public:
 TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
     auto held = synnax::task::Task{
         .rack = rack.key,
-        .name = "held",
+        .name = make_unique_channel_name("held"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     const auto transport = std::make_shared<HoldTaskSetClient>();
@@ -5727,12 +5727,12 @@ TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     start_manager(std::move(factory));
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(kept));
@@ -5879,13 +5879,13 @@ std::shared_ptr<synnax::Synnax> scripted_client(
 TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     auto kept = synnax::task::Task{
         .rack = rack.key,
-        .name = "kept",
+        .name = make_unique_channel_name("kept"),
         .type = SYNTHETIC_TASK_TYPE
     };
     ASSERT_NIL(rack.tasks.create(kept));
     auto deleted = synnax::task::Task{
         .rack = rack.key,
-        .name = "deleted",
+        .name = make_unique_channel_name("deleted"),
         .type = SYNTHETIC_TASK_TYPE,
     };
     ASSERT_NIL(rack.tasks.create(deleted));

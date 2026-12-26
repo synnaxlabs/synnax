@@ -14,8 +14,10 @@ import (
 	"strconv"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -25,6 +27,7 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Enumeration]
+	named      group.NamedTable[Key, *Enumeration]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -35,6 +38,13 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithRenameIfTaken returns a copy of the writer. When rename is true, its creates give
+// a free name, such as "Overview (1)", to an enumeration whose name is taken.
+func (w Writer) WithRenameIfTaken(rename bool) Writer {
+	w.named.RenameIfTaken = rename
+	return w
+}
+
 func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
@@ -42,7 +52,7 @@ func (w Writer) create(ctx context.Context, e *Enumeration) error {
 	if err := check(*e); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
+	if err := w.named.Create(ctx, w.tx, e); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Enumeration: *e}))
@@ -93,8 +103,8 @@ func (w Writer) CreateMany(ctx context.Context, enumerations []Enumeration) erro
 
 // Apply applies the actions to the enumeration with the given key, and the commit
 // broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is a create or the result fails the checks of CreateMany, and an error wrapping
-// query.ErrNotFound when no enumeration has the key.
+// is a create, the result fails the checks of CreateMany, or a built-in would move into
+// a project, and an error wrapping query.ErrNotFound when no enumeration has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.
 		NewUpdate().
@@ -107,10 +117,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err := check(next); err != nil {
 				return nil, err
 			}
+			if isBuiltin(e.Key) && lo.FromPtr(next.Project) != lo.FromPtr(e.Project) {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"cannot move built-in enumeration %s into a project",
+					e.Name,
+				)
+			}
 			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return group.SiblingError(err)
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
 	return nil

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { table } from "@synnaxlabs/client";
+import { id } from "@synnaxlabs/x";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -55,7 +56,9 @@ describe("Table.Menu", () => {
 
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
-    const project = await client.projects.create({ name: "menu_project" });
+    const project = await client.projects.create({
+      name: `menu_project ${id.create()}`,
+    });
     const created = await client.tables.create({
       project: project.key,
       name: "menu_table",

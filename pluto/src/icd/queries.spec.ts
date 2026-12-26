@@ -85,7 +85,7 @@ describe("ICD queries", () => {
       await waitFor(() => expect(result.current.data?.[0]?.uses).toEqual([]));
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const t = await rack.createTask({
-        name: "Setpoints",
+        name: `Setpoints ${id.create()}`,
         type: "kafka_write",
         config: {
           targets: [
@@ -145,6 +145,7 @@ describe("ICD queries", () => {
 
   describe("useRename", () => {
     it("should rename an ICD", async () => {
+      const renamed = `Renamed ${id.create()}`;
       const ic = await createICD();
       const { result } = await renderHookSuspended(
         () => ({
@@ -154,10 +155,10 @@ describe("ICD queries", () => {
         { wrapper },
       );
       await act(async () => {
-        await result.current.rename.updateAsync({ key: ic.key, name: "Renamed" });
+        await result.current.rename.updateAsync({ key: ic.key, name: renamed });
       });
-      await waitFor(() => expect(result.current.name).toEqual("Renamed"));
-      expect((await client.icds.retrieve({ key: ic.key })).name).toEqual("Renamed");
+      await waitFor(() => expect(result.current.name).toEqual(renamed));
+      expect((await client.icds.retrieve({ key: ic.key })).name).toEqual(renamed);
     });
   });
 
@@ -328,10 +329,11 @@ describe("ICD queries", () => {
     });
 
     it("should show a rename made elsewhere", async () => {
+      const renamed = `Renamed ${id.create()}`;
       const ic = await createICD();
       const { result } = await renderForm(ic.key);
-      await act(async () => await createTestClient().icds.rename(ic.key, "Renamed"));
-      await waitFor(() => expect(result.current.form.value().name).toEqual("Renamed"));
+      await act(async () => await createTestClient().icds.rename(ic.key, renamed));
+      await waitFor(() => expect(result.current.form.value().name).toEqual(renamed));
     });
 
     it("should show an import made elsewhere", async () => {

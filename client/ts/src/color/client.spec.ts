@@ -36,7 +36,7 @@ describe("color.Client", () => {
   describe("create", () => {
     it("should create a named color", async () => {
       const named = await client.colors.create({
-        name: "Nominal",
+        name: `Nominal ${id.create()}`,
         light: "#00ff00",
         dark: "#008800",
       });
@@ -87,6 +87,20 @@ describe("color.Client", () => {
         where: { name: { regex: `^${prefix}` }, not: { key: { eq: dropped.key } } },
       });
       expect(retrieved.map((n) => n.key)).toEqual([kept.key]);
+    });
+
+    it("should retrieve the named colors of a project", async () => {
+      const project = await client.projects.create({ name: id.create() });
+      const named = await client.colors.create({
+        name: "Helium",
+        light: "#0000ff",
+        project: project.key,
+      });
+      await createNamed();
+      expect(named.project).toEqual(project.key);
+      expect(
+        await createTestClient().colors.retrieve({ projects: [project.key] }),
+      ).toEqual([named]);
     });
 
     it("should retrieve named colors by search term", async () => {

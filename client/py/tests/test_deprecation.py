@@ -157,9 +157,10 @@ class TestPositionalArguments:
         assert (g.key, g.name, g.parent) == (key, "keyed", parent)
 
     def test_policy_retrieve(self, client: sy.Synnax) -> None:
-        role = client.access.roles.create(sy.Role(name="deprecation"))
+        name = f"deprecation {uuid4()}"
+        role = client.access.roles.create(sy.Role(name=name))
         policy = client.access.policies.create(
-            sy.Policy(name="deprecation", actions=["retrieve"], role=role.key)
+            sy.Policy(name=name, actions=["retrieve"], role=role.key)
         )
         user = client.users.create(name=str(uuid4()), role=role.key)
         retrieve: Callable[..., list[sy.Policy]] = client.access.policies.retrieve

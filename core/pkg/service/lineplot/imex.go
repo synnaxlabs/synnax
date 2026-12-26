@@ -79,7 +79,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		// does not target.
 		detachChannel(&lp, 0)
 		lp.Group, lp.Project = opts.Group, &proj
-		w := s.NewWriter(tx)
+		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if env.Version < versions.Latest {
 			if lp, _, err = w.synced(ctx, lp, false); err != nil {
 				return resource.ID{}, err

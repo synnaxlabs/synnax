@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/compare"
@@ -42,6 +43,7 @@ type indexes struct {
 	owner    *gorp.KeyReference[Key, *Panel, user.Key]
 	colorKey *gorp.KeyReference[Key, *Panel, color.Key]
 	search   *gorp.SearchIndex[Key, *Panel]
+	sibling  *gorp.UniqueIndex[Key, *Panel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -170,6 +172,33 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Panel records, and false when e can
+// share its name.
+func siblingOf(e *Panel) (group.Sibling, bool) {
+	if e.Owner != nil {
+		return group.Sibling{}, false
+	}
+	s := group.Sibling{Name: e.Name}
+	if e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Panel],
+) group.NamedTable[Key, *Panel] {
+	return group.NamedTable[Key, *Panel]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Panel, name string) { e.Name = name },
 	}
 }
 
@@ -179,6 +208,7 @@ func (i indexes) all() []gorp.Index[Key, *Panel] {
 	return []gorp.Index[Key, *Panel]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

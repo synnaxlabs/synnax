@@ -72,7 +72,10 @@ const newFileZ = fileCertificateZ.omit({ uses: true });
 export const newZ = z.discriminatedUnion("source", [newStoredZ, newFileZ]);
 export type New = z.input<typeof newZ>;
 
-const createReqZ = z.object({ certificates: newZ.array() });
+const createReqZ = z.object({
+  certificates: newZ.array(),
+  renameIfTaken: z.boolean().optional(),
+});
 const createResZ = z.object({ certificates: certificateZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -166,13 +169,16 @@ export class Client extends query.Retriever<
    * @throws {AccessDeniedError} if the caller may not create certificates, or create
    * secrets for private keys.
    */
-  async create(certificate: New): Promise<Certificate>;
-  async create(certificates: New[]): Promise<Certificate[]>;
-  async create(certificates: New | New[]): Promise<Certificate | Certificate[]> {
+  async create(certificate: New, opts?: query.NameOptions): Promise<Certificate>;
+  async create(certificates: New[], opts?: query.NameOptions): Promise<Certificate[]>;
+  async create(
+    certificates: New | New[],
+    opts: query.NameOptions = {},
+  ): Promise<Certificate | Certificate[]> {
     const isMany = Array.isArray(certificates);
     const res = await this.cfg.unary.send(
       "/certificate/create",
-      { certificates: array.toArray(certificates) },
+      { certificates: array.toArray(certificates), renameIfTaken: opts.renameIfTaken },
       createReqZ,
       createResZ,
     );

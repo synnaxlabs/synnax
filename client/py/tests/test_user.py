@@ -93,15 +93,16 @@ class TestUserClient:
         """Should let a user change its own username, keep its session, and log in
         again with the new username.
         """
+        name = f"Self Rename {uuid()}"
         _, _, username, password = login_info
         admin = log_in(username, password)
         old_username = str(uuid())
-        role = admin.access.roles.create(sy.Role(name="Self Rename"))
+        role = admin.access.roles.create(sy.Role(name=name))
         user = create_user(admin, old_username, "test", role.key)
         # a self-rename needs update on the user, as any rename does
         admin.access.policies.create(
             sy.Policy(
-                name="Self Rename",
+                name=name,
                 objects=[sy.user.resource_id(user.key)],
                 actions=["update"],
                 role=role.key,

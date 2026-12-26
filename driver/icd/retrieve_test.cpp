@@ -29,7 +29,7 @@ namespace {
 synnax::icd::ICD create_icd(const synnax::Synnax &client) {
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
-    ic.name = "Plant";
+    ic.name = "Plant " + ic.key.to_string();
     EXPECT_NIL(client.icds.create(ic));
     return ic;
 }
@@ -56,7 +56,7 @@ synnax::icd::ICD create_linked_icd(
     }
     synnax::icd::ICD ic;
     ic.key = x::uuid::create();
-    ic.name = "Plant";
+    ic.name = "Plant " + ic.key.to_string();
     synnax::icd::Message m;
     m.key = x::uuid::create();
     m.name = "reading";

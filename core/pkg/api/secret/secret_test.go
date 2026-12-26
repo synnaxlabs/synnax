@@ -429,7 +429,7 @@ var _ = Describe("Service", func() {
 					t := task.Task{
 						Type: pagerduty.AlertTaskType,
 						Rack: new(svc.Rack.EmbeddedKey),
-						Name: "Alerts",
+						Name: "Alerts " + uuid.New().String(),
 						Config: msgpack.EncodedJSON{
 							"routing_key": s.Base().Key.String(),
 						},
@@ -821,7 +821,10 @@ var _ = Describe("Service", func() {
 		)
 		It("Should refuse a grant whose task is on no rack",
 			func(ctx SpecContext) {
-				draft := task.Task{Type: sift.ScanTaskType, Name: "Draft"}
+				draft := task.Task{
+					Type: sift.ScanTaskType,
+					Name: "Draft " + uuid.New().String(),
+				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Task.NewWriter(tx).Create(ctx, &draft)
 				})).To(Succeed())
@@ -964,7 +967,7 @@ var _ = Describe("Service", func() {
 			t := task.Task{
 				Type: pagerduty.AlertTaskType,
 				Rack: new(svc.Rack.EmbeddedKey),
-				Name: "Alerts",
+				Name: "Alerts " + uuid.New().String(),
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey.Base().Key.String(),
 				},

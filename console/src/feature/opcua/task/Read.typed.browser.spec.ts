@@ -53,7 +53,7 @@ const createServer = async (rack: number, endpoint: string) =>
 const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =>
   await client.tasks.create(
     {
-      name: "OPC UA read task",
+      name: uniqueName("OPC UA read task"),
       type: OPCUA.Task.READ_TYPE,
       config: { ...OPCUA.Task.READ_SCHEMAS.config.parse({}), device, channels },
     },

@@ -69,11 +69,13 @@ func (r writeResolver) resolve(
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		err := r.enumerations.NewWriter(tx).
+			WithRenameIfTaken(true).
+			CreateMany(ctx, in.Pending())
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		return r.icds.NewWriter(tx).WithRenameIfTaken(true).Create(ctx, &ic)
 	}, nil
 }
 

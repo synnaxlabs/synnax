@@ -123,7 +123,7 @@ describe("Table", () => {
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
     });
-    const project = await client.projects.create({ name: "center" });
+    const project = await client.projects.create({ name: `center ${id.create()}` });
     // A value cell, not a text cell: value is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
     // canvas path alongside the DOM transform.
@@ -315,7 +315,7 @@ describe("Table", () => {
     };
 
     const createTextTable = async (): Promise<table.Key> => {
-      const project = await client.projects.create({ name: "undo" });
+      const project = await client.projects.create({ name: `undo ${id.create()}` });
       const created = await client.tables.create({
         project: project.key,
         name: "undo_table",
@@ -780,7 +780,7 @@ describe("Table", () => {
     // The table hides its indicators, so all four of its corners are round. Returns the
     // keys of the cells that render for each new set of props.
     const renderCounted = async (props: Partial<Table.TableProps>) => {
-      const project = await client.projects.create({ name: "renders" });
+      const project = await client.projects.create({ name: `renders ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
         name: "renders_table",
@@ -892,7 +892,7 @@ describe("Table", () => {
     ];
 
     const createGrid = async (): Promise<table.Key> => {
-      const project = await client.projects.create({ name: "move" });
+      const project = await client.projects.create({ name: `move ${id.create()}` });
       const created = await client.tables.create({
         project: project.key,
         name: "move_table",
@@ -1150,7 +1150,9 @@ describe("Table", () => {
       const keys = ["a", "b", "c"];
       const band = { key: "low", threshold: 0, color: "#ff0000" };
       const redline = { bands: [band], smooth: false };
-      const project = await client.projects.create({ name: "move_values" });
+      const project = await client.projects.create({
+        name: `move_values ${id.create()}`,
+      });
       const created = await client.tables.create({
         project: project.key,
         name: "move_values_table",
@@ -1203,7 +1205,9 @@ describe("Table", () => {
           virtual: true,
         })),
       );
-      const project = await client.projects.create({ name: "move_setpoints" });
+      const project = await client.projects.create({
+        name: `move_setpoints ${id.create()}`,
+      });
       const created = await client.tables.create({
         project: project.key,
         name: "move_setpoints_table",
@@ -1272,7 +1276,7 @@ describe("Table", () => {
     // renderSelectable renders a table of four rows and three columns that keeps its
     // selection. The cell in column b of row 2 has the key b2.
     const renderSelectable = async () => {
-      const project = await client.projects.create({ name: "select" });
+      const project = await client.projects.create({ name: `select ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
         name: "select_table",
@@ -1410,7 +1414,7 @@ describe("Table", () => {
     };
 
     const renderSizes = async (selected: string[]) => {
-      const project = await client.projects.create({ name: "resize" });
+      const project = await client.projects.create({ name: `resize ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
         project: project.key,
         name: "resize_table",
@@ -1544,7 +1548,7 @@ describe("Table", () => {
     // A value cell stored with only its variant takes every other field from the
     // schema defaults, so it renders instead of crashing on missing fields.
     it("renders a value cell carrying only its variant", async () => {
-      const project = await client.projects.create({ name: "sparse" });
+      const project = await client.projects.create({ name: `sparse ${id.create()}` });
       const created = await client.tables.create({
         project: project.key,
         name: "sparse_table",

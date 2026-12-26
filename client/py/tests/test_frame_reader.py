@@ -795,7 +795,7 @@ class TestTimeAccess:
         role = client.access.roles.create(sy.Role(name=f"time_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
-                name="calculation",
+                name=f"calculation {uuid.uuid4()}",
                 objects=[
                     r
                     for ch in (data, calc)

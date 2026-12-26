@@ -14,7 +14,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { id, color, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -62,7 +62,7 @@ describe("table queries", () => {
   describe("use", () => {
     it("should retrieve a table by key", async () => {
       const project = await client.projects.create({
-        name: "test_project",
+        name: `test_project ${id.create()}`,
       });
       const created = await client.tables.create({
         project: project.key,
@@ -84,7 +84,7 @@ describe("table queries", () => {
 
     it("should cache retrieved tables", async () => {
       const project = await client.projects.create({
-        name: "cache_project",
+        name: `cache_project ${id.create()}`,
       });
       const created = await client.tables.create({
         project: project.key,
@@ -108,7 +108,9 @@ describe("table queries", () => {
 
   describe("useMultiple", () => {
     const createTable = async () => {
-      const project = await client.projects.create({ name: "test_project" });
+      const project = await client.projects.create({
+        name: `test_project ${id.create()}`,
+      });
       return await client.tables.create({
         project: project.key,
         name: `table_${uuid.create()}`,
@@ -134,7 +136,7 @@ describe("table queries", () => {
   describe("useCreate", () => {
     it("should create a new table", async () => {
       const project = await client.projects.create({
-        name: "create_project",
+        name: `create_project ${id.create()}`,
       });
 
       const { result } = renderHook(() => Table.useCreate(), { wrapper });
@@ -158,7 +160,7 @@ describe("table queries", () => {
 
     it("should cache the created table for subsequent retrieves", async () => {
       const project = await client.projects.create({
-        name: "store_project",
+        name: `store_project ${id.create()}`,
       });
 
       const { result: createResult } = renderHook(() => Table.useCreate(), {
@@ -186,7 +188,7 @@ describe("table queries", () => {
 
     it("should initialize a 2x2 layout of empty text cells when rows and columns are empty", async () => {
       const project = await client.projects.create({
-        name: "default_layout_project",
+        name: `default_layout_project ${id.create()}`,
       });
 
       const { result } = renderHook(() => Table.useCreate(), { wrapper });
@@ -216,7 +218,7 @@ describe("table queries", () => {
 
     it("should not apply defaults when rows are provided", async () => {
       const project = await client.projects.create({
-        name: "explicit_layout_project",
+        name: `explicit_layout_project ${id.create()}`,
       });
 
       const { result } = renderHook(() => Table.useCreate(), { wrapper });
@@ -260,7 +262,7 @@ describe("table queries", () => {
   describe("useRename", () => {
     it("should rename a table", async () => {
       const project = await client.projects.create({
-        name: "rename_project",
+        name: `rename_project ${id.create()}`,
       });
       const created = await client.tables.create({
         project: project.key,
@@ -275,7 +277,7 @@ describe("table queries", () => {
 
     it("should update cached table after rename", async () => {
       const project = await client.projects.create({
-        name: "rename_cache_project",
+        name: `rename_cache_project ${id.create()}`,
       });
       const created = await client.tables.create({
         project: project.key,
@@ -307,7 +309,7 @@ describe("table queries", () => {
   describe("useDelete", () => {
     it("should delete a single table", async () => {
       const project = await client.projects.create({
-        name: "delete_project",
+        name: `delete_project ${id.create()}`,
       });
       const created = await client.tables.create({
         project: project.key,
@@ -325,7 +327,7 @@ describe("table queries", () => {
 
     it("should delete multiple tables", async () => {
       const project = await client.projects.create({
-        name: "delete_multi_project",
+        name: `delete_multi_project ${id.create()}`,
       });
       const created1 = await client.tables.create({
         project: project.key,

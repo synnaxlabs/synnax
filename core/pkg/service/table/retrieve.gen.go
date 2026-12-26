@@ -58,6 +58,7 @@ type indexes struct {
 	rowsCellsBordersBottomColorKey   *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsBordersLeftColorKey     *gorp.KeyReference[Key, *Table, color.Key]
 	search                           *gorp.SearchIndex[Key, *Table]
+	sibling                          *gorp.UniqueIndex[Key, *Table, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -1656,6 +1657,32 @@ func newIndexes() indexes {
 				return []string{e.Name}
 			},
 		),
+		sibling: group.NewNameIndex(tableName, siblingOf),
+	}
+}
+
+// siblingOf returns the place of e among the Table records.
+func siblingOf(e *Table) (group.Sibling, bool) {
+	s := group.Sibling{Name: e.Name}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// named returns table with the rule that keeps the names of its records unique.
+func (i indexes) named(
+	table *gorp.Table[Key, *Table],
+) group.NamedTable[Key, *Table] {
+	return group.NamedTable[Key, *Table]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.sibling,
+		SiblingOf: siblingOf,
+		SetName:   func(e *Table, name string) { e.Name = name },
 	}
 }
 
@@ -1665,6 +1692,7 @@ func (i indexes) all() []gorp.Index[Key, *Table] {
 	return []gorp.Index[Key, *Table]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 

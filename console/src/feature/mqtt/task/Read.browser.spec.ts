@@ -192,7 +192,7 @@ const renderRead = async ({
     entries: [...first, ...entries],
   });
   const draft = await client.tasks.create(
-    { name: "MQTT read task", type: MQTT.Task.READ_TYPE, config },
+    { name: uniqueName("MQTT read task"), type: MQTT.Task.READ_TYPE, config },
     MQTT.Task.READ_SCHEMAS,
   );
   await beforeRender?.(dev);
@@ -6507,7 +6507,7 @@ describe("MQTT read form", () => {
         entries: [createTagEntry("flow")],
       });
       const second = await client.tasks.create(
-        { name: "MQTT read task", type: MQTT.Task.READ_TYPE, config },
+        { name: uniqueName("MQTT read task"), type: MQTT.Task.READ_TYPE, config },
         MQTT.Task.READ_SCHEMAS,
       );
       const rendered = await renderTaskFormTab(MQTT.Task.FORMS[MQTT.Task.READ_TYPE], {

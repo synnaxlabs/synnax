@@ -109,7 +109,7 @@ class TestLinePlot:
 
 @pytest.fixture
 def project(client: sy.Synnax) -> sy.Project:
-    return client.projects.create(name="Line Plot Project")
+    return client.projects.create(name=f"Line Plot Project {uuid4()}")
 
 
 @pytest.mark.lineplot

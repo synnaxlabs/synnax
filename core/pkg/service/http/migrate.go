@@ -58,6 +58,7 @@ func (s *Service) ICDMigration(
 						return err
 					}
 					if err = s.resolver.icds.NewWriter(tx).
+						WithRenameIfTaken(true).
 						Create(ctx, &resolved.ICD); err != nil {
 						return err
 					}
@@ -102,7 +103,9 @@ func (s *Service) WriteICDMigration(names config.TaskNames) gorp.Migration {
 					if err != nil {
 						return err
 					}
-					return s.writes.icds.NewWriter(tx).Create(ctx, &ic)
+					return s.writes.icds.NewWriter(tx).
+						WithRenameIfTaken(true).
+						Create(ctx, &ic)
 				},
 			).Run(ctx, tx, ins)
 		},

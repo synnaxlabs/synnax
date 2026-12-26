@@ -465,7 +465,7 @@ class TestClient:
         """Should retrieve only the schematics the project owns."""
         a = client.schematics.create(name="Child A", project=project.key)
         b = client.schematics.create(name="Child B", project=project.key)
-        other = client.projects.create(name="Other Project")
+        other = client.projects.create(name=f"Other Project {uuid4()}")
         client.schematics.create(name="Other", project=other.key)
         retrieved = client.schematics.retrieve(projects=[project.key])
         assert {s.key for s in retrieved} == {a.key, b.key}
@@ -618,6 +618,20 @@ class TestSymbolClient:
         )
         retrieved = client.schematics.symbols.retrieve(keys=[s1.key, s2.key])
         assert {s.key for s in retrieved} == {s1.key, s2.key}
+
+    def test_retrieve_by_project(self, client: sy.Synnax) -> None:
+        """Should put a symbol in the project of its group and retrieve it by that
+        project."""
+        project = client.projects.create(name=str(uuid4()))
+        valves = client.groups.create(
+            "Valves",
+            scope="schematic_symbol",
+            parent=sy.project.resource_id(project.key),
+        )
+        created = client.schematics.symbols.create(_symbol("Relief valve", valves))
+        assert created.project == project.key
+        retrieved = client.schematics.symbols.retrieve(projects=project.key)
+        assert [s.key for s in retrieved] == [created.key]
 
     def test_retrieve_unused(
         self, client: sy.Synnax, parent_group: group.Group

@@ -146,10 +146,12 @@ func (s *Service) createBuiltins(
 				Name:  "Series",
 				Scope: resource.TypeColor,
 			}
-			if err := groups.NewWriter(tx).Create(ctx, &palette); err != nil {
+			if err := groups.NewWriter(tx).
+				WithRenameIfTaken(true).
+				Create(ctx, &palette); err != nil {
 				return err
 			}
 		}
-		return s.NewWriter(tx).CreateMany(ctx, missing)
+		return s.NewWriter(tx).WithRenameIfTaken(true).CreateMany(ctx, missing)
 	})
 }

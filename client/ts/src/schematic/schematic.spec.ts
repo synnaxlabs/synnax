@@ -22,7 +22,7 @@ import {
 } from "@/testutil";
 
 const newProjectSchematic = async (client: ReturnType<typeof createTestClient>) => {
-  const proj = await client.projects.create({ name: "dispatch" });
+  const proj = await client.projects.create({ name: `dispatch ${id.create()}` });
   const schem = await client.schematics.create({ project: proj.key, name: "dispatch" });
   return { proj, schem };
 };
@@ -142,7 +142,7 @@ describe("Schematic", () => {
 
     test("create one", async () => {
       const proj = await client.projects.create({
-        name: "Schematic",
+        name: `Schematic ${id.create()}`,
       });
       const schem = await client.schematics.create({
         project: proj.key,
@@ -158,7 +158,7 @@ describe("Schematic", () => {
   describe("rename", () => {
     test("rename one", async () => {
       const proj = await client.projects.create({
-        name: "Schematic",
+        name: `Schematic ${id.create()}`,
       });
       const schem = await client.schematics.create({
         project: proj.key,
@@ -172,8 +172,8 @@ describe("Schematic", () => {
 
   describe("project", () => {
     test("retrieve the schematics of a project", async () => {
-      const proj = await client.projects.create({ name: "Schematic" });
-      const other = await client.projects.create({ name: "Schematic" });
+      const proj = await client.projects.create({ name: `Schematic ${id.create()}` });
+      const other = await client.projects.create({ name: `Schematic ${id.create()}` });
       const v = await client.schematics.create({
         project: proj.key,
         name: "Schematic",
@@ -186,8 +186,8 @@ describe("Schematic", () => {
     });
 
     test("move to another project", async () => {
-      const proj = await client.projects.create({ name: "Schematic" });
-      const dest = await client.projects.create({ name: "Schematic" });
+      const proj = await client.projects.create({ name: `Schematic ${id.create()}` });
+      const dest = await client.projects.create({ name: `Schematic ${id.create()}` });
       const v = await client.schematics.create({
         project: proj.key,
         name: "Schematic",
@@ -198,7 +198,7 @@ describe("Schematic", () => {
     });
 
     test("delete with its project", async () => {
-      const proj = await client.projects.create({ name: "Schematic" });
+      const proj = await client.projects.create({ name: `Schematic ${id.create()}` });
       const v = await client.schematics.create({
         project: proj.key,
         name: "Schematic",
@@ -215,7 +215,7 @@ describe("Schematic", () => {
   describe("delete", () => {
     test("delete one", async () => {
       const proj = await client.projects.create({
-        name: "Schematic",
+        name: `Schematic ${id.create()}`,
       });
       const schem = await client.schematics.create({
         project: proj.key,
@@ -235,7 +235,7 @@ describe("Schematic", () => {
         dataType: "float32",
         virtual: true,
       });
-      const proj = await client.projects.create({ name: "CaseTest" });
+      const proj = await client.projects.create({ name: `CaseTest ${id.create()}` });
       const schem = await client.schematics.create({
         project: proj.key,
         name: "CaseTest",
@@ -353,7 +353,7 @@ describe("Schematic", () => {
       });
 
       test("a tank created with no nozzles reads them as empty", async () => {
-        const proj = await client.projects.create({ name: "tanks" });
+        const proj = await client.projects.create({ name: `tanks ${id.create()}` });
         const created = await client.schematics.create({
           project: proj.key,
           name: "tanks",

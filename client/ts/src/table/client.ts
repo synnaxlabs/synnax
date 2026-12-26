@@ -63,6 +63,7 @@ export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiPara
 const createReqZ = z.object({
   dispatchKey: z.string(),
   tables: tableZ.array(),
+  renameIfTaken: z.boolean().optional(),
 });
 const createResZ = z.object({ tables: tableZ.array() });
 
@@ -131,11 +132,11 @@ export class Client extends actions.Retriever<
     this.setProjectRequest = project.createMoveRequest(build);
   }
 
-  async create(table: New, opts?: query.WriteOptions<Table[]>): Promise<Table>;
-  async create(tables: New[], opts?: query.WriteOptions<Table[]>): Promise<Table[]>;
+  async create(table: New, opts?: query.CreateOptions<Table[]>): Promise<Table>;
+  async create(tables: New[], opts?: query.CreateOptions<Table[]>): Promise<Table[]>;
   async create(
     tables: New | New[],
-    opts: query.WriteOptions<Table[]> = {},
+    opts: query.CreateOptions<Table[]> = {},
   ): Promise<Table | Table[]> {
     const isMany = Array.isArray(tables);
     const optimistic = array
@@ -150,7 +151,7 @@ export class Client extends actions.Retriever<
           async (dispatchKey) =>
             await this.cfg.unary.send(
               "/table/create",
-              { dispatchKey, tables: optimistic },
+              { dispatchKey, tables: optimistic, renameIfTaken: opts.renameIfTaken },
               createReqZ,
               createResZ,
             ),

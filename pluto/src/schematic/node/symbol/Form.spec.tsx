@@ -59,7 +59,7 @@ describe("Symbol form", () => {
       virtual: true,
     });
     const symbol = await client.schematics.symbols.create({
-      name: "Heater",
+      name: `Heater ${id.create()}`,
       data: schematic.symbol.specZ.parse({
         drawing: { type: "svg", markup: "<svg/>" },
         states: [
@@ -451,7 +451,7 @@ describe("Symbol form", () => {
 
     it("should keep the Control tab when every command has a state", async () => {
       const symbol = await client.schematics.symbols.create({
-        name: "Lamp",
+        name: `Lamp ${id.create()}`,
         data: schematic.symbol.specZ.parse({
           drawing: { type: "svg", markup: "<svg/>" },
           states: [{ type: "enumeration", key: "active", name: "Active" }],
