@@ -68,7 +68,8 @@ export class StreamVideo
 
   value(): telem.Result<VideoFrame | null> {
     if (this.props.channel === 0) return telem.success(null);
-    if (!this.open) this.start();
+    // A view that opens at recorded video never streams, unless it returns to live.
+    if (!this.open && !this.held) this.start();
     const { picture } = this;
     const failure = this.streamFailures.status ?? this.decodeFailures.status;
     return {

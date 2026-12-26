@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, group as group_, project as project_
+from synnax import channel as channel_, group as group_, project as project_, ranger
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -48,6 +48,7 @@ class Video(BaseModel):
         key: Is the unique identifier for this video view.
         name: Is a human-readable name for the video view.
         channel: Is the channel whose video the view shows, if any.
+        range: Is the range that the view opens at. Absent opens at live video.
         group: Is the group the video view sits in, if any.
         project: Is the project that holds the video view.
     """
@@ -55,6 +56,7 @@ class Video(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    range: ranger.Key | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None
 
