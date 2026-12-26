@@ -15,9 +15,9 @@ import (
 	"encoding/binary"
 	"io"
 	"slices"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -44,11 +44,6 @@ var errNoFit = errors.New("progressions do not fit")
 type compactor struct {
 	e     *engine
 	limit *limiter
-	wake  chan struct{}
-	// starved is true when the last pass ended for want of disk space, and removals
-	// counts the calls of removed.
-	starved  atomic.Bool
-	removals atomic.Uint64
 	// failed holds the segments whose file failed a read or a block check, which stay
 	// out of the rewrites until the next open.
 	failed set.Set[uint64]
@@ -88,7 +83,6 @@ func newCompactor(e *engine, limit *limiter) *compactor {
 	c := &compactor{
 		e:        e,
 		limit:    limit,
-		wake:     make(chan struct{}, 1),
 		failed:   set.New[uint64](),
 		unopened: set.New[uint64](),
 		rd:       segment.NewReader(nil),
@@ -101,37 +95,16 @@ func newCompactor(e *engine, limit *limiter) *compactor {
 	return c
 }
 
-// signal asks run to look for candidates, and returns at once.
-func (c *compactor) signal() {
-	select {
-	case c.wake <- struct{}{}:
-	default:
-	}
-}
-
-// removed tells c that segment files are gone, and returns at once. It signals c when
-// its last pass ended for want of disk space.
-func (c *compactor) removed() {
-	c.removals.Add(1)
-	if c.starved.Swap(false) {
-		c.signal()
-	}
-}
-
 // run rewrites the candidates at its start and each time it is signaled, until ctx is
 // done, then drops the rewrite in progress. It starts after the orphan pass, which
 // would remove the file of a rewrite in progress. It returns before the state and the
 // log stop, so a Replace in the log always ends.
 func (c *compactor) run(ctx context.Context) {
 	for ctx.Err() == nil {
-		removals := c.removals.Load()
+		removals := c.e.rewrites.removals.Load()
 		err := c.pass(ctx)
 		if xfs.IsDiskFull(err) {
-			c.starved.Store(true)
-			// The space can have come after the copy that found none.
-			if c.removals.Load() != removals {
-				c.signal()
-			}
+			c.e.rewrites.starve(removals)
 		}
 		// A failed state returns its error from its own Run.
 		if err != nil && ctx.Err() == nil && c.e.state.Err() == nil {
@@ -144,7 +117,7 @@ func (c *compactor) run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-c.wake:
+		case <-c.e.rewrites.wake:
 		}
 	}
 }
@@ -195,7 +168,7 @@ func (c *compactor) pass(ctx context.Context) error {
 			continue
 		}
 		if !cand.Reclaimable {
-			if encoding && len(c.wake) > 0 {
+			if encoding && len(c.e.rewrites.wake) > 0 {
 				return nil
 			}
 			encoding, c.tried = true, cand.Segment.ID
@@ -316,7 +289,7 @@ func (c *compactor) skip(id uint64, err error) {
 
 // remove removes the file of segment id of key, which a failed rewrite made.
 func (c *compactor) remove(key ChannelKey, id uint64) error {
-	name := segmentName(key, id)
+	name := names.Segment(key, id)
 	return errors.Wrapf(
 		c.e.fs.Remove(name),
 		"removal of the rewrite file %s failed",
@@ -405,7 +378,7 @@ func (c *compactor) write(
 	version uint16,
 	fill func(w *segment.Writer) (bool, error),
 ) (*log.Replace, error) {
-	dst, err := c.e.budget.CreateHeld(c.e.fs, segmentName(key, id))
+	dst, err := c.e.budget.CreateHeld(c.e.fs, names.Segment(key, id))
 	if err != nil {
 		return nil, err
 	}

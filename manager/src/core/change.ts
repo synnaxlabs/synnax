@@ -10,11 +10,17 @@
 import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const changeZ = z.discriminatedUnion("type", [
+const changeZ = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start") }),
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("restart") }),
   z.object({ type: z.literal("set_port"), port: zod.uint16 }),
+  /** Makes other computers use TLS, or ends that. */
+  z.object({ type: z.literal("set_encryption"), on: z.boolean() }),
+  /** Lets other computers connect, through Windows Firewall too, or ends that. */
+  z.object({ type: z.literal("set_other_computers"), on: z.boolean() }),
+  /** Lets the Console update the Core, or ends that. The Core does not restart. */
+  z.object({ type: z.literal("set_console_updates"), on: z.boolean() }),
   z.object({ type: z.literal("log") }),
   z.object({ type: z.literal("support_file") }),
   /** Installs a release now, or once nothing records. */
@@ -28,6 +34,8 @@ export const changeZ = z.discriminatedUnion("type", [
   /** Installs the update that waits now. */
   z.object({ type: z.literal("resume_update") }),
   z.object({ type: z.literal("cancel_update") }),
+  /** Lets the Core install the version that failed again. */
+  z.object({ type: z.literal("retry_update") }),
   /** Undoes the last update. */
   z.object({ type: z.literal("go_back") }),
   /**
@@ -53,12 +61,16 @@ const FAILURES: Record<Change["type"], string> = {
   stop: "Failed to stop the Core",
   restart: "Failed to restart the Core",
   set_port: "Failed to change the port",
+  set_encryption: "Failed to change the encryption",
+  set_other_computers: "Failed to change who can connect",
+  set_console_updates: "Failed to change updates from the Console",
   log: "Failed to open the log",
   support_file: "Failed to save the support file",
   update: "Failed to update the Core",
   update_file: "Failed to update the Core",
   resume_update: "Failed to update the Core",
   cancel_update: "Failed to cancel the update",
+  retry_update: "Failed to allow the version again",
   go_back: "Failed to go back",
   setup: "Failed to set the password",
   uninstall: "Failed to uninstall the Core",

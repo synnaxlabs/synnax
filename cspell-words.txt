@@ -5,12 +5,14 @@ actool
 addf
 addopts
 advapi
+advfirewall
 aexpression
 affordances
 airtd
 alamostestutil
 algoliasearch
 alives
+allclose
 analysistest
 anlg
 anypb
@@ -24,6 +26,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -78,6 +81,7 @@ arraydimensions
 asname
 assetsv
 asyncua
+authenticode
 authtestutil
 authv
 autocapture
@@ -86,8 +90,10 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
+basex
 bazelbuild
 bazelignore
 bazelrc
@@ -169,6 +175,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -190,6 +197,7 @@ curlu
 curlupart
 dacl
 daqmx
+dasio
 dataless
 dbirth
 ddeath
@@ -235,6 +243,7 @@ distroless
 disttestutil
 dlistt
 docstrings
+docversions
 domutils
 dornik
 dorny
@@ -292,6 +301,7 @@ forbidigo
 formspree
 framecodec
 framertestutil
+frametimes
 freighterctx
 freighterctxkeep
 freightertestutil
@@ -310,6 +320,7 @@ genproto
 genrule
 getconf
 getfixturevalue
+getifaddr
 getrandom
 gexec
 gfni
@@ -321,7 +332,9 @@ githubcli
 gleak
 globex
 glog
+goback
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
@@ -342,13 +355,17 @@ gpgconf
 gpgga
 graphv
 greptile
+gridline
+gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -357,6 +374,7 @@ handleid
 handlepos
 hascomponent
 hasdc
+headerimage
 headerless
 healthpb
 hectosecond
@@ -392,6 +410,7 @@ infof
 ingesters
 ingestionconfigsv
 ingestv
+instdir
 interleavings
 interner
 ioav
@@ -436,6 +455,7 @@ libgcrypt
 liblto
 libmodbus
 libopenblas
+libplctag
 librsvg
 libwebkit
 lifecycles
@@ -452,13 +472,19 @@ llms
 llvmpipe
 loadgen
 localappdata
+localsubnet
+logix
+logixcontroller
+logixcontrollerversions
 logtext
 lookback
+lreal
 lsan
 lvclass
 lvdt
 lvlib
 lvproj
+macroend
 maintidx
 mapbox
 markable
@@ -509,6 +535,7 @@ ndeath
 neondatabase
 nestif
 nethttp
+netsh
 networkidle
 nichassis
 nico
@@ -522,6 +549,7 @@ nisyscfgcfunc
 nlohmann
 nmake
 nmea
+noautostart
 nodesselection
 nodiscard
 nodrag
@@ -530,6 +558,7 @@ nolint
 nolintnextline
 nonroot
 norecursedirs
+noservice
 nosniff
 notef
 npcap
@@ -549,6 +578,7 @@ olet
 omittable
 omitzero
 omron
+ondequeue
 onln
 onsi
 opcua
@@ -565,6 +595,7 @@ paho
 panelversions
 parsererror
 partitioner
+pastable
 pathconv
 pathed
 pathops
@@ -587,6 +618,7 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
 pointee
@@ -619,6 +651,7 @@ randn
 rangerv
 rawfile
 rbactestutil
+rcgen
 rdiv
 rdynamic
 readback
@@ -637,6 +670,7 @@ relinks
 relock
 relocks
 relogin
+remoteip
 renamable
 renameable
 renderable
@@ -657,11 +691,13 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
 rsaoaep
 rsapss
+rtol
 rtph
 rtprio
 rtrimstr
@@ -686,6 +722,8 @@ scrollport
 sddl
 secrettestutil
 secretversions
+sectestutil
+securitycert
 sedosaur
 seldon
 selectables
@@ -694,6 +732,7 @@ servercapabilities
 serverpb
 servicecolor
 setpoints
+shapekind
 shiki
 shirou
 shownormal
@@ -702,6 +741,8 @@ siifind
 siigetbyte
 siistring
 simdaq
+sizekind
+sizeversions
 skia
 socketcan
 soem
@@ -710,6 +751,7 @@ sparkline
 sparklines
 spatialv
 spctl
+splitn
 spsc
 srcs
 stageless
@@ -728,6 +770,7 @@ stlstrings
 stltest
 stltestutil
 stltime
+storagetest
 storagetestutil
 straightenable
 stratifier
@@ -743,6 +786,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -791,6 +835,7 @@ testpass
 testpaths
 testutil
 tetratelabs
+textutil
 thans
 thermowell
 thrmcpl
@@ -821,13 +866,16 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
 unban
+unbitmap
 unbuilt
 unclip
 unclocked
@@ -850,6 +898,7 @@ ungroups
 unheld
 unhold
 unhover
+unicon
 unindexed
 unkeyed
 unlayered
@@ -890,12 +939,14 @@ usbmodem
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype
 valuerank
 vcan
 versionless
+versiontest
 vmihailenco
 vmsgpack
 vxcan
@@ -905,6 +956,7 @@ wazero
 webglcontextlost
 webglcontextrestored
 websocketserver
+welcomefinishpage
 werror
 wordmark
 wrapf

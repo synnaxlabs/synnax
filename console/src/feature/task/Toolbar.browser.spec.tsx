@@ -32,7 +32,14 @@ import {
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -41,6 +48,7 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -77,6 +85,7 @@ import {
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
+  selectTestProject,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -693,6 +702,22 @@ describe("task/Toolbar", () => {
       expect(cmd.type).toBe("start");
       expect(cmd.pinned).not.toBe(true);
       expect((await client.tasks.retrieve(t.key)).configHash).toBe(t.configHash);
+    });
+
+    it("deploys in the project that is open", async () => {
+      const t = await createDigitalWrite(0);
+      const form = await NI.Task.FORMS[NI.Task.DIGITAL_WRITE_TYPE].load();
+      const deploy = vi.spyOn(form, "deploy");
+      onTestFinished(() => deploy.mockRestore());
+      const { store } = await renderToolbar();
+      const openProject = await act(async () => await selectTestProject(store, client));
+      await clickStart(t.name);
+      await waitFor(() =>
+        expect(deploy).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ key: t.key, openProject }),
+        ),
+      );
+      expect(await deploy.mock.results[0].value).toBe(true);
     });
 
     it("runs the checks of the form against the device", async () => {

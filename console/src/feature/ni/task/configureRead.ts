@@ -56,28 +56,18 @@ const configureDevice = async <C extends ReadChannel>(
   spec: ReadSpec<C>,
 ): Promise<void> => {
   const stored = dev.channels;
+  const toCreate: C[] = [];
+  for (const c of Task.firstPerPort(channels, spec.keyOf))
+    if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
+  if (toCreate.length === 0) return;
   const before = deep.copy(stored);
-  let modified = false;
-  try {
-    const toCreate: C[] = [];
-    for (const c of Task.firstPerPort(channels, spec.keyOf))
-      if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
-    if (toCreate.length > 0) {
-      modified = true;
-      const createdChannels = await client.channels.create(
-        toCreate.map((c) => ({
-          name: spec.name(c, dev),
-          dataType: spec.dataType,
-        })),
-      );
-      createdChannels.forEach((c, i) => {
-        stored.channels[spec.keyOf(toCreate[i])] = c.key;
-      });
-    }
-  } finally {
-    if (modified)
-      await Device.writeChannels(client, dev.key, spec.kind, before, stored);
-  }
+  const created = await client.channels.create(
+    toCreate.map((c) => ({ name: spec.name(c, dev), dataType: spec.dataType })),
+  );
+  created.forEach((c, i) => {
+    stored.channels[spec.keyOf(toCreate[i])] = c.key;
+  });
+  await Device.writeChannels(client, dev.key, spec.kind, before, stored);
 };
 
 /**

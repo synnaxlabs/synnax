@@ -8,5 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/installation/client";
-export * from "@/installation/prompt";
+export * from "@/installation/code";
 export * from "@/installation/types.gen";

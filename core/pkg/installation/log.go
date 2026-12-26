@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -99,11 +100,7 @@ func olderLogs(dir *os.Root, name string) ([]string, error) {
 			times[stamp] = file
 		}
 	}
-	stamps := make([]string, 0, len(times))
-	for stamp := range times {
-		stamps = append(stamps, stamp)
-	}
-	slices.Sort(stamps)
+	stamps := slices.Sorted(maps.Keys(times))
 	slices.Reverse(stamps)
 	names := make([]string, len(stamps))
 	for i, stamp := range stamps {

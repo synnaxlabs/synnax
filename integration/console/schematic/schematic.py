@@ -653,7 +653,7 @@ class Schematic(ConsolePage):
 
         Symbols must be selected first (see select).
         """
-        return self.page.locator(".console-schematic__symbol-name")
+        return self.page.locator(".console-toolbar__change-name")
 
     def change_symbol(self, name: str) -> None:
         """Change the selected symbols to the named symbol from the symbols tab.
@@ -671,7 +671,7 @@ class Schematic(ConsolePage):
             has=self.page.locator("small").get_by_text(name, exact=True)
         )
         click_past(item.first)
-        self.layout.wait_for_hidden(self.page.locator(".console-schematic__change"))
+        self.layout.wait_for_hidden(self.page.locator(".console-toolbar__change-chip"))
 
     def set_authority(self, authority: int) -> None:
         """Set the control authority for the schematic page."""

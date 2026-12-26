@@ -19,7 +19,7 @@ export interface PhaseZ extends PhaseZSchema {}
 export const phaseZ: PhaseZ = phaseZSchema;
 export type Phase = z.infer<typeof phaseZ>;
 
-export const STEPS = ["config", "data", "services", "port", "driver"] as const;
+export const STEPS = ["config", "data", "services", "port", "driver", "serve"] as const;
 const stepZSchema = z.enum(STEPS);
 type StepZSchema = typeof stepZSchema;
 export interface StepZ extends StepZSchema {}
@@ -59,6 +59,13 @@ type LogLevelZSchema = typeof logLevelZSchema;
 export interface LogLevelZ extends LogLevelZSchema {}
 export const logLevelZ: LogLevelZ = logLevelZSchema;
 export type LogLevel = z.infer<typeof logLevelZ>;
+
+export const UPDATE_BLOCKS = ["no_service", "setting_off", "not_encrypted"] as const;
+const updateBlockZSchema = z.enum(UPDATE_BLOCKS);
+type UpdateBlockZSchema = typeof updateBlockZSchema;
+export interface UpdateBlockZ extends UpdateBlockZSchema {}
+export const updateBlockZ: UpdateBlockZ = updateBlockZSchema;
+export type UpdateBlock = z.infer<typeof updateBlockZ>;
 const baseCauseZSchema = z.object({
   /** message is the text of the error. */
   message: z.string(),
@@ -85,16 +92,51 @@ export interface BaseActivity extends z.infer<typeof baseActivityZ> {}
 const addressZSchema = z.object({
   /** host is the host that the Core listens on. */
   host: z.string(),
+  /**
+   * networkHost is the name of this computer on its network. It is set when other
+   * computers can connect and host does not name this computer.
+   */
+  networkHost: z.string().optional(),
   /** port is the port that the Core listens on. */
   port: zod.uint16,
   /** secure is whether the address serves TLS. */
   secure: z.boolean(),
+  /** loopback is whether only programs on this computer can connect to the address. */
+  loopback: z.boolean(),
+  /**
+   * plainLoopback is whether the address also serves a program on this computer without
+   * TLS. It does not tell who can connect, as loopback does.
+   */
+  plainLoopback: z.boolean(),
 });
 type AddressZSchema = typeof addressZSchema;
 export interface AddressZ extends AddressZSchema {}
 /** Address is one address that the Core serves. */
 export const addressZ: AddressZ = addressZSchema;
 export interface Address extends z.infer<typeof addressZ> {}
+const authorityZSchema = z.object({
+  /** certificate is the certificate of the authority, in PEM. */
+  certificate: z.string(),
+  /**
+   * fingerprint is the SHA-256 of the certificate in DER, in hexadecimal with small
+   * letters.
+   */
+  fingerprint: z.string(),
+  /**
+   * starts is when the certificate starts. A clock that shows an earlier time is wrong.
+   */
+  starts: telem.timeStampZ,
+  /** expires is when the certificate ends. */
+  expires: telem.timeStampZ,
+});
+type AuthorityZSchema = typeof authorityZSchema;
+export interface AuthorityZ extends AuthorityZSchema {}
+/**
+ * Authority is the certificate authority that signs the certificates of a Core. A
+ * computer that trusts it trusts the Core.
+ */
+export const authorityZ: AuthorityZ = authorityZSchema;
+export interface Authority extends z.infer<typeof authorityZ> {}
 const goBackZSchema = z.object({
   /** version is the version of the Core before the last update. */
   version: z.string(),
@@ -154,6 +196,12 @@ const updateZSchema = z.object({
   whenIdle: z.boolean(),
   /** undo is whether the Core goes back to the version before an update. */
   undo: z.boolean(),
+  /**
+   * refused is whether the update failed after the new Core opened the data. The data
+   * is back as it was, and the Core refuses this version until an administrator of the
+   * computer allows it again.
+   */
+  refused: z.boolean().default(false),
   /** process is the ID of the process of the updater. */
   process: z.uint32(),
   /** started is when that process started. */
@@ -416,10 +464,20 @@ const stateZSchema = z.object({
   /** goBack is the undo of the last update, when this computer can do it. */
   goBack: goBackZ.optional(),
   /**
+   * ca is the certificate authority of the Core, when the Core serves TLS and can read
+   * it.
+   */
+  ca: authorityZ.optional(),
+  /**
    * setup is the first setup, while the password that the Core made at its first start
    * still logs in.
    */
   setup: setupZ.optional(),
+  /**
+   * consoleUpdates is whether the Core lets an administrator update it from the
+   * Console. The setting in the config file decides, and this only shows it.
+   */
+  consoleUpdates: z.boolean().default(false),
 });
 type StateZSchema = typeof stateZSchema;
 export interface StateZ extends StateZSchema {}
@@ -436,6 +494,22 @@ const infoZSchema = z.object({
    * Core that keeps its data in memory.
    */
   freeSpace: telem.sizeZ.optional(),
+  /**
+   * update is the update that waits or goes on, or that failed. It is absent once the
+   * Core has the version of the update.
+   */
+  update: updateZ.optional(),
+  /**
+   * updateBlocks are the reasons why this Console cannot update the Core now. It is
+   * empty when it can.
+   */
+  updateBlocks: updateBlockZ.array().default(() => []),
+  /**
+   * refusedVersion is the version whose update failed after it opened the data, so the
+   * Core undid it. The Core refuses that version until someone runs `synnax update
+   * retry` on its computer. It is absent when there is none.
+   */
+  refusedVersion: z.string().optional(),
 });
 type InfoZSchema = typeof infoZSchema;
 export interface InfoZ extends InfoZSchema {}

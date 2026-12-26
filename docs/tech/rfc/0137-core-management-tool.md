@@ -88,11 +88,11 @@ it before it opens its state and its logs. For the same reason, an install on Wi
 stops before it changes anything when another account owns the config folder or
 something directly in it, or can change `config.yaml`.
 
-| File          | Writer           | Holds                                                                                                |
-| ------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, full disk, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                   |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                        |
+| File          | Writer           | Holds                                                                                                                                         |
+| ------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, CA certificate, cause, activity, full disk, first password, go back, console updates setting |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                                                                            |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                                                                                 |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
@@ -108,8 +108,12 @@ stops the Core. Nothing on the frame path touches it.
   refused, the config is wrong (the key), the certificate is bad, the Driver cannot
   load, or another error (its text). `core/cmd/exit` sorts data, config, and Driver
   errors today; the port, the disk, and the certificate are new. The state also holds
-  the last step that the start reached, for "Checks" in the window. `starting` keeps the
+  the last step that the start reached, for "Checks" in the window. The step `serve`
+  tells that the Core served, so a later stop is no failed start. `starting` keeps the
   last cause, so a Core that restarts again and again does not flicker.
+- **Addresses**: Where the Core listens. When other computers can connect and an address
+  is only `localhost` or a wildcard, it also holds the name of the computer, which the
+  tool and the Console show to them.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
   list of open writers that save data. The API layer adds each writer to the list,
   because it knows which writers belong to a client. A task names itself as the source
@@ -128,9 +132,9 @@ stops the Core. Nothing on the frame path touches it.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
-- **What it shows**: Names of tasks and client writers, versions, addresses, the path of
-  the data folder, and the administrator behind a hold. It holds no key, password, or
-  channel value.
+- **What it shows**: Names of tasks and client writers, versions, addresses, the CA
+  certificate with its SHA-256 and its last day, the path of the data folder, and the
+  administrator behind a hold. It holds no private key, password, or channel value.
 - **A stale file**: `core.json` counts only while its process ID and start time match
   the process of the service, which any user can read. If the service has no process and
   the file says `starting` or `running`, the Core "stopped by itself" at the last write.
@@ -168,6 +172,7 @@ new.
 | Start a Core on hold                         | No               | Yes           |
 | Stop, restart, update, go back, settings     | No               | Yes           |
 | Cancel an update that waits                  | No               | Yes           |
+| Allow a version again that failed            | No               | Yes           |
 | Finish the first setup, uninstall            | No               | Yes           |
 | Log and support file                         | No               | Yes           |
 
@@ -178,12 +183,17 @@ new.
 - **macOS**: launchd gives no user the right to start a system job, so a root program
   must. That is the control job: the `synnax` binary with a hidden command, which
   launchd starts when a program connects to its Unix socket, and which exits after one
-  request. It accepts a fixed list of verbs, and each calls one `synnax` command. The
-  only arguments are a version, or a listed setting and its value, each parsed first.
-  `start` needs nothing. Every other verb needs a macOS Authorization right,
-  `com.synnaxlabs.core.manage`, that the tool gets with Touch ID or a password and the
-  control job checks. A root helper with a longer life or a wider protocol was rejected:
-  that class has the longest list of public failures.
+  request. It accepts a fixed list of verbs. An update, an undo, the first setup, and
+  the uninstall each start one `synnax` command, which can replace the job. The job does
+  the others itself, with the functions behind the commands. The only arguments are a
+  version, or a listed setting and its value, each parsed first. `start` needs nothing.
+  Every other verb needs a macOS Authorization right, `com.synnaxlabs.core.manage`, that
+  the tool gets with Touch ID or a password and the control job checks. The four verbs
+  of the Core itself are the exception: start the update that waits, and update now,
+  update when idle, and resume for the Console (§6). The job takes them only from root,
+  which it reads from the socket, and parses the version again. A root helper with a
+  longer life or a wider protocol was rejected: that class has the longest list of
+  public failures.
 - **Bytes, never paths**: An elevated command never opens a path that the tool names,
   because that path could lead to a file of the system. A password, an update file, the
   log, and the support file cross the socket, or a named pipe on Windows, as bytes. The
@@ -263,7 +273,7 @@ programs now draw them.
 ### 5.1 What it shows
 
 The panel and the window follow the approved demo: a 280 px panel in the form of the
-Console's Core menu, and a fixed 420 by 580 window on the standard background, with no
+Console's Core menu, and a fixed 420 by 668 window on the standard background, with no
 image or effect. A question, such as a stop, takes over the window.
 
 | State               | Icon badge | Main button                               |
@@ -349,15 +359,20 @@ updates".
   update stays, because the old Core needs the same port. The updater names the program,
   and the service starts the Core again until the port is free.
 - **From a file**: "Update from a file…" needs no internet. `synnax update --file`
-  executes the binary it gets with no signature check. The tool adds `--signed`: the
-  updater then checks its own copy for the code signature of Synnax (Authenticode, or
-  Developer ID) before it executes it.
+  executes the binary that a person names with no signature check, unless they add
+  `--signed`. For a file from the tool, the command always checks its own copy for the
+  code signature of Synnax (Authenticode, or Developer ID) before it executes it.
 - **After recording**: `synnax update <version> --when-idle` downloads and checks the
   binary at once, so a failure shows while the person is there. It then writes
   `update.json` as waiting. The Core starts the updater when it has had no activity for
   30 s. The wait survives a restart and ends with `synnax update cancel`. The window
   names what it waits for and offers to update now, because a task with **Auto start**
   may never stop.
+- **Allow again**: `synnax update retry`. The Core refuses a version whose update it
+  undid. `update.json` then says that the version is refused, and the box with the
+  failure in the window has a button that allows it again. After **Dismiss**, the
+  version line has that button. The command and the button both remove that failure from
+  `update.json`.
 - **Go back**: `synnax update undo`. Today it needs a stopped Core, and asks in a
   terminal before it loses telemetry. For a service, it gains the stop and start of
   `synnax update`. The window reads the older version and the loss from `core.json`,
@@ -365,7 +380,10 @@ updates".
 
 The updater stops the Core, so the Core cannot be its parent. On Windows the Core starts
 it as a process of its own. On macOS the Core sends the request to the control job,
-which sees that root calls and asks for no Authorization right.
+which sees that root calls and asks for no Authorization right. An update from the
+Console (§6) takes the same two paths. `update.json` has one writer: an updater that the
+Core starts while another one works, or while an update waits, changes nothing in it and
+exits, and the Core gives the cause to the Console.
 
 ### 5.5 Support file
 
@@ -384,6 +402,10 @@ disk space, recent log lines, the support file, and Restart. A new API package,
 `builtin:version`, the grant that marks an administrator of the Core in RFC 0102
 decision 8. Install, start, stop, and "why it does not start" stay in the tool, because
 a Core that is down cannot serve them.
+
+Only the TypeScript client has these operations, because only the Console uses them. A
+script on the computer of the Core has `synnax service` and `synnax update`. The API is
+the same for each client, so the Python client can add them with no change of the Core.
 
 Restart needs no new right. On Linux and macOS, the Core exits with code 1, and systemd
 or launchd starts it again. On Windows, it starts `synnax service restart` as a process
@@ -406,7 +428,20 @@ download, wait, backup, and undo. RFC 0102 decision 4 rejected this button becau
 Core cannot replace itself in Docker or in a terminal, which condition 1 answers, and
 because administrator rights on the host are the right gate, which condition 2 keeps.
 The page never offers a file, so a stolen Console login can only install a version that
-Synnax signed, and never an older one.
+Synnax signed, and never an older one. Updating now in place of a wait, and the cancel
+of a wait, need the same three conditions.
+
+An update that waits installs also when "Allow updates from the Console" goes off in the
+meantime: the Core took it while it was allowed, and the tool shows it with **Cancel
+update**. The Core refuses a version whose update it undid, and starts no updater for
+it, so `update.json` keeps the cause of the failure. The page then names the way to
+allow that version again, but has no button for it, because an administrator of the
+computer decides that: the tool, or `synnax update retry` on Linux.
+
+The Console reads the newest version from the feed of §5.4, and the Core makes no
+request of its own for it. When the Console cannot read the feed, the page says so and
+names the two ways that are left, both on the computer of the Core: the tool, and an
+update from a file.
 
 ## 7 Encryption
 
@@ -425,37 +460,93 @@ The installers write the list form of `listen` (RFC 0045), with `source: auto` a
 list. Two parts change:
 
 - `serveSecure` (`core/pkg/server/server.go`) splits plain HTTP/1 from TLS today, only
-  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2, or
-  the Python and C++ clients on that computer fail.
+  to redirect it. It must serve it to a loopback client, and also match plain HTTP/2,
+  which gRPC needs. The embedded Driver connects without TLS, at the loopback address of
+  such a listener. A standalone Driver or a C++ client on that computer connects as its
+  own configuration says. The Core judges the address of the peer of the connection,
+  never a header or a name that the client sends. A reverse proxy on the computer is
+  therefore a loopback client too, and the docs say so.
 - The `auto` source signs only for the host of the listener, which is `localhost`. It
-  must also cover the name and the addresses of the computer, read at start.
+  must also cover the name and the addresses of the computer. The network can give an
+  address after the start, so the source reads them again when a client reaches an
+  address that the certificate does not cover. The names in a certificate come only from
+  the computer itself, never from the client. One signing serves all handshakes that
+  wait for it, and when it fails, the old certificate stays with a warning.
 
 An existing install stays plain until an administrator turns on "Encrypt connections" in
 the tool, which says that scripts and Consoles on other computers must then use TLS, and
 restarts the Core.
 
+- **Lifetimes**: A CA that the Core makes is valid for 20 years, because each new CA
+  makes every person compare a code again. The certificate that it signs is valid for
+  one year, and the Core renews it with no restart. A CA that exists keeps its date. The
+  tool, `synnax service status`, and the log warn 60 days before it ends, and say what
+  to do.
+- **Certificates of the operator**: The certificate folder can hold a CA or a node pair
+  that the operator put there. Turning on encryption makes only the pairs that are
+  missing, for version 0.62 after an undo, and never changes a file. When only one file
+  of a pair exists, the change stops and names it. An install with `--encrypt` checks
+  the CA pair in the same way, because an `auto` listener replaces a `ca.key` that has
+  no `ca.crt`.
+- **A wrong clock**: A computer with an empty clock battery starts years back, before
+  the start of its CA. The Core still starts and records: the embedded Driver needs no
+  certificate on a listener with `plain-loopback`. Other computers cannot connect, and
+  the same three places say so, and tell the person to check the date. Each compares the
+  dates of the CA with the clock when it shows them, so the warning goes away with the
+  cause. The Core signs a new certificate by itself. An ended CA has the same effect. A
+  Core without `plain-loopback`, or on one address of a network, does not start with
+  such a CA, because its Driver must verify the certificate there: another program can
+  hold the port on 127.0.0.1. A missing `ca.key` also stops the start, because a person
+  removed it, and a new CA in silence would hide that.
+- **The port on loopback**: macOS and Windows let a second program bind a port on
+  127.0.0.1 while the Core holds it on every interface. That program then gets the
+  connections of this computer, without TLS. So on both, the Core also binds 127.0.0.1
+  and ::1 itself, before it binds every interface, and does not start when another
+  program holds one of them. A Core that serves only this computer does not start either
+  while a program holds the port on every interface, such as an old Core that a person
+  started by hand: it would take the connections of that program, and the data would
+  seem to be gone. Linux refuses such a second bind by itself.
+- **The first setup** (§5.3) sends two passwords. On a Core with TLS, the command
+  accepts only the CA of that Core, which it reads from the certificate folder, before
+  it sends anything. A person who installs the service with `--insecure` gives that
+  proof up: the command then trusts what answers on the port.
+
 ### 7.1 Other computers
 
 - **Reach**: A new install listens on loopback only, with the `loopback` key that
   Desktop uses. The switch "Let other computers connect" removes the key, and on Windows
-  adds firewall rules for the port, which a person makes by hand today. The rules let in
-  any address on private and domain networks, and only the local subnet on public ones:
-  Windows calls a network that it cannot identify public, and a hardware network with no
-  gateway often is. An existing install already listens beyond loopback, so the window
-  shows the switch on, and offers the rules when they are missing.
+  adds firewall rules, which a person makes by hand today. The rules name the program of
+  the service, not its port: a rule for a port opens it for each program, and goes stale
+  when the port changes. They let in any address on private and domain networks, and
+  only the local subnet on public ones: Windows calls a network that it cannot identify
+  public, and a hardware network with no gateway often is. The rules have fixed names,
+  so the Core never changes a rule that a person made. An existing install already
+  listens beyond loopback, so the window shows the switch on, and offers the rules when
+  they are missing.
+- **License**: A Desktop license works only on a Core that listens on loopback, so the
+  question of the switch says that other computers need an Enterprise license.
 - **Trust in the Console**: The desktop Console cannot connect to a Core with its own
   certificate until a person installs `ca.crt` in the operating system. Instead, the
   Console shows a short code of that CA and asks the person to compare it with the code
-  in the tool. When they accept, the Console keeps the CA for that Core only, and checks
-  every later connection against it, but not the host name, which can change: that CA
-  signs for nothing else. A changed CA fails with a clear message, and never asks again
-  in passing. SSH works this way.
+  in the tool. The code has 80 bits of the SHA-256 of the CA certificate, in 16
+  characters. When they accept, the Console keeps the whole SHA-256 for that Core only.
+  The Core sends its CA with each handshake: the Console takes the certificate with that
+  hash as the only root, and still checks the signature, the dates, and the host name.
+  The host name is safe to check, because the Core signs for each name and address of
+  its computer. A changed CA fails with a clear message, and never asks again in
+  passing. SSH works this way. A Core that does not send its CA, such as version 0.62,
+  has no code, and needs `ca.crt` as today.
 - **What that needs**: The Core sends its certificate without the CA today
-  (`core/pkg/security/cert/factory.go`), so it must send both. The TLS proxy of the
-  Console (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with
-  one CA file for all Cores. It must also carry the Cores that a person accepted, each
-  with its own CA and the default algorithms.
+  (`core/pkg/security/cert/factory.go`), so it must send both, and a new `node.crt`
+  holds the CA after the certificate. Version 0.62 sends no CA for `source: auto`. After
+  an undo to it, a Console that compared a code cannot connect, so the docs tell a
+  person to turn "Encrypt connections" off first. The TLS proxy of the Console
+  (`console/src-tauri/src/tls_proxy.rs`) carries only CNSA 2.0 connections, with one CA
+  file for all Cores. It must also carry the Cores that a person accepted, each with its
+  own CA and the default algorithms.
 - **Clients and browsers**: They keep today's step, `ca.crt`. The tool saves a copy.
+- **Browser Console**: A web page cannot read the certificate of a Core, so only the
+  desktop Console compares a code.
 
 ## 8 Implementation phases
 
@@ -484,7 +575,7 @@ PR description names.
 | 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/setup`, `manager`, `schemas`, `site`                                                      | 3          |
 | 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                                                         | 4          |
 | 6     | Show the health and log of the Core in the Console  | `client/ts`, `console`, `core/cmd/instrumentation`, `core/cmd/service`, `core/cmd/start`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/service/fault`, `core/pkg/transport`, `manager`, `pluto`, `schemas`, `site` | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                                                           | 3, 5, 6    |
+| 7     | Update the Core from the Console                    | `client/ts`, `console`, `core/cmd/service`, `core/cmd/start`, `core/cmd/update`, `core/pkg/api`, `core/pkg/installation`, `core/pkg/transport`, `manager`, `schemas`, `site`                                             | 3, 5, 6    |
 
 ### 8.0 Compatibility
 

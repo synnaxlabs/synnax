@@ -12,6 +12,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
+import { Logix } from "@/feature/logix";
 import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
@@ -31,6 +32,7 @@ export const FORMS: Task.Forms = {
   ...HTTP.Task.FORMS,
   ...Kafka.Task.FORMS,
   ...LabJack.Task.FORMS,
+  ...Logix.Task.FORMS,
   ...Modbus.Task.FORMS,
   ...MQTT.Task.FORMS,
   ...NI.Task.FORMS,

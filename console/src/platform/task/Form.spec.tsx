@@ -40,7 +40,7 @@ import {
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import { Session } from "@/session";
-import { findIconButton, getLabeledInput } from "@/testutil";
+import { findIconButton, getLabeledInput, selectTestProject } from "@/testutil";
 
 const path = deep.path<Task.Values<typeof schemas>>();
 
@@ -448,6 +448,23 @@ describe("wrapForm", () => {
       });
       await clickDeploy(container);
       await waitFor(() => expect(configured).toBe(true));
+    });
+
+    it("should configure with the project that is open at the deploy", async () => {
+      const client = createTestClient();
+      const draft = await client.tasks.create(INITIAL_VALUES);
+      const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+        async (_client, config) => [config, 0],
+      );
+      const Renderer = createRenderer({ deployConfigZ: z.unknown(), onConfigure });
+      const { container, store } = await renderTaskFormTab(Renderer, {
+        client,
+        taskKey: draft.key,
+      });
+      const openProject = await act(async () => await selectTestProject(store, client));
+      await clickDeploy(container);
+      await waitFor(() => expect(onConfigure).toHaveBeenCalledOnce());
+      expect(onConfigure.mock.calls[0][4]).toEqual(openProject);
     });
 
     it("should flush a nested form before it configures", async () => {
@@ -1187,6 +1204,17 @@ describe("deploy with the form closed", () => {
       pinned: true,
       configHash: stored.configHash,
     });
+  });
+
+  it("should configure with the open project", async () => {
+    const client = createTestClient();
+    const { key } = await client.tasks.create(INITIAL_VALUES);
+    const onConfigure = vi.fn<Task.OnConfigure<(typeof schemas)["config"]>>(
+      async (_client, config) => [config, 0],
+    );
+    const openProject = uuid.create();
+    await createRenderer({ onConfigure }).deploy({ client, key, signal, openProject });
+    expect(onConfigure.mock.calls[0][4]).toBe(openProject);
   });
 
   it("should not start a task whose config changes while it configures", async () => {

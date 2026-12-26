@@ -287,7 +287,13 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelsForm,
 });
 
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (
+  client,
+  config,
+  _name,
+  _key,
+  openProject,
+) => {
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
@@ -327,6 +333,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
           dataType: type === "digital" ? "uint8" : "float32",
         })),
         dev.properties,
+        openProject,
       );
       channels.forEach((c, i) => {
         const type = convertReadChannelTypeToPortType(toCreate[i].type);

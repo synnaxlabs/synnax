@@ -14,6 +14,7 @@ import { FORMS } from "@/feature/task/forms";
 import { Analytics } from "@/platform/analytics";
 import { Arc as PlatformArc } from "@/platform/arc";
 import { Task as PlatformTask } from "@/platform/task";
+import { Session } from "@/session";
 
 const OPEN_TASK = "Open the task to check its configuration, then start it again.";
 
@@ -31,6 +32,7 @@ export const useCommand = (): ((
   command: PlatformTask.Command,
 ) => void) => {
   const client = PSynnax.use();
+  const openProject = Session.Project.useSelectOptionalSelected();
   const deploys = PlatformTask.useDeploys();
   const runDeploy = PlatformTask.useDeploy();
   const { capture } = Analytics.use();
@@ -48,7 +50,7 @@ export const useCommand = (): ((
         await turn;
         if (signal.aborted) return;
         const form = await FORMS[type].load();
-        if (await form.deploy({ client, key, signal }))
+        if (await form.deploy({ client, key, signal, openProject }))
           capture("task_started", { type });
       },
       read: () => {

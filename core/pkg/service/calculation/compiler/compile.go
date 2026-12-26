@@ -103,50 +103,6 @@ const (
 	joinKey        = "join"
 )
 
-// PreProcess compiles the expression of the calculation to discover channel references
-// and infer output types without building the full execution graph. It looks up
-// channels in snap.
-func PreProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-) (arc.Program, error) {
-	return preProcess(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(resolver.New(cfg.ChannelService, snap)),
-	)
-}
-
-func preProcess(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	cfg Config,
-	symbols arc.SymbolResolver,
-) (arc.Program, error) {
-	ana := NewAnalyzer(symbols, snap).WithChannels(cfg.ChannelService, nil)
-	result, err := ana.AnalyzeExpression(
-		ctx,
-		cfg.Channel,
-		cfg.Calculation.Expression,
-		HasDerivative(cfg.Calculation.Operations),
-		cfg.Calculation.Reads...,
-	)
-	if err != nil {
-		return arc.Program{}, err
-	}
-	fn := ir.Function{
-		Key: calculationKey,
-		Outputs: types.Params{
-			{Name: ir.DefaultOutputParam, Type: outputType(cfg, result)},
-		},
-		Body: ir.Body{Raw: parser.WrapBlock(cfg.Calculation.Expression)},
-	}
-	g := arc.Graph{Functions: ir.Functions{fn}}
-	return arc.CompileGraph(ctx, g, newRoot(symbols))
-}
-
 // outputType returns the type of the output of the calculation of cfg, which result
 // analyzes: the expression's type, or the output channel's when they differ.
 func outputType(cfg Config, result AnalysisResult) types.Type {

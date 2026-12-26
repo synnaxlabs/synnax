@@ -9,7 +9,13 @@
 
 import "@/platform/task/Form.css";
 
-import { DisconnectedError, type rack, type Synnax, task } from "@synnaxlabs/client";
+import {
+  DisconnectedError,
+  type project,
+  type rack,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -32,13 +38,18 @@ import { ConfigFieldError, fieldErrorsZ, formPath } from "@/platform/task/types"
 import { useDeploy } from "@/platform/task/useDeploy";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
+import { Session } from "@/session";
 
 export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
+  /**
+   * @param openProject - The open project, in which a channel path is read.
+   */
   (
     client: Synnax,
     config: z.infer<Config>,
     name: string,
     key: task.Key,
+    openProject?: project.Key,
   ): Promise<[z.infer<Config>, rack.Key]>;
 }
 
@@ -88,6 +99,8 @@ export interface DeployParams {
   key: task.Key;
   /** Keeps the deploy from starting the task once it aborts. */
   signal: AbortSignal;
+  /** The open project, in which a channel path is read. */
+  openProject?: project.Key;
 }
 
 /** The form of a task type, with the deploy of its tasks. */
@@ -245,6 +258,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   };
   const Wrapped: FC<FormTabProps> = ({ taskKey }) => {
     const client = PSynnax.use();
+    const openProject = Session.Project.useSelectOptionalSelected();
     const handleError = Status.useErrorHandler();
     const { capture } = Analytics.use();
     const [nested] = useState(() => new Set<Flush>());
@@ -294,6 +308,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           copyConfig(config),
           name,
           taskKey,
+          openProject,
         );
         // Another client can edit the task while onConfigure runs, so only the
         // values onConfigure changed are written.
@@ -375,7 +390,12 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
   };
   Wrapped.displayName = `Form(${Form.displayName ?? Form.name})`;
   return Object.assign(Wrapped, {
-    deploy: async ({ client, key, signal }: DeployParams): Promise<boolean> => {
+    deploy: async ({
+      client,
+      key,
+      signal,
+      openProject,
+    }: DeployParams): Promise<boolean> => {
       // An open form can hold an edit that the Core has not stored yet.
       await client.tasks.settled(key);
       const {
@@ -392,6 +412,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
         copyConfig(config),
         name,
         key,
+        openProject,
       );
       // No form shows an edit that lands while onConfigure runs, and no check saw it.
       await client.tasks.settled(key);

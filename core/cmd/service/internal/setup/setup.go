@@ -90,8 +90,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Username string
-	// TrustAnchorsPEM returns the certificates that prove a Core with TLS, besides the
-	// ones that the operating system trusts.
+	// TrustAnchorsPEM returns the certificates that prove a Core with TLS. Nothing else
+	// proves it, also no certificate that the operating system trusts.
 	//
 	// [REQUIRED]
 	TrustAnchorsPEM func() ([]byte, error)
