@@ -16,7 +16,13 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color, enumeration as enumeration_, group as group_, resource
+from synnax import (
+    color,
+    enumeration as enumeration_,
+    group as group_,
+    project as project_,
+    resource,
+)
 from synnax.resource import ID
 from x import filter, spatial, telem
 from x.filter import shorthand
@@ -303,6 +309,7 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the symbols in any of the given groups.
         grouped: Matches the symbols in a group, or in no group when false.
+        projects: Matches the symbols in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -313,8 +320,9 @@ class Where(BaseModel):
     key: filter.Set[Key] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("groups", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -331,6 +339,7 @@ WhereInput = TypedDict(
         "key": filter.SetInput[Key],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -539,6 +548,7 @@ class Symbol(BaseModel):
         name: Is a human-readable name for the symbol.
         data: Is the complete symbol specification.
         group: Is the group the symbol sits in, if any.
+        project: Is the project that holds the symbol. Absent when Core-wide.
         uses: Are the schematics that use the symbol and that the caller can read,
             filled only when a retrieve request asks for them.
     """
@@ -547,6 +557,7 @@ class Symbol(BaseModel):
     name: str = Field(min_length=1)
     data: Spec
     group: group_.Key | None = None
+    project: project_.Key | None = None
     uses: list[resource.ID] | None = None
 
     @_override

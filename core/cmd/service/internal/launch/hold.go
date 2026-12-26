@@ -50,18 +50,9 @@ func Held(dir string, g Gate) (*installation.Hold, error) {
 }
 
 // Hold blocks each start of the service until Launch ends the hold, and records in the
-// state folder dir that the person who runs the command did it. It keeps the record of
-// a hold that exists. The caller stops the service after it.
-func Hold(dir string, g Gate) error {
-	name, err := administrator()
-	if err != nil {
-		return err
-	}
-	return HoldAs(dir, name, g)
-}
-
-// HoldAs is Hold for the administrator with the given name.
-func HoldAs(dir, name string, g Gate) error {
+// state folder dir that the given administrator did it. It keeps the record of a hold
+// that exists. The caller stops the service after it.
+func Hold(dir, administrator string, g Gate) error {
 	held, err := Held(dir, g)
 	if err != nil {
 		return err
@@ -74,7 +65,7 @@ func HoldAs(dir, name string, g Gate) error {
 		return err
 	}
 	if err = installation.WriteHold(dir, installation.Hold{
-		User:      name,
+		User:      administrator,
 		Created:   telem.NewTimeStamp(time.Now()),
 		StartType: startType,
 	}); err != nil {
@@ -160,8 +151,8 @@ func holdError(held installation.Hold) error {
 	)
 }
 
-// administrator returns the name of the person who runs the command, also under sudo.
-func administrator() (string, error) {
+// Administrator returns the name of the person who runs the command, also under sudo.
+func Administrator() (string, error) {
 	if name := os.Getenv("SUDO_USER"); name != "" && os.Geteuid() == 0 {
 		return name, nil
 	}

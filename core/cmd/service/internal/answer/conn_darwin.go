@@ -49,8 +49,9 @@ func Open(id string, in io.Reader) (*Conn, error) {
 }
 
 // Answer writes the answer for result, the error of the command, and closes the
-// connection.
-func (c *Conn) Answer(result error) error {
+// connection. After a success, the answer holds data, which is empty for a command that
+// returns none.
+func (c *Conn) Answer(data []byte, result error) error {
 	err := c.SetWriteDeadline(time.Now().Add(writeTimeout))
-	return errors.Combine(errors.Combine(err, Write(c, result)), c.Close())
+	return errors.Combine(errors.Combine(err, Write(c, data, result)), c.Close())
 }

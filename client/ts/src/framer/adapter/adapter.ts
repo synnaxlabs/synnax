@@ -21,17 +21,30 @@ import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
 import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
+import type { project } from "@/project";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
- * no channels.
+ * no channels. With a project, each path is read from the top of the project and of the
+ * Core-wide part. Without one, it is read in every project.
  * @throws {NotFoundError} if a lookup finds no channel.
+ * @throws {MultipleFoundError} if several projects hold a channel at a path.
  * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
  * that the caller cannot retrieve.
  */
 export type ChannelRetriever = (
   lookups: channel.Lookup[],
+  project?: project.Lookup,
 ) => Promise<channel.Payload[]>;
+
+/** @returns a retriever that reads each path in project, when the caller names one. */
+export const inProject = (
+  retrieveChannels: ChannelRetriever,
+  project?: project.Lookup,
+): ChannelRetriever =>
+  project == null
+    ? retrieveChannels
+    : async (lookups) => await retrieveChannels(lookups, project);
 
 /** @returns payloads with each repeated key dropped, in order. */
 const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
@@ -444,13 +457,17 @@ export class WriteAdapter {
       channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<Frame> {
-    if (typeof columnsOrData === "string" || typeof columnsOrData === "number") {
+    // Only a channel comes with series, as a record or a frame holds its own data.
+    const single =
+      typeof columnsOrData !== "object" ||
+      (series != null && !Array.isArray(columnsOrData));
+    if (single) {
       if (series == null)
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
-      const col =
-        columnsOrData === TIME ? columnsOrData : await this.fetchChannel(columnsOrData);
+      const ch = columnsOrData as channel.Lookup | channel.Payload;
+      const col = ch === TIME ? ch : await this.fetchChannel(ch);
       // A json sample can be an array.
       const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))

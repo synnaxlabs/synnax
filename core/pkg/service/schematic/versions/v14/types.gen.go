@@ -18,8 +18,8 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
+	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
@@ -1845,6 +1845,9 @@ func (t TextBoxNodeConfig) Validate() error {
 type ReadoutNodeConfig struct {
 	LabeledConfig
 	vis.ReadoutConfig
+	// FillColor is the fill behind the content, a named color or a fixed color. Absent
+	// paints no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
 	// StrokeColor is the color of the readout's border and units divider, a named color
 	// or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
@@ -1874,6 +1877,9 @@ func (r ReadoutNodeConfig) Validate() error {
 	}
 	v.Exec(r.LabeledConfig.Validate)
 	v.Exec(r.ReadoutConfig.Validate)
+	if r.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(r.FillColor.Validate(), "fill_color") })
+	}
 	if r.StrokeColor != nil {
 		v.Exec(func() error { return validate.PathedError(r.StrokeColor.Validate(), "stroke_color") })
 	}

@@ -52,12 +52,17 @@ Function .onInit
     StrCpy $ServiceAutoStart ${BST_CHECKED}
     StrCpy $DataDir "C:\ProgramData\Synnax\data"
 
-    ; /NOSERVICE clears the service option of the page.
+    ; /NOSERVICE and /NOAUTOSTART clear the options of the page.
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/NOSERVICE" $1
     ${IfNot} ${Errors}
         StrCpy $InstallService ${BST_UNCHECKED}
+    ${EndIf}
+    ClearErrors
+    ${GetOptions} $0 "/NOAUTOSTART" $1
+    ${IfNot} ${Errors}
+        StrCpy $ServiceAutoStart ${BST_UNCHECKED}
     ${EndIf}
 FunctionEnd
 
@@ -131,6 +136,19 @@ Function .onInstSuccess
     ${EndIf}
 FunctionEnd
 
+; Deletes the Core. Windows can hold the file for a moment after the Core stops, so this
+; tries again for 10 seconds.
+!macro DeleteCore
+    ${For} $0 1 20
+        ClearErrors
+        Delete "$INSTDIR\synnax-server.exe"
+        ${IfNot} ${Errors}
+            ${Break}
+        ${EndIf}
+        Sleep 500
+    ${Next}
+!macroend
+
 Section "MainSection" SEC01
     DetailPrint "Resolved INSTALL DIR: $INSTDIR"
 
@@ -186,12 +204,10 @@ Section "MainSection" SEC01
         DetailPrint "Checking for existing service..."
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
         Pop $0
-        ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-        Sleep 10000
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
         Pop $0
 
-        Delete "$INSTDIR\synnax-server.exe"
+        !insertmacro DeleteCore
 
         SetOutPath "$INSTDIR"
         File /oname=synnax-server.exe "synnax-server.exe"
@@ -201,9 +217,9 @@ Section "MainSection" SEC01
 
             ; Without --config, a file at the default path up to 0.62 stops the command.
             ${If} $ServiceAutoStart == ${BST_CHECKED}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start --encrypt'
             ${Else}
-                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --insecure'
+                nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service install --config "" --data "$DataDir" --auto-start=false --encrypt'
             ${EndIf}
             Pop $0
             Pop $1
@@ -279,9 +295,9 @@ Section "Uninstall"
         nsExec::ExecToStack '"$SYSDIR\sc.exe" stop SynnaxCore'
         Pop $0
         Pop $1
+        ; Unlike the stop of the Core, sc.exe does not wait until the service stops.
+        Sleep 10000
     ${EndIf}
-    ; Wait for graceful shutdown (service has 30s timeout, we wait 10s)
-    Sleep 10000
 
     DetailPrint "Uninstalling Synnax service..."
     nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service uninstall'
@@ -295,6 +311,13 @@ Section "Uninstall"
         Pop $0
         Pop $1
         DetailPrint "$1"
+        ; The rules that `synnax service set other-computers on` adds.
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (private and domain networks)" dir=in'
+        Pop $0
+        Pop $1
+        nsExec::ExecToStack '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="Synnax Core (public networks, same subnet)" dir=in'
+        Pop $0
+        Pop $1
         ; The tool takes itself off the Start menu and the list of programs that start at
         ; a login.
         nsExec::ExecToStack /TIMEOUT=30000 '"${TOOL}" unregister "${TOOL}"'
@@ -319,7 +342,7 @@ Section "Uninstall"
     DetailPrint "Note: $INSTDIR was not in system PATH, nothing to remove."
     DetailPrint "EnVar::DeleteValue (system PATH) returned: $0"
 
-    Delete "$INSTDIR\synnax-server.exe"
+    !insertmacro DeleteCore
     Delete "$INSTDIR\synnax-server.exe.old"
     Delete "$INSTDIR\synnax-server.exe.new"
     Delete "$INSTDIR\synnax-server.exe.waiting"
