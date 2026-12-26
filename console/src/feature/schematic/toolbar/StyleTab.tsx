@@ -60,15 +60,12 @@ const gridValvesOf = (configs: Map<string, Config>): GridValve[] =>
 
 interface Container {
   key: string;
-  config: schematic.GroupBoxNodeConfig;
-  wall: schematic.Wall;
+  config: Schematic.Node.GroupBox.Container;
 }
 
 const containersOf = (configs: Map<string, Config>): Container[] =>
   [...configs].flatMap(([key, config]) =>
-    config.variant === Schematic.Node.GroupBox.VARIANT && config.wall != null
-      ? [{ key, config, wall: config.wall }]
-      : [],
+    Schematic.Node.GroupBox.isContainer(config) ? [{ key, config }] : [],
   );
 
 /**
@@ -82,11 +79,10 @@ const outerContainerOf = (
 ): Container | null => {
   const containers = containersOf(configs);
   const keys = new Set(containers.map(({ key }) => key));
-  const outer = containers.filter(({ key }) => {
-    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
-      if (keys.has(p)) return false;
-    return true;
-  });
+  const outer = containers.filter(
+    ({ key }) =>
+      !Schematic.Node.GroupBox.ancestorsOf(key, parentOf).some((p) => keys.has(p)),
+  );
   return outer.length === 1 ? outer[0] : null;
 };
 
@@ -199,7 +195,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
         <Form.Section title="Container">
           <Schematic.Node.GroupBox.WallFields
             key={container.key}
-            value={container.wall}
+            value={container.config.wall}
             onChange={(wall) => handleWall(container, wall)}
           />
         </Form.Section>

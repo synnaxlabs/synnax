@@ -166,10 +166,7 @@ const useRecentKeys = (): string[] => {
   const configs = Schematic.useAllConfigs();
   const placed: string[] = [];
   Object.values(configs).forEach((config) => {
-    if (
-      !Schematic.Node.isConfig(config) ||
-      config.variant === Schematic.Node.GroupBox.VARIANT
-    )
+    if (!Schematic.Node.isConfig(config) || Schematic.Node.GroupBox.isConfig(config))
       return;
     const key = Schematic.Node.symbolKey(config);
     placed.push(Schematic.Node.ALIASES.get(key) ?? key);

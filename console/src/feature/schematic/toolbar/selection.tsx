@@ -22,10 +22,7 @@ export const useChangeableSymbols = (
   const configs = Schematic.useConfigs({ keys: selected });
   const out = new Map<string, Schematic.Node.Config>();
   configs.forEach((config, key) => {
-    if (
-      Schematic.Node.isConfig(config) &&
-      config.variant !== Schematic.Node.GroupBox.VARIANT
-    )
+    if (Schematic.Node.isConfig(config) && !Schematic.Node.GroupBox.isConfig(config))
       out.set(key, config);
   });
   return out;

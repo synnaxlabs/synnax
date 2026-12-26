@@ -7,15 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { box, type direction, xy } from "@synnaxlabs/x";
 
 import { CSS } from "@/css";
 import { Arrange } from "@/schematic/arrange";
-import { useSingleDispatch } from "@/schematic/queries";
-import { Scope } from "@/schematic/scope";
-import { Synnax } from "@/synnax";
+import { useRead, useSingleDispatch } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
 // The label slots of a symbol, which sit outside the box that the canvas measures.
@@ -78,13 +76,12 @@ export const useArrange = (): ((
   keys: readonly string[],
   pointed?: string | null,
 ) => Arrangement | null) => {
-  const key = Scope.use();
-  const client = Synnax.use();
+  const read = useRead();
   const dispatch = useSingleDispatch();
   const handleError = Status.useErrorHandler();
   return (keys, pointed) => {
-    const doc = client?.schematics.watch({ key }).getCached();
-    if (!query.isLive(doc)) return null;
+    const doc = read();
+    if (doc == null) return null;
     const s = Arrange.select({ doc, keys, pointed, layoutOf, handleError });
     const apply = (actions: schematic.Action[]): void => {
       if (actions.length > 0) dispatch(actions);

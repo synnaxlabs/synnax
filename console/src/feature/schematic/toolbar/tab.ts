@@ -43,8 +43,7 @@ export interface TabProps {
 
 /** @returns how many elements the selection holds, not counting group boxes. */
 export const totalOf = (configs: Map<string, Schematic.ElementConfig>): number =>
-  [...configs.values()].filter((c) => c.variant !== Schematic.Node.GroupBox.VARIANT)
-    .length;
+  [...configs.values()].filter((c) => !Schematic.Node.GroupBox.isConfig(c)).length;
 
 /** @returns the specs of the custom symbols that the configs draw, by key. */
 export const useSpecOf = (
