@@ -305,12 +305,41 @@ Direction enum {
     @ref directions
 }
 
+Point struct {
+    device   resource.ID? {
+        @doc value """
+            is the device. Absent when the task names none, or when the caller cannot
+            retrieve it.
+        """
+    }
+    address  string = "" {
+        @doc value """
+            names the place on the device, such as a port, a register, or a topic. Empty
+            when the task names only the device.
+        """
+    }
+    disabled bool = false {
+        @doc value "is whether the task skips the point."
+    }
+
+    @cpp omit
+    @doc value "is a place where a task reads or writes a channel."
+    @go output "core/pkg/api/channel"
+    @pb omit
+}
+
 Use struct {
     id        resource.ID {
         @doc value "is the record that uses the channel."
     }
     direction Direction   {
         @doc value "is how the record uses the channel."
+    }
+    points    Point[]     {
+        @doc value """
+            are the places where the record, a task, uses the channel, in the order of
+            its config. Empty for a record that names no place, such as a line plot.
+        """
     }
 
     @cpp omit

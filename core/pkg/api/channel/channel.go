@@ -67,6 +67,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Holders *taskconfig.Holders
+	// TaskPoints finds the points of each use that a task holds.
+	//
+	// [REQUIRED]
+	TaskPoints taskconfig.PointsFunc
 	// Impact applies channel deletes and the changes they make to the records that hold
 	// the channels.
 	//
@@ -88,6 +92,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Holders = override.Nil(c.Holders, other.Holders)
+	c.TaskPoints = override.Nil(c.TaskPoints, other.TaskPoints)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
@@ -101,6 +106,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("holders", c.Holders)
+	v.NotNil("task_points", c.TaskPoints)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("tree", c.Tree)
 	return v.Error()
@@ -113,6 +119,7 @@ type Service struct {
 	internal     *channel.Service
 	calculations *calculation.Service
 	holders      *taskconfig.Holders
+	taskPoints   taskconfig.PointsFunc
 	impact       *impact.Service
 	tree         *tree.Service
 }
@@ -128,6 +135,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		internal:     cfg.Channel,
 		calculations: cfg.Calculation,
 		holders:      cfg.Holders,
+		taskPoints:   cfg.TaskPoints,
 		impact:       cfg.Impact,
 		tree:         cfg.Tree,
 	}, nil
@@ -371,9 +379,32 @@ func fillPaths(
 	return nil
 }
 
-// fillUses sets the uses of each channel, leaving out the records the subject cannot
-// retrieve. A channel with no readable uses gets empty uses, so the response tells it
-// apart from a channel whose uses were not asked for.
+// useHolder is a record that holds uses.
+type useHolder struct {
+	points  map[channel.Key][]taskconfig.Point
+	id      resource.ID
+	allowed bool
+}
+
+// retrieveHolder returns the record that target stands for, with no points when the
+// subject cannot retrieve it.
+func (s *Service) retrieveHolder(
+	ctx context.Context,
+	snap bind.Snapshot,
+	target gorp.Target,
+) (useHolder, error) {
+	h := useHolder{id: s.holders.RecordOf(target)}
+	if h.allowed = snap.Allowed(h.id); !h.allowed {
+		return h, nil
+	}
+	var err error
+	h.points, err = s.taskPoints(ctx, snap.Snapshot, target)
+	return h, err
+}
+
+// fillUses sets the uses of each channel, leaving out the records and the devices the
+// subject cannot retrieve. A channel with no readable uses gets empty uses, so the
+// response tells it apart from a channel whose uses were not asked for.
 func (s *Service) fillUses(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -384,11 +415,24 @@ func (s *Service) fillUses(
 	if err != nil {
 		return err
 	}
-	type holder struct {
-		id      resource.ID
-		allowed bool
+	// Each record and each device is read once, though many channels name it.
+	holders := make(map[gorp.Target]useHolder)
+	devices := make(map[resource.ID]bool)
+	toPoint := func(p taskconfig.Point, _ int) Point {
+		res := Point{Address: p.Address, Disabled: p.Disabled}
+		if p.Device.IsZero() {
+			return res
+		}
+		allowed, ok := devices[p.Device]
+		if !ok {
+			allowed = snap.Allowed(p.Device)
+			devices[p.Device] = allowed
+		}
+		if allowed {
+			res.Device = &p.Device
+		}
+		return res
 	}
-	holders := make(map[gorp.Target]holder)
 	total := 0
 	for _, u := range uses {
 		total += len(u)
@@ -400,13 +444,19 @@ func (s *Service) fillUses(
 		for _, u := range uses[i] {
 			h, ok := holders[u.Holder]
 			if !ok {
-				h.id = s.holders.RecordOf(u.Holder)
-				h.allowed = snap.Allowed(h.id)
+				if h, err = s.retrieveHolder(ctx, snap, u.Holder); err != nil {
+					return err
+				}
 				holders[u.Holder] = h
 			}
-			if h.allowed {
-				backing = append(backing, Use{ID: h.id, Direction: u.Direction})
+			if !h.allowed {
+				continue
 			}
+			backing = append(backing, Use{
+				ID:        h.id,
+				Direction: u.Direction,
+				Points:    lo.Map(h.points[channels[i].Key], toPoint),
+			})
 		}
 		channels[i].Uses = backing[start:len(backing):len(backing)]
 	}

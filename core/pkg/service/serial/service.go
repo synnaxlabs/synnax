@@ -123,6 +123,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 			ReadDevice:      func(c *ReadConfig) *port.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *port.Key { return c.Device },
+			DeviceID:        port.ResourceID,
 			HashDevice:      s.Ports.Hash,
 			DeviceTables:    port.HashedTables(),
 			Instrumentation: cfg.Instrumentation,

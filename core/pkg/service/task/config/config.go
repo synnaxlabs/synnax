@@ -107,6 +107,10 @@ type Store interface {
 		data msgpack.EncodedJSON,
 		opts ...json.Options,
 	) (Decoded, error)
+	// Points returns where the record stored under key reads and writes each of its
+	// channels, or an error wrapping query.ErrNotFound when no record exists. It
+	// returns none for a type that sets no ServiceConfig.Points.
+	Points(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) ([]Point, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -325,6 +329,10 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry has no such rate.
 	Rates func(E) []*telem.Rate
+	// Points returns where an entry reads and writes each of its channels.
+	//
+	// [OPTIONAL] - nil when the entry holds no channel that belongs to a place.
+	Points func(E) []Point
 	alamos.Instrumentation
 }
 
@@ -352,6 +360,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
 	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
+	c.Points = override.Nil(c.Points, other.Points)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -949,6 +958,34 @@ func (r Registry) IsZero() bool { return r.stores == nil }
 func (r Registry) Store(t string) (Store, bool) {
 	s, ok := r.stores[t]
 	return s, ok
+}
+
+// Points returns where the task whose config record holder is uses each of its
+// channels,
+// as Store.Points does, by channel and in the order of the config. It returns none when
+// holder is not a config record.
+func (r Registry) Points(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	holder gorp.Target,
+) (map[channel.Key][]Point, error) {
+	t, ok := strings.CutSuffix(holder.Table, tableSuffix)
+	if !ok {
+		return nil, nil
+	}
+	s, ok := r.stores[t]
+	if !ok {
+		return nil, nil
+	}
+	key, err := uuid.Parse(holder.Key)
+	if err != nil {
+		return nil, err
+	}
+	points, err := s.Points(ctx, snap, key)
+	if err != nil {
+		return nil, err
+	}
+	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
 }
 
 // Types returns the task types the registry routes, in no particular order.

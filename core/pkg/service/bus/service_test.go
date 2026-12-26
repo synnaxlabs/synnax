@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	tcpversions "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -182,6 +183,7 @@ func newTestConfig(chs channels) testConfig {
 		Targets:     func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
 		ReadDevice:  func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
 		WriteDevice: func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
+		DeviceID:    server.ResourceID,
 		HashDevice: func(
 			context.Context,
 			gorp.Snapshot,
@@ -243,6 +245,7 @@ var _ = Describe("ServiceConfig", func() {
 		}, "read_device: must be non-nil"),
 		Entry("write device", func(c *testConfig) {
 			c.WriteDevice = nil
+			c.DeviceID = nil
 		}, "write_device: must be non-nil"),
 		Entry("hash device", func(c *testConfig) {
 			c.HashDevice = nil
