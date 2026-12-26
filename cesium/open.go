@@ -54,6 +54,7 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 		closed:         &atomic.Bool{},
 		historyChanges: changes,
 		engine:         e,
+		scan:           make(chan struct{}, 1),
 	}
 	db.mu.skippedDirs = set.New[channel.Key]()
 	db.mu.removeFailed = make(map[channel.Key]error)

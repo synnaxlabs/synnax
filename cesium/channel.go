@@ -109,7 +109,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		}
 	}
 	for key := range db.mu.skippedDirs {
-		size, err := db.dirSize(key, func(name string) bool {
+		size, err := db.dirSize(keyToDirName(key), func(name string) bool {
 			return name == meta.File || mayHoldSamples(name)
 		})
 		if err != nil {
@@ -118,7 +118,7 @@ func (db *DB) Keys() ([]StoredKey, error) {
 		keys = append(keys, StoredKey{Key: key, Size: size})
 	}
 	for key := range db.mu.torn {
-		size, err := db.dirSize(key, mayHoldSamples)
+		size, err := db.dirSize(keyToDirName(key), mayHoldSamples)
 		if err != nil {
 			return nil, err
 		}
@@ -128,13 +128,10 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	return keys, nil
 }
 
-// dirSize returns the size of the files in the directory of key whose names counts
+// dirSize returns the size of the files in the directory dir whose names counts
 // reports. It is zero when there is no directory.
-func (db *DB) dirSize(
-	key ChannelKey,
-	counts func(name string) bool,
-) (telem.Size, error) {
-	files, err := db.fs.List(keyToDirName(key))
+func (db *DB) dirSize(dir string, counts func(name string) bool) (telem.Size, error) {
+	files, err := db.fs.List(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}

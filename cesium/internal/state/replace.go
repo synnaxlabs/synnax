@@ -49,16 +49,33 @@ func (c *core) testCandidate(s *segEntry) {
 
 // candidacyOf returns the candidacy of s once it is sealed at length with pointers.
 func (c *core) candidacyOf(s *segEntry, pointers Pointers, length uint32) candidacy {
-	if c.threshold <= 0 || s.vis.Part != 0 || pointers.Len() > c.pointers ||
-		s.vis.Version != c.version(s.vis.DataType) {
+	if s.vis.Part != 0 || !c.rewrites(&s.vis, pointers.Len()) {
 		return candidacy{}
 	}
-	n, total := int64(pointers.Size()), int64(length)
+	n := int64(pointers.Size())
 	return candidacy{
 		encodable: c.block > 0 && s.key == s.vis.Clock && !s.vis.Kept &&
 			n >= 2*c.block,
-		reclaimable: float64(total-c.padded(n)) > float64(c.threshold)*float64(total),
+		reclaimable: c.reclaims(n, int64(length)),
 	}
+}
+
+// rewrites reports whether a rewrite takes seg once it holds pointers pointers.
+func (c *core) rewrites(seg *Segment, pointers int) bool {
+	return c.threshold > 0 && pointers <= c.pointers &&
+		seg.Version == c.version(seg.DataType)
+}
+
+// reclaims reports whether a rewrite of live bytes frees enough of a segment of length.
+func (c *core) reclaims(live, length int64) bool {
+	return float64(length-c.padded(live)) > float64(c.threshold)*float64(length)
+}
+
+// Reclaims reports whether a rewrite frees space of seg, a sealed segment whose record
+// no part holds, once live stream bytes of it are left.
+func (s *State) Reclaims(seg *Segment, live int64) bool {
+	return s.core.rewrites(seg, seg.Pointers.Len()) &&
+		s.core.reclaims(live, int64(seg.Length))
 }
 
 // shrinks reports whether a Seal of s, an open segment, at its committed length frees

@@ -109,12 +109,6 @@ var (
 // that hold the refused time range, and the WriterConfig.Holder of each.
 type HeldError = claim.HeldError
 
-// Metrics contains statistics about the Cesium database.
-type Metrics struct {
-	// DiskSize is the total disk space used by all channel data.
-	DiskSize telem.Size
-}
-
 type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
@@ -125,6 +119,8 @@ type DB struct {
 	guard skipGuard
 	// engine holds the state and the files of the DB.
 	engine *engine
+	// scan holds a value while a call of eachRecord scans whole parts.
+	scan chan struct{}
 	// deletes counts the channel deletes. It grows after the delete takes the channels
 	// out of mu, so a read can skip its check of mu while it holds.
 	deletes atomic.Uint64
@@ -223,20 +219,6 @@ func (db *DB) Read(
 		frame = frame.Extend(iter.Value())
 	}
 	return frame, err
-}
-
-// Metrics returns current metrics for the database.
-func (db *DB) Metrics() Metrics {
-	db.guard.check()
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	var size telem.Size
-	for key := range db.engine.state.Keys() {
-		if !db.mu.deleting.Contains(key) {
-			size += storedSize(db.engine.state.Channel(key))
-		}
-	}
-	return Metrics{DiskSize: size}
 }
 
 // Run runs the engine until ctx ends. It then waits for it to stop and returns its
