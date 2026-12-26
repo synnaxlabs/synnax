@@ -9,11 +9,8 @@
 
 import {
   bounds,
-  color,
-  type CrudeRate,
   DataType,
   MultiSeries,
-  Rate,
   Series,
   TimeRange,
   TimeSpan,
@@ -25,8 +22,6 @@ import * as z from "zod";
 import type { Factory } from "@/telem/aether/factory";
 import {
   AbstractSource,
-  type ColorSource,
-  type ColorSourceSpec,
   type NumberSource,
   type NumberSourceSpec,
   type Result,
@@ -44,14 +39,10 @@ export class StaticFactory implements Factory {
     switch (spec.type) {
       case FixedSeries.TYPE:
         return new FixedSeries(spec.props);
-      case IterativeSeries.TYPE:
-        return new IterativeSeries(spec.props);
       case FixedNumber.TYPE:
         return new FixedNumber(spec.props);
       case FixedString.TYPE:
         return new FixedString(spec.props);
-      case FixedColorSource.TYPE:
-        return new FixedColorSource(spec.props);
       case Clock.TYPE:
         return new Clock(spec.props);
       default:
@@ -92,73 +83,6 @@ class FixedSeries
   value(): Result<[bounds.Bounds, MultiSeries]> {
     const b = bounds.union(this.data.map((x) => x.bounds));
     return success([b, new MultiSeries(this.data)]);
-  }
-}
-
-export const iterativeSeriesPropsZ = fixedSeriesPropsZ.extend({
-  rate: Rate.z,
-  yOffset: z.number().default(0),
-  scroll: z.number().default(0),
-  startPosition: z.number().default(0),
-  scrollBounds: z.boolean().default(false),
-});
-
-export type IterativeArrayProps = z.input<typeof iterativeSeriesPropsZ>;
-
-export class IterativeSeries
-  extends AbstractSource<typeof iterativeSeriesPropsZ>
-  implements SeriesSource
-{
-  static readonly TYPE = "iterative-series";
-  schema = iterativeSeriesPropsZ;
-
-  position: number;
-  interval?: number;
-  data: Series[];
-
-  constructor(props: unknown) {
-    super(props);
-    this.position = this.props.startPosition;
-    this.start(this.props.rate);
-    this.data = this.props.data.map(
-      (x, i) =>
-        new Series({
-          data: x,
-          dataType: DataType.FLOAT32,
-          timeRange: TimeRange.ZERO,
-          sampleOffset: this.props.offsets[i] ?? 0,
-        }),
-    );
-  }
-
-  value(): Result<[bounds.Bounds, MultiSeries]> {
-    const d = this.data.map((x) => x.slice(0, this.position));
-    if (this.props.scrollBounds) {
-      const lower =
-        d[0].data[
-          this.position - this.props.scroll < 0 ? 0 : this.position - this.props.scroll
-        ];
-      const upper = d[0].data[this.position - 1];
-      const b = {
-        lower: Number(lower),
-        upper: Number(upper),
-      };
-      return success([b, new MultiSeries(d)]);
-    }
-    const b = bounds.union(d.map((x) => x.bounds));
-    return success([b, new MultiSeries(d)]);
-  }
-
-  start(rate: CrudeRate): void {
-    if (this.interval != null) clearInterval(this.interval);
-    this.interval = setInterval(() => {
-      this.observer.notify();
-      this.position++;
-    }, new Rate(rate).period.milliseconds) as unknown as number;
-  }
-
-  override cleanup(): void {
-    clearInterval(this.interval);
   }
 }
 
@@ -230,31 +154,8 @@ export class Clock extends AbstractSource<typeof clockPropsZ> implements NumberS
   }
 }
 
-export const fixedColorSourcePropsZ = color.crudeZ;
-
-export type FixedColorSourceProps = z.infer<typeof fixedColorSourcePropsZ>;
-
-export class FixedColorSource
-  extends AbstractSource<typeof fixedColorSourcePropsZ>
-  implements ColorSource
-{
-  static readonly TYPE = "static-color";
-  schema = fixedColorSourcePropsZ;
-
-  value(): Result<color.Color> {
-    return success(color.construct(this.props));
-  }
-}
-
 export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
   type: FixedSeries.TYPE,
-  props,
-  variant: "source",
-  valueType: "series",
-});
-
-export const iterativeArray = (props: IterativeArrayProps): SeriesSourceSpec => ({
-  type: IterativeSeries.TYPE,
   props,
   variant: "source",
   valueType: "series",
@@ -274,16 +175,13 @@ export const fixedString = (value: string): StringSourceSpec => ({
   valueType: "string",
 });
 
-export const fixedColor = (color: color.Crude): ColorSourceSpec => ({
-  type: FixedColorSource.TYPE,
-  props: color,
-  variant: "source",
-  valueType: "color",
-});
-
 export const clock = (props: ClockProps): NumberSourceSpec => ({
   type: Clock.TYPE,
   props,
   variant: "source",
   valueType: "number",
 });
+
+/** The clock of every flash: an odd tick starts the half of a flash that dims. */
+export const flashClock = (): NumberSourceSpec =>
+  clock({ period: TimeSpan.milliseconds(500) });

@@ -28,7 +28,7 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import { getIconButton, uniqueToken } from "@/testutil";
+import { dragOnto, getIconButton, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 
@@ -84,6 +84,45 @@ describe("Group search", () => {
     const row = await findTreeRow(itemName(ch.name));
     expect(row.textContent).toContain(names.bravo);
     await findTreeRow(itemName(names.charlie));
+  });
+
+  it("should move items dropped on a match that takes no drops into its group", async () => {
+    const { root, bravo, tok, names } = await createSearchTree(client);
+    const ch = await client.channels.create({
+      name: `${tok}_foxtrot`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: bravo,
+    });
+    const useMatches: Tree.UseMatches = (query) => {
+      const channels = Channel.useResultList(
+        query == null ? null : { searchTerm: query.term, limit: query.limit },
+      );
+      return [
+        ...Group.useMatches(query),
+        Tree.toMatches(channels, (c) => Group.toHit("channel")(c.payload)),
+      ];
+    };
+    await renderLiveTree({
+      client,
+      root,
+      items: { group: createGroupItem({ canDrop: () => true }) },
+      search: Tree.createSearch({
+        noun: "things",
+        useMatches,
+        usePlacement: Group.usePlacement,
+      }),
+    });
+    searchTree(tok);
+    const match = await findTreeRow(itemName(ch.name));
+    dragOnto(await findTreeRow(itemName(names.delta)), match);
+    await waitFor(async () =>
+      expect(
+        (await client.groups.retrieve({ parents: [group.resourceID(bravo)] })).map(
+          ({ name }) => name,
+        ),
+      ).toContain(names.delta),
+    );
   });
 
   it("should show the matches inside their groups", async () => {

@@ -99,9 +99,17 @@ func (fp *FieldProcessor) importNamespaceTypes(ref resolution.TypeRef) {
 	for _, arg := range ref.TypeArgs {
 		fp.importNamespaceTypes(arg)
 	}
-	if resolved, ok := ref.Resolve(fp.table); ok {
-		fp.importDeclared(resolved, getPyName(resolved))
+	resolved, ok := ref.Resolve(fp.table)
+	if !ok {
+		return
 	}
+	if form, isAlias := resolved.Form.(resolution.AliasForm); isAlias {
+		if target, bound := boundAliasTarget(form, ref.TypeArgs); bound {
+			fp.importNamespaceTypes(target)
+			return
+		}
+	}
+	fp.importDeclared(resolved, getPyName(resolved))
 }
 
 // importDefaultTypes imports the namespace classes that the literal of val, a default
@@ -145,7 +153,7 @@ func (fp *FieldProcessor) importDefaultTypes(
 			fields = resolution.UnifiedVariantFields(union, variant, fp.table)
 		} else if resolved, ok := ref.Resolve(fp.table); ok {
 			fp.importDeclared(resolved, getPyName(resolved))
-			fields = resolution.UnifiedFields(resolved, fp.table)
+			fields = structFields(ref, fp.table)
 		}
 		byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
 		for _, fv := range val.Fields {

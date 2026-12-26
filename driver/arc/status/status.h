@@ -19,10 +19,9 @@
 #include <variant>
 #include <vector>
 
-#include "absl/log/log.h"
-
 #include "client/cpp/status/status.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/program/program.h"
@@ -55,6 +54,12 @@ enum class Refusal {
     /// @brief counts nothing, since the caller already counted the set.
     Repeat,
 };
+
+/// @returns whether the outbox refuses the same set each time, so a retry cannot help.
+[[nodiscard]] inline bool always_refused(const x::errors::Error &err) {
+    return err.matches(::driver::journal::TOO_LARGE) ||
+           err.matches(x::errors::VALIDATION);
+}
 
 /// @brief returns the description for sets the outbox refused. held tells whether the
 /// sets wait to be tried again or are dropped.
@@ -152,59 +157,22 @@ public:
     }
 };
 
-/// @brief queues a status set stamped with the current time, and reports a failure
-/// through sets. Reports a set the outbox refuses from the send thread of the outbox.
-/// Never waits for the Core.
-/// @param refusal what to count when the outbox refuses the set. A set too large for
-/// the outbox always counts as dropped.
+/// @brief queues a status set stamped with time, and reports a failure through sets.
+/// Reports a set the outbox refuses from the send thread of the outbox. Never waits for
+/// the Core.
+/// @param refusal what to count when the outbox refuses the set. A set that it
+/// always refuses counts as dropped.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
 /// resolved, and the error of the outbox when it refused the set.
-inline std::pair<std::string, x::errors::Error> queue_set(
+std::pair<std::string, x::errors::Error> queue_set(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Sets> &sets,
     const std::string &key_or_name,
     const std::string &message,
     const std::string &variant,
+    x::telem::Timestamp time,
     Refusal refusal = Refusal::Drop
-) {
-    ::grpc::status::SetByKeyOrNameRequest req;
-    req.set_key_or_name(key_or_name);
-    req.set_message(message);
-    req.set_variant(variant);
-    req.set_time(x::telem::Timestamp::now().nanoseconds());
-    const auto err = outbox.set_status(
-        req,
-        [weak = std::weak_ptr(sets), key_or_name](
-            const synnax::status::SetByKeyOrNameResult &res,
-            const x::errors::Error &err
-        ) {
-            const auto sets = weak.lock();
-            if (err) {
-                LOG(ERROR) << "status.set failed: key_or_name=" << key_or_name
-                           << " error=" << err.data();
-                // Only a set that the Core took has a key.
-                if (sets != nullptr)
-                    sets->report(
-                        res.key.empty() ? SET_FAILURE_MSG : KEY_SAVE_FAILURE_MSG,
-                        err.data()
-                    );
-            }
-            // The Core can take a set whose key the outbox fails to save.
-            if (sets != nullptr && res.multiple_matches)
-                sets->report(
-                    MULTI_MATCH_MSG,
-                    multi_match_description(key_or_name, res.key)
-                );
-        }
-    );
-    if (err.matches(::driver::journal::TOO_LARGE)) refusal = Refusal::Drop;
-    if (err && refusal != Refusal::Repeat &&
-        sets->refuse(err, refusal == Refusal::Hold))
-        outbox.post([weak = std::weak_ptr(sets)] {
-            if (const auto sets = weak.lock(); sets != nullptr) sets->report_refused();
-        });
-    return {sets->key(key_or_name), err};
-}
+);
 
 /// @brief validates that the named param of a node of type node_type holds a string
 /// value.
@@ -229,12 +197,13 @@ inline x::errors::Error validate_string(
 /// @brief Flow node for `status.set`. Queues a set on every trigger and emits the
 /// last resolved key on Output(0). Inputs are read at fire time so var-bound params
 /// track the referenced variable's latest value. Its output is truthy once it queues a
-/// set, or drops one too large for the outbox, so a sequence step moves on before the
-/// set resolves.
+/// set, or drops one that the outbox always refuses, so a sequence step moves on before
+/// the set resolves.
 class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Sets> sets;
+    x::telem::NowFunc now;
     bool queued = false;
     /// @brief the elapsed time of the next try of a refused set.
     std::optional<x::telem::TimeSpan> retry_at;
@@ -243,9 +212,13 @@ public:
     SetStatus(
         ::arc::runtime::state::Node &&state,
         std::shared_ptr<::driver::outbox::Outbox> outbox,
-        std::shared_ptr<Sets> sets
+        std::shared_ptr<Sets> sets,
+        x::telem::NowFunc now
     ):
-        state(std::move(state)), outbox(std::move(outbox)), sets(std::move(sets)) {}
+        state(std::move(state)),
+        outbox(std::move(outbox)),
+        sets(std::move(sets)),
+        now(std::move(now)) {}
 
     x::errors::Error next(::arc::runtime::node::Context &ctx) override {
         // A refused set tries again only at its deadline. An early wake re-arms it.
@@ -266,12 +239,12 @@ public:
             this->state.string_input("key_or_name"),
             this->state.string_input("message"),
             this->state.string_input("variant"),
+            this->now(),
             refusal
         );
         *this->state.output(0) = x::telem::Series(resolved_key);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
-        // A retry never fits a set that is too large, so the node drops it.
-        this->queued = !err || err.matches(::driver::journal::TOO_LARGE);
+        this->queued = !err || always_refused(err);
         // A refused set tries again while the node is active, so a step that has no
         // trigger moves on once the outbox takes it.
         if (!this->queued) {
@@ -326,17 +299,21 @@ class Module : public ::arc::stl::Module, public ::arc::stl::strings::StateConsu
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Sets> sets;
     std::shared_ptr<::arc::stl::strings::State> str_state;
+    x::telem::NowFunc now;
 
 public:
     /// @param keys the keys of resolved sets, shared by every task of the Driver.
     /// @param report called from the outbox thread too, until the module ends.
+    /// @param now the clock that stamps each set.
     Module(
         std::shared_ptr<::driver::outbox::Outbox> outbox,
         std::shared_ptr<Keys> keys,
-        Reporter report
+        Reporter report,
+        x::telem::NowFunc now = x::telem::Timestamp::now
     ):
         outbox(std::move(outbox)),
-        sets(std::make_shared<Sets>(std::move(keys), std::move(report))) {}
+        sets(std::make_shared<Sets>(std::move(keys), std::move(report))),
+        now(std::move(now)) {}
 
     Module(const Module &) = delete;
     Module &operator=(const Module &) = delete;
@@ -357,11 +334,12 @@ public:
         auto outbox = this->outbox;
         auto sets = this->sets;
         auto str_state = this->str_state;
+        auto now = this->now;
         linker
             .func_wrap(
                 "status",
                 "set",
-                [outbox, sets, str_state](
+                [outbox, sets, str_state, now](
                     uint32_t key_or_name_h,
                     uint32_t msg_h,
                     uint32_t variant_h
@@ -371,7 +349,8 @@ public:
                                                  sets,
                                                  str_state->get(key_or_name_h),
                                                  str_state->get(msg_h),
-                                                 str_state->get(variant_h)
+                                                 str_state->get(variant_h),
+                                                 now()
                     )
                                                  .first);
                 }
@@ -386,7 +365,12 @@ public:
             if (const auto err = validate_string(cfg.node.inputs, name); err)
                 return {nullptr, err};
         return {
-            std::make_unique<SetStatus>(std::move(cfg.state), this->outbox, this->sets),
+            std::make_unique<SetStatus>(
+                std::move(cfg.state),
+                this->outbox,
+                this->sets,
+                this->now
+            ),
             x::errors::NIL
         };
     }

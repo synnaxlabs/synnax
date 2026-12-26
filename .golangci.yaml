@@ -8,12 +8,18 @@
 # included in the file licenses/APL.txt.
 
 version: "2"
+run:
+  modules-download-mode: readonly # Lint must not change go.mod.
 # Reports only issues on lines changed since the merge base with main, so a function
 # that grows without a change to its func line is not caught. Pass
 # --new-from-merge-base= to lint the whole module. The setting stays until the existing
 # complexity findings reach zero (SY-6110).
 issues:
   new-from-merge-base: origin/main
+  # Show every finding. The defaults hide some, so a cleanup needs several runs.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
 linters:
   default: all
   enable:
@@ -26,6 +32,7 @@ linters:
     - wrapverb
     - errvar
     - receive
+    - fprint
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -68,6 +75,7 @@ linters:
     - contextcheck # SY-6109
     - fatcontext # SY-6109
     - noctx # SY-6109
+    - ginkgohelper # Each module's helpers get GinkgoHelper() in a separate PR.
   settings:
     asasalint:
       use-builtin-exclusions: false
@@ -246,7 +254,9 @@ linters:
         type: "module"
         description: >
           Forbids formatting an error argument of errors.Newf with a verb other than %w.
-          Only %w makes the argument a cause that errors.Is and errors.As find.
+          Only %w makes the argument a cause that errors.Is and errors.As find. Also
+          flags fmt.Sprintf or fmt.Sprint inside errors.Wrap or errors.New, and suggests
+          errors.Wrapf or errors.Newf.
       errvar:
         type: "module"
         description: >
@@ -257,6 +267,17 @@ linters:
         description: >
           Forbids a bare channel receive in the body of a Ginkgo node. Eventually with
           Receive or BeClosed fails the spec when no value comes.
+      fprint:
+        type: "module"
+        description: >
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
+          except on a *strings.Builder or a *bytes.Buffer.
+      ginkgohelper:
+        type: "module"
+        description: >
+          Requires a test helper that calls Expect, Eventually, Fail, or a testutil
+          assertion such as MustSucceed to open with GinkgoHelper(), so that a failure
+          names the spec that called the helper.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
@@ -95,6 +96,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
+// ScanTaskType is the type of the task that finds EtherCAT masters and slaves.
+const ScanTaskType = "ethercat_scan"
+
 // danglingSlaves clears each config reference to a slave that did not move into the
 // typed slave table, such as a dropped device.
 const danglingSlaves = "v63_ethercat_config_dangling_slaves"
@@ -110,7 +114,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.Masters, err = master.OpenService(ctx, master.ServiceConfig{
+	if s.Masters, err = master.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -118,7 +122,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Masters) {
 		return nil, err
 	}
-	if s.Slaves, err = slave.OpenService(ctx, slave.ServiceConfig{
+	if s.Slaves, err = slave.OpenService(ctx, hardware.Config{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
 		Signals:         cfg.Signals,
@@ -154,9 +158,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				gorp.DanglingMigration(danglingSlaves),
 				readSamplesMigration,
 			},
-			SetEntryKey: (*ReadConfig).SetKey,
-			PatchEntry:  (*ReadConfig).Patch,
-			HashEntry:   (*ReadConfig).HashContent,
+			SetEntryKey:    (*ReadConfig).SetKey,
+			PatchEntry:     (*ReadConfig).Patch,
+			HashEntry:      (*ReadConfig).HashContent,
+			HashReferences: s.hashRead,
+			HashedTables:   hashedTables(),
 			ResolveEntry: func(
 				ctx context.Context,
 				snap gorp.Snapshot,
@@ -192,9 +198,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v4.WriteMigration,
 				gorp.DanglingMigration(danglingSlaves),
 			},
-			SetEntryKey: (*WriteConfig).SetKey,
-			PatchEntry:  (*WriteConfig).Patch,
-			HashEntry:   (*WriteConfig).HashContent,
+			SetEntryKey:    (*WriteConfig).SetKey,
+			PatchEntry:     (*WriteConfig).Patch,
+			HashEntry:      (*WriteConfig).HashContent,
+			HashReferences: s.hashWrite,
+			HashedTables:   hashedTables(),
 			ResolveEntry: func(
 				ctx context.Context,
 				snap gorp.Snapshot,
@@ -212,7 +220,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "ethercat_scan",
+			Type:            ScanTaskType,
 			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,

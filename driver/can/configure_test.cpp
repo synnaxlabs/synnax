@@ -35,6 +35,8 @@
 
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
+#include "driver/can/scan_task.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 
@@ -228,7 +230,8 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
         ),
     };
     const auto filters = this->backend->filters();
-    ASSERT_NE(std::ranges::find(filters, expected), filters.end());
+    ASSERT_FALSE(filters.empty());
+    EXPECT_EQ(filters.front(), expected);
 }
 
 /// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
@@ -294,6 +297,28 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
     );
 }
 
+/// @brief it should open the socket of a read task of a J1939 message with the filters
+/// of the message and of the J1939 transport protocol.
+TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {
+    const synnax::icd::CANIdentifier can{
+        .id = 0x18FECA00,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    const auto ic = this->create_icd({can});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto filters = this->backend->filters();
+    ASSERT_FALSE(filters.empty());
+    EXPECT_EQ(filters.front(), port_filters({selector(can)}));
+}
+
 /// @brief it should send the frame of a target with a period, with the identifier of
 /// its message and the default of its field.
 TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
@@ -308,6 +333,83 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
     tsk->stop(false);
     ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x321, {9}));
+}
+
+/// @brief it should send the request of a read task in the frame of its message, at
+/// the rate of the request.
+TEST_F(CANConfigure, SendsRequestOfReadTask) {
+    const auto ic = this->create_icd(
+        {synnax::icd::CANIdentifier{.id = 0x7E8},
+         synnax::icd::CANIdentifier{.id = 0x7DF}},
+        9
+    );
+    auto cfg = this->read(ic, ic.messages[0]);
+    cfg.entries[0].requests = {{
+        .key = "query",
+        .message = {.message = ic.messages[1].key},
+        .rate = x::telem::Rate(20),
+    }};
+    const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
+    tsk->stop(false);
+    ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x7DF, {9}));
+}
+
+/// @brief it should refuse a read task that sends requests on a listen-only bus, and
+/// name the bus.
+TEST_F(CANConfigure, RefusesRequestsOnListenOnlyBus) {
+    this->set(
+        synnax::can::bus::Bus{
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+            .listen_only = true,
+        }
+    );
+    const auto ic = this->create_icd(
+        {synnax::icd::CANIdentifier{.id = 0x7E8},
+         synnax::icd::CANIdentifier{.id = 0x7DF}},
+        9
+    );
+    auto cfg = this->read(ic, ic.messages[0]);
+    cfg.entries[0].start_request = {.message = ic.messages[1].key};
+    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
+    ASSERT_EQ(
+        this->failure(),
+        "The CAN bus '" + this->dev.name +
+            "' is listen-only, so it cannot send frames. Turn off listen-only on the "
+            "bus."
+    );
+}
+
+/// @brief it should set the status of the bus while a read or a write task holds it
+/// open, and after the task stops.
+TEST_F(CANConfigure, SetsStatusOfBus) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}}, 9);
+    const auto &m = ic.messages[0];
+    for (const auto &[type, cfg]: std::vector<std::pair<std::string, x::json::json>>{
+             {READ_TASK_TYPE, this->read(ic, m).to_json()},
+             {WRITE_TASK_TYPE, this->write(ic, m).to_json()},
+         }) {
+        this->ctx->clear();
+        auto tsk = this->configure(type, cfg);
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        const auto message = [this] {
+            const auto all = this->ctx->device_snapshot();
+            return all.empty() ? "" : all.back().message;
+        };
+        ASSERT_EVENTUALLY_EQ(message(), "Connected");
+        const auto status = this->ctx->device_snapshot().back();
+        ASSERT_EQ(status.owner, synnax::can::bus::resource_id(this->dev.key));
+        ASSERT_EQ(status.details["bus"], this->dev.key.to_string());
+        ASSERT_EQ(status.details["state"], synnax::can::bus::STATE_ERROR_ACTIVE);
+        tsk->stop(false);
+        tsk.reset();
+        ASSERT_EVENTUALLY_EQ(message(), "Bus not connected");
+    }
 }
 
 /// @brief it should refuse a write task on a listen-only bus, and name the bus.
@@ -359,5 +461,26 @@ TEST_F(CANConfigure, RefusesReadOfFDMessageOnBusWithNoFD) {
         "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
             this->dev.name + " has no CAN FD"
     );
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(CANConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }

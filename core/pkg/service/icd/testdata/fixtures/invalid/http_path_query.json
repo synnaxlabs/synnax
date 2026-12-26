@@ -1,0 +1,53 @@
+{
+  "description": "A request path holds a query, which belongs in query parameters.",
+  "codec_rejects": false,
+  "problems": [
+    {
+      "path": "messages.0.http.path",
+      "message": "path must not hold a query, a fragment, or whitespace"
+    }
+  ],
+  "icd": {
+    "key": "00000000-0000-4000-8000-000000000fff",
+    "name": "Fixture",
+    "messages": [
+      {
+        "key": "00000000-0000-4000-8000-000000000001",
+        "name": "GET /status?json",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "",
+          "fields": []
+        },
+        "http": {
+          "method": "GET",
+          "path": "/status?json",
+          "parameters": [],
+          "idempotent": false
+        },
+        "replies": ["00000000-0000-4000-8000-000000000002"]
+      },
+      {
+        "key": "00000000-0000-4000-8000-000000000002",
+        "name": "GET /units/{unit} response",
+        "payload": {
+          "format": "text",
+          "delimiter": ",",
+          "prefix": "R",
+          "fields": [
+            {
+              "key": "00000000-0000-4000-8000-00000000000b",
+              "name": "value",
+              "scale": 1,
+              "offset": 0,
+              "units": "",
+              "encoding": "delimited",
+              "position": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

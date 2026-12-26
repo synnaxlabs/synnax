@@ -24,7 +24,6 @@
 #include <vector>
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
@@ -46,19 +45,13 @@ struct Config {
     /// @brief max_message_size is the largest message in bytes that the client reads,
     /// and the most bytes of messages that it holds before the reads take them.
     std::size_t max_message_size = 0;
-    /// @brief connect_timeout bounds the connect and the upgrade together. The wait
-    /// for the upgrade response can run up to a second past it.
+    /// @brief connect_timeout bounds the connect and the upgrade together.
     x::telem::TimeSpan connect_timeout;
     /// @brief ping_interval is the time between the pings that the client sends.
     x::telem::TimeSpan ping_interval;
     /// @brief pong_timeout is how long after a ping the client waits for a pong
     /// before it fails the connection.
     x::telem::TimeSpan pong_timeout;
-
-    /// @returns every setting, so that two configs compare equal only when they
-    /// connect the same way. It holds the secrets, so it is for comparison in memory
-    /// and never for a log, a status, or the Core.
-    [[nodiscard]] x::json::json to_json() const;
 };
 
 /// @brief Client is a WebSocket connection to a device. Each read returns one whole

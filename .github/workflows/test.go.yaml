@@ -25,7 +25,7 @@ on:
         default: ""
       shards:
         description:
-          How many jobs split the test suites and the lint on each OS, from 1 to 4
+          How many jobs split the test suites and the lint on each OS, from 1 to 6
         required: false
         type: number
         default: 1
@@ -37,6 +37,12 @@ on:
         description:
           Whether to install antlr4 before running `go generate`. Required for modules
           with `//go:generate antlr4 ...` directives (arc, oracle).
+        required: false
+        type: boolean
+        default: false
+      install_buf:
+        description:
+          Whether to install buf on Ubuntu, for tests that run `buf generate` (oracle)
         required: false
         type: boolean
         default: false
@@ -86,6 +92,13 @@ on:
         required: false
         type: boolean
         default: false
+      root_suites:
+        description:
+          The suites, such as ./cmd/update, that run a second time as root on Ubuntu,
+          for specs that skip without root. Separate them with spaces.
+        required: false
+        type: string
+        default: ""
       full_sweep:
         description:
           Whether checks run the full size of each sweep, such as every run key of a
@@ -151,20 +164,23 @@ jobs:
         goos:
           ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
           "darwin"]' || '["linux"]') }}
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
           - shard: ${{ inputs.shards < 2 && 2 }}
           - shard: ${{ inputs.shards < 3 && 3 }}
           - shard: ${{ inputs.shards < 4 && 4 }}
+          - shard: ${{ inputs.shards < 5 && 5 }}
+          - shard: ${{ inputs.shards < 6 && 6 }}
     steps:
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+
+      # Lint reports only issues since the merge base with origin/main, so it needs
+      # the history back to that commit.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
@@ -308,7 +324,7 @@ jobs:
       - name: Build the custom golangci-lint binary
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.15.0
+          version: v2.16.0
           working-directory: ${{ inputs.directory }}
           install-only: true
           # The matchers register in install(), before install-only returns, so they
@@ -317,13 +333,14 @@ jobs:
           problem-matchers: true
 
       # The config reports only lines changed since the merge base, which the
-      # complexity linters need until their old findings are split (SY-6110). Every
-      # other linter reports the whole module, so a run still catches a finding on a
-      # line no change touched. Lint compiles the export data of each package, and four
-      # compiles of the Core at once fill the 16 GB of the runner, which then stops.
-      # Lint reads only the export data, so the compiler sends the object code, which is
-      # 98% of each output, to /dev/null. The cache then holds 0.5 GB, not 24 GB, which
-      # a runner with a slow disk unpacks in under a minute, not 25 min.
+      # complexity linters need until the old findings of a module are split (SY-6110).
+      # Every other linter, and each linter in a module with no such findings, reports
+      # the whole module, so a run still catches a finding on a line no change touched.
+      # Lint compiles the export data of each package, and four compiles of the Core at
+      # once fill the 16 GB of the runner, which then stops. Lint reads only the export
+      # data, so the compiler sends the object code, which is 98% of each output, to
+      # /dev/null. The cache then holds 0.5 GB, not 24 GB, which a runner with a slow
+      # disk unpacks in under a minute, not 25 min.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
@@ -332,6 +349,7 @@ jobs:
           GOFLAGS: -p=2 '-gcflags=all=-dwarf=false -linkobj=/dev/null'
           GOOS: ${{ matrix.goos }}
           COMPLEXITY: funlen,gocognit,maintidx,nestif
+          MODULE: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         # Each shard lints every nth package in path order. Linters that build SSA, such
@@ -355,8 +373,13 @@ jobs:
           packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
             awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           read -ra packages <<< "${packages//$'\n'/ }"
-          lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
-          lint --enable-only "$COMPLEXITY" "${packages[@]}"
+          case "$MODULE" in
+            arc/go | cesium | core | oracle)
+              lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
+              lint --enable-only "$COMPLEXITY" "${packages[@]}"
+              ;;
+            *) lint --new-from-merge-base= "${packages[@]}" ;;
+          esac
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
@@ -504,7 +527,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
@@ -512,6 +535,8 @@ jobs:
           - shard: ${{ (inputs.shards < 2 || inputs.warm) && 2 }}
           - shard: ${{ (inputs.shards < 3 || inputs.warm) && 3 }}
           - shard: ${{ (inputs.shards < 4 || inputs.warm) && 4 }}
+          - shard: ${{ (inputs.shards < 5 || inputs.warm) && 5 }}
+          - shard: ${{ (inputs.shards < 6 || inputs.warm) && 6 }}
         include:
           - os: ubuntu-latest
             shard: 1
@@ -546,11 +571,11 @@ jobs:
     # The build and the specs each have a step timeout, and this holds both.
     timeout-minutes: 240
     steps:
-      # The matrix holds four shards, so a larger count would skip suites.
+      # The matrix holds six shards, so a larger count would skip suites.
       - name: Check the shard count
-        if: inputs.shards < 1 || inputs.shards > 4
+        if: inputs.shards < 1 || inputs.shards > 6
         run: |
-          echo "::error::shards must be from 1 to 4, not ${{ inputs.shards }}."
+          echo "::error::shards must be from 1 to 6, not ${{ inputs.shards }}."
           exit 1
 
       - name: Checkout repository
@@ -669,6 +694,14 @@ jobs:
           scripts/install_antlr4.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Set up buf
+        if: inputs.install_buf && runner.os == 'Linux'
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
+        with:
+          version: 1.75.0
+          setup_only: true
+          github_token: ${{ github.token }}
+
       - name: Set up pnpm and Node
         if: inputs.install_pnpm && runner.os == 'Linux'
         uses: ./.github/actions/setup-pnpm
@@ -755,10 +788,12 @@ jobs:
           name: actiongraph-${{ runner.os }}
           path: ${{ runner.temp }}/actiongraph-*.json
 
-      # A run that restores the warm cache takes a run of suites in path order, so
-      # suites that import the same changed packages share one build of them. The cuts
-      # balance the build and run times that the module's file in go-suite-times
-      # records. Other runs restore the cache that only shard 1 saves, so each shard
+      # A run that restores the warm cache, or a run of a module that is not warmed and
+      # has a file in go-suite-times, takes a run of suites in path order, so suites
+      # that import the same changed packages share one build of them. The cuts balance
+      # the build and run times that the module's file in go-suite-times records, and a
+      # suite longer than a shard's share runs in parts by test file over several
+      # shards. Other runs restore the cache that only shard 1 saves, so each shard
       # takes every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
@@ -775,20 +810,36 @@ jobs:
           FLAGS:
             ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
             --race' }}
+          DIRECTORY: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          SUITE_FILES: .github/go-suite-times/${{ inputs.directory }}.files.json
           SUITE_TIMES: .github/go-suite-times/${{ inputs.directory }}.json
           TIMES: ${{ runner.temp }}/suite-times/build-${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
+          WARMED_MODULE: ${{ inputs.warmed }}
+        # A line of runs with a space is one part of a suite: its path and its filter.
         run: |
-          if [[ $WARMED == true ]]; then
-            suites=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
-              --times="$GITHUB_WORKSPACE/$SUITE_TIMES" "$SHARD" "$SHARDS")
+          times=$GITHUB_WORKSPACE/$SUITE_TIMES
+          if [[ $WARMED == true || $WARMED_MODULE != true && -f $times ]]; then
+            args=(--times="$times" --prefix="$DIRECTORY")
+            if [[ -f $GITHUB_WORKSPACE/$SUITE_FILES ]]; then
+              args+=(--files="$GITHUB_WORKSPACE/$SUITE_FILES")
+            fi
+            # On Windows, Python ends each line with CRLF.
+            runs=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
+              "${args[@]}" "$SHARD" "$SHARDS" | tr -d '\r')
           else
-            suites=$(go list -f "$SUITE" ./... |
+            runs=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           fi
-          echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
+          suites=$(awk 'NF && !seen[$1]++ { print $1 }' <<< "$runs")
+          {
+            echo "suites=${suites//$'\n'/ }"
+            echo "runs<<RUNS_END"
+            echo "$runs"
+            echo "RUNS_END"
+          } >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
           if [[ $RUNNER_OS == Linux ]]; then
@@ -801,56 +852,142 @@ jobs:
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails to build fails the job, and the suites that built still run.
+      # The whole suites run in one Ginkgo call, and each part of a suite in its own,
+      # because a file filter holds for every suite of a call. Each call writes its own
+      # cover profile and report. The part with a --skip-file filter runs the specs
+      # that no other part runs, and it may hold none.
       - name: Test
         if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
         timeout-minutes: 75
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
-            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
+            inputs.ginkgo_flags }}
+          COVER: ${{ runner.os != 'macOS' }}
+          BUILT: ${{ steps.build.outcome == 'success' }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
-          REPORT: ginkgo.json
-          SUITES: ${{ steps.build.outputs.suites }}
+          RUNS: ${{ steps.build.outputs.runs }}
+        # A suite with no binary fails the job, unless the build step failed it.
         run: |
-          read -ra flags <<< "$FLAGS"
-          read -ra names <<< "$SUITES"
-          suites=()
-          for suite in "${names[@]}"; do
-            binary=$suite/$(cd "$suite" && basename "$PWD").test
-            if [[ -f $binary ]]; then
-              suites+=("$binary")
+          binary() { echo "$1/$(cd "$1" && basename "$PWD").test"; }
+          whole=()
+          parts=()
+          missing=0
+          while IFS= read -r line; do
+            [[ -n $line ]] || continue
+            dir=${line%% *}
+            if [[ ! -d $dir ]] || [[ ! -f $(binary "$dir") && $BUILT == true ]]; then
+              echo "::error::The suite $dir has no test binary."
+              missing=1
+              continue
+            fi
+            [[ -f $(binary "$dir") ]] || continue
+            if [[ $line == *" "* ]]; then
+              parts+=("$line")
+            else
+              whole+=("$(binary "$line")")
+            fi
+          done <<< "$RUNS"
+          ((${#whole[@]} + ${#parts[@]} > 0)) || exit 1
+          status=$missing
+          call=0
+          run_ginkgo() {
+            local empty=$1 extra=()
+            shift
+            call=$((call + 1))
+            read -ra extra <<< "$FLAGS"
+            if [[ $COVER == true ]]; then
+              extra+=("--coverprofile=cover-$call.out")
+            fi
+            if [[ $FILTERED == true || $RECORD == true ]]; then
+              extra+=("--json-report=ginkgo-$call.json")
+            fi
+            if [[ $FILTERED != true && $empty == fail ]]; then
+              extra+=(--fail-on-empty)
+            fi
+            go tool ginkgo "${extra[@]}" --randomize-suites --keep-going --trace \
+              --timeout=1h --github-output "$@" || status=1
+          }
+          if ((${#whole[@]} > 0)); then
+            run_ginkgo fail "${whole[@]}"
+          fi
+          for part in "${parts[@]}"; do
+            filter=${part#* }
+            empty=fail
+            [[ $filter == --skip-file=* ]] && empty=pass
+            run_ginkgo "$empty" "$filter" "$(binary "${part%% *}")"
+          done
+          profiles=$(compgen -G 'cover-*.out' || true)
+          if [[ -n $profiles ]]; then
+            { head -n 1 "${profiles%%$'\n'*}"; tail -q -n +2 cover-*.out; } > cover.out
+            rm cover-*.out
+          fi
+          if [[ $FILTERED == true ]]; then
+            mkdir -p "$(dirname "$COUNT")"
+            # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
+            jq -s '[.[][].PreRunStats.SpecsThatWillRun] | add // 0' ginkgo-*.json |
+              tr -d '\r' > "$COUNT"
+          fi
+          exit "$status"
+        working-directory: ${{ inputs.directory }}
+
+      # sudo runs the binary and not Ginkgo, because root has no Go on its PATH and would
+      # leave its files in the Go caches. Each shard runs the suites that it built.
+      - name: Test as root
+        if: >-
+          ${{ !cancelled() && runner.os == 'Linux' && inputs.root_suites != '' &&
+          steps.build.outputs.suites != '' && env.FILTERED != 'true' }}
+        timeout-minutes: 15
+        shell: bash
+        env:
+          ROOT_SUITES: ${{ inputs.root_suites }}
+          SUITES: ${{ steps.build.outputs.suites }}
+        # A suite with no binary failed to build, which fails the job already. One shard can
+        # hold every listed suite, so their timeouts together fit in that of the step.
+        run: |
+          status=0
+          read -ra roots <<< "$ROOT_SUITES"
+          for suite in "${roots[@]}"; do
+            suite=${suite%/}
+            suite=./${suite#./}
+            if ! compgen -G "$suite/*_test.go" > /dev/null; then
+              echo "::error::root_suites names $suite, which has no tests."
+              status=1
+              continue
+            fi
+            binary=./$(basename "$suite").test
+            [[ " $SUITES " == *" $suite "* && -f $suite/$binary ]] || continue
+            profile=$RUNNER_TEMP/cover-root.out
+            (cd "$suite" && sudo "$binary" --test.timeout=3m \
+              --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
+              --ginkgo.github-output) || status=1
+            if [[ -f $profile ]]; then
+              # Only root can read a profile that root wrote.
+              sudo chmod a+r "$profile"
+              [[ -f cover.out ]] || head -n 1 "$profile" > cover.out
+              tail -n +2 "$profile" >> cover.out
+              sudo rm "$profile"
             fi
           done
-          ((${#suites[@]} > 0)) || exit 1
-          if [[ $FILTERED == true || $RECORD == true ]]; then
-            flags+=("--json-report=$REPORT")
-          fi
-          if [[ $FILTERED != true ]]; then
-            flags+=(--fail-on-empty)
-          fi
-          go tool ginkgo "${flags[@]}" --randomize-suites \
-            --keep-going --trace --timeout=1h --github-output \
-            "${suites[@]}"
-          [[ $FILTERED == true ]] || exit 0
-          mkdir -p "$(dirname "$COUNT")"
-          # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
-          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" |
-            tr -d '\r' > "$COUNT"
+          exit "$status"
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails records no run time, because a failure can end it early.
       - name: Record the run times
         if: >-
           ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
-          && hashFiles(format('{0}/ginkgo.json', inputs.directory)) != '' }}
+          && hashFiles(format('{0}/ginkgo-*.json', inputs.directory)) != '' }}
         shell: bash
         env:
+          FILES: ${{ runner.temp }}/suite-times/files-${{ matrix.shard }}.tsv
+          SPLIT: .github/go-suite-times/${{ inputs.directory }}.files.json
           TIMES: ${{ runner.temp }}/suite-times/run-${{ matrix.shard }}.tsv
         run: |
           mkdir -p "$(dirname "$TIMES")"
           python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_suite_times.py" record \
-            ginkgo.json > "$TIMES"
+            --split="$GITHUB_WORKSPACE/$SPLIT" --files-out="$FILES" ginkgo-*.json \
+            > "$TIMES"
         working-directory: ${{ inputs.directory }}
 
       - name: Upload the suite times

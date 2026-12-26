@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { bounds, color, type destructor, MultiSeries, observe } from "@synnaxlabs/x";
+import { bounds, type destructor, MultiSeries, observe } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import type { Factory } from "@/telem/aether/factory";
@@ -16,16 +16,12 @@ import {
   type BooleanSink,
   type BooleanSinkSpec,
   type BooleanSource,
-  type BooleanSourceSpec,
-  type ColorSource,
-  type ColorSourceSpec,
   type NumberSink,
   type NumberSinkSpec,
   type NumberSource,
   type NumberSourceSpec,
   type Result,
   type SeriesSource,
-  type SeriesSourceSpec,
   type Spec,
   type StatusSourceSpec,
   type StringSink,
@@ -78,13 +74,6 @@ class NoopBooleanSource extends Noop implements BooleanSource {
     return success(false);
   }
 }
-
-export const noopBooleanSourceSpec: BooleanSourceSpec = {
-  type: NoopBooleanSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "boolean",
-};
 
 class NumericSource extends Noop implements NumberSource {
   static readonly TYPE = "noop-numeric-source";
@@ -151,21 +140,6 @@ export const noopStatusSourceSpec: StatusSourceSpec = {
   valueType: "status",
 };
 
-class NoopColorSource extends Noop implements ColorSource {
-  static readonly TYPE = "noop-color-source";
-
-  value(): Result<color.Color> {
-    return success(color.TRANSPARENT);
-  }
-}
-
-export const noopColorSourceSpec: ColorSourceSpec = {
-  type: NoopColorSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "color",
-};
-
 class NoopSeries extends Noop implements SeriesSource {
   static readonly TYPE = "noop-series";
 
@@ -174,13 +148,6 @@ class NoopSeries extends Noop implements SeriesSource {
   }
 }
 
-export const noopSeriesSourceSpec: SeriesSourceSpec = {
-  type: NoopSeries.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "series",
-};
-
 const REGISTRY: Record<string, new () => Telem> = {
   [NoopBooleanSink.TYPE]: NoopBooleanSink,
   [NumericSink.TYPE]: NumericSink,
@@ -188,7 +155,6 @@ const REGISTRY: Record<string, new () => Telem> = {
   [NoopBooleanSource.TYPE]: NoopBooleanSource,
   [NumericSource.TYPE]: NumericSource,
   [StatusSource.TYPE]: StatusSource,
-  [NoopColorSource.TYPE]: NoopColorSource,
   [StringSource.TYPE]: StringSource,
   [NoopSeries.TYPE]: NoopSeries,
 };

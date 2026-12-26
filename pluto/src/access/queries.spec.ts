@@ -407,6 +407,22 @@ describe("Access Queries", () => {
     });
   });
 
+  describe("useCreatable", () => {
+    it("should keep only the resources the user can create", async () => {
+      const userClient = await createUserClient(
+        [ranger.TYPE_RESOURCE_ID],
+        ["retrieve", "create"],
+      );
+      const ids = [ranger.TYPE_RESOURCE_ID, label.TYPE_RESOURCE_ID];
+      const { result } = renderHook(() => Access.useCreatable(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
+      await waitFor(() => {
+        expect(result.current).toEqual([ranger.TYPE_RESOURCE_ID]);
+      });
+    });
+  });
+
   describe("useDeleteGranted", () => {
     it("should return true when user has all required permissions", async () => {
       const userClient = await createUserClient(

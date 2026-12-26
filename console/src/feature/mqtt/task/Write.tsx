@@ -9,14 +9,14 @@
 
 import "@/feature/mqtt/task/Form.css";
 
-import { DisconnectedError, type icd, mqtt } from "@synnaxlabs/client";
+import { type channel, DisconnectedError, type icd, mqtt } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, payload, primitive, unique } from "@synnaxlabs/x";
+import { deep, id, payload, unique } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
@@ -101,16 +101,23 @@ const othersParams = (devName: string) => ({
     plainTargets(devName, targets),
 });
 
+const NO_COMMAND: mqtt.WriteCommand = { type: "none" };
+
+/** @returns the command channel of a target, or 0 before deploying gives it one. */
+const commandChannel = ({ command }: SparkplugWriteTarget): channel.Key =>
+  command.type === "channel" ? command.channel : 0;
+
 /** What the command channel of a tag needs from deploying. */
 const sparkplugCommand = (
   devName: string,
   target: SparkplugWriteTarget,
 ): Task.CommandChannelSpec => ({
   propertiesKey: sparkplugPropertiesKey(target),
-  channel: target.channel,
-  name: primitive.isNonZero(target.name)
-    ? target.name
-    : defaultCommandName(devName, target),
+  channel: commandChannel(target),
+  name:
+    target.command.type === "create"
+      ? target.command.name
+      : defaultCommandName(devName, target),
   dataType: fromSparkplugDataType(target.tagType),
 });
 
@@ -118,7 +125,17 @@ const plainPath = (key: string) =>
   deep.variant(root.config.targets[key], "type", "plain");
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
-  <EntryItem {...props} path={root.config.targets[props.itemKey]} />
+  <EntryItem
+    {...props}
+    path={root.config.targets[props.itemKey]}
+    channel={
+      deep.variant(
+        deep.variant(root.config.targets[props.itemKey], "type", "sparkplug").command,
+        "type",
+        "channel",
+      ).channel
+    }
+  />
 );
 
 interface PaneProps<T> {
@@ -137,6 +154,11 @@ const SparkplugTargetPane: FC<SparkplugTargetPaneProps> = ({
   plannedName,
 }) => {
   const target = PForm.useFieldValue(path);
+  const { set } = PForm.useContext();
+  const { command } = target;
+  // An empty name gives the channel the default name.
+  const handleNameChange = (name: string) =>
+    set(path.command, name === "" ? NO_COMMAND : { type: "create", name });
   return (
     <PForm.Sections>
       <PForm.Section title="Tag">
@@ -144,8 +166,9 @@ const SparkplugTargetPane: FC<SparkplugTargetPaneProps> = ({
       </PForm.Section>
       <PForm.Section title="Channel">
         <Task.ChannelNameField
-          channel={target.channel}
-          namePath={path.name}
+          channel={commandChannel(target)}
+          name={command.type === "create" ? command.name : ""}
+          onNameChange={handleNameChange}
           defaultName={plannedName ?? defaultCommandName(deviceName, target)}
           plannedName={plannedName}
           skipped={target.disabled}
@@ -348,7 +371,7 @@ const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
 const duplicate = (target: WriteTarget): WriteTarget =>
   target.type === "sparkplug"
-    ? { ...target, key: id.create(), channel: 0, name: "" }
+    ? { ...target, key: id.create(), command: NO_COMMAND }
     : {
         ...target,
         key: id.create(),
@@ -537,10 +560,13 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<StoredBroker>) 
   );
   const [created, setCreated] = useState<icd.MessageKey[]>([]);
   const icds = targets.flatMap((t) => (t.type === "plain" ? [t.icd] : []));
-  const resolve = (target: WriteTarget): Partial<WriteTarget> | null =>
-    target.type === "sparkplug"
-      ? { channel: device.properties.write[sparkplugPropertiesKey(target)] ?? 0 }
-      : null;
+  const resolve = (target: WriteTarget): Partial<WriteTarget> | null => {
+    if (target.type !== "sparkplug") return null;
+    const stored = device.properties.write[sparkplugPropertiesKey(target)] ?? 0;
+    // A zero unbinds only a channel command, as a target with no channel has none.
+    if (stored === 0 && target.command.type !== "channel") return null;
+    return { command: { type: "channel", channel: stored } };
+  };
   return (
     <>
       <ICD.WithFormats icdKeys={icds}>
@@ -583,11 +609,12 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     );
     for (const target of config.targets) {
       if (target.disabled || target.type !== "sparkplug") continue;
-      target.channel = await Task.configureCommandChannel(
+      const key = await Task.configureCommandChannel(
         client,
         dev.properties.write,
         sparkplugCommand(dev.name, target),
       );
+      target.command = { type: "channel", channel: key };
     }
   } finally {
     await saveStored(client, dev, before);

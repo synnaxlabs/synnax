@@ -334,7 +334,7 @@ describe("Read", () => {
     );
   });
 
-  it("should create the index and data channels, update the device, and save the task", async () => {
+  it("should create data channels, update the device, and save the task", async () => {
     const dev = await createLabJackDevice(client);
     const namedChannel = uniqueName("lj_named");
     const draft = await createDraft(
@@ -366,12 +366,8 @@ describe("Read", () => {
     expect(diChannel.dataType.toString()).toBe("uint8");
 
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
-    expect(updated.properties.readIndex).not.toBe(0);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
-    const index = await client.channels.retrieve(updated.properties.readIndex);
-    expect(index.name).toBe(`${identifier}_time`);
-    expect(index.isIndex).toBe(true);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
@@ -884,6 +880,47 @@ describe("Read ports", () => {
         createDigitalReadChannel("DIO4"),
       ]);
       await deployAndAwaitTask(client, container, draft.key);
+    });
+
+    it("should map the enabled channel on a terminal a new disabled channel shares", async () => {
+      const { container, draft, dev } = await renderWith([
+        createAnalogReadChannel("AIN4"),
+        createDigitalReadChannel("DIO4", { disabled: true }),
+      ]);
+      const { config } = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        LabJack.Task.READ_SCHEMAS,
+      );
+      const { ports } = await client.labjack.devices.retrieve({ key: dev.key });
+      expect(ports.analogInput).toEqual({ AIN4: config.channels[0].channel });
+      expect(ports.digitalInput).toEqual({});
+    });
+
+    it("should redeploy a named disabled channel on a terminal an enabled channel uses", async () => {
+      const dev = await createLabJackDevice(client);
+      const firstDraft = await createDraft(
+        client,
+        createConfig(dev.key, [
+          createAnalogReadChannel("AIN4"),
+          createDigitalReadChannel("DIO4", {
+            disabled: true,
+            name: uniqueName("chan_off"),
+          }),
+        ]),
+      );
+      const first = await renderRead({ client, taskKey: firstDraft.key });
+      const { config } = await deployAndAwaitTask(
+        client,
+        first.container,
+        firstDraft.key,
+        LabJack.Task.READ_SCHEMAS,
+      );
+      first.unmount();
+      const secondDraft = await createDraft(client, config);
+      const second = await renderRead({ client, taskKey: secondDraft.key });
+      await deployAndAwaitTask(client, second.container, secondDraft.key);
     });
 
     it("should deploy and redeploy a disabled channel on a port another channel uses", async () => {

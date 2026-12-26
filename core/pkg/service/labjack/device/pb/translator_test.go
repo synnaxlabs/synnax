@@ -33,15 +33,13 @@ var _ = Describe("Translator", func() {
 	It("Should round trip a device with its ports and status", func() {
 		key := uuid.New()
 		d := device.Device{
-			Key:             key,
-			Rack:            rack.NewKey(1, 2),
-			Name:            "T7",
-			Serial:          470012345,
-			Connection:      device.ConnectionEthernet,
-			Identifier:      "t7",
-			ReadIndex:       new(channel.Key(1)),
-			WriteStateIndex: new(channel.Key(2)),
-			Model:           device.ModelT7,
+			Key:        key,
+			Rack:       rack.NewKey(1, 2),
+			Name:       "T7",
+			Serial:     470012345,
+			Connection: device.ConnectionEthernet,
+			Identifier: "t7",
+			Model:      device.ModelT7,
 			Ports: device.Ports{Variant: device.T7Ports{
 				Mux80Attached: true,
 				AnalogInput: map[device.T7AnalogInputPort]channel.Key{

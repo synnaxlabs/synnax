@@ -27,8 +27,6 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.

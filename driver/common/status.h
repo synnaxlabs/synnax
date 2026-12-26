@@ -68,6 +68,22 @@ inline std::string config_err_description(const x::errors::Error &err) {
     return fields.has_value() ? fields->description : err.data();
 }
 
+/// @returns an error status of task for the reply to cmd, which the caller fills in.
+inline synnax::task::Status
+command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
+    return {
+        .name = task.name,
+        .variant = synnax::status::VARIANT_ERROR,
+        .details =
+            synnax::task::StatusDetails{
+                .running = true,
+                .cmd = cmd.key,
+                .config_hash = task.config_hash,
+            },
+        .owner = synnax::task::resource_id(task.key),
+    };
+}
+
 /// @brief a source of a background warning on a task status. A source earlier in this
 /// order shows over a later one.
 enum class Background {
@@ -75,10 +91,15 @@ enum class Background {
     CoreWait,
     /// @brief the queue of frames for the Core lags or drops frames.
     Forwarder,
+    /// @brief an input of a calculation has no value yet.
+    MissingInput,
+    /// @brief the Core left out samples of the task, or did not send on old commands,
+    /// since its start.
+    LateSamples,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 2;
+constexpr size_t BACKGROUND_SOURCES = 4;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from
@@ -213,12 +234,21 @@ struct StatusHandler {
         this->maybe_set_status(lock);
     }
 
+    /// @brief marks the task as running and sends nothing. Call it before the task runs
+    /// when send_start comes later, so that a warning between the two shows a running
+    /// task.
+    void set_running() {
+        std::lock_guard lock(this->mu);
+        this->status.details.running = true;
+    }
+
     /// @brief sends a start message to the task state, using the provided command key
     /// as part of the state. If an error has been accumulated, then the error will be
     /// sent as part of the state. If the error is nil, then the task will be marked as
-    /// running. Skips the window because the Console waits for command acknowledgments
-    /// keyed by cmd. A start that failed with x::errors::CANCELLED sends nothing and
-    /// clears the error, since its operation answers it as stopped.
+    /// running, and a warning sent since the last reset keeps its text. Skips the
+    /// window because the Console waits for command acknowledgments keyed by cmd. A
+    /// start that failed with x::errors::CANCELLED sends nothing and clears the error,
+    /// since its operation answers it as stopped.
     void send_start(const std::string &cmd_key) {
         std::unique_lock lock(this->mu);
         // A start ended by its cancel is answered as stopped, and its error must not
@@ -230,7 +260,8 @@ struct StatusHandler {
         this->status.details.cmd = cmd_key;
         if (!this->accumulated_err) {
             this->status.details.running = true;
-            this->set_text("Started task");
+            if (this->status.variant != synnax::status::VARIANT_WARNING)
+                this->set_text("Started task");
         } else {
             this->status.variant = synnax::status::VARIANT_ERROR;
             this->status.details.running = false;
@@ -527,9 +558,9 @@ private:
 /// configure of a running task keeps the running state and config hash of its latest
 /// status, since the live instance runs on. A successful configure writes no status:
 /// the start that follows it answers the command. Only a configure with no command
-/// auto-starts the task: a start command starts it with its own key, and the task
-/// manager starts a redeploy. An auto-start first writes a loading status, which the
-/// task replaces when it answers the start. A disabled task gets no loading status: it
+/// auto-starts the task: a start command starts it with its own key, and a redeploy
+/// leaves it stopped. An auto-start first writes a loading status, which the task
+/// replaces when it answers the start. A disabled task gets no loading status: it
 /// answers the start at once. cancel is passed to the auto-start. A configure that
 /// fails with x::errors::CANCELLED writes no status, so the start is answered as
 /// stopped.

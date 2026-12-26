@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -30,10 +29,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -77,7 +76,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	valueTable := func(keys ...channel.Key) table.Table {
 		cells := make([]table.Cell, len(keys))
 		for i, k := range keys {
-			var cell table.ValueCellConfig
+			var cell table.ReadoutCellConfig
 			cell.SetDefaults()
 			cell.Channel = k
 			cells[i] = table.Cell{
@@ -102,7 +101,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		ch := createChannel(ctx)
 		Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
-		never := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+		never := ch.Key() + 1000
 		t := valueTable(ch.Key(), never)
 		env := imex.Envelope{
 			Version: tableversions.Latest,
@@ -127,7 +126,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		channelOf := func(c table.Cell) channel.Key {
 			GinkgoHelper()
-			v, ok := c.Config.Variant.(table.ValueCellConfig)
+			v, ok := c.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			return v.Channel
 		}
@@ -142,31 +141,14 @@ var _ = Describe("References across holders", Ordered, func() {
 		) {
 			ch := createChannel(ctx)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
-			tsk := task.Task{
-				Name: "modbus_read",
-				Type: "modbus_read",
-				Config: msgpack.EncodedJSON{
-					"device": dev.Key,
-					"channels": []any{map[string]any{
-						"type":    "coil",
-						"key":     "coil-1",
-						"channel": ch.Key(),
-					}},
-				},
-			}
+			tsk := modbustestutil.NewReadTask(dev.Key, ch.Key())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Modbus.Servers.NewWriter(tx).
 					Create(ctx, &dev); err != nil {
@@ -225,6 +207,30 @@ var _ = Describe("References across holders", Ordered, func() {
 		},
 	)
 
+	It(
+		"Should list a control cell as a reader of its state and a writer of its command",
+		func(ctx SpecContext) {
+			state, command := createChannel(ctx), createChannel(ctx)
+			var sw table.SwitchCellConfig
+			sw.SetDefaults()
+			sw.StateChannel, sw.CommandChannel = state.Key(), command.Key()
+			t := valueTable(0)
+			t.Rows[0].Cells[0].Config = table.CellConfig{Variant: sw}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Table.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			holder := gorp.NewTarget("table", t.Key)
+			Expect(layer.Channel.Uses(
+				ctx,
+				db,
+				[]channel.Key{state.Key(), command.Key()},
+			)).To(Equal([][]channel.Use{
+				{{Holder: holder, Direction: channel.DirectionRead}},
+				{{Holder: holder, Direction: channel.DirectionWrite}},
+			}))
+		},
+	)
+
 	It("Should match the channels that a record reads or writes as used", func(
 		ctx SpecContext,
 	) {
@@ -271,18 +277,7 @@ var _ = Describe("References across holders", Ordered, func() {
 	) {
 		read, unused := createChannel(ctx), createChannel(ctx)
 		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		tsk := task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": read.Key(),
-				}},
-			},
-		}
+		tsk := modbustestutil.NewReadTask(dev.Key, read.Key())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
@@ -334,31 +329,44 @@ var _ = Describe("References across holders", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
+			sock := socket.Socket{
+				Rack:  layer.Rack.EmbeddedKey,
+				Name:  "Telemetry downlink",
+				Local: net.BindAddress{Port: new(uint16(5020))},
+				Reads: map[string]socket.ReadChannels{
+					"entry#message": {
+						Channels: map[string]channel.Key{"/rpm": ch.Key()},
+					},
+				},
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 					return err
 				}
-				return layer.LinePlot.NewWriter(tx).Create(ctx, &plot)
+				if err := layer.LinePlot.NewWriter(tx).Create(ctx, &plot); err != nil {
+					return err
+				}
+				return layer.UDP.Sockets.NewWriter(tx).Create(ctx, &sock)
 			})).To(Succeed())
 			Expect(deleteChannel(ctx, ch.Key())).To(Succeed())
 			uses := MustSucceed(layer.Channel.Uses(ctx, db, []channel.Key{ch.Key()}))
-			Expect(uses[0]).To(ConsistOf(channel.Use{
-				Holder:    gorp.NewTarget("schematic", sch.Key),
-				Direction: channel.DirectionRead,
-			}))
+			Expect(uses[0]).To(ConsistOf(
+				channel.Use{
+					Holder:    gorp.NewTarget("schematic", sch.Key),
+					Direction: channel.DirectionRead,
+				},
+				channel.Use{
+					Holder:    gorp.NewTarget("lineplot", plot.Key),
+					Direction: channel.DirectionRead,
+				},
+			))
 		},
 	)
 })

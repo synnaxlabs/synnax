@@ -404,11 +404,11 @@ func matchExpectErrSucceeds(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 	arg := outerCall.Args[0]
 	switch sel.Sel.Name {
 	case "ToNot", "NotTo":
-		if !isCallTo(arg, "HaveOccurred", 0) {
+		if !isEmptyCallTo(arg, "HaveOccurred") {
 			return "", false
 		}
 	case "To", "Should":
-		if isCallTo(arg, "Succeed", 0) {
+		if isEmptyCallTo(arg, "Succeed") {
 			break
 		}
 		notCall, ok := arg.(*ast.CallExpr)
@@ -418,7 +418,7 @@ func matchExpectErrSucceeds(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 		if !isNamedFunc(notCall, "Not") || len(notCall.Args) != 1 {
 			return "", false
 		}
-		if !isCallTo(notCall.Args[0], "HaveOccurred", 0) {
+		if !isEmptyCallTo(notCall.Args[0], "HaveOccurred") {
 			return "", false
 		}
 	default:
@@ -432,7 +432,7 @@ func matchExpectErrSucceeds(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 // name and true if matched.
 func matchExpectOK(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 	outerCall, ok := expr.(*ast.CallExpr)
-	if !ok || len(outerCall.Args) != 1 || !isCallTo(outerCall.Args[0], "BeTrue", 0) {
+	if !ok || len(outerCall.Args) != 1 || !isEmptyCallTo(outerCall.Args[0], "BeTrue") {
 		return "", false
 	}
 	sel, ok := outerCall.Fun.(*ast.SelectorExpr)
@@ -484,10 +484,6 @@ func reportOK(
 	}
 	// MustBeOK(MustSucceed2(f())) reads worse than the assertion it replaces.
 	if isNamedFunc(rhsCall, "MustSucceed2") {
-		return false
-	}
-	results, ok := pass.TypesInfo.TypeOf(rhsCall).(*types.Tuple)
-	if !ok || results.Len() != 2 || !isBool(results.At(1).Type()) {
 		return false
 	}
 	replaceable, fixable := dropBinding(pass, stmts, assign, i, okName)
@@ -863,12 +859,13 @@ func expectedIdent(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 	return ident.Name, true
 }
 
-func isCallTo(expr ast.Expr, name string, nArgs int) bool {
+// isEmptyCallTo reports whether expr calls a function named name with no arguments.
+func isEmptyCallTo(expr ast.Expr, name string) bool {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
 		return false
 	}
-	return isNamedFunc(call, name) && len(call.Args) == nArgs
+	return isNamedFunc(call, name) && len(call.Args) == 0
 }
 
 func isNamedFunc(call *ast.CallExpr, name string) bool {

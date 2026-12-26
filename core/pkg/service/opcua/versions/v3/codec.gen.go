@@ -12,10 +12,62 @@
 package v3
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	server "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
+	w.String(rc.Key)
+	w.String(rc.Name)
+	w.Bool(rc.Disabled)
+	w.String(rc.NodeID)
+	w.String(rc.NodeName)
+	w.String(string(rc.DataType))
+	w.Uint32(uint32(rc.Channel))
+	w.String(rc.Field)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *ReadChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if rc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if rc.Name, err = r.String(); err != nil {
+		return err
+	}
+	if rc.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if rc.NodeID, err = r.String(); err != nil {
+		return err
+	}
+	if rc.NodeName, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		rc.DataType = telem.DataType(rawV)
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Channel = channel.Key(rawV)
+	}
+	if rc.Field, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
@@ -41,6 +93,14 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 				return err
 			}
 		}
+	}
+	if rc.Time != nil {
+		w.Bool(true)
+		if err := rc.Time.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
 	}
 	w.Bool(rc.NaNFillEnabled)
 	return nil
@@ -106,7 +166,43 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv TimeNode
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			rc.Time = &hv
+		}
+	}
 	if rc.NaNFillEnabled, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (tn TimeNode) EncodeOrc(w *orc.Writer) error {
+	w.String(tn.NodeID)
+	w.String(tn.NodeName)
+	w.String(tn.Field)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (tn *TimeNode) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if tn.NodeID, err = r.String(); err != nil {
+		return err
+	}
+	if tn.NodeName, err = r.String(); err != nil {
+		return err
+	}
+	if tn.Field, err = r.String(); err != nil {
 		return err
 	}
 	return nil

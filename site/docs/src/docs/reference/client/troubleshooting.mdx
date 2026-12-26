@@ -213,7 +213,11 @@ export default {
 
 ## Old Core version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -253,7 +257,11 @@ The major and minor version of the client is newer than the Core.
 [Upgrade the Core](/reference/enterprise/upgrade), or install the client version that
 matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -282,7 +290,11 @@ matches the Core:
 
 ## Old client version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -321,7 +333,11 @@ The client is older than the Core.
 
 Install the client version that matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -438,7 +454,11 @@ Synchronize both clocks with a time server, for example with NTP.
 
 ## Cannot reach the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -676,7 +696,11 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
 
 ## Channel not found
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -729,23 +753,15 @@ Check the spelling. To see the channels of the Core, see
 ## Write overlaps with existing data
 
 ```
-cannot open writer because there is already data in the writer's time range
-```
-
-```
-cannot start writer because there is already data in the writer's time range
-```
-
-```
 write overlaps with existing data in database
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-A channel already has samples in the time range of the write. The first error comes when
-a writer with a `start` opens. The second comes at the first write of a writer with no
-`start`. The third comes when the writer commits.
+A channel already has samples in the time range of the write. The text before the error
+gives the key of the channel and the time range of its samples. The error comes when a
+writer opens with a `start` inside stored samples, or when a write reaches them.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -767,13 +783,13 @@ frame must have the same length for all series
 <Problem.Body>
 <Problem.Cause>
 
-In one write, an index channel and its data channels need the same number of samples.
-The client raises a `ValidationError`.
+In one write, `time` and each channel need the same number of samples. The client raises
+a `ValidationError`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give the index channel and each of its data channels the same number of samples. See
+Give `time` and each channel the same number of samples. See
 [Rule 1](/reference/client/write-data#rule-1).
 
 </Problem.Fix>
@@ -781,22 +797,47 @@ Give the index channel and each of its data channels the same number of samples.
 
 <Divider.Divider x />
 
-## Received no data for index channel
+## Has no time in the write
 
 ```
-channel "time": received no data for index channel, which must be provided when writing to its data channels: channel "temperature": needs the index
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-The write holds samples for a data channel, but not for its index channel.
+The write holds samples for a channel, but not the time of the samples.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Add the timestamps to the write, or turn on auto-index. See
+Add `time` to the write, or let the Core make the timestamps. See
 [the rules of writes](/reference/client/write-data#the-rules-of-writes).
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
+## Time out of order
+
+```
+channel "pressure": time out of order: timestamp 2026-12-23T12:00:04Z at sample 0 must be after 2026-12-23T12:00:05Z
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A time in the write is not later than the one before it, in the same write or in an
+earlier write of the writer. The error names one channel, but the time belongs to all
+channels that share it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write the samples in the order of their times, and give each sample its own time. For
+channels with times that do not depend on each other, set <Client.Var py="time_groups"
+ts="timeGroups" /> on the writer. See [Rule 2](/reference/client/write-data#rule-2).
 
 </Problem.Fix>
 </Problem.Body>
@@ -812,14 +853,22 @@ stream holds more than 268435456 bytes of unread messages
 <Problem.Body>
 <Problem.Cause>
 
-A TypeScript streamer got frames faster than your code read them. The client keeps
-unread frames in memory, and closes the streamer when they pass 256 MB.
+The client keeps in memory the data that your code has not read, and closes the stream
+when that data passes 256 MB.
+
+- In TypeScript, a streamer got frames faster than your code read them.
+- In Python, one chunk of an iterator or one `read_latest` call was larger than 256 MB.
+  At the default `chunk_size`, this takes more than about 335 channels with 8-byte
+  samples.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Read frames faster, or send fewer of them. See
-[Slow the stream](/reference/client/stream-data#slow-the-stream).
+- For a streamer, read frames faster, or send fewer of them. See
+  [Slow the stream](/reference/client/stream-data#slow-the-stream).
+- For a Python iterator, set a smaller
+  [`chunk_size`](/reference/client/read-data#python-chunk-size).
+- For `read_latest`, set a smaller `n`, or read fewer channels in each call.
 
 </Problem.Fix>
 </Problem.Body>

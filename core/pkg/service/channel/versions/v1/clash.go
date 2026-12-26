@@ -75,13 +75,13 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 	for _, r := range staged {
 		c.from[r.ID] = r.From
 	}
-	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &c.channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &c.channels).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
 	// The group table opens first and migrates its folders, so they are in the current
 	// group version.
-	if err = gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
+	if err := gorp.BindValues(gorp.NewRetrieve[group.Key, *group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel, nil
 		})), &c.folders).

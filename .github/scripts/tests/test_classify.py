@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+# cspell:ignore Fbot Fhuman
+
 import json
 import subprocess
 import sys
@@ -216,6 +218,10 @@ class TestTrustReasons:
             "The pull request comes from a fork."
         ]
 
+    @pytest.mark.parametrize("name", ["fetch_history.sh", "gh.py", "gh_api.sh"])
+    def test_should_not_trust_a_change_to_a_helper(self, name: str) -> None:
+        assert trust_reasons(pull(), files=[file(f".github/scripts/{name}")])
+
     def test_flags_a_change_to_a_generator(self) -> None:
         reasons = trust_reasons(pull(), files=[file("scripts/surface_py.py")])
         assert reasons == [
@@ -325,6 +331,30 @@ class FakeGH:
             return "".join(json.dumps(c) + "\n" for c in self.comments)
         self.writes.append((args, stdin))
         return ""
+
+
+class TestGH:
+    """Tests which calls retry GitHub faults."""
+
+    @pytest.fixture
+    def programs(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Returns the name of each program that ran, without its folder."""
+        programs: list[str] = []
+
+        def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            programs.append(Path(args[0]).name)
+            return subprocess.CompletedProcess(args, 0, stdout="{}")
+
+        monkeypatch.setattr(subprocess, "run", run)
+        return programs
+
+    def test_should_retry_a_read(self, programs: list[str]) -> None:
+        assert classify.gh("api", "repos/o/r/pulls/1") == "{}"
+        assert programs == ["gh_api.sh"]
+
+    def test_should_send_a_write_one_time(self, programs: list[str]) -> None:
+        classify.gh("api", "-X", "POST", "repos/o/r/issues/1/labels")
+        assert programs == ["gh"]
 
 
 class TestGHLines:

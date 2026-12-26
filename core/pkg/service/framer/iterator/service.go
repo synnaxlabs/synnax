@@ -19,6 +19,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
 	"github.com/synnaxlabs/x/address"
@@ -56,18 +57,31 @@ type Config struct {
 	// [REQUIRED]
 	Bounds telem.TimeRange `json:"bounds"`
 	// ChunkSize sets the default number of samples to iterate over per-channel when
-	// calling Next or Prev with AutoSpan.
+	// calling Next or Prev with AutoSpan. Prev reads back until each calculated channel
+	// has that many samples, or no older one exists. Each channel then keeps a position
+	// of its own until a seek or SetBounds.
 	//
 	// [OPTIONAL]
 	ChunkSize int64 `json:"chunk_size"`
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
-	// whose alignment is a multiple of its factor. A limit reduces each channel in
-	// Bounds to about PointLimit points. Either way, every channel on one index keeps
-	// the same alignments. Under a limit, Next and Prev with AutoSpan read every
-	// remaining sample in their direction when the read runs calculations.
+	// whose alignment is a multiple of its factor. Of a calculation on a clock of its
+	// own, it keeps the first sample of the read and each factor-th one after it. A
+	// stride above 1 fails at stored video, whose frames need the ones before them. A
+	// limit reduces each channel in Bounds to about PointLimit points. Either way,
+	// every channel on one clock keeps the same alignments. Under a limit, Next and
+	// Prev with AutoSpan read every remaining sample in their direction when the read
+	// runs calculations.
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction `json:"reduction"`
+	// Contiguous gives the samples of a calculation on a clock of its own alignments
+	// that rise by one, so that a series holds many of them. They pair the series of
+	// one frame with their times, and are not those of a live stream or of another
+	// read. A read with a limit ignores it.
+	//
+	// [OPTIONAL] - Defaults to false, for a series for each stretch of samples whose
+	// alignments rise by one.
+	Contiguous bool `json:"contiguous"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
@@ -208,32 +222,34 @@ func (s *Service) NewStream(
 	}, nil
 }
 
-// addCalculationSegments adds calcs to p, followed by a downsampler when cfg strides
-// and a reducer when sizer is not nil. It returns the addresses that requests enter and
-// responses leave.
+// addCalculationSegments adds calcs to p, followed by a reducer when sizer is not nil,
+// or else by the exit, and then by a downsampler when cfg strides. It returns the
+// addresses that requests enter and responses leave.
 func addCalculationSegments(
 	p *plumber.Pipeline,
 	cfg Config,
 	calcs *pacer,
 	sizer *groupSizer,
-	sizes map[channel.Key]uint32,
+	sizes groupSizes,
 ) (routeInletsTo, routeOutletFrom address.Address) {
-	routeInletsTo, routeOutletFrom = "calculation", "calculation"
-	p.SetSegment("calculation", calcs)
+	routeInletsTo = "calculation"
+	p.SetSegment(routeInletsTo, calcs)
+	if sizer != nil {
+		r := newReducer(sizer, sizes, calcs.timeKeys)
+		p.SetSegment("reducer", r)
+		p.MustConnect[paced](routeInletsTo, "reducer", 25)
+		p.SetSegment("planner", newRequestPlanner(sizer, r))
+		p.MustConnect[Request]("planner", routeInletsTo, 1)
+		return "planner", "reducer"
+	}
+	routeOutletFrom = "exit"
+	p.SetSegment(routeOutletFrom, newExit(cfg.Contiguous))
+	p.MustConnect[paced](routeInletsTo, routeOutletFrom, 1)
 	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
 		stride.Factor > 1 {
 		p.SetSegment("downsampler", newDownsampler(stride.Factor))
 		p.MustConnect[Response](routeOutletFrom, "downsampler", 25)
 		routeOutletFrom = "downsampler"
-	}
-	if sizer != nil {
-		r := newReducer(sizer.limit.Aggregation, sizes)
-		p.SetSegment("reducer", r)
-		p.MustConnect[Response](routeOutletFrom, "reducer", 25)
-		routeOutletFrom = "reducer"
-		p.SetSegment("planner", newRequestPlanner(sizer, r))
-		p.MustConnect[Request]("planner", routeInletsTo, 1)
-		routeInletsTo = "planner"
 	}
 	return routeInletsTo, routeOutletFrom
 }
@@ -276,57 +292,69 @@ func (s *Service) openCalculated(
 	ctx context.Context,
 	cfg Config,
 	channels []channel.Channel,
-) (*pacer, *groupSizer, map[channel.Key]uint32, error) {
-	channels, byOutput, err := s.retrieveCalculations(ctx, channels)
+) (*pacer, *groupSizer, groupSizes, error) {
+	byOutput, err := s.cfg.Calculation.Outputs(
+		ctx,
+		s.cfg.DB,
+		channel.VirtualKeys(channels)...,
+	)
 	if err != nil || len(byOutput) == 0 {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	calcGraph, err := s.newCalculationGraph(ctx, channels, byOutput)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	modules := calcGraph.CalculateFlat()
 	if len(modules) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, groupSizes{}, nil
 	}
 	var bases []channel.Channel
 	if baseKeys := calcGraph.ConcreteBaseKeys(); len(baseKeys) > 0 {
 		if bases, err = s.retrieveChannels(ctx, baseKeys.Slice()); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 		if err = refuseVirtual(bases); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 	}
 	var (
 		sizer *groupSizer
-		sizes map[channel.Key]uint32
+		sizes groupSizes
 	)
 	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
-		if sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph); err != nil {
-			return nil, nil, nil, err
+		sizer, err = s.newGroupSizer(limit, channels, bases, calcGraph, modules)
+		if err != nil {
+			return nil, nil, groupSizes{}, err
 		}
 		if sizes, err = sizer.resolve(ctx, cfg.Bounds); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, groupSizes{}, err
 		}
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
+	storedTimes := lo.FilterMap(channels, func(
+		ch channel.Channel,
+		_ int,
+	) (channel.Key, bool) {
+		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
+	})
 	pc, err := openPacer(ctx, pacerConfig{
-		framer:    s.cfg.Framer,
-		modules:   modules,
-		bases:     sortedBases(calcGraph, bases),
-		keep:      keep,
-		untimed:   set.New(cfg.UntimedKeys...),
-		bounds:    cfg.Bounds,
-		chunkSize: cfg.ChunkSize,
+		framer:      s.cfg.Framer,
+		modules:     modules,
+		bases:       sortedBases(calcGraph, bases),
+		keep:        keep,
+		untimed:     set.New(cfg.UntimedKeys...),
+		storedTimes: storedTimes,
+		bounds:      cfg.Bounds,
+		chunkSize:   cfg.ChunkSize,
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, groupSizes{}, err
 	}
 	// The stored read opens last, since nothing closes it before the pacer flows.
 	if len(storedCfg.Keys) > 0 {
 		if pc.stored, err = s.cfg.Framer.NewStreamIterator(ctx, storedCfg); err != nil {
-			return nil, nil, nil, errors.Combine(err, pc.close(ctx))
+			return nil, nil, groupSizes{}, errors.Combine(err, pc.close(ctx))
 		}
 	}
 	return pc, sizer, sizes, nil
@@ -412,55 +440,6 @@ func refuseVirtual(channels []channel.Channel) error {
 	return nil
 }
 
-// retrieveCalculations returns channels with the calculated channels that write their
-// free indexes added, since a free index has no calculation of its own. It also returns
-// the calculations that write any of those channels, by output.
-func (s *Service) retrieveCalculations(
-	ctx context.Context,
-	channels []channel.Channel,
-) ([]channel.Channel, map[channel.Key]calculation.Calculation, error) {
-	freeIndexes := lo.FilterMap(
-		channels,
-		func(ch channel.Channel, _ int) (channel.Key, bool) {
-			return ch.Key(), ch.IsIndex && ch.Key().Free()
-		},
-	)
-	if len(freeIndexes) == 0 {
-		calcs, err := s.cfg.Calculation.Outputs(
-			ctx,
-			s.cfg.DB,
-			channel.VirtualKeys(channels)...,
-		)
-		return channels, calcs, err
-	}
-	var (
-		indexed []channel.Channel
-		calcs   map[channel.Key]calculation.Calculation
-	)
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.cfg.Channel.NewRetrieve().
-			Where(s.cfg.Channel.MatchIndexes(freeIndexes...)).
-			Entries(&indexed).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		calcs, err = s.cfg.Calculation.Outputs(
-			ctx,
-			snap,
-			channel.VirtualKeys(slices.Concat(channels, indexed))...,
-		)
-		return err
-	}); err != nil {
-		return nil, nil, err
-	}
-	for _, ch := range indexed {
-		if _, ok := calcs[ch.Key()]; ok {
-			channels = append(channels, ch)
-		}
-	}
-	return channels, calcs, nil
-}
-
 // newCalculationGraph returns a graph that holds the channels that calcs write in
 // channels, and their dependencies.
 func (s *Service) newCalculationGraph(
@@ -479,7 +458,7 @@ func (s *Service) newCalculationGraph(
 	}
 	for _, ch := range channels {
 		if c, ok := calcs[ch.Key()]; ok {
-			if err = calcGraph.Add(ctx, ch, c); err != nil {
+			if err := calcGraph.Add(ctx, ch, c); err != nil {
 				return nil, err
 			}
 		}
@@ -488,45 +467,54 @@ func (s *Service) newCalculationGraph(
 }
 
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
-// follows its own index. A calculated channel and its index follow the indexes of the
-// concrete channels the calculation reads.
+// follows itself. A calculated channel follows the concrete channel at the end of its
+// chain of primary inputs. A calculated channel whose chain ends at a calculation with
+// no primary follows every concrete channel under that calculation. modules holds the
+// calculations of the read.
 func (s *Service) newGroupSizer(
 	limit telem.LimitReduction,
 	requested []channel.Channel,
 	bases []channel.Channel,
 	calcGraph *graph.Graph,
+	modules []compiler.Module,
 ) (*groupSizer, error) {
-	baseIndexes := make(map[channel.Key]channel.Key, len(bases))
+	byOutput := lo.KeyBy(modules, func(m compiler.Module) channel.Key {
+		return m.Channel.Key()
+	})
+	stored := make(set.Set[channel.Key], len(bases))
 	for _, ch := range bases {
 		if !ch.Virtual {
-			baseIndexes[ch.Key()] = ch.Index()
+			stored.Add(ch.Key())
 		}
 	}
-	indexes := make(map[channel.Key][]channel.Key, len(requested))
+	sources := make(map[channel.Key]channel.Keys, len(requested))
 	for _, ch := range requested {
 		if !calcGraph.Contains(ch.Key()) {
 			if !ch.Virtual {
-				indexes[ch.Key()] = []channel.Key{ch.Index()}
-				indexes[ch.Index()] = []channel.Key{ch.Index()}
+				sources[ch.Key()] = channel.Keys{ch.Key()}
 			}
 			continue
 		}
-		baseKeys, err := calcGraph.BaseKeys(ch.Key())
+		source := ch.Key()
+		for byOutput[source].Primary != 0 {
+			source = byOutput[source].Primary
+		}
+		if stored.Contains(source) {
+			sources[ch.Key()] = channel.Keys{source}
+			continue
+		}
+		baseKeys, err := calcGraph.BaseKeys(source)
 		if err != nil {
 			return nil, err
 		}
-		var calcIndexes []channel.Key
-		for key := range baseKeys {
-			if idx, ok := baseIndexes[key]; ok {
-				calcIndexes = append(calcIndexes, idx)
-			}
-		}
-		indexes[ch.Key()] = calcIndexes
-		indexes[ch.Index()] = calcIndexes
+		sources[ch.Key()] = lo.Filter(
+			baseKeys.Slice(),
+			func(key channel.Key, _ int) bool { return stored.Contains(key) },
+		)
 	}
 	return &groupSizer{
 		framer:  s.cfg.Framer,
 		limit:   limit,
-		indexes: indexes,
+		sources: sources,
 	}, nil
 }

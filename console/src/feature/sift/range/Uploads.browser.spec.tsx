@@ -40,6 +40,9 @@ const createUpload = async (
   description?: string,
 ) => {
   const dev = await createSiftEnvironment(client);
+  const channels = await client.channels.create(
+    reached.map(() => ({ name: uniqueName("sent"), dataType: "float32" })),
+  );
   return await client.statuses.set<typeof sift.uploadDetailsZ>({
     key: `sift_upload:${uniqueName("upload")}`,
     name: rng.name,
@@ -51,9 +54,12 @@ const createUpload = async (
       device: dev.key,
       range: rng.key,
       timeRange: new TimeRange(START, START.add(TimeSpan.seconds(10))),
-      channels: [],
+      channels: channels.map(({ key }) => key),
       asset: "stand",
-      positions: reached.map((p, i) => ({ index: i + 1, time: START.add(p) })),
+      positions: channels.map(({ key }, i) => ({
+        channel: key,
+        time: START.add(reached[i]),
+      })),
       samples: 5,
     },
   });
@@ -93,7 +99,7 @@ describe("Sift.Range.Uploads", () => {
     expect(await screen.findByText("0%")).toBeTruthy();
   });
 
-  it("should show the progress of the index that has reached the least far", async () => {
+  it("should show the progress of the channel furthest behind", async () => {
     const rng = await createRange();
     await createUpload(rng, "loading", [TimeSpan.seconds(8), TimeSpan.seconds(4)]);
     await renderUploads(rng.key);

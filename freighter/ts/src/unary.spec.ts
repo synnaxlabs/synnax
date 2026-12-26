@@ -51,7 +51,7 @@ describe("unaryWithBreaker", () => {
     await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
     expect(unary.send).toHaveBeenCalledTimes(3);
     expect(onRetry).toHaveBeenCalledTimes(2);
-    expect(Unreachable.matches(onRetry.mock.calls[0][0].cause)).toBe(true);
+    expect(Unreachable.matches(onRetry.mock.calls[0]?.[0].cause)).toBe(true);
   });
 
   it("should not announce a retry it will not make", async () => {

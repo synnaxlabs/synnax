@@ -326,7 +326,7 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 	expectStale := func(ctx SpecContext, e edit, planned impact.Plan) {
 		GinkgoHelper()
 		err := e.apply(ctx, planned.Token)
-		changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+		changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 		Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 		Expect(changed.Plan).To(Equal(e.plan(ctx)))
 	}

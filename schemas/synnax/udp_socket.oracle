@@ -26,12 +26,6 @@ Key = uuid {
 }
 
 ReadChannels struct {
-    index    channel.Key = 0 {
-        @doc value     "is the index channel of the message's fields."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete detach
-    }
     channels map<string, channel.Key> = {} {
         @doc value        """
             maps the pointer of each JSON field, and the key of each other field, to the

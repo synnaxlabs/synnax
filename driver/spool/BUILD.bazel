@@ -53,6 +53,7 @@ cc_test(
         "//driver/journal",
         "//x/cpp/fs",
         "//x/cpp/fs:file",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",
@@ -78,6 +79,7 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/auth",
         "//client/cpp/errors",
+        "//driver/common:last_stored",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
         "//x/cpp/control",
@@ -92,6 +94,7 @@ cc_library(
 cc_test(
     name = "drainer_test",
     srcs = ["drainer_test.cpp"],
+    data = glob(["testdata/*.bin"]),
     tags = [
         "external",
         "requires-core",

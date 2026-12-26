@@ -12,23 +12,28 @@ package lsp
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
 
-// pathToken is a dotted name on one line and its range.
+// pathToken is a dotted or a quoted name on one line.
 type pathToken struct {
 	name parser.Name
 	rng  protocol.Range
+	// last is the range of the last segment.
+	last protocol.Range
 }
 
-// linePaths returns the dotted names of tokens that sit on one line, in order.
+// linePaths returns the dotted and the quoted names of tokens that sit on one line, in
+// order.
 func linePaths(tokens []antlr.Token) []pathToken {
 	paths := text.Paths(tokens, text.ImportNames(tokens))
 	out := make([]pathToken, 0, len(paths))
@@ -37,19 +42,48 @@ func linePaths(tokens []antlr.Token) []pathToken {
 		if first.GetLine() != last.GetLine() {
 			continue
 		}
+		if p.Name.Quoted {
+			out = append(out, quotedPathToken(p.Name, first))
+			continue
+		}
 		out = append(out, pathToken{
 			name: p.Name,
 			rng: protocol.Range{
 				Start: tokenRange(first).Start,
 				End:   tokenRange(last).End,
 			},
+			last: tokenRange(last),
 		})
 	}
 	return out
 }
 
+// quotedPathToken returns the path of the CHANNEL_PATH token t. The last segment is
+// inside the quotes.
+func quotedPathToken(name parser.Name, t antlr.Token) pathToken {
+	var (
+		raw = t.GetText()
+		// In a format string, an escape is longer in the source than in the text.
+		width = xmath.MustNarrow[uint32](t.GetStop() - t.GetStart() + 1)
+		rng   = tokenRange(t)
+	)
+	rng.End.Character = rng.Start.Character + width
+	last := protocol.Range{Start: rng.Start, End: rng.End}
+	last.Start.Character++
+	last.End.Character--
+	if dot := strings.LastIndexByte(raw, '.'); dot >= 0 &&
+		utf8.RuneCountInString(raw) == int(width) {
+		last.Start.Character = rng.Start.Character +
+			xmath.MustNarrow[uint32](utf8.RuneCountInString(raw[:dot+1]))
+	}
+	return pathToken{name: name, rng: rng, last: last}
+}
+
 // prefixAt returns the name of p up to the end of the segment that holds pos.
 func (p pathToken) prefixAt(pos protocol.Position) parser.Name {
+	if p.name.Quoted {
+		return p.name
+	}
 	runes := []rune(p.name.String())
 	// A path with a space in it has no column for each segment.
 	if len(runes) != int(p.rng.End.Character-p.rng.Start.Character) {

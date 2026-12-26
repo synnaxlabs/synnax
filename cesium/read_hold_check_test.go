@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,15 +49,21 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 						ctx,
 						fs,
 						cesium.WithGCConfig(cesium.GCConfig{
-							MaxGoroutine: 10,
-							TryInterval:  10 * telem.Millisecond.Duration(),
-							Threshold:    math.SmallestNonzeroFloat32,
+							TryInterval: 10 * telem.Millisecond.Duration(),
+							Threshold:   math.SmallestNonzeroFloat32,
 						}),
 						cesium.WithFileSizeCap(16*telem.Byte),
 					)
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					write := func(first, last int64) {
 						GinkgoHelper()
 						var (
@@ -67,17 +74,12 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
 							values = append(values, s)
 						}
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: keys,
-							Clock:    idx,
-							Start:    stamps[0],
-						}))
-						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+						fr := telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
 							telem.NewSeries(values),
-						}), nil))
-						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close(ctx)).To(Succeed())
+						})
+						Expect(commitOn(ctx, db, idx, stamps[0], types, fr)).
+							To(Succeed())
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)
@@ -130,6 +132,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Expect(db.DeleteTimeRange(
 								ctx,
 								keys,
+								nil,
 								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
 									telem.TimeStamp(s.last+1)*telem.SecondTS,
 								),

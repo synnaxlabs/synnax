@@ -1,6 +1,8 @@
 ---
 title: "Tables"
-description: "Show the latest values of many channels in a grid of cells with labels."
+description:
+  "Show the latest values of many channels in a grid of cells with labels, and command
+  hardware from it."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -20,8 +22,10 @@ export const components = mdxOverrides;
 />
 
 A table shows the latest values of channels in a grid of cells. A text cell holds a
-fixed label, and a value cell shows the latest value of one channel. Use a table to
-watch many values at once, such as every temperature on a test stand.
+fixed label, and a readout cell shows the latest value of one channel: a number, text,
+or the name of a state. Button, switch, setpoint, and select cells send commands. Use a
+table to watch many values at once, such as every temperature on a test stand, or to
+command many devices of one kind, such as a bank of heaters.
 
 <Divider.Divider x />
 
@@ -64,11 +68,42 @@ indicators. The selection moves as one block. One undo reverses the move.
 ## Show a live value in a cell
 
 1. Select a cell, then press **V** to open the component toolbar.
-2. Click **Change** in the toolbar header and select **Value**.
+2. Click **Change** in the toolbar header and select **Readout**.
 3. On the **Telemetry** tab, select the **Channel**.
 
 The cell shows the latest value of the channel. To set the number format and when the
-value shows as stale, see [value cells](#value-cells).
+value shows as stale, see [readout cells](#readout-cells).
+
+<Divider.Divider x />
+
+## Show the name of a state
+
+A channel often holds a state as a number, such as 0 for closed and 1 for open. To show
+the name in place of the number:
+
+1. Select the readout cell and open its **Telemetry** tab.
+2. Pick an **Enumeration**. To make one, click **New enumeration**.
+
+The cell shows the name of the state, and a bar under it shows the color of the state. A
+value with no name in the enumeration shows as its number. An
+[enumeration](/reference/visualize/schematics#enumerations) is shared, so a table and a
+schematic show the same names and colors.
+
+<Divider.Divider x />
+
+## Command hardware from a cell
+
+1. Select a cell, then press **V** to open the component toolbar.
+2. Click **Change** in the toolbar header and select **Button**, **Switch**,
+   **Setpoint**, or **Select**. A column that is too narrow for the cell gets wider.
+3. On the **Control** tab, select the **Channel** under **Command**. The Console writes
+   the command to this channel.
+4. To show the state of the device, select the **Channel** under **State**. A button has
+   no state.
+5. For a select, pick an **Enumeration**. Its states are the options.
+
+To send commands, turn off editing and click the cell. The table takes control first, as
+a schematic does. See [manual control](/reference/control/manual).
 
 <Divider.Divider x />
 
@@ -79,11 +114,11 @@ colors, select the cell and use the component toolbar. See [text cells](#text-ce
 
 <Divider.Divider x />
 
-## Color a value with a redline
+## Show limits with a redline
 
-A redline changes the background color of a value cell when the value passes a
-threshold. Select the cell and open its **Redline** tab. See
-[redlines](/reference/alarms/redlines).
+A redline shows a bar under the value of a cell. The bar shows how close the value is to
+each threshold, and it takes the color of the band that the value is in. Select the cell
+and open its **Redline** tab. See [redlines](/reference/alarms/redlines).
 
 <Divider.Divider x />
 
@@ -98,7 +133,7 @@ threshold. Select the cell and open its **Redline** tab. See
 With several cells selected, a change applies to all of them. The **Colors** group sets
 **Text** and **Fill** colors. The **Selection** swatches list each color in use; change
 a swatch to recolor every cell that uses it. **Staleness** and **Number format** apply
-only to value cells.
+only to readout cells.
 
 To copy cells, press **Ctrl+C**, then select a cell and press **Ctrl+V**. A copy holds
 the settings of the cells, not their values. The table grows to fit the paste.
@@ -111,8 +146,10 @@ Move the pointer over the table and click <Icon.EditOff /> (**Disable editing**)
 top right. The table hides its selection, and you cannot change it by accident.
 
 The setting applies only to this Console window. Other users and other windows can still
-edit the table. With editing off, you can also hide the row and column indicators. To
-center the table in its tab, click **Center table**.
+edit the table. You cannot turn on editing while you have control of the table. Open the
+component toolbar and click **Release control and enable editing**. With editing off,
+you can also hide the row and column indicators. To center the table in its tab, click
+**Center table**.
 
 <Divider.Divider x />
 
@@ -128,22 +165,53 @@ the type of the selected cell, with **Change** to switch it.
 | Text       | **Text**, **Size**, **Weight**, **Alignment** |
 | Appearance | **Text** color and **Fill** color             |
 
-### Value cells
+### Readout cells
 
-A value cell has three tabs.
+The data type of the channel picks what a readout cell shows. A string, JSON, or bytes
+channel shows as text. A channel of numbers shows the name of its state when the cell
+has an enumeration, and shows the number when it has none. **Averaging window**,
+**Format**, **Sparkline**, and **Redline** apply only to a number.
 
-| Tab       | Group     | Field            | Description                                                                       |
-| --------- | --------- | ---------------- | --------------------------------------------------------------------------------- |
-| Telemetry | Source    | Channel          | The channel to show.                                                              |
-| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                              |
-| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                             |
-| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                            |
-| Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s. |
-| Style     |           | Text, Fill, Size | The colors and the size of the value.                                             |
-| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                          |
+| Tab       | Group     | Field            | Description                                                                            |
+| --------- | --------- | ---------------- | -------------------------------------------------------------------------------------- |
+| Telemetry | Source    | Channel          | The channel to show.                                                                   |
+| Telemetry | Source    | Enumeration      | Shows the name and color of the state that matches the value, not the number.          |
+| Telemetry | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100.                                   |
+| Telemetry | Format    | Notation         | Standard, scientific, or engineering.                                                  |
+| Telemetry | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                 |
+| Telemetry | Format    | Units            | Shows after the number, such as psi. A visible sparkline hides the units.              |
+| Telemetry | Staleness | Color, Timeout   | The color of the cell when no new sample arrives within the timeout. Default 5 s.      |
+| Style     |           | Text, Fill, Size | The colors and the size of the value.                                                  |
+| Style     | Sparkline | Visible, Style   | Draws the recent samples of the channel as a line, or as a line and fill. Default off. |
+| Style     | Sparkline | Overlay          | Draws the sparkline across the whole cell, behind the value.                           |
+| Style     | Sparkline | Redline          | Draws the bands of the cell's redline behind the line.                                 |
+| Style     | Sparkline | Time span        | How far back the sparkline goes, from 1 s to 1 h. Default 2 min.                       |
+| Style     | Sparkline | Extra channels   | Up to four more channels to draw, as gray lines on the same scale.                     |
+| Style     | Value     | Position         | Where the value sits in the cell while the sparkline is visible.                       |
+| Redline   |           |                  | Color bands. See [redlines](/reference/alarms/redlines).                               |
 
-When the table opens, each value cell shows the latest stored sample of its channel. If
-that sample is older than the timeout, the cell shows the stale color at once.
+When the table opens, each readout cell shows the latest stored sample of its channel.
+If that sample is older than the timeout, the cell shows the stale color at once.
+
+### Control cells
+
+What each cell writes is on the [manual control](/reference/control/manual) page.
+
+| Tab     | Group      | Field       | Cells                    | Description                                                                                           |
+| ------- | ---------- | ----------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Control | State      | Channel     | Switch, setpoint, select | The channel that reports the value of the device.                                                     |
+| Control | State      | Enumeration | Select                   | The options. The cell also shows the name of the state that the device reports.                       |
+| Control | Command    | Channel     | All                      | The channel that the Console writes to when an operator uses the cell.                                |
+| Control | Command    | Delay       | Switch, setpoint, select | How long an operator must hold the control before it writes. For a button, it is under **Actuation**. |
+| Control | Actuation  | Mode, Delay | Button                   | **Fire** (the default), **Momentary**, or **Pulse**. A momentary button has no delay.                 |
+| Control | Staleness  | Timeout     | Switch, setpoint, select | How long with no new state before the cell shows the stale badge. Default 5 s.                        |
+| Style   | Appearance | Label       | Button                   | The text of the button.                                                                               |
+| Style   | Appearance | Units, Size | Setpoint                 | The units after the number, such as psi, and the size of the text.                                    |
+| Style   | Appearance | Color       | All                      | The color of the control.                                                                             |
+
+A setpoint and a select show the last command in the field, and the state that the
+device reports beside it. A cell that is too narrow for the state leaves it out, so
+widen the column to show it.
 
 ### Keyboard shortcuts
 
@@ -160,7 +228,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl**.
 
 ## Troubleshooting
 
-### A value cell is empty
+### A readout cell is empty
 
 <Problem.Body>
 <Problem.Cause>
@@ -176,7 +244,7 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
-### A value cell shows the stale color
+### A readout cell shows the stale color
 
 <Problem.Body>
 <Problem.Cause>
@@ -192,6 +260,29 @@ Check that a task or a script writes to the channel.
 </Problem.Fix>
 </Problem.Body>
 
+### A click on a control cell sends nothing
+
+<Problem.Body>
+<Problem.Cause>
+
+One of these:
+
+- Editing is on, so the click selects the cell.
+- The cell has no command channel, so it is dimmed.
+- Another writer controls the channel. The icon of the cell flashes, and a tooltip shows
+  who has control.
+
+</Problem.Cause>
+<Problem.Fix>
+
+- **Editing is on** -> click <Icon.EditOff /> (**Disable editing**).
+- **The cell has no command channel** -> select one on the **Control** tab.
+- **Another writer has control** -> click the icon to take control of the cell. See
+  [take control of one symbol](/reference/control/manual#take-control-of-one-symbol).
+
+</Problem.Fix>
+</Problem.Body>
+
 ### I cannot select cells
 
 <Problem.Body>
@@ -202,7 +293,9 @@ You cannot edit the table in this window.
 </Problem.Cause>
 <Problem.Fix>
 
-- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**).
+- **Editing is off in this window** -> click <Icon.Edit /> (**Enable editing**). If you
+  have control of the table, click **Release control and enable editing** in the
+  component toolbar.
 - **You do not have permission to edit the table** -> ask an administrator for access.
 
 </Problem.Fix>
