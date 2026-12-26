@@ -350,13 +350,21 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Dispatch", func() {
-		create := func(ctx context.Context, root panel.Node) panel.Key {
+		createNamed := func(
+			ctx context.Context,
+			name string,
+			root panel.Node,
+		) panel.Key {
 			GinkgoHelper()
-			p := panel.Panel{Name: "test", Root: root, Project: &proj.Key}
+			p := panel.Panel{Name: name, Root: root, Project: &proj.Key}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &p)
 			})).To(Succeed())
 			return p.Key
+		}
+		create := func(ctx context.Context, root panel.Node) panel.Key {
+			GinkgoHelper()
+			return createNamed(ctx, "test", root)
 		}
 
 		It(
@@ -384,7 +392,7 @@ var _ = Describe("Writer", func() {
 			"Should reject a create without changing the panel it names",
 			func(ctx SpecContext) {
 				target := create(ctx, leafNode())
-				other := create(ctx, leafNode())
+				other := createNamed(ctx, "other", leafNode())
 				Expect(dispatch(ctx, target, "d1", []panel.Action{
 					panel.NewCreateAction(panel.CreatePayload{
 						Panel: panel.Panel{
@@ -400,7 +408,7 @@ var _ = Describe("Writer", func() {
 						ContainSubstring("only the Core dispatches a panel create"),
 					),
 				))
-				Expect(retrieve(ctx, db, other).Name).To(Equal("test"))
+				Expect(retrieve(ctx, db, other).Name).To(Equal("other"))
 			},
 		)
 

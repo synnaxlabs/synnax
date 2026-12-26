@@ -45,6 +45,7 @@ var _ = Describe("Line bindings", func() {
 		Expect(lines).To(HaveLen(11))
 		for _, line := range lines {
 			s := diagram()
+			s.Name = line.Name
 			states := make([]schematic.StateBinding, len(line.States))
 			for i, st := range line.States {
 				states[i].Key = st.Base().Key

@@ -67,9 +67,9 @@ func describeMoves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]](
 	return ginkgo.Describe("Apply of a move", func() {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
 			s.m = moves()
-			s.g = s.m.createGroupIn(ctx, "grouped", s.m.Project)
-			s.target = s.m.createEntry(ctx, "target")
-			s.other = s.m.createEntry(ctx, "other")
+			s.g = s.m.createGroupIn(ctx, s.m.Project)
+			s.target = s.m.createEntry(ctx)
+			s.other = s.m.createEntry(ctx)
 		})
 		s.itMovesIntoGroups()
 		s.itMovesOutOfGroups()
@@ -143,7 +143,7 @@ func (s *appliedMoves[K, E, A, W]) itMovesIntoGroups() {
 		"Should move a "+s.noun+" into the project that holds the group",
 		func(ctx ginkgo.SpecContext) {
 			dest := s.m.createProject(ctx)
-			inDest := s.m.createGroupIn(ctx, "in destination", dest.Key)
+			inDest := s.m.createGroupIn(ctx, dest.Key)
 			rec := s.record()
 			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(inDest.Key))).
 				To(gomega.Equal([]A{s.m.SetProject(dest.Key)}))
@@ -407,7 +407,7 @@ func (s *appliedMoves[K, E, A, W]) itDeletesWithProject() {
 		"Should delete the "+s.nouns+" of a project with it, and keep a Core-wide one",
 		func(ctx ginkgo.SpecContext) {
 			dest := s.m.createProject(ctx)
-			inDest := s.m.createGroupIn(ctx, "in destination", dest.Key)
+			inDest := s.m.createGroupIn(ctx, dest.Key)
 			grouped := s.m.NewInGroup("grouped", inDest.Key, nil)
 			ungrouped := s.m.New("ungrouped", dest.Key)
 			gomega.Expect(s.m.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -464,12 +464,11 @@ func (m Moves[K, E, A, W]) createGroup(ctx context.Context, g *group.Group) {
 
 func (m Moves[K, E, A, W]) createGroupIn(
 	ctx context.Context,
-	name string,
 	p project.Key,
 ) group.Group {
 	ginkgo.GinkgoHelper()
 	g := group.Group{
-		Name:   name,
+		Name:   uuid.New().String(),
 		Parent: new(project.ResourceID(p)),
 		Scope:  m.groupScope(),
 	}
@@ -479,15 +478,15 @@ func (m Moves[K, E, A, W]) createGroupIn(
 
 func (m Moves[K, E, A, W]) createCoreWideGroup(ctx context.Context) group.Group {
 	ginkgo.GinkgoHelper()
-	g := group.Group{Name: "Core-wide", Scope: m.groupScope()}
+	g := group.Group{Name: uuid.New().String(), Scope: m.groupScope()}
 	m.createGroup(ctx, &g)
 	return g
 }
 
-// createEntry creates an entry with the given name in Project and returns its key.
-func (m Moves[K, E, A, W]) createEntry(ctx context.Context, name string) K {
+// createEntry creates an entry in Project and returns its key.
+func (m Moves[K, E, A, W]) createEntry(ctx context.Context) K {
 	ginkgo.GinkgoHelper()
-	e := m.New(name, m.Project)
+	e := m.New(uuid.New().String(), m.Project)
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.NewWriter(tx).Create(ctx, e)
 	})).To(gomega.Succeed())

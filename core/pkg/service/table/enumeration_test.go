@@ -133,7 +133,7 @@ var _ = Describe("Enumeration references", func() {
 		func(ctx SpecContext, held bool) {
 			named := createEnumeration(ctx, "Exported")
 			exported := t
-			exported.Key = uuid.Nil()
+			exported.Key, exported.Name = uuid.Nil(), uuid.New().String()
 			exported.Rows = []table.Row{row("r0", 30, defaults.Fill(table.CellConfig{
 				Variant: table.ReadoutCellConfig{Enumeration: &named.Key},
 			}), "a")}
