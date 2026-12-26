@@ -45,9 +45,9 @@ func (l Pointers) reaches(times []telem.TimeRange) bool {
 	return false
 }
 
-// nexts returns, for each of times, the pointer that Next returns for its end, or one
+// nextOf returns, for each of times, the pointer that Next returns for its end, or one
 // with no samples when there is none.
-func (l Pointers) nexts(times []telem.TimeRange) []Pointer {
+func (l Pointers) nextOf(times []telem.TimeRange) []Pointer {
 	next := make([]Pointer, len(times))
 	keep := func(i int, p Pointer) {
 		if next[i].Samples == 0 || p.First < next[i].First {

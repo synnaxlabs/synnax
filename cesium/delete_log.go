@@ -911,7 +911,6 @@ func (e *engine) deleteTimes(
 	if err != nil {
 		return nil, nil, err
 	}
-	byKey := lo.GroupBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
 	// The begin can wait for a cut that gives a key samples in times, so the order
 	// comes from the records that the claim holds in place.
 	order, err := e.clocksLast(d)
@@ -919,21 +918,9 @@ func (e *engine) deleteTimes(
 		return nil, nil, errors.Join(err, d.Release())
 	}
 	c := &cutter{e: e, rd: rd, found: make(map[cutSearch]foundCut)}
-	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
-	deleted = make([]HistoryChange, 0, len(d.Ends))
-	for _, key := range order {
-		for _, ends := range byKey[key] {
-			n := len(ts)
-			if ts, err = c.add(ts, ends); err != nil {
-				return nil, nil, errors.Join(err, d.Release())
-			}
-			if len(ts) > n {
-				deleted = append(
-					deleted,
-					HistoryChange{Key: key, TimeRange: ends.TimeRange},
-				)
-			}
-		}
+	ts, deleted, err := c.addKeys(d, order)
+	if err != nil {
+		return nil, nil, errors.Join(err, d.Release())
 	}
 	limit := log.Tombstones(e.entryLimit)
 	if len(times) > 1 {
@@ -991,6 +978,33 @@ type cutSearch struct {
 type foundCut struct {
 	k     int
 	stamp telem.TimeStamp
+}
+
+// addKeys returns the Tombstones of the keys of d in the order of order, and the change
+// of each key and time range that one takes samples from.
+func (c *cutter) addKeys(
+	d *state.Delete,
+	order []ChannelKey,
+) ([]*log.Tombstone, []HistoryChange, error) {
+	byKey := lo.GroupBy(d.Ends, func(ends state.Ends) ChannelKey { return ends.Key })
+	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
+	deleted := make([]HistoryChange, 0, len(d.Ends))
+	for _, key := range order {
+		for _, ends := range byKey[key] {
+			n := len(ts)
+			var err error
+			if ts, err = c.add(ts, ends); err != nil {
+				return nil, nil, err
+			}
+			if len(ts) > n {
+				deleted = append(
+					deleted,
+					HistoryChange{Key: key, TimeRange: ends.TimeRange},
+				)
+			}
+		}
+	}
+	return ts, deleted, nil
 }
 
 // addFree appends to ts the Tombstones of the free parts of d, up to limit Tombstones
