@@ -233,31 +233,7 @@ func (r *Reporter) Run(ctx context.Context) error {
 			continue
 		}
 		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := statuses.NewWriter(tx)
-			ended := !cleared || gone.Contains(diskFullKey)
-			shown, err := trackDiskFull(ctx, tx, w, pending, ended)
-			if err != nil {
-				return err
-			}
-			if !cleared {
-				if err := clearStale(ctx, tx, w, pending); err != nil {
-					return err
-				}
-			}
-			if len(gone) > 0 {
-				if err := w.Delete(ctx, gone.Slice()...); err != nil {
-					return err
-				}
-			}
-			for _, st := range pending {
-				if shown && st.Key == diskFullKey {
-					continue
-				}
-				if err := w.Set(ctx, &st); err != nil {
-					return err
-				}
-			}
-			return nil
+			return write(ctx, tx, statuses.NewWriter(tx), pending, gone, !cleared)
 		}); err != nil {
 			r.cfg.L.Error(
 				"failed to raise the statuses of storage faults",
@@ -269,6 +245,42 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		cleared = true
 	}
+}
+
+// write writes the statuses in pending through w and deletes those in gone. On the
+// first write of a Core, it also clears the statuses that an earlier run left.
+func write(
+	ctx context.Context,
+	tx gorp.Tx,
+	w status.Writer,
+	pending map[string]status.Status[any],
+	gone set.Set[string],
+	first bool,
+) error {
+	ended := first || gone.Contains(diskFullKey)
+	shown, err := trackDiskFull(ctx, tx, w, pending, ended)
+	if err != nil {
+		return err
+	}
+	if first {
+		if err := clearStale(ctx, tx, w, pending); err != nil {
+			return err
+		}
+	}
+	if len(gone) > 0 {
+		if err := w.Delete(ctx, gone.Slice()...); err != nil {
+			return err
+		}
+	}
+	for _, st := range pending {
+		if shown && st.Key == diskFullKey {
+			continue
+		}
+		if err := w.Set(ctx, &st); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // requeue puts the statuses and the cleared keys of a pass whose write failed back for
@@ -331,6 +343,15 @@ func build(err error) status.Status[any] {
 		st.Description = repairedDescription(repaired.Report)
 		return st
 	}
+	if !describeDisk(&st, err) && !describeStore(&st, err) {
+		describeConversion(&st, err)
+	}
+	return st
+}
+
+// describeDisk makes st the status of err when err is about the free space of the disk,
+// and reports whether it is.
+func describeDisk(st *status.Status[any], err error) bool {
 	switch {
 	case errors.Is(err, storage.ErrDiskFull):
 		st.Key, st.Message = diskFullKey, "Data is not being saved"
@@ -341,6 +362,16 @@ func build(err error) status.Status[any] {
 	case errors.Is(err, storage.ErrDiskLow):
 		st.Key, st.Variant = diskLowKey, status.VariantWarning
 		st.Message, st.Description = "Disk almost full", diskLowDescription(err)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeStore makes st the status of err when err is a fault of the Cesium store, and
+// reports whether it is.
+func describeStore(st *status.Status[any], err error) bool {
+	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
 	case errors.Is(err, cesium.ErrCleanFailed):
@@ -419,6 +450,16 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	default:
+		return false
+	}
+	return true
+}
+
+// describeConversion makes st the status of err when err is about the conversion of the
+// telemetry files to a new storage layout.
+func describeConversion(st *status.Status[any], err error) {
+	switch {
 	case errors.Is(err, storage.ErrConverted):
 		st.Key, st.Variant = convertedKey, status.VariantWarning
 		st.Message = "An undo loses the telemetry of the new storage layout"
@@ -449,7 +490,6 @@ func build(err error) status.Status[any] {
 			err.Error(),
 		)
 	}
-	return st
 }
 
 // isCondition reports whether key is the status of a fault that storage reports again
