@@ -294,6 +294,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
 flowmeters
 fmock
