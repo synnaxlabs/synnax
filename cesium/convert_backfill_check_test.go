@@ -112,6 +112,19 @@ func expectOldReads(ctx SpecContext, ptrs ...oldPtr) {
 	expectRootReads(ctx, root, root)
 }
 
+// oldStamps returns the stamps that the pointers of k hold in the bytes of its files, in
+// the order of the pointers, as the old layout reads them.
+func oldStamps(k oldlayout.Key) []telem.TimeStamp {
+	var out []telem.TimeStamp
+	for _, p := range k.Pointers {
+		b := k.Files[p.File][p.Offset : p.Offset+p.Size]
+		for ; len(b) > 0; b = b[8:] {
+			out = append(out, telem.TimeStamp(binary.LittleEndian.Uint64(b)))
+		}
+	}
+	return out
+}
+
 // expectRootReads expects the converted root got to read each stamp that the old
 // layout reads of root want over all time and that rises above every stamp it reads
 // before, over all time and over the time range of each pointer of want, and each data
@@ -120,20 +133,16 @@ func expectOldReads(ctx SpecContext, ptrs ...oldPtr) {
 // before it.
 func expectRootReads(ctx SpecContext, want, got []oldlayout.Key) {
 	GinkgoHelper()
-	oldFS, newFS := xfs.NewMem(), xfs.NewMem()
-	Expect(oldlayout.Write(oldFS, want...)).To(Succeed())
-	Expect(oldlayout.Write(newFS, got...)).To(Succeed())
-	old := openDBOnFS(ctx, oldFS)
-	oldStamps, oldValues := readBoth(ctx, old, telem.TimeRangeMax)
-	Expect(old.Close(ctx)).To(Succeed())
-	Expect(oldValues).To(Equal(oldStamps))
-	written := make([]telem.TimeStamp, 0, len(oldStamps))
-	for _, s := range oldStamps {
+	fs := xfs.NewMem()
+	Expect(oldlayout.Write(fs, got...)).To(Succeed())
+	var written []telem.TimeStamp
+	for _, s := range oldStamps(want[0]) {
 		if len(written) == 0 || s > written[len(written)-1] {
 			written = append(written, s)
 		}
 	}
-	db := openDBOnFS(ctx, newFS)
+	Expect(written).ToNot(BeEmpty())
+	db := openDBOnFS(ctx, fs)
 	stop := StartRun(db.Run)
 	ranges := make([]telem.TimeRange, 0, 1+len(want[0].Pointers))
 	ranges = append(ranges, telem.TimeRangeMax)

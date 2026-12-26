@@ -75,6 +75,8 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 							To(Succeed())
 					}
 					write(1, 5)
+					first := segments(fs, idx)
+					Expect(first).To(HaveLen(1))
 					write(10, 19)
 					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 						Bounds:        (10 * telem.SecondTS).Range(20 * telem.SecondTS),
@@ -99,17 +101,9 @@ var _ = Describe("Check: a chunk read across a delete of another range and a "+
 						nil,
 						(1 * telem.SecondTS).Range(6*telem.SecondTS),
 					)).To(Succeed())
-					// A garbage collection of the index empties or removes the file of
-					// the deleted domain.
-					first := channelKeyToPath(idx) + "/1.domain"
-					Eventually(func(g Gomega) int64 {
-						info, err := fs.Stat(first)
-						if err != nil {
-							g.Expect(fs.Exists(first)).To(BeFalse())
-							return 0
-						}
-						return info.Size()
-					}).WithTimeout(10 * time.Second).Should(BeZero())
+					Eventually(func() []string { return segments(fs, idx) }).
+						WithTimeout(10 * time.Second).
+						ShouldNot(ContainElement(first[0]))
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
 					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {

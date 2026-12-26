@@ -28,7 +28,7 @@ import (
 const openWait = 10 * time.Second
 
 var _ = Describe("Open after a crash", func() {
-	It("Should return from each Open on a crash image of creates and writes",
+	It("Should open each crash image of creates and writes, and return",
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
@@ -63,13 +63,15 @@ var _ = Describe("Open after a crash", func() {
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
 			for _, img := range m.images {
-				// An Open may refuse a damaged image. It must return.
 				opened := make(chan error, 1)
 				go func() {
+					defer GinkgoRecover()
 					imageDB, err := cesium.Open(
 						context.WithoutCancel(ctx),
 						"",
-						append([]cesium.Option{cesium.WithFS(img.disk)}, small...)...,
+						append([]cesium.Option{
+							cesium.WithFS(img.disk), heldIdentity(img.disk),
+						}, small...)...,
 					)
 					if err == nil {
 						err = imageDB.Close(ctx)
@@ -77,8 +79,8 @@ var _ = Describe("Open after a crash", func() {
 					opened <- err
 				}()
 				Eventually(opened).WithTimeout(openWait).Should(
-					Receive(),
-					"the Open did not return after a crash at the %s",
+					Receive(Succeed()),
+					"the Open after a crash at the %s",
 					img.step,
 				)
 			}

@@ -34,11 +34,11 @@ var _ = Describe("Orphan pass before a delete", func() {
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithFileSizeCap(40*telem.Byte),
 			))
 		}
 		keys := []cesium.ChannelKey{1, 2}
-		// write writes 5 samples from start seconds in one writer, which seals one
-		// segment of each key at its close.
+		// write writes 5 samples from start seconds, which fill one segment of each key.
 		write := func(ctx context.Context, db *cesium.DB, start telem.TimeStamp) {
 			GinkgoHelper()
 			stamps := make([]telem.TimeStamp, 5)
@@ -65,6 +65,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		stop := GoRun(ctx, db.Run)
 		write(ctx, db, 1)
 		write(ctx, db, 10)
+		Expect(segments(disk, 2)).To(HaveLen(2))
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
 		gate := rootListGateFS{
@@ -97,6 +98,8 @@ var _ = Describe("Orphan pass before a delete", func() {
 		Expect(fr.Get(2).Series[0].Data).To(Equal(
 			telem.NewSeriesV[int64](10, 11, 12, 13, 14).Data,
 		))
+		Eventually(segments).WithArguments(disk, cesium.ChannelKey(2)).
+			Should(HaveLen(1))
 		Expect(stop()).To(Succeed())
 		Expect(db.Close(ctx)).To(Succeed())
 	})
