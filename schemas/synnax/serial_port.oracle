@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -147,18 +148,18 @@ Status = status.Status<StatusDetails> {
 }
 
 Port struct {
-    key    Key = create {
+    key     Key = create {
         @doc value "uniquely identifies the port."
         @key
     }
-    rack   rack.Key                  {
+    rack    rack.Key                  {
         @doc value         "is the key of the rack whose Driver opens the port."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name   string                    {
+    name    string                    {
         @doc value         "is a human-readable name for the port."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
@@ -167,18 +168,18 @@ Port struct {
         @search
         @validate required
     }
-    path   string                    {
+    path    string                    {
         @doc value           """
             is the path that opens the port, such as /dev/ttyUSB0 or COM3.
         """
         @patch
         @validate min_length 1
     }
-    line   Line                      {
+    line    Line                      {
         @doc value "is the framing and speed of the characters on the port."
         @patch
     }
-    reads  map<string, ReadChannels> = {} {
+    reads   map<string, ReadChannels> = {} {
         @cpp omit
         @doc value        """
             holds the channels that deploying read tasks made for each message, keyed by
@@ -189,7 +190,7 @@ Port struct {
         @pb omit
         @ts preserve_keys
     }
-    writes map<string, WriteChannel> = {} {
+    writes  map<string, WriteChannel> = {} {
         @cpp omit
         @doc value        """
             holds the command channel that deploying write tasks made for each bound
@@ -200,12 +201,12 @@ Port struct {
         @pb omit
         @ts preserve_keys
     }
-    status Status?                   {
+    status  Status?                   {
         @doc value  "is the current status of the port."
         @go marshal omit
         @include
     }
-    group  group.Key?                {
+    group   group.Key?                {
         @cpp omit
         @doc value     "is the group the port sits in, if any."
         @group pinned
@@ -213,6 +214,16 @@ Port struct {
         @patch
         @ref kind      place
         @ref on_delete detach
+    }
+    project project.Key?              {
+        @cpp omit
+        @doc value     """
+            is the project that holds the port. Absent when the port is Core-wide.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -245,14 +256,19 @@ Where filter Port {
     key
     name
     rack
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @cpp omit
         @doc value "matches the ports in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @cpp omit
         @doc value "matches the ports in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects project.Key[] {
+        @cpp omit
+        @doc value "matches the ports in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects serial ports."

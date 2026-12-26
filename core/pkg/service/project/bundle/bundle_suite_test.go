@@ -25,7 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -71,6 +73,7 @@ var (
 	taskSvc     *task.Service
 	arcSvc      *arc.Service
 	testRack    rack.Rack
+	icdSvc      *icd.Service
 	projectSvc  *project.Service
 	roleSvc     *role.Service
 	userSvc     *user.Service
@@ -163,12 +166,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:   db,
+		ImEx: imexSvc,
+		Enumeration: MustOpen(
+			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
+		),
+	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:          arcSvc.Resources(),
 			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
 			resource.TypeChannel:      channelSvc.Resources(),
+			resource.TypeColor:        colorSvc.Resources(),
 			resource.TypeGroup:        groupSvc.Resources(),
+			resource.TypeICD:          icdSvc.Resources(),
 			resource.TypeLabel:        labelSvc.Resources(),
 			resource.TypeLineplot:     lineplotSvc.Resources(),
 			resource.TypeLog:          logSvc.Resources(),

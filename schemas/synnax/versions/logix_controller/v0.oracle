@@ -1,0 +1,126 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v4"
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a Logix controller."
+}
+
+Read struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
+    tag     string      {
+        @doc value """
+            is the name of the tag as Studio 5000 shows it, such as
+            Program:Main.Pump.Speed or Temps[3].
+        """
+    }
+    channel channel.Key {
+        @doc value "is the channel that holds the samples of the tag."
+    }
+
+    @doc value  "binds a tag to the channel that holds its samples."
+    @go marshal
+}
+
+Write struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
+    tag     string      {
+        @doc value """
+            is the name of the tag as Studio 5000 shows it, such as
+            Program:Main.Pump.Speed or Temps[3].
+        """
+    }
+    channel channel.Key {
+        @doc value "is the channel that commands the tag."
+    }
+
+    @doc value  "binds a tag to the channel that commands it."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack       rack.Key {
+        @doc value "is the key of the rack the controller belongs to."
+    }
+    controller Key      {
+        @doc value "is the key of the controller."
+    }
+    connected  bool = false {
+        @doc value "is true when the controller answered the last health check."
+    }
+
+    @doc value "identifies the controller and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a controller."
+}
+
+Controller struct {
+    key     Key = create {
+        @doc value "uniquely identifies the controller."
+        @key
+    }
+    rack    rack.Key     {
+        @doc value "is the key of the rack whose Driver connects to the controller."
+    }
+    name    string       {
+        @doc value "is a human-readable name for the controller."
+    }
+    address net.Address  {
+        @doc value """
+            is the address of the controller, or of the Ethernet module in its chassis.
+            An absent port takes 44818.
+        """
+    }
+    path    string = "1,0" {
+        @doc value """
+            is the CIP path from the address to the controller, as pairs of a port and
+            an address. 1,0 is the backplane and slot 0.
+        """
+    }
+    reads   Read[] = [] {
+        @doc value "bind the tags that read tasks sample to channels."
+    }
+    writes  Write[] = [] {
+        @doc value "bind the tags that write tasks command to channels."
+    }
+    status  Status?      {
+        @doc value  "is the current connection status of the controller."
+        @go marshal omit
+    }
+    group   group.Key?   {
+        @doc value "is the group the controller sits in, if any."
+    }
+    project project.Key? {
+        @doc value """
+            is the project that holds the controller. Absent when the controller is
+            Core-wide.
+        """
+    }
+
+    @doc value     """
+        is an Allen-Bradley ControlLogix or CompactLogix controller that a rack's Driver
+        connects to over EtherNet/IP.
+    """
+    @go entry      "logix_controller"
+    @go marshal
+    @go migrate
+    @resource type "logix_controller"
+}

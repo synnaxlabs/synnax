@@ -35,6 +35,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Carriers returns the tables of the records that take the records placed in them into
+// their own project, as bind.ServiceConfig.Carriers maps them.
+func Carriers() map[string]string {
+	return map[string]string{
+		string(resource.TypeNIChassis):      string(resource.TypeProject),
+		string(resource.TypeEtherCATMaster): string(resource.TypeProject),
+	}
+}
+
 // ServiceConfig is the configuration for the project API service.
 type ServiceConfig struct {
 	// Project stores and retrieves projects.

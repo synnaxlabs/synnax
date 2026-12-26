@@ -11,15 +11,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, enumeration as enumeration_, resource
+from synnax import (
+    channel as channel_,
+    enumeration as enumeration_,
+    project as project_,
+    resource,
+)
 from synnax.resource import ID
 from x import filter, http as http_, json, payload as payload_, telem, validate
 from x.codec import Bytes
+from x.filter import shorthand
 
 HTTP_PARAMETER_LOCATION_HEADER: Literal["header"] = "header"
 
@@ -328,6 +334,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        projects: Matches the ICDs in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -336,6 +343,12 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -347,6 +360,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -952,6 +966,7 @@ class ICD(BaseModel):
             each message arrives whole.
         uses: Are the tasks that use the ICD and that the caller can read, filled only
             when a retrieve request asks for them.
+        project: Is the project that holds the ICD. Absent when Core-wide.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -959,6 +974,7 @@ class ICD(BaseModel):
     messages: list[Message] = Field(default_factory=list)
     framing: Framing | None = None
     uses: list[resource.ID] | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

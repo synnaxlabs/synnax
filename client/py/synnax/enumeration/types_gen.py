@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, resource
+from synnax import color as color_, project as project_, resource
 from synnax.resource import ID
 from x import filter
+from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -68,6 +69,7 @@ class Where(BaseModel):
         not_: Matches when the child does not match.
         key: Selects by key.
         name: Selects by name.
+        projects: Matches the enumerations in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -77,6 +79,12 @@ class Where(BaseModel):
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
     name: filter.String | None = None
+    projects: list[project_.Key] | None = None
+
+    @field_validator("projects", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -89,6 +97,7 @@ WhereInput = TypedDict(
         "not": "WhereInput",
         "key": filter.SetInput[Key],
         "name": filter.StringInput,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )
@@ -118,12 +127,14 @@ class Enumeration(BaseModel):
         entries: Are the states of the enumeration.
         uses: Are the resources that use the enumeration and that the caller can read,
             filled only when a retrieve request asks for them.
+        project: Is the project that holds the enumeration. Absent when Core-wide.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     entries: list[Entry] = Field(default_factory=list)
     uses: list[resource.ID] | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

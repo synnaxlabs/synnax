@@ -12,6 +12,7 @@ package channel
 import (
 	"slices"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -23,9 +24,9 @@ import (
 type Retrieve struct {
 	gorp    gorp.Retrieve[Key, *Channel]
 	indexes indexes
-	// folders is shared by each copy of the Retrieve, so a filter that Where added
-	// reads the folders that AllowFolders allows when the query runs.
-	folders *folderAccess
+	// paths is shared by each copy of the Retrieve, so a filter that Where added reads
+	// what AllowFolders and InUnit set when the query runs.
+	paths *pathAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
 	filters *queryFilters
@@ -40,18 +41,30 @@ type queryFilters struct {
 	used       usedFilters
 }
 
-// folderAccess holds the folders that a path can pass.
-type folderAccess struct {
+// pathAccess holds where a path starts and the folders that it can pass.
+type pathAccess struct {
 	// allowed reports whether a path can pass the folder with an ID, or is nil when a
 	// path can pass any folder.
 	allowed func(resource.ID) bool
+	// unit is the project of InUnit, or nil when a path starts in every unit.
+	unit *uuid.UUID
 }
 
 // AllowFolders makes a path that MatchPaths matches pass only folders that allowed
 // accepts, and MatchWithin walk only those folders, whether it comes before or after
 // Where.
 func (r Retrieve) AllowFolders(allowed func(resource.ID) bool) Retrieve {
-	r.folders.allowed = allowed
+	r.paths.allowed = allowed
+	return r
+}
+
+// InUnit makes MatchPaths read each path as a record of project reads it: from the top
+// of project and of the Core-wide part, or of the Core-wide part alone when project is
+// zero. Without InUnit, MatchPaths reads each path from the top of the Core-wide part
+// and of every project, so one path can match a channel in each of several projects. It
+// applies whether it comes before or after Where.
+func (r Retrieve) InUnit(project uuid.UUID) Retrieve {
+	r.paths.unit = &project
 	return r
 }
 

@@ -711,7 +711,7 @@ func (s *Service) compileCalculations(
 			res.Omitted = append(res.Omitted, ch.Key())
 		}
 	}
-	res.Channels = append(res.Channels, g.Examined().Slice()...)
+	res.Channels = append(res.Channels, g.TakeExamined().Slice()...)
 	cumulative, err := s.calculation.Cumulative(
 		ctx,
 		s.db,

@@ -44,14 +44,15 @@ func storedChannel(key channel.Key) cesiumtestutil.Channel {
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
-// starts at 10s with auth on keys and does not auto commit.
+// starts at 10s with auth on keys and does not auto commit. The key of the subject is
+// not its name, so a spec sees a mix of the two.
 func controlConfig(
 	name string,
 	auth control.Authority,
 	keys ...channel.Key,
 ) writer.Config {
 	return writer.Config{
-		ControlSubject:   control.Subject{Key: name, Name: name},
+		ControlSubject:   control.Subject{Key: name + "-key", Name: name},
 		Keys:             keys,
 		Start:            10 * telem.SecondTS,
 		Authorities:      []control.Authority{auth},

@@ -34,6 +34,7 @@ import {
 import {
   compareCursors,
   cursor,
+  type Lines,
   LIST_FIELDS,
   matches,
   retrieveInputZ,
@@ -41,11 +42,14 @@ import {
   shortcutZ,
 } from "@/color/where.gen";
 import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_color_action_set";
 export const DELETE_CHANNEL_NAME = "sy_color_delete";
+
+const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const createReqZ = z.object({ colors: namedZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ colors: namedZ.array() });
@@ -107,8 +111,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.execRetrieve(req),
-        matches: (named, req) => matches(group.MEMBER_LINES, named, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (named, req) => matches(LINES, named, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
     });
     this.unary = unary;

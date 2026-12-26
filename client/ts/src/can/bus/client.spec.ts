@@ -18,6 +18,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -355,6 +356,13 @@ describe("CAN bus", async () => {
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
         .toBe(`${token} renamed`);
+    });
+  });
+
+  describe("project", () => {
+    it("should move a bus into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.can.buses, key });
     });
   });
 });

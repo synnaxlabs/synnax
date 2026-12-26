@@ -322,7 +322,8 @@ var _ = Describe("Orphan removal", func() {
 	)
 	apply := func(ctx SpecContext, act symbol.Action) error {
 		return orphanDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return orphanSvc.NewWriter(tx).Apply(ctx, sym.Key, act)
+			_, err := orphanSvc.NewWriter(tx).Apply(ctx, sym.Key, act)
+			return err
 		})
 	}
 	rename := symbol.NewSetAction(symbol.SetPayload{

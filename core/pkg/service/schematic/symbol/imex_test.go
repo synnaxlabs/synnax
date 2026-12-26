@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
@@ -227,6 +228,20 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Group).To(Equal(g))
 		})
 
+		It("Should put a symbol in the project of the group it goes into", func(
+			ctx SpecContext,
+		) {
+			g := group.Group{
+				Name:   "Valves",
+				Scope:  resource.TypeSchematicSymbol,
+				Parent: new(project.ResourceID(proj.Key)),
+			}
+			Expect(groupSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", &g.Key)
+			Expect(res.Group).To(HaveValue(Equal(g.Key)))
+			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
+		})
+
 		It("Should put the imported symbol in no group", func(ctx SpecContext) {
 			res := importAndRetrieve(ctx, "versions/testdata/import_v2.json", nil)
 			Expect(res.Group).To(BeNil())
@@ -357,6 +372,7 @@ var _ = Describe("ImEx", func() {
 						Drawing:      svg("<svg/>"),
 						StrokeScaled: true,
 					},
+					Project: &proj.Key,
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &original)
@@ -383,6 +399,7 @@ var _ = Describe("ImEx", func() {
 					Entry(&res).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(res.Name).To(Equal("round-trip"))
+				Expect(res.Project).To(BeNil())
 				// A required collection always serializes, so each list comes back
 				// allocated and empty rather than nil.
 				Expect(res.Data).To(Equal(symbol.Spec{

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -43,20 +44,20 @@ Master struct {
         @doc value "uniquely identifies the master."
         @key
     }
-    rack         rack.Key   {
+    rack         rack.Key     {
         @doc value     "is the key of the rack the master runs on."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name         string     {
+    name         string       {
         @doc value    "is a human-readable name for the master."
         @filter
         @index sorted
         @patch
         @search
     }
-    interface    string     {
+    interface    string       {
         @doc value    """
             is the network interface the master drives, such as eth0 or igh:0.
         """
@@ -76,12 +77,12 @@ Master struct {
         """
         @patch
     }
-    status       Status?    {
+    status       Status?      {
         @doc value  "is the current operational status of the master."
         @go marshal omit
         @include
     }
-    group        group.Key? {
+    group        group.Key?   {
         @cpp omit
         @doc value     "is the group the master sits in, if any."
         @group pinned
@@ -89,6 +90,16 @@ Master struct {
         @patch
         @ref kind      place
         @ref on_delete detach
+    }
+    project      project.Key? {
+        @cpp omit
+        @doc value     """
+            is the project that holds the master. Absent when the master is Core-wide.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -122,14 +133,19 @@ Where filter Master {
     name
     interface
     rack
-    groups    group.Key[] {
+    groups    group.Key[]   {
         @cpp omit
         @doc value "matches the masters in any of the given groups."
     }
-    grouped   bool        {
+    grouped   bool          {
         @cpp omit
         @doc value "matches the masters in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects  project.Key[] {
+        @cpp omit
+        @doc value "matches the masters in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects EtherCAT masters."

@@ -36,6 +36,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+var _ = Describe("Carriers", func() {
+	It("Should name the tables that take their records into a project", func() {
+		Expect(apiproject.Carriers()).To(Equal(map[string]string{
+			"ni_chassis":      "project",
+			"ethercat_master": "project",
+		}))
+	})
+})
+
 var _ = Describe("Retrieve", func() {
 	It("Should leave out the projects that the subject cannot retrieve", func(
 		ctx SpecContext,
