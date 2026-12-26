@@ -73,7 +73,7 @@ Enumeration struct {
     project project.Key?   {
         @cpp omit
         @doc value     """
-            is the project that holds the enumeration. Absent when Core-wide.
+            is the project that holds the enumeration. Absent when global.
         """
         @patch
         @pb omit

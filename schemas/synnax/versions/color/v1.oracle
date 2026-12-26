@@ -16,7 +16,7 @@ Key = v0.Key
 Named struct extends v0.Named {
     group
     project project.Key? {
-        @doc value "is the project that holds the color. Absent when Core-wide."
+        @doc value "is the project that holds the color. Absent when global."
     }
 }
 

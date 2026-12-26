@@ -115,7 +115,7 @@ Task struct<
     project     project.Key?        {
         @cpp omit
         @doc value     """
-            is the project that holds the task. Absent when the task is Core-wide.
+            is the project that holds the task. Absent when the task is global.
         """
         @patch
         @pb omit
