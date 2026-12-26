@@ -311,14 +311,7 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
-		return nil, err
-	}
-	nodes, err := createNodes(f, cfg.Module, cs.nodes)
-	if err != nil {
-		return nil, err
-	}
-	sched, err := scheduler.New(cfg.Module.IR, nodes)
+	sched, err := newScheduler(f, cfg.Module, &cs)
 	if err != nil {
 		return nil, err
 	}
@@ -333,15 +326,34 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		budget:    budget,
 		join:      js,
 	}
-	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
-		func(_ context.Context, _ string, err error) {
-			if c.err == nil {
-				c.err = err
-			}
-		},
-	))
+	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(c.keepError))
 	closers = nil
 	return c, nil
+}
+
+// keepError keeps err as the error of the calculator when it has none.
+func (c *Calculator) keepError(_ context.Context, _ string, err error) {
+	if c.err == nil {
+		c.err = err
+	}
+}
+
+// newScheduler returns the scheduler of the nodes of mod, which f creates. It sets the
+// node state of cs.
+func newScheduler(
+	f node.CompoundFactory,
+	mod compiler.Module,
+	cs *calcState,
+) (*scheduler.Scheduler, error) {
+	var err error
+	if cs.nodes, err = node.New(mod.IR); err != nil {
+		return nil, err
+	}
+	nodes, err := createNodes(f, mod, cs.nodes)
+	if err != nil {
+		return nil, err
+	}
+	return scheduler.New(mod.IR, nodes)
 }
 
 // takeTimeKey returns the key under which the calculator of cfg keeps the time of its
