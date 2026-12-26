@@ -17,9 +17,12 @@ import {
 import { codec } from "@/video/aether/codec";
 
 /** Props for {@link Decoder}. */
-export interface Props {
-  /** Receives each decoded picture. The receiver owns the picture and must close it. */
-  onPicture: (picture: VideoFrame) => void;
+export interface Props<T> {
+  /**
+   * Receives each decoded picture with the tag of its sample. The receiver owns the
+   * picture and must close it.
+   */
+  onPicture: (picture: VideoFrame, tag: T) => void;
   /**
    * Receives each error, and the codec when this machine does not play it. The decoder
    * then waits for the next keyframe.
@@ -35,21 +38,27 @@ export interface Props {
   lowLatency?: boolean;
 }
 
+interface Sent<T> {
+  tag: T;
+  keyframe: boolean;
+}
+
 /**
- * Decodes the samples of one video channel in order. After an error it skips the
- * samples up to the next keyframe.
+ * Decodes the samples of one video channel in the order that it gets them, whatever
+ * their times. After an error it skips the samples up to the next keyframe.
  */
-export class Decoder {
-  private readonly props: Props;
+export class Decoder<T> {
+  private readonly props: Props<T>;
   private decoder: VideoDecoder | null = null;
   private config = "";
-  // The latest time of a sample, and the time of the last picture. The second is later
-  // when samples have equal times.
-  private latest = 0;
-  private timestamp = 0;
+  // The times that a browser decoder gets must ascend, and those of samples can repeat
+  // or go back, so each sample gets a number in place of its time.
+  private count = 0;
+  // The samples whose pictures are yet to come, by number.
+  private readonly sent = new Map<number, Sent<T>>();
   private closed = false;
 
-  constructor(props: Props) {
+  constructor(props: Props<T>) {
     this.props = props;
   }
 
@@ -61,31 +70,22 @@ export class Decoder {
   /**
    * Decodes a sample.
    * @param bytes - The sample of a VIDEO series.
-   * @param timestamp - The time of the sample in microseconds. The picture carries it,
-   * or the next whole number when it does not ascend. A keyframe can set the time back.
+   * @param tag - Comes back with the picture of the sample.
    */
-  decode(bytes: Uint8Array, timestamp: number): void {
+  decode(bytes: Uint8Array, tag: T): void {
     if (this.closed) return;
     try {
       const sample = decodeVideoSample(bytes);
-      if (sample.keyframe) {
-        // The times that one browser decoder gets must ascend, so an earlier one opens
-        // another.
-        if (timestamp < this.latest) {
-          this.release();
-          this.latest = timestamp;
-          this.timestamp = timestamp - 1;
-        }
-        this.configure(sample);
-      }
+      const { keyframe, data } = sample;
+      if (keyframe) this.configure(sample);
       if (this.decoder == null) return;
-      this.latest = Math.max(timestamp, this.latest);
-      this.timestamp = Math.max(timestamp, this.timestamp + 1);
+      this.count++;
+      this.sent.set(this.count, { tag, keyframe });
       this.decoder.decode(
         new EncodedVideoChunk({
-          type: sample.keyframe ? "key" : "delta",
-          timestamp: this.timestamp,
-          data: sample.data,
+          type: keyframe ? "key" : "delta",
+          timestamp: this.count,
+          data,
         }),
       );
     } catch (e) {
@@ -117,7 +117,23 @@ export class Decoder {
   private release(): void {
     if (this.decoder != null && this.decoder.state !== "closed") this.decoder.close();
     this.decoder = null;
+    this.sent.clear();
     this.props.onDequeue?.();
+  }
+
+  private receive(picture: VideoFrame): void {
+    const { timestamp } = picture;
+    const sent = this.sent.get(timestamp);
+    if (sent == null) return picture.close();
+    this.sent.delete(timestamp);
+    // The pictures of the samples before a keyframe come before its own, so the
+    // samples that are still there give none.
+    if (sent.keyframe)
+      for (const earlier of this.sent.keys()) {
+        if (earlier > timestamp) break;
+        this.sent.delete(earlier);
+      }
+    this.props.onPicture(picture, sent.tag);
   }
 
   // With no description in its config, the decoder reads Annex B, and takes a new size
@@ -132,7 +148,7 @@ export class Decoder {
     this.release();
     const decoder = new VideoDecoder({
       output: (picture) => {
-        if (decoder === this.decoder) this.props.onPicture(picture);
+        if (decoder === this.decoder) this.receive(picture);
         else picture.close();
       },
       error: (e) => {

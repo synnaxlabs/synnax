@@ -21,7 +21,12 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
-import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  inProject,
+  ReadAdapter,
+  scopeAlignments,
+} from "@/framer/adapter";
 import { checkNoTime, Frame } from "@/framer/frame";
 
 const READ_ENDPOINT = "/frame/read";
@@ -38,7 +43,7 @@ const reqZ = z.object({
 });
 
 /** Options controlling how the Core resolves a read. */
-export interface ReadOptions {
+export interface ReadOptions extends channel.ProjectOptions {
   /** Reduces the samples of each channel. A read without one keeps every sample. */
   reduction?: Reduction;
   /** Reads only the newest count of samples of each channel. */
@@ -59,7 +64,7 @@ export interface ReadShape {
 }
 
 /** Options controlling how the Core resolves a CSV or TDMS read. */
-export interface ReadFileOptions {
+export interface ReadFileOptions extends channel.ProjectOptions {
   /** Keeps every factor-th sample of each channel. */
   reduction?: StrideReduction;
   /** Reads only the newest count of rows. */
@@ -101,7 +106,10 @@ export class Reader {
     opts: ReadOptions = {},
     { untimed = false, contiguous = false }: ReadShape = {},
   ): Promise<Frame> {
-    const adapter = await ReadAdapter.open(this.retrieveChannels, channels);
+    const adapter = await ReadAdapter.open(
+      inProject(this.retrieveChannels, opts.project),
+      channels,
+    );
     const keys = Array.from(adapter.keys);
     const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
@@ -174,7 +182,7 @@ export class Reader {
   ): Promise<ReadableStream<Uint8Array>> {
     const lookups = channel.lookups(channels);
     checkNoTime(lookups);
-    const payloads = await this.retrieveChannels(lookups);
+    const payloads = await this.retrieveChannels(lookups, opts.project);
     return await this.download(
       [...new Set(payloads.map((c) => c.key))],
       tr,

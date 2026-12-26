@@ -21,6 +21,7 @@ import { Controller } from "@/feature/table/Controller";
 import { CellMenu } from "@/feature/table/menu/CellMenu";
 import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
 import { useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
@@ -34,12 +35,11 @@ const Internal: Panel.Content = () => {
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
+  const confirmReplace = useConfirmReplace();
   const handleError = Status.useErrorHandler();
 
   const handleSelectionChange = (cells: string[]) =>
-    dispatch(
-      Session.Table.setSelectedCells({ key, cells, anchor: cells.at(-1) ?? null }),
-    );
+    dispatch(Session.Table.setSelectedCells({ key, cells }));
 
   const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
     dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
@@ -60,6 +60,7 @@ const Internal: Panel.Content = () => {
         selected={selected}
         onSelectionChange={handleSelectionChange}
         onChangeVariant={handleChangeVariant}
+        confirmLosses={confirmReplace}
         editable={editing}
         visible={visible}
         showIndicators={editing || indicatorsVisible}
@@ -83,7 +84,7 @@ const TableControls = (): ReactElement => {
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
       >
-        {centered ? <Icon.Align.BoxCenter /> : <Icon.Align.BoxTopLeft />}
+        {centered ? <Icon.Align.BoxTopLeft /> : <Icon.Align.BoxCenter />}
       </Button.Toggle>
       {!editing && (
         <Button.Toggle

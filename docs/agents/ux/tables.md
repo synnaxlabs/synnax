@@ -18,6 +18,8 @@ The control cells of a table are in `symbols.md`.
 
 - A drag on the edge of one of several selected rows or columns resizes all of them in
   proportion, from their sizes at the start of the drag.
+- Escape cancels a drag that resizes or moves rows or columns. The table goes back to
+  how it was, and the selection stays.
 - A column that fits its content has room for a wide number in the format of each
   readout, so a new value never needs a new width.
 - Several cells use the tabs of the schematic, with **Arrange** first. A field shows
@@ -40,6 +42,37 @@ other.
 - The right-click menu has the order of the schematic's menu and acts on every selected
   cell.
 - **Paste properties** never changes text, a channel, units, or an enumeration.
+
+## Channels dropped on a table
+
+- A drop fills one cell for each channel, down from the cell under the pointer. On a
+  selected block it starts at the first cell, and goes to the right when the block is
+  one row. Beside or below the table it adds rows at the end, except that a table with
+  no content is filled from its first row.
+- A command and its state make one control, by the rule in `symbols.md`: a switch for
+  uint8, else a setpoint. Every other channel makes a readout.
+- In a row with no content, the first column takes the name.
+- A cell of a type that the channel fits keeps its type and look, and takes the channel
+  with no question. A drop asks first only when a cell loses other content.
+- A new row takes the look of the last one, and its channel makes the type of the cell.
+  It leaves out units, redline, and enumeration. They describe another channel, so a
+  copy could show a wrong unit.
+- The table draws each result, new rows included, before the release.
+
+## The fill handle
+
+- A selected block has a handle at its lower right corner while a person edits the
+  table. A drag repeats the block one way, the way the pointer is further from it, and
+  adds rows or columns past the end.
+- Names and texts continue with the step between the selected cells, and a lone one
+  counts up. A lone plain number repeats, as in a spreadsheet.
+- **It never guesses a channel.** A cell takes a channel only when exactly one with the
+  same kind of values has a name that fits. A cell with none, or with several, stays
+  empty: the preview shows it in the warning color, and a warning lists the names.
+- The preview shows each cell before the release, and Escape cancels the drag.
+- A fill replaces content with no question, as in a spreadsheet: the person sees each
+  cell that it covers, and one undo brings the content back.
+- An outer line of the table stays at the edge and does not repeat.
 
 ## Fills and lines
 

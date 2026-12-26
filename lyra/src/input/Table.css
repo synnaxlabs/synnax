@@ -134,7 +134,8 @@
         border-left: var(--pluto-border-width) solid var(--pluto-table-edge);
     }
 
-    & :is(thead, tbody) tr > :nth-last-child(2) {
+    & thead th:nth-last-child(2),
+    & tbody td:nth-last-child(2) {
         border-right-color: var(--pluto-table-edge);
     }
 
@@ -164,7 +165,7 @@
     }
 
     /* The box corners. A cell input in a corner curves with it. */
-    & tbody tr:last-child > :nth-last-child(2) {
+    & tbody tr:last-child > td:nth-last-child(2) {
         border-bottom-right-radius: var(--pluto-border-radius-tiny);
 
         & > *,
@@ -173,8 +174,8 @@
         }
     }
 
-    & thead tr > :nth-last-child(2),
-    &:not(:has(thead)) tbody tr:first-child > :nth-last-child(2) {
+    & thead tr > th:nth-last-child(2),
+    &:not(:has(thead)) tbody tr:first-child > td:nth-last-child(2) {
         border-top-right-radius: var(--pluto-border-radius-tiny);
 
         & > *,

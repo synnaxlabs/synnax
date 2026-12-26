@@ -32,6 +32,7 @@ import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
+import type { ConfirmLosses } from "@/table/change";
 import { useClipboard } from "@/table/clipboard";
 import {
   BOLD_COMMAND,
@@ -40,15 +41,15 @@ import {
   SELECT_VARIANT_COMMAND,
 } from "@/table/commands";
 import { Drop } from "@/table/drop";
+import { Fill } from "@/table/fill";
 import { useFit } from "@/table/fit";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
 import { addCols, addRows, type InsertOptions } from "@/table/insert";
+import { coverageOf, findCellPosition, type RowLayout } from "@/table/layout";
 import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
 import {
-  findCellPosition,
-  type RowLayout,
   useColumns,
   useDispatch,
   useFormats,
@@ -71,25 +72,10 @@ const NONE_HIDDEN: string[] = [];
 const REGULAR = 400;
 const BOLD = 600;
 
-// fullySelectedRows returns the keys of the rows whose every cell is selected.
-const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
-  const set = new Set(selected);
-  return rows.flatMap((row) =>
-    row.cells.length > 0 && row.cells.every((k) => set.has(k)) ? [row.key] : [],
-  );
-};
-
-// fullySelectedCols returns the keys of the columns whose every cell is selected.
-const fullySelectedCols = (
-  rows: RowLayout[],
-  columns: table.Column[],
-  selected: string[],
-): string[] => {
-  const set = new Set(selected);
-  return columns.flatMap((col, x) =>
-    rows.length > 0 && rows.every((row) => set.has(row.cells[x])) ? [col.key] : [],
-  );
-};
+// keysAt returns the keys of the rows or columns at the indices. Until the Core refuses
+// an undo, a row can hold more cells than the table has columns.
+const keysAt = (items: Sized[], indices: number[]): string[] =>
+  items.flatMap(({ key }, i) => (indices.includes(i) ? [key] : []));
 
 // displacedCells returns the keys of the cells a move shifts out of place.
 const displacedCells = (
@@ -167,6 +153,11 @@ export interface TableProps
    * which the table selects first. Without it, the table takes no cell type.
    */
   onChangeVariant?: (cells: string[], variant: Cell.Variant) => void;
+  /**
+   * Asks before a drop of channels in edit mode removes content from cells. Without it,
+   * the table takes no channels.
+   */
+  confirmLosses?: ConfirmLosses;
 }
 
 export const Table = ({
@@ -178,6 +169,7 @@ export const Table = ({
   menu,
   commands,
   onChangeVariant,
+  confirmLosses,
   visible,
   className,
   ...rest
@@ -185,7 +177,7 @@ export const Table = ({
   const key = useKey();
   const rows = useRows({ key });
   const columns = useColumns({ key });
-  const { dispatch } = useDispatch();
+  const { dispatch, beginTransaction } = useDispatch();
   const formats = useFormats({ key });
   const gridlines = useGridlines({ key });
   const { sizes } = Theming.use();
@@ -332,11 +324,10 @@ export const Table = ({
   const drop = Drop.use({
     rows,
     selected,
-    enabled: editable && onChangeVariant != null,
-    onDrop: (cells, variant) => {
-      selection.select(cells);
-      onChangeVariant?.(cells, variant);
-    },
+    enabled: editable,
+    onSelect: selection.select,
+    onDropVariant: onChangeVariant,
+    confirmLosses,
   });
 
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
@@ -365,8 +356,9 @@ export const Table = ({
   const rowsRef = useSyncedRef(rows);
   const columnsRef = useSyncedRef(columns);
 
-  const selectedRows = fullySelectedRows(rows, selected);
-  const selectedCols = fullySelectedCols(rows, columns, selected);
+  const { whole } = coverageOf(rows, selected);
+  const selectedRows = keysAt(rows, whole.rows);
+  const selectedCols = keysAt(columns, whole.columns);
 
   // A move selects what it moved. Cell keys travel with their row or column, so the
   // keys read before the dispatch name the cells at their new position.
@@ -399,6 +391,15 @@ export const Table = ({
           table.moveCol({ key: columns[from].key, to }),
         ),
       ),
+  });
+  const fill = Fill.use({
+    rows,
+    columns,
+    inset: indicatorSize,
+    selected,
+    enabled: editable,
+    ref: tableElRef,
+    onSelect: selection.select,
   });
   // A method call would make the whole move object, new on each render, a dependency.
   const consumeRowMoved = rowMove.consumeMoved;
@@ -438,28 +439,47 @@ export const Table = ({
     if (!consumeColMoved()) selection.selectColumn(index, e);
   };
 
+  // The transaction only shows the sizes. A release sends the last ones as one undo
+  // step, and a cancel leaves no step.
+  const startResize = (
+    actionsOf: (size: number) => table.Action[],
+  ): Indicator.Resize => {
+    const tx = beginTransaction({ key });
+    let last: table.Action[] = [];
+    return {
+      show: (size) => {
+        last = actionsOf(size);
+        tx.add(last);
+      },
+      commit: () => {
+        tx.abort();
+        if (last.length > 0) dispatch({ key, actions: last });
+      },
+      cancel: tx.abort,
+    };
+  };
+
   // A drag on the edge of one of several selected rows or columns resizes all of them.
   // Both read the table at the press, so a new selection makes no new handlers.
   const handleRowResizeStart = (rowKey: string) => {
     const start = rowsRef.current;
-    const selected = fullySelectedRows(start, selectedRef.current);
+    const { whole } = coverageOf(start, selectedRef.current);
+    const selected = keysAt(start, whole.rows);
     const group = selected.includes(rowKey) ? selected : [rowKey];
     const sizes = start.filter(({ key }) => group.includes(key));
-    return (size: number) =>
-      dispatch({ key, actions: scale(sizes, rowKey, size).map(table.resizeRow) });
+    return startResize((size) => scale(sizes, rowKey, size).map(table.resizeRow));
   };
 
   // An edge of a selected column acts on every selected column.
   const colsOfEdge = (colKey: string): string[] => {
-    const { current: columns } = columnsRef;
-    const selected = fullySelectedCols(rowsRef.current, columns, selectedRef.current);
+    const { whole } = coverageOf(rowsRef.current, selectedRef.current);
+    const selected = keysAt(columnsRef.current, whole.columns);
     return selected.includes(colKey) ? selected : [colKey];
   };
   const handleColResizeStart = (colKey: string) => {
     const group = colsOfEdge(colKey);
     const sizes = columnsRef.current.filter(({ key }) => group.includes(key));
-    return (size: number) =>
-      dispatch({ key, actions: scale(sizes, colKey, size).map(table.resizeCol) });
+    return startResize((size) => scale(sizes, colKey, size).map(table.resizeCol));
   };
 
   const handleColFit = (colKey: string): void => fit(colsOfEdge(colKey));
@@ -549,6 +569,7 @@ export const Table = ({
         onScroll={handleScroll}
         onPointerDownCapture={handlePress}
         onClick={handleBlankClick}
+        {...drop.handlers}
       >
         <div
           className={CSS.cls(
@@ -568,7 +589,6 @@ export const Table = ({
               onCopy={onCopy}
               onCut={onCut}
               onPaste={editable ? onPaste : undefined}
-              {...drop.handlers}
               onPointerDown={selection.onPointerDown}
               onKeyDown={selection.onKeyDown}
               tabIndex={-1}
@@ -636,12 +656,22 @@ export const Table = ({
               inset={indicatorSize}
             />
           )}
+          {fill.block != null && movedRows == null && movedCols == null && (
+            <Fill.Handle
+              block={fill.block}
+              rowSizes={rowSizes}
+              colSizes={colSizes}
+              inset={indicatorSize}
+              onPointerDown={fill.press}
+            />
+          )}
           {drop.droppable && (
             <Drop.Overlay
               rows={rows}
               targets={drop.targets}
               rowSizes={rowSizes}
               colSizes={colSizes}
+              corners={corners}
               inset={indicatorSize}
             />
           )}
@@ -678,6 +708,20 @@ export const Table = ({
             </>
           )}
         </div>
+        {fill.extent != null && fill.extent.count !== 0 && (
+          <Fill.Preview
+            extent={fill.extent}
+            selected={selected}
+            origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
+          />
+        )}
+        {drop.hover != null && (
+          <Drop.Preview
+            {...drop.hover}
+            selected={selected}
+            origin={xy.translate(offset, { x: indicatorSize, y: indicatorSize })}
+          />
+        )}
       </div>
     </div>
   );

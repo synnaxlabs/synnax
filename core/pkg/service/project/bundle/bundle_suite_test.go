@@ -133,15 +133,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
@@ -173,17 +165,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:      arcSvc.Resources(),
-			resource.TypeChannel:  channelSvc.Resources(),
-			resource.TypeGroup:    groupSvc.Resources(),
-			resource.TypeLabel:    labelSvc.Resources(),
-			resource.TypeLineplot: lineplotSvc.Resources(),
-			resource.TypeLog:      logSvc.Resources(),
-			resource.TypePanel:    panelSvc.Resources(),
-			resource.TypeProject:  projectSvc.Resources(),
-			resource.TypeRack:     rackSvc.Resources(),
-			resource.TypeStatus:   statusSvc.Resources(),
-			resource.TypeTask:     taskSvc.Resources(),
+			resource.TypeArc:          arcSvc.Resources(),
+			resource.TypeArcDirectory: arcSvc.DirectoryResources(),
+			resource.TypeChannel:      channelSvc.Resources(),
+			resource.TypeGroup:        groupSvc.Resources(),
+			resource.TypeLabel:        labelSvc.Resources(),
+			resource.TypeLineplot:     lineplotSvc.Resources(),
+			resource.TypeLog:          logSvc.Resources(),
+			resource.TypePanel:        panelSvc.Resources(),
+			resource.TypeProject:      projectSvc.Resources(),
+			resource.TypeRack:         rackSvc.Resources(),
+			resource.TypeStatus:       statusSvc.Resources(),
+			resource.TypeTask:         taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{

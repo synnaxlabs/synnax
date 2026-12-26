@@ -182,10 +182,13 @@ type Transport struct {
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
 	LicenseDeactivate freighter.UnaryServer[license.DeactivateRequest, license.DeactivateResponse]
 	// INSTALLATION
-	InstallationRetrieve    freighter.UnaryServer[installation.RetrieveRequest, installation.RetrieveResponse]
-	InstallationRetrieveLog freighter.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]
-	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
-	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
+	InstallationRetrieve     freighter.UnaryServer[installation.RetrieveRequest, installation.RetrieveResponse]
+	InstallationRetrieveLog  freighter.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]
+	InstallationSupportFile  freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
+	InstallationRestart      freighter.UnaryServer[installation.RestartRequest, struct{}]
+	InstallationUpdate       freighter.UnaryServer[installation.UpdateRequest, struct{}]
+	InstallationResumeUpdate freighter.UnaryServer[installation.ResumeUpdateRequest, struct{}]
+	InstallationCancelUpdate freighter.UnaryServer[installation.CancelUpdateRequest, struct{}]
 	// FRAME
 	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
 	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
@@ -694,6 +697,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.InstallationRetrieveLog,
 		t.InstallationSupportFile,
 		t.InstallationRestart,
+		t.InstallationUpdate,
+		t.InstallationResumeUpdate,
+		t.InstallationCancelUpdate,
 	)
 
 	freighter.UseOnAll(
@@ -1114,6 +1120,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.InstallationRetrieveLog.BindHandler(l.Installation.RetrieveLog)
 	t.InstallationSupportFile.BindHandler(l.Installation.SupportFile)
 	t.InstallationRestart.BindHandler(l.Installation.Restart)
+	t.InstallationUpdate.BindHandler(l.Installation.Update)
+	t.InstallationResumeUpdate.BindHandler(l.Installation.ResumeUpdate)
+	t.InstallationCancelUpdate.BindHandler(l.Installation.CancelUpdate)
 
 	// USER
 	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
@@ -1202,7 +1211,9 @@ func (l *Layer) BindTo(t Transport) {
 
 	// PROJECT
 	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
-	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
+	t.ProjectDelete.BindHandler(
+		l.Impact.DeleteHandler(l.binder, project.DeleteRequest.Records),
+	)
 	bind.Retrieve(l.binder, t.ProjectRetrieve, l.Project.Retrieve)
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
 	bind.Retrieve(l.binder, t.ProjectExport, l.Project.Export)
@@ -1726,9 +1737,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Installation, err = installation.NewService(installation.ServiceConfig{
-		DB:           cfg.Distribution.DB,
-		RBAC:         cfg.Service.RBAC,
-		Installation: cfg.Installation,
+		Instrumentation: cfg.Child("installation"),
+		DB:              cfg.Distribution.DB,
+		RBAC:            cfg.Service.RBAC,
+		Installation:    cfg.Installation,
 	}); err != nil {
 		return nil, err
 	}
