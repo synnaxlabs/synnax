@@ -415,8 +415,9 @@ the block, stored in the log with each commit. A writer continues from that valu
 
 - **Limits**: A segment seals at 2^30 sample bytes, at 7 days between its first and last
   stamp, at 4,096 pointers (all config defaults; version 4 can pass them, as below),
-  before 2^32 samples, on a change of type or clock key, after an unclean stop, and
-  after a failed sync. Files are not preallocated: the file length is never data.
+  before 2^32 samples, on a change of type or clock key, after an unclean stop, after a
+  failed sync, and early after a delete (§5.6). Files are not preallocated: the file
+  length is never data.
 - **Write**: `WriteAt` at the end, split at block ends, with the trailer of a full block
   in the same append. A failed write or a refused commit puts the length and the running
   CRC back to the last commit.
@@ -548,31 +549,32 @@ allocate call, and a written file gives each log sync no size change. Every entr
 1 MiB before the end, at the commit limit, except the entries of the delete reserve: a
 delete (Tombstone, Intent, Drop), its own Seals, and a Restart. So a delete can be
 logged on a full disk of a file system that overwrites in place (§6). A delete's own
-Seals are the Seal of an open segment that its Tombstone left with no live pointer
-(§5.6), and the Seal that its Tombstone or Drop carries for a segment that §5.4 step 4
-sealed in memory: a delete frees nothing until its segment is sealed. The last 64 KiB of
-that room take only Restarts and the frames of the open check. Every frame stops two
-blocks before the end of the file, so the idle mark after a frame past the commit limit
-still fits, and it covers that frame at once. The log owner takes its size as a `Config`
-field: 64 MiB in a database, and at least 8 MiB, so a 4 MiB entry fits before three
-quarters. `C` makes the file of the next log right after each switch, so a switch at
-three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
-never ends past the commit limit unless it holds only entries of the delete reserve, and
-never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first entry that
-does not fit before them waits, with every later entry, until the next log is ready, so
-the log stays a prefix of queue order; the `Sync` that sent them waits for one file
-create, and no `Commit` waits. When the file of the next log fails to be made, the first
-commit entry that does not fit is refused instead, and so is every later commit entry
-until the next log is ready, so the log stays a prefix of queue order for commits; each
-refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
-log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
-doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
-and each `Sync` asks `C` to try the next log again, with one try in flight. The log
-owner sends a refusal only after the acks of each entry ahead of it. An entry larger
-than a frame is refused, so the compactor and progression encoding try no rewrite whose
-Replace would be larger than a frame. The file header is 64 bytes at offset 0, and again
-at 4,096. Frames start at 8,192.
+Seals are the Seal of an open segment that its Tombstone left with no live pointer, or
+with enough dead bytes for a rewrite (§5.6), and the Seal that its Tombstone or Drop
+carries for a segment that §5.4 step 4 sealed in memory: a delete frees nothing until
+its segment is sealed. The last 64 KiB of that room take only Restarts and the frames of
+the open check. Every frame stops two blocks before the end of the file, so the idle
+mark after a frame past the commit limit still fits, and it covers that frame at once.
+The log owner takes its size as a `Config` field: 64 MiB in a database, and at least 8
+MiB, so a 4 MiB entry fits before three quarters. `C` makes the file of the next log
+right after each switch, so a switch at three quarters finds it ready. A batch goes out
+as frames of at most 16 MiB, and a frame never ends past the commit limit unless it
+holds only entries of the delete reserve, and never past the end of the file. A frame
+that would cross three quarters goes to the next log once its file is ready; until then
+frames stop at those limits. The first entry that does not fit before them waits, with
+every later entry, until the next log is ready, so the log stays a prefix of queue
+order; the `Sync` that sent them waits for one file create, and no `Commit` waits. When
+the file of the next log fails to be made, the first commit entry that does not fit is
+refused instead, and so is every later commit entry until the next log is ready, so the
+log stays a prefix of queue order for commits; each refused writer takes §5.4 step 4 and
+gets the error, as `main` returns a failed write. A log write that fails with ENOSPC is
+refused the same way: it leaves no synced byte in doubt, so each `Sync` tries the frame
+again. The entries of the delete reserve still go, and each `Sync` asks `C` to try the
+next log again, with one try in flight. The log owner sends a refusal only after the
+acks of each entry ahead of it. An entry larger than a frame is refused, so the
+compactor and progression encoding try no rewrite whose Replace would be larger than a
+frame. The file header is 64 bytes at offset 0, and again at 4,096. Frames start at
+8,192.
 
 | Offset | Size | Type     | Meaning                                                      |
 | ------ | ---- | -------- | ------------------------------------------------------------ |
@@ -1051,27 +1053,37 @@ The writer reads the end of its channel and goes on after it.
 - **Delete of a time range**: One Tombstone per key. In a key with keyframes, the range
   can end early, at the keyframe of the first sample that stays (RFC 0098 §4.2), and the
   claim and the Tombstone of the key end there too. The delete is refused, with the
-  claim error, while the claim of an open writer holds part of the range (RFC 0095
-  §4.0), or while a pointer in the range is visible and not durable, which also covers a
-  Commit that extends a pointer; a pointer outside the range never blocks it. The state
-  owner holds both views, so it is one check in one place, and it covers each path that
-  moves a claim before a Commit is durable, such as a cross-clock handoff. The file of a
+  claim error, while the claim of a `Bounded` writer holds part of the range (RFC 0095
+  §4.0), or while the range holds visible samples of one that are not durable. A live
+  writer goes on: the range of a key that it records ends at the newest durable sample
+  of the recording, or at the newest durable one before the first sample that is not
+  durable, and a Commit that reaches the claim of a delete waits. An index ends at the
+  first stamp that a live writer can use or that a sample left on it uses. When the
+  range also holds stored samples of a recorded key that are newer than its recording,
+  the delete is refused, since one range cannot leave out its middle. The state owner
+  holds both views, so it is one check in one place, and it covers each path that moves
+  a claim before a Commit is durable, such as a cross-clock handoff. The file of a
   sealed segment with no live pointer is unlinked, an old file by the rule of §5.1. When
   the state owner applies a Tombstone that leaves an open segment that no writer holds
   with no live pointer, it seals that segment in the same step, the step that serves
   takeovers, and sends the Seal to the log owner (§5.4, invariant 7). So no takeover
-  passes the Seal, and the segment unlinks too. From RFC 0120 Phase 27 the Core passes
-  each clock that `DB.Clocks` returns for the keys and the range and that has no record
-  (§4.1). In the same entry, Cesium logs a Tombstone of the clock over each part of the
-  range that no live pointer of another key names, judged by alignment (§5.2), after the
-  cuts of the same entry. A part leaves out the reach of each writer claim, a pinned
-  claim too and an idle claim not, and each visible sample that is not durable yet,
-  since a writer moves its claim before its old stretch is durable. One key can get
-  several Tombstones in one entry, one for each free part. A clock is never refused: it
-  loses only what is free. A delete claim on each free part makes a writer open that
-  reaches it wait. When no live pointer of another key stays on the clock after the
-  entry, the entry ends the whole clock with its Intent in place of its Tombstones. A
-  range delete logs no other Intent.
+  passes the Seal, and the segment unlinks too. It does the same when the Tombstone
+  leaves enough dead bytes for a rewrite. A segment that a writer holds ends early in
+  both cases: at the next sync of the writer, at its next Commit when it has uncommitted
+  samples, or, for a type with keyframes, at the next keyframe. The next write of the
+  key starts a new segment. From RFC 0120 Phase 27 the Core passes each clock that
+  `DB.Clocks` returns for the keys and the range and that has no record (§4.1). In the
+  same entry, Cesium logs a Tombstone of the clock over each part of the range that no
+  live pointer of another key names, judged by alignment (§5.2), after the cuts of the
+  same entry. A part leaves out the reach of each `Bounded` or pinned claim, an idle
+  claim not, and each visible sample that is not durable yet, since a writer moves its
+  claim before its old stretch is durable. The parts of a clock that a live writer
+  records end where a range of that clock would. One key can get several Tombstones in
+  one entry, one for each free part. A clock is never refused: it loses only what is
+  free. A delete claim on each free part makes a writer open that reaches it wait. When
+  no live pointer of another key stays on the clock after the entry, the entry ends the
+  whole clock with its Intent in place of its Tombstones. A range delete logs no other
+  Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
   of its length (today `GCConfig`, `cesium/delete.go:36`), with its padding counted, the
   compactor copies the live ranges to a new segment, syncs the file and its directory,
@@ -1080,7 +1092,9 @@ The writer reads the end of its channel and goes on after it.
   segments unless `WithVersion0Rewritable` (§5.1), pick only a segment whose sealing
   entry is acked, and rewrite one segment to one segment. A version 2 segment is never
   compacted: it holds at most half the bytes of its stamps, and it is unlinked when
-  nothing in it is live.
+  nothing in it is live. The segment with the fewest live bytes goes first, since its
+  copy needs the least room on a full disk. A pass that ended because the disk was full
+  starts again once a segment file is removed.
 - **Progression try**: A sealed version 1 clock segment with 2 blocks or more live and
   no Kept mark is a candidate of encoding. The compactor tries it once. The try ends in
   a Replace, or in a Kept record when the result is more than half the size or the
@@ -1330,17 +1344,18 @@ it on a failing log (§4.2), so the first write takes over only durable commits.
   one stored stamp per sample and ends where the stretch of its first stamp ends, so the
   writer sends one Commit per stretch. Its `Sync` waits for those stamps (§5.4).
 
-| Case of RFC 0095 §4.0                                    | Decided by | How                                                                                                                                                                                                      |
-| -------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start before every other claim: opens                    | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                        |
-| Start inside another claim, at any authority: fails      | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Takeover` (above)                 |
-| No start, next to a live writer: opens                   | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Takeover` |
-| A commit reaches a stored domain: write conflict         | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                     |
-| A live writer opens over a persist claim: opens          | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                                |
-| A commit reaches another claim: fails, the other goes on | Cesium     | The commit rule                                                                                                                                                                                          |
-| A live writer moves back over uncommitted time: it wins  | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                            |
-| A delete reaches committed time of an open writer: fails | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                       |
-| The writer opens on a virtual channel: samples drop      | The framer | A virtual channel never reaches Cesium                                                                                                                                                                   |
+| Case of RFC 0095 §4.0                                        | Decided by | How                                                                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start before every other claim: opens                        | Cesium     | No claim holds the start. A second live claim on a key fails at any start: the framer keeps one live writer per key (§5.8, above)                                                                        |
+| Start inside another claim, at any authority: fails          | Both       | Cesium refuses a `Bounded` claim. A second live session opens its own Cesium writer with no claim on the key, and its first write of the key moves the key through `DB.Takeover` (above)                 |
+| No start, next to a live writer: opens                       | Cesium     | The claim of a `Bounded` writer holds no time yet. Its commit fails when it reaches the live claim. A second live session holds no claim on the key until its first write moves it through `DB.Takeover` |
+| A commit reaches a stored domain: write conflict             | Cesium     | The commit overlaps a stored pointer                                                                                                                                                                     |
+| A live writer opens over a persist claim: opens              | Cesium     | A live claim skips `Bounded` claims at open. An overlap shows at a commit                                                                                                                                |
+| A commit reaches another claim: fails, the other goes on     | Cesium     | The commit rule                                                                                                                                                                                          |
+| A live writer moves back over uncommitted time: it wins      | Cesium     | The live claim moves back to its first stamp (RFC 0086 §6.0). The `Bounded` commit then fails                                                                                                            |
+| A delete reaches time that a `Bounded` writer claims: fails  | Cesium     | `DeleteTimeRange` checks claims, then holds a bounded claim on its range until its Tombstone is durable, so no commit reaches the range in between                                                       |
+| A delete reaches committed time of a live writer: both go on | Cesium     | The delete ends at the newest durable sample of the recording (§5.6). A commit that reaches the claim of the delete waits                                                                                |
+| The writer opens on a virtual channel: samples drop          | The framer | A virtual channel never reaches Cesium                                                                                                                                                                   |
 
 ### 5.9 Struct storage, designed and not built
 

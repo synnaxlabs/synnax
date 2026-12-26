@@ -124,11 +124,15 @@ func (p *preloads) of(c *keyEntry, first, last telem.TimeStamp) (*Preload, bool)
 	return l, true
 }
 
-// addUsers adds to users, by key, the live records in the parts of the last head that
-// use the stamps of ch from first to last. It adds none, and sets p.missing, when p
-// lacks them or has them from the parts of an older head.
+// partUsers holds live records in parts by the key of the clock that they use, then by
+// their own key.
+type partUsers map[uint32]map[uint32][]Segment
+
+// addUsers adds to users the live records in the parts of the last head that use the
+// stamps of ch from first to last. It adds none, and sets p.missing, when p lacks them
+// or has them from the parts of an older head.
 func (c *core) addUsers(
-	users map[uint32][]Segment,
+	users partUsers,
 	p *preloads,
 	ch *keyEntry,
 	first, last telem.TimeStamp,
@@ -147,13 +151,15 @@ func (c *core) addUsers(
 		p.missing = true
 		return
 	}
+	records := make(map[uint32][]Segment)
 	for _, u := range l.Users {
 		// A key that a Drop took out has no part range, also once a writer creates it
 		// again.
 		if user := c.channels[u.Key]; user != nil && user.inParts(u.Segment) {
-			users[u.Key] = append(users[u.Key], u.Segment)
+			records[u.Key] = append(records[u.Key], u.Segment)
 		}
 	}
+	users[ch.key] = records
 }
 
 // mayTime reports whether a record can use the stamps of c. A clock times its own

@@ -1192,9 +1192,6 @@ var _ = Describe("Writer", func() {
 			Expect(s.OpenWriter(ctx, clockWriter(350, true, 5))).Error().To(held(
 				5, from(300), telem.TimeRange{Start: 350, End: 351}, false, BeNil(),
 			))
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 290, 301)).Error().To(held(
-				5, from(300), telem.TimeRange{Start: 300, End: 301}, false, BeNil(),
-			))
 		})
 
 		It("Should refuse a second writer that is not bounded before it", func(
@@ -1333,9 +1330,7 @@ var _ = Describe("Writer", func() {
 		It("Should move the claim back to first", func(ctx SpecContext) {
 			w := open(clockWriter(100, false, 5))
 			Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
-				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
-			))
+			expectClaimFrom(ctx, s, 5, 60)
 		})
 
 		It("Should wait for a delete that the move reaches, then move", func(
@@ -1348,9 +1343,7 @@ var _ = Describe("Writer", func() {
 			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
 			Eventually(claimed).Should(Receive(BeNil()))
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
-				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
-			))
+			expectClaimFrom(ctx, s, 5, 60)
 		})
 
 		It("Should keep the claim when ctx ends during the wait for a delete", func(
@@ -2008,23 +2001,20 @@ var _ = Describe("Writer", func() {
 				"in a later stretch of the clock",
 			func() {
 				m := MustSucceed(clock.NewAlignment())
-				Expect(
-					clock.Commit(nil, commit(1, m, 0, 200, 200, slot(clockID, 32))),
-				).Error().
-					To(Succeed())
-				Expect(
-					data.Commit(nil, commit(3, n, 0, 100, 120, slot(id, 24))),
-				).Error().To(Succeed())
-				Expect(
-					data.Commit(nil, commit(1, m, 0, 200, 200, slot(id, 32))),
-				).Error().To(Succeed())
-				Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(held(
-					5,
-					telem.TimeRange{Start: 100, End: telem.TimeStampMax},
-					telem.TimeRange{Start: 100, End: 120},
-					false,
-					BeNil(),
-				))
+				later := commit(1, m, 0, 200, 200, slot(clockID, 32))
+				Expect(clock.Commit(nil, later)).Error().To(Succeed())
+				early := commit(3, n, 0, 100, 120, slot(id, 24))
+				Expect(data.Commit(nil, early)).Error().To(Succeed())
+				last := commit(1, m, 0, 200, 200, slot(id, 32))
+				Expect(data.Commit(nil, last)).Error().To(Succeed())
+				durable(
+					create(clockID, 5, 5), create(id, 6, 5),
+					clockStamp, later, early, last,
+				)
+				tr := telem.TimeRange{Start: 100, End: 120}
+				expectEnd(s, 5, tr, tr.Start)
+				Expect(data.Close()).To(Succeed())
+				expectEnd(s, 5, tr, tr.End)
 			},
 		)
 
@@ -2270,16 +2260,24 @@ var _ = Describe("Writer", func() {
 				}
 			}
 
-			It("Should refuse a commit of a bounded writer, so no visible sample "+
-				"loses its stamps to the delete", func() {
+			It("Should keep a commit of a bounded writer waiting until the delete "+
+				"ends, then refuse it when its stamps are gone", func() {
 				data = open(dataWriter(true))
 				id = MustSucceed(data.NewSegment(6))
-				deleted := telem.TimeRange{Start: 110, End: 121}
-				Expect(
-					data.Commit(nil, commit(2, n, 1, 110, 120, slot(id, 16))),
-				).Error().
-					To(held(5, deleted, deleted, true))
+				committed := make(chan error, 1)
+				go func() {
+					_, err := data.Commit(
+						nil,
+						commit(2, n, 1, 110, 120, slot(id, 16)),
+					)
+					committed <- err
+				}()
+				Consistently(committed, 50*time.Millisecond).ShouldNot(Receive())
 				tombstone()
+				Eventually(committed).Should(Receive(SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("finds no stored stamps of clock 5")),
+				)))
 				_, visible := s.Channel(6).At(0)
 				Expect(visible).To(BeFalse())
 			})
@@ -2733,16 +2731,10 @@ var _ = Describe("Writer", func() {
 				data := against(false)
 				durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
 				Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
-				Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(held(
-					5,
-					telem.TimeRange{Start: 100, End: telem.TimeStampMax},
-					telem.TimeRange{Start: 100, End: 120},
-					false,
-					BeNil(),
-				))
+				tr := telem.TimeRange{Start: 100, End: 120}
+				expectEnd(s, 5, tr, tr.Start)
 				Expect(data.Close()).To(Succeed())
-				d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
-				Expect(d.Release()).To(Succeed())
+				expectEnd(s, 5, tr, tr.End)
 			})
 
 		It("Should take over the open segment of the clock as an open does",
@@ -2780,20 +2772,13 @@ var _ = Describe("Writer", func() {
 			"at an Unpin with no such pin", func(ctx SpecContext) {
 			data := against(false)
 			durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
-			pinned := held(
-				5,
-				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
-				telem.TimeRange{Start: 100, End: 120},
-				false,
-				BeNil(),
-			)
+			tr := telem.TimeRange{Start: 100, End: 120}
 			Expect(data.Unpin()).To(Succeed())
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			expectEnd(s, 5, tr, tr.Start)
 			Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
-			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			expectEnd(s, 5, tr, tr.Start)
 			Expect(data.Unpin()).To(Succeed())
-			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
-			Expect(d.Release()).To(Succeed())
+			expectEnd(s, 5, tr, tr.End)
 			Expect(data.Unpin()).To(Succeed())
 			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
 				5,

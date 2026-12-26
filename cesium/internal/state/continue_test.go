@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -292,8 +291,7 @@ var _ = Describe("Clock continuation", func() {
 		release()
 		Expect(w.ClaimFrom(ctx, 90)).To(Succeed())
 		release()
-		Expect(s.BeginDelete([]uint32{10}, s.Drops(), 90, 100)).Error().
-			To(MatchError(claim.ErrHeld))
+		expectClaimFrom(ctx, s, 10, 90)
 	})
 
 	It("Should repick after an intervening clock commit even at idle open", func() {
