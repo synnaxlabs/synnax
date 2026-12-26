@@ -179,7 +179,8 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   config,
 ) => [
   config,
-  await configureRead(client, config.channels, {
+  await configureRead(client, config, {
+    hardwareZ: analogReadHardwareZ,
     kind: "analogInput",
     dataType: "float32",
     keyOf: getAIChannelDeviceKey,

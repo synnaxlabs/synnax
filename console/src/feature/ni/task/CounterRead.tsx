@@ -159,7 +159,8 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   config,
 ) => [
   config,
-  await configureRead(client, config.channels, {
+  await configureRead(client, config, {
+    hardwareZ: counterReadHardwareZ,
     kind: "counterInput",
     dataType: "float64",
     keyOf: (c) => c.port.toString(),

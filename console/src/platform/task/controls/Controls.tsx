@@ -11,13 +11,14 @@ import { status } from "@synnaxlabs/client";
 import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { deep, type TimeStamp } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
 
 import { Framer } from "@/platform/framer";
 import { Rack } from "@/platform/rack";
 import { Bar } from "@/platform/task/controls/Bar";
 import { Setting } from "@/platform/task/controls/Setting";
+import { type DeployFailure, isFailureCurrent } from "@/platform/task/deploys";
 import { useRegistry } from "@/platform/task/registry";
 import { formPath } from "@/platform/task/types";
 import { useDrifted, useUndeployed } from "@/platform/task/useDrifted";
@@ -61,15 +62,6 @@ const Settings = () => {
     </>
   );
 };
-
-/** A deploy that failed before the task took its start command. */
-export interface DeployFailure {
-  status: status.Status;
-  /** The time of the task status when the deploy failed. Absent for no status. */
-  taskStatusTime?: TimeStamp;
-  /** The hash of the config that the deploy tried. */
-  configHash: string;
-}
 
 export interface ControlsProps extends Flex.BoxProps {
   /** Whether a deploy runs and has not sent its start command yet. */
@@ -134,8 +126,7 @@ export const Controls = ({
     });
   else if (
     failure != null &&
-    failure.taskStatusTime?.valueOf() === taskStatus?.time.valueOf() &&
-    failure.configHash === configHash
+    isFailureCurrent(failure, { status: taskStatus, configHash })
   )
     shownStatus = failure.status;
   else if (warning != null && !running)

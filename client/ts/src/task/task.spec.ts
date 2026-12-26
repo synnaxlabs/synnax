@@ -2186,6 +2186,39 @@ describe("Task", async () => {
       }
     });
 
+    it("fails a start of a task with no rack at once", async () => {
+      const t = await client.tasks.create({
+        name: `unassigned-${id.create()}`,
+        config: {},
+        type: "pagerduty_alert",
+      });
+      expect(t.rack).toBeUndefined();
+      await client.tasks.retrieve({ key: t.key });
+      const { promise: written, resolve: seeWrite } =
+        Promise.withResolvers<status.Status>();
+      const off = client.statuses.store.subscribe(
+        (event) => {
+          if (event.variant === "set" && event.value.variant !== "disabled")
+            seeWrite(event.value);
+        },
+        statusKeyOf(task.resourceID(t.key)),
+      );
+      try {
+        await client.tasks.executeCommand({ task: t.key, type: "start" });
+        expect(await written).toMatchObject({
+          name: t.name,
+          variant: "error",
+          message: "Failed to start task",
+          description:
+            "The task has no Driver to run it. Select a device or a Driver for the " +
+            "task, then start it again.",
+          details: { running: false },
+        });
+      } finally {
+        off();
+      }
+    });
+
     it("sends a loading status for a rack whose running Driver warns", async () => {
       const warned = await client.racks.create({ name: `warned-${id.create()}` });
       const { t, key } = await createAlert(warned, "warned");

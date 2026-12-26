@@ -251,6 +251,13 @@ describe("diff", () => {
     ]);
   });
 
+  it("should skip an equal object that is outside the schema", () => {
+    const base = { variant: "valve", size: 1, extra: { a: 1 } };
+    expect(patch.diff(schema, base, { ...base, size: 2, extra: { a: 1 } })).toEqual(
+      patch.diff(schema, { variant: "valve", size: 1 }, { variant: "valve", size: 2 }),
+    );
+  });
+
   it("should throw when a path that differs is outside the schema", () => {
     const base = { variant: "valve", size: 1 };
     expect(() => patch.diff(schema, base, { ...base, weight: 2 })).toThrow(
