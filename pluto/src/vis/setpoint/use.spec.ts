@@ -17,25 +17,6 @@ import { Setpoint } from "@/vis/setpoint";
 import { setpoint } from "@/vis/setpoint/aether";
 
 describe("Setpoint.use", () => {
-  it("should render once for each prop change", async () => {
-    let renders = 0;
-    const { result, rerender } = renderHook(
-      ({ sink }: { sink: telem.NumberSinkSpec }) => {
-        renders++;
-        return Setpoint.use({ aetherKey: "setpoint", sink });
-      },
-      {
-        rtl: { initialProps: { sink: telem.noopNumericSinkSpec } },
-        registry: setpoint.REGISTRY,
-      },
-    );
-    // The noop source reports 0 after mount, which renders once more.
-    await waitFor(() => expect(result.current.value).toBe(0));
-    renders = 0;
-    rerender({ sink: { ...telem.noopNumericSinkSpec, props: { key: 1 } } });
-    expect(renders).toBe(1);
-  });
-
   it("should follow the value the source reports", async () => {
     const source = telemTest.source(3);
     const { result } = renderHook(

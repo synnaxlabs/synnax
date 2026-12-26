@@ -10,18 +10,12 @@
 package cluster
 
 import (
-	"context"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -91,51 +85,4 @@ func validateFields(c *Cluster) error {
 		reads.Add(k)
 	}
 	return v.Error()
-}
-
-// checkRack refuses a rack that does not run the Kafka integration.
-func (w Writer) checkRack(ctx context.Context, c Cluster) error {
-	var r rack.Rack
-	if err := w.racks.NewRetrieve().
-		Where(rack.MatchKeys(c.Rack)).
-		Entry(&r).
-		Exec(ctx, w.tx); errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: rack %d does not exist",
-			c.Rack,
-		)
-	} else if err != nil {
-		return err
-	}
-	if !slices.Contains(r.Integrations, Integration) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"rack: %s does not run the %s integration",
-			r.Name,
-			Integration,
-		)
-	}
-	return nil
-}
-
-// checkClientCertificate refuses a client certificate that is missing or holds no
-// private key.
-func (w Writer) checkClientCertificate(ctx context.Context, c Cluster) error {
-	t, ok := c.Transport.Variant.(TLSTransport)
-	if !ok {
-		return nil
-	}
-	err := tls.Validate(ctx, w.tx, w.certs, t.TLS)
-	if errors.Is(err, query.ErrNotFound) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"transport.client_certificate: certificate %s does not exist",
-			*t.ClientCertificate,
-		)
-	}
-	if !errors.Is(err, validate.ErrValidation) {
-		return err
-	}
-	return validate.PathedError(err, "transport")
 }

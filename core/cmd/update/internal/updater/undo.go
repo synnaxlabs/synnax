@@ -64,7 +64,7 @@ func (u Updater) Undo(ctx context.Context, undo Undo) (err error) {
 	if c.update.From, err = version.OfBinary(ctx, inst.Binary); err != nil {
 		c.say("Warning: " + err.Error())
 	}
-	if old, err := oldVersion(ctx, inst); err == nil && old != "" {
+	if old, err := inst.OldVersion(ctx); err == nil && old != "" {
 		c.update.To = &old
 	}
 	// An undo replaces an update that waits, as a new update does.
@@ -151,7 +151,7 @@ func (c *change) checkUndo(ctx context.Context, undo Undo) error {
 	}
 	if undone != nil {
 		// The data is back, but the binary of the update can still be in place.
-		old, err := c.oldFor(ctx, all[len(all)-1].Version)
+		old, err := c.Installation.OldFor(ctx, all[len(all)-1].Version)
 		if err != nil || old == "" {
 			return errors.Combine(undone, err)
 		}
@@ -242,10 +242,11 @@ func coreToRun(b storage.Backup) string {
 	return fmt.Sprintf("Run Core %s on the data.", b.Version)
 }
 
-// putBack swaps the binary with the one of oldFor, and returns the version of that one,
-// or an empty string when it is not in place.
+// putBack swaps the binary with the old one, when that is the Core of a backup with
+// version v. It returns the version of the old one, or an empty string when that one is
+// not in place.
 func (c *change) putBack(ctx context.Context, v string) (string, error) {
-	old, err := c.oldFor(ctx, v)
+	old, err := c.Installation.OldFor(ctx, v)
 	if err != nil || old == "" {
 		return "", err
 	}
@@ -254,29 +255,4 @@ func (c *change) putBack(ctx context.Context, v string) (string, error) {
 		return "", err
 	}
 	return old, err
-}
-
-// oldFor returns the version of the binary that an update replaced, when that one is
-// Core version v of a backup. For a backup with no version, that one must be older than
-// the installed binary. oldFor returns an empty string when there is no such binary.
-func (c *change) oldFor(ctx context.Context, v string) (string, error) {
-	inst := c.Installation
-	if inst.Binary == "" {
-		return "", nil
-	}
-	old, err := oldVersion(ctx, inst)
-	if err != nil || old == "" {
-		return "", err
-	}
-	if v != storage.UnknownVersion {
-		if old != v {
-			return "", nil
-		}
-		return old, nil
-	}
-	current, err := version.OfBinary(ctx, inst.Binary)
-	if err != nil || version.Compare(old, current) >= 0 {
-		return "", err
-	}
-	return old, nil
 }

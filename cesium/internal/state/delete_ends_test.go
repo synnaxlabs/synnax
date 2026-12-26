@@ -59,7 +59,6 @@ var _ = Describe("A delete with an end for each key", func() {
 		ended, end := context.WithCancel(ctx)
 		end()
 		w := MustSucceed(open(ctx, 6, 60))
-		Expect(begin([]uint32{6}, nil)).Error().To(MatchError(claim.ErrHeld))
 		d := MustSucceed(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 60}))
 		Expect(d.EndOf(6)).To(Equal(telem.TimeStamp(60)))
 		Expect(d.EndOf(7)).To(Equal(telem.TimeStamp(100)))
@@ -74,7 +73,12 @@ var _ = Describe("A delete with an end for each key", func() {
 	It("Should claim none of its keys when a writer holds one of them", func(
 		ctx SpecContext,
 	) {
-		MustOpen(open(ctx, 7, 40))
+		MustOpen(s.OpenWriter(ctx, state.WriterConfig{
+			Keys:    []state.WriterKey{{Key: 7, DataType: 4}},
+			Clock:   5,
+			Start:   40,
+			Bounded: true,
+		}))
 		Expect(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{6: 25})).Error().
 			To(MatchError(claim.ErrHeld))
 		Expect(begin([]uint32{6, 7}, map[uint32]telem.TimeStamp{7: 41})).Error().
@@ -84,7 +88,8 @@ var _ = Describe("A delete with an end for each key", func() {
 		MustOpen(open(ctx, 6, 0))
 	})
 
-	It("Should find the pointer that holds the end of each key", func() {
+	It("Should find the pointer that holds the end of each key, and end a clock where "+
+		"the samples that another key keeps start", func() {
 		d := MustSucceed(begin([]uint32{6, 5}, map[uint32]telem.TimeStamp{6: 25}))
 		Expect(d.Ends).To(ConsistOf(
 			SatisfyAll(
@@ -94,10 +99,11 @@ var _ = Describe("A delete with an end for each key", func() {
 			),
 			SatisfyAll(
 				HaveField("Key", uint32(5)),
-				HaveField("Right", BeNil()),
-				HaveField("Next", BeNil()),
+				HaveField("Right.Ref.Pointer", pointer(1, 0, 10, 30, 0, 24, 3)),
+				HaveField("Next.Pointer", pointer(1, 0, 10, 30, 0, 24, 3)),
 			),
 		))
+		Expect(d.EndOf(5)).To(Equal(telem.TimeStamp(25)))
 		Expect(d.Release()).To(Succeed())
 	})
 

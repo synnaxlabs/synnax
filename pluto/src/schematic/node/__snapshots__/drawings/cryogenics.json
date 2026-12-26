@@ -1,0 +1,342 @@
+{
+  "cold_head": {
+    "size": "56 170",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "right 54.5 15.5",
+      "2": "right 54.5 31.5"
+    },
+    "shapes": [
+      "transform=translate(26.5 49.5) path d=M-10 0H10V52H-10ZM-5 57H5V113H-5Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M-10 0H10V52H-10ZM-5 57H5V113H-5Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M-10 0V52M10 0V52M-5 57V113M5 57V113 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M-5.8 5H5.8A1 1 0 0 1 6.8 6V44A1 1 0 0 1 5.8 45H-5.8A1 1 0 0 1 -6.8 44V6A1 1 0 0 1 -5.8 5ZM-1.7 61H1.7A1 1 0 0 1 2.7 62V104A1 1 0 0 1 1.7 105H-1.7A1 1 0 0 1 -2.7 104V62A1 1 0 0 1 -1.7 61Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M-6.8 8.2L-3.6 5M-6.8 11.4L-0.4 5M-6.8 14.6L2.8 5M-6.8 17.8L6 5M-6.8 21L6.8 7.4M-6.8 24.2L6.8 10.6M-6.8 27.4L6.8 13.8M-6.8 30.6L6.8 17M-6.8 33.8L6.8 20.2M-6.8 37L6.8 23.4M-6.8 40.2L6.8 26.6M-6.8 43.4L6.8 29.8M-5.2 45L6.8 33M-2 45L6.8 36.2M1.2 45L6.8 39.4M4.4 45L6.8 42.6M-2.7 64.2L0.5 61M-2.7 67.4L2.7 62M-2.7 70.6L2.7 65.2M-2.7 73.8L2.7 68.4M-2.7 77L2.7 71.6M-2.7 80.2L2.7 74.8M-2.7 83.4L2.7 78M-2.7 86.6L2.7 81.2M-2.7 89.8L2.7 84.4M-2.7 93L2.7 87.6M-2.7 96.2L2.7 90.8M-2.7 99.4L2.7 94M-2.7 102.6L2.7 97.2M-1.9 105L2.7 100.4M1.3 105L2.7 103.6 | fill none stroke gray-l9 0.8px round round non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M-5.8 5H5.8A1 1 0 0 1 6.8 6V44A1 1 0 0 1 5.8 45H-5.8A1 1 0 0 1 -6.8 44V6A1 1 0 0 1 -5.8 5ZM-1.7 61H1.7A1 1 0 0 1 2.7 62V104A1 1 0 0 1 1.7 105H-1.7A1 1 0 0 1 -2.7 104V62A1 1 0 0 1 -1.7 61Z | fill none stroke gray-l9 1.1px round round non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M0 48V63 | fill none stroke gray-l9 1.4px round round non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M21.2 -38.5H25.8A1.2 1.2 0 0 1 27 -37.3V-32.7A1.2 1.2 0 0 1 25.8 -31.5H21.2A1.2 1.2 0 0 1 20 -32.7V-37.3A1.2 1.2 0 0 1 21.2 -38.5ZM21.2 -22.5H25.8A1.2 1.2 0 0 1 27 -21.3V-16.7A1.2 1.2 0 0 1 25.8 -15.5H21.2A1.2 1.2 0 0 1 20 -16.7V-21.3A1.2 1.2 0 0 1 21.2 -22.5ZM-14.8 52H14.8A1.2 1.2 0 0 1 16 53.2V55.8A1.2 1.2 0 0 1 14.8 57H-14.8A1.2 1.2 0 0 1 -16 55.8V53.2A1.2 1.2 0 0 1 -14.8 52ZM-8.8 113H8.8A1.2 1.2 0 0 1 10 114.2V116.8A1.2 1.2 0 0 1 8.8 118H-8.8A1.2 1.2 0 0 1 -10 116.8V114.2A1.2 1.2 0 0 1 -8.8 113ZM-25 -5H25A1 1 0 0 1 26 -4V-1A1 1 0 0 1 25 0H-25A1 1 0 0 1 -26 -1V-4A1 1 0 0 1 -25 -5ZM-16 -45H16A4 4 0 0 1 20 -41V-9A4 4 0 0 1 16 -5H-16A4 4 0 0 1 -20 -9V-41A4 4 0 0 1 -16 -45ZM-13.5 -49H13.5A1.5 1.5 0 0 1 15 -47.5V-46.5A1.5 1.5 0 0 1 13.5 -45H-13.5A1.5 1.5 0 0 1 -15 -46.5V-47.5A1.5 1.5 0 0 1 -13.5 -49Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(26.5 49.5) path d=M21.2 -37.9H25.8M21.2 -21.9H25.8M-14.8 52.6H14.8M-8.8 113.6H8.8M-24.8 -4.4H24.8M-18.8 -44.4H18.8M-13.8 -48.4H13.8 | fill none stroke gray-l8 1px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "2": "fill none stroke medium 1.5px butt round non-scaling-stroke"
+      },
+      "active 0": {},
+      "active 1": {
+        "5": "fill none stroke ink 1.1px round round non-scaling-stroke",
+        "6": "fill none stroke ink 1.4px round round non-scaling-stroke"
+      },
+      "no data": {}
+    },
+    "places": {
+      "top": "170 56 | 0 -1 1 0 1 55 | 1: top 15.5 1.5 | 2: top 31.5 1.5",
+      "right": "56 170 | -1 0 0 -1 55 169 | 1: left 1.5 154.5 | 2: left 1.5 138.5",
+      "bottom": "170 56 | 0 1 -1 0 169 1 | 1: bottom 154.5 54.5 | 2: bottom 138.5 54.5",
+      "left x2": "110 338 | 2 0 0 2 1 1 | 1: right 108 30 | 2: right 108 62",
+      "top x2": "338 110 | 0 -2 2 0 1 109 | 1: top 30 2 | 2: top 62 2"
+    }
+  },
+  "cold_trap": {
+    "size": "71.8 123.5",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "left 4.8 45.5",
+      "2": "bottom 43 118.8",
+      "3": "top 43 1.5"
+    },
+    "shapes": [
+      "transform=translate(42 64.5) path d=M-4.25 53.25L-4.25 47Q-4.25 42 -9.25 42L-19 42L-20.78 41.8L-22.47 41.21L-23.99 40.25L-25.25 38.99L-26.21 37.47L-26.8 35.78L-27 34L-27 -10.75Q-27 -15.75 -32 -15.75L-38.25 -15.75L-38.25 -24.25L-32 -24.25Q-27 -24.25 -27 -29.25L-27 -34L-26.8 -35.78L-26.21 -37.47L-25.25 -38.99L-23.99 -40.25L-22.47 -41.21L-20.78 -41.8L-19 -42L19 -42L20.78 -41.8L22.47 -41.21L23.99 -40.25L25.25 -38.99L26.21 -37.47L26.8 -35.78L27 -34L27 34L26.8 35.78L26.21 37.47L25.25 38.99L23.99 40.25L22.47 41.21L20.78 41.8L19 42L9.25 42Q4.25 42 4.25 47L4.25 53.25Z | fill gray-l1 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M-4.25 53.25L-4.25 47Q-4.25 42 -9.25 42L-19 42L-20.78 41.8L-22.47 41.21L-23.99 40.25L-25.25 38.99L-26.21 37.47L-26.8 35.78L-27 34L-27 -10.75Q-27 -15.75 -32 -15.75L-38.25 -15.75M-38.25 -24.25L-32 -24.25Q-27 -24.25 -27 -29.25L-27 -34L-26.8 -35.78L-26.21 -37.47L-25.25 -38.99L-23.99 -40.25L-22.47 -41.21L-20.78 -41.8L-19 -42L19 -42L20.78 -41.8L22.47 -41.21L23.99 -40.25L25.25 -38.99L26.21 -37.47L26.8 -35.78L27 -34L27 34L26.8 35.78L26.21 37.47L25.25 38.99L23.99 40.25L22.47 41.21L20.78 41.8L19 42L9.25 42Q4.25 42 4.25 47L4.25 53.25 | fill none stroke gray-l7 1.5px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) transform=translate(-38.25 -20) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) transform=translate(-38.25 -20) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) transform=translate(0 53.25) rotate(90) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) transform=translate(0 53.25) rotate(90) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M7 -22L8.78 -21.8L10.47 -21.21L11.99 -20.25L13.25 -18.99L14.21 -17.47L14.8 -15.78L15 -14L15 26L14.8 27.78L14.21 29.47L13.25 30.99L11.99 32.25L10.47 33.21L8.78 33.8L7 34L-7 34L-8.78 33.8L-10.47 33.21L-11.99 32.25L-13.25 30.99L-14.21 29.47L-14.8 27.78L-15 26L-15 -14L-14.8 -15.78L-14.21 -17.47L-13.25 -18.99L-11.99 -20.25L-10.47 -21.21L-8.78 -21.8L-7 -22Z | fill none stroke gray-l11 5px round round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M0 -21V-59 | fill none stroke symbol-display 12px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M0 -21V-59 | fill none stroke gray-l0 9px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M0 -21V-59 | fill none stroke symbol-display 9px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M7 -22L8.78 -21.8L10.47 -21.21L11.99 -20.25L13.25 -18.99L14.21 -17.47L14.8 -15.78L15 -14L15 26L14.8 27.78L14.21 29.47L13.25 30.99L11.99 32.25L10.47 33.21L8.78 33.8L7 34L-7 34L-8.78 33.8L-10.47 33.21L-11.99 32.25L-13.25 30.99L-14.21 29.47L-14.8 27.78L-15 26L-15 -14L-14.8 -15.78L-14.21 -17.47L-13.25 -18.99L-11.99 -20.25L-10.47 -21.21L-8.78 -21.8L-7 -22Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M7 -22L8.78 -21.8L10.47 -21.21L11.99 -20.25L13.25 -18.99L14.21 -17.47L14.8 -15.78L15 -14L15 26L14.8 27.78L14.21 29.47L13.25 30.99L11.99 32.25L10.47 33.21L8.78 33.8L7 34L-7 34L-8.78 33.8L-10.47 33.21L-11.99 32.25L-13.25 30.99L-14.21 29.47L-14.8 27.78L-15 26L-15 -14L-14.8 -15.78L-14.21 -17.47L-13.25 -18.99L-11.99 -20.25L-10.47 -21.21L-8.78 -21.8L-7 -22Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M15 -0.72L15 26L14.8 27.78L14.21 29.47L13.25 30.99L11.99 32.25L10.47 33.21L8.78 33.8L7 34L-7 34L-8.78 33.8L-10.47 33.21L-11.99 32.25L-13.25 30.99L-14.21 29.47L-14.8 27.78L-15 26L-15 -0.72Z | fill symbol-display at 0.3 stroke none non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M7 -22L8.78 -21.8L10.47 -21.21L11.99 -20.25L13.25 -18.99L14.21 -17.47L14.8 -15.78L15 -14L15 26L14.8 27.78L14.21 29.47L13.25 30.99L11.99 32.25L10.47 33.21L8.78 33.8L7 34L-7 34L-8.78 33.8L-10.47 33.21L-11.99 32.25L-13.25 30.99L-14.21 29.47L-14.8 27.78L-15 26L-15 -14L-14.8 -15.78L-14.21 -17.47L-13.25 -18.99L-11.99 -20.25L-10.47 -21.21L-8.78 -21.8L-7 -22ZM-15 -0.72H15 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M-10 -46H10A1 1 0 0 1 11 -45V-42.5A1 1 0 0 1 10 -41.5H-10A1 1 0 0 1 -11 -42.5V-45A1 1 0 0 1 -10 -46ZM-7.8 -64H7.8A1.2 1.2 0 0 1 9 -62.8V-61.2A1.2 1.2 0 0 1 7.8 -60H-7.8A1.2 1.2 0 0 1 -9 -61.2V-62.8A1.2 1.2 0 0 1 -7.8 -64Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M-9.8 -45.4H9.8M-7.8 -63.4H7.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(42 64.5) path d=M-5.5 -60V-58M5.5 -60V-58 | fill none stroke gray-l6 1.5px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "7": "fill none stroke medium 12px butt round non-scaling-stroke",
+        "9": "fill none stroke medium 9px butt round non-scaling-stroke",
+        "11": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "12": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "13": "fill none stroke medium 1.5px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "123.5 71.8 | 0 -1 1 0 1 71 | 1: bottom 45.5 67 | 2: right 118.8 28.8 | 3: left 1.5 28.8",
+      "right": "71.8 123.5 | -1 0 0 -1 71 123 | 1: right 67 78 | 2: top 28.8 4.8 | 3: bottom 28.8 122",
+      "bottom": "123.5 71.8 | 0 1 -1 0 123 1 | 1: top 78 4.8 | 2: left 4.8 43 | 3: right 122 43",
+      "left x2": "141.5 245 | 2 0 0 2 1 1 | 1: left 8.5 90 | 2: bottom 85 236.5 | 3: top 85 2",
+      "top x2": "245 141.5 | 0 -2 2 0 1 141 | 1: bottom 90 133 | 2: right 236.5 56.5 | 3: left 2 56.5"
+    }
+  },
+  "dewar": {
+    "size": "69.5 223.5",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "top 41.8 1.5",
+      "2": "top 27.8 1.5"
+    },
+    "shapes": [
+      "transform=translate(33.75 114.5) path d=M5.25 -96.76L5.25 -96.76Q5.25 -91.76 10.21 -91.16L11.05 -91.05L15.18 -90.15L19.03 -88.98L22.52 -87.56L25.6 -85.91L28.2 -84.07L30.27 -82.07L31.78 -79.95L32.69 -77.75L33 -75.5L33 75.5L32.69 77.75L31.78 79.95L30.27 82.07L28.2 84.07L25.6 85.91L22.52 87.56L19.03 88.98L15.18 90.15L11.05 91.05L6.71 91.65L2.25 91.96L-2.25 91.96L-6.71 91.65L-11.05 91.05L-15.18 90.15L-19.03 88.98L-22.52 87.56L-25.6 85.91L-28.2 84.07L-30.27 82.07L-31.78 79.95L-32.69 77.75L-33 75.5L-33 -75.5L-32.69 -77.75L-31.78 -79.95L-30.27 -82.07L-28.2 -84.07L-25.6 -85.91L-22.52 -87.56L-19.03 -88.98L-15.18 -90.15L-11.05 -91.05L-10.21 -91.16Q-5.25 -91.76 -5.25 -96.76L-5.25 -96.76Z | fill gray-l1 stroke none non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M5.25 -96.76L5.25 -96.76Q5.25 -91.76 10.21 -91.16L11.05 -91.05L15.18 -90.15L19.03 -88.98L22.52 -87.56L25.6 -85.91L28.2 -84.07L30.27 -82.07L31.78 -79.95L32.69 -77.75L33 -75.5L33 75.5L32.69 77.75L31.78 79.95L30.27 82.07L28.2 84.07L25.6 85.91L22.52 87.56L19.03 88.98L15.18 90.15L11.05 91.05L6.71 91.65L2.25 91.96L-2.25 91.96L-6.71 91.65L-11.05 91.05L-15.18 90.15L-19.03 88.98L-22.52 87.56L-25.6 85.91L-28.2 84.07L-30.27 82.07L-31.78 79.95L-32.69 77.75L-33 75.5L-33 -75.5L-32.69 -77.75L-31.78 -79.95L-30.27 -82.07L-28.2 -84.07L-25.6 -85.91L-22.52 -87.56L-19.03 -88.98L-15.18 -90.15L-11.05 -91.05L-10.21 -91.16Q-5.25 -91.76 -5.25 -96.76L-5.25 -96.76 | fill none stroke gray-l7 1.5px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M5.25 -104L5.25 -78.73Q5.25 -73.73 10.18 -72.93L11.96 -72.54L14.99 -71.62L17.75 -70.5L20.17 -69.2L22.21 -67.75L23.85 -66.18L25.04 -64.51L25.76 -62.77L26 -61L26 73L25.76 74.77L25.04 76.51L23.85 78.18L22.21 79.75L20.17 81.2L17.75 82.5L14.99 83.62L11.96 84.54L8.71 85.25L5.29 85.73L1.77 85.97L-1.77 85.97L-5.29 85.73L-8.71 85.25L-11.96 84.54L-14.99 83.62L-17.75 82.5L-20.17 81.2L-22.21 79.75L-23.85 78.18L-25.04 76.51L-25.76 74.77L-26 73L-26 -61L-25.76 -62.77L-25.04 -64.51L-23.85 -66.18L-22.21 -67.75L-20.17 -69.2L-17.75 -70.5L-14.99 -71.62L-11.96 -72.54L-10.18 -72.93Q-5.25 -73.73 -5.25 -78.73L-5.25 -104Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M5.25 -104L5.25 -78.73Q5.25 -73.73 10.18 -72.93L11.96 -72.54L14.99 -71.62L17.75 -70.5L20.17 -69.2L22.21 -67.75L23.85 -66.18L25.04 -64.51L25.76 -62.77L26 -61L26 73L25.76 74.77L25.04 76.51L23.85 78.18L22.21 79.75L20.17 81.2L17.75 82.5L14.99 83.62L11.96 84.54L8.71 85.25L5.29 85.73L1.77 85.97L-1.77 85.97L-5.29 85.73L-8.71 85.25L-11.96 84.54L-14.99 83.62L-17.75 82.5L-20.17 81.2L-22.21 79.75L-23.85 78.18L-25.04 76.51L-25.76 74.77L-26 73L-26 -61L-25.76 -62.77L-25.04 -64.51L-23.85 -66.18L-22.21 -67.75L-20.17 -69.2L-17.75 -70.5L-14.99 -71.62L-11.96 -72.54L-10.18 -72.93Q-5.25 -73.73 -5.25 -78.73L-5.25 -104Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M26 -16.4L26 73L25.76 74.77L25.04 76.51L23.85 78.18L22.21 79.75L20.17 81.2L17.75 82.5L14.99 83.62L11.96 84.54L8.71 85.25L5.29 85.73L1.77 85.97L-1.77 85.97L-5.29 85.73L-8.71 85.25L-11.96 84.54L-14.99 83.62L-17.75 82.5L-20.17 81.2L-22.21 79.75L-23.85 78.18L-25.04 76.51L-25.76 74.77L-26 73L-26 -16.4Z | fill symbol-display at 0.3 stroke none non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M5.25 -104L5.25 -78.73Q5.25 -73.73 10.18 -72.93L11.96 -72.54L14.99 -71.62L17.75 -70.5L20.17 -69.2L22.21 -67.75L23.85 -66.18L25.04 -64.51L25.76 -62.77L26 -61L26 73L25.76 74.77L25.04 76.51L23.85 78.18L22.21 79.75L20.17 81.2L17.75 82.5L14.99 83.62L11.96 84.54L8.71 85.25L5.29 85.73L1.77 85.97L-1.77 85.97L-5.29 85.73L-8.71 85.25L-11.96 84.54L-14.99 83.62L-17.75 82.5L-20.17 81.2L-22.21 79.75L-23.85 78.18L-25.04 76.51L-25.76 74.77L-26 73L-26 -61L-25.76 -62.77L-25.04 -64.51L-23.85 -66.18L-22.21 -67.75L-20.17 -69.2L-17.75 -70.5L-14.99 -71.62L-11.96 -72.54L-10.18 -72.93Q-5.25 -73.73 -5.25 -78.73L-5.25 -104M-26 -16.4H26 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M0 78V-106 | fill none stroke symbol-display 5px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M0 78V-106 | fill none stroke gray-l0 2px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M0 78V-106 | fill none stroke symbol-display 2px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M-12 -114H12A2 2 0 0 1 14 -112V-106A2 2 0 0 1 12 -104H-12A2 2 0 0 1 -14 -106V-112A2 2 0 0 1 -12 -114ZM-29 92H29A1 1 0 0 1 30 93V95A1 1 0 0 1 29 96H-29A1 1 0 0 1 -30 95V93A1 1 0 0 1 -29 92ZM-23.5 96H-18.5A0.5 0.5 0 0 1 -18 96.5V98.5A0.5 0.5 0 0 1 -18.5 99H-23.5A0.5 0.5 0 0 1 -24 98.5V96.5A0.5 0.5 0 0 1 -23.5 96ZM18.5 96H23.5A0.5 0.5 0 0 1 24 96.5V98.5A0.5 0.5 0 0 1 23.5 99H18.5A0.5 0.5 0 0 1 18 98.5V96.5A0.5 0.5 0 0 1 18.5 96Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M-12.8 -113.4H12.8M-28.8 92.6H28.8M-22.8 96.6H-19.2M19.2 96.6H22.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M-25 102.5A4 4 0 1 0 -17 102.5A4 4 0 1 0 -25 102.5ZM17 102.5A4 4 0 1 0 25 102.5A4 4 0 1 0 17 102.5Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(33.75 114.5) path d=M-22.2 102.5A1.2 1.2 0 1 0 -19.8 102.5A1.2 1.2 0 1 0 -22.2 102.5ZM19.8 102.5A1.2 1.2 0 1 0 22.2 102.5A1.2 1.2 0 1 0 19.8 102.5Z | fill gray-l8 stroke none non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "3": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "4": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "5": "fill none stroke medium 1.5px butt round non-scaling-stroke",
+        "6": "fill none stroke medium 5px butt round non-scaling-stroke",
+        "8": "fill none stroke medium 2px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "223.5 69.5 | 0 -1 1 0 1 69 | 1: left 1.5 27.8 | 2: left 1.5 41.8",
+      "right": "69.5 223.5 | -1 0 0 -1 69 223 | 1: bottom 27.8 222 | 2: bottom 41.8 222",
+      "bottom": "223.5 69.5 | 0 1 -1 0 223 1 | 1: right 222 41.8 | 2: right 222 27.8",
+      "left x2": "137 445 | 2 0 0 2 1 1 | 1: top 82.5 2 | 2: top 54.5 2",
+      "top x2": "445 137 | 0 -2 2 0 1 136 | 1: left 2 54.5 | 2: left 2 82.5"
+    }
+  },
+  "dilution_unit": {
+    "size": "65.3 234.8",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "top 23.8 20",
+      "2": "top 61.8 1"
+    },
+    "shapes": [
+      "transform=translate(30.75 24) path d=M-5.25 171L-5.25 171Q-5.25 176 -0.25 176L0.75 176Q5.75 176 5.75 171L5.75 171L10.25 171L10.25 171Q10.25 176 15.25 176.09L16.18 176.15L18.32 176.59L20.37 177.32L22.31 178.33L24.1 179.59L25.69 181.08L27.07 182.77L28.21 184.64L29.08 186.64L29.67 188.74L29.96 190.91L29.96 193.09L29.67 195.26L29.08 197.36L28.21 199.36L27.07 201.23L25.69 202.92L24.1 204.41L22.31 205.67L20.37 206.68L18.32 207.41L16.18 207.85L14 208L-14 208L-16.18 207.85L-18.32 207.41L-20.37 206.68L-22.31 205.67L-24.1 204.41L-25.69 202.92L-27.07 201.23L-28.21 199.36L-29.08 197.36L-29.67 195.26L-29.96 193.09L-29.96 190.91L-29.67 188.74L-29.08 186.64L-28.21 184.64L-27.07 182.77L-25.69 181.08L-24.1 179.59L-22.31 178.33L-20.37 177.32L-18.32 176.59L-16.18 176.15L-15.75 176.12Q-10.75 176 -10.75 171L-10.75 171Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-5.25 171L-5.25 171Q-5.25 176 -0.25 176L0.75 176Q5.75 176 5.75 171L5.75 171L10.25 171L10.25 171Q10.25 176 15.25 176.09L16.18 176.15L18.32 176.59L20.37 177.32L22.31 178.33L24.1 179.59L25.69 181.08L27.07 182.77L28.21 184.64L29.08 186.64L29.67 188.74L29.96 190.91L29.96 193.09L29.67 195.26L29.08 197.36L28.21 199.36L27.07 201.23L25.69 202.92L24.1 204.41L22.31 205.67L20.37 206.68L18.32 207.41L16.18 207.85L14 208L-14 208L-16.18 207.85L-18.32 207.41L-20.37 206.68L-22.31 205.67L-24.1 204.41L-25.69 202.92L-27.07 201.23L-28.21 199.36L-29.08 197.36L-29.67 195.26L-29.96 193.09L-29.96 190.91L-29.67 188.74L-29.08 186.64L-28.21 184.64L-27.07 182.77L-25.69 181.08L-24.1 179.59L-22.31 178.33L-20.37 177.32L-18.32 176.59L-16.18 176.15L-15.75 176.12Q-10.75 176 -10.75 171L-10.75 171Z | fill symbol-display at 0.3 stroke none non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-5.25 171L-5.25 171Q-5.25 176 -0.25 176L0.75 176Q5.75 176 5.75 171L5.75 171M10.25 171L10.25 171Q10.25 176 15.25 176.09L16.18 176.15L18.32 176.59L20.37 177.32L22.31 178.33L24.1 179.59L25.69 181.08L27.07 182.77L28.21 184.64L29.08 186.64L29.67 188.74L29.96 190.91L29.96 193.09L29.67 195.26L29.08 197.36L28.21 199.36L27.07 201.23L25.69 202.92L24.1 204.41L22.31 205.67L20.37 206.68L18.32 207.41L16.18 207.85L14 208L-14 208L-16.18 207.85L-18.32 207.41L-20.37 206.68L-22.31 205.67L-24.1 204.41L-25.69 202.92L-27.07 201.23L-28.21 199.36L-29.08 197.36L-29.67 195.26L-29.96 193.09L-29.96 190.91L-29.67 188.74L-29.08 186.64L-28.21 184.64L-27.07 182.77L-25.69 181.08L-24.1 179.59L-22.31 178.33L-20.37 177.32L-18.32 176.59L-16.18 176.15L-15.75 176.12Q-10.75 176 -10.75 171L-10.75 171 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M30 -24L30 38Q30 48 -2 48L-3.53 51L0.17 52L2.46 53L2.94 54L1.53 55L-1.53 56L-5.71 57L-10.29 58L-14.47 59L-17.53 60L-18.94 61L-18.46 62L-16.17 63L-12.47 64L-8 65L-3.53 66L0.17 67L2.46 68L2.94 69L1.53 70L-1.53 71L-5.71 72L-10.29 73L-14.47 74L-17.53 75L-18.94 76L-18.46 77L-16.17 78L-12.47 79L-8 80L-3.53 81L0.17 82L2.46 83L2.94 84L1.53 85L-1.53 86L-5.71 87L-10.29 88L-14.47 89L-17.53 90L-18.94 91L-18.46 92L-16.17 93L-12.47 94L-8 95L-3.53 96L0.17 97L2.46 98L2.94 99L1.53 100L-1.53 101L-5.71 102L-10.29 103L-14.47 104L-17.53 105L-18.94 106L-18.46 107L-16.17 108L-12.47 109L-8 110L-3.53 111L0.17 112L2.46 113L2.94 114L1.53 115L-1.53 116L-5.71 117L-10.29 118L-14.47 119L-17.53 120L-18.94 121L-18.46 122L-16.17 123L-12.47 124L-8 125L-3.53 126L0.17 127L2.46 128L2.94 129L1.53 130L-1.53 131L-5.71 132L-10.29 133L-14.47 134L-17.53 135L-18.94 136L-18.46 137L-16.17 138L-12.47 139L-8 140L-3.53 141L0.17 142L2.46 143L2.94 144L1.53 145L-1.53 146L-5.71 147L-10.29 148L-14.47 149L-17.53 150L-18.94 151L-18.46 152L-16.17 153L-12.47 154L-8 155L-3.53 156L0.17 157L2.46 158L2.94 159L1.53 160L-1.53 161L-5.71 162Q8 164 8 170L8 186 | fill none stroke symbol-display 6px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M30 -24L30 38Q30 48 -2 48L-3.53 51L0.17 52L2.46 53L2.94 54L1.53 55L-1.53 56L-5.71 57L-10.29 58L-14.47 59L-17.53 60L-18.94 61L-18.46 62L-16.17 63L-12.47 64L-8 65L-3.53 66L0.17 67L2.46 68L2.94 69L1.53 70L-1.53 71L-5.71 72L-10.29 73L-14.47 74L-17.53 75L-18.94 76L-18.46 77L-16.17 78L-12.47 79L-8 80L-3.53 81L0.17 82L2.46 83L2.94 84L1.53 85L-1.53 86L-5.71 87L-10.29 88L-14.47 89L-17.53 90L-18.94 91L-18.46 92L-16.17 93L-12.47 94L-8 95L-3.53 96L0.17 97L2.46 98L2.94 99L1.53 100L-1.53 101L-5.71 102L-10.29 103L-14.47 104L-17.53 105L-18.94 106L-18.46 107L-16.17 108L-12.47 109L-8 110L-3.53 111L0.17 112L2.46 113L2.94 114L1.53 115L-1.53 116L-5.71 117L-10.29 118L-14.47 119L-17.53 120L-18.94 121L-18.46 122L-16.17 123L-12.47 124L-8 125L-3.53 126L0.17 127L2.46 128L2.94 129L1.53 130L-1.53 131L-5.71 132L-10.29 133L-14.47 134L-17.53 135L-18.94 136L-18.46 137L-16.17 138L-12.47 139L-8 140L-3.53 141L0.17 142L2.46 143L2.94 144L1.53 145L-1.53 146L-5.71 147L-10.29 148L-14.47 149L-17.53 150L-18.94 151L-18.46 152L-16.17 153L-12.47 154L-8 155L-3.53 156L0.17 157L2.46 158L2.94 159L1.53 160L-1.53 161L-5.71 162Q8 164 8 170L8 186 | fill none stroke gray-l0 3px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M30 -24L30 38Q30 48 -2 48L-3.53 51L0.17 52L2.46 53L2.94 54L1.53 55L-1.53 56L-5.71 57L-10.29 58L-14.47 59L-17.53 60L-18.94 61L-18.46 62L-16.17 63L-12.47 64L-8 65L-3.53 66L0.17 67L2.46 68L2.94 69L1.53 70L-1.53 71L-5.71 72L-10.29 73L-14.47 74L-17.53 75L-18.94 76L-18.46 77L-16.17 78L-12.47 79L-8 80L-3.53 81L0.17 82L2.46 83L2.94 84L1.53 85L-1.53 86L-5.71 87L-10.29 88L-14.47 89L-17.53 90L-18.94 91L-18.46 92L-16.17 93L-12.47 94L-8 95L-3.53 96L0.17 97L2.46 98L2.94 99L1.53 100L-1.53 101L-5.71 102L-10.29 103L-14.47 104L-17.53 105L-18.94 106L-18.46 107L-16.17 108L-12.47 109L-8 110L-3.53 111L0.17 112L2.46 113L2.94 114L1.53 115L-1.53 116L-5.71 117L-10.29 118L-14.47 119L-17.53 120L-18.94 121L-18.46 122L-16.17 123L-12.47 124L-8 125L-3.53 126L0.17 127L2.46 128L2.94 129L1.53 130L-1.53 131L-5.71 132L-10.29 133L-14.47 134L-17.53 135L-18.94 136L-18.46 137L-16.17 138L-12.47 139L-8 140L-3.53 141L0.17 142L2.46 143L2.94 144L1.53 145L-1.53 146L-5.71 147L-10.29 148L-14.47 149L-17.53 150L-18.94 151L-18.46 152L-16.17 153L-12.47 154L-8 155L-3.53 156L0.17 157L2.46 158L2.94 159L1.53 160L-1.53 161L-5.71 162Q8 164 8 170L8 186 | fill none stroke symbol-display 3px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-8 201V34 | fill none stroke symbol-display 7px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-8 201V34 | fill none stroke gray-l0 4px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-8 201V34 | fill none stroke symbol-display 4px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-10.75 41L-10.75 41Q-10.75 36 -15.75 35.92L-16.78 35.8L-18.47 35.21L-19.99 34.25L-21.25 32.99L-22.21 31.47L-22.8 29.78L-23 28L-23 8L-22.8 6.22L-22.21 4.53L-21.25 3.01L-19.99 1.75L-18.47 0.79L-17.21 0.35Q-12.25 0 -12.25 -5L-12.25 -5L-3.75 -5L-3.75 -5Q-3.75 0 1.25 0L15 0L16.78 0.2L18.47 0.79L19.99 1.75L21.25 3.01L22.21 4.53L22.8 6.22L23 8L23 28L22.8 29.78L22.21 31.47L21.25 32.99L19.99 34.25L18.47 35.21L16.78 35.8L15 36L-0.25 36Q-5.25 36 -5.25 41L-5.25 41Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-10.75 41L-10.75 41Q-10.75 36 -15.75 35.92L-16.78 35.8L-18.47 35.21L-19.99 34.25L-21.25 32.99L-22.21 31.47L-22.8 29.78L-23 28L-23 8L-22.8 6.22L-22.21 4.53L-21.25 3.01L-19.99 1.75L-18.47 0.79L-17.21 0.35Q-12.25 0 -12.25 -5L-12.25 -5L-3.75 -5L-3.75 -5Q-3.75 0 1.25 0L15 0L16.78 0.2L18.47 0.79L19.99 1.75L21.25 3.01L22.21 4.53L22.8 6.22L23 8L23 28L22.8 29.78L22.21 31.47L21.25 32.99L19.99 34.25L18.47 35.21L16.78 35.8L15 36L-0.25 36Q-5.25 36 -5.25 41L-5.25 41Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-10.75 41L-10.75 41L-11.06 38.81L-12 37.23L-13.56 36.27L-15.75 35.92L-16.78 35.8L-18.47 35.21L-19.99 34.25L-21.25 32.99L-22.21 31.47L-22.8 29.78L-23 28L-23 20.88L23 20.88L23 28L22.8 29.78L22.21 31.47L21.25 32.99L19.99 34.25L18.47 35.21L16.78 35.8L15 36L-0.25 36L-2.44 36.31L-4 37.25L-4.94 38.81L-5.25 41L-5.25 41Z | fill symbol-display at 0.3 stroke none non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-10.75 41L-10.75 41Q-10.75 36 -15.75 35.92L-16.78 35.8L-18.47 35.21L-19.99 34.25L-21.25 32.99L-22.21 31.47L-22.8 29.78L-23 28L-23 8L-22.8 6.22L-22.21 4.53L-21.25 3.01L-19.99 1.75L-18.47 0.79L-17.21 0.35Q-12.25 0 -12.25 -5L-12.25 -5M-3.75 -5L-3.75 -5Q-3.75 0 1.25 0L15 0L16.78 0.2L18.47 0.79L19.99 1.75L21.25 3.01L22.21 4.53L22.8 6.22L23 8L23 28L22.8 29.78L22.21 31.47L21.25 32.99L19.99 34.25L18.47 35.21L16.78 35.8L15 36L-0.25 36Q-5.25 36 -5.25 41L-5.25 41M-23 20.88H23 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M4 30L8.67 27.6L13.33 32.4L18 30 | fill none stroke gray-l9 1.2px round round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M24 10H26.5A1 1 0 0 1 27.5 11V13A1 1 0 0 1 26.5 14H24A1 1 0 0 1 23 13V11A1 1 0 0 1 24 10Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M24.2 10.6H26.3 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(30.75 24) path d=M-28.33 190H28.33 | fill none stroke symbol-display 1.2px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "2": "fill none stroke medium 1.5px butt round non-scaling-stroke",
+        "3": "fill none stroke medium 6px butt round non-scaling-stroke",
+        "5": "fill none stroke medium 3px butt round non-scaling-stroke",
+        "6": "fill none stroke medium 7px butt round non-scaling-stroke",
+        "8": "fill none stroke medium 4px butt round non-scaling-stroke",
+        "10": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "11": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "12": "fill none stroke medium 1.5px butt round non-scaling-stroke",
+        "16": "fill none stroke medium 1.2px round round non-scaling-stroke"
+      },
+      "active 0": {},
+      "active 1": {
+        "13": "fill none stroke ink 1.2px round round non-scaling-stroke"
+      },
+      "no data": {}
+    },
+    "places": {
+      "top": "234.8 65.3 | 0 -1 1 0 1 64 | 1: left 20 41.5 | 2: left 1 3.5",
+      "right": "65.3 234.8 | -1 0 0 -1 64 234 | 1: bottom 41.5 214.8 | 2: bottom 3.5 233.8",
+      "bottom": "234.8 65.3 | 0 1 -1 0 234 1 | 1: right 214.8 23.8 | 2: right 233.8 61.8",
+      "left x2": "128.5 467.5 | 2 0 0 2 1 1 | 1: top 46.5 39 | 2: top 122.5 1",
+      "top x2": "467.5 128.5 | 0 -2 2 0 1 128 | 1: left 39 82 | 2: left 1 6"
+    }
+  },
+  "heat_switch": {
+    "size": "87 93",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "right 85.5 46.5"
+    },
+    "shapes": [
+      "transform=translate(42.5 45.5) path d=M-10 -30H10V30H-10Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M-10 -30H10V30H-10Z | fill symbol-display at 0.3 stroke none non-scaling-stroke hidden",
+      "transform=translate(42.5 45.5) path d=M-6.5 -30V9M0 -30V9M6.5 -30V9M-3.25 30V-9M3.25 30V-9M-10 -30V30M10 -30V30 | fill none stroke gray-l9 1.5px butt round non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M-40.5 -45H40.5A1.5 1.5 0 0 1 42 -43.5V-39.5A1.5 1.5 0 0 1 40.5 -38H-40.5A1.5 1.5 0 0 1 -42 -39.5V-43.5A1.5 1.5 0 0 1 -40.5 -45ZM-40.5 38H40.5A1.5 1.5 0 0 1 42 39.5V43.5A1.5 1.5 0 0 1 40.5 45H-40.5A1.5 1.5 0 0 1 -42 43.5V39.5A1.5 1.5 0 0 1 -40.5 38ZM-10.8 -38H10.8A1.2 1.2 0 0 1 12 -36.8V-31.2A1.2 1.2 0 0 1 10.8 -30H-10.8A1.2 1.2 0 0 1 -12 -31.2V-36.8A1.2 1.2 0 0 1 -10.8 -38ZM-10.8 30H10.8A1.2 1.2 0 0 1 12 31.2V36.8A1.2 1.2 0 0 1 10.8 38H-10.8A1.2 1.2 0 0 1 -12 36.8V31.2A1.2 1.2 0 0 1 -10.8 30ZM35.2 -6H40.8A1.2 1.2 0 0 1 42 -4.8V4.8A1.2 1.2 0 0 1 40.8 6H35.2A1.2 1.2 0 0 1 34 4.8V-4.8A1.2 1.2 0 0 1 35.2 -6Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M-40.8 -44.4H40.8M-40.8 38.6H40.8M-10.8 -37.4H10.8M-10.8 30.6H10.8M35.2 -5.4H40.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M10 0H22 | fill none stroke symbol-display 2.4px butt round non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M25 -10H31A3 3 0 0 1 34 -7V7A3 3 0 0 1 31 10H25A3 3 0 0 1 22 7V-7A3 3 0 0 1 25 -10Z | fill gray-l0 stroke gray-l9 1.1px butt round non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M25 -5H31M25 -1.7H31M25 1.7H31M25 5H31 | fill none stroke gray-l7 1.2px round round dash 1px, 1.4px non-scaling-stroke",
+      "transform=translate(42.5 45.5) path d=M36.5 -4L39.5 -2.7L36.5 -1.3L39.5 0L36.5 1.3L39.5 2.7L36.5 4 | fill none stroke gray-l9 1px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium at 0.3 stroke none non-scaling-stroke hidden",
+        "5": "fill none stroke medium 2.4px butt round non-scaling-stroke"
+      },
+      "active 0": {},
+      "active 1": {
+        "1": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "8": "fill none stroke ink 1px round round non-scaling-stroke"
+      },
+      "no data": {}
+    },
+    "places": {
+      "top": "93 87 | 0 -1 1 0 1 86 | 1: top 46.5 1.5",
+      "right": "87 93 | -1 0 0 -1 86 92 | 1: left 1.5 46.5",
+      "bottom": "93 87 | 0 1 -1 0 92 1 | 1: bottom 46.5 85.5",
+      "left x2": "172 184 | 2 0 0 2 1 1 | 1: right 170 92",
+      "top x2": "184 172 | 0 -2 2 0 1 171 | 1: top 92 2"
+    }
+  },
+  "phase_separator": {
+    "size": "67.8 111.7",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "left 1 61.8",
+      "2": "bottom 36 110.6",
+      "3": "top 36 1"
+    },
+    "shapes": [
+      "transform=translate(35 54.81) path d=M4.25 -54.81L4.25 -54.81Q4.25 -49.81 9.22 -49.25L10.05 -49.13L13.8 -48.32L17.3 -47.25L20.48 -45.96L23.27 -44.47L25.63 -42.79L27.52 -40.98L28.89 -39.05L29.72 -37.04L30 -35L30 35L29.72 37.04L28.89 39.05L27.52 40.98L25.63 42.79L23.27 44.47L20.48 45.96L17.3 47.25L13.8 48.32L10.05 49.13L9.22 49.25Q4.25 49.81 4.25 54.81L4.25 54.81L-4.25 54.81L-4.25 54.81Q-4.25 49.81 -9.22 49.25L-10.05 49.13L-13.8 48.32L-17.3 47.25L-20.48 45.96L-23.27 44.47L-25.63 42.79L-27.52 40.98L-28.89 39.05L-29.72 37.04L-30 35L-30 15.25Q-30 10.25 -35 10.25L-35 10.25L-35 1.75L-35 1.75Q-30 1.75 -30 -3.25L-30 -35L-29.72 -37.04L-28.89 -39.05L-27.52 -40.98L-25.63 -42.79L-23.27 -44.47L-20.48 -45.96L-17.3 -47.25L-13.8 -48.32L-10.05 -49.13L-9.22 -49.25Q-4.25 -49.81 -4.25 -54.81L-4.25 -54.81Z | fill gray-l1 stroke none non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M4.25 -54.81L4.25 -54.81Q4.25 -49.81 9.22 -49.25L10.05 -49.13L13.8 -48.32L17.3 -47.25L20.48 -45.96L23.27 -44.47L25.63 -42.79L27.52 -40.98L28.89 -39.05L29.72 -37.04L30 -35L30 35L29.72 37.04L28.89 39.05L27.52 40.98L25.63 42.79L23.27 44.47L20.48 45.96L17.3 47.25L13.8 48.32L10.05 49.13L9.22 49.25Q4.25 49.81 4.25 54.81L4.25 54.81M-4.25 54.81L-4.25 54.81Q-4.25 49.81 -9.22 49.25L-10.05 49.13L-13.8 48.32L-17.3 47.25L-20.48 45.96L-23.27 44.47L-25.63 42.79L-27.52 40.98L-28.89 39.05L-29.72 37.04L-30 35L-30 15.25Q-30 10.25 -35 10.25L-35 10.25M-35 1.75L-35 1.75Q-30 1.75 -30 -3.25L-30 -35L-29.72 -37.04L-28.89 -39.05L-27.52 -40.98L-25.63 -42.79L-23.27 -44.47L-20.48 -45.96L-17.3 -47.25L-13.8 -48.32L-10.05 -49.13L-9.22 -49.25Q-4.25 -49.81 -4.25 -54.81L-4.25 -54.81 | fill none stroke gray-l7 1.5px butt round non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M4.25 -54.81L4.25 -45.79Q4.25 -40.79 9.18 -39.97L10.12 -39.77L12.69 -38.99L15.02 -38.04L17.07 -36.94L18.8 -35.72L20.18 -34.38L21.18 -32.97L21.8 -31.5L22 -30L22 30L21.8 31.5L21.18 32.97L20.18 34.38L18.8 35.72L17.07 36.94L15.02 38.04L12.69 38.99L10.12 39.77L9.18 39.97Q4.25 40.79 4.25 45.79L4.25 54.81L-4.25 54.81L-4.25 45.79Q-4.25 40.79 -9.18 39.97L-10.12 39.77L-12.69 38.99L-15.02 38.04L-17.07 36.94L-18.8 35.72L-20.18 34.38L-21.18 32.97L-21.8 31.5L-22 30L-22 15.25Q-22 10.25 -27 10.25L-35 10.25L-35 1.75L-27 1.75Q-22 1.75 -22 -3.25L-22 -30L-21.8 -31.5L-21.18 -32.97L-20.18 -34.38L-18.8 -35.72L-17.07 -36.94L-15.02 -38.04L-12.69 -38.99L-10.12 -39.77L-9.18 -39.97Q-4.25 -40.79 -4.25 -45.79L-4.25 -54.81Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M4.25 -54.81L4.25 -45.79Q4.25 -40.79 9.18 -39.97L10.12 -39.77L12.69 -38.99L15.02 -38.04L17.07 -36.94L18.8 -35.72L20.18 -34.38L21.18 -32.97L21.8 -31.5L22 -30L22 30L21.8 31.5L21.18 32.97L20.18 34.38L18.8 35.72L17.07 36.94L15.02 38.04L12.69 38.99L10.12 39.77L9.18 39.97Q4.25 40.79 4.25 45.79L4.25 54.81L-4.25 54.81L-4.25 45.79Q-4.25 40.79 -9.18 39.97L-10.12 39.77L-12.69 38.99L-15.02 38.04L-17.07 36.94L-18.8 35.72L-20.18 34.38L-21.18 32.97L-21.8 31.5L-22 30L-22 15.25Q-22 10.25 -27 10.25L-35 10.25L-35 1.75L-27 1.75Q-22 1.75 -22 -3.25L-22 -30L-21.8 -31.5L-21.18 -32.97L-20.18 -34.38L-18.8 -35.72L-17.07 -36.94L-15.02 -38.04L-12.69 -38.99L-10.12 -39.77L-9.18 -39.97Q-4.25 -40.79 -4.25 -45.79L-4.25 -54.81Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M22 -1.64L22 30L21.8 31.5L21.18 32.97L20.18 34.38L18.8 35.72L17.07 36.94L15.02 38.04L12.69 38.99L10.12 39.77L9.18 39.97L7.02 40.64L5.48 41.83L4.56 43.55L4.25 45.79L4.25 54.81L-4.25 54.81L-4.25 45.79L-4.56 43.55L-5.48 41.83L-7.02 40.64L-9.18 39.97L-10.12 39.77L-12.69 38.99L-15.02 38.04L-17.07 36.94L-18.8 35.72L-20.18 34.38L-21.18 32.97L-21.8 31.5L-22 30L-22 15.25L-22.31 13.06L-23.25 11.5L-24.81 10.56L-27 10.25L-35 10.25L-35 1.75L-27 1.75L-24.81 1.44L-23.25 0.5L-22.31 -1.06L-22.23 -1.64Z | fill symbol-display at 0.3 stroke none non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M4.25 -54.81L4.25 -45.79Q4.25 -40.79 9.18 -39.97L10.12 -39.77L12.69 -38.99L15.02 -38.04L17.07 -36.94L18.8 -35.72L20.18 -34.38L21.18 -32.97L21.8 -31.5L22 -30L22 30L21.8 31.5L21.18 32.97L20.18 34.38L18.8 35.72L17.07 36.94L15.02 38.04L12.69 38.99L10.12 39.77L9.18 39.97Q4.25 40.79 4.25 45.79L4.25 54.81M-4.25 54.81L-4.25 45.79Q-4.25 40.79 -9.18 39.97L-10.12 39.77L-12.69 38.99L-15.02 38.04L-17.07 36.94L-18.8 35.72L-20.18 34.38L-21.18 32.97L-21.8 31.5L-22 30L-22 15.25Q-22 10.25 -27 10.25L-35 10.25M-35 1.75L-27 1.75Q-22 1.75 -22 -3.25L-22 -30L-21.8 -31.5L-21.18 -32.97L-20.18 -34.38L-18.8 -35.72L-17.07 -36.94L-15.02 -38.04L-12.69 -38.99L-10.12 -39.77L-9.18 -39.97Q-4.25 -40.79 -4.25 -45.79L-4.25 -54.81M-22.23 -1.64H22 | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M0 -8.64V-32 | fill none stroke gray-l9 1.4px round round non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M-4.5 -34H4.5A1 1 0 0 1 5.5 -33V-32.4A1 1 0 0 1 4.5 -31.4H-4.5A1 1 0 0 1 -5.5 -32.4V-33A1 1 0 0 1 -4.5 -34Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M-4.3 -33.4H4.3 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(35 54.81) path d=M-5.5 -3.64A5.5 5.5 0 1 0 5.5 -3.64A5.5 5.5 0 1 0 -5.5 -3.64Z | fill gray-l4 stroke gray-l8 1px butt round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "3": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "4": "fill medium at 0.3 stroke none non-scaling-stroke",
+        "5": "fill none stroke medium 1.5px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "111.7 67.8 | 0 -1 1 0 1 67 | 1: bottom 61.8 66.8 | 2: right 110.6 31.8 | 3: left 1 31.8",
+      "right": "67.8 111.7 | -1 0 0 -1 67 111 | 1: right 66.8 49.8 | 2: top 31.8 1 | 3: bottom 31.8 110.7",
+      "bottom": "111.7 67.8 | 0 1 -1 0 111 1 | 1: top 49.8 1 | 2: left 1 36 | 3: right 110.7 36",
+      "left x2": "133.5 221.3 | 2 0 0 2 1 1 | 1: left 1 122.6 | 2: bottom 71 220.3 | 3: top 71 1",
+      "top x2": "221.3 133.5 | 0 -2 2 0 1 133 | 1: bottom 122.6 132.5 | 2: right 220.3 62.5 | 3: left 1 62.5"
+    }
+  },
+  "radiation_shield": {
+    "size": "159.4 148.7",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "left 1 4",
+      "2": "right 158.4 4"
+    },
+    "shapes": [
+      "transform=translate(78.7 77) path d=M-78.7 -74L-69.7 -74Q-60.7 -74 -60.7 -64L-60.7 56.7Q-60.7 66.7 -50.7 66.7L50.7 66.7Q60.7 66.7 60.7 56.7L60.7 -64Q60.7 -74 69.7 -74L78.7 -74 | fill none stroke symbol-display 6px butt round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-78.7 -74L-69.7 -74Q-60.7 -74 -60.7 -64L-60.7 56.7Q-60.7 66.7 -50.7 66.7L50.7 66.7Q60.7 66.7 60.7 56.7L60.7 -64Q60.7 -74 69.7 -74L78.7 -74 | fill none stroke gray-l0 3px butt round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-78.7 -74L-69.7 -74Q-60.7 -74 -60.7 -64L-60.7 56.7Q-60.7 66.7 -50.7 66.7L50.7 66.7Q60.7 66.7 60.7 56.7L60.7 -64Q60.7 -74 69.7 -74L78.7 -74 | fill none stroke symbol-display 3px butt round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-56 -52V52Q-56 62 -46 62H46Q56 62 56 52V-52 | fill none stroke gray-l6 3.6px round round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-56 -52V52Q-56 62 -46 62H46Q56 62 56 52V-52 | fill none stroke gray-l4 1.6px round round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-55.5 -58H55.5A1.5 1.5 0 0 1 57 -56.5V-52.5A1.5 1.5 0 0 1 55.5 -51H-55.5A1.5 1.5 0 0 1 -57 -52.5V-56.5A1.5 1.5 0 0 1 -55.5 -58Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(78.7 77) path d=M-55.8 -57.4H55.8 | fill none stroke gray-l8 1px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "0": "fill none stroke medium 6px butt round non-scaling-stroke",
+        "2": "fill none stroke medium 3px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "148.7 159.4 | 0 -1 1 0 1 158 | 1: bottom 4 158.4 | 2: top 4 1",
+      "right": "159.4 148.7 | -1 0 0 -1 158 148 | 1: right 158.4 144.7 | 2: left 1 144.7",
+      "bottom": "148.7 159.4 | 0 1 -1 0 148 1 | 1: top 144.7 1 | 2: bottom 144.7 158.4",
+      "left x2": "316.8 295.4 | 2 0 0 2 1 1 | 1: left 1 7 | 2: right 315.8 7",
+      "top x2": "295.4 316.8 | 0 -2 2 0 1 316 | 1: bottom 7 315.8 | 2: top 7 1"
+    }
+  },
+  "superconducting_magnet": {
+    "size": "95 126",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "top 23.5 15.5",
+      "2": "top 71.5 15.5"
+    },
+    "shapes": [
+      "transform=translate(46.5 66.5) path d=M-6 -46C-6 -70 -46 -54 -46 0C-46 54 -6 70 -6 46M6 -46C6 -70 46 -54 46 0C46 54 6 70 6 46M-6 -46V46M6 -46V46 | fill none stroke gray-l11 1px round round dash 2px, 3px non-scaling-stroke hidden",
+      "transform=translate(46.5 66.5) path d=M-32.5 -40H-12.5A1.5 1.5 0 0 1 -11 -38.5V38.5A1.5 1.5 0 0 1 -12.5 40H-32.5A1.5 1.5 0 0 1 -34 38.5V-38.5A1.5 1.5 0 0 1 -32.5 -40ZM12.5 -40H32.5A1.5 1.5 0 0 1 34 -38.5V38.5A1.5 1.5 0 0 1 32.5 40H12.5A1.5 1.5 0 0 1 11 38.5V-38.5A1.5 1.5 0 0 1 12.5 -40Z | fill gray-l4 stroke none non-scaling-stroke",
+      "transform=translate(46.5 66.5) path d=M20 -40L34 -33M11 -39.5L34 -28M11 -34.5L34 -23M11 -29.5L34 -18M-20 -40L-11 -35.5M11 -24.5L34 -13M-30 -40L-11 -30.5M11 -19.5L34 -8M-34 -37L-11 -25.5M11 -14.5L34 -3M-34 -32L-11 -20.5M11 -9.5L34 2M-34 -27L-11 -15.5M11 -4.5L34 7M-34 -22L-11 -10.5M11 0.5L34 12M-34 -17L-11 -5.5M11 5.5L34 17M-34 -12L-11 -0.5M11 10.5L34 22M-34 -7L-11 4.5M11 15.5L34 27M-34 -2L-11 9.5M11 20.5L34 32M-34 3L-11 14.5M11 25.5L34 37M-34 8L-11 19.5M11 30.5L30 40M-34 13L-11 24.5M11 35.5L20 40M-34 18L-11 29.5M-34 23L-11 34.5M-34 28L-11 39.5M-34 33L-20 40M-34 38L-30 40M-32.5 -40H-12.5A1.5 1.5 0 0 1 -11 -38.5V38.5A1.5 1.5 0 0 1 -12.5 40H-32.5A1.5 1.5 0 0 1 -34 38.5V-38.5A1.5 1.5 0 0 1 -32.5 -40ZM12.5 -40H32.5A1.5 1.5 0 0 1 34 -38.5V38.5A1.5 1.5 0 0 1 32.5 40H12.5A1.5 1.5 0 0 1 11 38.5V-38.5A1.5 1.5 0 0 1 12.5 -40Z | fill none stroke gray-l6 1px round round non-scaling-stroke",
+      "transform=translate(46.5 66.5) path d=M-36 -44H-12A1 1 0 0 1 -11 -43V-41A1 1 0 0 1 -12 -40H-36A1 1 0 0 1 -37 -41V-43A1 1 0 0 1 -36 -44ZM12 -44H36A1 1 0 0 1 37 -43V-41A1 1 0 0 1 36 -40H12A1 1 0 0 1 11 -41V-43A1 1 0 0 1 12 -44ZM-36 40H-12A1 1 0 0 1 -11 41V43A1 1 0 0 1 -12 44H-36A1 1 0 0 1 -37 43V41A1 1 0 0 1 -36 40ZM12 40H36A1 1 0 0 1 37 41V43A1 1 0 0 1 36 44H12A1 1 0 0 1 11 43V41A1 1 0 0 1 12 40ZM-26 -52H-22A1 1 0 0 1 -21 -51V-45A1 1 0 0 1 -22 -44H-26A1 1 0 0 1 -27 -45V-51A1 1 0 0 1 -26 -52ZM22 -52H26A1 1 0 0 1 27 -51V-45A1 1 0 0 1 26 -44H22A1 1 0 0 1 21 -45V-51A1 1 0 0 1 22 -52ZM-7 -66H7A2 2 0 0 1 9 -64V-59A2 2 0 0 1 7 -57H-7A2 2 0 0 1 -9 -59V-64A2 2 0 0 1 -7 -66Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(46.5 66.5) path d=M-35.8 -43.4H-12.2M12.2 -43.4H35.8M-35.8 40.6H-12.2M12.2 40.6H35.8M-25.8 -51.4H-22.2M22.2 -51.4H25.8M-7.8 -65.4H7.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(46.5 66.5) path d=M-6 -61.5L-2 -63.5L2 -59.5L6 -61.5 | fill none stroke gray-l9 1.2px round round non-scaling-stroke",
+      "transform=translate(46.5 66.5) path d=M-24 -61.5H-9M9 -61.5H24 | fill none stroke gray-l9 1.5px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {},
+      "active 0": {},
+      "active 1": {
+        "0": "fill none stroke gray-l11 1px round round dash 2px, 3px non-scaling-stroke",
+        "5": "fill none stroke ink 1.2px round round non-scaling-stroke"
+      },
+      "no data": {}
+    },
+    "places": {
+      "top": "126 95 | 0 -1 1 0 1 94 | 1: left 15.5 71.5 | 2: left 15.5 23.5",
+      "right": "95 126 | -1 0 0 -1 94 125 | 1: bottom 71.5 110.5 | 2: bottom 23.5 110.5",
+      "bottom": "126 95 | 0 1 -1 0 125 1 | 1: right 110.5 23.5 | 2: right 110.5 71.5",
+      "left x2": "188 250 | 2 0 0 2 1 1 | 1: top 46 30 | 2: top 142 30",
+      "top x2": "250 188 | 0 -2 2 0 1 187 | 1: left 30 142 | 2: left 30 46"
+    }
+  },
+  "temperature_stage": {
+    "size": "173 66.5",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "bottom 46.5 64",
+      "2": "bottom 117.5 65"
+    },
+    "shapes": [
+      "transform=translate(85.5 52.5) path d=M-76 -52H-74A0.6 0.6 0 0 1 -73.4 -51.4V-3.6A0.6 0.6 0 0 1 -74 -3H-76A0.6 0.6 0 0 1 -76.6 -3.6V-51.4A0.6 0.6 0 0 1 -76 -52ZM74 -52H76A0.6 0.6 0 0 1 76.6 -51.4V-3.6A0.6 0.6 0 0 1 76 -3H74A0.6 0.6 0 0 1 73.4 -3.6V-51.4A0.6 0.6 0 0 1 74 -52Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(85.5 52.5) path d=M-75.4 -51.4H-74.6M74.6 -51.4H75.4 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(85.5 52.5) path d=M-83.5 -3.5H83.5A1.5 1.5 0 0 1 85 -2V2A1.5 1.5 0 0 1 83.5 3.5H-83.5A1.5 1.5 0 0 1 -85 2V-2A1.5 1.5 0 0 1 -83.5 -3.5ZM-45 3.5H-35A1 1 0 0 1 -34 4.5V9.5A1 1 0 0 1 -35 10.5H-45A1 1 0 0 1 -46 9.5V4.5A1 1 0 0 1 -45 3.5ZM17.5 3.5H44.5A1.5 1.5 0 0 1 46 5V10A1.5 1.5 0 0 1 44.5 11.5H17.5A1.5 1.5 0 0 1 16 10V5A1.5 1.5 0 0 1 17.5 3.5Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(85.5 52.5) path d=M-83.8 -2.9H83.8M-44.8 4.1H-35.2M17.2 4.1H44.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(85.5 52.5) path d=M-41.4 7A1.4 1.4 0 1 0 -38.6 7A1.4 1.4 0 1 0 -41.4 7Z | fill gray-l9 stroke none non-scaling-stroke",
+      "transform=translate(85.5 52.5) path d=M19 7.5L23.8 5.5L28.6 9.5L33.4 5.5L38.2 9.5L43 7.5 | fill none stroke gray-l9 1.2px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {},
+      "active 0": {},
+      "active 1": {
+        "5": "fill none stroke ink 1.2px round round non-scaling-stroke"
+      },
+      "no data": {}
+    },
+    "places": {
+      "top": "66.5 173 | 0 -1 1 0 1 172 | 1: right 64 126.5 | 2: right 65 55.5",
+      "right": "173 66.5 | -1 0 0 -1 172 66 | 1: top 126.5 2.5 | 2: top 55.5 1.5",
+      "bottom": "66.5 173 | 0 1 -1 0 66 1 | 1: left 2.5 46.5 | 2: left 1.5 117.5",
+      "left x2": "344 131 | 2 0 0 2 1 1 | 1: bottom 92 127 | 2: bottom 234 129",
+      "top x2": "131 344 | 0 -2 2 0 1 343 | 1: right 127 252 | 2: right 129 110"
+    }
+  }
+}

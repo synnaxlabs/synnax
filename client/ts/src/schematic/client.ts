@@ -15,7 +15,7 @@ import { actions } from "@/actions";
 import { group } from "@/group";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
+import { compact, createOf, encode, kindOf, reduceAll } from "@/schematic/actions";
 import {
   type Action,
   dispatchReqZ,
@@ -120,6 +120,7 @@ export class Client extends actions.Retriever<
       ),
       encode,
       kindOf,
+      compact,
       createOf,
     });
     cache.listen(dispatcher.listener(SET_CHANNEL_NAME, scopedActionZ));

@@ -10,6 +10,7 @@
 import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
+import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -414,25 +415,31 @@ Spec struct {
 }
 
 Symbol struct {
-    key   Key = create {
+    key     Key = create {
         @doc value "is the unique identifier for this symbol."
         @key
     }
-    name  string         {
+    name    string         {
         @doc value    "is a human-readable name for the symbol."
         @index sorted
         @search
     }
-    data  Spec           {
+    data    Spec           {
         @doc value "is the complete symbol specification."
     }
-    group group.Key?     {
+    group   group.Key?     {
         @doc value     "is the group the symbol sits in, if any."
         @group scope   schematic_symbol
+        @group tiered
         @ref kind      place
         @ref on_delete detach
     }
-    uses  resource.ID[]? {
+    project project.Key?   {
+        @doc value     "is the project that holds the symbol. Absent when Core-wide."
+        @ref kind      place
+        @ref on_delete cascade
+    }
+    uses    resource.ID[]? {
         @doc value     """
             are the schematics that use the symbol and that the caller can read, filled
             only when a retrieve request asks for them.
@@ -487,11 +494,14 @@ Builtin struct {
 
 Where filter Symbol {
     key
-    groups  group.Key[] {
+    groups   group.Key[]   {
         @doc value "matches the symbols in any of the given groups."
     }
-    grouped bool        {
+    grouped  bool          {
         @doc value "matches the symbols in a group, or in no group when false."
+    }
+    projects project.Key[] {
+        @doc value "matches the symbols in any of the given projects."
     }
 
     @doc value         "is a filter that selects schematic symbols."

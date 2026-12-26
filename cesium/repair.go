@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/names"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -190,7 +191,7 @@ type RepairExtent struct {
 
 // Filename returns the name of the segment file of r in the root before the repair.
 func (r RepairExtent) Filename() string {
-	return dataFileName(r.Key, r.Segment, r.file)
+	return names.Data(r.Key, r.Segment, r.file)
 }
 
 // RepairFile is a segment file that a repair lists, or a version 0 segment in an old
@@ -212,7 +213,7 @@ type RepairFile struct {
 
 // Filename returns the name of the file of f in the root before the repair.
 func (f RepairFile) Filename() string {
-	return dataFileName(f.Key, f.Segment, f.file)
+	return names.Data(f.Key, f.Segment, f.file)
 }
 
 // RepairSegment is a segment that a repair lists.
@@ -226,7 +227,7 @@ type RepairSegment struct {
 
 // Filename returns the name of the file of s in the root before the repair.
 func (s RepairSegment) Filename() string {
-	return dataFileName(s.Key, s.Segment, s.file)
+	return names.Data(s.Key, s.Segment, s.file)
 }
 
 // RepairRecord is a record of a log that a repair lists.
