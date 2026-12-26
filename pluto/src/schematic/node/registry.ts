@@ -13,14 +13,13 @@ import type { z } from "zod";
 
 import {
   BUILTINS,
-  dropUnusedDimensions,
-  fixedEnds,
-  type Inside,
-  labelInside,
-  NAMES,
-  PARTS,
+  definitionOf,
+  DEFINITIONS,
+  dropUnusedSettings,
+  ownsEnds,
 } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
+import type { Custom } from "@/schematic/node/common/custom";
 import { Handle } from "@/schematic/node/common/handle";
 import { Label } from "@/schematic/node/common/label";
 import { Places } from "@/schematic/node/common/places";
@@ -146,14 +145,17 @@ export const followName = (name: string, from?: string, to?: string): string =>
  * @returns the name that a new node of the built-in symbol takes, or undefined if no
  * built-in has the name.
  */
-export const builtinLabel = (name: string): string | undefined =>
-  NAMES.get(name)?.label;
+export const builtinLabel = (name: string): string | undefined => {
+  const definition = DEFINITIONS.get(name);
+  return definition?.label ?? definition?.name;
+};
 
 /**
  * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
  * no built-in has the name.
  */
-export const builtinName = (name: string): string | undefined => NAMES.get(name)?.name;
+export const builtinName = (name: string): string | undefined =>
+  DEFINITIONS.get(name)?.name;
 
 /** Slot names the channel a node reads its state from, or writes its commands to. */
 export type Slot = "state" | "command";
@@ -271,7 +273,7 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
-  if (fields.variant === SYMBOL_VARIANT) dropUnusedDimensions(fields);
+  if (fields.variant === SYMBOL_VARIANT) dropUnusedSettings(fields);
   // Items keep their side of the screen when only one of the two bodies turns.
   if ("places" in config && "places" in fields)
     fields.places = Places.reframe(
@@ -298,6 +300,13 @@ export const changeConfig = <V extends Variant>(
   ) as ConfigOf<V>;
 };
 
+/** Inside says whether a node starts its label inside its drawing, as an instrument
+ * bubble does, and whether it can hold its label there, as a tank can. */
+interface Inside {
+  starts: boolean;
+  holds: boolean;
+}
+
 /**
  * insideOf returns whether the node that the config draws starts its label inside its
  * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
@@ -308,7 +317,7 @@ export const insideOf = (config: Config): Inside => {
     const holds = resolveSpec(config.variant).labelInside === true;
     return { starts: false, holds };
   }
-  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  const inside = definitionOf(config.spec)?.labelInside === true;
   return { starts: inside, holds: inside };
 };
 
@@ -345,17 +354,13 @@ export const iconSideOf = (config: Config): location.Outer | undefined => {
 
 /** @returns whether the config draws a junction, where lines meet at the center. */
 export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
-  config.variant === SYMBOL_VARIANT &&
-  config.spec.type === "builtin" &&
-  Vessels.JUNCTIONS.has(config.spec.name);
+  config.variant === SYMBOL_VARIANT && definitionOf(config.spec)?.junction != null;
 
 /** @returns whether the junction that the config draws joins its last two pipes into
  * one when the rest go, as a T, a cross, or an olet tee does. A block tee is a body, so
  * it stays while any pipe meets it. */
 export const heals = (config: Config): boolean =>
-  isJunction(config) &&
-  config.spec.type === "builtin" &&
-  Vessels.TEE_BODIES.get(config.spec.name) !== "block";
+  isJunction(config) && definitionOf(config.spec)?.junction?.body !== "block";
 
 /**
  * teeLookOf returns what the lines draw at a tee: the body of an olet or block tee, or
@@ -364,18 +369,14 @@ export const heals = (config: Config): boolean =>
 export const teeLookOf = (
   config: schematic.SymbolNodeConfig,
   ends: schematic.Ends | undefined,
-): schematic.Ends | Vessels.TeeBody | undefined => {
-  const { spec } = config;
-  const body = spec.type === "builtin" ? Vessels.TEE_BODIES.get(spec.name) : undefined;
-  return body ?? config.ends ?? ends;
-};
+): schematic.Ends | Custom.TeeBody | undefined =>
+  definitionOf(config.spec)?.junction?.body ?? config.ends ?? ends;
 
 /** @returns whether the given port takes the pipe ends style. Without a port, returns
  * whether any pipe connection on the node takes that style. */
 export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
-  (config.variant === SYMBOL_VARIANT &&
-    !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
+  (config.variant === SYMBOL_VARIANT && !ownsEnds(config.spec, port));
 
 /** Reads the spec of a custom symbol. Returns undefined when it is not known. */
 export type SpecOf = (
@@ -489,16 +490,12 @@ export const withReadoutShown = (
   return { ...config, readout: showReadout(state, config.readout, shown) };
 };
 
-/** isPart returns true when the config draws a line part, which takes its pipe to its
- * center. */
-const isPart = (config: Config): boolean =>
-  config.variant === SYMBOL_VARIANT &&
-  config.spec.type === "builtin" &&
-  PARTS.has(config.spec.name);
-
 /** @returns how lines treat the symbol that the config draws. */
 export const routingOf = (config: Config): Routing => {
-  if (isJunction(config)) return "center";
-  if (isPart(config)) return "under";
+  if (config.variant === SYMBOL_VARIANT) {
+    const definition = definitionOf(config.spec);
+    if (definition?.junction != null) return "center";
+    if (definition?.linePart === true) return "under";
+  }
   return resolveSpec(config.variant).routing ?? "around";
 };

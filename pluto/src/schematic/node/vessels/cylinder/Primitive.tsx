@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { border, color, type location, type xy } from "@synnaxlabs/x";
+import { color, type location, type xy } from "@synnaxlabs/x";
 import { useNodeId } from "@xyflow/react";
 import type { ReactElement } from "react";
 
@@ -23,10 +23,7 @@ import { Tube } from "@/schematic/tube";
 const { WALL } = Tube;
 
 interface RenderProps extends Partial<
-  Pick<
-    schematic.CylinderNodeConfig,
-    "dimensions" | "borderRadius" | "orientation" | "scale"
-  >
+  Pick<schematic.CylinderNodeConfig, "dimensions" | "orientation">
 > {
   strokeColor?: color.Crude;
   fillColor?: color.Crude;
@@ -81,16 +78,12 @@ const PORTS: Record<string, Port> = {
 export const Cylinder = ({
   className,
   dimensions = Border.DEFAULT_DIMENSIONS,
-  borderRadius = Border.DEFAULT_RADIUS,
   strokeColor,
   fillColor,
   orientation = "left",
-  scale,
 }: RenderProps): ReactElement => {
   const held = Handle.useHeld(useNodeId());
-  const radiusCSS = Border.cssRadius(border.constructRadius(borderRadius));
   const [sx, sy] = [dimensions.width / VIEW.width, dimensions.height / VIEW.height];
-  const unit = (scale ?? 1) * Primitive.BASE_SCALE;
   const openings = Object.entries(PORTS).flatMap(([id, { side, at, valve }]) => {
     const tube = held.get(id)?.tube;
     if (tube == null || valve === true) return [];
@@ -104,9 +97,9 @@ export const Cylinder = ({
       (straight[1] - along) * k,
     ];
     const frame = Nozzle.frame({ x: at.x * sx, y: at.y * sy }, side, undefined, reach);
-    return [Nozzle.opening(frame, tube, WALL, unit)];
+    return [Nozzle.opening(frame, tube, WALL, Primitive.BASE_SCALE)];
   });
-  const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;
+  const refreshDeps = `${dimensions.width} ${dimensions.height}`;
   const bgColor = color.cssString(fillColor) ?? "none";
   const tinted = fillColor == null;
   const transform = `scale(${sx},${sy})`;
@@ -119,7 +112,6 @@ export const Cylinder = ({
       <Primitive.SVG
         dimensions={dimensions}
         orientation={orientation}
-        scale={scale}
         strokeColor={strokeColor}
       >
         {tinted && (

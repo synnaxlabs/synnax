@@ -94,7 +94,7 @@ func createSchematic(ctx SpecContext, s *schematic.Schematic) {
 
 func symbolNode(key string, cfg schematic.SymbolNodeConfig) schematic.Node {
 	return configured(
-		node(key, 0, 0),
+		node(key),
 		defaults.Fill(schematic.NodeConfig{Variant: cfg}),
 	)
 }
@@ -241,7 +241,7 @@ var _ = Describe("Symbol nodes", func() {
 						schematic.SymbolNodeConfig{Spec: builtinRef("valve")},
 					),
 				},
-				Edges: []schematic.Edge{pipe("e", "a", "o", "b", "i", "")},
+				Edges: []schematic.Edge{pipe("e", "a", "o", "b", "i")},
 			}
 		}
 

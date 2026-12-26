@@ -29,7 +29,7 @@ type Directory struct {
 	// Parent is the directory that holds this directory. The root has none.
 	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
 	// Project is the project that holds the directory. Absent when the directory is
-	// Core-wide.
+	// global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

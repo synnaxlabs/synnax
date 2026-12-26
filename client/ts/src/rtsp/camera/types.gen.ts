@@ -198,9 +198,7 @@ const cameraZSchema = z.object({
   status: statusZ.optional(),
   /** group is the group the camera sits in, if any. */
   group: zod.nullToUndefined(group.keyZ),
-  /**
-   * project is the project that holds the camera. Absent when the camera is Core-wide.
-   */
+  /** project is the project that holds the camera. Absent when the camera is global. */
   project: zod.nullToUndefined(project.keyZ),
 });
 type CameraZSchema = typeof cameraZSchema;

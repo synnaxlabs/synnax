@@ -202,8 +202,7 @@ class Camera(BaseModel):
         reads: Bind the streams that read tasks receive to channels.
         status: Is the current connection status of the camera.
         group: Is the group the camera sits in, if any.
-        project: Is the project that holds the camera. Absent when the camera is
-            Core-wide.
+        project: Is the project that holds the camera. Absent when the camera is global.
     """
 
     key: Key = Field(default_factory=uuid4)

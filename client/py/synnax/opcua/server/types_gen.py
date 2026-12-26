@@ -371,8 +371,7 @@ class Server(BaseModel):
         unresolved: Hold the bindings that wait for the scan task to resolve them.
         status: Is the current connection status of the server.
         group: Is the group the server sits in, if any.
-        project: Is the project that holds the server. Absent when the server is
-            Core-wide.
+        project: Is the project that holds the server. Absent when the server is global.
     """
 
     key: Key = Field(default_factory=uuid4)

@@ -233,9 +233,9 @@ class RetrieveRequest(BaseModel):
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
         project: Is the project to read each path of the where in, and each name of a
-            strict where: from the top of the project and of the Core-wide part. An
-            absent project reads them in every project. A project that does not exist
-            fails as not found.
+            strict where: from the top of the project and of the Global tier. An absent
+            project reads them in every project. A project that does not exist fails as
+            not found.
         strict: Looks up each key, name, and path of the where as the Core does: a name
             is the channel of that name at the top level, and a missing one fails as not
             found. A strict where holds only key, name, and path matches, at the top

@@ -276,6 +276,7 @@ ethcat
 ethercat
 ethercatmaster
 ethercatslave
+etimes
 excit
 expandednodeid
 failf
@@ -294,6 +295,7 @@ fgrpc
 fhttp
 fhttptestutil
 fieldtest
+findstr
 flatnonzero
 flowmeters
 fmock
@@ -332,6 +334,7 @@ githubcli
 gleak
 globex
 glog
+goacme
 goback
 gocognit
 gocoverdir
@@ -345,6 +348,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
