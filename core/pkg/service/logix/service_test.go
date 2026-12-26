@@ -21,7 +21,6 @@ import (
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -36,10 +35,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// openRack opens a rack service whose embedded rack runs Logix.
 func openRack(ctx context.Context, statusSvc *status.Service) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+	racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
 		HostKey:    node.Identity.HostKey,
 		Status:     statusSvc,
@@ -47,6 +47,17 @@ func openRack(ctx context.Context, statusSvc *status.Service) *rack.Service {
 		// No Driver reports for the rack, so a check would overwrite statuses.
 		HealthCheckInterval: telem.Hour,
 	}))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return racks.NewWriter(tx).Apply(
+			ctx,
+			racks.EmbeddedKey,
+			rack.NewSetAction(rack.SetPayload{
+				Path:  []string{"integrations"},
+				Value: []rack.Integration{rack.IntegrationLogix},
+			}),
+		)
+	})).To(Succeed())
+	return racks
 }
 
 var _ = Describe("Service", func() {
@@ -69,9 +80,10 @@ var _ = Describe("Service", func() {
 			Status:  statusSvc,
 			Group:   groupSvc,
 		}))
-		svc = MustOpen(logix.OpenService(ctx, hardware.Config{
+		svc = MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -84,11 +96,12 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string) {
-				Expect(logix.OpenService(ctx, hardware.Config{})).Error().
+				Expect(logix.OpenService(ctx, logix.ServiceConfig{})).Error().
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
 			Entry("db", "db"),
 			Entry("status", "status"),
+			Entry("rack", "rack"),
 		)
 	})
 
@@ -256,15 +269,17 @@ var _ = Describe("Service", func() {
 var _ = bustestutil.DescribeDeviceEdits(
 	func(ctx context.Context) bustestutil.Devices {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		svc := MustOpen(logix.OpenService(ctx, hardware.Config{
+		racks := openRack(ctx, statusSvc)
+		svc := MustOpen(logix.OpenService(ctx, logix.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   racks,
 		}))
 		return bustestutil.Devices{
 			Services: bustestutil.Services{
 				DB:     db,
 				Status: statusSvc,
-				Rack:   openRack(ctx, statusSvc),
+				Rack:   racks,
 			},
 			Stores: []config.Store{svc.Read, svc.Write},
 			Create: func(

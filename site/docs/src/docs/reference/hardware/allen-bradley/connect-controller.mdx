@@ -112,13 +112,13 @@ To reach a controller through another chassis, add each hop. For example,
 
 ## Connection options
 
-| Field     | Default | Notes                                                                                                     |
-| --------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `address` |         | The host and port. The host is an IPv4 address or a host name. An empty port is 44818.                    |
-| `rack`    |         | The key of the rack of the Driver that connects to the controller.                                        |
-| `path`    | `"1,0"` | The [path](#path) from the Ethernet port to the controller.                                               |
-| `reads`   | `[]`    | The channel of each tag that a [read task](/reference/hardware/allen-bradley/read-task) reads.            |
-| `writes`  | `[]`    | The command channel of each tag that a [write task](/reference/hardware/allen-bradley/write-task) writes. |
+| Field     | Default | Notes                                                                                                         |
+| --------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `address` |         | The host and port. The host is an IPv4 address or a host name. An empty port is 44818.                        |
+| `rack`    |         | The key of the rack of the Driver that connects to the controller. The rack must run the `logix` integration. |
+| `path`    | `"1,0"` | The [path](#path) from the Ethernet port to the controller.                                                   |
+| `reads`   | `[]`    | The channel of each tag that a [read task](/reference/hardware/allen-bradley/read-task) reads.                |
+| `writes`  | `[]`    | The command channel of each tag that a [write task](/reference/hardware/allen-bradley/write-task) writes.     |
 
 <Divider.Divider x />
 

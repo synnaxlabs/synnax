@@ -430,7 +430,10 @@ var _ = Describe("Service", func() {
 		It("Should move a controller only with update access on the new rack", func(
 			ctx SpecContext,
 		) {
-			other := rack.Rack{Name: "Other"}
+			other := rack.Rack{
+				Name:         "Other",
+				Integrations: []rack.Integration{rack.IntegrationLogix},
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &other)
 			})).To(Succeed())

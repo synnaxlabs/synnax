@@ -18,7 +18,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -61,6 +63,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
+	racks      *rack.Service
 	table      *gorp.Table[Key, *Controller]
 	dispatcher actions.Dispatcher[Key, Action]
 }
@@ -70,6 +73,14 @@ type Writer struct {
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	return w
+}
+
+// prepare validates c and refuses a rack that does not run Logix.
+func (w Writer) prepare(ctx context.Context, c Controller) error {
+	if err := validateController(c); err != nil {
+		return err
+	}
+	return hardware.CheckRack(ctx, w.tx, w.racks, c.Rack, rack.IntegrationLogix)
 }
 
 func (w Writer) setStatus(ctx context.Context, c Controller) error {
@@ -90,14 +101,14 @@ func (w Writer) setStatus(ctx context.Context, c Controller) error {
 
 // Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A controller with a nil key gets a new one. It returns
-// a validation error when c is invalid or when its rack does not exist. After the
-// transaction commits, Create broadcasts a create action that carries the stored
-// controller.
+// a validation error when c is invalid or when its rack does not exist or does not run
+// Logix. After the transaction commits, Create broadcasts a create action that carries
+// the stored controller.
 func (w Writer) Create(ctx context.Context, c *Controller) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
 	}
-	if err := validateController(*c); err != nil {
+	if err := w.prepare(ctx, *c); err != nil {
 		return err
 	}
 	if err := w.checkGroup(ctx, *c); err != nil {
@@ -159,7 +170,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err := validateController(updated); err != nil {
+			if err := w.prepare(ctx, updated); err != nil {
 				return nil, err
 			}
 			next = updated

@@ -44,6 +44,18 @@ func TestController(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// enableLogix makes the embedded rack of racks run Logix.
+func enableLogix(ctx context.Context, tx gorp.Tx, racks *rack.Service) error {
+	return racks.NewWriter(tx).Apply(
+		ctx,
+		racks.EmbeddedKey,
+		rack.NewSetAction(rack.SetPayload{
+			Path:  []string{"integrations"},
+			Value: []rack.Integration{rack.IntegrationLogix},
+		}),
+	)
+}
+
 // newController returns a valid controller on rack r with no key.
 func newController(r rack.Key) controller.Controller {
 	return controller.Controller{

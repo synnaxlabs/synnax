@@ -15,7 +15,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -36,6 +35,9 @@ const (
 	ScanTaskType = "logix_scan"
 )
 
+// ServiceConfig is the configuration for opening a Service.
+type ServiceConfig = controller.ServiceConfig
+
 // Service owns the Logix controllers and the stored configuration records of the Logix
 // task types.
 type Service struct {
@@ -53,8 +55,8 @@ type Service struct {
 // OpenService opens the Logix service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
-func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err error) {
-	cfg, err := xconfig.New(hardware.Config{}, cfgs...)
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
+	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +92,7 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 
 func (s *Service) openRead(
 	ctx context.Context,
-	cfg hardware.Config,
+	cfg ServiceConfig,
 ) (*config.Service[ReadConfig, *ReadConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
 		DB:              cfg.DB,
@@ -117,7 +119,7 @@ func (s *Service) openRead(
 
 func (s *Service) openWrite(
 	ctx context.Context,
-	cfg hardware.Config,
+	cfg ServiceConfig,
 ) (*config.Service[WriteConfig, *WriteConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
 		DB:              cfg.DB,

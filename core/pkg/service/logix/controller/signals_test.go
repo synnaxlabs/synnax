@@ -13,8 +13,9 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,12 +29,16 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
-		svc = MustOpen(controller.OpenService(ctx, hardware.Config{
+		svc = MustOpen(controller.OpenService(ctx, controller.ServiceConfig{
 			DB:      env.Node.DB,
 			Status:  env.Status,
+			Rack:    env.Rack,
 			Signals: env.Provider,
 		}))
 		env.Run()
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return enableLogix(ctx, tx, env.Rack)
+		})).To(Succeed())
 	})
 
 	svctestutil.ItPublishesEntries(
