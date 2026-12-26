@@ -74,3 +74,132 @@
 .console-channel-overview__confirm {
     padding: 0.5rem 0 1rem 2rem;
 }
+
+/* SCRATCH: the options for the entries of Source and Output. */
+.console-channel-source__list {
+    display: flex;
+    flex-direction: column;
+    padding: 1rem;
+    white-space: nowrap;
+}
+
+.console-channel-source__item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 1.5rem;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 5.5rem;
+    padding: 0 1.5rem;
+    border-radius: var(--pluto-border-radius);
+    font-size: var(--pluto-p-size);
+    cursor: default;
+}
+
+.console-channel-source__item-open {
+    cursor: pointer;
+}
+
+/* The logos differ in width, so a fixed box keeps the names in one column. */
+.console-channel-source__icon {
+    display: flex;
+    justify-content: center;
+    width: 2.5rem;
+    flex-shrink: 0;
+    color: var(--pluto-gray-l9);
+}
+
+.console-channel-source__name {
+    min-width: 0;
+}
+
+.console-channel-source__address {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.console-channel-source__place .console-channel-source__name {
+    flex-shrink: 0;
+}
+
+.console-channel-source__title {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.console-channel-source__end {
+    display: flex;
+    align-items: center;
+    gap: 3rem;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+/* The dots of the states sit in one column. */
+.console-channel-source__state {
+    min-width: 13rem;
+}
+
+.console-channel-source__place,
+.console-channel-source__task {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    min-width: 0;
+}
+
+.console-channel-source__by-place {
+    gap: 3rem;
+}
+
+.console-channel-source__place-open {
+    justify-self: start;
+    margin-left: -1rem;
+    padding: 0 1rem;
+    max-width: 100%;
+}
+
+.console-channel-source__by-task {
+    align-items: center;
+    padding-block: 1rem;
+}
+
+.console-channel-source__stack {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+}
+
+.console-channel-source__sub {
+    display: flex;
+    gap: 1.5rem;
+    min-width: 0;
+    max-width: 100%;
+    font-size: var(--pluto-small-size);
+
+    & .lyra-text {
+        --pluto-text-color: var(--pluto-gray-l9);
+
+        font-size: var(--pluto-small-size);
+        color: var(--pluto-gray-l9);
+    }
+
+    & .console-channel-source__place {
+        gap: 1rem;
+    }
+
+    & .console-channel-source__icon {
+        display: none;
+    }
+}
+
+.console-channel-source__child {
+    padding-left: 5rem;
+}

@@ -14,6 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Calculation, Resource, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Option, Switch, useOption } from "@/feature/channel/overview/options";
 import type { Source as SourceRecord } from "@/feature/channel/overview/sources";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
@@ -136,15 +137,22 @@ interface HardwareProps {
 }
 
 /** The devices and tasks at one end of a channel. */
-export const Records = ({ title, icon, records }: HardwareProps): ReactElement => (
-  <RecordPage.Section title={title} icon={icon}>
-    {records.map((record) => (
-      <RecordPage.Fields key={resource.idToString(record.id)}>
-        <Entry {...record} />
-      </RecordPage.Fields>
-    ))}
-  </RecordPage.Section>
-);
+export const Records = ({ title, icon, records }: HardwareProps): ReactElement => {
+  const option = useOption();
+  return (
+    <RecordPage.Section title={title} icon={icon} actions={<Switch />}>
+      {option === 0 ? (
+        records.map((record) => (
+          <RecordPage.Fields key={resource.idToString(record.id)}>
+            <Entry {...record} />
+          </RecordPage.Fields>
+        ))
+      ) : (
+        <Option records={records} />
+      )}
+    </RecordPage.Section>
+  );
+};
 
 interface CalculationProps {
   ch: channel.Channel;
