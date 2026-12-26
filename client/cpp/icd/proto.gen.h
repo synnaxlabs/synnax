@@ -22,6 +22,8 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/resource/proto.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/http/json.gen.h"
+#include "x/cpp/http/proto.gen.h"
 #include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/proto.gen.h"
 #include "x/cpp/payload/json.gen.h"
@@ -32,6 +34,47 @@
 #include "core/pkg/service/icd/pb/icd.pb.h"
 
 namespace synnax::icd {
+
+inline std::pair<::service::icd::pb::HTTPParameterLocation, x::errors::Error>
+http_parameter_location_to_pb(const std::string &cpp) {
+    static const std::
+        unordered_map<std::string, ::service::icd::pb::HTTPParameterLocation>
+            kMap = {
+                {HTTP_PARAMETER_LOCATION_HEADER,
+                 ::service::icd::pb::HTTP_PARAMETER_LOCATION_HEADER},
+                {HTTP_PARAMETER_LOCATION_QUERY,
+                 ::service::icd::pb::HTTP_PARAMETER_LOCATION_QUERY},
+                {HTTP_PARAMETER_LOCATION_PATH,
+                 ::service::icd::pb::HTTP_PARAMETER_LOCATION_PATH},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {
+            {},
+            x::errors::Error("unrecognized HTTPParameterLocation value: " + cpp)
+        };
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+http_parameter_location_from_pb(::service::icd::pb::HTTPParameterLocation pb) {
+    switch (pb) {
+        case ::service::icd::pb::HTTP_PARAMETER_LOCATION_HEADER:
+            return {HTTP_PARAMETER_LOCATION_HEADER, x::errors::NIL};
+        case ::service::icd::pb::HTTP_PARAMETER_LOCATION_QUERY:
+            return {HTTP_PARAMETER_LOCATION_QUERY, x::errors::NIL};
+        case ::service::icd::pb::HTTP_PARAMETER_LOCATION_PATH:
+            return {HTTP_PARAMETER_LOCATION_PATH, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized HTTPParameterLocation protobuf value"
+                )
+            };
+    }
+}
 
 inline std::pair<::service::icd::pb::ChecksumAlgorithm, x::errors::Error>
 checksum_algorithm_to_pb(const std::string &cpp) {
@@ -306,6 +349,74 @@ JSONBaseMatch::from_proto(const ::service::icd::pb::JSONBaseMatch &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::icd::pb::HTTPParameter, x::errors::Error>
+HTTPParameter::to_proto() const {
+    ::service::icd::pb::HTTPParameter pb;
+    pb.set_key(this->key.to_string());
+    pb.set_name(this->name);
+    {
+        auto [v, err] = http_parameter_location_to_pb(this->location);
+        if (err) return {{}, err};
+        pb.set_location(v);
+    }
+    if (this->default_.has_value()) pb.set_default_(*this->default_);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<HTTPParameter, x::errors::Error>
+HTTPParameter::from_proto(const ::service::icd::pb::HTTPParameter &pb) {
+    HTTPParameter cpp;
+    {
+        auto [v, err] = x::uuid::UUID::parse(pb.key());
+        if (err) return {{}, err};
+        cpp.key = v;
+    }
+    cpp.name = pb.name();
+    {
+        auto [v, err] = http_parameter_location_from_pb(pb.location());
+        if (err) return {{}, err};
+        cpp.location = v;
+    }
+    if (pb.has_default_()) cpp.default_ = pb.default_();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::HTTPRequest, x::errors::Error>
+HTTPRequest::to_proto() const {
+    ::service::icd::pb::HTTPRequest pb;
+    {
+        auto [v, err] = ::x::http::method_to_pb(this->method);
+        if (err) return {{}, err};
+        pb.set_method(v);
+    }
+    pb.set_path(this->path);
+    for (const auto &item: this->parameters) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_parameters() = v;
+    }
+    pb.set_idempotent(this->idempotent);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<HTTPRequest, x::errors::Error>
+HTTPRequest::from_proto(const ::service::icd::pb::HTTPRequest &pb) {
+    HTTPRequest cpp;
+    {
+        auto [v, err] = ::x::http::method_from_pb(pb.method());
+        if (err) return {{}, err};
+        cpp.method = v;
+    }
+    cpp.path = pb.path();
+    if (auto err = x::pb::from_proto_repeated<HTTPParameter>(
+            cpp.parameters,
+            pb.parameters()
+        ))
+        return {{}, err};
+    cpp.idempotent = pb.idempotent();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::icd::pb::Message, x::errors::Error>
 Message::to_proto() const {
     ::service::icd::pb::Message pb;
@@ -317,6 +428,15 @@ Message::to_proto() const {
         *pb.mutable_payload() = v;
     }
     if (this->cycle_time.has_value()) pb.set_cycle_time(this->cycle_time->to_proto());
+    for (const auto &item: this->replies) {
+        pb.add_replies(item.to_string());
+    }
+    if (this->reply_time.has_value()) pb.set_reply_time(this->reply_time->to_proto());
+    if (this->http.has_value()) {
+        auto [v, err] = this->http->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_http() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -336,6 +456,18 @@ Message::from_proto(const ::service::icd::pb::Message &pb) {
     }
     if (pb.has_cycle_time())
         cpp.cycle_time = ::x::telem::TimeSpan::from_proto(pb.cycle_time());
+    for (const auto &item: pb.replies()) {
+        auto [v, err] = x::uuid::UUID::parse(item);
+        if (err) return {{}, err};
+        cpp.replies.push_back(v);
+    }
+    if (pb.has_reply_time())
+        cpp.reply_time = ::x::telem::TimeSpan::from_proto(pb.reply_time());
+    if (pb.has_http()) {
+        auto [v, err] = HTTPRequest::from_proto(pb.http());
+        if (err) return {{}, err};
+        cpp.http = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -518,8 +650,16 @@ BinaryBaseField::from_proto(const ::service::icd::pb::BinaryBaseField &pb) {
     cpp.units = pb.units();
     if (pb.has_min()) cpp.min = pb.min();
     if (pb.has_max()) cpp.max = pb.max();
-    cpp.start_bit = pb.start_bit();
-    cpp.bit_length = pb.bit_length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.start_bit());
+        if (err) return {{}, err};
+        cpp.start_bit = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit_length());
+        if (err) return {{}, err};
+        cpp.bit_length = v;
+    }
     {
         auto [v, err] = byte_order_from_pb(pb.byte_order());
         if (err) return {{}, err};
@@ -1262,7 +1402,11 @@ BinaryPayload::to_proto() const {
 inline std::pair<BinaryPayload, x::errors::Error>
 BinaryPayload::from_proto(const ::service::icd::pb::PayloadBinaryPayload &pb) {
     BinaryPayload cpp;
-    if (pb.has_length()) cpp.length = pb.length();
+    if (pb.has_length()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.length());
+        if (err) return {{}, err};
+        cpp.length = v;
+    }
     if (pb.has_identifier()) {
         auto [v, err] = ::synnax::icd::identifier_from_proto(pb.identifier());
         if (err) return {{}, err};

@@ -15,10 +15,12 @@ import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = staleness.stateZ.extend({
+  ...fade.stateZ.shape,
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
@@ -28,6 +30,9 @@ export const stateZ = staleness.stateZ.extend({
   level: text.levelZ.default("p"),
   // color is the text color. Absent, the text takes the theme's text color.
   color: color.colorZ.optional(),
+  // stalenessColor is the text color while the value is stale. Absent, the text keeps
+  // its color.
+  stalenessColor: color.colorZ.optional(),
   // placeholder shows in the theme's rest gray while the value is empty.
   placeholder: z.string().default(""),
 });
@@ -51,6 +56,7 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
+  fade: fade.Fade;
   theme: theme.Theme;
   renderCtx: render.Context;
   source: telem.StringSource;
@@ -77,6 +83,8 @@ export class StringValue
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -85,7 +93,9 @@ export class StringValue
       variant: "numeric",
     });
     i.source = telem.useSource(ctx, this.state.telem, i.source);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source);
+    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.source, () =>
+      i.requestRender("data"),
+    );
     i.stopListening?.();
     i.stopListening = i.source.onChange(() => {
       i.staleness.received();
@@ -102,7 +112,18 @@ export class StringValue
     i.requestRender("layout");
   }
 
+  get box(): box.Box {
+    return this.state.box;
+  }
+
+  private get textColor(): color.Color {
+    const { stale, stalenessColor, color } = this.state;
+    if (stale && stalenessColor != null) return stalenessColor;
+    return color ?? this.internal.theme.colors.text;
+  }
+
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { renderCtx, source, fontString, theme } = this.internal;
     const { box: b } = this.state;
     if (box.areaIsZero(b)) return null;
@@ -115,11 +136,12 @@ export class StringValue
     const fits = textWidth <= width;
     let left = box.left(b);
     if (fits && this.state.justify === "center") left += (width - textWidth) / 2;
+    const textColor = empty ? theme.colors.gray.l9 : this.textColor;
     const props: draw2d.TextProps = {
       text,
       position: xy.construct(left, box.center(b).y),
       font: fontString,
-      color: empty ? theme.colors.gray.l9 : (this.state.color ?? theme.colors.text),
+      color: fade.ink(textColor, this.state.faded),
       align: "center",
       fade: { width, length: FADE_REM * theme.sizes.base },
     };
@@ -137,9 +159,14 @@ export class StringValue
     if (layout == null) return;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
+    canvas.globalAlpha = this.internal.fade.opacity;
     // Color glyphs such as emoji ignore the fade, so the box clips them.
     if (layout.clip != null) canvas.scissor(layout.clip);
     canvas.text(layout.text);
+  }
+
+  afterDraw(): void {
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
   }
 }
 

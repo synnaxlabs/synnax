@@ -10,7 +10,7 @@
 from examples.simulators import LoadCurrentSimDAQ, SimDAQ
 
 import synnax as sy
-from framework.utils import create_indexed_pair, hold
+from framework.utils import create_channel, hold
 from tests.arc.arc import ArcCase
 
 ARC_LOAD_CURRENT_SOURCE = """
@@ -60,7 +60,7 @@ class LoadCurrent(ArcCase):
     sim_daq_class: type[SimDAQ] | None = LoadCurrentSimDAQ
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, "lc_tick_count", data_type=sy.DataType.UINT8)
+        create_channel(self.client, "lc_tick_count", data_type=sy.DataType.UINT8)
         super().setup()
         self.set_manual_timeout(30)
 

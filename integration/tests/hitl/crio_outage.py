@@ -30,8 +30,8 @@ from tests.hitl.outage_case import (
     read_times,
 )
 
-INDEX = "hitl_crio_ai_time"
-"""The index of the channels of CRIOAnalogRead."""
+INPUT = "hitl_crio_ai_0"
+"""A channel of CRIOAnalogRead."""
 RATE = CRIOAnalogRead.SAMPLE_RATE
 FRAME = int(RATE / CRIOAnalogRead.STREAM_RATE)
 
@@ -75,12 +75,12 @@ class _CRIOOutageCase(RemoteOutageCase[_ProxiedCRIO]):
         started = sy.Timestamp.now()
         task.start()
         wait.samples(
-            self.client, INDEX, WARM_UP_SAMPLES, since=started, timeout=STATUS_TIMEOUT
+            self.client, INPUT, WARM_UP_SAMPLES, since=started, timeout=STATUS_TIMEOUT
         )
         start = sy.Timestamp.now()
 
         outage = self.outage(since=started)
-        wait.samples(self.client, INDEX, 1, since=outage.end, timeout=STATUS_TIMEOUT)
+        wait.samples(self.client, INPUT, 1, since=outage.end, timeout=STATUS_TIMEOUT)
         self.check_running([task.key], outage)
         window = sy.TimeRange(start, sy.Timestamp.now())
 
@@ -88,8 +88,8 @@ class _CRIOOutageCase(RemoteOutageCase[_ProxiedCRIO]):
 
         def check() -> None:
             nonlocal missing
-            times = read_times(self.client, INDEX, window)
-            missing = check_rate(INDEX, times, rate=RATE, frame=FRAME, outage=outage)
+            times = read_times(self.client, INPUT, window)
+            missing = check_rate(INPUT, times, rate=RATE, frame=FRAME, outage=outage)
 
         eventually(check, DRAIN_TIMEOUT)
         self.log(f"Samples missing at the outage start: {missing}")

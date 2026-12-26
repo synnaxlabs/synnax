@@ -85,6 +85,11 @@ inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(
 inline const x::errors::Error INVALID_ENDPOINT = CRITICAL.sub(
     "BadTcpEndpointUrlInvalid"
 );
+/// @brief the server refused a whole request, since it names more nodes than the
+/// server allows.
+inline const x::errors::Error TOO_MANY_OPERATIONS = CRITICAL.sub(
+    "BadTooManyOperations"
+);
 
 /// @brief converts the status of a service call to an error. A status that means the
 /// connection is lost is errors::UNREACHABLE, and any other bad status is

@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -101,7 +102,7 @@ func readEncryptionKey(path string) (EncryptionKey, error) {
 	if err != nil {
 		return EncryptionKey{}, err
 	}
-	k, err := ParseEncryptionKey(string(b))
+	k, err := ParseEncryptionKey(string(encoding.TrimBOM(b)))
 	if err != nil {
 		return EncryptionKey{}, errors.Wrapf(err, "invalid secrets key in %s", path)
 	}

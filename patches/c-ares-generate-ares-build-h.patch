@@ -1,0 +1,25 @@
+diff --git a/BUILD.bazel b/BUILD.bazel
+--- a/BUILD.bazel
++++ b/BUILD.bazel
+@@ -88,6 +88,13 @@ config_setting(
+     constraint_values = ["@platforms//os:freebsd"],
+ )
+ 
++copy_file(
++    name = "ares_build_h",
++    src = "include/ares_build.h",
++    out = "ares_build.h",
++    allow_symlink = True,
++)
++
+ copy_file(
+     name = "ares_config_h",
+     src = select({
+@@ -202,6 +209,7 @@ cc_library(
+         "src/lib/record/ares_dns_parse.c",
+     ],
+     hdrs = [
++        "ares_build.h",
+         "ares_config.h",
+         "include/ares_build.h",
+         "include/ares_nameser.h",

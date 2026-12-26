@@ -21,8 +21,8 @@ const RED = color.construct("#ff0000");
 
 // The bands cover 0 to 125.
 const BANDS: color.Band[] = [
-  { key: "high", threshold: 100, color: RED, flashing: false },
-  { key: "low", threshold: 50, color: YELLOW, flashing: false },
+  { key: "high", threshold: 100, color: RED, flashing: false, normal: false },
+  { key: "low", threshold: 50, color: YELLOW, flashing: false, normal: false },
 ];
 
 const renderStrip = async (scale: color.Scale) => {

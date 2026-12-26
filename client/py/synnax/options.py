@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pydantic
-from pydantic import BaseModel, model_validator
+from pydantic import Field, model_validator
 
 from synnax.exceptions import ValidationError
 from x import params
+from x.sensitive import SensitiveModel
 
 
-class Options(BaseModel):
+class Options(SensitiveModel):
     """Options class for the Synnax py. Takes the deprecated secure as the inverse of
     insecure, and raises ValidationError when the two disagree.
     """
@@ -27,8 +28,8 @@ class Options(BaseModel):
     host: str
     port: int
     username: str = ""
-    password: str = ""
-    api_key: str = ""
+    password: str = Field(default="", repr=False)
+    api_key: str = Field(default="", repr=False)
     insecure: bool = False
     ca_cert: str | None = None
 

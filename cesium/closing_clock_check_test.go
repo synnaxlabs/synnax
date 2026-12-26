@@ -20,29 +20,34 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// Three sessions write: stamps writes the index other, source writes held against the
-// stamps of other and also writes the index clock, and follower writes data against the
-// stamps of clock. The SyncClock of each group passes over a writer that closed, as the
-// Core does.
+// Three sessions write: stamps writes first on a clock of its own, source writes held
+// at the stamps of first and also writes second on a clock of its own, and follower
+// writes data at the stamps of second. The SyncClock of each group passes over a writer
+// that closed, as the Core does.
 var _ = Describe(
 	"Check: a session closes while the writer of its stamps closes",
 	func() {
 		DescribeTable("Should keep the committed samples of the session",
 			func(ctx SpecContext, sourceCloses bool) {
 				var (
-					db          = mustOpenDBOnFS(ctx, xfs.NewMem())
-					clock, data = GenerateChannelKey(), GenerateChannelKey()
-					other, held = GenerateChannelKey(), GenerateChannelKey()
+					db = mustOpenDBOnFS(
+						ctx,
+						xfs.NewMem(),
+						cesium.WithClockKeys((&clockLease{}).take),
+					)
+					first, second = GenerateChannelKey(), GenerateChannelKey()
+					data, held    = GenerateChannelKey(), GenerateChannelKey()
 				)
-				db.SetRecordedClocks([]cesium.ChannelKey{clock, other})
+				db.SetRecordedClocks([]cesium.ChannelKey{})
 				types := map[cesium.ChannelKey]telem.DataType{
-					clock: telem.TimestampT,
-					other: telem.TimestampT,
-					data:  telem.Int64T,
-					held:  telem.Int64T,
+					first:  telem.Int64T,
+					second: telem.Int64T,
+					data:   telem.Int64T,
+					held:   telem.Int64T,
 				}
 				open := func(groups ...cesium.Group) *cesium.Writer {
 					GinkgoHelper()
@@ -57,20 +62,22 @@ var _ = Describe(
 					MustSucceed2(w.Write(ctx, fr, nil))
 					MustSucceed2(w.Commit(ctx, nil))
 				}
-				stamps := open(
-					cesium.Group{Index: other, Keys: []cesium.ChannelKey{other}},
-				)
-				store(
-					stamps,
-					telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(10, 11)),
-				)
+				stamps := open(cesium.Group{Keys: []cesium.ChannelKey{first}})
+				other := stamps.Clocks()[0]
+				store(stamps, telem.MultiFrame(
+					[]cesium.ChannelKey{other, first},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+					},
+				))
 				entered, resume := make(chan struct{}), make(chan struct{})
 				release := sync.OnceFunc(func() { close(resume) })
 				DeferCleanup(release)
 				source := open(
 					cesium.Group{
-						Index: other,
-						Keys:  []cesium.ChannelKey{held},
+						TimeOf: first,
+						Keys:   []cesium.ChannelKey{held},
 						SyncClock: func(ctx context.Context) error {
 							close(entered)
 							<-resume
@@ -80,18 +87,21 @@ var _ = Describe(
 							)
 						},
 					},
-					cesium.Group{Index: clock, Keys: []cesium.ChannelKey{clock}},
+					cesium.Group{Keys: []cesium.ChannelKey{second}},
 				)
+				clock := source.Clocks()[1]
 				store(source, telem.MultiFrame(
-					[]cesium.ChannelKey{clock, held},
+					[]cesium.ChannelKey{clock, second, source.Clocks()[0], held},
 					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
 						telem.NewSeriesSecondsTSV(10, 11),
 						telem.NewSeriesV[int64](1, 2),
 					},
 				))
 				follower := open(cesium.Group{
-					Index: clock,
-					Keys:  []cesium.ChannelKey{data},
+					TimeOf: second,
+					Keys:   []cesium.ChannelKey{data},
 					SyncClock: func(ctx context.Context) error {
 						return errors.Skip(
 							source.SyncClock(ctx, clock),
@@ -99,7 +109,13 @@ var _ = Describe(
 						)
 					},
 				})
-				store(follower, telem.UnaryFrame(data, telem.NewSeriesV[int64](5, 6)))
+				store(follower, telem.MultiFrame(
+					[]cesium.ChannelKey{follower.Clocks()[0], data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](5, 6),
+					},
+				))
 				closed := make(chan error, 1)
 				closeSource := func() { closed <- source.Close(ctx) }
 				if sourceCloses {
@@ -114,7 +130,7 @@ var _ = Describe(
 				Eventually(closed).Should(Receive(Succeed()))
 				Expect(stamps.Close(ctx)).To(Succeed())
 				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-				Expect(stored.Data()).To(
+				Expect(DataOf(stored)).To(
 					Equal(telem.NewSeriesV[int64](5, 6).Data),
 					"the close of the session returned: %v", followerErr,
 				)

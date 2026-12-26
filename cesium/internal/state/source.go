@@ -17,62 +17,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-type holderClockRequest struct {
-	key         uint32
-	first, last telem.TimeStamp
-	clock       uint32
-	done        chan error
-}
-
-func (r *holderClockRequest) fail(err error) { r.done <- err }
-
-func (r *holderClockRequest) run(s *State) {
-	if ch := s.core.channels[r.key]; ch != nil {
-		for _, c := range ch.claims {
-			if c.w != nil && !c.pinned && c.reaches(r.first, r.last) {
-				r.clock = c.w.cfg.Clock
-				break
-			}
-		}
-	}
-	r.done <- nil
-}
-
-// HolderClock returns the clock of an open writer whose claim on key reaches a time
-// from first to last, or zero when no open writer claims key in that time.
-func (s *State) HolderClock(key uint32, first, last telem.TimeStamp) (uint32, error) {
-	r := &holderClockRequest{
-		key:   key,
-		first: first,
-		last:  last,
-		done:  make(chan error, 1),
-	}
-	if err := s.enqueue(r); err != nil {
-		return 0, err
-	}
-	if err := wait(s, r.done); err != nil {
-		return 0, err
-	}
-	return r.clock, nil
-}
-
-type moveClockRequest struct {
-	w     *Writer
-	clock uint32
-	first telem.TimeStamp
-	// released is that of the delete claim that the move waits for, or nil when the
-	// move ran. The owner sets it before it answers.
-	released <-chan struct{}
-}
-
-func (r *moveClockRequest) fail(err error) { r.w.done <- err }
-
-func (r *moveClockRequest) run(s *State) {
-	var err error
-	r.released, err = s.moveClock(r.w, r.clock, r.first)
-	r.w.done <- err
-}
-
 // moveClock moves the pin of w to clock from first, and releases the open segments
 // that w holds, or returns the released channel of a delete claim that the pin reaches.
 func (s *State) moveClock(
@@ -97,6 +41,9 @@ func (s *State) moveClock(
 		seg.holder = nil
 	}
 	clear(w.held)
+	// w can store on the new clock and then come back to the old one, so no later
+	// segment goes on with the last pointer of a sealed one.
+	clear(w.last)
 	if pin, ok := w.claims[w.cfg.Clock]; ok {
 		ch := s.core.channels[w.cfg.Clock]
 		ch.claims = slices.DeleteFunc(
@@ -123,19 +70,7 @@ func (w *Writer) MoveClock(
 	clock uint32,
 	first telem.TimeStamp,
 ) error {
-	for {
-		r := &moveClockRequest{w: w, clock: clock, first: first}
-		if err := waitFor(ctx, w.s, r, w.done); err != nil {
-			return err
-		}
-		if r.released == nil {
-			return nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+	return w.s.admitted(ctx, nil, w.done, func() (<-chan struct{}, error) {
+		return w.s.moveClock(w, clock, first)
+	})
 }

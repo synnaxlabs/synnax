@@ -17,6 +17,9 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 # A status function lets a step run after an earlier step failed or was skipped.
 STATUS = re.compile(r"\b(always|failure|cancelled)\(\)")
+# A try after the first runs only when the try before it failed.
+RETRY = re.compile(r"^steps\.([\w-]+)\.outcome == 'failure'$")
+TRIES = 3
 
 
 def conditions(step: dict[str, Any]) -> set[str]:
@@ -55,6 +58,18 @@ def calls() -> list[tuple[str, str, str]]:
     return found
 
 
+def is_checkout(step: dict[str, Any]) -> bool:
+    return "actions/checkout" in str(step.get("uses", ""))
+
+
+def retries(step: dict[str, Any]) -> str | None:
+    """Returns the id of the try that the step retries, if it is a retry."""
+    for term in conditions(step):
+        if m := RETRY.match(term):
+            return m.group(1)
+    return None
+
+
 def checkout_before(
     workflow: str, job: str, name: str
 ) -> tuple[dict[str, Any], bool, dict[str, Any]] | None:
@@ -63,14 +78,9 @@ def checkout_before(
     for i, step in enumerate(steps):
         if str(step.get("name")) == name:
             return None if last is None else (last[0], last[1], step)
-        if "actions/checkout" not in str(step.get("uses", "")):
-            continue
-        # A second try that runs when the last checkout failed covers the same paths.
-        if last is not None and last[0].get("continue-on-error") is True:
-            retry = f"steps.{last[0].get('id')}.outcome == 'failure'"
-            if conditions(step) == {retry}:
-                continue
-        last = (step, i == 0)
+        # The first try of a retried checkout stands for all of its tries.
+        if is_checkout(step) and retries(step) is None:
+            last = (step, i == 0)
     raise AssertionError(f"no step {name}")
 
 
@@ -86,3 +96,46 @@ class TestWorkflowCheckouts:
             pytest.skip("the job checks out no scripts; another source provides them")
         checkout, first, step = found
         assert covers(checkout, first, step)
+
+
+def sparse_checkouts() -> list[tuple[str, str, int]]:
+    """Finds the first try of each sparse checkout. A sparse checkout fetches its blobs
+    in a second download that nothing retries. A blobless checkout of the whole tree
+    fetches every blob in that download, which a step timeout cannot bound, so it is
+    left out."""
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yaml")):
+        workflow = yaml.safe_load(path.read_text())
+        for job, spec in (workflow.get("jobs") or {}).items():
+            for i, step in enumerate(spec.get("steps") or []):
+                sparse = (step.get("with") or {}).get("sparse-checkout")
+                if is_checkout(step) and sparse and retries(step) is None:
+                    found.append((path.name, job, i))
+    return found
+
+
+class TestSparseCheckoutRetries:
+    """A sparse checkout gets three tries, each with a short timeout."""
+
+    @pytest.mark.parametrize(("workflow", "job", "index"), sparse_checkouts())
+    def test_should_try_the_checkout_three_times(
+        self, workflow: str, job: str, index: int
+    ) -> None:
+        steps = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"][job]["steps"]
+        tries = steps[index : index + TRIES]
+        assert len(tries) == TRIES
+        first = tries[0]
+        assert first.get("timeout-minutes", 0) >= 1
+        for n, step in enumerate(tries):
+            assert is_checkout(step)
+            assert step["uses"] == first["uses"]
+            assert step["with"] == first["with"]
+            assert step.get("timeout-minutes") == first["timeout-minutes"]
+            if n < TRIES - 1:
+                assert step.get("continue-on-error") is True
+            if n > 0:
+                assert retries(step) == tries[n - 1]["id"]
+                theirs = conditions(step) - {
+                    f"steps.{tries[n - 1]['id']}.outcome == 'failure'"
+                }
+                assert theirs == {t for t in conditions(first) if STATUS.search(t)}

@@ -17,16 +17,18 @@ import (
 	"strings"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -73,14 +75,13 @@ var _ = Describe("Stream", Ordered, func() {
 			func(ctx context.Context, contentType string) {
 				headers := http.Header{}
 				headers.Set("Content-Type", contentType)
-				_, res, err := (&ws.Dialer{}).DialContext(
+				_, res, err := fhttptestutil.Dial(
 					ctx,
+					&ws.Dialer{},
 					"ws://"+addr.String()+"/",
 					headers,
 				)
 				Expect(err).To(MatchError(ws.ErrBadHandshake))
-				Expect(res).ToNot(BeNil())
-				DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("an unknown codec", "application/x-no-such-codec"),
@@ -93,8 +94,7 @@ var _ = Describe("Stream", Ordered, func() {
 					http.MethodGet, "http://"+addr.String()+"/", nil,
 				))
 				req.Close = true
-				res := MustSucceed(http.DefaultClient.Do(req))
-				DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
+				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusUpgradeRequired))
 			},
 		)
@@ -140,8 +140,11 @@ var _ = Describe("Stream", Ordered, func() {
 			) error {
 				for {
 					req, err := srv.Receive()
-					if err != nil {
+					if errors.Is(err, io.EOF) {
 						return nil
+					}
+					if err != nil {
+						return err
 					}
 					if err = srv.Send(testutil.Response{ID: req.ID}); err != nil {
 						return err
@@ -425,10 +428,9 @@ var _ = Describe("Stream", Ordered, func() {
 				ownAddr := serveRouter(router)
 				headers := http.Header{}
 				headers.Set("Content-Type", contentType)
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
+					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
 				))
-				Expect(res.Body.Close()).To(Succeed())
 				var got context.Context
 				Eventually(codecCtx).Should(Receive(&got))
 				Expect(got.Err()).To(Succeed())
@@ -473,16 +475,15 @@ var _ = Describe("Stream", Ordered, func() {
 			ctx context.Context,
 			query string,
 			subprotocols ...string,
-		) *http.Response {
+		) httptestutil.Response {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
 			dialer := &ws.Dialer{Subprotocols: subprotocols}
-			conn, res := MustSucceed2(dialer.DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+			conn, res := MustSucceed2(fhttptestutil.Dial(
+				ctx, dialer, "ws://"+ownAddr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return res
 		}
 
@@ -550,11 +551,10 @@ var _ = Describe("Stream", func() {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+ownAddr.String()+"/"+query, headers,
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return conn
 		}
 
@@ -678,13 +678,13 @@ var _ = Describe("Stream", func() {
 			ownAddr := serveRouter(router)
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
 				ctx,
+				&ws.Dialer{},
 				"ws://"+ownAddr.String()+"/?freighterctxkeep_alive=1000000000",
 				headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			Eventually(received, 5*time.Second).
 				Should(Receive(MatchError(freighter.ErrStreamClosed)))
 		})
@@ -747,11 +747,10 @@ var _ = Describe("Stream", func() {
 			GinkgoHelper()
 			headers := http.Header{}
 			headers.Set("Content-Type", "application/json")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+addr.String()+"/"+query, headers,
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx, &ws.Dialer{}, "ws://"+addr.String()+"/"+query, headers,
 			))
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-			Expect(res.Body.Close()).To(Succeed())
 			return conn
 		}
 
@@ -952,11 +951,10 @@ var _ = Describe("Stream", func() {
 				// only processed inside a read, so the close message goes unanswered.
 				headers := http.Header{}
 				headers.Set("Content-Type", "application/json")
-				conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-					ctx, "ws://"+ownAddr.String()+"/", headers,
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
+					ctx, &ws.Dialer{}, "ws://"+ownAddr.String()+"/", headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				Eventually(serving).Should(BeClosed())
 
 				stopped := make(chan struct{})

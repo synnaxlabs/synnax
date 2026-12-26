@@ -71,7 +71,7 @@ func (in *Interner) Intern(
 		return e, nil
 	}
 	e := Enumeration{Name: name, Entries: kept}
-	if err = in.add(ctx, &e); err != nil {
+	if err := in.add(ctx, &e); err != nil {
 		return Enumeration{}, err
 	}
 	in.made[id] = e

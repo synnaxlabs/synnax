@@ -132,19 +132,10 @@ def stalled_keep_alive_client(stalled_proxy: Proxy) -> sy.Synnax:
 
 
 @pytest.fixture
-def indexed_pair(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
-    v = random_name()
-    idx = client.channels.create(
-        name=f"test_{v}_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
+def stored_channel(client: sy.Synnax) -> sy.Channel:
+    return client.channels.create(
+        name=f"test_{random_name()}_data", data_type=sy.DataType.FLOAT64
     )
-    data = client.channels.create(
-        name=f"test_{v}_data",
-        index=idx.key,
-        data_type=sy.DataType.FLOAT64,
-    )
-    return idx, data
 
 
 @pytest.fixture

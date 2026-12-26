@@ -113,6 +113,7 @@ var _ = Describe("Statement", func() {
 				Entry("i8 type minimum", `x i8 := -128`, int8(-128)),
 				Entry("i16 type minimum", `x i16 := -32768`, int16(-32768)),
 				Entry("i32 type minimum", `x i32 := -2147483648`, int32(-2147483648)),
+				Entry("i64 double negation", `x i64 := --5`, int64(5)),
 			)
 
 			It(
@@ -2034,6 +2035,22 @@ var _ = Describe("Statement", func() {
 			})
 
 			It(
+				"should reject indexed compound assignment on a bool series",
+				func(bCtx SpecContext) {
+					block := MustSucceed(parser.ParseBlock(`{
+					flags series bool := [true]
+					flags[0] += true
+				}`))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
+					statement.AnalyzeBlock(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+						"compound assignment requires numeric element type, got bool",
+					))
+				},
+			)
+
+			It(
 				"should reject indexed compound assignment on non-series type",
 				func(bCtx SpecContext) {
 					block := MustSucceed(parser.ParseBlock(`{
@@ -3053,6 +3070,23 @@ var _ = Describe("Statement", func() {
 					for i := range(n, i64(100)) { x := i }
 				}`, "type mismatch: cannot use i32 and i64 in range()"),
 			)
+
+			DescribeTable("invalid loops",
+				func(bCtx SpecContext, code, expected string) {
+					block := MustSucceed(parser.ParseBlock(code))
+					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
+					statement.AnalyzeBlock(ctx)
+					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+					Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(expected))
+				},
+				Entry("an argument with an undefined name", `{
+					for i := range(missing) { x := i }
+				}`, "undefined symbol: missing"),
+				Entry("a loop variable with the name of a variable", `{
+					i := 1
+					for i := range(3) { x := i }
+				}`, "name i conflicts with existing variable"),
+			)
 		})
 
 		Context("series iteration", func() {
@@ -3539,7 +3573,7 @@ var _ = Describe("Computed initializers", func() {
 				!strings.HasPrefix(c.Name, "expression_") {
 				continue
 			}
-			out := MustBeOk(c.Type.Outputs.Get(ir.DefaultOutputParam))
+			out := MustBeOK(c.Type.Outputs.Get(ir.DefaultOutputParam))
 			outputs = append(outputs, ctx.Constraints.ApplySubstitutions(out.Type))
 		}
 		Expect(outputs).To(ConsistOf(types.U8(), types.F32()))

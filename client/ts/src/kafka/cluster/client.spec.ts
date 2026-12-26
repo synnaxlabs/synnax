@@ -15,8 +15,8 @@ import { kafka } from "@/kafka";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   subscribeSearch,
@@ -153,11 +153,6 @@ describe("Kafka cluster", async () => {
   describe("dispatch", () => {
     it("should set and clear the client certificate in both sessions", async () => {
       const b = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.kafka.clusters.dispatch(
         b.key,
         kafka.cluster.set({
@@ -167,29 +162,16 @@ describe("Kafka cluster", async () => {
       );
       await other.kafka.clusters.retrieve({ key: b.key });
       await waitForStreamLive(other.connection);
-      const local = client.kafka.clusters.watch(b.key);
-      const remote = other.kafka.clusters.watch(b.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.kafka.clusters.dispatch(
-          b.key,
-          kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.kafka.clusters.dispatch(
+            b.key,
+            kafka.cluster.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.kafka.clusters.watch(b.key),
+        remote: other.kafka.clusters.watch(b.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {

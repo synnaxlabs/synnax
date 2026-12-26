@@ -43,7 +43,7 @@ const importParamsZ = z
     group: group.keyZ.optional(),
   })
   .refine(({ filename, fileName }) => filename != null || fileName != null, {
-    message: "required",
+    error: "required",
     path: ["filename"],
   })
   .transform(({ filename, fileName, ...rest }) => ({

@@ -17,7 +17,9 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import type { Line } from "@/schematic/edge/common/lines/layout";
 import { Path } from "@/schematic/edge/common/path";
+import { tubular } from "@/schematic/edge/spec";
 import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Custom } from "@/schematic/node/common/custom";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { bind } from "@/schematic/node/symbol/bind";
@@ -57,6 +59,8 @@ export interface LiveProps {
   line: Line;
   config: schematic.EdgeConfig;
   ink: string;
+  /** faded is whether ink is faded, so the marks fade to match. */
+  faded: boolean;
   d: string;
   width: number;
   offset: number;
@@ -69,6 +73,7 @@ export const Live = ({
   line,
   config,
   ink,
+  faded,
   d,
   width,
   offset,
@@ -96,7 +101,8 @@ export const Live = ({
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
   const stale = bind.stale(states, readings);
-  const vacuum = line.variant === "vacuum";
+  const { draw } = line;
+  const vacuum = draw === "vacuum";
   const empty = contents === 0;
   const hidden = missing || empty;
   let fraction = 0;
@@ -106,10 +112,15 @@ export const Live = ({
       fraction = Custom.matched(Flow.ACTIVE, flow);
     else if (upper > 0) fraction = flow / upper;
   }
-  const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
-  const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
-  const pattern =
-    line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
+  const moves = Flow.speed(fraction) !== 0;
+  Lens.useReport(line.key, { active: moves, lost: missing || stale });
+  const tint = missing ? 0 : (Flow.lineTint(contents, moves) ?? 0);
+  const light = Lens.ink("var(--pluto-gray-l11)", faded);
+  let mark = Lens.ink("white", faded);
+  if (vacuum) mark = light;
+  else if (tubular(draw)) mark = `color-mix(in srgb, ${ink} 52%, ${light})`;
+  let pattern = Flow.BORE;
+  if (!tubular(draw)) pattern = draw.glyph === "circle" ? Flow.DATA : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
   const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());
@@ -173,7 +184,7 @@ export const Live = ({
       <g
         id={`${id}-flow`}
         ref={marks}
-        stroke={vacuum ? "var(--pluto-gray-l11)" : line.tubular ? light : "white"}
+        stroke={mark}
         fill="none"
         strokeWidth={vacuum ? 1.4 : width}
         opacity={0}

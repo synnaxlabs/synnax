@@ -116,12 +116,12 @@ var _ = Describe("Pointer log writer check", func() {
 			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)
 	}
-	openWriter := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
+	openWriter := func(ctx context.Context) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
-			Start:    at * telem.SecondTS,
+			Start:    10 * telem.SecondTS,
 			Types:    types(),
 		}))
 	}
@@ -142,7 +142,7 @@ var _ = Describe("Pointer log writer check", func() {
 		ctx SpecContext,
 	) {
 		start(ctx)
-		w := openWriter(ctx, 10)
+		w := openWriter(ctx)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
@@ -160,7 +160,7 @@ var _ = Describe("Pointer log writer check", func() {
 	DescribeTable("Should refuse a frame that leaves out a data channel of its clock",
 		func(ctx SpecContext, opts []cesium.Option) {
 			start(ctx, opts...)
-			w := openWriter(ctx, 10)
+			w := openWriter(ctx)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			Expect(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{idx},
@@ -178,7 +178,7 @@ var _ = Describe("Pointer log writer check", func() {
 		ctx SpecContext,
 	) {
 		start(ctx)
-		w := openWriter(ctx, 10)
+		w := openWriter(ctx)
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
@@ -200,7 +200,7 @@ var _ = Describe("Pointer log writer check", func() {
 		"Should refuse a writer of a clock that a delete keeps for a key that it times",
 		func(ctx SpecContext, opts []cesium.Option) {
 			start(ctx, opts...)
-			w := openWriter(ctx, 10)
+			w := openWriter(ctx)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())

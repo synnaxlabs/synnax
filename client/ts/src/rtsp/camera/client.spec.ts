@@ -15,8 +15,8 @@ import { query } from "@/query";
 import { resource } from "@/resource";
 import { rtsp } from "@/rtsp";
 import {
-  CERTIFICATE,
   createTestClient,
+  expectClientCertificateSet,
   expectGroupMove,
   expectLive,
   subscribeSearch,
@@ -204,11 +204,6 @@ describe("RTSP camera", async () => {
 
     it("should set and clear the client certificate in both sessions", async () => {
       const c = await create();
-      const certificate = await client.certificates.create({
-        name: "Client",
-        source: "stored",
-        ...CERTIFICATE,
-      });
       await client.rtsp.cameras.dispatch(
         c.key,
         rtsp.camera.set({
@@ -218,29 +213,16 @@ describe("RTSP camera", async () => {
       );
       await other.rtsp.cameras.retrieve({ key: c.key });
       await waitForStreamLive(other.connection);
-      const local = client.rtsp.cameras.watch(c.key);
-      const remote = other.rtsp.cameras.watch(c.key);
-      const setCertificate = async (
-        value: string | null | undefined,
-      ): Promise<void> => {
-        await client.rtsp.cameras.dispatch(
-          c.key,
-          rtsp.camera.set({ path: ["transport", "client_certificate"], value }),
-        );
-        const expected = {
-          type: "tls",
-          serverTrust: { type: "system_roots" },
-          clientCertificate: value ?? undefined,
-        };
-        expect(expectLive(local.getCached()).transport).toEqual(expected);
-        await expect
-          .poll(() => expectLive(remote.getCached()).transport)
-          .toEqual(expected);
-      };
-      await setCertificate(certificate.key);
-      await setCertificate(undefined);
-      await setCertificate(certificate.key);
-      await setCertificate(null);
+      await expectClientCertificateSet({
+        client,
+        set: (value) =>
+          client.rtsp.cameras.dispatch(
+            c.key,
+            rtsp.camera.set({ path: ["transport", "client_certificate"], value }),
+          ),
+        local: client.rtsp.cameras.watch(c.key),
+        remote: other.rtsp.cameras.watch(c.key),
+      });
     });
 
     it("should keep edits to different fields from separate dispatches", async () => {

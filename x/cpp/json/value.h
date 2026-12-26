@@ -20,10 +20,11 @@
 #include "x/cpp/json/json.h"
 
 namespace x::json {
-/// @brief Converts a google::protobuf::Value to json.
-/// @param pb The protobuf Value to convert.
+/// @brief Converts a protobuf message, such as a Value or a Struct, to json.
+/// @param pb The protobuf message to convert.
 /// @returns A pair containing the JSON and an error if one occurred.
-inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &pb) {
+inline std::pair<json, errors::Error>
+from_message(const google::protobuf::Message &pb) {
     std::string json_str;
     const auto status = google::protobuf::util::MessageToJsonString(pb, &json_str);
     if (!status.ok())
@@ -35,27 +36,37 @@ inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &
     }
 }
 
-/// @brief Converts json to a google::protobuf::Value.
+/// @brief Converts a google::protobuf::Value to json.
+/// @param pb The protobuf Value to convert.
+/// @returns A pair containing the JSON and an error if one occurred.
+inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &pb) {
+    return from_message(pb);
+}
+
+/// @brief Converts json to a google::protobuf::Value, setting it on
+/// the provided pointer. Returns an error if conversion fails. Bytes that are not valid
+/// UTF-8 become U+FFFD.
+/// @param j The JSON to convert.
+/// @param pb Pointer to the Value to populate.
+/// @returns An error if the conversion failed.
+inline errors::Error to_value(const nlohmann::json &j, google::protobuf::Value *pb) {
+    const auto status = google::protobuf::util::JsonStringToMessage(
+        encode_display(j),
+        pb
+    );
+    if (!status.ok())
+        return errors::Error(errors::VALIDATION, std::string(status.message()));
+    return errors::NIL;
+}
+
+/// @brief Converts json to a google::protobuf::Value. Bytes that are not valid UTF-8
+/// become U+FFFD.
 /// @param j The JSON to convert.
 /// @returns A pair containing the Value and an error if one occurred.
 inline std::pair<google::protobuf::Value, errors::Error>
 to_value(const nlohmann::json &j) {
     google::protobuf::Value pb;
-    const auto status = google::protobuf::util::JsonStringToMessage(j.dump(), &pb);
-    if (!status.ok())
-        return {{}, errors::Error(errors::VALIDATION, std::string(status.message()))};
+    if (const auto err = to_value(j, &pb)) return {{}, err};
     return {pb, errors::NIL};
-}
-
-/// @brief Converts json to a google::protobuf::Value, setting it on
-/// the provided pointer. Returns an error if conversion fails.
-/// @param j The JSON to convert.
-/// @param pb Pointer to the Value to populate.
-/// @returns An error if the conversion failed.
-inline errors::Error to_value(const nlohmann::json &j, google::protobuf::Value *pb) {
-    const auto status = google::protobuf::util::JsonStringToMessage(j.dump(), pb);
-    if (!status.ok())
-        return errors::Error(errors::VALIDATION, std::string(status.message()));
-    return errors::NIL;
 }
 }

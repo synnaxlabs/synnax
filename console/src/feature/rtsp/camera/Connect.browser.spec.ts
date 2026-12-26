@@ -44,7 +44,7 @@ const createReader = async (
 /** Creates a camera that binds a stream at each path. */
 const createWithStreams = async (paths: string[]): Promise<rtsp.camera.Camera> => {
   const channels = await client.channels.create(
-    paths.map(() => ({ name: uniqueName("video"), dataType: "video", virtual: true })),
+    paths.map(() => ({ name: uniqueName("video"), dataType: "video" })),
   );
   return await createOnRunningRack({
     reads: channels.map(({ key }, i) => ({
@@ -198,7 +198,6 @@ describe("RTSP.Camera.useConnectModal", () => {
     const channel = await client.channels.create({
       name: uniqueName("video"),
       dataType: "video",
-      virtual: true,
     });
     const reads = [{ key: "main", path: "/live", channel: channel.key }];
     const camera = await createOnRunningRack({ reads });
@@ -222,7 +221,6 @@ describe("RTSP.Camera.useConnectModal", () => {
       ["video", "video"].map((name) => ({
         name: uniqueName(name),
         dataType: "video",
-        virtual: true,
       })),
     );
     const camera = await createOnRunningRack({
@@ -253,7 +251,6 @@ describe("RTSP.Camera.useConnectModal", () => {
       ["video", "video"].map((name) => ({
         name: uniqueName(name),
         dataType: "video",
-        virtual: true,
       })),
     );
     const camera = await createOnRunningRack({
@@ -285,7 +282,6 @@ describe("RTSP.Camera.useConnectModal", () => {
       ["read", "unread"].map((name) => ({
         name: uniqueName(name),
         dataType: "video",
-        virtual: true,
       })),
     );
     const camera = await createOnRunningRack({
@@ -426,7 +422,6 @@ describe("RTSP.Camera.useConnectModal", () => {
       ["a", "b", "c"].map((name) => ({
         name: uniqueName(name),
         dataType: "video",
-        virtual: true,
       })),
     );
     const camera = await createOnRunningRack({
@@ -457,7 +452,6 @@ describe("RTSP.Camera.useConnectModal", () => {
     const long = await client.channels.create({
       name: uniqueName("video".repeat(30)),
       dataType: "video",
-      virtual: true,
     });
     const path = `/${"stream/".repeat(40)}`;
     const camera = await createOnRunningRack({

@@ -12,8 +12,10 @@ import "schemas/synnax/versions/color/v0"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
-import "schemas/x/versions/color/v2"
+import "schemas/synnax/versions/vis/v0"
+import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 import "schemas/x/versions/text/v0"
 
@@ -21,15 +23,123 @@ Key = v0.Key
 
 FlexAlignment = v2.FlexAlignment
 
+SparklineStyle enum {
+    line = "line" {
+        @doc value "draws a line."
+    }
+    area = "area" {
+        @doc value "draws a line and fills the space under it."
+    }
+
+    @doc value "is how a sparkline draws its samples."
+}
+
+Sparkline struct {
+    visible         bool = false {
+        @doc value "is true when the cell draws the sparkline."
+    }
+    overlaid        bool = false {
+        @doc value """
+            is true when the sparkline fills the cell behind the value. When false, it
+            takes the free space beside, above, or below the value, and draws behind it
+            when there is none.
+        """
+    }
+    style           SparklineStyle = SparklineStyleLine {
+        @doc value "is how the sparkline draws its samples."
+    }
+    redline_visible bool = false {
+        @doc value "is true when the sparkline tints the bands of the cell's redline."
+    }
+    time_span       telem.TimeSpan = 2m {
+        @doc value    "is the span of time that the sparkline shows."
+        @validate max 1h
+        @validate min 1s
+    }
+    channels        channel.Key[] = [] {
+        @doc value """
+            are the channels that the sparkline draws beside the channel of the cell, on
+            the same scale.
+        """
+    }
+
+    @doc value  "is a small plot of recent samples, which a readout cell draws."
+    @go marshal
+}
+
+LineStyle enum {
+    solid  = "solid" {
+        @doc value "draws an unbroken line."
+    }
+    dashed = "dashed" {
+        @doc value "draws a dashed line."
+    }
+    dotted = "dotted" {
+        @doc value "draws a dotted line."
+    }
+    none   = "none" {
+        @doc value "draws no line, and hides the gridline."
+    }
+
+    @doc value "is how a line is drawn."
+}
+
+Line struct {
+    style LineStyle = LineStyleSolid {
+        @doc value "is how the line is drawn."
+    }
+    width uint8 = 1 {
+        @doc value    "is the width of the line in pixels."
+        @validate max 8
+        @validate min 1
+    }
+    color color.Ref? {
+        @doc value """
+            is the color of the line, a named color or a fixed color. Absent takes the
+            color from the theme.
+        """
+    }
+
+    @doc value  "is a line on one edge of a cell."
+    @go marshal
+}
+
+Borders struct {
+    top    Line? {
+        @doc value "is the line on the top edge. Absent shows the gridline."
+    }
+    right  Line? {
+        @doc value "is the line on the right edge. Absent shows the gridline."
+    }
+    bottom Line? {
+        @doc value "is the line on the bottom edge. Absent shows the gridline."
+    }
+    left   Line? {
+        @doc value "is the line on the left edge. Absent shows the gridline."
+    }
+
+    @doc value  "are the lines on the edges of a cell."
+    @go marshal
+}
+
+Gridlines enum {
+    always  = "always" {
+        @doc value "shows the gridlines at all times."
+    }
+    editing = "editing" {
+        @doc value "shows the gridlines only while a person edits the table."
+    }
+    never   = "never" {
+        @doc value "never shows the gridlines."
+    }
+
+    @doc value "is when a table shows the thin lines between its cells."
+}
+
 CellConfig union on variant extends v6.CellConfig {
+    -value
     text {
-        fill_color color.Ref? {
-            @doc value """
-                is the background color of the cell, a named color or a fixed color.
-                When absent the theme picks the fill; a fully transparent value paints
-                nothing.
-            """
-        }
+        -fill_color
         text_color color.Ref? {
             @doc value """
                 is the color of the cell text, a named color or a fixed color. When
@@ -37,50 +147,69 @@ CellConfig union on variant extends v6.CellConfig {
             """
         }
     }
-    value {
-        rolling_average   uint16 = 1 {
-            @doc value    """
-                is the number of samples in the rolling average. 1 shows each sample as
-                it arrives.
-            """
-            @validate min 1
+    readout extends vis.ReadoutConfig {
+        level           text.Level = text.LevelH5 {
+            @doc value "is the typography level of the displayed content."
         }
-        precision         uint8?         {
-            @doc value    """
-                is the number of decimal places shown, from 0 to 17. Absent shows 2.
-            """
-            @validate max 17
-        }
-        fill_color        color.Ref?     {
+        location        spatial.LocationXY? {
             @doc value """
-                is the fill behind the value where no redline band paints, a named color
-                or a fixed color. When absent the cell paints no fill.
+                is where the cell places a number beside a visible sparkline. Absent
+                places it at the left center. A cell with no sparkline centers its
+                content.
             """
         }
-        text_color        color.Ref?     {
-            @doc value """
-                is the color of the displayed text, a named color or a fixed color. When
-                absent the value renders with a theme-derived legible color.
-            """
-        }
-        staleness_timeout telem.TimeSpan = 5s {
-            @doc value    "is the span after which the value is considered stale."
-            @validate max 9007199254740991ns
-            @validate min 1s
-        }
-        staleness_color   color.Ref?     {
+        staleness_color color.Ref?          {
             @doc value """
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
             """
         }
+        sparkline       Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
+        }
+
+        @doc value "is the configuration for a cell that shows the value of a channel."
+    }
+    button extends vis.ButtonConfig {
+        label string = "" {
+            @doc value "is the text on the button."
+        }
+
+        @doc value "is the configuration for a cell that sends a command on a press."
+    }
+    switch extends vis.SettableConfig {
+        @doc value "is the configuration for a cell that turns a device on and off."
+    }
+    setpoint extends vis.SetpointConfig {
+        level text.Level = text.LevelH5 {
+            @doc value "is the typography level of the value."
+        }
+
+        @doc value "is the configuration for a cell that sends a number."
+    }
+    select extends vis.SelectConfig {
+        @doc value "is the configuration for a cell that sends one of several states."
     }
 }
 
-Cell struct extends v6.Cell {}
+Cell struct extends v6.Cell {
+    fill_color color.Ref? {
+        @doc value """
+            is the fill behind the cell, a named color or a fixed color. Absent paints
+            no fill.
+        """
+    }
+    borders    Borders = {} {
+        @doc value "are the lines on the edges of the cell."
+    }
+}
 
 Row struct extends v6.Row {}
 
 Column = v3.Column
 
-Table struct extends v6.Table {}
+Table struct extends v6.Table {
+    gridlines Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+    }
+}

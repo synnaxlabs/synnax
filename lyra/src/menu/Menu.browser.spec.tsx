@@ -16,7 +16,7 @@ import { Menu } from "@/menu";
 import { ChooseMenu, Labels, MoveSub } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, withMotionAsync } from "@/styletest";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -359,7 +359,7 @@ describe("Menu", () => {
       expect(document.activeElement).toBe(field);
     });
 
-    it("should keep the top of a menu taller than the window in the window", async () => {
+    it("should fit a menu taller than the window and scroll to its last item", async () => {
       const count = Math.ceil((window.innerHeight * 1.3) / 28);
       const { getByText } = await renderThemed(<AreaMenu count={count} />);
       const y = window.innerHeight / 2;
@@ -367,10 +367,30 @@ describe("Menu", () => {
         button: "right",
         position: { x: 20, y },
       });
-      await expect
-        .poll(() => menuBox()?.height ?? 0)
-        .toBeGreaterThan(window.innerHeight);
+      await expect.poll(() => menuBox()?.height).toBe(window.innerHeight);
       expect(menuBox()?.top).toBe(0);
+      const last = [...document.querySelectorAll("[role=menuitem]")].at(-1);
+      const bottom = () => last?.getBoundingClientRect().bottom;
+      expect(bottom()).toBeGreaterThan(window.innerHeight);
+      await userEvent.keyboard("{ArrowUp}");
+      expect(document.activeElement).toBe(last);
+      await expect.poll(bottom).toBeLessThanOrEqual(window.innerHeight);
+    });
+
+    it("should stay in the window once its opening animation ends", async () => {
+      // Too high to fit above or below the cursor, so it slides into the window.
+      const count = Math.floor((window.innerHeight * 0.85) / 28);
+      const { getByText } = await renderThemed(<AreaMenu count={count} />);
+      const { promise: ended, resolve: end } = Promise.withResolvers<void>();
+      document.addEventListener("animationend", () => end(), { once: true });
+      await withMotionAsync(async () => {
+        await userEvent.click(getByText("Area"), {
+          button: "right",
+          position: { x: 20, y: window.innerHeight * 0.6 },
+        });
+        await ended;
+      });
+      expect(menuBox()?.bottom).toBeCloseTo(window.innerHeight, 0);
     });
 
     it("should fit the window again when it opens a second time at one spot", async () => {

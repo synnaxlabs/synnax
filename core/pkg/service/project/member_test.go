@@ -82,7 +82,10 @@ var _ = Describe("GroupProject", func() {
 	})
 
 	It("Should refuse a group under no project", func(ctx SpecContext) {
-		g := createGroup(ctx, nil, resource.TypeProject)
+		// The writer refuses such a group, so the spec stores it as a v0.62 Core did.
+		g := group.Group{Key: uuid.New(), Name: "Folder", Scope: resource.TypeProject}
+		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).
+			To(Succeed())
 		Expect(project.GroupProject(ctx, db, &g.Key, resource.TypeSchematic)).Error().
 			To(MatchError(ContainSubstring(
 				"group: a schematic sits only in a group under a project",

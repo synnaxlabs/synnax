@@ -72,6 +72,14 @@ class TestState:
         assert state["pressure"].to_numpy().tolist() == [1.5]
         assert state["temperature"].to_numpy().tolist() == [20.0]
 
+    def test_update_keeps_empty(self) -> None:
+        """Should keep the series of a channel when a later frame holds no samples of
+        it.
+        """
+        state = self.state()
+        state.update(frame(PRESSURE, []))
+        assert state["pressure"].to_numpy().tolist() == [1.5]
+
     def test_no_data(self) -> None:
         """Should raise a KeyError for a channel with no data yet."""
         with pytest.raises(KeyError):

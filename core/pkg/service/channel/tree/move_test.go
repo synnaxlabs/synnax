@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -96,17 +95,9 @@ var _ = Describe("Move", func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		groups = OpenGroups(ctx, db)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel:   node.Channel,
-			Framer:    node.Framer,
-			TS:        node.Storage.TS,
-			DB:        db,
-			HostKey:   node.Identity.HostKey,
-			Status:    statuses,
-			Group:     groups,
+		channels = openChannels(ctx, node, db, groups, channel.ServiceConfig{
 			Retargets: func(id gorp.ReferenceID) bool { return id.Table == "panel" },
-		}))
+		})
 		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *panel]{
 			DB:   db,
 			Name: "panel",
@@ -621,7 +612,7 @@ var _ = Describe("Move", func() {
 			planned := plan(ctx, keys, &g, impact.PlanOptions{})
 			later := show(ctx, dead.Key())
 			_, err := move(ctx, keys, &g, impact.ApplyOptions{Token: planned.Token})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				retargetOf(later, impact.EffectRetarget),
 			))
@@ -648,7 +639,7 @@ var _ = Describe("Move", func() {
 					&to,
 					impact.ApplyOptions{Token: planned.Token},
 				)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(
 					changed.Plan,
@@ -823,6 +814,7 @@ var _ = Describe("Move", func() {
 		It("Should give each name a token of its own", func(ctx SpecContext) {
 			live := create(ctx, UniqueChannelName(), nil)
 			tokenOf := func(name string) string {
+				GinkgoHelper()
 				return MustSucceed(
 					svc.PlanRename(
 						ctx,
@@ -951,7 +943,7 @@ var _ = Describe("Move", func() {
 			_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
 				Token: planned.Token,
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 		})
@@ -981,7 +973,7 @@ var _ = Describe("Move", func() {
 				_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
 					Token: planned.Token,
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(changed.Plan).To(Equal(planRename()))
 				Expect(nameOf(ctx, live.Key())).ToNot(Equal(name))

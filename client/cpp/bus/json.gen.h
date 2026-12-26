@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -24,23 +23,23 @@
 
 namespace synnax::bus {
 
-inline Poll Poll::parse(x::json::Parser parser) {
-    Poll result{
-        .query = parser.field<std::vector<std::uint8_t>>("query"),
+inline Request Request::parse(x::json::Parser parser) {
+    Request result{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
+        .message = parser.field<::synnax::icd::WriteMessage>("message"),
         .rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1)),
     };
     if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
         parser.field_err("rate", "must be greater than 0");
     if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
         parser.field_err("rate", "must be less than or equal to 1e+09");
-    if (!parser.field_has_err("query") && result.query.size() < 1)
-        parser.field_err("query", "must be at least 1 bytes long");
     return result;
 }
 
-inline x::json::json Poll::to_json() const {
+inline x::json::json Request::to_json() const {
     x::json::json j = x::json::json::object();
-    j["query"] = x::json::to_json(this->query);
+    j["key"] = this->key;
+    j["message"] = this->message.to_json();
     j["rate"] = this->rate;
     return j;
 }
@@ -54,8 +53,13 @@ inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
         ),
-        .start_request = parser.field<std::vector<std::uint8_t>>("start_request", {}),
-        .poll = parser.field<std::optional<Poll>>("poll"),
+        .start_request = parser.field<std::optional<::synnax::icd::WriteMessage>>(
+            "start_request"
+        ),
+        .requests = parser.field<std::vector<Request>>(
+            "requests",
+            std::vector<Request>{}
+        ),
     };
 }
 
@@ -65,8 +69,9 @@ inline x::json::json ReadEntry::to_json() const {
     j["disabled"] = this->disabled;
     j["icd"] = this->icd.to_json();
     j["messages"] = x::json::to_array(this->messages);
-    j["start_request"] = x::json::to_json(this->start_request);
-    if (this->poll.has_value()) j["poll"] = this->poll->to_json();
+    if (this->start_request.has_value())
+        j["start_request"] = this->start_request->to_json();
+    j["requests"] = x::json::to_array(this->requests);
     return j;
 }
 

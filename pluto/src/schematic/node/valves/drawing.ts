@@ -119,15 +119,18 @@ const ACTUATOR = "pluto-valve__actuator";
 const OPEN_CLASS = "pluto-valve__open";
 const SHUT_CLASS = "pluto-valve__shut";
 
-/** OPEN is how strong a valve's fill draws while it is open: 1.35 times the tint of a
- * liquid's bore, so a driven part stands out from the line it sits on. */
+/** OPEN is how strong a valve's fill draws while it is open. */
 const OPEN = 0.4;
 
-/** Markup builds the shapes of a valve by their role. */
-const body = (d: string, seated = false): string =>
-  `<path class="${BODY}" d="${d}" fill-opacity="${OPEN}"${
+/** opened fills d at opacity while the valve is open. */
+const opened = (d: string, opacity: number, seated: boolean): string =>
+  `<path class="${BODY}" d="${d}" fill-opacity="${opacity}"${
     seated ? ' stroke-linejoin="round" />' : " />"
   }`;
+
+/** body tints d with the medium, and fills it over that while the valve is open. */
+const body = (d: string, seated = false): string =>
+  Sketch.tint(d) + opened(d, Sketch.overTint(OPEN), seated);
 const actuated = (d: string): string =>
   `<path class="${ACTUATOR}" d="${d}" fill-opacity="${OPEN}" />`;
 const line = (d: string): string => `<path d="${d}" fill="none" />`;
@@ -576,12 +579,6 @@ const ACTUATOR_PART: schematic.symbol.Part = {
   selectors: [`.${ACTUATOR}`],
 };
 
-const SOLID_PART: schematic.symbol.Part = {
-  key: "solid",
-  name: "Solid",
-  selectors: [`.${Custom.SOLID}`],
-};
-
 const OPEN_PART: schematic.symbol.Part = {
   key: "open",
   name: "Open",
@@ -621,12 +618,11 @@ const looksOf = (
   markup: string,
 ): Pick<schematic.symbol.Spec, "parts" | "looks"> => {
   const actuator = markup.includes(ACTUATOR);
-  const solid = markup.includes(Custom.SOLID);
   const travel = markup.includes(OPEN_CLASS);
   const parts = [
     BODY_PART,
     ...(actuator ? [ACTUATOR_PART] : []),
-    ...(solid ? [SOLID_PART] : []),
+    Custom.SOLID_PART,
     ...(travel ? [OPEN_PART, SHUT_PART] : []),
   ];
   if (family == null)
@@ -634,7 +630,7 @@ const looksOf = (
       parts,
       looks: [
         Custom.NODE_STROKE_LOOK,
-        ...(solid ? [{ key: "solid", part: SOLID_PART.key, fill: Custom.NODE }] : []),
+        Custom.createSolidLook(Custom.NODE),
         ...(travel ? [{ key: OPEN_PART.key, part: OPEN_PART.key, hidden: true }] : []),
       ],
     };
@@ -645,15 +641,7 @@ const looksOf = (
       Custom.STROKE_LOOK,
       Custom.createFillLook(open, BODY_PART.key),
       ...(actuator ? [Custom.createFillLook(1, ACTUATOR_PART.key)] : []),
-      ...(solid
-        ? [
-            {
-              key: "solid",
-              part: SOLID_PART.key,
-              fill: Custom.ENTRY,
-            },
-          ]
-        : []),
+      Custom.createSolidLook(Custom.ENTRY),
       ...(travel
         ? open === 1
           ? travelLooks(SHUT_PART.key, OPEN_PART.key)
@@ -698,9 +686,13 @@ const layout = (
     box = union(box, part);
     visible = union(visible, outline);
   };
-  let shapes = angles.map((a) => body(arm(l, a), b.seat != null)).join("");
+  const housed = b.housing === true;
+  // The housing holds the medium for the arms inside it.
+  const drawArm = (d: string): string =>
+    housed ? opened(d, OPEN, b.seat != null) : body(d, b.seat != null);
+  let shapes = angles.map((a) => drawArm(arm(l, a))).join("");
   if (b.seat != null) shapes += line(`M0 ${n(-H)}V${n(H)}`);
-  if (b.housing === true) {
+  if (housed) {
     const h = H + 2.5;
     shapes = body(rounded(0, 0, 2 * L, 2 * h, 3)) + shapes;
     include({ x0: -L, x1: L, y0: -h, y1: h });

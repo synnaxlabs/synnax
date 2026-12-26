@@ -23,9 +23,11 @@ import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import { extent, position } from "@/vis/bandStrip/aether/extent";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
+import { staleness } from "@/vis/staleness/aether";
 
-export const stateZ = z.object({
+export const stateZ = fade.stateZ.extend({
   // box is the track that the fill grows along.
   box: box.box,
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
@@ -36,18 +38,23 @@ export const stateZ = z.object({
   stale: z.boolean().default(false),
   // borderRadius rounds the corners of the track, in px.
   borderRadius: border.crudeRadiusZ.optional(),
+  // offNominal is whether the latest value is in a band that has a color and is not
+  // normal. The strip sets it.
+  offNominal: z.boolean().default(false),
 });
 
 // The least part of the track that the fill covers in a band, so its color shows.
 const MIN_FILL = 0.04;
-const STALE_OPACITY = 0.4;
 /** The strength of the fill in the second half of a flash. */
 export const FLASH_OPACITY = 0.25;
 
-// fade weakens the fill over the box fill, so a faded fill is never stronger than the
+// weaken draws the fill over the box fill, so a weak fill is never stronger than the
 // fill itself, whose color can be translucent.
-const fade = (fill: color.Color, ground: color.Color, strength: number): color.Color =>
-  color.over(fill, ground, color.opacity(fill) * strength);
+const weaken = (
+  fill: color.Color,
+  ground: color.Color,
+  strength: number,
+): color.Color => color.over(fill, ground, color.opacity(fill) * strength);
 
 const PASSES = [render.UPPER_2D];
 
@@ -66,6 +73,7 @@ interface Layout extends render.BoxedLayout {
 }
 
 interface InternalState {
+  fade: fade.Fade;
   theme: theme.Theme;
   renderCtx: render.Context;
   requestRender: render.Requestor;
@@ -90,8 +98,14 @@ export class BandStrip
   override schema = BandStrip.z;
   readonly passes = PASSES;
 
+  get box(): box.Box {
+    return this.state.box;
+  }
+
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -99,7 +113,11 @@ export class BandStrip
     i.extent = extent(i.scale.bands);
     i.source = telem.useSource(ctx, state.source, i.source);
     i.stopListening?.();
-    i.stopListening = i.source.onChange(() => i.requestRender("data"));
+    i.stopListening = i.source.onChange(() => {
+      this.syncOffNominal();
+      i.requestRender("data");
+    });
+    this.syncOffNominal();
     i.clock = telem.useSource(ctx, state.clock, i.clock);
     i.stopClock?.();
     i.stopClock = i.clock.onChange(() => {
@@ -122,6 +140,14 @@ export class BandStrip
     return color.matchScale(scale, source.value().data);
   }
 
+  // Only a change crosses to the page, so a new sample costs it nothing.
+  private syncOffNominal(): void {
+    const band = this.match()?.band;
+    const offNominal = band != null && !band.normal && color.opacity(band.color) > 0;
+    if (offNominal !== this.state.offNominal)
+      this.setState((s) => ({ ...s, offNominal }));
+  }
+
   private flashes(match: color.ScaleMatch | null): boolean {
     return match?.band.flashing === true && !this.state.stale;
   }
@@ -131,13 +157,14 @@ export class BandStrip
     const { gray } = theme.colors;
     const fill =
       match == null || color.opacity(match.color) === 0 ? gray.l9 : match.color;
-    if (this.state.stale) return fade(fill, gray.l1, STALE_OPACITY);
+    if (this.state.stale) return weaken(fill, gray.l1, staleness.OPACITY);
     if (this.flashes(match) && clock.value().data % 2 === 1)
-      return fade(fill, gray.l1, FLASH_OPACITY);
+      return weaken(fill, gray.l1, FLASH_OPACITY);
     return fill;
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { box: track, borderRadius: radius } = this.state;
     const value = this.internal.source.value().data;
     if (box.areaIsZero(track) || Number.isNaN(value)) return null;
@@ -165,10 +192,15 @@ export class BandStrip
     const { fill } = layout;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
+    canvas.globalAlpha = this.internal.fade.opacity;
     const release = canvas.scissor(layout.track, xy.ZERO, layout.radius);
-    canvas.fillStyle = color.hex(layout.color);
+    canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
     canvas.fillRect(...xy.couple(box.topLeft(fill)), box.width(fill), box.height(fill));
     release();
+  }
+
+  afterDraw(): void {
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
   }
 }
 

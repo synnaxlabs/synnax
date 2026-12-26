@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -31,19 +30,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// storageKey returns the Cesium key of the channel with the local key.
-func storageKey(local distchannel.LocalKey) cesium.ChannelKey {
-	return cesium.ChannelKey(distchannel.NewKey(1, local))
-}
-
 // dataKey and scratchKey return the Cesium keys of d<k> and s<k>. The clock takes the
-// local key 1, and each commit creates d<k> and then s<k>.
+// first key, and each commit creates d<k> and then s<k>.
 func dataKey(k int) cesium.ChannelKey {
-	return storageKey(distchannel.LocalKey(2 * k))
+	return nthKey(2 * k)
 }
 
 func scratchKey(k int) cesium.ChannelKey {
-	return storageKey(distchannel.LocalKey(2*k + 1))
+	return nthKey(2*k + 1)
 }
 
 // createPair creates the channels d<id> and s<id>, as Commit does.

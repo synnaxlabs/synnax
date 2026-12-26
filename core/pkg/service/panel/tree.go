@@ -51,6 +51,7 @@ var resourceTabTypes = set.New(
 	resource.TypeSchematic,
 	resource.TypeLineplot,
 	resource.TypeLog,
+	resource.TypeVideo,
 	resource.TypeTable,
 	resource.TypeArc,
 	resource.TypeTask,

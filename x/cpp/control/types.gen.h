@@ -22,12 +22,16 @@
 #include "x/cpp/json/json.h"
 
 namespace x::control::pb {
+class Reference;
 class Subject;
+class WriterSubject;
 }
 
 namespace x::control {
 
+struct Reference;
 struct Subject;
+struct WriterSubject;
 
 enum class Concurrency : std::uint8_t {
     Exclusive = 0,
@@ -39,16 +43,39 @@ enum class Concurrency : std::uint8_t {
 /// The maximum value of 255 represents absolute authority.
 using Authority = std::uint8_t;
 
+/// @brief Reference names a record that a subject points at, by its type and key.
+struct Reference {
+    /// @brief type is the type of the record, such as task or user.
+    std::string type;
+    /// @brief key is the key of the record.
+    std::string key;
+
+    static Reference parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::control::pb::Reference;
+    [[nodiscard]] std::pair<::x::control::pb::Reference, x::errors::Error>
+    to_proto() const;
+    static std::pair<Reference, x::errors::Error>
+    from_proto(const ::x::control::pb::Reference &pb);
+};
+
 /// @brief Subject is an entity that can hold control authority over a resource.
-/// Typically represents a user, process, or service.
 struct Subject {
-    /// @brief key is a unique identifier for the subject.
+    /// @brief key identifies the subject. The Core makes it when a writer opens, and it
+    /// only tells subjects apart.
     std::string key;
     /// @brief name is a human-readable name for the subject.
     std::string name;
     /// @brief group is an optional identifier shared by subjects from the same logical
     /// group (e.g., all writers from the same Driver rack).
     std::uint32_t group = 0;
+    /// @brief source is what opened the writer, such as a schematic or a task, as the
+    /// writer tells it. A script has none.
+    std::optional<Reference> source;
+    /// @brief owner is the user or rack that logged in to open the writer. The Core
+    /// fills it in, and leaves it out for a writer of its own.
+    std::optional<Reference> owner;
 
     static Subject parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -58,6 +85,29 @@ struct Subject {
     to_proto() const;
     static std::pair<Subject, x::errors::Error>
     from_proto(const ::x::control::pb::Subject &pb);
+};
+
+/// @brief WriterSubject is what a writer tells about its control subject when it opens.
+/// The Core adds the key and the owner.
+struct WriterSubject {
+    /// @brief name is a human-readable name for the subject. When it is empty, the Core
+    /// names the subject after the login that opens the writer.
+    std::string name = "";
+    /// @brief group is an optional identifier shared by subjects from the same logical
+    /// group (e.g., all writers from the same Driver rack).
+    std::uint32_t group = 0;
+    /// @brief source is what opens the writer, such as a schematic or a task. A script
+    /// has none. The Core lets one writer of a task control a channel at a time.
+    std::optional<Reference> source;
+
+    static WriterSubject parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::control::pb::WriterSubject;
+    [[nodiscard]] std::pair<::x::control::pb::WriterSubject, x::errors::Error>
+    to_proto() const;
+    static std::pair<WriterSubject, x::errors::Error>
+    from_proto(const ::x::control::pb::WriterSubject &pb);
 };
 
 /// @brief State represents the state of control over a resource at a point in time,
@@ -83,7 +133,7 @@ struct State {
 /// resource is uncontrolled after the transfer.
 ///
 /// If both From and To are nil, no transfer occurred. If both From and To are not nil,
-/// and From.Subject != To.Subject, a transfer occurred.
+/// and their subject keys or authorities differ, a transfer occurred.
 template<typename R>
 struct Transfer {
     /// @brief from is the previous authority holder. Null on initial acquire.

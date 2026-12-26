@@ -377,6 +377,7 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	}
 	e.cover.ended()
 	e.cover.Unlock()
+	e.compact.removed()
 	return dirs, err
 }
 

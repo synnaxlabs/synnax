@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -45,16 +44,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		groups = OpenGroups(ctx, db)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			Framer:  node.Framer,
-			TS:      node.Storage.TS,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, node, db, groups)
 		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 			Channel:     channels,
 			Group:       groups,
@@ -357,7 +347,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 				)
 				name := UniqueChannelName()
 				_, err := rename(ctx, g, name, impact.ApplyOptions{Token: other.Token})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
 				Expect(changed.Plan.Token).ToNot(Equal(other.Token))
 				Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
@@ -371,7 +361,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 				_, err := rename(ctx, g, UniqueChannelName(), impact.ApplyOptions{
 					Token: deleted.Token,
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(deleted.Token))
 				Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
 			},
@@ -402,7 +392,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 					name,
 					impact.ApplyOptions{Token: planned.Token},
 				)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(changed.Plan).To(Equal(planRename()))
 				Expect(retrieve(ctx, g).Name).ToNot(Equal(name))
@@ -692,7 +682,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			_, err := move(ctx, []group.Key{a.Key}, &b.Key, impact.ApplyOptions{
 				Token: both.Token,
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Token).ToNot(Equal(both.Token))
 			Expect(retrieve(ctx, a).Parent).To(BeNil())
 		})
@@ -719,7 +709,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 				_, err := move(ctx, keys, &to.Key, impact.ApplyOptions{
 					Token: planned.Token,
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(changed.Plan).To(Equal(planMove()))
 				Expect(retrieve(ctx, g).Parent).To(Equal(new(from.ResourceID())))

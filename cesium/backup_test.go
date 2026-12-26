@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,6 +247,17 @@ var _ = Describe("Meta backup", func() {
 	})
 
 	Describe("RestoreMeta", func() {
+		It("Should count the channel directories in each pass", func() {
+			writeOldSamples(fs)
+			backUpMeta(fs, backup)
+			var calls [][2]int
+			Expect(cesium.RestoreMeta(fs, backup, "orphans", cesium.WithUndoProgress(
+				func(done, total int) { calls = append(calls, [2]int{done, total}) },
+			))).To(Succeed())
+			pass := [][2]int{{1, 2}, {2, 2}}
+			Expect(calls).To(Equal(slices.Concat(pass, pass)))
+		})
+
 		It(
 			"Should put back the metadata and move channels the backup does not know",
 			func(ctx SpecContext) {
@@ -849,7 +861,7 @@ var _ = Describe("Meta backup", func() {
 				convert(ctx, fs, rand.NewPCG(3, 4), 20)
 				dir := strconv.Itoa(int(metaDataCh.Key))
 				inDir := func(file string) bool { return path.Dir(file) == dir }
-				seg := MustBeOk(lo.Find(logFiles(fs), func(file string) bool {
+				seg := MustBeOK(lo.Find(logFiles(fs), func(file string) bool {
 					return inDir(file) && strings.HasSuffix(file, ".seg")
 				}))
 				kept := lo.Filter(first, func(file string, _ int) bool {
@@ -877,9 +889,12 @@ var _ = Describe("Meta backup", func() {
 				left := ConsistOf(HaveField("Key", metaIndexCh.Key))
 				Eventually(db.Keys).Should(left)
 				Consistently(db.Keys).Should(left)
-				Expect(entryNames(fs, dir)).To(ConsistOf(lo.Map(
-					kept,
-					func(file string, _ int) string { return path.Base(file) },
+				// The mark of the delete stays, so the next open finishes the removal.
+				Expect(entryNames(fs, dir)).To(ConsistOf(append(
+					lo.Map(kept, func(file string, _ int) string {
+						return path.Base(file)
+					}),
+					"0000000000000000.dropped",
 				)))
 				writeSamples(ctx, db, 30, metaIndexCh.Key, metaDataCh.Key)
 				stop()

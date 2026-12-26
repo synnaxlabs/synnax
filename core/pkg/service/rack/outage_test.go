@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -69,15 +70,15 @@ var _ = Describe("CopyOutages", func() {
 				racktestutil.CreateDriverRole(ctx, db, roles),
 			),
 		}))
-		servers = MustOpen(tcpserver.OpenService(ctx, tcpserver.ServiceConfig{
+		servers = MustOpen(tcpserver.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))
 		modbusServers = MustOpen(modbusserver.OpenService(
 			ctx,
-			modbusserver.ServiceConfig{DB: db, Status: stat},
+			hardware.Config{DB: db, Status: stat},
 		))
-		sockets = MustOpen(udpsocket.OpenService(ctx, udpsocket.ServiceConfig{
+		sockets = MustOpen(udpsocket.OpenService(ctx, hardware.Config{
 			DB:     db,
 			Status: stat,
 		}))

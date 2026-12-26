@@ -113,12 +113,17 @@ var legacyDiscarded = map[string]set.Set[string]{
 	// Digital channels carried a type tag with one possible value.
 	"ni_digital_read":  set.New("type"),
 	"ni_digital_write": set.New("type"),
-	// The fields and index of each endpoint move into a message of a new ICD, which
-	// the golden freezes.
-	"http_read": set.New("fields", "index"),
-	// The channel and fields of each endpoint move into a message of a new ICD, which
-	// the golden freezes.
-	"http_write": set.New("channel", "fields"),
+	// The fields and index of each endpoint move into a message of a new ICD, and its
+	// request moves into the request message, which the golden freezes.
+	"http_read": set.New(
+		"fields", "index", "method", "path", "headers", "query_params", "body",
+	),
+	// The channel and fields of each endpoint move into a message of a new ICD, and
+	// its request moves into the HTTP request of that message, which the golden
+	// freezes.
+	"http_write": set.New(
+		"channel", "fields", "method", "path", "headers", "query_params", "idempotent",
+	),
 	// The records of a read move into the messages of a new ICD, and its topic becomes
 	// a topic of the config.
 	"kafka_read": set.New("records", "topic"),
@@ -311,7 +316,7 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 		if list, ok := stored.([]any); ok {
 			Expect(list).To(HaveLen(len(leg)), "%s: record lost entries", path)
 			for k, v := range leg {
-				el := MustBeOk(findPair(list, k))
+				el := MustBeOK(findPair(list, k))
 				expectNoDroppedKeys(path+"."+k, v, el["value"], discarded)
 			}
 			return
@@ -324,38 +329,7 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 			if v == nil {
 				continue
 			}
-			sk := snakeKey(k)
-			if av, ok := act[sk]; ok {
-				expectNoDroppedKeys(path+"."+k, v, av, discarded)
-				continue
-			}
-			if renamed, ok := legacyRenames[sk]; ok {
-				if av, ok := act[renamed]; ok {
-					expectNoDroppedKeys(path+"."+k, v, av, discarded)
-					continue
-				}
-			}
-			if folded, ok := legacyCollapsed[sk]; ok {
-				if _, ok := act[folded]; ok {
-					continue
-				}
-			}
-			if discarded.Contains(sk) {
-				continue
-			}
-			if variant, ok := leg["type"].(string); ok &&
-				legacyVariantDiscarded[variant].Contains(sk) {
-				continue
-			}
-			liftedInto, lifted := legacyLifted[sk]
-			Expect(lifted).To(BeTrue(), "%s: dropped key %q", path, k)
-			list, ok := act[liftedInto].([]any)
-			Expect(ok).To(BeTrue(), "%s: %q lifted into no list", path, k)
-			for i, el := range list {
-				Expect(el).To(
-					HaveKey(sk), "%s: %q missing from %s[%d]", path, k, liftedInto, i,
-				)
-			}
+			expectNoDroppedKey(path, k, leg, act, discarded)
 		}
 	case []any:
 		act, ok := stored.([]any)
@@ -364,6 +338,48 @@ func expectNoDroppedKeys(path string, legacy, stored any, discarded set.Set[stri
 		for i, v := range leg {
 			expectNoDroppedKeys(fmt.Sprintf("%s[%d]", path, i), v, act[i], discarded)
 		}
+	}
+}
+
+// expectNoDroppedKey asserts that the value at k of leg, the legacy object at path,
+// reaches act, the stored object.
+func expectNoDroppedKey(
+	path, k string,
+	leg, act map[string]any,
+	discarded set.Set[string],
+) {
+	GinkgoHelper()
+	v, sk := leg[k], snakeKey(k)
+	if av, ok := act[sk]; ok {
+		expectNoDroppedKeys(path+"."+k, v, av, discarded)
+		return
+	}
+	if renamed, ok := legacyRenames[sk]; ok {
+		if av, ok := act[renamed]; ok {
+			expectNoDroppedKeys(path+"."+k, v, av, discarded)
+			return
+		}
+	}
+	if folded, ok := legacyCollapsed[sk]; ok {
+		if _, ok := act[folded]; ok {
+			return
+		}
+	}
+	if discarded.Contains(sk) {
+		return
+	}
+	if variant, ok := leg["type"].(string); ok &&
+		legacyVariantDiscarded[variant].Contains(sk) {
+		return
+	}
+	liftedInto, lifted := legacyLifted[sk]
+	Expect(lifted).To(BeTrue(), "%s: dropped key %q", path, k)
+	list, ok := act[liftedInto].([]any)
+	Expect(ok).To(BeTrue(), "%s: %q lifted into no list", path, k)
+	for i, el := range list {
+		Expect(el).To(
+			HaveKey(sk), "%s: %q missing from %s[%d]", path, k, liftedInto, i,
+		)
 	}
 }
 
@@ -480,54 +496,15 @@ func createFixtureTargets(
 	targets *tasktestutil.Targets,
 ) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
-	var (
-		fixtureChannels = make(set.Set[float64])
-		indexes         = make(set.Set[float64])
-		devices         = make(set.Set[device.Key])
-		statuses        = make(set.Set[status.Key])
-		walk            func(v any)
-	)
-	walk = func(v any) {
-		switch v := v.(type) {
-		case map[string]any:
-			index, ok := v["index"].(string)
-			fields, hasFields := v["fields"].([]any)
-			if ok && index != "" && hasFields {
-				for _, f := range fields {
-					field, ok := f.(map[string]any)
-					if !ok {
-						continue
-					}
-					if ch, ok := field["channel"].(float64); ok &&
-						field["key"] == index {
-						indexes.Add(ch)
-					}
-				}
-			}
-			for k, f := range v {
-				switch key := f.(type) {
-				case float64:
-					if isChannelField(k) && key != 0 {
-						fixtureChannels.Add(key)
-					}
-				case string:
-					if k == "device" && key != "" {
-						devices.Add(key)
-					}
-					if k == "status" && key != "" {
-						statuses.Add(key)
-					}
-				}
-				walk(f)
-			}
-		case []any:
-			for _, e := range v {
-				walk(e)
-			}
-		}
+	refs := fixtureReferences{
+		channels: make(set.Set[float64]),
+		indexes:  make(set.Set[float64]),
+		devices:  make(set.Set[device.Key]),
+		statuses: make(set.Set[status.Key]),
 	}
 	testdata := os.DirFS("testdata")
 	glob := func(pattern string) []string {
+		GinkgoHelper()
 		return MustSucceed(fs.Glob(testdata, pattern))
 	}
 	paths := slices.Concat(
@@ -539,9 +516,9 @@ func createFixtureTargets(
 		var stored any
 		Expect(json.Unmarshal(MustSucceed(fs.ReadFile(testdata, path)), &stored)).
 			To(Succeed())
-		walk(stored)
+		refs.add(stored)
 	}
-	fixtureKeys := slices.Sorted(maps.Keys(fixtureChannels))
+	fixtureKeys := slices.Sorted(maps.Keys(refs.channels))
 	created := make([]channel.Channel, len(fixtureKeys))
 	for i, key := range fixtureKeys {
 		// A fixed name keeps a golden stable when the import copies the name.
@@ -550,10 +527,9 @@ func createFixtureTargets(
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		if indexes.Contains(key) {
+		if refs.indexes.Contains(key) {
 			created[i].DataType = telem.TimestampT
 			created[i].Virtual = false
-			created[i].IsIndex = true
 		}
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -563,13 +539,68 @@ func createFixtureTargets(
 	for i, key := range channel.KeysFromChannels(created) {
 		keys[fixtureKeys[i]] = float64(key)
 	}
-	for d := range devices {
+	for d := range refs.devices {
 		Expect(targets.CreateDevice(ctx, d)).To(Succeed())
 	}
-	for st := range statuses {
+	for st := range refs.statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys, devices
+	return keys, refs.devices
+}
+
+// fixtureReferences holds the keys that the fixtures reference.
+type fixtureReferences struct {
+	channels set.Set[float64]
+	// indexes holds the channels of the index fields.
+	indexes  set.Set[float64]
+	devices  set.Set[device.Key]
+	statuses set.Set[status.Key]
+}
+
+// add adds the references of v and of each value in it.
+func (r fixtureReferences) add(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		r.addIndex(v)
+		for k, f := range v {
+			switch key := f.(type) {
+			case float64:
+				if isChannelField(k) && key != 0 {
+					r.channels.Add(key)
+				}
+			case string:
+				if k == "device" && key != "" {
+					r.devices.Add(key)
+				}
+				if k == "status" && key != "" {
+					r.statuses.Add(key)
+				}
+			}
+			r.add(f)
+		}
+	case []any:
+		for _, e := range v {
+			r.add(e)
+		}
+	}
+}
+
+// addIndex adds the channel of the index field of record, if it has one.
+func (r fixtureReferences) addIndex(record map[string]any) {
+	index, ok := record["index"].(string)
+	fields, hasFields := record["fields"].([]any)
+	if !ok || index == "" || !hasFields {
+		return
+	}
+	for _, f := range fields {
+		field, ok := f.(map[string]any)
+		if !ok {
+			continue
+		}
+		if ch, ok := field["channel"].(float64); ok && field["key"] == index {
+			r.indexes.Add(ch)
+		}
+	}
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -944,7 +975,11 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 	}
 
 	// revealICD returns ep with the key of its ICD, and the message and field keys of
-	// its write or each read, swapped for their names in the ICD that the import made.
+	// its write, its request, and each read, swapped for their names in the ICD that
+	// the import made. A message that sends an HTTP request also shows that request,
+	// and a request of a read shows its payload, with each key swapped for its name. So
+	// the golden freezes the method, path, parameters, and body that the import moved
+	// into the ICD.
 	revealICD := func(ctx context.Context, ep map[string]any) map[string]any {
 		GinkgoHelper()
 		var ic icd.ICD
@@ -952,12 +987,51 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Where(icd.MatchKeys(uuid.MustParse(as[string](ep["icd"])))).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
+		var messages []any
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(ic.Messages)), &messages)).
+			To(Succeed())
+		// Each message, field, and HTTP parameter is an object with a key and a name.
 		names := make(map[string]string)
-		for _, m := range ic.Messages {
-			names[m.Key.String()] = m.Name
-			for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
-				names[f.Base().Key.String()] = f.Base().Name
+		var collect func(v any)
+		collect = func(v any) {
+			switch v := v.(type) {
+			case map[string]any:
+				key, hasKey := v["key"].(string)
+				n, hasName := v["name"].(string)
+				if hasKey && hasName {
+					names[key] = n
+				}
+				for _, e := range v {
+					collect(e)
+				}
+			case []any:
+				for _, e := range v {
+					collect(e)
+				}
 			}
+		}
+		collect(messages)
+		var swap func(v any) any
+		swap = func(v any) any {
+			switch v := v.(type) {
+			case string:
+				if n, ok := names[v]; ok {
+					return n
+				}
+			case map[string]any:
+				swapped := make(map[string]any, len(v))
+				for k, e := range v {
+					swapped[k] = swap(e)
+				}
+				return swapped
+			case []any:
+				swapped := make([]any, len(v))
+				for i, e := range v {
+					swapped[i] = swap(e)
+				}
+				return swapped
+			}
+			return v
 		}
 		name := func(key any) string {
 			GinkgoHelper()
@@ -965,9 +1039,20 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Expect(ok).To(BeTrue(), "key %v is not in ICD %s", key, ic.Name)
 			return n
 		}
+		find := func(key any) map[string]any {
+			GinkgoHelper()
+			at := slices.IndexFunc(messages, func(m any) bool {
+				return as[map[string]any](m)["key"] == key
+			})
+			Expect(at).ToNot(Equal(-1), "message %v is not in ICD %s", key, ic.Name)
+			return as[map[string]any](messages[at])
+		}
 		revealMessage := func(m any) map[string]any {
 			GinkgoHelper()
 			revealed := maps.Clone(as[map[string]any](m))
+			if request := find(revealed["message"])["http"]; request != nil {
+				revealed["http"] = swap(request)
+			}
 			revealed["message"] = name(revealed["message"])
 			if t, ok := revealed["time"]; ok {
 				revealed["time"] = name(t)
@@ -987,6 +1072,12 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		if write, ok := ep["message"]; ok {
 			revealed["message"] = revealMessage(write)
 			return revealed
+		}
+		if request, ok := ep["request"]; ok {
+			revealedRequest := revealMessage(request)
+			key := as[map[string]any](request)["message"]
+			revealedRequest["payload"] = swap(find(key)["payload"])
+			revealed["request"] = revealedRequest
 		}
 		reads := as[[]any](ep["messages"])
 		revealedReads := make([]any, len(reads))
@@ -1076,7 +1167,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			var legacy map[string]any
 			Expect(json.Unmarshal(raw, &legacy)).To(Succeed())
 			deleteEnvelope(legacy)
-			store := MustBeOk(configs.Store(env.Type))
+			store := MustBeOK(configs.Store(env.Type))
 			expected := MustSucceed(
 				MustSucceed(store.Decode(ctx, 0, legacy)).Normalize(ctx, db),
 			)
@@ -1313,6 +1404,11 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Exec(ctx, db)).To(Succeed())
 			var mode icd.JSONField
 			for _, m := range ic.Messages {
+				// A request message sends the request, which can be text, and the
+				// replies are JSON.
+				if m.HTTP != nil {
+					continue
+				}
 				for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
 					if f.Base().Name == "fixture_http_mode" {
 						mode = f

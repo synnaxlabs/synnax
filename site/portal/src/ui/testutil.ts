@@ -11,21 +11,12 @@ import { ResizeObserver } from "@juggle/resize-observer";
 import { afterAll, beforeAll, vi } from "vitest";
 
 /**
- * stubBackground stubs the ResizeObserver, matchMedia, and canvas that Lyra's
- * background uses, which jsdom lacks, for the specs of the enclosing suite.
+ * stubBackground stubs the ResizeObserver and canvas that Lyra's background uses, which
+ * jsdom lacks, for the specs of the enclosing suite.
  */
 export const stubBackground = (): void => {
   beforeAll(() => {
     vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
     HTMLCanvasElement.prototype.getContext = () => null;
   });
 

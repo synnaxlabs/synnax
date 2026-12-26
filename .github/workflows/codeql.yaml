@@ -45,10 +45,13 @@ jobs:
     name: Changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # The hold reads the approvals of the head.
     permissions:
       contents: read
+      pull-requests: read
     # Keyed by CodeQL language, so analyze looks each one up by its matrix value.
     outputs:
+      held: ${{ steps.hold.outputs.held }}
       actions: ${{ steps.filter.outputs.codeql_actions }}
       c-cpp: ${{ steps.filter.outputs.codeql_cpp }}
       go: ${{ steps.filter.outputs.codeql_go }}
@@ -70,6 +73,61 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+
+      # The Go analysis builds the branch, and it waits for this job. A later push to
+      # the branch can change its scripts, so the hold runs the default branch's.
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
+
       # The merge ref's first parent is the base. A git diff against it lists the same
       # files as the API, at no cost to the API limit.
       - name: Find the base
@@ -103,7 +161,8 @@ jobs:
       PLACEHOLDER:
         ${{ github.event_name == 'pull_request' &&
         needs.changes.outputs[matrix.language] != 'true' }}
-    timeout-minutes: 60
+    # The C++ scan of main takes 38 to 60 minutes.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -116,7 +175,7 @@ jobs:
         run: |
           .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
             freighter/integration gorp oracle x/go
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER != 'true'
         with:
           languages: ${{ matrix.language }}
@@ -124,7 +183,7 @@ jobs:
           queries: security-extended
           config-file:
             ${{ matrix.language == 'c-cpp' && './.github/codeql/c-cpp.yaml' || '' }}
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER != 'true'
         with:
           category: /language:${{ matrix.language }}
@@ -140,7 +199,7 @@ jobs:
           EOF
       # The wait polls the REST API, which every job shares. The gate already waits for
       # an analysis of each language, and an empty analysis has nothing to fail on.
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER == 'true'
         with:
           sarif_file: ${{ runner.temp }}/placeholder.sarif
@@ -151,11 +210,11 @@ jobs:
   # GitHub sends no event to the default branch for it, so this job also waits for it.
   shepherd:
     name: Wake the shepherd
-    needs: [analyze, gate]
+    needs: [changes, analyze, gate]
     if:
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
-      != 'dependabot[bot]' }}
+      != 'dependabot[bot]' && needs.changes.outputs.held != 'true' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -166,6 +225,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -220,7 +303,7 @@ jobs:
     permissions:
       contents: read
       security-events: read
-    timeout-minutes: 70
+    timeout-minutes: 100
     steps:
       - name: Pass the merge group
         if: github.event_name == 'merge_group'
@@ -236,7 +319,29 @@ jobs:
           exit 1
 
       - name: Checkout the scripts
+        id: scripts-checkout
         if: github.event_name == 'pull_request'
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -273,6 +378,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}

@@ -128,7 +128,7 @@ func browseTopics(ctx context.Context, conn probeConnection) ([]browsedTopic, er
 			measureTopic(&topics[i], starts, ends, recent, configs)...,
 		)
 	}
-	if err = fetchNewest(ctx, conn, topics, newest); err != nil {
+	if err := fetchNewest(ctx, conn, topics, newest); err != nil {
 		return nil, err
 	}
 	return topics, nil
@@ -613,9 +613,7 @@ func fetchSamples(
 			return nil, false, err
 		}
 		for topic, err := range failed {
-			if errs[topic] == nil {
-				errs[topic] = err
-			}
+			errs[topic] = cmp.Or(errs[topic], err)
 		}
 		if full && !newest {
 			break

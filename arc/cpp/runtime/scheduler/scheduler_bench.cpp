@@ -282,10 +282,11 @@ void BM_Construction(benchmark::State &state) {
     std::optional<Scheduler> sched;
     Program p;
     for (auto _: state) {
-        state.PauseTiming();
-        sched.reset();
-        p = build_fanout_chain(state.range(0));
-        state.ResumeTiming();
+        {
+            const benchmark::ScopedPauseTiming pause(state);
+            sched.reset();
+            p = build_fanout_chain(state.range(0));
+        }
         sched.emplace(std::move(p.ir), p.nodes);
         benchmark::DoNotOptimize(*sched);
     }

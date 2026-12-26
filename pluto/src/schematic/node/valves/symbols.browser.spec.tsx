@@ -334,7 +334,7 @@ describe("Valve symbols", () => {
     };
 
     it.each(["solenoid_valve", "normally_open_solenoid_valve"])(
-      "should draw %s hollow in its color",
+      "should draw %s in its color with no state fill",
       async (name) => {
         const { body, actuator } = await parts(name);
         for (const part of [body, actuator]) {
@@ -353,7 +353,8 @@ describe("Valve symbols", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
-        label: { text: "XV-101", orientation: side },
+        label: { text: "XV-101" },
+        places: { items: [{ item: "label", side }] },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (

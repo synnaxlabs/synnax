@@ -307,6 +307,7 @@ var _ = Describe("JSONEncoder", func() {
 			}},
 		})))
 		timeOf := func() telem.TimeStamp {
+			GinkgoHelper()
 			doc := MustSucceed(enc.Encode(nil, nil))
 			var v struct {
 				V int64 `json:"v"`

@@ -20,14 +20,21 @@ import (
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	color "github.com/synnaxlabs/x/color/versions/v2"
+	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
+	"github.com/synnaxlabs/x/defaults"
+	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 var _ = Describe("MigrateCellConfig", func() {
 	c := color.Color{R: 1, G: 2, A: 128}
 	fixed := &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
+	noBands := colorv3.Scale{Bands: []colorv3.Band{}}
+	var sparkline v7.Sparkline
+	sparkline.SetDefaults()
 	DescribeTable("Should store each cell color as a fixed color",
 		func(ctx SpecContext, old v6.CellConfig, expected v7.CellConfig) {
 			Expect(v7.MigrateCellConfig(ctx, old)).To(Equal(expected))
@@ -37,24 +44,53 @@ var _ = Describe("MigrateCellConfig", func() {
 				Value: "Pressure", FillColor: &c, TextColor: &c,
 			}},
 			v7.CellConfig{Variant: v7.TextCellConfig{
-				Value: "Pressure", FillColor: fixed, TextColor: fixed,
+				Value: "Pressure", TextColor: fixed,
 			}},
 		),
 		Entry("value with colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{
 				Channel:          1,
+				RollingAverage:   4,
+				Precision:        new(int32(3)),
+				Notation:         notation.NotationScientific,
+				Level:            text.LevelH2,
+				Units:            "psi",
 				FillColor:        &c,
 				TextColor:        &c,
 				StalenessColor:   &c,
 				StalenessTimeout: 5,
 			}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
 				Channel:          1,
-				RollingAverage:   1,
-				FillColor:        fixed,
-				TextColor:        fixed,
-				StalenessColor:   fixed,
+				RollingAverage:   4,
+				Precision:        new(uint8(3)),
+				Notation:         notation.NotationScientific,
 				StalenessTimeout: 5 * telem.Second,
+				Units:            "psi",
+				Redline:          noBands,
+				TextColor:        fixed,
+				Level:            text.LevelH2,
+				StalenessColor:   fixed,
+				Sparkline:        sparkline,
+			}},
+		),
+		Entry("value with bands",
+			v6.CellConfig{Variant: v6.ValueCellConfig{
+				FillColor:        &c,
+				TextColor:        &c,
+				StalenessTimeout: 5,
+				Redline: color.Scale{Bands: []color.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+			}},
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				TextColor:        fixed,
+				Redline: colorv3.Scale{Bands: []colorv3.Band{
+					{Key: "b", Threshold: 7, Color: c},
+				}},
+				Sparkline: sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -63,8 +99,12 @@ var _ = Describe("MigrateCellConfig", func() {
 		),
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
-			v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel: 1, RollingAverage: 1, StalenessTimeout: 5 * telem.Second,
+			v7.CellConfig{Variant: v7.ReadoutCellConfig{
+				Channel:          1,
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 	)
@@ -73,7 +113,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{StalenessTimeout: seconds},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.StalenessTimeout).To(Equal(expected))
 		},
@@ -93,7 +133,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{RollingAverage: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.RollingAverage).To(Equal(expected))
 		},
@@ -108,7 +148,7 @@ var _ = Describe("MigrateCellConfig", func() {
 			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
 				Variant: v6.ValueCellConfig{Precision: old},
 			}))
-			v, ok := c.Variant.(v7.ValueCellConfig)
+			v, ok := c.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(v.Precision).To(Equal(expected))
 		},
@@ -118,6 +158,34 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("in range", new(int32(4)), new(uint8(4))),
 		Entry("maximum", new(int32(17)), new(uint8(17))),
 		Entry("too large", new(int32(200)), new(uint8(17))),
+	)
+})
+
+var _ = Describe("MigrateCell", func() {
+	c := color.Color{R: 1, G: 2, A: 128}
+	fixed := &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
+	bands := color.Scale{Bands: []color.Band{{Key: "b", Threshold: 7, Color: c}}}
+	DescribeTable("Should move the fill from the config to the cell",
+		func(
+			ctx SpecContext,
+			config v6.CellConfigVariant,
+			expected *servicecolor.Ref,
+		) {
+			got := MustSucceed(v7.MigrateCell(ctx, v6.Cell{
+				Key: "a", Config: defaults.Fill(v6.CellConfig{Variant: config}),
+			}))
+			Expect(got.Key).To(Equal("a"))
+			Expect(got.FillColor).To(Equal(expected))
+			Expect(got.Borders).To(BeZero())
+			Expect(got.Validate()).To(Succeed())
+		},
+		Entry("text", v6.TextCellConfig{FillColor: &c}, fixed),
+		Entry("text with no fill", v6.TextCellConfig{}, nil),
+		Entry("value", v6.ValueCellConfig{FillColor: &c}, fixed),
+		Entry("value with no fill", v6.ValueCellConfig{}, nil),
+		Entry("value with a fill below its bands",
+			v6.ValueCellConfig{FillColor: &c, Redline: bands}, nil,
+		),
 	)
 })
 
@@ -143,7 +211,7 @@ var _ = Describe("Migration", func() {
 						StalenessColor:   c(5),
 						StalenessTimeout: 2.5,
 						Redline: color.Scale{Bands: []color.Band{
-							{Key: "b", Color: *c(6)},
+							{Key: "b", Threshold: 7, Color: *c(6), Flashing: true},
 						}},
 					}}},
 				}}},
@@ -161,26 +229,30 @@ var _ = Describe("Migration", func() {
 			fixed := func(r uint8) *servicecolor.Ref {
 				return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c(r)}}
 			}
+			Expect(got.Gridlines).To(Equal(v7.GridlinesAlways))
 			cells := got.Rows[0].Cells
 			Expect(cells).To(HaveLen(2))
 			Expect(cells[0].Key).To(Equal("text"))
 			text, ok := cells[0].Config.Variant.(v7.TextCellConfig)
 			Expect(ok).To(BeTrue())
 			Expect(text.Value).To(Equal("Pressure"))
-			Expect(text.FillColor).To(Equal(fixed(1)))
+			Expect(cells[0].FillColor).To(Equal(fixed(1)))
 			Expect(text.TextColor).To(BeNil())
 			Expect(cells[1].Key).To(Equal("value"))
-			value, ok := cells[1].Config.Variant.(v7.ValueCellConfig)
+			value, ok := cells[1].Config.Variant.(v7.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
-			Expect(value.FillColor).To(Equal(fixed(3)))
+			Expect(cells[1].FillColor).To(BeNil())
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
 			Expect(value.RollingAverage).To(Equal(uint16(1)))
 			Expect(value.Precision).To(Equal(new(uint8(17))))
-			Expect(
-				value.Redline.Bands,
-			).To(Equal([]color.Band{{Key: "b", Color: *c(6)}}))
+			Expect(value.Redline.Bands).To(Equal([]colorv3.Band{
+				{Key: "b", Threshold: 7, Color: *c(6), Flashing: true, Normal: false},
+			}))
+			Expect(value.Sparkline.Visible).To(BeFalse())
+			Expect(value.Sparkline.TimeSpan).To(Equal(2 * telem.Minute))
+			Expect(value.Sparkline.Validate()).To(Succeed())
 		},
 	)
 })

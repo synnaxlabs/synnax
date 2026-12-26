@@ -39,6 +39,7 @@ type IteratorConfig struct {
 	AutoChunkSize int64
 	// Reduction reduces the samples of each channel the iterator reads. A stride keeps
 	// the samples whose alignment is a multiple of its factor and never reads the rest.
+	// A stride above 1 fails at stored video, whose frames need the ones before them.
 	// A limit reduces each channel in Bounds to about PointLimit points. Either way,
 	// every channel on one index keeps the same alignments.
 	Reduction telem.Reduction
@@ -56,11 +57,11 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
 // a delete between two calls shows at the second, and an idle iterator keeps no file
-// that a delete or a compaction frees. On the pointer log, a channel with no segment at
-// the open reads nothing until the first seek or SetBounds after a write of it. A
-// Delete of a channel of the read that holds a segment makes each later seek, Next,
-// Prev, and chunk read fail with ErrChannelNotFound until Close, also when a create
-// makes the key again.
+// that a delete or a compaction frees. On the pointer log, a channel with no sample in
+// the bounds can read nothing until the first seek or SetBounds after a commit of it. A
+// Delete of a channel that the read opened with a sample, or took later, makes each
+// later seek, Next, Prev, and chunk read fail with ErrChannelNotFound until Close, also
+// when a create makes the key again.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
@@ -80,8 +81,11 @@ type Iterator struct {
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
 	chunkSize int64
-	frame     Frame
-	ins       alamos.Instrumentation
+	// chunkBytes is the most bytes of samples of variable types that a chunk holds,
+	// summed over the channels.
+	chunkBytes telem.Size
+	frame      Frame
+	ins        alamos.Instrumentation
 	// guard catches a skip predicate of a writer that calls into the iterator.
 	guard  *skipGuard
 	closed bool
@@ -92,13 +96,13 @@ type Iterator struct {
 	// last check saw.
 	db      *DB
 	deletes uint64
-	// pending holds the channels of a read on the pointer log that held no segment at
+	// pending holds the channels of a read on the pointer log that held no sample at
 	// the open or at the last take. late is the configuration that take opens them
 	// with, bounds the bounds of the read, and timed the timed channels of the read.
 	pending []ChannelKey
-	// untaken is true from an open that left a key whose newest segment only a part
-	// holds to the first take, so the first Next or Prev takes it too. taken holds the
-	// errors of the parts of the last take.
+	// untaken is true from an open that left a key whose samples only parts hold to the
+	// first take, so the first Next or Prev takes it too. taken holds the errors of the
+	// parts of the last take.
 	untaken bool
 	taken   error
 	late    unary.IteratorConfig
@@ -179,7 +183,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	if i.view == nil || len(i.internal) == 0 {
+	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
 	g := i.view.e.appends
@@ -190,8 +194,8 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 }
 
 // startCall starts a public seek, Next, Prev, or chunk read as enterRead does, after it
-// checks that no Delete took a channel of the read. A Delete during the call takes
-// effect at the next call.
+// checks that no Delete took a channel of the read. load checks again after the first
+// load of the call. A Delete after that takes effect at the next call.
 func (i *Iterator) startCall() (*appendGate, error) {
 	if !i.closed && i.gone == nil {
 		i.checkChannels()
@@ -218,6 +222,16 @@ func (i *Iterator) checkChannels() {
 			return
 		}
 	}
+}
+
+// load loads the state for a call that startCall started, and checks the channels
+// again. A Delete between the first check and this load leaves its channel out of the
+// load, and the read would end early with no error. Later loads of the call keep each
+// channel that this one holds.
+func (i *Iterator) load() error {
+	i.view.load()
+	i.checkChannels()
+	return i.gone
 }
 
 func (i *Iterator) chunks(
@@ -390,7 +404,7 @@ func (i *Iterator) park() {
 // any of them, or false once the iterator is closed. It empties the frame, clears the
 // error of the last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
-	i.taken = i.take()
+	i.taken = nil
 	g, err := i.startCall()
 	i.err = err
 	if err != nil {
@@ -402,6 +416,20 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	defer i.park()
 	i.frame = Frame{}
 	i.reset()
+	if len(i.pending) > 0 {
+		var (
+			parts    = make(lateParts)
+			takenErr error
+		)
+		i.view.loadWith(func() (count uint64) {
+			count, takenErr = i.takeLoaded(parts)
+			return count
+		})
+		i.taken = errors.Join(parts.err(), takenErr)
+	}
+	if i.err = i.load(); i.err != nil {
+		return false
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -441,12 +469,19 @@ func (i *Iterator) read(
 	i.frame = Frame{}
 	i.reset()
 	i.stamps.Reset()
+	if err := i.load(); err != nil {
+		return false, err
+	}
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
+	if span == AutoSpan {
+		i.capAuto(ctx, prev)
+	}
 	var (
-		fr, stamps Frame
-		ok         bool
+		fr     Frame
+		stamps frameStamps
+		ok     bool
 	)
 	for _, u := range i.internal {
 		if u.Error() != nil {
@@ -465,11 +500,11 @@ func (i *Iterator) read(
 		ok = true
 		fr = fr.Extend(u.Value())
 		if i.stamps != nil {
-			stamps = i.addStamps(stamps, u.Time())
+			stamps.add(u.Time(), i.requested)
 		}
 	}
 	if i.stamps != nil {
-		fr = fr.Extend(stamps)
+		fr = fr.Extend(stamps.frame)
 	}
 	if err := emitFrame(emit, fr, false); err != nil {
 		return false, err
@@ -478,9 +513,10 @@ func (i *Iterator) read(
 }
 
 // readInChunks runs a Next or Prev with a fixed span. It reads the range of each
-// iterator forward in chunks that each hold at most chunkSize samples summed over the
-// channels, or more for a run of equal timestamps. Each chunk holds every channel's
-// data up to the end of the chunk.
+// iterator forward in chunks that each hold at most chunkSize samples, and chunkBytes
+// bytes of samples of variable types, summed over the channels, or more for a run of
+// equal timestamps or one large sample. Each chunk holds every channel's data up to the
+// end of the chunk.
 func (i *Iterator) readInChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -512,7 +548,11 @@ func (i *Iterator) readInChunks(
 			}
 			end = min(end, chunkEnd)
 		}
-		var chunk, stamps Frame
+		end = i.cutToBytes(ctx, ends, end)
+		var (
+			chunk  Frame
+			stamps frameStamps
+		)
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
 			if stop <= u.View().End {
@@ -528,11 +568,11 @@ func (i *Iterator) readInChunks(
 			ok = true
 			chunk = chunk.Extend(u.Value())
 			if i.stamps != nil {
-				stamps = i.addStamps(stamps, u.Time())
+				stamps.add(u.Time(), i.requested)
 			}
 		}
 		if i.stamps != nil {
-			chunk = chunk.Extend(stamps)
+			chunk = chunk.Extend(stamps.frame)
 		}
 		if err = emitFrame(emit, chunk, end < last); err != nil {
 			return false, err
@@ -618,21 +658,51 @@ func (i *Iterator) startChunks(
 	return ends, last
 }
 
-// addStamps adds to stamps each series of src that no series of the same clock in
-// stamps covers. It leaves out each clock that is a channel of the read.
-func (i *Iterator) addStamps(stamps, src Frame) Frame {
-	for clock, s := range src.Entries() {
-		if !i.requested.Contains(clock) && !holdsStamps(stamps, clock, s) {
-			stamps = stamps.Append(clock, s)
-		}
-	}
-	return stamps
+// frameStamps is the stamps that a read adds to one frame.
+type frameStamps struct {
+	frame   Frame
+	byClock map[channel.Key]clockStamps
 }
 
-// holdsStamps reports whether stamps holds a series of clock that covers s.
-func holdsStamps(stamps Frame, clock channel.Key, s telem.Series) bool {
-	for key, held := range stamps.Entries() {
-		if key == clock && covers(held, s) {
+// clockStamps is the series of one clock in a frameStamps.
+type clockStamps struct {
+	series []telem.Series
+	// next is the position after the last series that a search found. Channels on one
+	// clock mostly hold the same pieces in the same order, so a search starts there.
+	next int
+	// upper is the highest upper alignment bound in series.
+	upper telem.Alignment
+}
+
+// add adds each series of src that no series of the same clock covers. It leaves out
+// each clock in requested, which are the channels of the read.
+func (f *frameStamps) add(src Frame, requested set.Set[channel.Key]) {
+	for clock, s := range src.Entries() {
+		if requested.Contains(clock) {
+			continue
+		}
+		held := f.byClock[clock]
+		if !held.find(s) {
+			held.series = append(held.series, s)
+			held.upper = max(held.upper, s.AlignmentBounds().Upper)
+			f.frame = f.frame.Append(clock, s)
+		}
+		if f.byClock == nil {
+			f.byClock = make(map[channel.Key]clockStamps)
+		}
+		f.byClock[clock] = held
+	}
+}
+
+// find reports whether a series of c covers s, and moves next after that series.
+func (c *clockStamps) find(s telem.Series) bool {
+	if s.AlignmentBounds().Upper > c.upper {
+		return false
+	}
+	for i := range c.series {
+		at := (c.next + i) % len(c.series)
+		if covers(c.series[at], s) {
+			c.next = at + 1
 			return true
 		}
 	}

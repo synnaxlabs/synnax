@@ -24,7 +24,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -45,19 +44,7 @@ var _ = Describe("Requests that wait on a dependency", Ordered, func() {
 		dist = testutil.NewNode(ctx)
 		svcs := framertestutil.OpenServices(ctx, dist)
 		channelSvc, calcSvc = svcs.Channel, svcs.Calculation
-		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
-			DB:      dist.DB,
-			Framer:  dist.Framer,
-			Channel: channelSvc,
-		}))
-		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:           dist.DB,
-			Framer:       dist.Framer,
-			Writer:       writerSvc,
-			Channel:      channelSvc,
-			Calculation:  calcSvc,
-			ChannelGraph: svcs.ChannelGraph,
-		}))
+		c = MustOpen(calculation.OpenService(ctx, serviceConfig(dist, svcs)))
 		StartRun(c.Run)
 	})
 

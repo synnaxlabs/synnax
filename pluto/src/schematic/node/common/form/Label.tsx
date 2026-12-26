@@ -7,33 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { deep, type location } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
+import type { FormProps } from "@/schematic/node/spec";
 
-const path = deep.path<{ label: Label.Config; orientation?: location.Outer }>();
+const path = deep.path<Pick<schematic.LabeledConfig, "label">>();
 
-export interface LabelSectionsProps {
-  /** showOuterCenter offers Center for a symbol that holds its label inside. */
-  showOuterCenter?: boolean;
-}
+export type LabelSectionProps = Pick<FormProps, "places">;
 
-/** LabelSections edits the label of a symbol and the side it sits on. */
-export const LabelSections = ({
-  showOuterCenter = false,
-}: LabelSectionsProps): ReactElement => (
-  <Form.Sections x>
+/** LabelSection edits the label of a symbol, beside the places of its items. */
+export const LabelSection = ({ places }: LabelSectionProps): ReactElement => (
+  <>
     <Form.Section title="Label">
       <Label.Form path={path.label} />
-      <Orientation.Field
-        path={path}
-        hideInner
-        label="Position"
-        showOuterCenter={showOuterCenter}
-      />
     </Form.Section>
+    {places}
+  </>
+);
+
+/** LabelSections is the Label tab of a symbol. */
+export const LabelSections = (props: LabelSectionProps): ReactElement => (
+  <Form.Sections x>
+    <LabelSection {...props} />
   </Form.Sections>
 );

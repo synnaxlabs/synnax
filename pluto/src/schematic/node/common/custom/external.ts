@@ -21,15 +21,16 @@ export {
   GRAY_ROLE_NAMES,
   grayOf,
   isStateless,
+  type Match,
   matched,
   type Paint,
   type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
   useEntryNames,
+  useMatch,
   usePaints,
   type UsePaintsParams,
-  useUnmatched,
   type Value,
 } from "@/schematic/node/common/custom/paint";
 export * from "@/schematic/node/common/custom/render";

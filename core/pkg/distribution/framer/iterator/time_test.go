@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -86,73 +85,72 @@ func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
 		TS: DeferCloseContext(
-			MustSucceed(cesium.Open(ctx, "", opts...)),
+			MustSucceed(cesium.Open(
+				ctx,
+				"",
+				append(opts, cesium.WithClockKeys(newClockKeys))...,
+			)),
 		),
 	}
+	store.TS.SetRecordedClocks(nil)
 	StartRun(store.Run)
 	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 }
 
 var _ = Describe("Reduced time", func() {
-	// createIndexed creates an index and a channel of each data type on it.
-	createIndexed := func(
+	// create creates a channel of each data type.
+	create := func(
 		ctx SpecContext,
 		dist testutil.Node,
 		dataTypes ...telem.DataType,
-	) (channel.Channel, []channel.Channel) {
+	) channel.Keys {
 		GinkgoHelper()
-		index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     "reduced_clock",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
 		data := make([]channel.Channel, len(dataTypes))
 		for i, dt := range dataTypes {
-			data[i] = channel.Channel{
-				Name:       "reduced_" + string(dt),
-				DataType:   dt,
-				LocalIndex: index.LocalKey,
-			}
+			data[i] = channel.Channel{Name: "reduced_" + string(dt), DataType: dt}
 		}
-		return index, MustSucceed(dist.CreateChannels(ctx, data))
+		return testutil.ChannelKeys(MustSucceed(dist.CreateChannels(ctx, data)))
 	}
-	// write writes count samples one second apart from one second to index, and count
-	// samples to each channel of data.
+	// stampsFrom returns count stamps one second apart from second.
+	stampsFrom := func(second, count int) telem.Series {
+		stamps := make([]telem.TimeStamp, count)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(second+i) * telem.SecondTS
+		}
+		return telem.NewSeries(stamps)
+	}
+	// write writes count samples one second apart from one second to a float32 channel,
+	// and returns its clock.
 	write := func(
 		ctx SpecContext,
 		dist testutil.Node,
-		index channel.Channel,
-		data []channel.Channel,
+		key channel.Key,
 		count int,
-	) {
+	) channel.Key {
 		GinkgoHelper()
-		keys := channel.Keys{index.Key()}
-		stamps := make([]telem.TimeStamp, count)
-		for i := range stamps {
-			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		return writeClocked(
+			ctx,
+			dist,
+			channel.Keys{key},
+			stampsFrom(1, count),
+			telem.MakeSeries(telem.Float32T, count),
+		)
+	}
+	// writeBoth writes 100 samples one second apart from one second to text and number.
+	writeBoth := func(ctx SpecContext, dist testutil.Node, text, number channel.Key) {
+		GinkgoHelper()
+		values := make([]string, 100)
+		for i := range values {
+			values[i] = "v"
 		}
-		series := []telem.Series{telem.NewSeries(stamps)}
-		for _, ch := range data {
-			keys = append(keys, ch.Key())
-			if ch.DataType == telem.StringT {
-				values := make([]string, count)
-				for i := range values {
-					values[i] = "v"
-				}
-				series = append(series, telem.NewSeries(values))
-				continue
-			}
-			series = append(series, telem.MakeSeries(ch.DataType, count))
-		}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		writeClocked(
+			ctx,
+			dist,
+			channel.Keys{text, number},
+			stampsFrom(1, 100),
+			telem.NewSeries(values),
+			telem.MakeSeries(telem.Float32T, 100),
+		)
 	}
 	// read returns the frame of one read of keys over all time with reduction.
 	read := func(
@@ -173,24 +171,12 @@ var _ = Describe("Reduced time", func() {
 		Expect(iter.Close()).To(Succeed())
 		return fr
 	}
-	// timeOf returns the series of index in fr that times s.
-	timeOf := func(fr frame.Frame, index channel.Channel, s telem.Series) telem.Series {
-		GinkgoHelper()
-		for _, stamps := range fr.Get(index.Key()).Series {
-			if stamps.AlignmentBounds() == s.AlignmentBounds() &&
-				stamps.Multiple() == s.Multiple() {
-				return stamps
-			}
-		}
-		Fail("no series of the index times the series")
-		return telem.Series{}
-	}
 	limit := telem.Reduction{Variant: telem.LimitReduction{
 		Aggregation: telem.AggregationMinMax,
 		PointLimit:  10,
 	}}
 
-	It("Should read about the strided stamps of a strided read from the index", func(
+	It("Should read about the strided stamps of a strided read from the clock", func(
 		ctx SpecContext,
 	) {
 		const (
@@ -208,201 +194,165 @@ var _ = Describe("Reduced time", func() {
 				return nil
 			},
 		}))
-		index, data := createIndexed(ctx, dist, telem.Float32T)
-		write(ctx, dist, index, data, count)
-		dir := index.Key().String()
+		key := create(ctx, dist, telem.Float32T)[0]
+		clock := write(ctx, dist, key, count)
+		dir := clock.String()
 		counted.Store(&dir)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{data[0].Key()},
+			Keys:      channel.Keys{key},
 			Bounds:    telem.TimeRangeMax,
 			Reduction: telem.Reduction{Variant: telem.StrideReduction{Factor: factor}},
 		}))
 		var stamps int64
 		Expect(iter.SeekFirst()).To(BeTrue())
 		for iter.Next(iterator.AutoSpan) {
-			for _, s := range iter.Value().Get(index.Key()).Series {
+			for _, s := range iter.Value().Get(clock).Series {
 				stamps += s.Len()
 			}
 		}
 		Expect(iter.Close()).To(Succeed())
 		Expect(stamps).To(Equal(int64(count / factor)))
 		strided := int64(count/factor) * int64(telem.TimestampT.Density())
+		Expect(read.Load()).To(BeNumerically(">", 0))
 		Expect(read.Load()).To(BeNumerically("<", 64*strided))
 	})
 
-	It("Should give a limited read's reducible series the stamps of its alignments",
-		func(ctx SpecContext) {
+	DescribeTable("Should give a limited read the stamps of its reduced points",
+		func(ctx SpecContext, aggregation telem.Aggregation, seconds []int64) {
 			dist := testutil.NewNode(ctx)
-			index, data := createIndexed(ctx, dist, telem.Float32T)
-			write(ctx, dist, index, data, 100)
-			fr := read(ctx, dist, channel.Keys{data[0].Key()}, limit)
-			values := fr.Get(data[0].Key()).Series
+			key := create(ctx, dist, telem.Float32T)[0]
+			write(ctx, dist, key, 100)
+			fr := read(ctx, dist, channel.Keys{key}, telem.Reduction{
+				Variant: telem.LimitReduction{Aggregation: aggregation, PointLimit: 10},
+			})
+			values := fr.Get(key).Series
 			Expect(values).To(HaveLen(1))
-			Expect(values[0].Multiple()).To(BeNumerically(">", 1))
-			expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
-			stamps := timeOf(fr, index, values[0])
-			Expect(stamps).To(MatchSeriesData(expected))
-			Expect(stamps.AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
+			Expect(values[0].Multiple()).To(Equal(uint32(10)))
+			Expect(timeOf(fr, values[0])).To(MatchSeriesData(secondStamps(seconds...)))
 		},
+		Entry(
+			"of the least and the greatest samples",
+			telem.AggregationMinMax,
+			[]int64{1, 20, 21, 40, 41, 60, 61, 80, 81, 100},
+		),
+		Entry(
+			"of a decimation",
+			telem.AggregationDecimate,
+			[]int64{1, 11, 21, 31, 41, 51, 61, 71, 81, 91},
+		),
 	)
 
-	It("Should give a string key raw stamps beside a reduced key of its index", func(
+	It("Should give a string key raw stamps beside a reduced key of its clock", func(
 		ctx SpecContext,
 	) {
 		dist := testutil.NewNode(ctx)
-		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
-		write(ctx, dist, index, data, 100)
-		text, number := data[0], data[1]
-		fr := read(ctx, dist, channel.Keys{text.Key(), number.Key()}, limit)
-		raw := fr.Get(text.Key()).Series[0]
+		keys := create(ctx, dist, telem.StringT, telem.Float32T)
+		text, number := keys[0], keys[1]
+		writeBoth(ctx, dist, text, number)
+		fr := read(ctx, dist, keys, limit)
+		raw := fr.Get(text).Series[0]
 		Expect(raw.Multiple()).To(Equal(uint32(1)))
 		Expect(raw.Len()).To(Equal(int64(100)))
-		rawStamps := timeOf(fr, index, raw)
-		Expect(rawStamps.Len()).To(Equal(int64(100)))
-		Expect(rawStamps.ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
-		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
-		reduced := fr.Get(number.Key()).Series[0]
-		Expect(reduced.Multiple()).To(BeNumerically(">", 1))
-		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
-		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
-	})
-
-	It("Should send only the reduced samples of a requested index beside a raw key "+
-		"that it times", func(ctx SpecContext) {
-		dist := testutil.NewNode(ctx)
-		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
-		write(ctx, dist, index, data, 100)
-		text, number := data[0], data[1]
-		keys := channel.Keys{index.Key(), text.Key(), number.Key()}
-		fr := read(ctx, dist, keys, limit)
-		Expect(fr.Get(text.Key()).Series[0].Len()).To(Equal(int64(100)))
-		stamps := fr.Get(index.Key()).Series
-		Expect(stamps).To(HaveLen(1))
-		expected := SeriesAt(read(ctx, dist, channel.Keys{index.Key()}, limit), 0)
-		Expect(stamps[0]).To(MatchSeriesData(expected))
-		Expect(stamps[0].AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
-		Expect(stamps[0].Multiple()).To(Equal(expected.Multiple()))
+		Expect(timeOf(fr, raw)).To(MatchSeriesData(stampsFrom(1, 100)))
+		reduced := fr.Get(number).Series[0]
+		Expect(reduced.Clock).To(Equal(raw.Clock))
+		Expect(reduced.Multiple()).To(Equal(uint32(10)))
+		Expect(timeOf(fr, reduced)).To(MatchSeriesData(
+			secondStamps(1, 20, 21, 40, 41, 60, 61, 80, 81, 100),
+		))
 	})
 
 	It("Should keep the group size of a limited read's time across a seek", func(
 		ctx SpecContext,
 	) {
 		dist := testutil.NewNode(ctx)
-		index, data := createIndexed(ctx, dist, telem.Float32T)
-		write(ctx, dist, index, data, 100)
+		key := create(ctx, dist, telem.Float32T)[0]
+		write(ctx, dist, key, 100)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{data[0].Key()},
+			Keys:      channel.Keys{key},
 			Bounds:    telem.TimeRangeMax,
 			Reduction: limit,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+		multiple := iter.Value().Get(key).Series[0].Multiple()
 		// The read keeps the group size of its first read, so the time must too, even
 		// when more samples would give a new count a different one.
-		keys := channel.Keys{index.Key(), data[0].Key()}
-		stamps := make([]telem.TimeStamp, 100)
-		for i := range stamps {
-			stamps[i] = telem.TimeStamp(101+i) * telem.SecondTS
-		}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          101 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.MakeSeries(telem.Float32T, len(stamps)),
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		writeClocked(
+			ctx,
+			dist,
+			channel.Keys{key},
+			stampsFrom(101, 100),
+			telem.MakeSeries(telem.Float32T, 100),
+		)
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 		fr := iter.Value()
 		Expect(iter.Close()).To(Succeed())
-		values := fr.Get(data[0].Key()).Series
+		values := fr.Get(key).Series
 		Expect(values).ToNot(BeEmpty())
+		var points int64
 		for _, v := range values {
-			timeOf(fr, index, v)
+			Expect(v.Multiple()).To(Equal(multiple))
+			points += timeOf(fr, v).Len()
 		}
+		Expect(points).To(Equal(int64(20)))
 	})
 
 	It("Should read the time of a limited read from the bounds it moves to", func(
 		ctx SpecContext,
 	) {
 		dist := testutil.NewNode(ctx)
-		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
-		write(ctx, dist, index, data, 100)
-		text, number := data[0], data[1]
-		moved := (51 * telem.SecondTS).Range(101 * telem.SecondTS)
+		keys := create(ctx, dist, telem.StringT, telem.Float32T)
+		text, number := keys[0], keys[1]
+		writeBoth(ctx, dist, text, number)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{text.Key(), number.Key()},
+			Keys:      keys,
 			Bounds:    telem.SecondTS.Range(51 * telem.SecondTS),
 			Reduction: limit,
 		}))
-		Expect(iter.SetBounds(moved)).To(BeTrue())
+		Expect(iter.SetBounds(
+			(51 * telem.SecondTS).Range(101 * telem.SecondTS),
+		)).To(BeTrue())
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 		fr := iter.Value()
 		Expect(iter.Close()).To(Succeed())
-		raw := fr.Get(text.Key()).Series[0]
+		raw := fr.Get(text).Series[0]
 		Expect(raw.Len()).To(Equal(int64(50)))
-		rawStamps := timeOf(fr, index, raw)
-		Expect(rawStamps.ValueAt[telem.TimeStamp](0)).To(Equal(51 * telem.SecondTS))
-		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
-		indexIter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{index.Key()},
-			Bounds:    moved,
-			Reduction: limit,
-		}))
-		Expect(indexIter.SeekFirst()).To(BeTrue())
-		Expect(indexIter.Next(telem.TimeSpanMax)).To(BeTrue())
-		expected := SeriesAt(indexIter.Value(), 0)
-		Expect(indexIter.Close()).To(Succeed())
-		reduced := fr.Get(number.Key()).Series[0]
-		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
+		Expect(timeOf(fr, raw)).To(MatchSeriesData(stampsFrom(51, 50)))
+		Expect(timeOf(fr, fr.Get(number).Series[0])).To(MatchSeriesData(
+			secondStamps(51, 60, 61, 70, 71, 80, 81, 90, 91, 100),
+		))
 	})
 })
 
 var _ = Describe("Time of clocks at different rates", func() {
-	// clocked creates an index and a data channel on it, and writes count samples of
-	// each, step apart from one second.
+	// clocked creates a channel, writes count samples to it, step apart from one
+	// second, and returns the clock and the channel.
 	clocked := func(
 		ctx SpecContext,
 		dist testutil.Node,
 		name string,
 		count int,
 		step telem.TimeSpan,
-	) (channel.Channel, channel.Channel) {
+	) (clock, data channel.Key) {
 		GinkgoHelper()
-		index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     name + "_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}}))[0]
+		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     name,
+			DataType: telem.Float32T,
+		}}))[0].Key()
 		stamps := make([]telem.TimeStamp, count)
 		for i := range stamps {
 			stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * step)
 		}
-		keys := channel.Keys{index.Key(), data.Key()}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+		return writeClocked(
+			ctx,
+			dist,
+			channel.Keys{data},
 			telem.NewSeries(stamps),
 			telem.MakeSeries(telem.Float32T, count),
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
-		return index, data
+		), data
 	}
 
 	// openFaulty opens a node that fails the time reads of the clock failing names.
@@ -412,7 +362,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 		dist := openStored(ctx, cesium.WithFS(readHookFS{
 			FS: xfs.NewMem(),
 			onRead: func(dir string, n int) error {
-				// The data read looks up single stamps of the index, and the time read
+				// The data read looks up single stamps of the clock, and the time read
 				// reads them in bulk, so only the time read fails.
 				if d := failing.Load(); d != nil && *d == dir &&
 					n > int(telem.TimestampT.Density()) {
@@ -428,10 +378,10 @@ var _ = Describe("Time of clocks at different rates", func() {
 		ctx SpecContext,
 	) {
 		dist := openStored(ctx, cesium.WithFS(xfs.NewMem()), cesium.WithChunkSize(64))
-		slowIndex, slow := clocked(ctx, dist, "slow", 10, telem.Second)
+		slowClock, slow := clocked(ctx, dist, "slow", 10, telem.Second)
 		_, fast := clocked(ctx, dist, "fast", 1000, 10*telem.Millisecond)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{slow.Key(), fast.Key()},
+			Keys:      channel.Keys{slow, fast},
 			Bounds:    telem.TimeRangeMax,
 			ChunkSize: 10,
 		}))
@@ -439,8 +389,8 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 		fr := iter.Value()
 		Expect(iter.Close()).To(Succeed())
-		Expect(fr.Get(slow.Key()).Len()).To(Equal(int64(10)))
-		Expect(fr.Get(slowIndex.Key()).Len()).To(Equal(int64(10)))
+		Expect(fr.Get(slow).Len()).To(Equal(int64(10)))
+		Expect(fr.Get(slowClock).Len()).To(Equal(int64(10)))
 	})
 
 	It("Should join the stamps of a series that spans more than one chunk of its clock",
@@ -450,9 +400,9 @@ var _ = Describe("Time of clocks at different rates", func() {
 				cesium.WithFS(xfs.NewMem()),
 				cesium.WithChunkSize(64),
 			)
-			index, data := clocked(ctx, dist, "long", 100, telem.Second)
+			clock, data := clocked(ctx, dist, "long", 100, telem.Second)
 			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-				Keys:      channel.Keys{data.Key()},
+				Keys:      channel.Keys{data},
 				Bounds:    telem.TimeRangeMax,
 				ChunkSize: 100,
 			}))
@@ -460,10 +410,10 @@ var _ = Describe("Time of clocks at different rates", func() {
 			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 			fr := iter.Value()
 			Expect(iter.Close()).To(Succeed())
-			values := fr.Get(data.Key()).Series
+			values := fr.Get(data).Series
 			Expect(values).To(HaveLen(1))
 			Expect(values[0].Len()).To(Equal(int64(100)))
-			stamps := fr.Get(index.Key()).Series
+			stamps := fr.Get(clock).Series
 			Expect(stamps).To(HaveLen(1))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 			Expect(stamps[0].ValueAt[telem.TimeStamp](0)).To(Equal(telem.SecondTS))
@@ -476,35 +426,35 @@ var _ = Describe("Time of clocks at different rates", func() {
 	It("Should time every series of a slow and a fast clock at the default chunk size",
 		func(ctx SpecContext) {
 			dist := openStored(ctx, cesium.WithFS(xfs.NewMem()))
-			slowIndex, slow := clocked(ctx, dist, "slow", 2_000, telem.Second)
-			fastIndex, fast := clocked(ctx, dist, "fast", 100_000, 20*telem.Millisecond)
+			slowClock, slow := clocked(ctx, dist, "slow", 2_000, telem.Second)
+			fastClock, fast := clocked(ctx, dist, "fast", 100_000, 20*telem.Millisecond)
 			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-				Keys:   channel.Keys{slow.Key(), fast.Key()},
+				Keys:   channel.Keys{slow, fast},
 				Bounds: telem.TimeRangeMax,
 			}))
 			timed := map[channel.Key]int64{}
 			Expect(iter.SeekFirst()).To(BeTrue())
 			for iter.Next(iterator.AutoSpan) {
 				fr := iter.Value()
-				for _, pair := range [][2]channel.Channel{
-					{slow, slowIndex},
-					{fast, fastIndex},
+				for _, pair := range [][2]channel.Key{
+					{slow, slowClock},
+					{fast, fastClock},
 				} {
-					for _, s := range fr.Get(pair[0].Key()).Series {
-						Expect(fr.Get(pair[1].Key()).Series).To(ContainElement(
+					for _, s := range fr.Get(pair[0]).Series {
+						Expect(fr.Get(pair[1]).Series).To(ContainElement(
 							WithTransform(
 								telem.Series.AlignmentBounds,
 								Equal(s.AlignmentBounds()),
 							),
 						))
-						timed[pair[0].Key()] += s.Len()
+						timed[pair[0]] += s.Len()
 					}
 				}
 			}
 			Expect(iter.Close()).To(Succeed())
 			Expect(timed).To(Equal(map[channel.Key]int64{
-				slow.Key(): 2_000,
-				fast.Key(): 100_000,
+				slow: 2_000,
+				fast: 100_000,
 			}))
 		},
 	)
@@ -512,21 +462,21 @@ var _ = Describe("Time of clocks at different rates", func() {
 	It("Should return a failed time read from Error and Close as an error of the data "+
 		"channel that holds the error of its clock", func(ctx SpecContext) {
 		dist, failing := openFaulty(ctx)
-		index, data := clocked(ctx, dist, "failing", 10, telem.Second)
+		clock, data := clocked(ctx, dist, "failing", 10, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key()},
+			Keys:   channel.Keys{data},
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		dir := index.Key().String()
+		dir := clock.String()
 		failing.Store(&dir)
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		err := iter.Error()
-		dataErr := MustBeOk(errors.AsType[cesium.ChannelError](err))
-		Expect(dataErr.Key).To(Equal(uint32(data.Key())))
-		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
-		Expect(clockErr.Key).To(Equal(uint32(index.Key())))
+		dataErr := MustBeOK(errors.AsType[cesium.ChannelError](err))
+		Expect(dataErr.Key).To(Equal(uint32(data)))
+		clockErr := MustBeOK(errors.AsType[cesium.ChannelError](dataErr.Err))
+		Expect(clockErr.Key).To(Equal(uint32(clock)))
 		Expect(clockErr.Err).To(MatchError(ErrFault))
 		Expect(iter.Close()).To(MatchError(err))
 	})
@@ -535,12 +485,12 @@ var _ = Describe("Time of clocks at different rates", func() {
 		ctx SpecContext,
 	) {
 		dist, failing := openFaulty(ctx)
-		index, data := clocked(ctx, dist, "kept", 20, telem.Second)
+		clock, data := clocked(ctx, dist, "kept", 20, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key()},
+			Keys:   channel.Keys{data},
 			Bounds: telem.TimeRangeMax,
 		}))
-		dir := index.Key().String()
+		dir := clock.String()
 		// failRead runs read while the time read fails, then clears the fault.
 		failRead := func(read func(telem.TimeSpan) bool) {
 			GinkgoHelper()
@@ -558,7 +508,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())
 		Expect(iter.Next(5 * telem.Second)).To(BeTrue())
-		Expect(iter.Value().Get(index.Key()).Len()).To(Equal(int64(5)))
+		Expect(iter.Value().Get(clock).Len()).To(Equal(int64(5)))
 		failRead(iter.Next)
 		Expect(iter.SetBounds(telem.TimeRangeMax)).To(BeTrue())
 		Expect(iter.Error()).To(Succeed())
@@ -567,13 +517,13 @@ var _ = Describe("Time of clocks at different rates", func() {
 
 	It("Should clear the error of a failed time read on a seek", func(ctx SpecContext) {
 		dist, failing := openFaulty(ctx)
-		index, data := clocked(ctx, dist, "cleared", 10, telem.Second)
+		clock, data := clocked(ctx, dist, "cleared", 10, telem.Second)
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key()},
+			Keys:   channel.Keys{data},
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		dir := index.Key().String()
+		dir := clock.String()
 		failing.Store(&dir)
 		Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 		failing.Store(nil)
@@ -585,26 +535,16 @@ var _ = Describe("Time of clocks at different rates", func() {
 var _ = Describe("Time of a clock that a write changes during the read", func() {
 	var (
 		dist        testutil.Node
-		index, data channel.Channel
+		clock, data channel.Key
 		// The next read of the directory that holding names waits until resume runs.
 		holding       *atomic.Pointer[string]
 		held, resumed chan struct{}
 		resume        func()
 	)
-	// write writes stamps to index and values to data in one commit.
-	write := func(ctx SpecContext, stamps, values telem.Series) {
+	// write writes values to data at stamps in one commit, and returns the clock.
+	write := func(ctx SpecContext, stamps, values telem.Series) channel.Key {
 		GinkgoHelper()
-		keys := channel.Keys{index.Key(), data.Key()}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          stamps.ValueAt[telem.TimeStamp](0),
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
-			To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		return writeClocked(ctx, dist, channel.Keys{data}, stamps, values)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		holding = &atomic.Pointer[string]{}
@@ -622,37 +562,35 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 			},
 		}))
 		DeferCleanup(resume)
-		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     "moved_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
 		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:       "moved",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}}))[0]
-		write(
+			Name:     "moved",
+			DataType: telem.Float32T,
+		}}))[0].Key()
+		clock = write(
 			ctx,
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 			telem.NewSeriesV[float32](1, 2, 3),
 		)
 	})
 
-	It("Should time a series after a write adds an earlier domain to its clock", func(
+	It("Should time a series after a write of earlier samples on another clock", func(
 		ctx SpecContext,
 	) {
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key()},
+			Keys:   channel.Keys{data},
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		dir := data.Key().String()
+		dir := data.String()
 		holding.Store(&dir)
 		next := make(chan bool, 1)
 		go func() { next <- iter.Next(iterator.AutoSpan) }()
 		Eventually(held).Should(BeClosed())
-		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](4, 5))
+		Expect(write(
+			ctx,
+			telem.NewSeriesSecondsTSV(5, 6),
+			telem.NewSeriesV[float32](4, 5),
+		)).ToNot(Equal(clock))
 		resume()
 		var ok bool
 		Eventually(next).Should(Receive(&ok))
@@ -660,47 +598,30 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 		Expect(ok).To(BeTrue())
 		fr := iter.Value()
 		Expect(iter.Close()).To(Succeed())
-		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series[0]).
+		Expect(fr.Get(data).Series).To(HaveLen(1))
+		Expect(fr.Get(clock).Series).To(HaveLen(1))
+		Expect(fr.Get(clock).Series[0]).
 			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
-		Expect(fr.Get(index.Key()).Series[0].AlignmentBounds()).
-			To(Equal(fr.Get(data.Key()).Series[0].AlignmentBounds()))
-	})
-
-	It("Should send a requested index once when a write adds an earlier domain "+
-		"between the seek and the read", func(ctx SpecContext) {
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key(), index.Key()},
-			Bounds: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
-		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](4, 5))
-		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-		fr := iter.Value()
-		Expect(iter.Close()).To(Succeed())
-		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series[0]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+		Expect(fr.Get(clock).Series[0].AlignmentBounds()).
+			To(Equal(fr.Get(data).Series[0].AlignmentBounds()))
 	})
 
 	It("Should give the stamps of the samples that a read loaded before a delete "+
 		"removed them during the read",
 		func(ctx SpecContext) {
 			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-				Keys:   channel.Keys{data.Key()},
+				Keys:   channel.Keys{data},
 				Bounds: telem.TimeRangeMax,
 			}))
 			Expect(iter.SeekFirst()).To(BeTrue())
-			dir := data.Key().String()
+			dir := data.String()
 			holding.Store(&dir)
 			next := make(chan bool, 1)
 			go func() { next <- iter.Next(iterator.AutoSpan) }()
 			Eventually(held).Should(BeClosed())
 			Expect(dist.Framer.DeleteTimeRange(
 				ctx,
-				channel.Keys{data.Key(), index.Key()},
+				channel.Keys{data},
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			resume()
@@ -710,11 +631,11 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 			Expect(ok).To(BeTrue())
 			fr := iter.Value()
 			Expect(iter.Close()).To(Succeed())
-			Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
-			Expect(fr.Get(data.Key()).Series[0]).
+			Expect(fr.Get(data).Series).To(HaveLen(1))
+			Expect(fr.Get(data).Series[0]).
 				To(MatchSeriesData(telem.NewSeriesV[float32](1, 2, 3)))
-			Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
-			Expect(fr.Get(index.Key()).Series[0]).
+			Expect(fr.Get(clock).Series).To(HaveLen(1))
+			Expect(fr.Get(clock).Series[0]).
 				To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 		})
 })

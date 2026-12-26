@@ -11,79 +11,79 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+import "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 
 // Key is a unique identifier for a task.
-type Key = v4.Key
+type Key = v5.Key
 
 // StatusDetails contains task-specific status details including execution state.
-type StatusDetails = v4.StatusDetails
+type StatusDetails = v5.StatusDetails
 
 // Status is task-specific status information including execution state and
 // task-specific data.
-type Status = v4.Status
+type Status = v5.Status
 
 // Task is an executable unit of work in the Driver system. Tasks represent specific
 // hardware operations such as reading sensor data, writing control signals, or scanning
 // for devices.
-type Task = v4.Task
+type Task = v5.Task
 
 // Command is a command to execute on a task in the Driver system.
-type Command = v4.Command
+type Command = v5.Command
 
 // KeyedConfig is the base for every stored task configuration record.
-type KeyedConfig = v4.KeyedConfig
+type KeyedConfig = v5.KeyedConfig
 
 // StartConfig carries the configuration fields shared by every task.
-type StartConfig = v4.StartConfig
+type StartConfig = v5.StartConfig
 
 // PersistConfig carries the configuration fields shared by tasks that write telemetry.
-type PersistConfig = v4.PersistConfig
+type PersistConfig = v5.PersistConfig
 
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
-type ReadConfig = v4.ReadConfig
+type ReadConfig = v5.ReadConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
-type ScanConfig = v4.ScanConfig
+type ScanConfig = v5.ScanConfig
 
 // Scale determines how the raw values of a hardware read channel are transformed to
 // engineering units.
-type Scale = v4.Scale
+type Scale = v5.Scale
 
 // ScaleVariant is implemented by every Scale variant.
-type ScaleVariant = v4.ScaleVariant
+type ScaleVariant = v5.ScaleVariant
 
 // ScaleType is the "type" value that selects a variant of Scale.
-type ScaleType = v4.ScaleType
+type ScaleType = v5.ScaleType
 
 const (
 	// LinearScaleType maps raw values to engineering units with a slope and offset.
-	LinearScaleType ScaleType = v4.LinearScaleType
+	LinearScaleType ScaleType = v5.LinearScaleType
 	// MapScaleType maps a raw range linearly onto a scaled range.
-	MapScaleType ScaleType = v4.MapScaleType
+	MapScaleType ScaleType = v5.MapScaleType
 	// PolynomialScaleType maps raw values to engineering units with a polynomial.
-	PolynomialScaleType ScaleType = v4.PolynomialScaleType
+	PolynomialScaleType ScaleType = v5.PolynomialScaleType
 	// TableScaleType maps raw values to engineering units by linear interpolation
 	// between the breakpoints, and clips raw values outside the table to its first or
 	// last scaled value.
-	TableScaleType ScaleType = v4.TableScaleType
+	TableScaleType ScaleType = v5.TableScaleType
 	// NoneScaleType applies no scaling; the raw value is used directly.
-	NoneScaleType ScaleType = v4.NoneScaleType
+	NoneScaleType ScaleType = v5.NoneScaleType
 )
 
 // LinearScale maps raw values to engineering units with a slope and offset.
-type LinearScale = v4.LinearScale
+type LinearScale = v5.LinearScale
 
 // MapScale maps a raw range linearly onto a scaled range.
-type MapScale = v4.MapScale
+type MapScale = v5.MapScale
 
 // PolynomialScale maps raw values to engineering units with a polynomial.
-type PolynomialScale = v4.PolynomialScale
+type PolynomialScale = v5.PolynomialScale
 
 // TableScale maps raw values to engineering units by linear interpolation between the
 // breakpoints, and clips raw values outside the table to its first or last scaled
 // value.
-type TableScale = v4.TableScale
+type TableScale = v5.TableScale
 
 // NoneScale applies no scaling; the raw value is used directly.
-type NoneScale = v4.NoneScale
+type NoneScale = v5.NoneScale

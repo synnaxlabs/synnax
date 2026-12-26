@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/io/fs"
@@ -153,12 +152,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
-		key = GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		key = db.createStored(ctx, telem.Int64T)
 		keys = channel.Keys{channel.Key(key)}
 		cfg = writer.Config{
 			ControlSubject: testSubject,

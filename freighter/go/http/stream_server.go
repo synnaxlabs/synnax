@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"

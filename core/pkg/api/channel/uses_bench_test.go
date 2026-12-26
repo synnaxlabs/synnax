@@ -13,14 +13,12 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -28,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -38,23 +35,10 @@ import (
 // with and without their uses. Each channel sits in three schematics, and the subject
 // can retrieve channels and schematics.
 func BenchmarkRetrieveUses(b *testing.B) {
-	gomega.RegisterTestingT(b)
-	node := disttestutil.OpenNode(b.Context())
-	layer, err := svclayer.Open(b.Context(), node)
-	if err != nil {
-		b.Fatalf("failed to open the layer: %v", err)
-	}
-	defer func() {
-		if err := layer.Close(b.Context()); err != nil {
-			b.Errorf("failed to close the layer: %v", err)
-		}
-		if err := node.Close(); err != nil {
-			b.Errorf("failed to close the node: %v", err)
-		}
-	}()
-	retrieve := benchRetrieve(b, node.DB, layer)
-	subject := benchSubject(b, node.DB, layer)
-	keys := createUsedChannels(b, node.DB, layer)
+	db, layer := openBenchLayer(b)
+	retrieve := benchRetrieve(b, db, layer)
+	subject := benchSubject(b, db, layer)
+	keys := createUsedChannels(b, db, layer)
 	run := func(b *testing.B, uses bool) {
 		b.Helper()
 		b.ReportAllocs()
@@ -109,18 +93,7 @@ func benchRetrieve(
 	layer *service.Layer,
 ) freighter.UnaryHandler[apichannel.RetrieveRequest, apichannel.RetrieveResponse] {
 	b.Helper()
-	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		DB:          db,
-		RBAC:        layer.RBAC,
-		Channel:     layer.Channel,
-		Calculation: layer.Calculation,
-		Holders:     layer.TaskHolders,
-		Impact:      layer.Impact,
-		Tree:        layer.Tree,
-	})
-	if err != nil {
-		b.Fatalf("failed to open the API service: %v", err)
-	}
+	svc := openBenchService(b, db, layer)
 	binder, err := bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
 		Holders:           layer.TaskHolders,

@@ -184,7 +184,7 @@ describe("Imex", () => {
         await client.secrets.delete(routingKey.key);
       });
       expect(created.name).toEqual(filename);
-      expect(created.rack).toBe(0);
+      expect(created.rack).toBeUndefined();
       expect(routingKey.name).toBe(`${filename} routing key`);
       expect(routingKey.source).toBe("stored");
       expect(created.config.autoStart).toBe(true);

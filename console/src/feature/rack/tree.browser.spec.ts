@@ -69,14 +69,11 @@ const createNIRackWithScanner = async () => {
     name: uniqueName("ni_rack"),
     integrations: ["ni"],
   });
-  const scanTask = await r.createTask(
-    {
-      name: uniqueName("ni_scanner"),
-      type: NI.Task.SCAN_TYPE,
-      config: ni.scanConfigZ.parse({}),
-    },
-    NI.Task.SCAN_SCHEMAS,
-  );
+  const scanTask = await r.createTask({
+    name: uniqueName("ni_scanner"),
+    type: NI.Task.SCAN_TYPE,
+    config: ni.scanConfigZ.parse({}),
+  });
   return { rack: r, scanTask };
 };
 
@@ -282,11 +279,8 @@ describe("rack tree item", () => {
     await renderMenu([r]);
     fireEvent.click(await screen.findByText("Toggle NI device scanner"));
     await waitFor(async () => {
-      const after = await client.tasks.retrieve({
-        key: scanTask.key,
-        schemas: NI.Task.SCAN_SCHEMAS,
-      });
-      expect(after.config.disabled).toBe(!scanTask.config.disabled);
+      const { config } = await client.tasks.retrieve(scanTask.key);
+      expect(ni.scanConfigZ.parse(config).disabled).toBe(true);
     });
   });
 });

@@ -36,7 +36,8 @@ EXEMPT="example hitl hitl_perf"
 # runs as shards.
 # The outage suite runs Cores and Drivers of its own and holds each outage for its
 # length, so it runs apart from the Driver suite. Its cases that share the Modbus
-# simulator and its other cases are two sequences, which two Cores run at once.
+# simulator, its other Driver cases, and the kill of a Core are three sequences, which
+# two Cores share.
 MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"
@@ -58,11 +59,11 @@ for file in "$TESTS_DIR"/*_tests.json; do
     [ -f "$file" ] || continue
     prefix=$(basename "$file" | sed 's/_tests\.json$//')
 
-    if echo "$EXEMPT" | grep -qw "$prefix"; then
+    if grep -qw "$prefix" <<< "$EXEMPT"; then
         continue
     fi
 
-    if ! echo "$covered" | grep -qw "$prefix"; then
+    if ! grep -qw "$prefix" <<< "$covered"; then
         missing="$missing $prefix"
     fi
 done

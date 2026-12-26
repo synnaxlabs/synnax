@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -30,16 +29,8 @@ var _ = Describe("Mixed writer hold", func() {
 		"stored channels of the open are refused", func(spec SpecContext) {
 		ctx := context.WithoutCancel(spec)
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
-		stored, virtual := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{
-				Key:      stored,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			virtualChannel(virtual),
-		)).To(Succeed())
+		stored, virtual := db.createStored(ctx, telem.Int64T), GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, virtualChannel(virtual))).To(Succeed())
 		open := func(
 			name string,
 			authority control.Authority,

@@ -65,6 +65,7 @@ class TestError:
             "sy.query.not_found",
             "sy.query.multiple_results",
             "sy.idempotency.in_progress",
+            "sy.storage.full",
             "sy.route",
             "sy.unexpected",
             "sy.validation",
@@ -100,6 +101,15 @@ class TestError:
         assert type(err) is sy.InProgressError
         assert str(err) == "in progress"
 
+    def test_decode_disk_full(self) -> None:
+        """Should decode a write that the Core refused for its full disk as a
+        DiskFullError."""
+        err = create_registry().decode(
+            ExceptionPayload(type="sy.storage.full", data="the disk is full")
+        )
+        assert type(err) is sy.DiskFullError
+        assert str(err) == "the disk is full"
+
     @pytest.mark.parametrize(
         ("type_", "exc"),
         [
@@ -113,20 +123,6 @@ class TestError:
         assert type(err) is exc
         assert isinstance(err, sy.ValidationError)
         assert str(err) == "refused"
-
-    def test_decode_samples_dropped(self) -> None:
-        """Should decode samples that the Core dropped as a SamplesDroppedError and a
-        ValidationError."""
-        message = (
-            "channel 5: count 40: dropped samples that the index has no stamps for: "
-            "discontinuous"
-        )
-        err = create_registry().decode(
-            ExceptionPayload(type="sy.validation.unstamped", data=message)
-        )
-        assert type(err) is sy.SamplesDroppedError
-        assert isinstance(err, sy.ValidationError)
-        assert str(err) == message
 
     def test_decode_path(self) -> None:
         """Should decode a path error and its cause into Errors."""

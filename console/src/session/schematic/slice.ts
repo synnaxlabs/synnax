@@ -67,14 +67,18 @@ const layersStateZ = z.object({
 });
 export interface LayersState extends z.infer<typeof layersStateZ> {}
 
+/** What stays bright on a schematic that a person watches. */
+export const lensZ = z.enum(["all", "active", "controls"]);
+export type Lens = z.infer<typeof lensZ>;
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
   legend: legendStateZ.prefault({}),
   toolbar: toolbarStateZ.prefault({}),
   editable: z.boolean().default(true),
-  fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
+  lens: lensZ.default("all"),
   viewport: viewportZ.prefault({}),
   snap: Diagram.snap.stateZ.prefault({}),
   layers: layersStateZ.prefault({}),
@@ -204,12 +208,12 @@ export interface SetEditablePayload extends KeyedPayload {
   editable: boolean;
 }
 
-export interface SetFitViewOnResizePayload extends KeyedPayload {
-  fitViewOnResize: boolean;
-}
-
 export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
+}
+
+export interface SetLensPayload extends KeyedPayload {
+  lens: Lens;
 }
 
 export interface SetSnapPayload extends KeyedPayload {
@@ -335,14 +339,14 @@ export const { actions, reducer } = createSlice({
         if (!editable) clearSelection(state);
       },
     ),
-    setFitViewOnResize: withSelectedState<SetFitViewOnResizePayload, SliceState>(
-      (state, { payload: { fitViewOnResize } }) => {
-        state.fitViewOnResize = fitViewOnResize;
-      },
-    ),
     setTooltipsDisabled: withSelectedState<SetTooltipsDisabledPayload, SliceState>(
       (state, { payload: { tooltipsDisabled } }) => {
         state.tooltipsDisabled = tooltipsDisabled;
+      },
+    ),
+    setLens: withSelectedState<SetLensPayload, SliceState>(
+      (state, { payload: { lens } }) => {
+        state.lens = lens;
       },
     ),
     setSnap: withSelectedState<SetSnapPayload, SliceState>(
@@ -398,8 +402,8 @@ export const {
   setPropertiesTab,
   setChanging,
   setEditable,
-  setFitViewOnResize,
   setTooltipsDisabled,
+  setLens,
   setSnap,
   setLayers,
   setViewport,
@@ -441,8 +445,8 @@ export const MIDDLEWARE = [
     setPropertiesTab,
     setChanging,
     setEditable,
-    setFitViewOnResize,
     setTooltipsDisabled,
+    setLens,
     setSnap,
     setLayers,
     setViewport,

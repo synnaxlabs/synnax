@@ -14,7 +14,7 @@ from examples.modbus import ModbusSim
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_time_index, create_virtual_channel
+from framework.utils import create_virtual_channel
 from tests.driver.modbus_task import assert_sim_coils
 from tests.driver.outage_case import (
     LEAD,
@@ -30,6 +30,7 @@ from tests.driver.task import is_running
 COMMAND = "outage_coil_cmd"
 STATE = "outage_coil_state"
 TRIGGER = "outage_high_start"
+READY = "outage_high_ready"
 # Above the coils that the simulator overwrites.
 COIL = 30
 
@@ -51,6 +52,7 @@ import control
 import time
 authority 0
 
+1 -> {READY}
 {TRIGGER} == 1 => main()
 
 func high() {{
@@ -109,11 +111,8 @@ class _OutageControl(ModbusOutageCase):
 
     def setup(self) -> None:
         super().setup()
-        for name in (COMMAND, STATE):
-            index = create_time_index(self.core, f"{name}_time")
-            self.core.channels.create(
-                name=name, data_type=sy.DataType.UINT8, index=index.key
-            )
+        for name in (COMMAND, STATE, READY):
+            self.core.channels.create(name=name, data_type=sy.DataType.UINT8)
         create_virtual_channel(self.core, TRIGGER, data_type=sy.DataType.UINT8)
 
     def _arc(self, name: str, source: str) -> sy.Task:
@@ -163,10 +162,15 @@ class _OutageControl(ModbusOutageCase):
         )
 
         bound = gap_bound(self.fault)
+        high_start = sy.Timestamp.now()
         self._arc(
             "outage_control_high",
             _high_source(TAKE_TIMEOUT + bound + RELEASE_MARGIN),
         )
+        # A running Arc can still wait for its Core writer to open. A command from that
+        # time takes control late, but keeps its time, which can be before the last 0 of
+        # the low Arc.
+        wait.samples(self.core, READY, 1, since=high_start, timeout=STATUS_TIMEOUT)
         with self.core.open_writer(sy.Timestamp.now(), TRIGGER) as writer:
             writer.write({TRIGGER: 1})
         assert_sim_coils(COIL, [True], timeout=TAKE_TIMEOUT)
@@ -180,8 +184,8 @@ class _OutageControl(ModbusOutageCase):
 
         def check() -> None:
             for channel in (COMMAND, STATE):
-                frame = self.core.read(window, [f"{channel}_time", channel])
-                times = frame[f"{channel}_time"].to_numpy()
+                frame = self.core.read(window, [channel])
+                times = frame.time(channel).to_numpy()
                 check_gap(channel, times, outage=outage, spacing=SPACING)
                 check_handoff(channel, times, frame[channel].to_numpy(), outage=outage)
 

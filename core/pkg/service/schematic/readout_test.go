@@ -38,14 +38,15 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		words  = 1048584
 		states = 1048585
 	)
-	paint := func(r, g, b, a uint8) *servicecolor.Ref {
+	paint := func(r, g, b uint8) *servicecolor.Ref {
 		return &servicecolor.Ref{Variant: servicecolor.FixedRef{
-			Value: color.Color{R: r, G: g, B: b, A: a},
+			Value: color.Color{R: r, G: g, B: b, A: 255},
 		}}
 	}
-	blue := paint(0x37, 0x74, 0xd0, 255)
+	blue := paint(0x37, 0x74, 0xd0)
 	readout := func(set func(*schematic.ReadoutNodeConfig)) schematic.ReadoutNodeConfig {
 		cfg := defaults.Fill(schematic.ReadoutNodeConfig{})
+		cfg.Places = noPlaces()
 		set(&cfg)
 		return cfg
 	}
@@ -67,10 +68,18 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.StalenessTimeout = 6 * telem.Second
 		})
 	}
+	placed := func(side spatial.Location) schematic.Places {
+		p := noPlaces()
+		p.Items = append(
+			p.Items,
+			schematic.PlacedItem{Item: schematic.ItemKindLabel, Side: side},
+		)
+		return p
+	}
 	// expected holds the readout of each node of the fixture, with no enumeration.
 	expected := map[string]schematic.ReadoutNodeConfig{
 		"value-full": readout(func(c *schematic.ReadoutNodeConfig) {
-			c.Label.Orientation = spatial.LocationBottom
+			c.Places = placed(spatial.LocationBottom)
 			c.Label.Level = text.LevelP
 			c.Label.MaxInlineSize = 90
 			c.Label.Align = schematic.FlexAlignmentStart
@@ -81,8 +90,7 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.Notation = notation.NotationScientific
 			c.StalenessTimeout = 10 * telem.Second
 			c.StrokeColor = blue
-			c.TextColor = paint(0xd0, 0x37, 0x2f, 255)
-			c.FillColor = paint(0x10, 0x20, 0x30, 0x40)
+			c.TextColor = paint(0xd0, 0x37, 0x2f)
 			c.Units = "kPa"
 			c.InlineSize = new(uint16(161))
 			c.Level = text.LevelH3
@@ -108,13 +116,13 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 			c.Level = text.LevelSmall
 		}),
 		"text-full": readout(func(c *schematic.ReadoutNodeConfig) {
-			c.Label.Orientation = spatial.LocationLeft
+			c.Places = placed(spatial.LocationLeft)
 			c.Label.Direction = spatial.DirectionY
 			c.Orientation = spatial.OuterLocationBottom
 			c.Channel = words
 			c.StalenessTimeout = 7 * telem.Second
-			c.StrokeColor = paint(0x1a, 0x7f, 0x37, 255)
-			c.TextColor = paint(0x82, 0x50, 0xdf, 255)
+			c.StrokeColor = paint(0x1a, 0x7f, 0x37)
+			c.TextColor = paint(0x82, 0x50, 0xdf)
 			c.InlineSize = new(uint16(158))
 			c.Level = text.LevelH2
 		}),

@@ -97,7 +97,7 @@ var _ = Describe("Render", func() {
 			if t.Synthetic {
 				continue
 			}
-			rt := MustBeOk(again.Get(t.QualifiedName))
+			rt := MustBeOK(again.Get(t.QualifiedName))
 			Expect(rt.Form).To(BeAssignableToTypeOf(t.Form), t.QualifiedName)
 			switch f := t.Form.(type) {
 			case resolution.StructForm:
@@ -131,7 +131,7 @@ Framing struct {
 `)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		form, ok := MustBeOk(again.Get("test.Framing")).Form.(resolution.StructForm)
+		form, ok := MustBeOK(again.Get("test.Framing")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		fields := form.Fields
 		Expect(fields[0].Default.StringValue).To(Equal("\n"))
@@ -178,7 +178,7 @@ Scale struct {
 `)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		form, ok := MustBeOk(again.Get("test.Scale")).Form.(resolution.StructForm)
+		form, ok := MustBeOK(again.Get("test.Scale")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		fields := form.Fields
 		Expect(fields[0].Default.Kind).To(Equal(resolution.ValueKindFloat))
@@ -189,10 +189,10 @@ Scale struct {
 		table := analyzeFixture(renderFixture)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		size := MustBeOk(again.Get("test.Size"))
+		size := MustBeOK(again.Get("test.Size"))
 		_, marshal := size.Domains["go"].Expressions.Find("marshal")
 		Expect(marshal).To(BeTrue())
-		sample := MustBeOk(again.Get("test.Sample"))
+		sample := MustBeOK(again.Get("test.Sample"))
 		doc := sample.Domains["doc"]
 		Expect(doc.Expressions[0].Values[0].StringValue).
 			To(ContainSubstring("one of every field shape"))
@@ -218,7 +218,7 @@ Proof union on method Method {
 			})
 			Expect(rendered).To(ContainSubstring("Proof union on method Method {"))
 			again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-			form, ok := MustBeOk(again.Get("test.Proof")).Form.(resolution.UnionForm)
+			form, ok := MustBeOK(again.Get("test.Proof")).Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Enum.Name).To(Equal("test.Method"))
 		},
@@ -255,11 +255,11 @@ Chan union on type extends Base {
 		Expect(rendered).To(ContainSubstring("-port"))
 
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		trimmed, ok := MustBeOk(again.Get("test.Trimmed")).Form.(resolution.StructForm)
+		trimmed, ok := MustBeOK(again.Get("test.Trimmed")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		Expect(trimmed.OmittedFields).To(Equal([]string{"port"}))
 
-		chanType := MustBeOk(again.Get("test.Chan"))
+		chanType := MustBeOK(again.Get("test.Chan"))
 		form, ok := chanType.Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		fields := resolution.UnifiedVariantFields(chanType, form.Variants[1], again)
@@ -317,7 +317,7 @@ AxisKey enum extends XAxisKey, YAxisKey {}
 		Expect(strings.Count(rendered, `x1 = "x1"`)).To(Equal(1))
 
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		element, ok := MustBeOk(again.Get("test.ElementConfig")).
+		element, ok := MustBeOK(again.Get("test.ElementConfig")).
 			Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		names := make([]string, 0, len(element.Variants))
@@ -325,7 +325,7 @@ AxisKey enum extends XAxisKey, YAxisKey {}
 			names = append(names, v.Name)
 		}
 		Expect(names).To(Equal([]string{"tank", "pipe", "group"}))
-		axis, ok := MustBeOk(again.Get("test.AxisKey")).Form.(resolution.EnumForm)
+		axis, ok := MustBeOK(again.Get("test.AxisKey")).Form.(resolution.EnumForm)
 		Expect(ok).To(BeTrue())
 		Expect(axis.Values).To(HaveLen(2))
 	})
@@ -359,7 +359,7 @@ RegisterType enum of DataType {
 		Expect(strings.Count(rendered, `int16 = "int16"`)).To(Equal(1))
 
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		form, ok := MustBeOk(again.Get("test.RegisterType")).Form.(resolution.EnumForm)
+		form, ok := MustBeOK(again.Get("test.RegisterType")).Form.(resolution.EnumForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Values).To(HaveLen(2))
 		Expect(form.Values[0].StringValue()).To(Equal("int16"))
@@ -390,7 +390,7 @@ Numeric enum of DataType omit {
 			rendered,
 		).To(ContainSubstring("Numeric enum of DataType omit {\n    json\n}"))
 		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
-		form, ok := MustBeOk(again.Get("test.Numeric")).Form.(resolution.EnumForm)
+		form, ok := MustBeOK(again.Get("test.Numeric")).Form.(resolution.EnumForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Exclusion).To(BeTrue())
 		Expect(form.Values).To(HaveLen(2))
@@ -399,7 +399,7 @@ Numeric enum of DataType omit {
 	It("Should render alias lines and sorted imports", func() {
 		table := analyzeFixture("Key = uuid\n")
 		decls := []versions.Decl{
-			{Type: MustBeOk(table.Get("test.Key"))},
+			{Type: MustBeOK(table.Get("test.Key"))},
 			{
 				Type:  resolution.Type{Name: "Sample"},
 				Alias: &versions.Alias{Version: 2, Name: "Sample"},
@@ -430,7 +430,7 @@ Entry struct {
 `
 		table := analyzeFixture(source)
 		rendered := versions.Render(
-			[]versions.Decl{{Type: MustBeOk(table.Get("test.Entry"))}},
+			[]versions.Decl{{Type: MustBeOK(table.Get("test.Entry"))}},
 			versions.RenderOptions{
 				KeepExpression: func(domain string, _ resolution.Expression) bool {
 					return domain == "go" || domain == "key"

@@ -64,7 +64,7 @@ class TestServerClient:
 
     def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should store the channels that deploys made, with their keys as they are."""
-        _, y, cmd = create_channels(client)
+        y, cmd = create_channels(client)
         created = client.websocket.servers.create(new_websocket_server(rack))
         reads: dict[str, JsonValue] = {"a#m": {"channels": {"/y": y.key}}}
         writes: dict[str, JsonValue] = {"t#f": {"channel": cmd.key}}

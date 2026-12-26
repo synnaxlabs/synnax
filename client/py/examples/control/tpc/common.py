@@ -7,9 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# Time
-DAQ_TIME = "daq_time"
-
 # OX
 OX_TPC_CMD = "ox_tpc_cmd"
 OX_TPC_ACK = "ox_tpc_state"

@@ -85,4 +85,40 @@ TEST(PersistConfig, testParseWithAutoStartOnly) {
     EXPECT_FALSE(config.data_saving_disabled);
     EXPECT_TRUE(config.auto_start);
 }
+
+/// @brief it should parse a task with no rack as a draft.
+TEST(Task, testParseWithoutRack) {
+    auto parser = x::json::Parser(
+        nlohmann::json{
+            {"name", "Draft"},
+            {"type", "ni_analog_read"},
+            {"config", nlohmann::json::object()},
+        }
+    );
+    const auto t = Task::parse(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_FALSE(t.rack.has_value());
+}
+
+/// @brief it should reject a task on rack 0.
+TEST(Task, testParseRejectsRackZero) {
+    auto parser = x::json::Parser(
+        nlohmann::json{
+            {"name", "Task"},
+            {"type", "ni_analog_read"},
+            {"config", nlohmann::json::object()},
+            {"rack", 0},
+        }
+    );
+    Task::parse(parser);
+    EXPECT_TRUE(parser.field_has_err("rack"));
+    EXPECT_EQ(parser.errors->size(), 1);
+}
+
+/// @brief it should reject the status details of a task on rack 0.
+TEST(StatusDetails, testParseRejectsRackZero) {
+    auto parser = x::json::Parser(nlohmann::json{{"running", false}, {"rack", 0}});
+    StatusDetails::parse(parser);
+    EXPECT_TRUE(parser.field_has_err("rack"));
+}
 }

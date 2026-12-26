@@ -140,6 +140,7 @@ describe("ICD.Write.useTree", () => {
       key: uuid.create(),
       name: "Command",
       payload: { format: "json" as const, fields },
+      replies: [],
     };
     const ic = await client.icds.create({
       name: uniqueName("icd"),

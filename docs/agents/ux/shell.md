@@ -6,6 +6,9 @@
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
   Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
   only while the Core is down.
+- A red "Not saving" text with a warning icon comes first at that end while the disk of
+  the Core is full. It shows in every window, on hover it says what to do, and nothing
+  hides it. A toast alone can be missed, and lost data cannot be recovered.
 - The Core badge is a pack of two standard outlined buttons: the avatar of the logged-in
   user, then the connection status icon. Neither shows text, and each opens its own
   menu. The avatar sits inset in its button.
@@ -95,6 +98,19 @@
   time. At 38rem finished times hide. At 34rem live times and the explorer button hide.
   A line without Next keeps its slot, so the times line up.
 
+## Visualizations toolbar
+
+- The toolbar lists the open project only, never every project. It holds the project's
+  groups, then its visualizations in no group. It never lists panels: the panel strip
+  does.
+- Its "+" opens a picker of visualizations only, "Create visualization".
+- A drop on empty space moves the visualizations out of their groups, to the top of the
+  project. "Move to project" in a visualization's menu moves it to another project.
+- Projects are created, switched, renamed, and deleted in the project selector, not in
+  this toolbar.
+- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
+  the list.
+
 ## Search palette
 
 - A result is one short line: its icon, its name, and only the facts that tell results
@@ -107,8 +123,21 @@
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
-  that describe it, then its actions at the foot. The pane shows no live data, such as
-  values or sparklines.
+  that describe it, then its actions at the foot.
+- A channel that opens in a plot shows its reading first, edge to edge under the name:
+  the newest value at the top left, "Live" or the age of the last sample at the top
+  right, and a filled plot of the last 2 min of data that starts at the pane's edge.
+  Hairlines name the highest and the lowest value at the right, and "2 min ago" and
+  "Now" stand under the ends of the line. A stopped channel shows clock times there. A
+  divider closes the reading.
+- The reading takes 44% of the pane between the name and the actions, at least 156 px,
+  and never depends on what the channel holds, so a long calculation cannot shrink it.
+  Its room is held from the start, and it loads once the result has been highlighted for
+  150 ms. No other type shows live data.
+- The facts of a channel follow in one order: its description, its calculation, its
+  folder, then what writes it and what reads it, one per line with its icon. Up to five
+  show by name. A longer list shows four and "and 3 more". A fact that is empty takes no
+  room.
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel
@@ -116,12 +145,17 @@
   A right-click opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
-- A channel goes to a log when a plot cannot show it: an index, a virtual channel with
-  no expression, or a string, JSON, bytes, or UUID channel. Other channels go to a plot.
-  Enter adds any channel to a focused log that the user can edit: "Add to log". Else
-  Enter adds a plot channel to a focused plot: "Add to plot". Else Enter makes a new
-  plot or log: "Plot" or "Log". Cmd+Enter always makes a new one: "New plot" or "New
-  log".
+- A channel goes to a log when a plot cannot show it: a timestamp channel, a virtual
+  channel with no expression, or a string, JSON, bytes, or UUID channel. Other channels
+  go to a plot. Enter adds any channel except video to a focused log that the user can
+  edit: "Add to log". Else Enter adds a plot channel to a focused plot: "Add to plot".
+  Else Enter makes a new plot or log: "Plot" or "Log". Cmd+Enter always makes a new one:
+  "New plot" or "New log". A video channel always opens in a new video view: "Video" or
+  "New video".
+- The palette is 81.5rem tall under its search field for every type of result, so it
+  never changes size as a person types a name. The command list is as tall when it shows
+  every command, and shrinks to the ones that match.
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
-  palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
-  takes results away, never the actions.
+  palette narrower than 140rem puts the pane under the list, 265 px tall, with the
+  reading of a channel on its left half and the facts on its right. A short window takes
+  results away, never the actions.

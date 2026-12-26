@@ -32,6 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -50,22 +51,20 @@ var _ = Describe("Writer on the pointer log", func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		}, opts...)...))
 		stop = StartRun(db.Run)
 	}
-	reopen := func(ctx context.Context) {
+	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx)
+		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
@@ -112,6 +111,31 @@ var _ = Describe("Writer on the pointer log", func() {
 		).To(Equal(stamps.Alignment.AddSamples(3)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should give an unstored writer no domain again after a restart", func(
+		ctx SpecContext,
+	) {
+		domainAt := func(now time.Time) uint32 {
+			GinkgoHelper()
+			reopen(ctx, cesium.WithClock(timetestutil.NewClock(now)))
+			stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(chs...),
+				Clock:    idx,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+				Unstored: true,
+			}))
+			written, _ := MustSucceed2(stream.Write(ctx, frame(10, 11), nil))
+			Expect(stream.Close(ctx)).To(Succeed())
+			return written.Get(idx).Series[0].Alignment.DomainIndex()
+		}
+		start := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+		before := domainAt(start)
+		Expect(before).To(BeNumerically(">", telem.LeadingDomain))
+		Expect(domainAt(start.Add(time.Second))).To(Equal(before + 1))
+		By("Starting at the first leading domain when the clock is before 2026")
+		Expect(domainAt(time.Unix(0, 0))).To(Equal(telem.LeadingDomain + 1))
 	})
 
 	It("Should open an unstored writer beside a live writer of the same channels, at "+
@@ -741,12 +765,46 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(w.Write(ctx, frame(11), nil)).Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
-				"index out of order: timestamp 1970-01-01T00:00:11Z at sample 0 "+
+				"time out of order: timestamp 1970-01-01T00:00:11Z at sample 0 "+
 					"must be after 1970-01-01T00:00:11Z",
 			)),
 		))
 		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
+
+	DescribeTable(
+		"Should name a data channel in an error of the time of a write",
+		func(ctx SpecContext, at []cesium.ChannelKey, series []telem.Series, msg string) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			order := make([]cesium.ChannelKey, len(at))
+			for i, k := range at {
+				order[i] = keys[k]
+			}
+			Expect(w.Write(ctx, telem.MultiFrame(order, series), nil)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel <%d>: %s", data, msg)),
+			))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		},
+		Entry("out of order", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesSecondsTSV(11, 11), telem.NewSeriesV[int64](1, 2),
+		}, "time out of order: timestamp 1970-01-01T00:00:11Z at sample 1"),
+		Entry("the largest stamp", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesV(telem.TimeStampMax), telem.NewSeriesV[int64](1),
+		}, "stamp end of time must be before end of time"),
+		Entry("another data type", []cesium.ChannelKey{0, 1}, []telem.Series{
+			telem.NewSeriesV[float32](11), telem.NewSeriesV[int64](1),
+		}, "time: invalid data type, expected timestamp, got float32"),
+		Entry("another length", []cesium.ChannelKey{1, 0}, []telem.Series{
+			telem.NewSeriesV[int64](1, 2), telem.NewSeriesSecondsTSV(11),
+		}, "frame must have the same length for all series. The rest of the series in "+
+			"the frame have length 2, while the series for the time has length 1"),
+		Entry("two series of time", []cesium.ChannelKey{0, 0, 1}, []telem.Series{
+			telem.NewSeriesSecondsTSV(11), telem.NewSeriesSecondsTSV(12),
+			telem.NewSeriesV[int64](1),
+		}, "frame must have exactly one series per channel, found more than one for "+
+			"the time"),
+	)
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
 		w := openWriter(ctx, 10*telem.SecondTS)
@@ -856,7 +914,11 @@ var _ = Describe("Writer on the pointer log", func() {
 				Start:    20 * telem.SecondTS,
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("writer clock is not an index")),
+				MatchError(
+					ContainSubstring(
+						"writer clock has samples that another clock times",
+					),
+				),
 			))
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    GenerateChannelKey(),
@@ -1032,7 +1094,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
-		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()
+		return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))
 	}
 
 	DescribeTable("Should refuse a commit that goes on past the time of another "+
@@ -1939,15 +2001,17 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			clock.armed.Store(true)
 			opened = make(chan error, 1)
 			finished := make(chan struct{})
+			// The writer opens and closes after this node ends, and with it ctx.
+			specCtx := GinkgoT().Context()
 			go func() {
 				defer close(finished)
-				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
+				w, err := db.OpenWriter(specCtx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
 					Clock:    idxKey,
 					Types:    testutil.Types(idxCh),
 				})
 				if err == nil {
-					err = w.Close(ctx)
+					err = w.Close(specCtx)
 				}
 				opened <- err
 			}()

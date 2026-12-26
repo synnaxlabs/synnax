@@ -17,6 +17,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/control/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
@@ -71,7 +72,9 @@ struct Writers {
                 {
                     .channels = channels,
                     .authorities = {static_cast<x::control::Authority>(100 + i)},
-                    .subject = {.key = name, .name = name},
+                    .subject = driver::control::testutil::writer_subject(
+                        {.key = name, .name = name}
+                    ),
                 },
                 nullptr
             );
@@ -107,12 +110,11 @@ public:
 
     x::telem::Frame &next_frame(benchmark::State &state) {
         if (this->next == this->frames.size()) {
-            state.PauseTiming();
+            const benchmark::ScopedPauseTiming pause(state);
             this->frames.clear();
             for (size_t i = 0; i < BATCH; i++)
                 this->frames.push_back(make_frame(this->channels));
             this->next = 0;
-            state.ResumeTiming();
         }
         return this->frames[this->next++];
     }

@@ -79,33 +79,28 @@ Series parse_default_value(
     }
 }
 
-std::pair<std::shared_ptr<State>, x::errors::Error>
-State::open(const Config &cfg, errors::Handler error_handler) {
+std::pair<std::shared_ptr<State>, x::errors::Error> State::open(const ir::IR &prog) {
     return open(
-        cfg,
-        std::make_shared<stl::channels::State>(cfg.channels, cfg.groups),
+        prog,
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
-        std::make_shared<stl::stateful::Variables>(),
-        std::move(error_handler)
+        std::make_shared<stl::stateful::Variables>()
     );
 }
 
 std::pair<std::shared_ptr<State>, x::errors::Error> State::open(
-    const Config &cfg,
-    std::shared_ptr<stl::channels::State> channel,
+    const ir::IR &prog,
     std::shared_ptr<stl::strings::State> strings,
     std::shared_ptr<stl::series::State> series,
-    std::shared_ptr<stl::stateful::Variables> vars,
-    errors::Handler error_handler
+    std::shared_ptr<stl::stateful::Variables> vars
 ) {
     size_t total = 0;
-    for (const auto &node: cfg.ir.nodes)
+    for (const auto &node: prog.nodes)
         total += node.outputs.size();
     std::vector<Value> values;
     values.reserve(total);
     std::unordered_map<ir::Handle, size_t> value_index;
-    for (const auto &node: cfg.ir.nodes) {
+    for (const auto &node: prog.nodes) {
         for (const auto &output: node.outputs) {
             const auto data_type = slot_data_type(output.type);
             if (!data_type.has_value())
@@ -128,40 +123,34 @@ std::pair<std::shared_ptr<State>, x::errors::Error> State::open(
     }
     return {
         std::shared_ptr<State>(new State(
-            cfg,
+            prog,
             std::move(values),
             std::move(value_index),
-            std::move(channel),
             std::move(strings),
             std::move(series),
-            std::move(vars),
-            std::move(error_handler)
+            std::move(vars)
         )),
         x::errors::NIL
     };
 }
 
 State::State(
-    Config cfg,
+    ir::IR prog,
     std::vector<Value> values,
     std::unordered_map<ir::Handle, size_t> value_index,
-    std::shared_ptr<stl::channels::State> channel,
     std::shared_ptr<stl::strings::State> strings,
     std::shared_ptr<stl::series::State> series,
-    std::shared_ptr<stl::stateful::Variables> vars,
-    errors::Handler error_handler
+    std::shared_ptr<stl::stateful::Variables> vars
 ):
-    cfg(std::move(cfg)),
+    prog(std::move(prog)),
     values(std::move(values)),
     value_index(std::move(value_index)),
-    channel(std::move(channel)),
     strings(std::move(strings)),
     series(std::move(series)),
-    vars(std::move(vars)),
-    error_handler(std::move(error_handler)) {}
+    vars(std::move(vars)) {}
 
 std::pair<Node, x::errors::Error> State::node(const std::string &key) {
-    const auto &ir_node = this->cfg.ir.node(key);
+    const auto &ir_node = this->prog.node(key);
     const size_t num_inputs = ir_node.inputs.size();
     std::vector<ir::Edge> inputs(num_inputs);
     std::vector<Series> aligned_data(num_inputs);
@@ -184,7 +173,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
         // a value stream. It carries no data series and never gates execution.
         if (param.type.kind == types::Kind::Chan) {
             is_reference[i] = true;
-            if (auto edge = this->cfg.ir.edge_to(ir::Handle(key, param.name))) {
+            if (auto edge = this->prog.edge_to(ir::Handle(key, param.name))) {
                 inputs[i] = *edge;
                 if (auto it = this->value_index.find(edge->source);
                     it != this->value_index.end())
@@ -203,7 +192,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
             continue;
         }
         ir::Handle target_handle(key, param.name);
-        if (auto edge = this->cfg.ir.edge_to(target_handle)) {
+        if (auto edge = this->prog.edge_to(target_handle)) {
             has_edge_fed = true;
             inputs[i] = *edge;
             const auto &source_handle = edge->source;
@@ -256,7 +245,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     // SY-4495: registering unconditionally would make multi-trigger nodes await
     // fresh values on every trigger before running.
     if (!has_edge_fed) {
-        for (const auto &e: this->cfg.ir.edges) {
+        for (const auto &e: this->prog.edges) {
             if (e.target.node != key) continue;
             if (!ir_node.resolve_input(e.target.param).second) continue;
             inputs.push_back(e);
@@ -281,14 +270,14 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     // self-write feeders on Reset only.
     std::vector<Node::Rearm> rearm(inputs.size(), Node::Rearm::Always);
     for (size_t i = 0; i < inputs.size(); i++) {
-        const auto *src_node = ir::find_node(this->cfg.ir, inputs[i].source.node);
+        const auto *src_node = ir::find_node(this->prog, inputs[i].source.node);
         if (src_node == nullptr ||
             (src_node->type != "variable" && src_node->type != "stateful_variable"))
             continue;
         rearm[i] = Node::Rearm::OnFresh;
         if (!src_node->inputs.empty() && src_node->inputs[0].value.is_null())
             rearm[i] = Node::Rearm::OnArrival;
-        for (const auto &e: this->cfg.ir.edges)
+        for (const auto &e: this->prog.edges)
             if (e.target.node == src_node->key && e.source.node == key) {
                 rearm[i] = Node::Rearm::OnReset;
                 break;
@@ -300,7 +289,7 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     bool self_write = false;
     for (const auto &param: ir_node.inputs) {
         if (param.type.kind != types::Kind::VarRef) continue;
-        for (const auto &e: this->cfg.ir.edges)
+        for (const auto &e: this->prog.edges)
             if (e.source.node == key && e.target.node == param.type.name) {
                 self_write = true;
                 break;
@@ -310,11 +299,9 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
         for (size_t i = num_inputs; i < inputs.size(); i++)
             rearm[i] = Node::Rearm::OnReset;
 
-    std::vector<ir::Handle> output_handles;
     std::vector<size_t> output_idx;
     for (const auto &output_param: ir_node.outputs) {
-        ir::Handle handle(key, output_param.name);
-        output_handles.push_back(handle);
+        const ir::Handle handle(key, output_param.name);
         output_idx.push_back(this->value_index[handle]);
     }
 
@@ -322,7 +309,6 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
         Node(
             *this,
             std::move(inputs),
-            std::move(output_handles),
             std::move(input_source_idx),
             std::move(output_idx),
             std::move(accumulated),
@@ -337,26 +323,13 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     };
 }
 
-void State::ingest(const x::telem::Frame &frame) {
-    this->channel->ingest(frame);
-}
-
-void State::set_reserved(const x::telem::Timestamp last) {
-    this->channel->set_reserved(last);
-}
-
-x::telem::Timestamp
-State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    const auto highest = this->channel->flush_into(out, now);
+void State::clear_transients() {
     this->series->clear();
     this->strings->clear();
-    return highest;
 }
 
 void State::reset() {
-    (*this->channel).reset();
-    this->strings->clear();
-    this->series->clear();
+    this->clear_transients();
     (*this->vars).reset();
     this->authority_changes.clear();
 }
@@ -566,26 +539,6 @@ std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name)
         0,
         x::errors::Error(x::errors::NOT_FOUND, "node has no input named " + name)
     };
-}
-
-stl::channels::Read Node::read_series(const types::ChannelKey key) const {
-    return this->state.channel->read_series(key);
-}
-
-x::errors::Error Node::write_series(
-    const types::ChannelKey key,
-    const Series &data,
-    const Series &time
-) const {
-    return this->state.channel->write_series(key, data, time);
-}
-
-x::errors::Error Node::take_write_error() const {
-    return this->state.channel->take_write_error();
-}
-
-std::string Node::channel_text(const types::ChannelKey key) const {
-    return this->state.channel->channel_text(key);
 }
 
 const Series &Node::input_time(const size_t param_index) const {

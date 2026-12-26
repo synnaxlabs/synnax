@@ -7,26 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { control, patch, zod } from "@synnaxlabs/x";
+import { patch, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import { keyZ, localKeyZ, nameZ } from "@/channel/types.gen";
+import { keyZ, nameZ } from "@/channel/types.gen";
 import { group } from "@/group";
-import { node } from "@/node";
 
 /** The channel as the Core stores it, which a create action carries. */
 export const storedZ = z.object({
+  key: keyZ,
   name: nameZ,
-  leaseholder: node.keyZ,
   dataType: z.string(),
-  isIndex: z.boolean(),
-  localKey: localKeyZ,
-  localIndex: localKeyZ,
   virtual: z.boolean(),
-  concurrency: control.concurrencyZ,
-  group: zod.nullToUndefined(group.keyZ),
   description: z.string().default(""),
+  group: zod.nullToUndefined(group.keyZ),
 });
 
 export type Stored = z.infer<typeof storedZ>;

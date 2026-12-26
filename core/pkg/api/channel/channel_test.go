@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -101,13 +101,7 @@ var _ = Describe("Service", func() {
 				key string
 			)
 			BeforeEach(func(ctx SpecContext) {
-				u = MustSucceed(rbactestutil.CreateUser(
-					ctx,
-					db,
-					rbacSvc,
-					userSvc,
-					user.User{Name: "keyed-" + uuid.New().String()},
-				))
+				u = CreateUser(ctx, db, layer)
 				grantOn(
 					ctx,
 					u.ResourceID(),
@@ -143,17 +137,12 @@ var _ = Describe("Service", func() {
 					ctx SpecContext,
 				) {
 					stored := createChannel(ctx, telem.Float32T)
-					reader := MustSucceed(rbactestutil.CreateUser(
+					reader := CreateUser(ctx, db, layer)
+					GrantRetrieve(
 						ctx,
 						db,
-						rbacSvc,
-						userSvc,
-						user.User{Name: "reader-" + uuid.New().String()},
-					))
-					grantOn(
-						ctx,
-						reader.ResourceID(),
-						[]access.Action{access.ActionRetrieve},
+						layer,
+						reader,
 						channel.ResourceID(stored.Key()),
 					)
 					req := func() apichannel.CreateRequest {
@@ -206,13 +195,7 @@ var _ = Describe("Service", func() {
 			)
 		}
 		BeforeEach(func(ctx SpecContext) {
-			u = MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				user.User{Name: "create-" + uuid.New().String()},
-			))
+			u = CreateUser(ctx, db, layer)
 			grantOn(
 				ctx,
 				u.ResourceID(),
@@ -228,7 +211,7 @@ var _ = Describe("Service", func() {
 				Concurrency: control.ConcurrencyShared,
 			}))
 			Expect(res.Channels[0].Concurrency).To(Equal(control.ConcurrencyShared))
-			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
+			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency()).
 				To(Equal(control.ConcurrencyShared))
 		})
 	})
@@ -257,8 +240,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Channels
@@ -288,8 +270,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Error().To(MatchError(access.ErrDenied))
@@ -313,9 +294,7 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			existing = createChannel(ctx, telem.Float32T)
-			u = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			u = CreateUser(ctx, db, layer)
 		})
 
 		It(
@@ -335,12 +314,7 @@ var _ = Describe("Service", func() {
 		It(
 			"Should return an existing channel that the subject can retrieve",
 			func(ctx SpecContext) {
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					existing.ResourceID(),
-				)
+				GrantRetrieve(ctx, db, layer, u, existing.ResourceID())
 				res := MustSucceed(create(ctx))
 				Expect(res.Channels).To(HaveLen(1))
 				Expect(res.Channels[0].Key).To(Equal(existing.Key()))
@@ -360,7 +334,6 @@ var _ = Describe("Service", func() {
 					ch := channel.Channel{
 						Name:     UniqueChannelName(),
 						DataType: telem.TimestampT,
-						IsIndex:  true,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -419,9 +392,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				deleter := MustSucceed(rbactestutil.CreateUser(
-					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-				))
+				deleter := CreateUser(ctx, db, layer)
 				grantOn(
 					ctx,
 					deleter.ResourceID(),
@@ -450,9 +421,7 @@ var _ = Describe("Service", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
-				deleter := MustSucceed(rbactestutil.CreateUser(
-					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-				))
+				deleter := CreateUser(ctx, db, layer)
 				grantOn(
 					ctx,
 					deleter.ResourceID(),
@@ -473,41 +442,6 @@ var _ = Describe("Service", func() {
 			Entry("a key that holds no channel", true),
 			Entry("a channel named by key and by path", false),
 		)
-
-		It(
-			"Should refuse to delete an index that a data channel uses as it did before",
-			func(
-				ctx SpecContext,
-			) {
-				index := channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &index)
-				})).To(Succeed())
-				data := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &data)
-				})).To(Succeed())
-				Expect(deleteChannels(
-					AuthedCtx(ctx, author),
-					apichannel.DeleteRequest{Keys: channel.Keys{index.Key()}},
-				)).Error().To(MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", index.Key()),
-					Holder:    gorp.NewTarget("channel", data.Key()),
-					Reference: "index",
-				}))
-				Expect(channelSvc.NewRetrieve().
-					Where(channel.MatchKeys(index.Key(), data.Key())).
-					Count(ctx, db)).To(Equal(2))
-			},
-		)
 	})
 
 	Describe("Storage", func() {
@@ -520,7 +454,6 @@ var _ = Describe("Service", func() {
 			ch = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -539,9 +472,7 @@ var _ = Describe("Service", func() {
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
-			outsider = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			outsider = CreateUser(ctx, db, layer)
 		})
 		It(
 			"Should keep the channel and its data when the subject cannot delete it",
@@ -652,9 +583,7 @@ var _ = Describe("Service", func() {
 			kept.Name = name
 			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &kept)).
 				To(Succeed())
-			subject = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			subject = CreateUser(ctx, db, layer)
 			path = folder.Name + "." + name
 			// Deleting a channel in a folder updates the folder.
 			grantOn(
@@ -758,9 +687,7 @@ var _ = Describe("Service", func() {
 				ch.Group = &folder.Key
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			subject = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			subject = CreateUser(ctx, db, layer)
 			path = folder.Name + "." + ch.Name
 		})
 		// lookUp returns the keys of the channels at paths whose data the subject can
@@ -864,9 +791,7 @@ var _ = Describe("Service", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = createChannel(ctx, telem.Float32T)
-			subject = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			subject = CreateUser(ctx, db, layer)
 		})
 		enforce := func(ctx SpecContext, keys ...channel.Key) error {
 			return apichannel.EnforceData(ctx, db, rbacSvc, subject.ResourceID(), keys)
@@ -902,17 +827,13 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch group move", func() {
-		// denied matches an error that denies the subject the action on object.
-		denied := func(
-			subject resource.ID,
-			action access.Action,
-			object resource.ID,
-		) types.GomegaMatcher {
+		// denied matches an error that denies the subject the update of object.
+		denied := func(subject, object resource.ID) types.GomegaMatcher {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
-				MatchError(
-					ContainSubstring("%s cannot %s %s", subject, action, object),
-				),
+				MatchError(ContainSubstring(
+					"%s cannot %s %s", subject, access.ActionUpdate, object,
+				)),
 			)
 		}
 		move := func(
@@ -941,7 +862,7 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).
 					Error().
-					To(denied(author.ResourceID(), access.ActionUpdate, g.ResourceID()))
+					To(denied(author.ResourceID(), g.ResourceID()))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
 			},
 		)
@@ -964,7 +885,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, to, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					from.ResourceID(),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&from.Key))
@@ -983,7 +903,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					channel.ResourceID(ch.Key()),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
@@ -1098,15 +1017,9 @@ var _ = Describe("Service", func() {
 				"Should name a schematic that the author can retrieve but not update",
 				func(ctx SpecContext) {
 					g, dead, live, s := healable(ctx)
-					grantOn(
-						ctx,
-						author.ResourceID(),
-						[]access.Action{access.ActionRetrieve},
-						schematic.ResourceID(s),
-					)
+					GrantRetrieve(ctx, db, layer, author, schematic.ResourceID(s))
 					Expect(move(ctx, g, live)).Error().To(denied(
 						author.ResourceID(),
-						access.ActionUpdate,
 						schematic.ResourceID(s),
 					))
 					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
@@ -1134,32 +1047,20 @@ var _ = Describe("Service", func() {
 	Describe("CountLimited", func() {
 		var u user.User
 		BeforeEach(func(ctx SpecContext) {
-			u = MustSucceed(rbactestutil.CreateUser(
-				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
-			))
+			u = CreateUser(ctx, db, layer)
 		})
 		It("Should refuse a subject that cannot retrieve every channel", func(
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx, telem.Float32T)
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
-				channel.ResourceID(ch.Key()),
-			)
+			GrantRetrieve(ctx, db, layer, u, channel.ResourceID(ch.Key()))
 			Expect(countLimited(AuthedCtx(ctx, u), apichannel.CountLimitedRequest{})).
 				Error().To(MatchError(access.ErrDenied))
 		})
 		It("Should count a stored channel and leave out a virtual one", func(
 			ctx SpecContext,
 		) {
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
-				resource.ID{Type: resource.TypeChannel},
-			)
+			GrantRetrieve(ctx, db, layer, u, resource.ID{Type: resource.TypeChannel})
 			before := MustSucceed(
 				countLimited(AuthedCtx(ctx, u), apichannel.CountLimitedRequest{}),
 			)
@@ -1168,7 +1069,6 @@ var _ = Describe("Service", func() {
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &idx)
@@ -1243,10 +1143,11 @@ var _ = Describe("Service", func() {
 
 	Describe("Retrieve", func() {
 		It("Should treat a missing key as a non-match", func(ctx SpecContext) {
-			grantOn(
+			GrantRetrieve(
 				ctx,
-				author.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
+				db,
+				layer,
+				author,
 				resource.ID{Type: resource.TypeChannel},
 			)
 			ch := createChannel(ctx, telem.Float32T)
@@ -1267,10 +1168,11 @@ var _ = Describe("Service", func() {
 		It("Should return the channels of a name list in the order of the list", func(
 			ctx SpecContext,
 		) {
-			grantOn(
+			GrantRetrieve(
 				ctx,
-				author.ResourceID(),
-				[]access.Action{access.ActionRetrieve},
+				db,
+				layer,
+				author,
 				resource.ID{Type: resource.TypeChannel},
 			)
 			prefix := "order" + rand.Text()
@@ -1303,19 +1205,8 @@ var _ = Describe("Service", func() {
 				prefix = "access" + rand.Text()
 				allowed = createNamedChannel(ctx, prefix+"_allowed", telem.Float32T)
 				blocked = createNamedChannel(ctx, prefix+"_blocked", telem.Float32T)
-				reader = MustSucceed(rbactestutil.CreateUser(
-					ctx,
-					db,
-					rbacSvc,
-					userSvc,
-					user.User{Name: "reader-" + uuid.New().String()},
-				))
-				grantOn(
-					ctx,
-					reader.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					allowed.ResourceID(),
-				)
+				reader = CreateUser(ctx, db, layer)
+				GrantRetrieve(ctx, db, layer, reader, allowed.ResourceID())
 			})
 
 			It("Should leave out the matches the subject cannot retrieve", func(
@@ -1470,6 +1361,30 @@ var _ = Describe("Service", func() {
 					},
 				),
 				Entry(
+					"by a name in another case and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{
+								Eq:              new(strings.ToUpper(other.Name)),
+								CaseInsensitive: true,
+							},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name with its prefix and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{
+								Eq:         new(other.Name),
+								StartsWith: new(prefix),
+							},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
 					"by a path and a data type",
 					func(other channel.Channel) *channel.Where {
 						return &channel.Where{
@@ -1495,6 +1410,28 @@ var _ = Describe("Service", func() {
 								{Name: &filter.String{Eq: new(other.Name)}},
 							},
 							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name beside an or of lookups",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Or: []channel.Where{
+								{Name: &filter.String{Eq: new(prefix + "_none")}},
+							},
+						}
+					},
+				),
+				Entry(
+					"by a name beside an or with a branch that is not a lookup",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Or: []channel.Where{
+								{Name: &filter.String{StartsWith: new(prefix)}},
+							},
 						}
 					},
 				),

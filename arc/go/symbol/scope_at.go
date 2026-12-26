@@ -13,21 +13,20 @@ import "github.com/antlr4-go/antlr/v4"
 
 // ScopeAt returns the deepest scope under root whose source holds the position at line,
 // counted from 1, and col, counted in characters from 0, or root when none does. It
-// skips the members of an imported module, whose source is the module's text.
+// skips the members of an imported module, whose source is the module's text. It also
+// skips a variable that names a stage or sequence, since the scope of the body is
+// beside the variable, not under it.
 func ScopeAt(root *Symbol, line, col int) *Symbol {
 	if root == nil {
 		return nil
 	}
-	var deepest *Symbol
+	deepest := root
 	scopeAt(root, line, col, &deepest)
-	if deepest == nil {
-		return root
-	}
 	return deepest
 }
 
 func scopeAt(scope *Symbol, line, col int, deepest **Symbol) {
-	if scope.AST != nil && !scope.Internal {
+	if scope.AST != nil && !scope.Internal && !scope.NamesBodyCopy() {
 		start := scope.AST.GetStart()
 		stop := scope.AST.GetStop()
 		if start != nil && stop != nil && inTokenRange(line, col, start, stop) {

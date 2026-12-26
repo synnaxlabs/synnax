@@ -51,10 +51,10 @@ class _FullBus(StationCase):
                     f"{d.overruns}, with {d.error_frames} error frames"
                 )
             self.check(got, values)
-        times = self.client.read(
-            sy.TimeRange(since, sy.Timestamp.MAX),
-            self.client.channels.retrieve(counter.received).index,
-        ).to_numpy()
+        frame = self.client.read(
+            sy.TimeRange(since, sy.Timestamp.MAX), [counter.received]
+        )
+        times = frame.time(counter.received).to_numpy()
         seconds = sy.TimeSpan(int(times[-1]) - int(times[0])).seconds
         self.metrics["frames_per_second"] = rate = (len(times) - 1) / seconds
         self.log(f"Read {len(times)} frames at {rate:.0f} frames/s")

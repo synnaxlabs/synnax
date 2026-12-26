@@ -61,6 +61,7 @@ const CONTENTS: ContentKind[] = [
   { type: "lineplot", one: "line plot", icon: <Icon.LinePlot /> },
   { type: "log", one: "log", icon: <Icon.Log /> },
   { type: "table", one: "table", icon: <Icon.Table /> },
+  { type: "video", one: "video", icon: <Icon.Video /> },
 ];
 
 const Contents = ({ counts }: { counts: Project.Contents }): ReactElement => {

@@ -35,7 +35,7 @@ export const loadingVariantZ = z.literal("loading");
 export const disabledVariantZ = z.literal("disabled");
 export type Variant = z.infer<typeof variantZ>;
 
-export const ORDER_FIELDS = ["name"] as const;
+export const ORDER_FIELDS = ["name", "time"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
 export interface OrderFieldZ extends OrderFieldZSchema {}
@@ -147,6 +147,8 @@ const cursorZSchema = z.object({
   key: keyZ,
   /** name is the name of the status at the position, when the order sorts by it. */
   name: z.string().optional(),
+  /** time is the time of the status at the position, when the order sorts by it. */
+  time: telem.timeStampZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

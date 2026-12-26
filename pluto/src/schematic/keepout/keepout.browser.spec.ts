@@ -129,6 +129,182 @@ describe("Keepout.createStore", () => {
     ]);
   });
 
+  describe("readouts", () => {
+    const createReadout = (el: HTMLElement): HTMLElement => {
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const readout = document.createElement("div");
+      readout.className = "pluto-symbol__readout";
+      readout.style.cssText =
+        "position: absolute; left: 10px; top: 60px; width: 30px; height: 14px";
+      slot.append(readout);
+      el.append(slot);
+      return readout;
+    };
+    const setup = () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      const { el } = createNode();
+      const readout = createReadout(el);
+      const read = (): void => {
+        store.report("a", el);
+        frames.run();
+      };
+      read();
+      const onChange = vi.fn();
+      const onItems = vi.fn();
+      store.subscribe(onChange);
+      store.subscribeItems(onItems);
+      return { store, readout, read, onChange, onItems };
+    };
+
+    it("should hold a readout apart from the parts that lines avoid", () => {
+      const { store } = setup();
+      expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
+      expect(store.readouts().get("a")).toEqual(
+        box.construct({ x: 10, y: 60 }, { width: 30, height: 14 }),
+      );
+    });
+
+    it("should notify only the listeners of readouts when one moves", () => {
+      const { store, readout, read, onChange, onItems } = setup();
+      read();
+      expect(onItems).not.toHaveBeenCalled();
+      readout.style.left = "20px";
+      read();
+      expect(onItems).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+      const b = store.readouts().get("a");
+      expect(b != null && box.left(b)).toBe(20);
+    });
+
+    it("should forget a readout that hides or whose node is deleted", () => {
+      const { store, readout, read, onItems } = setup();
+      const slot = readout.parentElement;
+      readout.remove();
+      read();
+      expect(store.readouts().has("a")).toBe(false);
+      slot?.append(readout);
+      read();
+      expect(store.readouts().has("a")).toBe(true);
+      store.delete("a");
+      expect(store.readouts().has("a")).toBe(false);
+      expect(onItems).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("refits", () => {
+    it("should count a refit and notify, also when no box changes", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      const { el } = createNode();
+      store.report("a", el);
+      frames.run();
+      expect(store.refits()).toBe(0);
+      const onItems = vi.fn();
+      store.subscribeItems(onItems);
+      store.refit("a");
+      expect(store.refits()).toBe(0);
+      frames.run();
+      expect(store.refits()).toBe(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
+      store.report("a", el);
+      frames.run();
+      expect(store.refits()).toBe(1);
+      expect(onItems).toHaveBeenCalledTimes(1);
+    });
+
+    it("should count the refits of many nodes in one frame once", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      store.report("a", createNode().el);
+      store.report("b", createNode().el);
+      store.refit("a");
+      store.refit("b");
+      expect(frames.count()).toBe(1);
+      frames.run();
+      expect(store.refits()).toBe(1);
+    });
+
+    it("should skip a node that nobody reported, or that is gone", () => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      store.refit("a");
+      store.report("b", createNode().el);
+      store.delete("b");
+      store.refit("b");
+      frames.run();
+      expect(store.refits()).toBe(0);
+    });
+  });
+
+  describe("icons", () => {
+    const setup = (className: string, style: string) => {
+      const frames = createFrames();
+      const store = Keepout.createStore(frames.frame);
+      const { el } = createNode();
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const icon = document.createElement("div");
+      icon.className = className;
+      icon.style.cssText = `position: absolute; left: 15px; top: 60px; width: 20px; height: 20px; ${style}`;
+      slot.append(icon);
+      el.append(slot);
+      const onItems = vi.fn();
+      store.subscribeItems(onItems);
+      const read = (): void => {
+        store.report("a", el);
+        frames.run();
+      };
+      read();
+      return { store, slot, icon, read, onItems };
+    };
+    const ICON = box.construct({ x: 15, y: 60 }, { width: 20, height: 20 });
+
+    it("should hold an icon apart from the parts that lines avoid", () => {
+      const { store } = setup("pluto-control-icon", "");
+      expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
+      expect(store.icons().get("a")).toEqual(ICON);
+    });
+
+    it("should read a scaled icon at a scale of one", () => {
+      const { store, onItems, icon, read } = setup("pluto-control-icon", "");
+      icon.style.transformOrigin = "top center";
+      icon.style.scale = "1.8";
+      read();
+      expect(store.icons().get("a")).toEqual(ICON);
+      expect(onItems).toHaveBeenCalledTimes(1);
+    });
+
+    it("should read the room of an icon that does not show", () => {
+      const { store } = setup("pluto-control-icon__room", "");
+      expect(store.icons().get("a")).toEqual(ICON);
+    });
+
+    it("should ignore a hidden icon that shows for a moment", () => {
+      const { store } = setup(
+        "pluto-control-icon pluto-symbol-control-icon--outside",
+        "",
+      );
+      expect(store.icons().has("a")).toBe(false);
+    });
+
+    it("should ignore an icon that is on no side", () => {
+      const { store, slot, icon, read, onItems } = setup("pluto-control-icon", "");
+      slot.replaceWith(icon);
+      read();
+      expect(store.icons().has("a")).toBe(false);
+      expect(onItems).toHaveBeenCalledTimes(2);
+    });
+
+    it("should forget the icon of a deleted node", () => {
+      const { store, onItems } = setup("pluto-control-icon", "");
+      store.delete("a");
+      expect(store.icons().has("a")).toBe(false);
+      expect(onItems).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("should forget a node when it is deleted", () => {
     const frames = createFrames();
     const store = Keepout.createStore(frames.frame);

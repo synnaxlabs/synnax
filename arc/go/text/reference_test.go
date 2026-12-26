@@ -37,6 +37,47 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 	return nil, context.Canceled
 }
 
+var _ = Describe("Reference", func() {
+	// edited returns src with its last reference changed by edit.
+	edited := func(
+		src string,
+		edit func(text.Reference) (text.Edit, bool),
+	) string {
+		GinkgoHelper()
+		refs := text.References(src, parser.Config{})
+		return text.Rewrite(src, []text.Edit{MustBeOK(edit(refs[len(refs)-1]))})
+	}
+
+	DescribeTable("Edit",
+		func(src, path, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Edit(path, func(s string) bool { return s == "local" })
+			})).To(Equal(want))
+		},
+		Entry("a bare name", "x := pt", "rig.pt", "x := rig.pt"),
+		Entry("a path that needs quotes", "x := pt", "rig.pt 1", "x := 'rig.pt 1'"),
+		Entry("a path that another symbol takes", "x := pt", "local", "x := 'local'"),
+		Entry("a quoted name", "x := 'pt 1'", "pt", "x := 'pt'"),
+	)
+
+	DescribeTable("Replace",
+		func(src, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Replace("time.of(pt)")
+			})).To(Equal(want))
+		},
+		Entry("a name", "x := clock", "x := time.of(pt)"),
+		Entry("a quoted path", "x := 'rig.clock 1'", "x := time.of(pt)"),
+		Entry("a name in a placeholder", `x := f"{clock}"`, `x := f"{time.of(pt)}"`),
+	)
+
+	It("Should refuse text that a raw format string cannot hold", func() {
+		refs := text.References("x := fr\"{clock}\"", parser.Config{})
+		_, ok := refs[len(refs)-1].Replace(`f("a")`)
+		Expect(ok).To(BeFalse())
+	})
+})
+
 var _ = Describe("References", func() {
 	// names returns the name of each reference of src.
 	names := func(src string) []string {
@@ -384,6 +425,33 @@ var _ = Describe("Bind", func() {
 			11,
 		),
 		Entry("a parameter", "func a(pt f64) f64 {\n    return pt\n}", 2, 11),
+		Entry(
+			"a variable in a stage of a sequence that a variable declares",
+			"main := sequence {\n    stage a {\n        pt := 1.0\n"+
+				"        x := pt\n    }\n}",
+			4,
+			13,
+		),
+		Entry(
+			"a variable in a stage that a variable declares",
+			"hold := stage {\n    pt := 1.0\n    x := pt\n}",
+			3,
+			9,
+		),
+		Entry(
+			"a variable in a stage of a sequence in a sequence",
+			"main := sequence {\n    inner := sequence {\n        stage a {\n"+
+				"            pt := 1.0\n            x := pt\n        }\n    }\n}",
+			5,
+			17,
+		),
+		Entry(
+			"a variable in a stage of a declared sequence",
+			"sequence main() {\n    stage a {\n        pt := 1.0\n"+
+				"        x := pt\n    }\n}",
+			4,
+			13,
+		),
 	)
 
 	It("Should not bind a name at which Arc reports another error", func(

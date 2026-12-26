@@ -60,10 +60,10 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 			}))
 		}
 		ch := channel.Channel{
-			Name:        "pressure",
-			DataType:    telem.Float32T,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:     "pressure",
+			DataType: telem.Float32T,
+			RawKey:   channel.FreeKey,
+			Virtual:  true,
 		}
 		svc := open()
 		MustSucceed(svc.Allocate(ctx, []channel.Channel{ch}))
@@ -95,11 +95,11 @@ var _ = Describe("Issued with two concurrent Allocates", func() {
 			Eventually(secondDone).Should(Receive(&second))
 		}
 		last := second[0]
-		Expect(last.LocalKey).To(Equal(first.LocalKey + 1))
+		Expect(last.Key()).To(Equal(first.Key() + 1))
 		issued := svc.Issued(last.Key())
 		reopened := open()
 		again := MustSucceed(reopened.Allocate(ctx, []channel.Channel{ch}))[0]
 		Expect(issued).To(BeTrue())
-		Expect(again.LocalKey).To(BeNumerically(">", last.LocalKey))
+		Expect(again.Key()).To(BeNumerically(">", last.Key()))
 	})
 })

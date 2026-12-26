@@ -29,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // muxedFixture is ../testdata/read/multiplexed.json, which the reader test of the
@@ -43,7 +42,6 @@ type muxedFixture struct {
 type muxedCase struct {
 	Name     string         `json:"name"`
 	Bindings []muxedBinding `json:"bindings"`
-	Refused  bool           `json:"refused"`
 	Groups   []channel.Keys `json:"groups"`
 	Payloads []muxedPayload `json:"payloads"`
 }
@@ -51,7 +49,6 @@ type muxedCase struct {
 type muxedBinding struct {
 	Field   icd.FieldKey `json:"field"`
 	Channel channel.Key  `json:"channel"`
-	Index   channel.Key  `json:"index"`
 	Virtual bool         `json:"virtual"`
 }
 
@@ -88,7 +85,6 @@ type timeCase struct {
 type timeBinding struct {
 	Field    icd.FieldKey   `json:"field"`
 	Channel  channel.Key    `json:"channel"`
-	Index    channel.Key    `json:"index"`
 	Virtual  bool           `json:"virtual"`
 	DataType telem.DataType `json:"data_type"`
 }
@@ -118,36 +114,19 @@ var _ = Describe("Source", func() {
 	muxed := readMuxed()
 	timeRule := readTimed()
 	const (
-		clock   channel.Key = 1
-		tempCh  channel.Key = 2
-		tick    channel.Key = 3
-		levelCh channel.Key = 4
-		flowCh  channel.Key = 5
-		dutyCh  channel.Key = 6
-		// stampCh is a timestamp data channel on clock.
-		stampCh channel.Key = 7
-		// massCh and volCh are stored channels with no index channel.
-		massCh channel.Key = 8
-		volCh  channel.Key = 9
-		// bareStampCh is a stored timestamp channel with no index channel.
-		bareStampCh channel.Key = 10
+		tempCh  channel.Key = 1
+		levelCh channel.Key = 2
+		flowCh  channel.Key = 3
+		dutyCh  channel.Key = 4
+		stampCh channel.Key = 5
 	)
 	var (
 		channels = map[channel.Key]icdv0.Channel{
-			clock: {
-				Name: "clock", DataType: telem.TimestampT, Index: true, IndexKey: clock,
-			},
-			tempCh: {Name: "temp", DataType: telem.Float64T, IndexKey: clock},
-			tick: {
-				Name: "tick", DataType: telem.TimestampT, Index: true, IndexKey: tick,
-			},
-			levelCh:     {Name: "level", DataType: telem.Float64T, IndexKey: tick},
-			flowCh:      {Name: "flow", DataType: telem.Float64T, Virtual: true},
-			dutyCh:      {Name: "duty", DataType: telem.Float64T, Virtual: true},
-			massCh:      {Name: "mass", DataType: telem.Float64T},
-			volCh:       {Name: "volume", DataType: telem.Float64T},
-			stampCh:     {Name: "stamp", DataType: telem.TimestampT, IndexKey: clock},
-			bareStampCh: {Name: "bare_stamp", DataType: telem.TimestampT},
+			tempCh:  {Name: "temp", DataType: telem.Float64T},
+			levelCh: {Name: "level", DataType: telem.Float64T},
+			flowCh:  {Name: "flow", DataType: telem.Float64T, Virtual: true},
+			dutyCh:  {Name: "duty", DataType: telem.Float64T, Virtual: true},
+			stampCh: {Name: "stamp", DataType: telem.TimestampT},
 		}
 		atField = jsonField(
 			"at", "/at", icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
@@ -160,11 +139,10 @@ var _ = Describe("Source", func() {
 			"Mixed", atField, tempField, levelField, flowField, dutyField,
 		)
 		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{mixed}}
-		// mixedRead reads a field on each of two index channels, one of them stamped,
-		// and two fields on virtual channels.
+		// mixedRead reads two fields on stored channels, which a time field stamps, and
+		// two fields on virtual channels.
 		mixedRead = timed(atField, readOf(
 			mixed,
-			bind(atField, clock),
 			bind(tempField, tempCh),
 			bind(levelField, levelCh),
 			bind(flowField, flowCh),
@@ -227,29 +205,20 @@ var _ = Describe("Source", func() {
 		return bindRead(
 			ctx,
 			ic,
-			timed(atField, readOf(
-				reading, bind(atField, clock), bind(tempField, tempCh),
-			)),
+			timed(atField, readOf(reading, bind(tempField, tempCh))),
 			readOf(alarming, bind(levelField, levelCh)),
 		)
 	}
 
-	It("Should group fields by index channel, and each virtual field alone", func(
+	It("Should group the stored fields, and each virtual field alone", func(
 		ctx SpecContext,
 	) {
 		Expect(newSource(ctx, mixedRead).Groups()).To(Equal([]read.Group{
 			{
 				Message:   "Mixed",
-				Index:     clock,
 				Stamped:   true,
-				Channels:  channel.Keys{tempCh},
-				DataTypes: []telem.DataType{telem.Float64T},
-			},
-			{
-				Message:   "Mixed",
-				Index:     tick,
-				Channels:  channel.Keys{levelCh},
-				DataTypes: []telem.DataType{telem.Float64T},
+				Channels:  channel.Keys{tempCh, levelCh},
+				DataTypes: []telem.DataType{telem.Float64T, telem.Float64T},
 			},
 			{
 				Message:   "Mixed",
@@ -266,32 +235,7 @@ var _ = Describe("Source", func() {
 		}))
 	})
 
-	It("Should group the stored fields with no index channel of a message", func(
-		ctx SpecContext,
-	) {
-		src := newSource(ctx, readOf(
-			mixed,
-			bind(tempField, massCh),
-			bind(levelField, levelCh),
-			bind(flowField, flowCh),
-			bind(dutyField, volCh),
-		))
-		groups := src.Groups()
-		Expect(groups).To(HaveLen(3))
-		Expect(groups[0]).To(Equal(read.Group{
-			Message:   "Mixed",
-			Channels:  channel.Keys{massCh, volCh},
-			DataTypes: []telem.DataType{telem.Float64T, telem.Float64T},
-		}))
-		samples, _ := MustSucceed2(src.Decode(
-			[]byte(`{"temp":1.5,"level":2.5,"flow":3.5,"duty":4.5}`),
-		))
-		Expect(samples[0]).To(Equal(
-			read.Sample{Group: 0, Data: [][]byte{f64(1.5), f64(4.5)}},
-		))
-	})
-
-	It("Should give each group a sample, and stamp only the stamped group", func(
+	It("Should give each group a sample, and stamp only the stored fields", func(
 		ctx SpecContext,
 	) {
 		samples, ok := MustSucceed2(newSource(ctx, mixedRead).Decode(
@@ -299,10 +243,9 @@ var _ = Describe("Source", func() {
 		))
 		Expect(ok).To(BeTrue())
 		Expect(samples).To(Equal([]read.Sample{
-			{Group: 0, Stamp: 5 * telem.SecondTS, Data: [][]byte{f64(1.5)}},
-			{Group: 1, Data: [][]byte{f64(2.5)}},
-			{Group: 2, Data: [][]byte{f64(3.5)}},
-			{Group: 3, Data: [][]byte{f64(4.5)}},
+			{Group: 0, Stamp: 5 * telem.SecondTS, Data: [][]byte{f64(1.5), f64(2.5)}},
+			{Group: 1, Data: [][]byte{f64(3.5)}},
+			{Group: 2, Data: [][]byte{f64(4.5)}},
 		}))
 	})
 
@@ -315,44 +258,36 @@ var _ = Describe("Source", func() {
 		},
 		Entry("a data field",
 			`{"at":5,"temp":"hot","level":2.5,"flow":3.5,"duty":4.5}`,
-			[]int{1, 2, 3},
+			[]int{1, 2},
 			`field temp: invalid number "hot": validation error`,
 		),
 		Entry("the time field",
 			`{"at":"noon","temp":1.5,"level":2.5,"flow":3.5,"duty":4.5}`,
-			[]int{1, 2, 3},
+			[]int{1, 2},
 			`field at: invalid number "noon": validation error`,
 		),
 		Entry("a field with no value and no default",
 			`{"at":5,"temp":1.5,"flow":3.5,"duty":4.5}`,
-			[]int{0, 2, 3},
+			[]int{1, 2},
 			"field level: no value at /level: validation error",
 		),
 		Entry("a field on a virtual channel",
 			`{"at":5,"temp":1.5,"level":2.5,"flow":"fast","duty":4.5}`,
-			[]int{0, 1, 3},
+			[]int{0, 2},
 			`field flow: invalid number "fast": validation error`,
 		),
 	)
 
 	Describe("The time rule", func() {
 		var (
-			sentField = jsonField(
-				"sent",
-				"/sent",
-				icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixSec},
-			)
-			timedMsg = jsonMessage(
-				"Timed", atField, sentField, tempField, levelField, dutyField,
-			)
+			timedMsg = jsonMessage("Timed", atField, tempField, levelField, dutyField)
 			timedICD = icd.ICD{
 				Key: uuid.New(), Name: "Plant", Messages: []icd.Message{timedMsg},
 			}
 		)
-		// onTwo returns a read of timedMsg with a field on each of the index channels
-		// clock and tick and a field on a virtual channel, after the bindings of
-		// extra.
-		onTwo := func(extra ...icd.ReadBinding) icd.ReadMessage {
+		// stored returns a read of timedMsg with two fields on stored channels and one
+		// on a virtual channel, after the bindings of extra.
+		stored := func(extra ...icd.ReadBinding) icd.ReadMessage {
 			return readOf(timedMsg, append(
 				extra,
 				bind(tempField, tempCh),
@@ -360,133 +295,72 @@ var _ = Describe("Source", func() {
 				bind(dutyField, dutyCh),
 			)...)
 		}
-		// stamps decodes doc with the Source of rm, and returns the stamp of each
-		// group that writes, by its index channel.
-		stamps := func(
-			ctx context.Context,
-			rm icd.ReadMessage,
-			doc string,
-		) (map[channel.Key]telem.TimeStamp, error) {
-			GinkgoHelper()
-			src := bindRead(ctx, timedICD, rm)
-			samples, ok, err := src.Decode([]byte(doc))
-			Expect(ok).To(BeTrue())
-			groups := src.Groups()
-			out := make(map[channel.Key]telem.TimeStamp, len(samples))
-			for _, smp := range samples {
-				g := groups[smp.Group]
-				Expect(g.Stamped).To(Equal(smp.Stamp != 0))
-				out[g.Index] = smp.Stamp
-			}
-			return out, err
-		}
-		const doc = `{"at":5,"sent":7,"temp":1.5,"level":2.5,"duty":4.5}`
 
-		DescribeTable("Should stamp each group on an index channel",
-			func(
-				ctx SpecContext,
-				rm icd.ReadMessage,
-				atClock, atTick telem.TimeStamp,
-			) {
-				Expect(MustSucceed(stamps(ctx, rm, doc))).To(Equal(
-					map[channel.Key]telem.TimeStamp{
-						clock: atClock,
-						tick:  atTick,
-						0:     0,
-					},
+		DescribeTable("Should stamp the stored fields, and no virtual field",
+			func(ctx SpecContext, rm icd.ReadMessage, at telem.TimeStamp) {
+				src := bindRead(ctx, timedICD, rm)
+				samples, ok := MustSucceed2(src.Decode(
+					[]byte(`{"at":5,"temp":1.5,"level":2.5,"duty":4.5}`),
 				))
-			},
-			Entry("no time field", onTwo(), telem.TimeStamp(0), telem.TimeStamp(0)),
-			Entry("a time field on an index channel, with arrival on the other",
-				timed(atField, onTwo(bind(atField, clock))),
-				5*telem.SecondTS, telem.TimeStamp(0),
-			),
-			Entry("a time field on one index channel and a field on the other",
-				timed(atField, onTwo(bind(atField, clock), bind(sentField, tick))),
-				5*telem.SecondTS, 7*telem.SecondTS,
-			),
-			Entry("a time field on a data channel",
-				timed(atField, onTwo(bind(atField, stampCh))),
-				5*telem.SecondTS, 5*telem.SecondTS,
-			),
-			Entry("a time field that writes no channel",
-				timed(atField, onTwo()),
-				5*telem.SecondTS, 5*telem.SecondTS,
-			),
-			Entry("a time field on a data channel and a field on an index channel",
-				timed(atField, onTwo(bind(atField, stampCh), bind(sentField, clock))),
-				7*telem.SecondTS, 5*telem.SecondTS,
-			),
-			Entry("no time field and a field on an index channel",
-				onTwo(bind(sentField, clock)),
-				7*telem.SecondTS, telem.TimeStamp(0),
-			),
-		)
-
-		DescribeTable("Should stamp the stored fields with no index channel",
-			func(ctx SpecContext, extra []icd.ReadBinding, at telem.TimeStamp) {
-				src := bindRead(ctx, timedICD, timed(atField, readOf(
-					timedMsg,
-					append(extra, bind(dutyField, massCh), bind(levelField, dutyCh))...,
-				)))
-				samples, _ := MustSucceed2(src.Decode([]byte(doc)))
+				Expect(ok).To(BeTrue())
 				groups := src.Groups()
-				at0 := slices.IndexFunc(groups, func(g read.Group) bool {
-					return slices.Contains(g.Channels, massCh)
-				})
-				Expect(groups[at0].Stamped).To(Equal(at != 0))
-				Expect(samples[at0].Stamp).To(Equal(at))
-				Expect(groups[len(groups)-1].Stamped).To(BeFalse())
+				Expect(groups).To(HaveLen(2))
+				Expect(samples).To(HaveLen(2))
+				Expect(groups[0].Stamped).To(Equal(at != 0))
+				Expect(samples[0].Stamp).To(Equal(at))
+				Expect(groups[1].Virtual).To(BeTrue())
+				Expect(groups[1].Stamped).To(BeFalse())
+				Expect(samples[1].Stamp).To(BeZero())
 			},
+			Entry("no time field", stored(), telem.TimeStamp(0)),
 			Entry("a time field that writes no channel",
-				nil, 5*telem.SecondTS,
+				timed(atField, stored()), 5*telem.SecondTS,
 			),
-			Entry("a time field on a stored channel with no index channel",
-				[]icd.ReadBinding{bind(atField, bareStampCh)}, 5*telem.SecondTS,
+			Entry("a time field on a stored channel",
+				timed(atField, stored(bind(atField, stampCh))), 5*telem.SecondTS,
 			),
-			Entry("a time field on an index channel",
-				[]icd.ReadBinding{bind(atField, clock)}, 5*telem.SecondTS,
+			Entry("a timestamp field that is not the time field",
+				stored(bind(atField, stampCh)), telem.TimeStamp(0),
 			),
 		)
 
-		It("Should write the value of a time field on a data channel", func(
+		It("Should write the value of a time field on a stored channel", func(
 			ctx SpecContext,
 		) {
 			src := bindRead(
-				ctx, timedICD, timed(atField, onTwo(bind(atField, stampCh))),
+				ctx, timedICD, timed(atField, stored(bind(atField, stampCh))),
 			)
 			Expect(src.Groups()[0]).To(Equal(read.Group{
-				Message:   "Timed",
-				Index:     clock,
-				Stamped:   true,
-				Channels:  channel.Keys{stampCh, tempCh},
-				DataTypes: []telem.DataType{telem.TimestampT, telem.Float64T},
+				Message:  "Timed",
+				Stamped:  true,
+				Channels: channel.Keys{stampCh, tempCh, levelCh},
+				DataTypes: []telem.DataType{
+					telem.TimestampT, telem.Float64T, telem.Float64T,
+				},
 			}))
-			samples, _ := MustSucceed2(src.Decode([]byte(doc)))
+			samples, _ := MustSucceed2(src.Decode(
+				[]byte(`{"at":5,"temp":1.5,"level":2.5,"duty":4.5}`),
+			))
 			Expect(samples[0].Data[0]).To(Equal(
 				telem.ByteOrder.AppendUint64(nil, uint64(5*telem.SecondTS)),
 			))
 		})
 
-		DescribeTable("Should drop each group that a failed time field times, and no "+
-			"virtual group",
-			func(ctx SpecContext, rm icd.ReadMessage, kept []channel.Key) {
-				written, err := stamps(
-					ctx, rm, `{"at":"noon","temp":1.5,"level":2.5,"duty":4.5}`,
+		DescribeTable("Should drop the stored fields of a failed time field, and no "+
+			"virtual field",
+			func(ctx SpecContext, rm icd.ReadMessage) {
+				samples, ok, err := bindRead(ctx, timedICD, rm).Decode(
+					[]byte(`{"at":"noon","temp":1.5,"level":2.5,"duty":4.5}`),
 				)
+				Expect(ok).To(BeTrue())
 				Expect(err).To(MatchError(
 					`field at: invalid number "noon": validation error`,
 				))
-				Expect(lo.Keys(written)).To(ConsistOf(kept))
+				Expect(groupsOf(samples)).To(Equal([]int{1}))
 			},
-			Entry("one that writes no channel",
-				timed(atField, onTwo()), []channel.Key{0},
-			),
-			Entry("one on a data channel",
-				timed(atField, onTwo(bind(atField, stampCh))), []channel.Key{0},
-			),
-			Entry("one on an index channel, which times only its group",
-				timed(atField, onTwo(bind(atField, clock))), []channel.Key{tick, 0},
+			Entry("one that writes no channel", timed(atField, stored())),
+			Entry("one on a stored channel",
+				timed(atField, stored(bind(atField, stampCh))),
 			),
 		)
 	})
@@ -495,13 +369,13 @@ var _ = Describe("Source", func() {
 		ctx SpecContext,
 	) {
 		samples, ok, err := newSource(ctx, mixedRead).Decode(
-			[]byte(`{"at":5,"temp":"hot","flow":3.5,"duty":4.5}`),
+			[]byte(`{"at":5,"temp":"hot","level":2.5,"flow":"fast","duty":4.5}`),
 		)
 		Expect(ok).To(BeTrue())
 		Expect(
 			err,
 		).To(MatchError(`field temp: invalid number "hot": validation error`))
-		Expect(groupsOf(samples)).To(Equal([]int{2, 3}))
+		Expect(groupsOf(samples)).To(Equal([]int{2}))
 	})
 
 	It("Should return no samples for a document that is not JSON", func(
@@ -544,8 +418,8 @@ var _ = Describe("Source", func() {
 		samples, _ := MustSucceed2(src.Decode(
 			[]byte(`{"at":6,"temp":7.5,"level":8.5,"flow":9.5,"duty":10.5}`),
 		))
-		Expect(samples[0].Data).To(Equal([][]byte{f64(7.5)}))
-		Expect(samples[3].Data).To(Equal([][]byte{f64(10.5)}))
+		Expect(samples[0].Data).To(Equal([][]byte{f64(7.5), f64(8.5)}))
+		Expect(samples[2].Data).To(Equal([][]byte{f64(10.5)}))
 	})
 
 	It("Should give the groups of each read their own positions", func(
@@ -559,7 +433,6 @@ var _ = Describe("Source", func() {
 		Expect(src.Groups()[1]).To(Equal(read.Group{
 			Read:      1,
 			Message:   "Alarm",
-			Index:     tick,
 			Channels:  channel.Keys{levelCh},
 			DataTypes: []telem.DataType{telem.Float64T},
 		}))
@@ -761,22 +634,6 @@ var _ = Describe("Source", func() {
 		)
 	})
 
-	DescribeTable("Should give the keys of a group with its index channel first",
-		func(g read.Group, keys channel.Keys) { Expect(g.Keys()).To(Equal(keys)) },
-		Entry("a group on an index channel",
-			read.Group{Index: clock, Channels: channel.Keys{tempCh}},
-			channel.Keys{clock, tempCh},
-		),
-		Entry("a group that binds only its index channel",
-			read.Group{Index: clock, Stamped: true},
-			channel.Keys{clock},
-		),
-		Entry("a group on a virtual channel",
-			read.Group{Virtual: true, Channels: channel.Keys{flowCh}},
-			channel.Keys{flowCh},
-		),
-	)
-
 	DescribeTable("Should group and read a multiplexed message as the Driver does",
 		func(ctx SpecContext, c muxedCase) {
 			held := map[channel.Key]icdv0.Channel{}
@@ -785,16 +642,7 @@ var _ = Describe("Source", func() {
 				held[b.Channel] = icdv0.Channel{
 					Name:     "data",
 					DataType: telem.Float64T,
-					IndexKey: b.Index,
 					Virtual:  b.Virtual,
-				}
-				if b.Index != 0 {
-					held[b.Index] = icdv0.Channel{
-						Name:     "index",
-						DataType: telem.TimestampT,
-						Index:    true,
-						IndexKey: b.Index,
-					}
 				}
 				rm.Bindings = append(
 					rm.Bindings, icd.ReadBinding{Field: b.Field, Channel: b.Channel},
@@ -814,10 +662,6 @@ var _ = Describe("Source", func() {
 			checker := MustSucceed(resolver.NewChecker(
 				ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 			))
-			if c.Refused {
-				Expect(checker.Read(rd, nil)).To(MatchError(validate.ErrValidation))
-				return
-			}
 			Expect(checker.Read(rd, nil)).To(Succeed())
 			src := MustSucceed(checker.Bind(rd))
 			var timed []channel.Keys
@@ -853,16 +697,7 @@ var _ = Describe("Source", func() {
 				held[b.Channel] = icdv0.Channel{
 					Name:     "data",
 					DataType: b.DataType,
-					IndexKey: b.Index,
 					Virtual:  b.Virtual,
-				}
-				if b.Index != 0 {
-					held[b.Index] = icdv0.Channel{
-						Name:     "index",
-						DataType: telem.TimestampT,
-						Index:    true,
-						IndexKey: b.Index,
-					}
 				}
 				rm.Bindings = append(
 					rm.Bindings, icd.ReadBinding{Field: b.Field, Channel: b.Channel},
@@ -917,11 +752,8 @@ var _ = Describe("Source", func() {
 
 	DescribeTable("Should give the channel that holds the time of a group",
 		func(g read.Group, key channel.Key) { Expect(g.TimeKey()).To(Equal(key)) },
-		Entry("the index channel",
-			read.Group{Index: clock, Channels: channel.Keys{tempCh}}, clock,
-		),
-		Entry("the first stored channel with no index channel",
-			read.Group{Channels: channel.Keys{massCh, volCh}}, massCh,
+		Entry("the first stored channel",
+			read.Group{Channels: channel.Keys{tempCh, levelCh}}, tempCh,
 		),
 		Entry("none for a virtual channel",
 			read.Group{Virtual: true, Channels: channel.Keys{flowCh}}, channel.Key(0),

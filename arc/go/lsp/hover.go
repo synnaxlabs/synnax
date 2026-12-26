@@ -102,6 +102,18 @@ func (s *Server) Hover(
 		}
 	}
 
+	if param, argument := d.argumentAt(ctx, params.Position); argument {
+		if param == nil {
+			return nil, nil
+		}
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(param, ""),
+			},
+		}, nil
+	}
+
 	word := d.getWordAtPosition(params.Position)
 	if word == "" {
 		s.cfg.L.Debug(

@@ -19,3 +19,14 @@
         height: 2rem;
     }
 }
+
+/* The corner of the body as drawn, which can sit inside the box of its node. A click on
+   a badge goes to the symbol under it. */
+.pluto-badge-corner {
+    position: absolute;
+    top: var(--pluto-grid-inset-top, 0);
+    right: var(--pluto-grid-inset-right, 0);
+    transform: translate(50%, -50%);
+    z-index: 1;
+    pointer-events: none;
+}

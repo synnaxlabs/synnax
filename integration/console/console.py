@@ -77,9 +77,7 @@ class Console:
         self.channels = ChannelClient(layout=self.layout, client=self.client)
         self.cluster = ClusterClient(self.layout)
         self.project = ProjectClient(self.layout)
-        self.pages = PagesClient(
-            layout=self.layout, client=self.client, project=self.project
-        )
+        self.pages = PagesClient(layout=self.layout, client=self.client)
         self.panels = PanelsClient(self.layout)
         self.ranges = RangesClient(self.layout)
         self.statuses = StatusesClient(self.layout)

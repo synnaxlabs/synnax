@@ -19,7 +19,11 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 // The handoff is chosen once at load, so each run needs fresh modules.
-const renderCanvas = async (engine: "web" | "tauri", os: runtime.OS) => {
+const renderCanvas = async (
+  engine: "web" | "tauri",
+  os: runtime.OS,
+  name: "Canvas" | "InlineCanvas" = "Canvas",
+) => {
   mocks.engine = engine;
   vi.resetModules();
   const { pinOS } = await import("@/testutil/pinOS");
@@ -31,11 +35,14 @@ const renderCanvas = async (engine: "web" | "tauri", os: runtime.OS) => {
     client: null,
     additionalRegistry: canvas.REGISTRY,
   });
-  render(<Vis.Canvas />, { wrapper });
+  const Canvas = Vis[name];
+  render(<Canvas />, { wrapper });
 };
 
-describe("Vis.Canvas", () => {
-  const transfer = vi.fn(() => ({ getContext: () => null }));
+describe("Vis", () => {
+  const context2D = new Proxy({}, { get: () => () => {} });
+  const getOffscreenContext = (type: string) => (type === "2d" ? context2D : null);
+  const transfer = vi.fn(() => ({ getContext: getOffscreenContext }));
   const getContext = vi.fn(() => ({ transferFromImageBitmap: () => {} }));
   const baseGetContext = Object.getOwnPropertyDescriptor(
     HTMLCanvasElement.prototype,
@@ -49,7 +56,7 @@ describe("Vis.Canvas", () => {
     Object.defineProperty(globalThis, "OffscreenCanvas", {
       configurable: true,
       value: class {
-        getContext = () => null;
+        getContext = getOffscreenContext;
       },
     });
     Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
@@ -92,5 +99,18 @@ describe("Vis.Canvas", () => {
     await renderCanvas("tauri", "Windows");
     await waitFor(() => expect(transfer).toHaveBeenCalledTimes(3));
     expect(getContext).not.toHaveBeenCalled();
+  });
+
+  it("should give an inline canvas its two 2D canvases only", async () => {
+    await renderCanvas("web", "macOS", "InlineCanvas");
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(2));
+    expect(document.querySelectorAll("canvas")).toHaveLength(2);
+    expect(document.querySelector(".pluto-canvas--gl")).toBeNull();
+  });
+
+  it("should hand the frames of an inline canvas off as those of the window", async () => {
+    await renderCanvas("tauri", "Linux", "InlineCanvas");
+    await waitFor(() => expect(getContext).toHaveBeenCalledWith("bitmaprenderer"));
+    expect(transfer).not.toHaveBeenCalled();
   });
 });

@@ -132,17 +132,20 @@ const registerRename = async (
   return registration;
 };
 
-/** @returns a real editor that has a warning of the code on its one line. */
-const renderWarning = async (
+/** @returns a real editor that has a marker of each severity on its one line. */
+const renderMarkers = async (
+  severities: (keyof typeof Code.Monaco.MarkerSeverity)[],
   code?: MarkerCode,
 ): Promise<Code.Monaco.editor.IStandaloneCodeEditor> => {
   const editor = await renderEditor();
   const model = editor.getModel();
   if (model == null) throw new Error("editor has no model");
   const monaco = await import("@codingame/monaco-vscode-editor-api");
-  monaco.editor.setModelMarkers(model, "spec", [
-    {
-      severity: monaco.MarkerSeverity.Warning,
+  monaco.editor.setModelMarkers(
+    model,
+    "spec",
+    severities.map((severity) => ({
+      severity: monaco.MarkerSeverity[severity],
       message: "experimental",
       source: "arc-analyzer",
       code,
@@ -150,10 +153,16 @@ const renderWarning = async (
       startColumn: 1,
       endLineNumber: 1,
       endColumn: CODE.length + 1,
-    },
-  ]);
+    })),
+  );
   return editor;
 };
+
+/** @returns a real editor that has a warning of the code on its one line. */
+const renderWarning = async (
+  code?: MarkerCode,
+): Promise<Code.Monaco.editor.IStandaloneCodeEditor> =>
+  await renderMarkers(["Warning"], code);
 
 /** @returns the code that links to a page, as a diagnostic of the Arc LSP has it. */
 const linkedCode = async (): Promise<MarkerCode> => {
@@ -274,8 +283,38 @@ describe("Editor", () => {
     );
 
     it(
-      "should color the hover of a warning that has no code as an error",
-      async () => expectColors(await hoverWarning(), "error"),
+      "should color the hover of a warning that has no code as a warning",
+      async () => expectColors(await hoverWarning(), "warning"),
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should color the hover of an error as an error",
+      async () => {
+        await renderMarkers(["Error"]);
+        expectColors(await hoverCode(), "error");
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should color the hover of an info marker as info",
+      async () => {
+        await renderMarkers(["Info"]);
+        expectColors(await hoverCode(), "primary");
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should color each row of a warning and an error as an error",
+      async () => {
+        await renderMarkers(["Warning", "Error"]);
+        await hoverCode();
+        const rows = document.querySelectorAll(".monaco-hover .marker.hover-contents");
+        expect(rows).toHaveLength(2);
+        rows.forEach((row) => expectColors(row, "error"));
+      },
       MONACO_TIMEOUT,
     );
   });
@@ -285,8 +324,9 @@ describe("Editor", () => {
       "should hide the source and the linked code",
       async () => {
         const row = await hoverWarning(await linkedCode());
-        expect(row.querySelector("a.code-link")).not.toBeNull();
-        expect(computed(row.children[1], "display")).toEqual("none");
+        const link = row.querySelector("a.code-link");
+        expect(link).not.toBeNull();
+        expect(computed(link?.parentElement as Element, "display")).toEqual("none");
       },
       MONACO_TIMEOUT,
     );

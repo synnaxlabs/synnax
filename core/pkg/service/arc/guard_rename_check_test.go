@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -34,11 +33,11 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 				resource.TypeChannel,
 			))
 			createChannels(ctx, []channel.Channel{{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				Group:       &stand.Key,
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				Group:    &stand.Key,
 			}})
 			raw := `func f() str { return rf"{` + name + `}" }`
 			key := importOlderArc(ctx, "arc", "paths", raw)
@@ -53,10 +52,10 @@ var _ = Describe("Check: a kept bare name after its folder is renamed", func() {
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedHint(name, stand.Name, renamed))
 			createChannels(ctx, []channel.Channel{{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
 			}})
 			Expect(svc.CompileProgram(ctx, key)).Error().
 				To(storedMoved(name, stand.Name, renamed))

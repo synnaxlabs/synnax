@@ -22,16 +22,20 @@ describe("boolean symbol source on a channel with no data", () => {
     await Promise.all(closers.splice(0).map(async (close) => await close()));
   });
 
-  // The Core has written nothing. Its first sample, sin(2), falls inside the bounds.
+  // The Core has written nothing. Its first sample falls inside the bounds, and the 0
+  // of an empty read falls outside.
   const setup = async () => {
     const core = new SyntheticCore({ rate: Rate.hz(1000), start: START, now: START });
     const client = telemTest.createClient(core);
+    const first = Math.sin(core.data[0].key);
     const source = telem.createFactory(client).create(
       telem.sourcePipeline("boolean", {
         connections: [{ from: "valueStream", to: "threshold" }],
         segments: {
           valueStream: telem.streamChannelValue({ channel: core.data[0].key }),
-          threshold: telem.withinBounds({ trueBound: { lower: 0.9, upper: 1.1 } }),
+          threshold: telem.withinBounds({
+            trueBound: { lower: first - 0.1, upper: first + 0.1 },
+          }),
         },
         outlet: "threshold",
       }),

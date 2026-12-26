@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import create_channel, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 
 ARC_STL_TIME_SOURCE = """
@@ -561,7 +561,7 @@ class StlTime(ArcCase):
             ],
         )
         for _, name, _, _ in WAIT_CASES:
-            create_indexed_pair(self.client, name, data_type=sy.DataType.UINT8)
+            create_channel(self.client, name, data_type=sy.DataType.UINT8)
         super().setup()
 
     def _test_now(self) -> None:

@@ -56,18 +56,6 @@ x::errors::Error wait(
     );
 }
 
-/// @brief aborts a transfer once the deadline at clientp passes.
-int abort_after(
-    void *clientp,
-    curl_off_t /*dltotal*/,
-    curl_off_t /*dlnow*/,
-    curl_off_t /*ultotal*/,
-    curl_off_t /*ulnow*/
-) {
-    const auto *deadline = static_cast<const Clock::time_point *>(clientp);
-    return Clock::now() >= *deadline ? 1 : 0;
-}
-
 /// @returns true when frame flags mark a data frame, as opposed to a control frame.
 bool is_data(const int flags) {
     return (flags & (CURLWS_TEXT | CURLWS_BINARY)) != 0;
@@ -150,7 +138,6 @@ Client::connect(const Config &cfg) {
         };
     }
     client->handle = h;
-    const auto deadline = Clock::now() + cfg.connect_timeout.chrono();
     curl_easy_setopt(h, CURLOPT_URL, cfg.url.c_str());
     curl_easy_setopt(h, CURLOPT_CONNECT_ONLY, 2L);
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
@@ -159,13 +146,6 @@ Client::connect(const Config &cfg) {
         CURLOPT_CONNECTTIMEOUT_MS,
         static_cast<long>(cfg.connect_timeout.milliseconds())
     );
-    // curl ignores CURLOPT_TIMEOUT_MS in connect-only mode once the connection is
-    // up, so the wait for the upgrade response would have no bound. The progress
-    // callback runs at least once a second during the perform, and aborts it past
-    // the deadline.
-    curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L);
-    curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, abort_after);
-    curl_easy_setopt(h, CURLOPT_XFERINFODATA, &deadline);
     curl_easy_setopt(h, CURLOPT_WS_OPTIONS, static_cast<long>(CURLWS_NOAUTOPONG));
     curl_easy_setopt(h, CURLOPT_ERRORBUFFER, client->detail.data());
     for (const auto &header: cfg.headers)
@@ -174,10 +154,10 @@ Client::connect(const Config &cfg) {
         curl_easy_setopt(h, CURLOPT_HTTPHEADER, client->headers);
     curl::set_tls(h, cfg.tls);
     const auto code = curl_easy_perform(h);
-    // The deadline goes out of scope, so no later call may reach the callback.
-    curl_easy_setopt(h, CURLOPT_NOPROGRESS, 1L);
-    curl_easy_setopt(h, CURLOPT_XFERINFODATA, nullptr);
-    if (code == CURLE_ABORTED_BY_CALLBACK)
+    // curl sets this time once the TCP and TLS handshakes finish.
+    curl_off_t upgrade_start = 0;
+    curl_easy_getinfo(h, CURLINFO_PRETRANSFER_TIME_T, &upgrade_start);
+    if (code == CURLE_OPERATION_TIMEDOUT && upgrade_start > 0)
         return {
             nullptr,
             x::errors::Error(

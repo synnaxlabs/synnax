@@ -22,7 +22,6 @@ describe("Label.configZ", () => {
         text: "Tag-101",
         hidden: false,
         level: "p",
-        orientation: "bottom",
         direction: "y",
         maxInlineSize: 250,
         align: "start",
@@ -32,10 +31,6 @@ describe("Label.configZ", () => {
 
   it("should reject text that is not a string", () => {
     expect(() => Label.configZ.parse({ text: 123 })).toThrow();
-  });
-
-  it("should reject unknown locations on orientation", () => {
-    expect(() => Label.configZ.parse({ orientation: "diagonal" })).toThrow();
   });
 
   it("should fill the default wrap width when it is not set", () => {

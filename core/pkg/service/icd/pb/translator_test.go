@@ -40,8 +40,9 @@ func jsonMessage(match icd.JSONMatchVariant) icd.ICD {
 		Key:  uuid.New(),
 		Name: "Rig",
 		Messages: []icd.Message{{
-			Key:  uuid.New(),
-			Name: "Status",
+			Key:     uuid.New(),
+			Name:    "Status",
+			Replies: []icd.MessageKey{},
 			Payload: icd.Payload{Variant: icd.JSONPayload{
 				Match: &icd.JSONMatch{Variant: match},
 				Fields: []icd.JSONField{{Variant: icd.JSONJSONField{
@@ -55,6 +56,7 @@ func jsonMessage(match icd.JSONMatchVariant) icd.ICD {
 var _ = Describe("Translator", func() {
 	It("Should round trip an ICD with every payload and field variant", func() {
 		mode := uuid.New()
+		status := uuid.New()
 		ic := icd.ICD{
 			Key:  uuid.New(),
 			Name: "Rig",
@@ -63,6 +65,8 @@ var _ = Describe("Translator", func() {
 					Key:       uuid.New(),
 					Name:      "Engine",
 					CycleTime: new(100 * telem.Millisecond),
+					Replies:   []icd.MessageKey{status},
+					ReplyTime: new(250 * telem.Millisecond),
 					Payload: icd.Payload{Variant: icd.BinaryPayload{
 						Length: new(uint16(8)),
 						Identifier: &icd.Identifier{Variant: icd.CANIdentifier{
@@ -103,8 +107,9 @@ var _ = Describe("Translator", func() {
 					}},
 				},
 				{
-					Key:  uuid.New(),
-					Name: "Line",
+					Key:     uuid.New(),
+					Name:    "Line",
+					Replies: []icd.MessageKey{},
 					Payload: icd.Payload{Variant: icd.TextPayload{
 						Delimiter: ";",
 						Prefix:    "$GP",
@@ -127,8 +132,9 @@ var _ = Describe("Translator", func() {
 					}},
 				},
 				{
-					Key:  uuid.New(),
-					Name: "Status",
+					Key:     status,
+					Name:    "Status",
+					Replies: []icd.MessageKey{},
 					Payload: icd.Payload{Variant: icd.JSONPayload{
 						Match: &icd.JSONMatch{Variant: icd.StringJSONMatch{
 							JSONBaseMatch: icd.JSONBaseMatch{Pointer: "/kind"},

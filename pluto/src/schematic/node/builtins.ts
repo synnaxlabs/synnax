@@ -156,21 +156,6 @@ export interface Inside {
   holds: boolean;
 }
 
-/**
- * placeLabel returns where a node's label sits once the node draws something new. A
- * label that reads the name of what the node draws moves inside a node that starts its
- * label there, and a label inside a node that cannot hold it moves above the node.
- */
-export const placeLabel = (
-  orientation: schematic.SymbolNodeConfig["label"]["orientation"],
-  reads: boolean,
-  { starts, holds }: Inside,
-): schematic.SymbolNodeConfig["label"]["orientation"] => {
-  if (reads && starts) return "center";
-  if (orientation === "center" && !holds) return "top";
-  return orientation;
-};
-
 /** The names of a built-in symbol. */
 export interface Names {
   /** The name that the symbols toolbar shows, under the heading of its group. */

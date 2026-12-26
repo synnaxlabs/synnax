@@ -45,6 +45,9 @@ type gapFiller struct {
 	key, at, end int
 }
 
+// sayf prints a step of a model when its spec fails.
+func sayf(format string, args ...any) { GinkgoWriter.Printf(format+"\n", args...) }
+
 // heldBack returns which of two data channels a commit holds back: one of them six
 // times of eight, so that they often wait in turns, or both, or none.
 func heldBack(rng *rand.Rand) [2]bool {

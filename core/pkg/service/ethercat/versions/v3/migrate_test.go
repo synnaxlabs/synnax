@@ -21,7 +21,6 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -54,10 +53,6 @@ func findSlaves(
 ) (map[string]v2.Slave, error) {
 	slaves := map[string]v2.Slave{"el3102": el3102, "el2008": el2008}
 	return lo.PickByKeys(slaves, keys), nil
-}
-
-func failLookup(context.Context, gorp.Snapshot, []string) (map[string]v2.Slave, error) {
-	return nil, errors.New("lookup failed")
 }
 
 func unresolvedRead(pdo string) v3.ReadChannel {
@@ -163,36 +158,6 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
-	Describe("ResolveReadConfig", func() {
-		It("Should address a unique input entry name with no scale", func(
-			ctx SpecContext,
-		) {
-			cfg := v3.ReadConfig{Channels: []v3.ReadChannel{unresolvedRead("Value")}}
-			Expect(v3.ResolveReadConfig(ctx, db, findSlaves, &cfg)).To(Succeed())
-			Expect(cfg.Channels[0].Variant).To(Equal(v3.EntryReadChannel{
-				BaseReadChannel: readBase,
-				Index:           0x6000,
-				SubIndex:        0x11,
-				DataType:        "int16",
-				Scale:           none,
-			}))
-		})
-
-		It("Should leave a name at several addresses unresolved", func(
-			ctx SpecContext,
-		) {
-			cfg := v3.ReadConfig{Channels: []v3.ReadChannel{unresolvedRead("Repeated")}}
-			Expect(v3.ResolveReadConfig(ctx, db, findSlaves, &cfg)).To(Succeed())
-			Expect(cfg.Channels[0]).To(Equal(unresolvedRead("Repeated")))
-		})
-
-		It("Should return the error of the device lookup", func(ctx SpecContext) {
-			cfg := v3.ReadConfig{Channels: []v3.ReadChannel{unresolvedRead("Value")}}
-			Expect(v3.ResolveReadConfig(ctx, db, failLookup, &cfg)).
-				To(MatchError("lookup failed"))
-		})
-	})
-
 	Describe("WriteMigration", func() {
 		It("Should keep every field of a stored v2 config and stop each entry at 0",
 			func(ctx SpecContext) {
@@ -258,39 +223,6 @@ var _ = Describe("Migrate", func() {
 					DataType:         "uint8",
 				}}},
 			))
-		})
-	})
-
-	Describe("ResolveWriteConfig", func() {
-		It("Should address a unique output entry name", func(ctx SpecContext) {
-			cfg := v3.WriteConfig{
-				Channels: []v3.WriteChannel{unresolvedWrite("Output")},
-			}
-			Expect(v3.ResolveWriteConfig(ctx, db, findSlaves, &cfg)).To(Succeed())
-			Expect(cfg.Channels[0].Variant).To(Equal(v3.EntryWriteChannel{
-				BaseWriteChannel: writeBase,
-				Index:            0x7000,
-				SubIndex:         1,
-				DataType:         "uint8",
-			}))
-		})
-
-		It("Should leave a name at several addresses unresolved", func(
-			ctx SpecContext,
-		) {
-			cfg := v3.WriteConfig{
-				Channels: []v3.WriteChannel{unresolvedWrite("Repeated")},
-			}
-			Expect(v3.ResolveWriteConfig(ctx, db, findSlaves, &cfg)).To(Succeed())
-			Expect(cfg.Channels[0]).To(Equal(unresolvedWrite("Repeated")))
-		})
-
-		It("Should return the error of the device lookup", func(ctx SpecContext) {
-			cfg := v3.WriteConfig{
-				Channels: []v3.WriteChannel{unresolvedWrite("Output")},
-			}
-			Expect(v3.ResolveWriteConfig(ctx, db, failLookup, &cfg)).
-				To(MatchError("lookup failed"))
 		})
 	})
 })

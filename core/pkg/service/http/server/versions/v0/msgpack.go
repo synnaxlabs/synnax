@@ -68,31 +68,31 @@ func (u *Response) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		ExpectedValueType ResponseType `msgpack:"expected_value_type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.ExpectedValueType {
 	case StringResponseType:
 		var v StringResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case NumberResponseType:
 		var v NumberResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case BooleanResponseType:
 		var v BooleanResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case NullResponseType:
 		var v NullResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v

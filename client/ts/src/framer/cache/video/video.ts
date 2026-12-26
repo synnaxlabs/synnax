@@ -7,23 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type breaker,
-  DataType,
-  isVideoKeyframe,
-  MultiSeries,
-  type Series,
-  Size,
-  sync,
-} from "@synnaxlabs/x";
+import { type breaker, MultiSeries, type Series, Size, sync } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { UnexpectedError, UnsupportedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
-import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import type { Frame } from "@/framer/frame";
+import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { findKeyframe } from "@/framer/cache/video/keyframe";
+import { checkType } from "@/framer/cache/video/type";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
@@ -38,31 +32,13 @@ export interface Props {
   breaker?: breaker.Config;
 }
 
-// Returns the index of the last keyframe of the series, or -1 when it has none.
-const lastKeyframe = (series: Series): number => {
-  let last = -1;
-  let i = 0;
-  for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
-    if (isVideoKeyframe(sample)) last = i;
-    i++;
-  }
-  return last;
-};
-
 // Returns the stamps of the series: those of its clock, or for a channel with no clock,
 // that of the write.
 const timeOf = (frame: Frame, series: Series): Series | undefined => {
-  if (series.clock !== 0) return cacheStreamer.timeIn(frame, series);
+  if (series.clock !== 0) return heldTime(frame, series);
   const stamps = new cacheStamps.Stamps();
   stamps.record(series);
   return stamps.timeOf(series.alignmentBounds);
-};
-
-const checkType = (key: channel.Key, dataType: DataType): void => {
-  if (!dataType.equals(DataType.VIDEO))
-    throw new UnsupportedError(
-      `channel ${key} holds ${dataType.toString()}, not video`,
-    );
 };
 
 /**
@@ -163,7 +139,7 @@ export class Video {
       // The type of the channel can change while the stream is open.
       checkType(this.key, series.dataType);
       let time = timeOf(frame, series);
-      const keyframe = lastKeyframe(series);
+      const keyframe = findKeyframe(series, "last");
       if (keyframe === -1 && this.waiting) continue;
       // A reader that is behind goes on from the newest keyframe.
       if (keyframe !== -1 && (this.waiting || this.unread.length > 0)) {

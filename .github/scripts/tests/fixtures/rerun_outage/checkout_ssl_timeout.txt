@@ -1,0 +1,7 @@
+2026-12-18T20:02:31.7960109Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-18T20:07:32.8900536Z ##[error]fatal: unable to access 'https://github.com/synnaxlabs/synnax/': SSL connection timeout
+2026-12-18T20:07:51.5543176Z ##[error]error: RPC failed; curl 92 HTTP/2 stream 3 was not closed cleanly: CANCEL (err 8)
+2026-12-18T20:07:51.5544452Z ##[error]fatal: protocol error: bad pack header
+2026-12-18T20:08:02.6041615Z ##[error]fatal: unable to access 'https://github.com/synnaxlabs/synnax/': The requested URL returned error: 503
+2026-12-18T20:08:02.6991075Z ##[error]The process '/usr/bin/git' failed with exit code 128
+2026-12-18T20:08:02.7276971Z Post job cleanup.

@@ -35,6 +35,7 @@ import { Region } from "@/schematic/node/common/region";
  * when it sets a fill.
  */
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
+const MOVING_CLASS = CSS.BEM("symbol", "drawing", "moving");
 
 export interface DrawingProps extends Primitive.SVGBasedProps {
   spec: schematic.symbol.Spec;
@@ -232,7 +233,8 @@ export const Drawing = ({
   frame,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  if (context == null && !still && (spec.looks.some(moves) || cycleOf(spec) != null))
+  const moving = !still && (spec.looks.some(moves) || cycleOf(spec) != null);
+  if (context == null && moving)
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null || still
@@ -292,7 +294,11 @@ export const Drawing = ({
       orientation={orientation}
       scale={svgScale}
       strokeColor={strokeColor}
-      className={CSS.cls(DRAWING_CLASS, !builtin && CSS.B("custom-drawing"))}
+      className={CSS.cls(
+        DRAWING_CLASS,
+        moving && MOVING_CLASS,
+        !builtin && CSS.B("custom-drawing"),
+      )}
     >
       <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
         <g ref={hostRef} {...parts} />

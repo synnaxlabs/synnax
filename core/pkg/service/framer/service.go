@@ -47,6 +47,7 @@ type (
 	WriterMode              = writer.Mode
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
+	WriterLate              = writer.Late
 	StreamWriter            = writer.StreamWriter
 	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
@@ -79,6 +80,7 @@ const (
 	WriterCommandEndDomain         = writer.CommandEndDomain
 	WriterModePersistStream        = writer.ModePersistStream
 	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterLateOutcomeOld           = writer.LateOutcomeOld
 	WriterModeStreamOnly           = writer.ModeStreamOnly
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
@@ -174,6 +176,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
+		Instrumentation: cfg.Child("iterator"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
+		DB:              cfg.DB,
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
@@ -181,6 +192,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Calculation:     cfg.Calculation,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
+		Iterator:        s.iterator,
 		ChannelGraph:    cfg.ChannelGraph,
 	}); !ok(err, s.calculation) {
 		return nil, err
@@ -191,15 +203,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
-		Instrumentation: cfg.Child("iterator"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		Calculation:     cfg.Calculation,
-		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -225,11 +228,10 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
-// the clock that storage picked for each stored channel in cfg.Keys with no index
-// channel.
+// what the open settled.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context, cfg WriterConfig,
-) (StreamWriter, PickedClocks, error) {
+) (StreamWriter, writer.Opened, error) {
 	return s.writer.NewTimedStream(ctx, cfg)
 }
 
@@ -252,6 +254,26 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. The keys with no samples there form one group.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
 // occur, driven through confluence inlet requests and outlet responses. It returns an
 // error if cfg is invalid or any channel in cfg.Keys cannot be resolved.
@@ -262,13 +284,19 @@ func (s *Service) NewStreamer(
 	return s.streamer.New(ctx, cfg)
 }
 
-// DeleteTimeRange deletes all samples stored for the given channels within tr. It
-// returns an error if a channel is currently under the control of a writer over tr.
+// DeleteTimeRange deletes all samples stored for the given channels within tr, except
+// the newest saved sample of a channel that a writer records. It returns an error if a
+// persist only writer holds part of tr, and one that wraps validate.ErrValidation if tr
+// holds both samples that a writer records and stored samples that are newer than them.
+// It also fails as channel.Service.CheckOwedTimes does.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
+	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
+		return err
+	}
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 

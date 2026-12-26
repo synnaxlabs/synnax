@@ -319,7 +319,8 @@ describe("Channel select", () => {
         .not.toBeNull();
       const label = trigger()?.querySelector<HTMLElement>(".lyra-select__label");
       expect(label?.textContent).toEqual(ch.name);
-      expect(label?.clientWidth).toBeGreaterThan(60);
+      expect(label?.clientWidth).toBeGreaterThan(0);
+      expect(label?.scrollWidth).toBeLessThanOrEqual(label?.clientWidth ?? 0);
       const el = trigger();
       expect(el?.scrollWidth).toBeLessThanOrEqual(el?.clientWidth ?? 0);
     });

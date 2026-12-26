@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -78,16 +77,7 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			},
 		}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			Framer:  node.Framer,
-			TS:      node.Storage.TS,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  statuses,
-			Group:   groups,
-		}))
+		channels = openChannels(ctx, node, db, groups)
 		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *display]{
 			DB:   db,
 			Name: "display",
@@ -313,7 +303,7 @@ var _ = Describe("Service", Ordered, func() {
 				_, err := svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, planned.Token)
 				return err
 			})
-			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+			changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				entryOf(later, g.Name+"."+later.Name),
 			))
@@ -333,7 +323,7 @@ var _ = Describe("Service", Ordered, func() {
 					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
 					return err
 				})
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(
 					changed.Plan,
@@ -915,7 +905,7 @@ var _ = Describe("Service", Ordered, func() {
 				dead := deleteNamed(ctx, UniqueChannelName(), g)
 				create(ctx, dead.Name, p)
 				_, err := ungroup(ctx, planned.Token, g.Key)
-				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 				Expect(changed.Plan.Entries).To(Equal([]impact.Entry{
 					dropOf(dead, p.Name+"."+g.Name+"."+dead.Name),
 				}))
@@ -933,7 +923,7 @@ var _ = Describe("Service", Ordered, func() {
 					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 					renameFolder(ctx, renamed(g, parent))
 					_, err := ungroup(ctx, planned.Token, g.Key)
-					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+					changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
 					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 					Expect(
 						changed.Plan,

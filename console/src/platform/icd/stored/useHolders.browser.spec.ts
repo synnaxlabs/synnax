@@ -27,6 +27,7 @@ const createMessage = (): icd.Message => ({
   key: uuid.create(),
   name: uniqueName("message"),
   payload: { format: "json", fields: [] },
+  replies: [],
 });
 
 describe("useHolders", () => {

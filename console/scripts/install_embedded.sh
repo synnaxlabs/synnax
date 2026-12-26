@@ -29,6 +29,6 @@ echo "Creating core console assets directory..."
 mkdir -p "$CORE_CONSOLE_DIR"
 
 echo "Copying console assets to core..."
-cp -r "$CONSOLE_DIST_DIR"/* "$CORE_CONSOLE_DIR/"
+cp -R "$CONSOLE_DIST_DIR"/* "$CORE_CONSOLE_DIR/"
 
 echo "✓ Console assets installed to $CORE_CONSOLE_DIR"

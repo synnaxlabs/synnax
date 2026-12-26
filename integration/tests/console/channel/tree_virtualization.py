@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from framework.utils import create_indexed_channels, create_time_index
+from framework.utils import create_channels
 from x import random_name
 
 CHANNEL_COUNT = 300
@@ -22,15 +22,15 @@ class TreeVirtualization(ConsoleCase):
     """Test that the channel tree windows its rows and stays navigable."""
 
     names: list[str]
-    index: sy.Channel
 
     def setup(self) -> None:
         super().setup()
         suffix = random_name()
-        self.index = create_time_index(self.client, f"tree_virt_time_{suffix}")
         # Zero-padded so the Console sort puts them in creation order, contiguously.
         self.names = [f"tree_virt_{suffix}_{i:03d}" for i in range(CHANNEL_COUNT)]
-        create_indexed_channels(self.client, self.names, index_key=self.index.key)
+        create_channels(
+            self.client, [(name, sy.DataType.FLOAT32) for name in self.names]
+        )
         self.log(f"Created {CHANNEL_COUNT} channels under prefix tree_virt_{suffix}")
 
     def run(self) -> None:
@@ -72,5 +72,4 @@ class TreeVirtualization(ConsoleCase):
 
     def teardown(self) -> None:
         self.client.channels.delete(self.names)
-        self.client.channels.delete(self.index.name)
         super().teardown()

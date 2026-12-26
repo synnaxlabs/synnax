@@ -47,10 +47,6 @@ export const createRetrieve = <S extends task.Schemas = task.Schemas>(schemas?: 
 export const { use, useEnsure, useResult, useTombstone, createSelector } =
   createRetrieve();
 
-export interface KeyParams {
-  key: task.Key;
-}
-
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = task.RetrieveMultipleParams;
@@ -95,7 +91,7 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
   z.object({
     key: task.keyZ.optional(),
     name: z.string(),
-    rack: rack.keyZ,
+    rack: rack.keyZ.optional(),
     type: schemas.type,
     config: schemas.config,
     configHash: z.string(),
@@ -106,7 +102,7 @@ const createFormSchema = <S extends task.Schemas = task.Schemas>(
 export interface FormSchema<S extends task.Schemas = task.Schemas> extends z.ZodType<{
   key?: task.Key;
   name: string;
-  rack: rack.Key;
+  rack?: rack.Key;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
   configHash: string;

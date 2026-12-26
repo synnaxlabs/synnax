@@ -826,4 +826,22 @@ TEST(stateTests, WritesOnlyTheRackStatusWhileHeld) {
         std::chrono::milliseconds(10)
     );
 }
+
+/// @brief it should refuse to configure a status task that is not on a rack, and say
+/// so in an error status.
+TEST(stateTests, ConfigureRefusesTaskWithoutRack) {
+    const auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    const auto task = synnax::task::Task{
+        .key = x::uuid::create(),
+        .name = "state",
+        .type = TASK_TYPE,
+        .internal = true,
+    };
+    EXPECT_EQ(Task::configure(ctx, task), nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Status task is not on a rack");
+    EXPECT_EQ(statuses[0].owner, synnax::task::resource_id(task.key));
+}
 }

@@ -23,6 +23,7 @@ import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
+import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
 import { hasStyle, StyleTab } from "@/feature/schematic/toolbar/StyleTab";
 import { totalOf } from "@/feature/schematic/toolbar/tab";
 import { hasTelemetry, TelemetryTab } from "@/feature/schematic/toolbar/TelemetryTab";
@@ -152,11 +153,13 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     };
     changeSymbol([{ key: elKey, input }]);
   };
+  const configs = Schematic.useConfigs({ keys: [elKey] });
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
     schematicKey,
     nodeKey: elKey,
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
+    places: <PlacesSection configs={configs} total={1} />,
     tab,
     onTabChange: handleTabChange,
     onBuiltinChange: handleBuiltinChange,

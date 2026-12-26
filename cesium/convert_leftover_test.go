@@ -18,7 +18,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -475,40 +474,10 @@ var _ = Describe("Leftovers of the old layout", func() {
 			}
 			return done(image)
 		}
-		var (
-			mu       sync.Mutex
-			taking   = true
-			images   int
-			failures []string
-		)
-		take := func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !taking {
-				return
-			}
-			image, err := disk.Crash(fault.CrashConfig{
-				RunKey:            uint64(images),
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-			})
-			if err == nil {
-				err = check(image)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
-			}
-			images++
-		}
-		db, closeDB := openConverted(
-			ctx,
-			eventFS{FS: disk, onEvent: take},
-			cesium.WithIdentity(id),
-		)
+		crashFS, stopCrashes := takeCrashes(disk, check)
+		db, closeDB := openConverted(ctx, crashFS, cesium.WithIdentity(id))
 		Expect(afterOrphans(ctx, db)).To(Succeed())
-		mu.Lock()
-		taking = false
-		mu.Unlock()
+		images, failures := stopCrashes()
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		Expect(images).To(BeNumerically(">", 3))

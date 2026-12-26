@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -44,34 +45,34 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		})).To(Succeed())
 		return ch
 	}
-	// stored creates a channel whose index holds 17 stamps a second apart.
+	// stored creates a channel that holds 17 samples a second apart.
 	stored := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := createChannel(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
+		data := createChannel(
+			ctx,
+			channel.Channel{Name: name, DataType: telem.Float32T},
+		)
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
 			stamps[i] = start.Add(telem.Second * telem.TimeSpan(i))
 		}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
+			Keys:           channel.Keys{data.Key()},
 			Start:          start,
 			Sync:           new(true),
 			ControlSubject: control.Subject{Name: "clock_check"},
 		}))
-		Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)))).
-			To(BeTrue())
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[data.Key()], data.Key()},
+			[]telem.Series{
+				telem.NewSeriesV(stamps...),
+				telem.MakeSeries(telem.Float32T, len(stamps)),
+			},
+		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		return createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return data
 	}
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
@@ -114,7 +115,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		GinkgoHelper()
 		v := virtual(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
 		Expect(clockOf(ctx, out)).To(BeZero())
 		return out
 	}
@@ -136,8 +136,9 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		))
 	})
 
-	It("Should pick the first input when neither it nor the output of an unclocked "+
-		"calculation has a clock", func(ctx SpecContext) {
+	It("Should store no primary and give no clock when no input has a clock", func(
+		ctx SpecContext,
+	) {
 		out := unclocked(ctx)
 		v := virtual(ctx, unique())
 		c, next := MustSucceed2(calculate(
@@ -146,17 +147,15 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			"return "+v.Name+" + "+out.Name,
 			nil,
 		))
-		Expect(c.Primary).To(HaveValue(Equal(v.Key())))
-		Expect(next.Index()).To(BeZero())
+		Expect(c.Primary).To(BeNil())
 		Expect(clockOf(ctx, next)).To(BeZero())
 	})
 
-	It("Should time a calculation on the index of the stored input at the end of "+
+	It("Should time a calculation on the clock of the stored input at the end of "+
 		"its chain of primaries", func(ctx SpecContext) {
 		s := stored(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Name+" * 2", nil))
-		Expect(out.Index()).To(BeZero())
-		Expect(clockOf(ctx, out)).To(Equal(s.Index()))
+		Expect(clockOf(ctx, out)).To(Equal(compiler.PickedClock))
 		s2 := stored(ctx, unique())
 		c, next := MustSucceed2(calculate(
 			ctx,
@@ -165,7 +164,6 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			new(out.Key()),
 		))
 		Expect(c.Primary).To(HaveValue(Equal(out.Key())))
-		Expect(next.Index()).To(BeZero())
-		Expect(clockOf(ctx, next)).To(Equal(s.Index()))
+		Expect(clockOf(ctx, next)).To(Equal(compiler.PickedClock))
 	})
 })

@@ -14,26 +14,6 @@ package v9
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
-func (csc *ControlStateConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "authority":
-		return patch.OptionalValue(&csc.Authority, c.Next())
-	case "hidden":
-		return patch.Value(&csc.Hidden, c.Next())
-	case "chip_hidden":
-		return patch.Value(&csc.ChipHidden, c.Next())
-	case "indicator_hidden":
-		return patch.Value(&csc.IndicatorHidden, c.Next())
-	case "orientation":
-		return patch.Defaulted(&csc.Orientation, c.Next(), func(def *ControlStateConfig) {
-			csc.Orientation = def.Orientation
-		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (p *Page) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "type":

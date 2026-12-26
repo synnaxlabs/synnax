@@ -87,17 +87,22 @@ type waitDB struct {
 	samples int
 	clock   *timetestutil.Clock
 	db      *cesium.DB
-	stop    func()
-	nudges  int
-	mu      sync.Mutex
-	errs    []error
+	// taken sees the heads of the last open.
+	taken  *heads
+	stop   func()
+	nudges int
+	mu     sync.Mutex
+	errs   []error
 }
 
 func (w *waitDB) open(ctx context.Context) {
 	GinkgoHelper()
+	watch, taken := watchHeads()
+	w.taken = taken
 	w.db = MustSucceed(cesium.Open(
 		ctx,
 		"",
+		watch,
 		cesium.WithFS(w.fs),
 		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
@@ -190,17 +195,17 @@ func (w *waitDB) nudge(ctx context.Context) {
 	Expect(wr.Close(ctx)).To(Succeed())
 }
 
-// switchHead moves the clock past the switch interval after a nudge, and waits for a
-// new head. A rewrite that waits on its rate across it does not go on.
+// switchHead moves the clock past the switch interval after a nudge, and waits until
+// the state takes the parts of a new head. A rewrite that waits on its rate across it
+// does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
 	// A switch that a clock move asked for while the log held no entry goes on at the
 	// nudge, so the head that it writes counts as new.
-	before := waitNewest(w.disk)
+	before := w.taken.count()
 	w.nudge(ctx)
 	w.clock.Advance(25 * time.Hour)
-	Eventually(func() uint64 { return waitNewest(w.disk) }).
-		Should(BeNumerically(">", before))
+	Eventually(w.taken.count).Should(BeNumerically(">", before))
 }
 
 // drain moves the clock until every rewrite ends and the files of the dead segments

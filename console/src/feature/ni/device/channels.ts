@@ -206,12 +206,6 @@ const TO_TYPED: {
   }),
 };
 
-/** @returns whether c holds a channel that sits on an index: data or state. */
-const holdsData = ({ channels }: ReadChannels | WriteChannels): boolean =>
-  Object.values(channels).some((c) =>
-    primitive.isNonZero(typeof c === "object" ? c.state : c),
-  );
-
 const typedTarget = <K extends ChannelKind>(
   d: ni.device.Device,
   kind: K,
@@ -234,10 +228,6 @@ export const retrieveTargets = async <K extends ChannelKind>(
  * and keeps the keys that another write stored since before. A write of the same kind
  * that lands between the retrieve and the set is lost, as the set replaces the whole
  * kind.
- *
- * @param created - The index that the caller created for the kind, or 0. It is deleted
- * when the kind holds no data or state channel after the write, so that a retry can
- * take its name.
  */
 export const writeChannels = async <K extends ChannelKind>(
   client: Synnax,
@@ -245,7 +235,6 @@ export const writeChannels = async <K extends ChannelKind>(
   kind: K,
   before: ChannelsByKind[K],
   after: ChannelsByKind[K],
-  created: channel.Key = 0,
 ): Promise<void> => {
   const stored = await client.ni.devices.retrieve({ key });
   const merged = MERGE[kind](TYPED_CHANNELS[kind](stored), before, after);
@@ -258,8 +247,6 @@ export const writeChannels = async <K extends ChannelKind>(
       { schema: ni.device.deviceZ, data: stored },
     ),
   );
-  if (primitive.isNonZero(created) && !holdsData(TYPED_CHANNELS[kind](written)))
-    await client.channels.delete(created);
 };
 
 /**

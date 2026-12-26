@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -75,17 +74,17 @@ var _ = Describe("Check: the warning of an older Arc file import", Ordered, func
 		))
 		chs := []channel.Channel{
 			{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
 			},
 			{
-				Name:        name,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Leaseholder: node.KeyFree,
-				Group:       &hidden.Key,
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				RawKey:   channel.FreeKey,
+				Group:    &hidden.Key,
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -43,6 +43,7 @@ import (
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/kv"
@@ -602,9 +603,7 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 		Expect(source("No channels")).To(Equal(schematic.ChannelSource{}))
 		Expect(nodes["Styled pump"].StalenessTimeout).To(Equal(10 * telem.Second))
-		Expect(
-			nodes["Styled pump"].Control.Authority,
-		).To(HaveValue(BeEquivalentTo(200)))
+		Expect(nodes["Styled pump"].Control.Hidden).To(BeFalse())
 		on := nodes["Manual enabled=True clickable=False"]
 		Expect(on.Disabled).To(BeTrue())
 		Expect(source("Manual enabled=True clickable=False")).
@@ -1326,6 +1325,48 @@ var _ = Describe("Imported v13 state overrides", func() {
 		Expect(imported.entries.Entries).To(Equal(upgraded.entries.Entries))
 		Expect(drawing(imported.symbol.Data, imported.entries.Entries)).
 			To(Equal(drawing(upgraded.symbol.Data, upgraded.entries.Entries)))
+	})
+
+	It("Should keep the sides of the items that a person moved, at upgrade and at "+
+		"import", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: plain}
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+			To(Succeed())
+		old := panel(sym.Key, newFill)
+		actuator := as[v13.CustomActuatorNodeConfig](old.Nodes[0].Config.Variant)
+		actuator.Label.Orientation = spatial.LocationRight
+		actuator.Control.Orientation = spatial.LocationLeft
+		old.Nodes[0].Config.Variant = actuator
+		light := defaults.Fill(v13.LightNodeConfig{OnColor: &red})
+		light.Label.Orientation = spatial.LocationRight
+		old.Nodes = append(old.Nodes, v13.Node{
+			Key:    "b",
+			Config: v13.NodeConfig{Variant: light},
+		})
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		svc := openService(ctx, db)
+		placed := func(key schematic.Key) [][]schematic.PlacedItem {
+			GinkgoHelper()
+			return lo.Map(
+				retrieveSchematic(ctx, db, key).Nodes,
+				func(n schematic.Node, _ int) []schematic.PlacedItem {
+					return as[schematic.SymbolNodeConfig](n.Config.Variant).Places.Items
+				},
+			)
+		}
+		label := schematic.PlacedItem{
+			Item: schematic.ItemKindLabel,
+			Side: spatial.LocationRight,
+		}
+		control := schematic.PlacedItem{
+			Item: schematic.ItemKindControl,
+			Side: spatial.LocationLeft,
+		}
+		want := [][]schematic.PlacedItem{{label, control}, {label}}
+		Expect(placed(old.Key)).To(Equal(want))
+		Expect(placed(importFile(ctx, db, svc, old, all))).To(Equal(want))
 	})
 
 	DescribeTable(

@@ -137,7 +137,6 @@ var _ = Describe("Metrics", func() {
 			).To(Succeed())
 			Expect(ch.DataType).To(Equal(telem.Float32T))
 			Expect(ch.Virtual).To(BeFalse())
-			Expect(ch.Index()).To(BeZero())
 		},
 			Entry("CPU", 0),
 			Entry("memory", 1),
@@ -241,7 +240,6 @@ var _ = Describe("Metrics", func() {
 					Entries(&members).
 					Exec(ctx, dist.DB)).To(Succeed())
 				Expect(members).ToNot(BeEmpty())
-				Expect(members).To(HaveEach(HaveField("IsIndex", BeFalse())))
 			},
 		)
 
@@ -287,10 +285,9 @@ var _ = Describe("Metrics", func() {
 			ts := retrieve(ctx, names[3])
 			total := retrieve(ctx, names[2])
 			text := channel.Channel{
-				Name:       ts.Name,
-				DataType:   telem.StringT,
-				LocalIndex: ts.LocalIndex,
-				Group:      ts.Group,
+				Name:     ts.Name,
+				DataType: telem.StringT,
+				Group:    ts.Group,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channelSvc.NewWriter(tx)
@@ -368,6 +365,7 @@ var _ = Describe("Metrics", func() {
 				Exec(ctx, dist.DB)).To(Succeed())
 			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
 			read := func() int64 {
+				GinkgoHelper()
 				return MustSucceed(
 					dist.Storage.TS.Read(ctx, tr, uint32(ch.Key())),
 				).Get(uint32(ch.Key())).Len()
@@ -534,35 +532,32 @@ var _ = Describe("Metrics", func() {
 		BeforeEach(func() {
 			ctx := context.Background()
 			// Write some data to time-series database so disk size metrics are non-zero
-			indexCh := &channel.Channel{
-				Name:     "metrics_test_index",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(
-					ctx, indexCh, channel.RetrieveIfNameExists(),
-				)
-			})).To(Succeed())
 			dataCh := &channel.Channel{
-				Name:       "metrics_test_data",
-				DataType:   telem.Float32T,
-				LocalIndex: indexCh.LocalKey,
+				Name:     "metrics_test_data",
+				DataType: telem.Float32T,
 			}
 			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(
 					ctx, dataCh, channel.RetrieveIfNameExists(),
 				)
 			})).To(Succeed())
+			now := telem.Now()
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.Now(),
-				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          now,
+				Keys:           []channel.Key{dataCh.Key()},
 				ControlSubject: testSubject,
 			}))
-			now := telem.Now()
-			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).
-				Append(dataCh.Key(), telem.NewSeriesV[float32](1.0, 2.0, 3.0))
-			MustSucceed(w.Write(fr))
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks()[dataCh.Key()], dataCh.Key()},
+				[]telem.Series{
+					telem.NewSeriesV(
+						now,
+						now+telem.MillisecondTS,
+						now+2*telem.MillisecondTS,
+					),
+					telem.NewSeriesV[float32](1, 2, 3),
+				},
+			))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 
 			svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{

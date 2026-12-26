@@ -58,6 +58,7 @@ var _ = Describe(
 					))
 					var runCtx context.Context
 					runCtx, cancel = context.WithCancel(context.Background())
+					DeferCleanup(cancel)
 					ran = make(chan error, 1)
 					go func() { ran <- db.Run(runCtx) }()
 					live, running, runErr = true, true, nil

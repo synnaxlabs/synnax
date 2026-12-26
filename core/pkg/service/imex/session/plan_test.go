@@ -255,10 +255,10 @@ var _ = Describe("Import plans", func() {
 				tx gorp.Tx,
 				keys []channel.Key,
 			) (resource.ID, error) {
-				t := table.Table{Name: "Pressures", Project: &proj.Key}
+				t := defaults.Fill(table.Table{Name: "Pressures", Project: &proj.Key})
 				t.Columns = []table.Column{{Key: "column", Size: 72}}
 				for i, k := range keys {
-					var cell table.ValueCellConfig
+					var cell table.ReadoutCellConfig
 					cell.SetDefaults()
 					cell.Channel = k
 					t.Rows = append(t.Rows, table.Row{
@@ -283,7 +283,7 @@ var _ = Describe("Import plans", func() {
 				var keys []channel.Key
 				for _, r := range t.Rows {
 					for _, c := range r.Cells {
-						cfg, ok := c.Config.Variant.(table.ValueCellConfig)
+						cfg, ok := c.Config.Variant.(table.ReadoutCellConfig)
 						Expect(ok).To(BeTrue())
 						keys = append(keys, cfg.Channel)
 					}
@@ -353,7 +353,7 @@ var _ = Describe("Import plans", func() {
 					}
 				}
 				t := task.Task{
-					Rack: dev.Rack,
+					Rack: new(dev.Rack),
 					Name: "Read",
 					Type: "labjack_read",
 					Config: msgpack.EncodedJSON{

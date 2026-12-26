@@ -25,7 +25,7 @@ import threading
 
 import synnax as sy
 from framework.test_case import TestCase
-from framework.utils import hold
+from framework.utils import create_virtual_channel, hold
 
 PROBE_TIMEOUT = 2 * sy.TimeSpan.SECOND
 NUM_THREADS = 20
@@ -43,11 +43,8 @@ class WriterOpenCloseStress(TestCase):
 
     def run(self) -> None:
         self._channel_names = [
-            self.client.channels.create(
-                name=f"sy3812_deadlock_{i}",
-                data_type=sy.DataType.FLOAT32,
-                virtual=True,
-                retrieve_if_name_exists=True,
+            create_virtual_channel(
+                self.client, f"sy3812_deadlock_{i}", data_type=sy.DataType.FLOAT32
             ).name
             for i in range(2)
         ]
@@ -128,11 +125,8 @@ class WriterOpenCloseStress(TestCase):
         """Attempt channels.create - the operation blocked by the deadlock."""
         timer = sy.Timer()
         try:
-            self.client.channels.create(
-                name="__health_probe__",
-                data_type=sy.DataType.FLOAT32,
-                virtual=True,
-                retrieve_if_name_exists=True,
+            create_virtual_channel(
+                self.client, "__health_probe__", data_type=sy.DataType.FLOAT32
             )
             return True, timer.elapsed()
         except Exception:

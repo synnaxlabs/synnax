@@ -50,7 +50,7 @@ func openWriter(
 		Keys:           keys,
 		Start:          telem.SecondTS,
 		Sync:           new(true),
-		ControlSubject: xcontrol.Subject{Key: subject, Name: subject},
+		ControlSubject: xcontrol.Subject{Name: subject},
 	}))
 }
 
@@ -121,14 +121,12 @@ var _ = Describe("Control", func() {
 			ch := createChannel(ctx, "retrieve_held")
 			w := openWriter(ctx, "philadelphia", ch.Key())
 			Expect(MustSucceed(controlSvc.Retrieve(ctx, ch.Key()))).To(ConsistOf(
-				control.State{
-					Subject: xcontrol.Subject{
-						Key:  "philadelphia",
-						Name: "philadelphia",
-					},
-					Resource:  ch.Key(),
-					Authority: xcontrol.AuthorityAbsolute,
-				},
+				SatisfyAll(
+					HaveField("Subject.Key", Not(BeEmpty())),
+					HaveField("Subject.Name", "philadelphia"),
+					HaveField("Resource", ch.Key()),
+					HaveField("Authority", xcontrol.AuthorityAbsolute),
+				),
 			))
 			Expect(w.Close()).To(Succeed())
 			Expect(controlSvc.Retrieve(ctx, ch.Key())).To(BeEmpty())

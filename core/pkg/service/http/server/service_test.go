@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -67,16 +65,10 @@ var _ = Describe("Service", func() {
 		return channel.KeysFromChannels(chs)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		groups := channeltestutil.OpenGroups(ctx, db)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env := racktestutil.OpenServicesOn(ctx, db, node.Identity.HostKey)
+		groups := env.Group
+		stat = env.Status
+		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
 			ctx,
 			db,
@@ -89,15 +81,7 @@ var _ = Describe("Service", func() {
 			Secret:      secrets,
 			Certificate: certs,
 		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			TS:      node.Storage.TS,
-			Framer:  node.Framer,
-			DB:      db,
-			HostKey: node.Identity.HostKey,
-			Status:  stat,
-			Group:   groups,
-		}))
+		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		tx = DeferClose(db.OpenTx())
 		channels = createChannels(ctx, 10)
 	})
@@ -211,13 +195,15 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("channel 99999 does not exist")))
 		})
 
-		DescribeTable("Should keep a channel that a server binds from being deleted",
+		DescribeTable("Should drop the binding of a deleted channel",
 			func(ctx SpecContext, bound func(s *server.Server) channel.Key) {
 				s := newServer()
 				ch := bound(&s)
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-					To(MatchError(validate.ErrValidation))
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
+				got := retrieve(ctx, s.Key)
+				Expect(got.Reads).To(BeEmpty())
+				Expect(got.Writes).To(BeEmpty())
 			},
 			Entry("a read channel", func(s *server.Server) channel.Key {
 				s.Reads = []server.Read{read("/now", "/t")}
@@ -837,7 +823,7 @@ var _ = Describe("Service", func() {
 		s := newServer()
 		s.Auth = auth.Auth{Variant: auth.BasicAuth{
 			Username: "admin",
-			Password: createSecret(ctx),
+			Password: new(createSecret(ctx)),
 		}}
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		Expect(retrieve(ctx, s.Key).Auth).To(Equal(s.Auth))
@@ -860,7 +846,7 @@ var _ = Describe("Service", func() {
 			return auth.BearerAuth{Token: k}
 		}),
 		Entry("basic", func(k secret.Key) auth.AuthVariant {
-			return auth.BasicAuth{Username: "admin", Password: k}
+			return auth.BasicAuth{Username: "admin", Password: new(k)}
 		}),
 		Entry("API key header", func(k secret.Key) auth.AuthVariant {
 			return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}

@@ -420,6 +420,19 @@ TEST(Client, FailsOnClosedPort) {
     EXPECT_TRUE(err.data().starts_with("failed to connect to " + url)) << err;
 }
 
+/// @brief it should not blame the upgrade when the server never answers the TLS
+/// handshake.
+TEST(Client, TimesOutHandshakeThatNeverAnswers) {
+    testutil::RawServer server;
+    auto cfg = config("wss" + server.url().substr(2));
+    cfg.connect_timeout = 200 * x::telem::MILLISECOND;
+    const auto err = Client::connect(cfg).second;
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_TRUE(err.data().contains("timeout") || err.data().contains("timed out"))
+        << err;
+    EXPECT_FALSE(err.data().contains("upgrade")) << err;
+}
+
 /// @brief it should fail to connect when the server never answers the upgrade.
 TEST(Client, TimesOutUpgradeThatNeverAnswers) {
     testutil::RawServer server;
@@ -434,7 +447,6 @@ TEST(Client, TimesOutUpgradeThatNeverAnswers) {
             ": the server did not finish the upgrade within " +
             cfg.connect_timeout.to_string()
     );
-    // curl checks the deadline at least once a second.
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
 }
 

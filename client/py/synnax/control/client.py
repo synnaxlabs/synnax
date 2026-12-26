@@ -123,8 +123,7 @@ class Client:
         controller.
         :param write_authorities: The authority that the controller holds on each
         channel of write: one authority for all of them, or one for each channel, in
-        the same order. An index channel that is not in write gets the highest authority
-        of its data channels.
+        the same order.
         """
         return Controller(
             name=name,

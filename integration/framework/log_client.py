@@ -16,6 +16,7 @@ from enum import Enum, auto
 from typing import Protocol
 
 import synnax as sy
+from framework.utils import create_virtual_channel
 from freighter.websocket import ConnectionClosedError
 
 
@@ -82,11 +83,8 @@ class SynnaxChannelSink:
     """Writes log entries to a virtual STRING channel in Synnax."""
 
     def __init__(self, *, client: sy.Synnax, channel_name: str) -> None:
-        self._channel = client.channels.create(
-            name=channel_name,
-            virtual=True,
-            data_type=sy.DataType.STRING,
-            retrieve_if_name_exists=True,
+        self._channel = create_virtual_channel(
+            client, channel_name, data_type=sy.DataType.STRING
         )
         self._writer = client.open_writer(
             start=sy.Timestamp.now(),

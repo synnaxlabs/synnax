@@ -24,6 +24,7 @@ export const Symbol = ({
   selected,
   config: {
     label,
+    places,
     orientation = "left",
     fillColor,
     strokeColor,
@@ -36,6 +37,8 @@ export const Symbol = ({
     <Grid.Grid
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       orientation={orientation}
       onRotate={onConfigChange}
       resizeValue={dimensions}

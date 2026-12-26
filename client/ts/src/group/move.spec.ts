@@ -22,18 +22,18 @@ const DEVICE_TYPE_RESOURCE_ID = resource.createIDFactory<string>("device")("");
 describe("canMove", () => {
   const destination = group.resourceID("g");
 
-  it("should move a rack or project only into a group at the top", () => {
-    const cases: [resource.ID, resource.ID, resource.ID][] = [
-      [rack.resourceID(2), DEVICE_TYPE_RESOURCE_ID, rack.resourceID(1)],
-      [project.resourceID("b"), project.TYPE_RESOURCE_ID, project.resourceID("a")],
-    ];
-    for (const [id, root, holder] of cases) {
-      const moved = [{ id, ancestors: [root] }];
-      expect(group.canMove({ root, destination, ancestors: [root], moved })).toBe(true);
-      expect(
-        group.canMove({ root, destination, ancestors: [holder, root], moved }),
-      ).toBe(false);
-    }
+  it("should move a rack only into a group at the top", () => {
+    const root = DEVICE_TYPE_RESOURCE_ID;
+    const moved = [{ id: rack.resourceID(2), ancestors: [root] }];
+    expect(group.canMove({ root, destination, ancestors: [root], moved })).toBe(true);
+    expect(
+      group.canMove({
+        root,
+        destination,
+        ancestors: [rack.resourceID(1), root],
+        moved,
+      }),
+    ).toBe(false);
   });
 
   describe("group", () => {

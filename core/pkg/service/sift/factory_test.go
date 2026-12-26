@@ -147,7 +147,7 @@ var _ = Describe("Factory", func() {
 		It("Should not handle another task type", func(ctx SpecContext) {
 			t := task.Task{
 				Key:  uuid.New(),
-				Rack: rackSvc.EmbeddedKey,
+				Rack: new(rackSvc.EmbeddedKey),
 				Type: "kafka_read",
 			}
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
@@ -157,7 +157,7 @@ var _ = Describe("Factory", func() {
 		It("Should reject a scan rate that is not positive", func(ctx SpecContext) {
 			t := task.Task{
 				Key:    uuid.New(),
-				Rack:   rackSvc.EmbeddedKey,
+				Rack:   new(rackSvc.EmbeddedKey),
 				Type:   sift.ScanTaskType,
 				Config: msgpack.EncodedJSON{"rate": -1},
 			}
@@ -170,7 +170,7 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				t := task.Task{
 					Key:    uuid.New(),
-					Rack:   rackSvc.EmbeddedKey,
+					Rack:   new(rackSvc.EmbeddedKey),
 					Type:   sift.ScanTaskType,
 					Config: msgpack.EncodedJSON{"rate": 2e9},
 				}

@@ -66,6 +66,9 @@ type options struct {
 	identity uint64
 	// identityStore has the caller store the identity that Open draws.
 	identityStore func(id uint64) error
+	// conversionProgress receives the progress of a conversion of the old layout. It is
+	// nil without WithConversionProgress.
+	conversionProgress func(done, total int) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -93,8 +96,9 @@ func newMetaCodec() encoding.Codec {
 	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
-// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB, and a
-// commit can take a segment past the cap.
+// maxSegmentSize is the largest file size cap. A segment holds at most 4 GiB. One of a
+// type with keyframes can reach twice the cap, and a commit can take a segment past
+// that.
 const maxSegmentSize = 1 << 30
 
 func mergeAndValidateOptions(o *options) error {
@@ -118,34 +122,8 @@ func mergeAndValidateOptions(o *options) error {
 	if o.identityStore == nil {
 		o.identityStore = func(uint64) error { return nil }
 	}
-	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
-	o.logDeleteReserve = override.Numeric(
-		int64(log.DeleteReserve),
-		o.logDeleteReserve,
-	)
-	if o.logDeleteReserve < log.MinDeleteReserve ||
-		o.logDeleteReserve > log.MaxDeleteReserve ||
-		o.logDeleteReserve%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
-				"to %d bytes",
-			o.logDeleteReserve,
-			log.BlockSize,
-			log.MinDeleteReserve,
-			log.MaxDeleteReserve,
-		)
-	}
-	least := log.MinFileSizeAt(o.logDeleteReserve)
-	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
-				"bytes",
-			o.logFileSize,
-			log.BlockSize,
-			least,
-		)
+	if err := mergeLogSizes(o); err != nil {
+		return err
 	}
 	gcCfg := GCConfig{
 		TryInterval: 30 * time.Second,
@@ -177,6 +155,41 @@ func mergeAndValidateOptions(o *options) error {
 	v.Positive("chunk_size", o.chunkSize)
 	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
+}
+
+// mergeLogSizes sets the defaults of the log file size and delete reserve of o, and
+// validates them.
+func mergeLogSizes(o *options) error {
+	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
+	o.logDeleteReserve = override.Numeric(
+		int64(log.DeleteReserve),
+		o.logDeleteReserve,
+	)
+	if o.logDeleteReserve < log.MinDeleteReserve ||
+		o.logDeleteReserve > log.MaxDeleteReserve ||
+		o.logDeleteReserve%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log delete reserve %d is not a whole number of %d-byte blocks from %d "+
+				"to %d bytes",
+			o.logDeleteReserve,
+			log.BlockSize,
+			log.MinDeleteReserve,
+			log.MaxDeleteReserve,
+		)
+	}
+	least := log.MinFileSizeAt(o.logDeleteReserve)
+	if o.logFileSize < least || o.logFileSize%log.BlockSize != 0 {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"log file size %d is not a whole number of %d-byte blocks of at least %d "+
+				"bytes",
+			o.logFileSize,
+			log.BlockSize,
+			least,
+		)
+	}
+	return nil
 }
 
 // WithFS sets the file system that Cesium will use to store data. This defaults to the
@@ -214,6 +227,15 @@ func WithIdentityStore(store func(id uint64) error) Option {
 	return func(o *options) { o.identityStore = store }
 }
 
+// WithConversionProgress sets the function that receives the progress of an Open that
+// converts the old layout: the count of channels done, and their total. Open calls it
+// first with done at 0, then after each channel, and never twice at once. The count can
+// start at 0 again. An error of progress ends the conversion, and Open returns it. An
+// Open that converts nothing does not call it.
+func WithConversionProgress(progress func(done, total int) error) Option {
+	return func(o *options) { o.conversionProgress = progress }
+}
+
 // WithClockKeys sets take as the source of new clock keys. OpenWriter calls it with the
 // number of groups that need a new clock, and returns its error. Each key that take
 // returns must name no channel and no other clock. Without the option, an open that
@@ -242,7 +264,8 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 }
 
 // WithFileSizeCap sets the size of a file of a channel at which the DB starts another.
-// A commit seals each segment that reached the cap, and Open refuses a cap above 1 GiB.
+// A commit seals each segment that reached the cap. A segment of a type with keyframes
+// goes on up to the next keyframe, or to twice the cap. Open refuses a cap above 1 GiB.
 // Defaults to 1 GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
@@ -288,9 +311,11 @@ func WithPartSize(size telem.Size) Option {
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
-// chunk of a fixed-span Next or Prev holds. A run of equal timestamps can exceed it.
-// Defaults to 8,388,608 samples. IteratorConfig.AutoChunkSize sets the chunk size of
-// an automatic span, per channel.
+// chunk of a fixed-span Next or Prev holds. The samples of variable types in a chunk of
+// any span also take at most 8 bytes for each sample of size, so 64 MiB by default. A
+// run of equal timestamps can exceed both, and one large sample the bytes. Defaults to
+// 8,388,608 samples. IteratorConfig.AutoChunkSize sets the chunk size of an automatic
+// span, per channel.
 func WithChunkSize(size int64) Option {
 	return func(o *options) { o.chunkSize = size }
 }

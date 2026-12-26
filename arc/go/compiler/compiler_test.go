@@ -158,7 +158,13 @@ func bindDefaultModules(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
 	MustSucceed(stlmath.NewHost(ctx, r))
 	MustSucceed(stlerrors.NewHost(ctx, r, nil))
-	MustSucceed(stltime.NewHost(ctx, r, stringsState, discardReport)).SetNow(cycleNow)
+	MustSucceed(stltime.NewHost(
+		ctx,
+		r,
+		stringsState,
+		channelState,
+		discardReport,
+	)).SetNow(cycleNow)
 	MustSucceed(stlchannels.NewHost(ctx, r, channelState, stringsState))
 	return stringsMod, stringsState, channelState
 }
@@ -1085,12 +1091,10 @@ var _ = Describe("Compiler", func() {
 			Expect(debug.Call(ctx, 10, 3)).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(1)))
 
-			outValue, ok := mem.ReadUint64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			outValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(outValue).To(Equal(uint64(13))) // Should be 10 + 3
 		})
 
@@ -1106,9 +1110,9 @@ var _ = Describe("Compiler", func() {
 			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 			Expect(mod.ExportedFunction("split").Call(ctx, 7)).To(BeEmpty())
 			mem := mod.Memory()
-			Expect(MustBeOk(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
-			Expect(MustBeOk(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
-			Expect(MustBeOk(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
+			Expect(MustBeOK(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
 		It("Should reject a named output that holds a series", func(ctx SpecContext) {
@@ -1135,11 +1139,9 @@ var _ = Describe("Compiler", func() {
 			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 			MustSucceed(mod.ExportedFunction("sum").Call(ctx, 10, 3))
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(1)))
-			outValue, ok := mem.ReadUint64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			outValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(outValue).To(Equal(uint64(13)))
 		})
 
@@ -1155,14 +1157,11 @@ var _ = Describe("Compiler", func() {
 			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
 			MustSucceed(mod.ExportedFunction("sum").Call(ctx, 10, 3))
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(3)))
-			outValue, ok := mem.ReadUint64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			outValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(outValue).To(Equal(uint64(13)))
-			twiceValue, ok := mem.ReadUint64Le(0x1010)
-			Expect(ok).To(BeTrue())
+			twiceValue := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(twiceValue).To(Equal(uint64(26)))
 		})
 
@@ -1188,24 +1187,20 @@ var _ = Describe("Compiler", func() {
 			// Read memory to check outputs
 			// Memory layout: [dirty_flags:i64][high:i64][low:i64]
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(1))) // Bit 0 set (high output)
 
-			highValue, ok := mem.ReadUint64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			highValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(highValue).To(Equal(uint64(75)))
 
 			// Call with value <= 50 - should set low output
 			results = MustSucceed(classifier.Call(ctx, 25))
 			Expect(results).To(BeEmpty())
 
-			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags = MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(2))) // Bit 1 set (low output)
 
-			lowValue, ok := mem.ReadUint64Le(0x1010)
-			Expect(ok).To(BeTrue())
+			lowValue := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(lowValue).To(Equal(uint64(25)))
 		})
 
@@ -1232,32 +1227,27 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags & 1).To(Equal(uint64(1))) // sum set
 			Expect(dirtyFlags & 2).To(Equal(uint64(2))) // diff set
 			Expect(dirtyFlags & 4).To(Equal(uint64(0))) // both not set
 
-			sumValue, ok := mem.ReadUint64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			sumValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(sumValue).To(Equal(uint64(13)))
 
-			diffValue, ok := mem.ReadUint64Le(0x1010)
-			Expect(ok).To(BeTrue())
+			diffValue := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(diffValue).To(Equal(uint64(7)))
 
 			// Test x == y case
 			results = MustSucceed(router.Call(ctx, 5, 5))
 			Expect(results).To(BeEmpty())
 
-			dirtyFlags, ok = mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags = MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags & 1).To(Equal(uint64(1))) // sum set
 			Expect(dirtyFlags & 2).To(Equal(uint64(0))) // diff not set
 			Expect(dirtyFlags & 4).To(Equal(uint64(4))) // both set
 
-			bothValue, ok := mem.ReadUint64Le(0x1018)
-			Expect(ok).To(BeTrue())
+			bothValue := MustBeOK(mem.ReadUint64Le(0x1018))
 			Expect(bothValue).To(Equal(uint64(10)))
 		})
 
@@ -1278,21 +1268,17 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags, ok := mem.ReadUint64Le(0x1000)
-			Expect(ok).To(BeTrue())
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(7))) // All 3 outputs set (bits 0,1,2)
 
 			// Memory layout: [dirty_flags:i64][asFloat:f64][asInt:i32][original:i64]
-			floatValue, ok := mem.ReadFloat64Le(0x1008)
-			Expect(ok).To(BeTrue())
+			floatValue := MustBeOK(mem.ReadFloat64Le(0x1008))
 			Expect(floatValue).To(BeNumerically("~", 3.14, 0.01))
 
-			intValue, ok := mem.ReadUint32Le(0x1010)
-			Expect(ok).To(BeTrue())
+			intValue := MustBeOK(mem.ReadUint32Le(0x1010))
 			Expect(intValue).To(Equal(uint32(42)))
 
-			originalValue, ok := mem.ReadUint64Le(0x1014)
-			Expect(ok).To(BeTrue())
+			originalValue := MustBeOK(mem.ReadUint64Le(0x1014))
 			Expect(originalValue).To(Equal(uint64(100)))
 		})
 
@@ -1311,11 +1297,11 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(BeEmpty())
 
 			mem := mod.Memory()
-			dirtyFlags := MustBeOk(mem.ReadUint64Le(0x1000))
+			dirtyFlags := MustBeOK(mem.ReadUint64Le(0x1000))
 			Expect(dirtyFlags).To(Equal(uint64(3))) // Both outputs set (bits 0,1)
-			quotient := MustBeOk(mem.ReadUint64Le(0x1008))
+			quotient := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(quotient).To(Equal(uint64(3)))
-			remainder := MustBeOk(mem.ReadUint64Le(0x1010))
+			remainder := MustBeOK(mem.ReadUint64Le(0x1010))
 			Expect(remainder).To(Equal(uint64(2)))
 		})
 		It(
@@ -3039,11 +3025,11 @@ var _ = Describe("Compiler", func() {
 				)
 				switch outType {
 				case "u8":
-					actual = int64(MustBeOk(mem.ReadByte(offset)))
+					actual = int64(MustBeOK(mem.ReadByte(offset)))
 				case "u16":
-					actual = int64(MustBeOk(mem.ReadUint16Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint16Le(offset)))
 				default:
-					actual = int64(MustBeOk(mem.ReadUint64Le(offset)))
+					actual = int64(MustBeOK(mem.ReadUint64Le(offset)))
 				}
 				Expect(actual).To(Equal(expected))
 			},
@@ -3787,6 +3773,12 @@ var _ = Describe("Compiler", func() {
 			}`, float64(-2.0)),
 		)
 
+		It("Should give the length of a series literal", func(ctx SpecContext) {
+			expectBody(ctx, `{
+				return len([1, 2, 3])
+			}`, int64(3))
+		})
+
 		DescribeTable("index wider than an i32",
 			expectBody,
 			Entry("len index", `{
@@ -4086,8 +4078,7 @@ var _ = Describe("Compiler", func() {
 			Expect(results).To(HaveLen(1))
 			handle := uint32(results[0])
 			Expect(handle).To(BeNumerically(">", 0))
-			str, ok := strState.Get(handle)
-			Expect(ok).To(BeTrue())
+			str := MustBeOK(strState.Get(handle))
 			Expect(str).To(Equal("hello world"))
 		})
 
@@ -4437,6 +4428,19 @@ var _ = Describe("Compiler", func() {
 	})
 
 	Describe("Function Calls", func() {
+		It("Should call a declared function named len", func(ctx SpecContext) {
+			output := MustSucceed(compile(ctx, `
+			func len(x i64) i64 {
+				return x * 2
+			}
+
+			func main() i64 {
+				return len(21)
+			}
+			`))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
+		})
+
 		It("Should call another function and return its result", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func add() {a i64, b i64} i64 {
@@ -5111,8 +5115,7 @@ var _ = Describe("Compiler", func() {
 				Expect(results).To(HaveLen(1))
 				handle := uint32(results[0])
 				Expect(handle).To(BeNumerically(">", 0))
-				str, ok := strState.Get(handle)
-				Expect(ok).To(BeTrue())
+				str := MustBeOK(strState.Get(handle))
 				Expect(str).To(Equal(expected))
 			},
 			Entry("with a single literal placeholder", `f"v={42}"`, "v=42"),
@@ -5192,8 +5195,7 @@ var _ = Describe("Compiler", func() {
 				synth := mod.ExportedFunction("expression_1")
 				Expect(synth).ToNot(BeNil())
 				handle := uint32(MustSucceed(synth.Call(ctx))[0])
-				str, ok := strState.Get(handle)
-				Expect(ok).To(BeTrue())
+				str := MustBeOK(strState.Get(handle))
 				Expect(str).To(Equal("v=3.5"))
 			},
 		)
@@ -5830,7 +5832,7 @@ var _ = Describe("Compiler", func() {
 		strOf := func(results []uint64) string {
 			GinkgoHelper()
 			Expect(results).To(HaveLen(1))
-			return MustBeOk(strState.Get(uint32(results[0])))
+			return MustBeOK(strState.Get(uint32(results[0])))
 		}
 
 		It("Should format the cycle timestamp into a str local", func(ctx SpecContext) {

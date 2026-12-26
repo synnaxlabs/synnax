@@ -84,7 +84,7 @@ var _ = Describe("Writer open against stored types", func() {
 		)).
 			Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("index channel must be of type timestamp")),
+			MatchError(ContainSubstring("writer clock must be of type timestamp")),
 		))
 	})
 })

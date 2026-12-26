@@ -122,6 +122,24 @@ var _ = Describe("Read", func() {
 		Expect(labelKeys(res)).To(Equal([]label.Key{labels[1].Key}))
 	})
 
+	It("Should pass retrieve the rights of the subject", func(ctx SpecContext) {
+		u := newUser(ctx)
+		labels := createLabels(ctx, 2)
+		seen, hidden := labels[0].ResourceID(), labels[1].ResourceID()
+		grant(ctx, u, access.ActionRetrieve, seen)
+		Expect(bind.Read(
+			binder,
+			func(_ context.Context, snap bind.Snapshot, _ string) ([]bool, error) {
+				rights := snap.Rights()
+				return []bool{
+					rights.Allows(access.ActionRetrieve, seen),
+					rights.Allows(access.ActionUpdate, seen),
+					rights.Allows(access.ActionRetrieve, hidden),
+				}, nil
+			},
+		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false, false}))
+	})
+
 	It("Should fill the limit with the matches that the subject can retrieve", func(
 		ctx SpecContext,
 	) {

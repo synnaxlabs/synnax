@@ -113,4 +113,12 @@ std::pair<Series, errors::Error> convert(const Series &s, const DataType &dt) {
     });
     return out;
 }
+
+bool truncates(const DataType &from, const DataType &to) {
+    if (from != FLOAT32_T && from != FLOAT64_T) return false;
+    if (to == BOOLEAN_T) return false;
+    bool integer = false;
+    details::with_number(to, [&]<typename T>() { integer = std::is_integral_v<T>; });
+    return integer;
+}
 }

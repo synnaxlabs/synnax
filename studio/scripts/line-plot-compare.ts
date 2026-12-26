@@ -48,15 +48,9 @@ const pressure = (t: number, peak: number, delay: number): number => {
 export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
-    const time = await client.channels.create({
-      name: "hotfire_time",
-      isIndex: true,
-      dataType: "timestamp",
-    });
     const data = await client.channels.create({
       name: CHANNEL,
       dataType: "float32",
-      index: time.key,
     });
     const now = TimeStamp.now();
     // One write at a time: concurrent writers to the same channels conflict.
@@ -69,7 +63,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
         times[i] = BigInt(start.add(PERIOD.mult(i)).valueOf());
         values[i] = pressure(i * PERIOD.seconds, peak, delay);
       }
-      await client.write(start, { [time.key]: times, [data.key]: values });
+      await client.write(start, { time: times, [data.key]: values });
       created.push({
         name,
         timeRange: new TimeRange(start, start.add(PERIOD.mult(SAMPLES))),

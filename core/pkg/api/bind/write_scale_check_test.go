@@ -57,6 +57,7 @@ var _ = Describe("Write and large records", func() {
 				},
 			)
 			timed := func(f func() error) time.Duration {
+				GinkgoHelper()
 				start := time.Now()
 				Expect(f()).To(Succeed())
 				return time.Since(start)

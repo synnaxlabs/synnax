@@ -26,12 +26,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// HostKey is the key of the host node. Channels leased to it get their keys from
-	// its counter.
+	// HostKey is the key of the host node. Its counters give the keys.
 	//
 	// [REQUIRED]
 	HostKey node.Key
-	// KV is the key-value store used to back the local-key counters.
+	// KV is the key-value store used to back the key counters.
 	//
 	// [REQUIRED]
 	KV kv.ReadWriter
@@ -53,13 +52,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// Service is the distribution-layer channel allocator. It assigns local channel keys,
-// and the clock keys that a ClockLease gives.
+// Service is the distribution-layer channel allocator. It assigns channel keys, and the
+// clock keys that a ClockLease gives.
 type Service struct {
-	cfg           ServiceConfig
+	cfg ServiceConfig
+	// leasedCounter counts the keys that a Core of v0.62 or older gave to the channels
+	// of the host. It gives no new key.
 	leasedCounter *counter
 	freeCounter   *counter
-	clockCounter  *counter
+	// keyCounter gives the key of each new channel that is not free, and of each clock.
+	keyCounter *counter
 }
 
 // NewService opens the distribution-layer channel service.
@@ -85,7 +87,7 @@ func NewService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if s.freeCounter, err = newLocalCounter(ctx, cfg.KV, freeCounterKey); err != nil {
 		return nil, err
 	}
-	if s.clockCounter, err = newClockCounter(ctx, cfg.KV, cfg.HostKey); err != nil {
+	if s.keyCounter, err = newKeyCounter(ctx, cfg.KV, cfg.HostKey); err != nil {
 		return nil, err
 	}
 	return s, nil

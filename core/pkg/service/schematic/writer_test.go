@@ -1016,19 +1016,6 @@ var _ = Describe("Writer", func() {
 				Expect(retrieve(ctx)).
 					To(Equal(schematic.ReadoutConfig{Hidden: new(false)}))
 			})
-
-			It("Should store the side and clear it", func(ctx SpecContext) {
-				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
-					set("orientation", "right"),
-				})).To(Succeed())
-				right := spatial.OuterLocationRight
-				Expect(retrieve(ctx)).
-					To(Equal(schematic.ReadoutConfig{Orientation: &right}))
-				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
-					set("orientation", nil),
-				})).To(Succeed())
-				Expect(retrieve(ctx)).To(BeZero())
-			})
 		})
 
 		It("Should set one end of the bounds of a stored matcher", func(

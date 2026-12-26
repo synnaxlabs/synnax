@@ -27,9 +27,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// rsaKeySize keeps generation fast; these specs exercise encoding, not key strength.
-const rsaKeySize = 1024
-
 var _ = Describe("PEM", func() {
 	Describe("Private keys", func() {
 		DescribeTable("should round trip through PEM",
@@ -43,7 +40,7 @@ var _ = Describe("PEM", func() {
 				Expect(signer.Public()).To(Equal(key.Public()))
 			},
 			Entry("RSA", func() crypto.Signer {
-				return MustSucceed(rsa.GenerateKey(rand.Reader, rsaKeySize))
+				return MustSucceed(rsa.GenerateKey(rand.Reader, 2048))
 			}, "RSA PRIVATE KEY"),
 			Entry("ECDSA", func() crypto.Signer {
 				return MustSucceed(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))

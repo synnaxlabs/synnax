@@ -37,53 +37,28 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
-# Create an index channel for state feedback timestamps. Each command channel gets
-# its own index below, so a writer can command one channel at a time.
-labjack_state_time = client.channels.create(
-    name="labjack_state_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create command and state channels for analog output (DAC0)
-dac0_cmd_time = client.channels.create(
-    name="dac0_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 dac0_cmd = client.channels.create(
     name="dac0_cmd",
-    index=dac0_cmd_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 dac0_state = client.channels.create(
     name="dac0_state",
-    index=labjack_state_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 # Create command and state channels for digital output (FIO4)
-fio4_cmd_time = client.channels.create(
-    name="fio4_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 fio4_cmd = client.channels.create(
     name="fio4_cmd",
-    index=fio4_cmd_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 fio4_state = client.channels.create(
     name="fio4_state",
-    index=labjack_state_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
@@ -133,12 +108,7 @@ try:
         # Open a writer to send commands
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[
-                dac0_cmd_time.key,
-                dac0_cmd.key,
-                fio4_cmd_time.key,
-                fio4_cmd.key,
-            ],
+            channels=[dac0_cmd.name, fio4_cmd.name],
             enable_auto_commit=True,
         ) as writer:
             # Write test commands
@@ -155,14 +125,12 @@ try:
                     f"{i + 1:<8} {dac0_val:>12.2f} {'HIGH' if fio4_val else 'LOW':>12}"
                 )
 
-                # Write all commands with timestamp
-                now = sy.Timestamp.now()
+                # Write all the commands with one time
                 writer.write(
                     {
-                        dac0_cmd_time.key: now,
-                        fio4_cmd_time.key: now,
-                        dac0_cmd.key: dac0_val,
-                        fio4_cmd.key: fio4_val,
+                        "time": sy.Timestamp.now(),
+                        dac0_cmd.name: dac0_val,
+                        fio4_cmd.name: fio4_val,
                     }
                 )
                 writer.commit()

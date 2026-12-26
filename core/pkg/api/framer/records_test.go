@@ -159,6 +159,7 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newColor := func() color.Named {
+		GinkgoHelper()
 		return color.Named{
 			Key:   uuid.New(),
 			Name:  "change-channel",
@@ -490,7 +491,7 @@ var _ = Describe("Change channels", func() {
 			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
 		tsk := task.Task{
-			Rack:   rk.Key,
+			Rack:   new(rk.Key),
 			Name:   "deployed",
 			Type:   arc.TaskType,
 			Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},

@@ -10,14 +10,10 @@
 from uuid import uuid4
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import kafka
 from tests.driver.kafka_task import KafkaCase, create_target, create_topic
-from tests.driver.task import (
-    assert_create_refused,
-    assert_start_rejected,
-    create_channel,
-    create_index,
-)
+from tests.driver.task import assert_create_refused, assert_start_rejected
 
 
 def assert_text(label: str, text: str, expected: str) -> None:
@@ -36,13 +32,11 @@ class KafkaInvalidConfig(KafkaCase):
 
     def test_no_enabled_targets(self) -> None:
         self.log("Testing: No enabled targets")
-        idx = create_index(self.client, "kafka_inv_targets_time")
         cmd = create_channel(
             self.client,
             name="kafka_inv_targets_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         target = create_target(
             self.client,
             topic="plant.invalid.set",
@@ -64,13 +58,11 @@ class KafkaInvalidConfig(KafkaCase):
 
     def test_bad_icd_binding(self) -> None:
         self.log("Testing: A binding to a field that the message does not hold")
-        idx = create_index(self.client, "kafka_inv_binding_time")
         ch = create_channel(
             self.client,
             name="kafka_inv_binding_value",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         topic = create_topic(
             self.client,
             topic="plant.sensors",

@@ -9,22 +9,22 @@
 
 import {
   binary,
+  type destructor,
   disposable,
-  scheduler,
   type Size,
   TimeRange,
   TimeStamp,
-  unique,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { isConnectionError, UnexpectedError } from "@/errors";
+import { UnexpectedError } from "@/errors";
 import { join } from "@/framer/cache/join";
 import { reader } from "@/framer/cache/reader";
 import { store } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { Handle } from "@/framer/cache/subscription";
 import { tile } from "@/framer/cache/tile";
+import { video } from "@/framer/cache/video";
 import type { Frame } from "@/framer/frame";
 import { HardenedStreamer } from "@/framer/hardened";
 import type { StreamOpener } from "@/framer/streamer";
@@ -33,10 +33,16 @@ import { historyChangeZ } from "@/framer/types.gen";
 
 /**
  * Reads the newest count stored samples of each channel in the time range. The frame
- * holds the time of each clock that its series name, as a client read does.
+ * holds the time of each clock that its series name, as a client read does. With
+ * contiguous, the Core can number the samples of a calculation anew in the frame.
  */
 export interface RemoteLatestReader {
-  (keys: channel.Key[], count: number, tr: TimeRange): Promise<Frame>;
+  (
+    keys: channel.Key[],
+    count: number,
+    tr: TimeRange,
+    contiguous?: boolean,
+  ): Promise<Frame>;
 }
 
 // The channel the Core publishes history changes on.
@@ -49,9 +55,8 @@ interface SampleQuery {
   count: number;
   tr: TimeRange;
   earliest: boolean;
+  contiguous?: boolean;
 }
-
-type SampleEntry = scheduler.BatcherEntry<SampleQuery, Frame>;
 
 /** Props for {@link Feed}, including the transport it reads and streams through. */
 export interface FeedProps
@@ -100,7 +105,8 @@ export interface FeedOptions extends Omit<
 /**
  * Cached access to channel telemetry through subscriptions. Subscriptions share one
  * frame stream and batched historical reads, cached in raw and reduced blocks under one
- * byte budget. Each video channel of a subscription has a stream of its own.
+ * byte budget. Each live video channel of a subscription has a stream of its own, and
+ * recorded video has a cache of its own.
  */
 export class Feed {
   declare [Symbol.asyncDispose]: () => Promise<void>;
@@ -111,11 +117,14 @@ export class Feed {
   private readonly reader: reader.Reader;
   private readonly streamer: cacheStreamer.Multiplexed;
   private readonly tiles: tile.Reader;
+  private readonly pairs: reader.Reduced;
+  private readonly reduced: reader.Reduced;
+  private readonly recordings: video.Recordings;
   private readonly store: store.Store;
   private readonly openStreamer: cacheStreamer.HardenedOpener;
   private readonly joins: join.Joins;
   private readonly joiner: join.Joiner;
-  private readonly samples: scheduler.Batcher<SampleQuery, Frame>;
+  private readonly samples: reader.Shared<SampleQuery>;
   private readonly props: FeedProps;
   private readonly handles = new Set<Handle>();
   // listening is true once a subscription asked for the history changes, and signals
@@ -155,13 +164,20 @@ export class Feed {
       fetchTimeout,
       now,
     });
-    this.tiles = new tile.Reader({
+    const reducedProps = { readRemote, batchDebounce, fetchTimeout };
+    this.reduced = reader.createReduced(reducedProps);
+    this.pairs = reader.createReduced({ ...reducedProps, paired: true });
+    this.tiles = new tile.Reader({ reduced: this.pairs, store: this.store, now });
+    this.recordings = new video.Recordings({
       readRemote,
-      store: this.store,
-      batchDebounce,
+      retrieveChannels,
       fetchTimeout,
       now,
+      node,
+      instrumentation: instrumentation?.child("recordings"),
     });
+    // A history change, or a stream that can miss one, also outdates the recordings.
+    this.store.onInvalidate((ch, tr) => this.recordings.store.invalidate(ch, tr));
     this.openStreamer = async (config, { onReopen, onDrop, onMissed, signal }) => {
       const streamer = new HardenedStreamer(
         openStreamer,
@@ -188,42 +204,15 @@ export class Feed {
       now: this.now,
       breaker,
     });
-    this.samples = new scheduler.Batcher({
-      interval: batchDebounce ?? reader.DEFAULT_BATCH_DEBOUNCE,
-      exec: async (entries) => {
-        // Requests of one end, count, and range share one read.
-        const groups = Map.groupBy(
-          entries,
-          ({ req: { earliest, count, tr } }) =>
-            `${earliest}/${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
-        );
-        await Promise.all(
-          [...groups.values()].map(async (group) => await this.fetchSamples(group)),
-        );
-      },
+    this.samples = new reader.Shared({
+      batchDebounce,
+      id: ({ earliest, contiguous = false, count, tr }) =>
+        `${earliest}/${contiguous}/${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
+      read: async ({ earliest, contiguous, count, tr }, keys) =>
+        earliest
+          ? await props.readEarliest(keys, count, tr)
+          : await props.readLatest(keys, count, tr, contiguous),
     });
-  }
-
-  // Never throws: every outcome settles the entries, which share an end, a count, and a
-  // range.
-  private async fetchSamples(entries: SampleEntry[]): Promise<void> {
-    const { earliest, count, tr } = entries[0].req;
-    try {
-      const keys = unique.unique(entries.flatMap(({ req }) => req.keys));
-      const frame = earliest
-        ? await this.props.readEarliest(keys, count, tr)
-        : await this.props.readLatest(keys, count, tr);
-      entries.forEach(({ resolve }) => resolve(frame));
-    } catch (e) {
-      const byKeys = Map.groupBy(entries, ({ req }) => req.keys.join());
-      // One channel's error fails a read of several, so each request reads again alone
-      // and gets its own result.
-      if (byKeys.size > 1 && !isConnectionError(e))
-        await Promise.all(
-          [...byKeys.values()].map(async (group) => await this.fetchSamples(group)),
-        );
-      else entries.forEach(({ reject }) => reject(e));
-    }
   }
 
   private get now(): () => TimeStamp {
@@ -249,8 +238,8 @@ export class Feed {
    * Subscribes to the channels of the request. The subscription reads and streams in
    * the background, and reports failures as statuses of its snapshots.
    * @throws {UnexpectedError} if the feed has been closed.
-   * @throws {ValidationError} if the count of a points limit is not finite or is
-   * negative.
+   * @throws {ValidationError} if the count of a points limit is below 1, that of a plot
+   * limit is negative, or either is not finite.
    */
   subscribe(request: SubscribeRequest): Subscription {
     if (this.closed) throw new UnexpectedError("telemetry feed is closed");
@@ -261,14 +250,16 @@ export class Feed {
         joins: this.joins,
         reader: this.reader,
         tiles: this.tiles,
+        reduced: this.reduced,
+        recordings: this.recordings,
         streamer: this.streamer,
         openStreamer: this.openStreamer,
         joiner: this.joiner,
         retrieveChannels: this.props.retrieveChannels,
-        readLatest: async (keys, count, tr) =>
-          await this.samples.enqueue({ keys, count, tr, earliest: false }),
+        readLatest: async (keys, count, tr, contiguous) =>
+          await this.samples.read({ keys, count, tr, earliest: false, contiguous }),
         readEarliest: async (keys, count, tr) =>
-          await this.samples.enqueue({ keys, count, tr, earliest: true }),
+          await this.samples.read({ keys, count, tr, earliest: true }),
         now: this.now,
         breaker: this.props.breaker,
         onClose: () => this.handles.delete(handle),
@@ -278,6 +269,21 @@ export class Feed {
     );
     this.handles.add(handle);
     return handle;
+  }
+
+  /**
+   * Calls handler when stored samples of the channel changed: a delete, a write before
+   * its newest samples, or a reconnect that can have missed one of them. New samples at
+   * the end do not call it.
+   * @returns a destructor that removes the handler.
+   * @throws {UnexpectedError} if the feed has been closed.
+   */
+  onHistoryChange(key: channel.Key, handler: () => void): destructor.Destructor {
+    if (this.closed) throw new UnexpectedError("telemetry feed is closed");
+    if (!this.listening) void this.listen();
+    return this.store.onInvalidate((ch, _, missed) => {
+      if (!missed && (ch == null || ch === key)) handler();
+    });
   }
 
   // Streams the history changes, which drop the cached samples they name. A failure to
@@ -316,13 +322,15 @@ export class Feed {
     if (this.closed) return;
     this.closed = true;
     this.handles.forEach((h) => h.close());
-    this.samples.close(new UnexpectedError("telemetry feed is closed"));
+    this.samples.close();
     this.joiner.close();
     this.signals?.close();
     this.signals = null;
     await this.streamer.close();
     await this.reader.close();
-    this.tiles.close();
+    this.reduced.close();
+    this.pairs.close();
+    await this.recordings.close();
     this.joins.close();
     this.store.close();
   }

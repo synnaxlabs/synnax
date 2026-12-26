@@ -22,6 +22,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 )
 
 // MigrationsConfig configures the stored-task migration chain.
@@ -63,6 +64,7 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 				Configs: cfg.Configs,
 			}),
 			v4.Migration,
+			v5.Migration,
 		},
 	)
 }

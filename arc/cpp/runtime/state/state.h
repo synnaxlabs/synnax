@@ -10,10 +10,12 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -22,13 +24,10 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
-#include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
-#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stateful/state.h"
 #include "arc/cpp/stl/strings/state.h"
@@ -49,25 +48,6 @@ struct Value {
     /// Zero means never written. Consumers compare it against what they last
     /// consumed; ordering across values is the program's true write order.
     uint64_t rev = 0;
-};
-
-using ChannelDigest = stl::channels::Digest;
-
-/// @brief returns the channels of each group that the compiler merged in prog.
-inline std::vector<std::vector<types::ChannelKey>> merged_groups(const ir::IR &prog) {
-    std::vector<std::vector<types::ChannelKey>> merged;
-    if (!prog.time_groups.has_value()) return merged;
-    merged.reserve(prog.time_groups->size());
-    for (const auto &g: *prog.time_groups)
-        merged.push_back(g.channels);
-    return merged;
-}
-
-struct Config {
-    ir::IR ir;
-    std::vector<ChannelDigest> channels;
-    /// @brief the groups of the outputs of the program.
-    std::vector<stl::channels::Group> groups;
 };
 
 class State;
@@ -107,7 +87,6 @@ class Node {
     friend class State;
     State &state;
     std::vector<ir::Edge> inputs;
-    std::vector<ir::Handle> outputs;
     std::vector<size_t> input_source_idx;
     std::vector<size_t> output_idx;
 
@@ -158,7 +137,6 @@ class Node {
     Node(
         State &state,
         std::vector<ir::Edge> inputs,
-        std::vector<ir::Handle> outputs,
         std::vector<size_t> input_source_idx,
         std::vector<size_t> output_idx,
         std::vector<InputEntry> accumulated,
@@ -171,7 +149,6 @@ class Node {
     ):
         state(state),
         inputs(std::move(inputs)),
-        outputs(std::move(outputs)),
         input_source_idx(std::move(input_source_idx)),
         output_idx(std::move(output_idx)),
         accumulated(std::move(accumulated)),
@@ -248,22 +225,6 @@ public:
     /// @brief overwrites the output's time series with a single sample of the cycle
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
     void stamp_cycle(x::telem::Timestamp now, size_t output_idx) const;
-
-    /// @brief returns the buffered reads of a channel: its data series, the time series
-    /// of each clock they carry, and the ingest number of the first data series.
-    [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
-
-    /// Writes data and time series to a channel buffer, with data converted to the
-    /// data type of the channel. Returns the error of data that does not convert.
-    [[nodiscard]] x::errors::Error
-    write_series(types::ChannelKey key, const Series &data, const Series &time) const;
-
-    /// @brief returns and clears the error of the first body write that did not
-    /// convert to its channel's data type, or nil when every write converted.
-    [[nodiscard]] x::errors::Error take_write_error() const;
-
-    /// @brief returns the channel of key as errors name it.
-    [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
     /// @brief reports whether the cached output at the given 0-based
     /// ordinal is truthy. Out-of-range ordinals report false.
@@ -375,7 +336,7 @@ public:
 
 class State {
     friend class Node;
-    Config cfg;
+    ir::IR prog;
     std::vector<Value> values;
     std::unordered_map<ir::Handle, size_t> value_index;
     /// @brief counts writes across every output in the program. Every cycle
@@ -383,58 +344,41 @@ class State {
     /// new; this counter does.
     uint64_t rev = 0;
     /// @brief Per-module state slices.
-    std::shared_ptr<stl::channels::State> channel;
     std::shared_ptr<stl::strings::State> strings;
     std::shared_ptr<stl::series::State> series;
     std::shared_ptr<stl::stateful::Variables> vars;
-
-    /// @brief Callback for reporting warnings (e.g., data drops).
-    errors::Handler error_handler;
 
     /// @brief Buffered authority changes from set_authority nodes.
     std::vector<AuthorityChange> authority_changes;
 
     State(
-        Config cfg,
+        ir::IR prog,
         std::vector<Value> values,
         std::unordered_map<ir::Handle, size_t> value_index,
-        std::shared_ptr<stl::channels::State> channel,
         std::shared_ptr<stl::strings::State> strings,
         std::shared_ptr<stl::series::State> series,
-        std::shared_ptr<stl::stateful::Variables> vars,
-        errors::Handler error_handler
+        std::shared_ptr<stl::stateful::Variables> vars
     );
 
 public:
-    /// @brief opens the state of the program in cfg with new module state slices.
-    /// error_handler receives warnings, such as data drops.
+    /// @brief opens the state of prog with new module state slices.
     /// @returns the state, or a VALIDATION error when a node output has a type that
     /// holds no data type, such as the output of a flow over a bytes channel.
-    static std::pair<std::shared_ptr<State>, x::errors::Error>
-    open(const Config &cfg, errors::Handler error_handler = errors::noop_handler);
-    /// @brief opens the state of the program in cfg over the given module state slices.
+    static std::pair<std::shared_ptr<State>, x::errors::Error> open(const ir::IR &prog);
+    /// @brief opens the state of prog over the given module state slices.
     /// @returns the state, or a VALIDATION error when a node output has a type that
     /// holds no data type.
     static std::pair<std::shared_ptr<State>, x::errors::Error> open(
-        const Config &cfg,
-        std::shared_ptr<stl::channels::State> channel,
+        const ir::IR &prog,
         std::shared_ptr<stl::strings::State> strings,
         std::shared_ptr<stl::series::State> series,
-        std::shared_ptr<stl::stateful::Variables> vars,
-        errors::Handler error_handler = errors::noop_handler
+        std::shared_ptr<stl::stateful::Variables> vars
     );
     std::pair<Node, x::errors::Error> node(const std::string &key);
-    void ingest(const x::telem::Frame &frame);
-    /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
-    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
-    /// flush_into does not count the timestamps from now through last as supplied.
-    void set_reserved(x::telem::Timestamp last);
-    /// @brief flushes channel state directly into the provided frame, avoiding
-    /// intermediate allocations. A written group whose outputs supplied no timestamps
-    /// is stamped from the later of now and 1ns after its last timestamp. See
-    /// stl::channels::State::flush_into.
-    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
-    x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+
+    /// @brief drops the strings and series that the function bodies of a cycle made.
+    /// Call it after the writes of the cycle are flushed.
+    void clear_transients();
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

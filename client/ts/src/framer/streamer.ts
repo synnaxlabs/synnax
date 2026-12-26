@@ -16,7 +16,7 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import { WSStreamerCodec } from "@/framer/codec";
+import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
 
@@ -170,7 +170,7 @@ export const createStreamOpener =
   async (config) => {
     const cfg = zod.parse(streamerConfigZ, config, { label: "streamer config" });
     const adapter = await ReadAdapter.open(retrieveChannels, cfg.channels);
-    client = client.withCodec(new WSStreamerCodec(adapter.codec));
+    client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
     const onMissed =
       typeof config === "object" && "onMissed" in config ? config.onMissed : undefined;
@@ -285,7 +285,7 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)), true);
+      return this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
     }
   }
 

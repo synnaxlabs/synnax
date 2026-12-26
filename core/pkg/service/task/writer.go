@@ -97,12 +97,8 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return err
 	}
 	t.ConfigHash = record.Hash()
-	cfg := t.Config // Restored after the row write; rows do not store config.
 	providedStatus := t.Status
-	t.Config, t.Status = nil, nil
-	err = w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
-	t.Config = cfg
-	if err != nil {
+	if err = w.createRow(ctx, t); err != nil {
 		return err
 	}
 	if err = record.Write(ctx, w.tx); err != nil {
@@ -118,7 +114,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err != nil {
 		return err
 	}
-	if !rewritten && t.Rack != placed {
+	if !rewritten && !sameRack(t.Rack, placed) {
 		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
@@ -140,6 +136,15 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		NewCreateAction(CreatePayload{Task: *t}),
 	)
 	return nil
+}
+
+// createRow writes the row of t, which holds no config or status, and clears t.Status.
+func (w Writer) createRow(ctx context.Context, t *Task) error {
+	cfg := t.Config
+	t.Config, t.Status = nil, nil
+	err := w.table.NewCreate().Exclusive().Entry(t).Exec(ctx, w.tx)
+	t.Config = cfg
+	return err
 }
 
 // CreateMany creates the given tasks. It returns an error wrapping
@@ -209,7 +214,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
-		if next.Rack != placed {
+		if !sameRack(next.Rack, placed) {
 			computed = append(computed, NewSetAction(SetPayload{
 				Path:  []string{"rack"},
 				Value: next.Rack,
@@ -530,7 +535,7 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 	case 0:
 		return nil
 	case 1:
-		t.Rack = racks.Slice()[0]
+		t.Rack = new(racks.Slice()[0])
 		return nil
 	default:
 		return errors.Wrapf(
@@ -540,6 +545,14 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 			slices.Sorted(maps.Keys(racks)),
 		)
 	}
+}
+
+// sameRack reports whether a and b hold the same rack, or are both absent.
+func sameRack(a, b *rack.Key) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Delete deletes the task with the given key, its config record, and its associated

@@ -48,19 +48,7 @@ var _ = Describe("Calculation grants upgrade", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		}))
-		doubled := channelv1.Channel{
-			Name:        keys[0].Name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Expression:  "return 2",
-		}
-		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, &doubled)).To(Succeed())
+		doubled := storeCalculatedV1(ctx, n, "doubled", "return 2")
 		// v0.62 stores role and policy records, and their chains have run.
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
@@ -120,19 +108,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		}))
-		doubled := channelv1.Channel{
-			Name:        keys[0].Name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Expression:  "return 2",
-		}
-		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, &doubled)).To(Succeed())
+		doubled := storeCalculatedV1(ctx, n, "doubled", "return 2")
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   n.DB,
@@ -332,6 +308,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		ctx SpecContext,
 	) {
 		keyOn := func() (channel.Key, calculation.Key) {
+			GinkgoHelper()
 			var plain, doubled, windowed channelv1.Channel
 			n := openUpgraded(ctx, func(n testutil.Node) {
 				createV062Store(ctx, n, &plain, &doubled, &windowed)
@@ -351,24 +328,21 @@ var _ = Describe("Calculation records upgrade", func() {
 	) {
 		var windowed channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			windowed = channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return 3",
-				Operations: []channelv1.Operation{
-					{Type: channelv1.OperationTypeMin},
-					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
-					{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
+			windowed = storeCalculatedV1(
+				ctx,
+				n,
+				"windowed",
+				"return 3",
+				channelv1.Operation{Type: channelv1.OperationTypeMin},
+				channelv1.Operation{
+					Type:     channelv1.OperationTypeMax,
+					Duration: -telem.Second,
 				},
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-				Set(ctx, &windowed)).To(Succeed())
+				channelv1.Operation{
+					Type:     channelv1.OperationTypeAvg,
+					Duration: telem.Second,
+				},
+			)
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		c := calculationOf(ctx, n, l.Calculation, windowed.Key())
@@ -386,23 +360,14 @@ var _ = Describe("Calculation records upgrade", func() {
 	) {
 		var untyped channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "untyped", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			untyped = channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return 3",
-				Operations: []channelv1.Operation{
-					{Duration: telem.Second},
-					{Type: channelv1.OperationTypeMax},
-				},
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-				Set(ctx, &untyped)).To(Succeed())
+			untyped = storeCalculatedV1(
+				ctx,
+				n,
+				"untyped",
+				"return 3",
+				channelv1.Operation{Duration: telem.Second},
+				channelv1.Operation{Type: channelv1.OperationTypeMax},
+			)
 		})
 
 		l := MustOpenContext(layer.Open(ctx, n))
@@ -438,7 +403,6 @@ var _ = Describe("Calculation records upgrade", func() {
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			output := storedChannel(ctx, n, l.Channel, doubled.Key())
-			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(telem.Float32T))
 			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
 				To(Equal("return plain * 2"))
@@ -463,7 +427,6 @@ var _ = Describe("Calculation records upgrade", func() {
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
 			output := storedChannel(ctx, n, l.Channel, doubled.Key())
-			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(telem.Float32T))
 			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
 				To(Equal("return plain * 2"))
@@ -485,11 +448,10 @@ var _ = Describe("Calculation records upgrade", func() {
 				})
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).Index()).
-				To(BeZero())
-			kept := storedChannel(ctx, n, l.Channel, orphan.Key())
-			Expect(kept.Name).To(Equal("doubled_time"))
-			Expect(kept.IsIndex).To(BeTrue())
+			// It has no samples and no use, so the upgrade deletes it.
+			Expect(MustSucceed(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(orphan.Key())).
+				Exists(ctx, n.DB))).To(BeFalse())
 		})
 
 		It("Should keep no index when a channel that is not an index holds its name",
@@ -503,12 +465,11 @@ var _ = Describe("Calculation records upgrade", func() {
 					})
 				})
 				l := MustOpenContext(layer.Open(ctx, n))
-				Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).LocalIndex).
-					To(BeZero())
-				Expect(storedChannel(ctx, n, l.Channel, holder.Key()).IsIndex).
-					To(BeFalse())
-				Expect(storedChannel(ctx, n, l.Channel, windowed.Key()).LocalIndex).
-					To(BeZero())
+				kept := storedChannel(ctx, n, l.Channel, holder.Key())
+				Expect(kept.Name).To(Equal("doubled_time"))
+				Expect(kept.DataType).To(Equal(telem.Float32T))
+				Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+					To(Equal("return plain * 2"))
 			},
 		)
 
@@ -523,8 +484,8 @@ var _ = Describe("Calculation records upgrade", func() {
 				})
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
-			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).LocalIndex).
-				To(BeZero())
+			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).Name).
+				To(Equal("untyped"))
 			Expect(l.Channel.NewRetrieve().
 				Where(channel.MatchNames("untyped_time")).
 				Exists(ctx, n.DB)).To(BeFalse())
@@ -533,7 +494,7 @@ var _ = Describe("Calculation records upgrade", func() {
 })
 
 var _ = Describe("Calculation primaries upgrade", func() {
-	It("Should pick a primary for each calculation that the upgrade builds", func(
+	It("Should name no primary in a calculation that the upgrade builds", func(
 		ctx SpecContext,
 	) {
 		var plain, doubled, windowed channelv1.Channel
@@ -542,13 +503,13 @@ var _ = Describe("Calculation primaries upgrade", func() {
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Primary).
-			To(Equal(new(plain.Key())))
+			To(BeNil())
 		Expect(calculationOf(ctx, n, l.Calculation, windowed.Key()).Primary).
 			To(BeNil())
 	})
 
-	It("Should keep no primary for a calculation whose expression does not "+
-		"analyze, and pick one at its next save", func(ctx SpecContext) {
+	It("Should name no primary in a calculation whose expression does not analyze, "+
+		"nor at its next save", func(ctx SpecContext) {
 		var plain, doubled, windowed, broken channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
@@ -571,35 +532,32 @@ var _ = Describe("Calculation primaries upgrade", func() {
 			)
 			return err
 		})).To(Succeed())
-		Expect(calculationOf(ctx, n, l.Calculation, broken.Key()).Primary).
-			To(Equal(new(plain.Key())))
+		c = calculationOf(ctx, n, l.Calculation, broken.Key())
+		Expect(c.Expression).To(Equal("return plain * 3"))
+		Expect(c.Primary).To(BeNil())
 	})
 
-	It("Should count an input that fails to read as having no stored data", func(
-		ctx SpecContext,
-	) {
-		var plain, doubled, windowed, ghost, reader channelv1.Channel
+	It("Should delete the time channel of a calculation when an input fails to "+
+		"read", func(ctx SpecContext) {
+		var plain, doubled, windowed, ghost, reader, readerTime channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
 			// The records of ghost and its index have no storage channels, so a read of
 			// the index fails.
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "ghost_time", IsIndex: true},
-				{Name: "ghost"},
-			}))
+			indexKey, dataKey := hostKeyV062(n, 1), hostKeyV062(n, 2)
 			index := channelv1.Channel{
 				Name:        "ghost_time",
-				Leaseholder: keys[0].Leaseholder,
-				LocalKey:    keys[0].LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Leaseholder: indexKey.Lease(),
+				LocalKey:    indexKey.LocalKey(),
+				LocalIndex:  indexKey.LocalKey(),
 				IsIndex:     true,
 				DataType:    telem.TimestampT,
 			}
 			ghost = channelv1.Channel{
 				Name:        "ghost",
-				Leaseholder: keys[1].Leaseholder,
-				LocalKey:    keys[1].LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Leaseholder: dataKey.Lease(),
+				LocalKey:    dataKey.LocalKey(),
+				LocalIndex:  indexKey.LocalKey(),
 				DataType:    telem.Float32T,
 			}
 			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
@@ -609,10 +567,21 @@ var _ = Describe("Calculation primaries upgrade", func() {
 				DataType:   telem.Float32T,
 				Expression: "return plain + ghost",
 			})
+			readerTime = createV062Channel(ctx, n, channelv1.Channel{
+				Name:     "reader_time",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			})
+			reader.LocalIndex = readerTime.LocalKey
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &reader)).To(Succeed())
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(calculationOf(ctx, n, l.Calculation, reader.Key()).Primary).
-			To(Equal(new(ghost.Key())))
+			To(BeNil())
+		Expect(MustSucceed(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(readerTime.Key())).
+			Exists(ctx, n.DB))).To(BeFalse())
 	})
 })
 
@@ -641,15 +610,16 @@ func createV062Channel(
 ) channelv1.Channel {
 	GinkgoHelper()
 	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-		Name:        ch.Name,
-		Leaseholder: node.KeyFree,
-		Virtual:     true,
-		IsIndex:     ch.IsIndex,
+		Name:    ch.Name,
+		RawKey:  distchannel.FreeKey,
+		Virtual: true,
 	}}))
 	ch.Leaseholder = node.KeyFree
 	ch.Virtual = true
-	ch.LocalKey = keys[0].LocalKey
-	ch.LocalIndex = keys[0].LocalIndex
+	ch.LocalKey = keys[0].Key().LocalKey()
+	if ch.IsIndex {
+		ch.LocalIndex = ch.LocalKey
+	}
 	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).Set(ctx, &ch)).
 		To(Succeed())
 	return ch
@@ -670,15 +640,15 @@ func createV062Store(
 	GinkgoHelper()
 	// v0.62 stores channel v1 records, under keys that its counter issued.
 	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-		{Name: "plain", Leaseholder: node.KeyFree, Virtual: true},
-		{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
+		{Name: "plain", RawKey: distchannel.FreeKey, Virtual: true},
+		{Name: "doubled", RawKey: distchannel.FreeKey, Virtual: true},
+		{Name: "windowed", RawKey: distchannel.FreeKey, Virtual: true},
 	}))
 	virtual := func(i int) channelv1.Channel {
 		return channelv1.Channel{
 			Name:        keys[i].Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    keys[i].LocalKey,
+			LocalKey:    keys[i].Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
@@ -707,4 +677,31 @@ func createV062Store(
 	}
 	Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(ctx, &owned)).
 		To(Succeed())
+}
+
+// storeCalculatedV1 stores the record of a free virtual float32 channel named name
+// with expression and operations, as v0.62 stores a calculated channel, under a key
+// that the counter of n issues. It returns the record.
+func storeCalculatedV1(
+	ctx context.Context,
+	n testutil.Node,
+	name, expression string,
+	operations ...channelv1.Operation,
+) channelv1.Channel {
+	GinkgoHelper()
+	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+		{Name: name, RawKey: distchannel.FreeKey, Virtual: true},
+	}))
+	ch := channelv1.Channel{
+		Name:        keys[0].Name,
+		Leaseholder: node.KeyFree,
+		LocalKey:    keys[0].Key().LocalKey(),
+		DataType:    telem.Float32T,
+		Virtual:     true,
+		Expression:  expression,
+		Operations:  operations,
+	}
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, &ch)).To(Succeed())
+	return ch
 }

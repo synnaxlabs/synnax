@@ -10,11 +10,14 @@
 package v4_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	device "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -23,6 +26,15 @@ import (
 )
 
 const legacyKey = "470010001"
+
+// noDevices reads no device, so each config migrates as a T7.
+func noDevices(context.Context, device.Key) (device.Model, bool, error) {
+	return "", false, nil
+}
+
+func withNoDevices(ctx context.Context) context.Context {
+	return v4.WithModels(ctx, noDevices, alamos.Instrumentation{})
+}
 
 func writeConfig(device string) v3.WriteConfig {
 	var cfg v3.WriteConfig
@@ -37,7 +49,7 @@ var _ = Describe("Device keys", func() {
 	typed := legacy.TypedKey(legacyKey)
 
 	It("Should key a read task by its legacy device", func(ctx SpecContext) {
-		cfg := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{
+		cfg := MustSucceed(v4.MigrateReadConfig(withNoDevices(ctx), v3.ReadConfig{
 			Device: legacyKey,
 		}))
 		Expect(cfg.Device).To(HaveValue(Equal(typed)))
@@ -55,7 +67,7 @@ var _ = Describe("Device keys", func() {
 	})
 
 	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
-		read := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{}))
+		read := MustSucceed(v4.MigrateReadConfig(withNoDevices(ctx), v3.ReadConfig{}))
 		Expect(read.Device).To(BeNil())
 		write := MustSucceed(v4.MigrateWriteConfig(ctx, writeConfig("")))
 		Expect(write.Device).To(BeNil())
@@ -77,9 +89,11 @@ var _ = Describe("Device keys", func() {
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-			DB:         db,
-			Namespace:  "labjack_read_config",
-			Migrations: []gorp.Migration{v4.ReadMigration},
+			DB:        db,
+			Namespace: "labjack_read_config",
+			Migrations: []gorp.Migration{
+				v4.NewReadMigration(func(gorp.Tx) v4.Models { return noDevices }),
+			},
 		})).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

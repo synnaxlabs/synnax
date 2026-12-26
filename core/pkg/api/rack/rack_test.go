@@ -680,7 +680,7 @@ var _ = Describe("Delete", func() {
 				return svc.Rack.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 			t := task.Task{
-				Rack: r.Key,
+				Rack: new(r.Key),
 				Name: "User Task",
 				Type: pagerduty.AlertTaskType,
 			}
@@ -703,7 +703,7 @@ var _ = Describe("Delete", func() {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
 		t := task.Task{
-			Rack:     r.Key,
+			Rack:     new(r.Key),
 			Name:     "Scanner",
 			Type:     pagerduty.AlertTaskType,
 			Internal: true,

@@ -19,6 +19,7 @@ import pluralize from "pluralize";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Server } from "@/feature/http/server";
+import { httpOf, messageName } from "@/feature/http/task/request";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
 import { Modals } from "@/platform/modals";
@@ -33,7 +34,7 @@ export interface HeldMessage {
   pointers: string[];
 }
 
-/** An endpoint whose response Add data shows. */
+/** An endpoint whose response Add data shows, with the request that it sends. */
 export interface Source extends Server.SampleRequest {
   key: string;
   /** The JSON messages that the endpoint reads, in the order of its reads. */
@@ -45,7 +46,7 @@ export interface Addition {
   /** The position of the read of the endpoint whose message takes the values. */
   read: number;
   fields: json.InferredField[];
-  /** The pointer of the timestamp that indexes the values. */
+  /** The pointer of the timestamp that times the values. */
   index?: string;
 }
 
@@ -60,8 +61,8 @@ export interface Params {
 }
 
 /** @returns the name of an endpoint, such as `GET /status`. */
-const nameOf = ({ method, path }: Pick<Server.SampleRequest, "method" | "path">) =>
-  `${method} ${path}`.trim();
+const nameOf = ({ message }: Pick<Server.SampleRequest, "message">): string =>
+  messageName(httpOf(message));
 
 type Sampled =
   | { variant: "loading" }
@@ -173,7 +174,7 @@ const ResponseValues = ({ source, response, value, onChange }: ResponseValuesPro
   const values = shape.fields.map((f): ICD.Picker.Value => {
     let lock: ICD.Picker.Lock | undefined;
     if (taken.block != null) lock = taken.block.lock;
-    else if (f.pointer === locked) lock = ICD.Picker.INDEX;
+    else if (f.pointer === locked) lock = ICD.Picker.TIME;
     else if (taken.pointers.has(f.pointer)) lock = ICD.Picker.TAKEN;
     return {
       key: f.pointer,

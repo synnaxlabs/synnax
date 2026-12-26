@@ -277,8 +277,7 @@ func (s *Service) reportLimit(ctx context.Context, limitErr error) error {
 }
 
 // createChannels finds or creates the metric channels, and returns the metrics bound to
-// their stored channels. A channel that it creates has no index. One from an older
-// release keeps its index, which times it as before.
+// their stored channels.
 func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,

@@ -29,37 +29,26 @@ import (
 
 // benchSource returns a source of one message with a timestamp field at /ts and n
 // float fields at /f0 to /f(n-1), and a document of it. A stamped source writes the
-// floats to data channels of one index channel that /ts stamps. Else each float writes
-// to a virtual channel of its own.
+// floats to stored channels that /ts stamps. Else each float writes to a virtual
+// channel of its own.
 func benchSource(b *testing.B, n int, stamped bool) (*read.Source, []byte) {
 	b.Helper()
-	const index channel.Key = 1
 	ts := jsonField(
 		"ts", "/ts", icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
 	)
 	fields := append(make([]icd.JSONField, 0, n+1), ts)
 	channels := map[channel.Key]icdv0.Channel{}
-	bindings := make([]icd.ReadBinding, 0, n+1)
-	if stamped {
-		channels[index] = icdv0.Channel{
-			Name: "ts", DataType: telem.TimestampT, Index: true, IndexKey: index,
-		}
-		bindings = append(bindings, bind(ts, index))
-	}
+	bindings := make([]icd.ReadBinding, 0, n)
 	var doc strings.Builder
 	doc.WriteString(`{"ts":1767323045123456789`)
 	for i := range n {
 		name := "f" + strconv.Itoa(i)
 		f := jsonField(name, "/"+name, icd.FloatJSONField{})
 		fields = append(fields, f)
-		key := channel.Key(i + 2)
-		ch := icdv0.Channel{
+		key := channel.Key(i + 1)
+		channels[key] = icdv0.Channel{
 			Name: name, DataType: telem.Float64T, Virtual: !stamped,
 		}
-		if stamped {
-			ch.IndexKey = index
-		}
-		channels[key] = ch
 		bindings = append(bindings, bind(f, key))
 		fmt.Fprintf(&doc, ",%q:1234.5678", name)
 	}
@@ -125,7 +114,7 @@ func BenchmarkSourceDecode(b *testing.B) {
 		for _, n := range []int{1, 10, 100} {
 			layout := "virtual"
 			if stamped {
-				layout = "indexed"
+				layout = "stamped"
 			}
 			b.Run(fmt.Sprintf("%s/fields=%d", layout, n), func(b *testing.B) {
 				s, doc := benchSource(b, n, stamped)

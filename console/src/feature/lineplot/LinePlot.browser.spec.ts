@@ -29,19 +29,16 @@ await LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type].Content.preload();
 
 const TIME_RANGE = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5));
 
-// Creates a float64 channel on a new index channel.
-const createDataChannel = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("lp_menu_time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  return await client.channels.create({
-    name: uniqueName("lp_menu_data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-};
+// Creates a stored float64 channel.
+const createDataChannel = async () =>
+  (
+    await client.channels.create([
+      {
+        name: uniqueName("lp_menu_data"),
+        dataType: DataType.FLOAT64,
+      },
+    ])
+  )[0];
 
 describe("LinePlot context menu", () => {
   it("should download the selected region with the plotted channels", async () => {

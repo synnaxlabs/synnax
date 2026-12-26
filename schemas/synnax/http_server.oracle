@@ -143,7 +143,7 @@ Read struct {
         @doc value         "is the channel that holds the samples of the value."
         @ref direction     write
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
 
@@ -163,7 +163,7 @@ Write struct {
         @doc value         "is the channel whose commands send the request."
         @ref direction     read
         @ref kind          use
-        @ref on_delete     restrict
+        @ref on_delete     detach
         @validate required
     }
     field   icd.FieldKey? {
@@ -184,7 +184,7 @@ StatusDetails struct {
         @doc value "is the key of the server."
     }
     connected bool = false {
-        @doc value "is true when the server passed the last health check."
+        @doc value "is true when the server answered the last health check."
     }
 
     @doc value "identifies the server and rack that a status pertains to."

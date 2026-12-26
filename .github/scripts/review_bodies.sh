@@ -10,19 +10,21 @@
 # included in the file licenses/APL.txt.
 
 # Prints the review bodies on a pull request that need action, one JSON object per line.
-# Usage: review_bodies.sh <pr>. A body needs action when a person other than the pull
-# request author wrote it in a review that is not dismissed. An approval counts, since
-# its body can hold a nit. Review threads hold only the inline comments, so a body is
-# work of its own. "changed" is the time of the last edit, or of the review when nobody
-# edited it. A bot comment holding "<!-- agent:review <id> <changed> -->" answers that
-# version of the body. It records the version the agent read, since a person can edit
-# the body while the agent works.
+# Usage: review_bodies.sh <pr>. A body needs action when a person with write access,
+# other than the pull request author, wrote it in a review that is not dismissed. An
+# approval counts, since its body can hold a nit. Review threads hold only the inline
+# comments, so a body is work of its own. "changed" is the time of the last edit, or of
+# the review when nobody edited it. A bot comment holding "<!-- agent:review <id>
+# <changed> -->" answers that version of the body. It records the version the agent read,
+# since a person can edit the body while the agent works. Exits non-zero and prints
+# nothing when a permission cannot be read.
 
 set -euo pipefail
 
 PR=${1:?usage: review_bodies.sh <pr>}
 REPO=${GITHUB_REPOSITORY:-synnaxlabs/synnax}
-GH_API="$(dirname "$0")/gh_api.sh"
+HERE=$(dirname "$0")
+GH_API="$HERE/gh_api.sh"
 
 REVIEWS=$(mktemp)
 COMMENTS=$(mktemp)
@@ -47,7 +49,7 @@ query($o: String!, $r: String!, $p: Int!, $endCursor: String) {
 }' > "$REVIEWS"
 "$GH_API" "repos/${REPO}/issues/${PR}/comments?per_page=100" --paginate > "$COMMENTS"
 
-jq -nc --slurpfile pages "$REVIEWS" --slurpfile comments "$COMMENTS" '
+BODIES=$(jq -nc --slurpfile pages "$REVIEWS" --slurpfile comments "$COMMENTS" '
     [$comments | add // [] | .[] | select(.user.type == "Bot")
         | .body | scan("<!-- agent:review ([0-9]+) (\\S+) -->")
         | {id: .[0], changed: .[1]}] as $answers
@@ -59,4 +61,6 @@ jq -nc --slurpfile pages "$REVIEWS" --slurpfile comments "$COMMENTS" '
         and (.state | IN("DISMISSED", "PENDING") | not)
         and ((.body // "") | test("\\S"))
         and (any($answers[]; .id == $id and .changed >= $changed) | not))
-    | {id: .databaseId, author: .author.login, state, changed: $changed, url, body}'
+    | {id: .databaseId, author: .author.login, state, changed: $changed, url, body}')
+WRITERS=$(jq -r .author <<< "$BODIES" | "$HERE/writers.sh")
+jq -c --argjson writers "$WRITERS" 'select(.author | IN($writers[]))' <<< "$BODIES"

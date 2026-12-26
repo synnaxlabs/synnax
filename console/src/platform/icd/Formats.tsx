@@ -164,6 +164,23 @@ export const heldMessage = (
     ?.value()
     .messages.find(({ key }) => key === message);
 
+/**
+ * Removes each of keys from the replies of the messages of an ICD, through its form, so
+ * that no message names a reply that a removal of the messages of keys takes out.
+ */
+export const removeReplies = (
+  form: Pick<FormatForm, "get" | "set">,
+  keys: icd.MessageKey[],
+): void => {
+  const removed = new Set(keys);
+  for (const { key, replies } of form.get<icd.Message[]>(PICD.formPath.messages).value)
+    if (replies.some((reply) => removed.has(reply)))
+      form.set(
+        PICD.formPath.messages[key].replies,
+        replies.filter((reply) => !removed.has(reply)),
+      );
+};
+
 /** Inserts entries into the lists of one ICD. */
 export type Inserter = Pick<FormatForm, "insert">;
 

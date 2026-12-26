@@ -8,9 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import HTTPWriteTaskCase
-from tests.driver.task import create_channel, create_index, create_json_write
 from x import http as xhttp
 
 
@@ -22,14 +22,29 @@ def create_endpoint(
     bindings: list[tuple[sy.icd.JSONField, int]],
     fields: list[sy.icd.JSONField] | None = None,
 ) -> http.WriteEndpoint:
-    """Create an ICD with one JSON message, named after the request, that holds the
-    fields of bindings and fields. Return an endpoint that sends that message.
+    """Create an ICD with one JSON request, named after method and path, that holds the
+    fields of bindings and fields. Return an endpoint that sends that request.
 
     :param bindings: Each field that a command channel fills, with the channel.
     :param fields: The other fields of the message. Each sends its default.
     """
-    icd, message = create_json_write(client, f"{method} {path}", bindings, fields)
-    return http.WriteEndpoint(method=method, path=path, icd=icd, message=message)
+    name = f"{method} {path}"
+    message = sy.icd.Message(
+        name=name,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+        http=sy.icd.HTTPRequest(method=method, path=path),
+    )
+    ic = client.icds.create(name=name, messages=[message])
+    return http.WriteEndpoint(
+        icd=ic.key,
+        message=sy.icd.WriteMessage(
+            message=message.key,
+            bindings=[
+                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
+                for f, ch in bindings
+            ],
+        ),
+    )
 
 
 class HTTPWriteSetpoint(HTTPWriteTaskCase):
@@ -39,13 +54,11 @@ class HTTPWriteSetpoint(HTTPWriteTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.WriteEndpoint], list[int]]:
-        idx = create_index(client, "http_setpoint_cmd_time")
         cmd_key = create_channel(
             client,
             name="http_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoint = create_endpoint(
             client,
             method="PUT",
@@ -62,13 +75,11 @@ class HTTPWriteControl(HTTPWriteTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.WriteEndpoint], list[int]]:
-        idx = create_index(client, "http_control_cmd_time")
         cmd_key = create_channel(
             client,
             name="http_power_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoint = create_endpoint(
             client,
             method="POST",

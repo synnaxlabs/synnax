@@ -91,10 +91,12 @@ const StaleWrapper = createSynnaxWrapper({
 describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("should show the stale indicator on the control chip", async () => {
+  it("should show the stale indicator on the corner of the body", async () => {
     const { findByRole } = renderNode(StaleWrapper, createNode());
     const indicator = await findByRole("img", { name: "Stale" });
-    expect(indicator.closest(".pluto-control-state")).not.toBeNull();
+    expect(
+      indicator.closest(".pluto-drag-handle > .pluto-badge-corner"),
+    ).not.toBeNull();
   });
 
   // The readback beside it reads a channel that sends, so the state channel is the only

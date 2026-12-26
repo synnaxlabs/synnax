@@ -114,12 +114,25 @@ describe("readConfigZ", () => {
   });
 
   it("should keep the start request of an entry", () => {
-    const subscribe = new TextEncoder().encode('{"op":"subscribe","topic":"temps"}');
+    const subscribe = { message: SECRET, bindings: [] };
     const config = websocket.readConfigZ.parse({
       device: SERVER.key,
       entries: [{ icd: SECRET, startRequest: subscribe, messages: [] }],
     });
     expect(config.entries[0].startRequest).toEqual(subscribe);
+  });
+
+  it("should keep the requests of an entry", () => {
+    const request = {
+      key: "status",
+      message: { message: SECRET, bindings: [] },
+      rate: 5,
+    };
+    const config = websocket.readConfigZ.parse({
+      device: SERVER.key,
+      entries: [{ icd: SECRET, requests: [request], messages: [] }],
+    });
+    expect(config.entries[0].requests).toEqual([request]);
   });
 });
 

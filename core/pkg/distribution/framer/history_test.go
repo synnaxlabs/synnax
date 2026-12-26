@@ -27,8 +27,7 @@ var _ = Describe("OnHistoryChange", func() {
 		dist := testutil.NewNode(ctx)
 		chs := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
 			Name:     "Hopper",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Int64T,
 		}}))
 		key := chs[0].Key()
 		write := func(stamps ...telem.TimeStamp) {
@@ -38,8 +37,13 @@ var _ = Describe("OnHistoryChange", func() {
 				Start:          stamps[0] * telem.SecondTS,
 				ControlSubject: testSubject,
 			}))
-			series := telem.NewSeriesSecondsTSV(stamps...)
-			Expect(w.Write(frame.NewUnary(key, series))).To(BeTrue())
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks[key], key},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(stamps...),
+					telem.NewSeries(make([]int64, len(stamps))),
+				},
+			))).To(BeTrue())
 			MustCommit(w)
 			Expect(w.Close()).To(Succeed())
 		}

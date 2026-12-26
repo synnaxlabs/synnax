@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Context } from "@synnaxlabs/freighter";
-import { id, url, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { errors, id, url, uuid, zod } from "@synnaxlabs/x";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@/auth";
 import { password } from "@/auth/password";
@@ -277,6 +277,19 @@ describe("password", () => {
   });
 
   describe("create", () => {
+    it("should not show the password when it refuses the username", async () => {
+      const client = createTestClient();
+      const err = await client.auth.passwords
+        .create({ username: "bad name", password: "made-up-value" })
+        .catch(errors.fromUnknown);
+      assert(err instanceof zod.ParseError);
+      expect(err.message).toContain("Username must not contain spaces");
+      const text = JSON.stringify([err.message, err.input, err.toStatus()]);
+      expect(text).toContain("bad name");
+      expect(text).not.toContain("made-up-value");
+      expect(errors.encode(err).data).not.toContain("made-up-value");
+    });
+
     it("should refuse a user that already has a password", async () => {
       const client = createTestClient();
       await expect(

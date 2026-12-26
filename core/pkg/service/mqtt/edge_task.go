@@ -103,15 +103,8 @@ func newPublishedTag(
 	command := readTag{
 		node: node, name: cfg.Name,
 		channel:  cmdKey,
-		index:    cmd.Index(),
 		virtual:  cmd.Virtual,
 		dataType: cmd.DataType,
-	}
-	if cmd.IsIndex {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
-			validate.ErrValidation,
-			"tag %s: command channel %s is an index channel", cfg.Name, cmd.Name,
-		)
 	}
 	if !sparkplug.Compatible(command.dataType, sparkplugType) {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
@@ -624,15 +617,15 @@ func (e *edgeSession) onMessage(_ paho.Client, m paho.Message) {
 
 // writeCommand writes the values of cmd to the command channels of their tags, with
 // the arrival time as their timestamp. Each command opens its own writer, because a
-// command names any subset of the tags, and a writer needs every channel of an index
-// in each frame.
+// command names any subset of the tags, and a writer needs every channel of a time
+// group in each frame.
 func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) error {
 	var (
 		fr   framer.Frame
 		keys channel.Keys
-		// bare is a stored command channel of cmd with no index channel, or zero.
-		bare channel.Key
-		now  = e.clock.Now()
+		// stored is a stored command channel of cmd, or zero.
+		stored channel.Key
+		now    = e.clock.Now()
 	)
 	for _, m := range cmd.Metrics {
 		t, ok := e.byName[m.Name]
@@ -657,20 +650,18 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 			DataType: t.command.dataType, Data: data,
 		})
 		keys = append(keys, t.command.channel)
-		if t.command.index == 0 {
-			if !t.command.virtual {
-				bare = t.command.channel
-			}
-		} else if fr.Get(t.command.index).Len() == 0 {
-			fr = fr.Append(t.command.index, telem.NewSeriesV(now))
-			keys = append(keys, t.command.index)
+		if !t.command.virtual {
+			stored = t.command.channel
 		}
 	}
 	if fr.Empty() {
 		return nil
 	}
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
-		ControlSubject:    control.Subject{Key: e.task.Key.String(), Name: e.task.Name},
+		ControlSubject: control.Subject{
+			Name:   e.task.Name,
+			Source: framer.SubjectReference(e.task.ResourceID()),
+		},
 		Keys:              keys,
 		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
@@ -680,9 +671,9 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if err != nil {
 		return err
 	}
-	if bare != 0 {
-		// The channels with no index channel share one clock.
-		fr = fr.Append(w.Clocks()[bare], telem.NewSeriesV(now))
+	if stored != 0 {
+		// The stored channels of a writer with no time groups share one clock.
+		fr = fr.Append(w.Clocks()[stored], telem.NewSeriesV(now))
 	}
 	_, err = w.Write(fr)
 	return errors.Combine(err, w.Close())

@@ -30,20 +30,15 @@ x::telem::Frame make_frame(const uint32_t num_channels, const size_t samples) {
 }
 
 namespace {
-/// @brief a bus with channels 1 to channels registered, as the bypass writer registers
-/// them, and subscribers that each read every channel.
+/// @brief a bus and subscribers that each read the channels 1 to channels.
 struct PublishRig {
     driver::bypass::Bus bus;
     std::vector<std::shared_ptr<driver::bypass::Subscription>> subs;
 
     PublishRig(const uint32_t channels, const int64_t subscribers) {
-        std::vector<synnax::channel::Channel> records(channels);
         std::vector<synnax::channel::Key> keys(channels);
-        for (uint32_t i = 0; i < channels; i++) {
-            records[i].key = i + 1;
+        for (uint32_t i = 0; i < channels; i++)
             keys[i] = i + 1;
-        }
-        this->bus.register_channels(records);
         for (int64_t i = 0; i < subscribers; i++)
             this->subs.push_back(this->bus.subscribe(keys));
     }
@@ -74,9 +69,8 @@ static void BM_BusPublish(benchmark::State &state) {
 BENCHMARK(BM_BusPublish)->ArgsProduct({{10, 100}, {1, 2, 5}});
 
 namespace {
-/// @brief a bus with an index channel 1 and data channels 2 to channels + 1 on it, a
-/// subscriber that reads every data channel, and one open writer per benchmark thread
-/// whose one time group holds every data channel.
+/// @brief a bus, a subscriber that reads the channels 2 to channels + 1, and one open
+/// writer per benchmark thread whose one time group holds every channel.
 struct GroupRig {
     driver::bypass::Bus bus;
     std::shared_ptr<driver::bypass::Subscription> sub;
@@ -84,23 +78,16 @@ struct GroupRig {
     std::vector<x::telem::Frame> frames;
 
     GroupRig(const uint32_t channels, const int writers) {
-        std::vector<synnax::channel::Channel> records(channels + 1);
-        records[0].key = 1;
-        records[0].is_index = true;
         std::vector<synnax::channel::Key> keys(channels);
-        for (uint32_t i = 0; i < channels; i++) {
-            records[i + 1].key = i + 2;
-            records[i + 1].index = 1;
+        for (uint32_t i = 0; i < channels; i++)
             keys[i] = i + 2;
-        }
-        this->bus.register_channels(records);
         this->sub = this->bus.subscribe(keys);
         for (int w = 0; w < writers; w++) {
             auto origin = std::make_shared<const driver::bypass::Origin>(
                 static_cast<std::uint64_t>(w + 1),
                 std::vector<std::vector<synnax::channel::Key>>{keys}
             );
-            this->bus.open_writer(origin);
+            this->bus.open_writer(origin->writer);
             x::telem::Frame frame(channels);
             for (const auto key: keys)
                 frame.emplace(key, x::telem::Series(std::vector{1.0f}));
@@ -140,8 +127,8 @@ public:
 }
 
 /// @brief the latency of one publish to the bus by a writer of one time group, which
-/// takes an exclusive hold of the counters of the bus. Each thread is one writer, so
-/// the threads wait for each other on that hold. Each thread drains the subscriber
+/// takes a shared hold of the stamps of the bus. Each thread is one writer with its own
+/// stretch, so the publishes share that hold. Each thread drains the subscriber
 /// after its publish: the time per iteration counts the drain, and P50, P99 and P100
 /// do not. P50, P99 and P100 are those of the first thread, since a counter sums
 /// across threads. Args: data channels per frame.

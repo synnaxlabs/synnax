@@ -59,11 +59,8 @@ class TestCalculationCreateCheck:
     def test_stored_output(self, client: sy.Synnax) -> None:
         """Should refuse a stored channel as the output"""
         src = _virtual(client)
-        index = client.channels.create(
-            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
         stored = client.channels.create(
-            name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
+            name=random_name(), data_type=sy.DataType.FLOAT64
         )
         with pytest.raises(
             sy.ValidationError, match="stores its samples, so no calculation writes it"

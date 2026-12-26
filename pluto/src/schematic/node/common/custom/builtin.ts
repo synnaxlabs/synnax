@@ -74,6 +74,25 @@ export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+const BUILTIN_ENUMERATIONS: ReadonlySet<string> = new Set(
+  Object.values(FAMILIES).map(({ enumeration }) => enumeration),
+);
+
+/**
+ * @param state - The state with the bindings of its node.
+ * @param own - The same state of the drawing. The default of a node is only a look, so
+ * it never says what rest is.
+ * @returns the value of an enumeration state at rest: that of its family of equipment,
+ * 0 for a built-in switch or light, or the default of the drawing for any other.
+ */
+export const restOf = (
+  { enumeration }: schematic.symbol.EnumerationState,
+  own: schematic.symbol.EnumerationState,
+): number => {
+  if (enumeration == null || !BUILTIN_ENUMERATIONS.has(enumeration)) return own.default;
+  return AT_REST.get(enumeration) ?? 0;
+};
+
 const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,
@@ -99,7 +118,7 @@ export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
 /**
  * @returns whether state reads the enumeration of a built-in valve family. A built-in
  * valve whose state has no source shows no state unless its node sets its default, so
- * it draws hollow in its color.
+ * it draws in its color with only its medium.
  */
 export const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
@@ -158,13 +177,17 @@ export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
 /** SOLID marks shapes that fill with the symbol or entry color. */
 export const SOLID = "pluto--solid";
 
-const SOLID_PART: schematic.symbol.Part = {
+/** SOLID_PART selects the shapes that fill with the symbol or entry color. */
+export const SOLID_PART: schematic.symbol.Part = {
   key: "solid",
   name: "Solid",
   selectors: [`.${SOLID}`],
 };
 
-const createSolidLook = (fill: schematic.symbol.Paint): schematic.symbol.Look => ({
+/** createSolidLook fills the shapes of SOLID_PART. */
+export const createSolidLook = (
+  fill: schematic.symbol.Paint,
+): schematic.symbol.Look => ({
   key: "solid",
   part: SOLID_PART.key,
   fill,

@@ -36,6 +36,7 @@ import { Task } from "@/feature/task";
 import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
+import { Video } from "@/feature/video";
 import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
@@ -108,6 +109,7 @@ export const GROUPS: Group[] = [
   { name: "Line plot", commands: LinePlot.COMMANDS },
   { name: "Log", commands: Log.COMMANDS },
   { name: "Table", commands: Table.COMMANDS },
+  { name: "Video", commands: Video.COMMANDS },
   { name: FILE_BROWSER_GROUP, commands: FileBrowser.COMMANDS },
   { name: CODE_GROUP, commands: Code.COMMANDS },
 ];

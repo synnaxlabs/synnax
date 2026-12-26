@@ -38,8 +38,6 @@ const NODE_SPECS = [
   "src/task/task.spec.ts",
   "src/testutil/client.spec.ts",
   "src/transport/keepAlive.spec.ts",
-  // Listen for unhandled rejections on `process`.
-  "src/framer/cache/streamer/streamer.spec.ts",
   // Read the filter vectors from the file system.
   "src/**/where.spec.ts",
   // Reads the frame codec vectors from the file system.
@@ -75,6 +73,9 @@ const browserProject = (
     exclude: [PROVIDED_CORE_SPECS, ...NODE_SPECS],
     benchmark: { include: [] },
     sequence: { groupOrder },
+    // Each spec file opens a new socket to the dev server. On Windows, Firefox takes
+    // about 2 seconds to open one to `localhost`.
+    api: { host: "127.0.0.1" },
     browser: {
       enabled: true,
       headless: true,

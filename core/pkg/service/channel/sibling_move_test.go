@@ -53,6 +53,7 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		}
 	}
 	folder := func(ctx context.Context, name string, parent *group.Key) group.Group {
+		GinkgoHelper()
 		g := group.Group{Name: name, Scope: resource.TypeChannel}
 		if parent != nil {
 			g.Parent = new(group.ResourceID(*parent))
@@ -79,6 +80,7 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		return pe.Path
 	}
 	stored := func(ctx context.Context, key channel.Key) channel.Channel {
+		GinkgoHelper()
 		var ch channel.Channel
 		Expect(svc.NewRetrieve().
 			Where(channel.MatchKeys(key)).
@@ -178,8 +180,6 @@ var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func()
 		folder(ctx, taken, &dest.Key)
 		ch := virtualIn(UniqueChannelName(), nil)
 		ch.Virtual = false
-		ch.DataType = telem.TimestampT
-		ch.IsIndex = true
 		Expect(create(ctx, &ch)).To(Succeed())
 		Expect(apply(ctx, ch.Key(), renameTo(taken), moveTo(&dest.Key))).
 			To(MatchError(ContainSubstring("already exists in the same group")))

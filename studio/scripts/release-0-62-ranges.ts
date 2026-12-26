@@ -117,9 +117,9 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const start = session.now();
     const writer = await client.openWriter({
       start,
-      channels: ["start_sim_cmd_time", "start_sim_cmd"],
+      channels: ["start_sim_cmd"],
     });
-    await writer.write({ start_sim_cmd_time: start, start_sim_cmd: 1 });
+    await writer.write({ time: start, start_sim_cmd: 1 });
     await writer.close();
     await action("Coldflow 12", "Start child range");
     await accept("Pressurization");

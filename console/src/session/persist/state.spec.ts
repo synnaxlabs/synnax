@@ -634,6 +634,43 @@ describe("Persist.open", () => {
       expect(await store.get(`project.c1.p1.slot`)).toEqual(before);
     });
 
+    it("should write a change again after a write of the same change failed", async () => {
+      const store = new FailingKV();
+      const driver = await createDriver(store, {
+        onError: vi.fn(),
+        debounceInterval: TimeSpan.hours(1),
+      });
+      await enter(driver, CTX);
+      const setView = async (value: string) => {
+        const state = driver.getState();
+        driver.dispatch(
+          { type: "view/edit" },
+          { ...state, view: { ...state.view, windows: { [WINDOW]: { value } } } },
+        );
+        await Persist.flush((action) => driver.dispatch(action));
+      };
+      driver.dispatch(
+        { type: "windows/open" },
+        { ...driver.getState(), windows: [WINDOW] },
+      );
+      await setView("left");
+      await commit(driver, "16.2.0");
+      store.failOn = /^project\./;
+      await expect(commit(driver, "16.3.0")).rejects.toThrow(
+        "failed to write the session state",
+      );
+      store.failOn = null;
+      // The project slices go back to the bytes on disk while a window changes, so the
+      // next write leaves the project partition alone.
+      driver.dispatch(
+        { type: "work/edit" },
+        { ...driver.getState(), work: { value: "16.2.0", transient: "drag" } },
+      );
+      await setView("right");
+      await commit(driver, "16.3.0");
+      expect((await driver.composed())?.work.value).toBe("16.3.0");
+    });
+
     it("should scope slices to the context they were written under", async () => {
       const store = new MemoryKV();
       const driver = await createDriver(store);

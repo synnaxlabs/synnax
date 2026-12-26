@@ -53,7 +53,7 @@ const RoutingKeyField = () => {
       path={deep.present(path.config.routingKey)}
       label="Routing key"
       defaultName={`${name} routing key`}
-      rack={rackKey}
+      rack={rackKey ?? 0}
       grow
       className={CSS.B("pagerduty-routing-key")}
     />

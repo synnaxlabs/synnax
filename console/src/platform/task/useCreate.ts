@@ -50,7 +50,7 @@ export interface UseCreate {
 }
 
 /**
- * Creates a draft task row of the given type: rack 0 unless a rack or device rack is
+ * Creates a draft task row of the given type: no rack unless a rack or device rack is
  * given, no start command issued. With no device and no config, the task takes the
  * only device it can run on, if exactly one exists and it is configured. The write is
  * untyped: a draft holds a work-in-progress config, so the type's config schema is
@@ -88,7 +88,7 @@ const create = async <S extends task.Schemas = task.Schemas>({
     deviceKeys: array.toArray(deviceKeys ?? deviceKey),
     config,
   });
-  return await client.tasks.create({ ...initial, rack: rackKey ?? initial.rack ?? 0 });
+  return await client.tasks.create({ ...initial, rack: rackKey ?? initial.rack });
 };
 
 /**

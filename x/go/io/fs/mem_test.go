@@ -184,6 +184,48 @@ var _ = Describe("Mem", func() {
 		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
 	})
 
+	It("Should not copy the held bytes of a file when it grows", func() {
+		const size = 64 << 20
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		block := bytes.Repeat([]byte{0xff}, 1<<16)
+		most := uint64(0)
+		var before, after runtime.MemStats
+		for off := int64(0); off < size; off += int64(len(block)) {
+			runtime.ReadMemStats(&before)
+			MustSucceed(f.WriteAt(block, off))
+			runtime.ReadMemStats(&after)
+			most = max(most, after.TotalAlloc-before.TotalAlloc)
+		}
+		Expect(most).To(BeNumerically("<", 4<<20))
+	})
+
+	It("Should keep each byte of a file of many megabytes", func() {
+		const size = 5<<20 + 3
+		want := make([]byte, size)
+		for i := range want {
+			want[i] = byte(i % 251)
+		}
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		for rest := want; len(rest) > 0; {
+			n := min(len(rest), 700_001)
+			Expect(f.Write(rest[:n])).To(Equal(n))
+			rest = rest[n:]
+		}
+		read := make([]byte, size)
+		Expect(f.ReadAt(read, 0)).To(Equal(size))
+		Expect(bytes.Equal(read, want)).To(BeTrue())
+
+		By("Reading zeros after a truncate and a write past the new end")
+		const kept, gap = 2<<20 + 5, 4 << 20
+		Expect(f.Truncate(kept)).To(Succeed())
+		Expect(f.ReadAt(read, kept)).Error().To(MatchError(io.EOF))
+		Expect(f.WriteAt([]byte{1}, gap)).To(Equal(1))
+		clear(want[kept:])
+		want[gap] = 1
+		Expect(f.ReadAt(read[:gap+1], 0)).To(Equal(gap + 1))
+		Expect(bytes.Equal(read[:gap+1], want[:gap+1])).To(BeTrue())
+	})
+
 	It("Should hold no memory for zeros written past the bytes of a file", func() {
 		const size = 64 << 20
 		f := MustOpen(fs.NewMem().Open("f.log", os.O_CREATE|os.O_RDWR))

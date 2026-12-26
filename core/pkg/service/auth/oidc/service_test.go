@@ -247,12 +247,13 @@ var _ = Describe("Service", func() {
 			})
 			Expect(
 				svc.Verify(ctx, credentials("idp", "verify", "v")),
-			).To(Equal(oidc.Account{
-				Provider: "idp", Issuer: provider.Issuer(),
-				ID:    "ada",
-				Name:  "Ada Lovelace",
-				Label: "Ada Lovelace",
-			}))
+			).To(SatisfyAll(
+				HaveField("Provider", "idp"),
+				HaveField("Issuer", provider.Issuer()),
+				HaveField("ID", "ada"),
+				HaveField("Name", "Ada Lovelace"),
+				HaveField("Label", "Ada Lovelace"),
+			))
 		})
 		DescribeTable(
 			"Should label the account by its first claim present",

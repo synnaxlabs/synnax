@@ -220,7 +220,7 @@ var _ = Describe("Scan task", func() {
 				stat := brokerStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				g.Expect(stat.Message).To(Equal("Broker connected"))
-				g.Expect(stat.Details.Rack).To(Equal(rackKey))
+				g.Expect(stat.Details.Rack).To(HaveValue(Equal(rackKey)))
 			}).Should(Succeed())
 			broker.refusing.Store(true)
 			Eventually(func(g Gomega) {
@@ -250,7 +250,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				broker := startBroker()
 				dev := createBroker(ctx, rackKey, broker.port)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				read := configure(ctx, factory, newTask(
 					ctx,
 					rackKey,
@@ -383,6 +383,7 @@ var _ = Describe("Scan task", func() {
 					username: "operator", password: "valve-7",
 				})
 				login := func(password string) func(*mqttbroker.Broker) {
+					GinkgoHelper()
 					s := secret.Secret{Variant: secret.StoredSecret{
 						Base: secret.Base{Name: "Broker password"},
 					}}

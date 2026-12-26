@@ -80,7 +80,10 @@ export interface Selection<C> {
   /** @returns the value of the field on each element that declares it. */
   values: <F extends Field<C>>(field: F) => Array<Value<C, F> | undefined>;
   /** @returns the stored color of each element that declares the field. */
-  colors: (field: ColorKey<C>, fallback: (config: C) => xcolor.Crude) => ColorValue[];
+  colors: (
+    field: ColorKey<C>,
+    fallback: (config: C, key: string) => xcolor.Crude,
+  ) => ColorValue[];
   /** Sets the field on every element that declares it. Undefined removes it. */
   set: <F extends Field<C>>(field: F, value: Value<C, F> | undefined) => void;
   /** Sets the field on every element that declares it to fn of its current value. */
@@ -135,9 +138,9 @@ export const selection = <C extends { variant: string }>({
     },
     values: (field) => withField(field).map(([, config]) => read(config, field)),
     colors: (field, fallback) =>
-      withField(field).map(([, config]) => ({
+      withField(field).map(([key, config]) => ({
         value: read<color.Ref>(config, field),
-        fallback: fallback(config),
+        fallback: fallback(config, key),
       })),
     set: (field, value) => update(field, () => value),
     update,

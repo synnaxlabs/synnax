@@ -33,14 +33,14 @@ export interface EditModalParams {
 
 /** @returns why the data type of the channel cannot change, or null when it can. */
 const dataTypeLock = (payload: channel.Payload): string | null => {
-  if (payload.isIndex) return "An index channel always holds timestamps.";
   if (payload.calculated) return "The calculation sets the data type.";
   return null;
 };
 
 /** @returns what the user must know about a change of the data type of the channel. */
 const retypeNote = ({ virtual }: channel.Payload): string => {
-  const running = "A running task writes the new type after its next deploy.";
+  const running =
+    "A running task writes the new type after its next deploy. A running automation reads and writes the old type until its next deploy.";
   return virtual ? running : `Stored samples keep their data type. ${running}`;
 };
 
@@ -177,6 +177,7 @@ const Edit = ({ payload, close }: Modals.ContentProps<EditModalParams, void>) =>
               clearError("dataType");
             }}
             disabled={lock != null}
+            hideDataTypes={[]}
             full="x"
           />
         </Input.Item>

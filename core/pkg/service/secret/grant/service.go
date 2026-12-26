@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package grant stores grants. A [Grant] lets a subject read secrets once, until it
-// expires.
+// Package grant stores grants. A [Grant] lets a subject run one command once with
+// secrets and certificates, until it expires.
 package grant
 
 import (

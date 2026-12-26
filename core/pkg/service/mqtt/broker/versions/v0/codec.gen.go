@@ -447,6 +447,10 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Topic)
 		w.Write(v.Field[:])
 		w.Uint32(uint32(v.Channel))
+	case MessageWrite:
+		w.String("message")
+		w.String(v.Topic)
+		w.Uint32(uint32(v.Channel))
 	case SparkplugWrite:
 		w.String("sparkplug")
 		w.String(v.Group)
@@ -473,6 +477,19 @@ func (wv *Write) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if _, err := r.Read(v.Field[:]); err != nil {
+			return err
+		}
+		{
+			rawV, err := r.Uint32()
+			if err != nil {
+				return err
+			}
+			v.Channel = channel.Key(rawV)
+		}
+		wv.Variant = v
+	case "message":
+		var v MessageWrite
+		if v.Topic, err = r.String(); err != nil {
 			return err
 		}
 		{

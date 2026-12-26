@@ -212,7 +212,6 @@ var _ = Describe("Calculation", func() {
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
 			Expect(output.Name).To(Equal(name))
 			Expect(output.Virtual).To(BeTrue())
-			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(input.DataType))
 			Expect(output.Group).To(Equal(&g.Key))
 		})
@@ -552,8 +551,9 @@ var _ = Describe("Calculation", func() {
 		})
 	})
 
-	It("Should return a set of the reads and the primary that a new expression "+
-		"changes", func(ctx SpecContext) {
+	It("Should return a set of the reads that a new expression changes", func(
+		ctx SpecContext,
+	) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
 		input := createVirtual(ctx)
@@ -578,10 +578,6 @@ var _ = Describe("Calculation", func() {
 			calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"reads"},
 				Value: []channel.Key{input.Key()},
-			}),
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"primary"},
-				Value: input.Key(),
 			}),
 		}))
 	})

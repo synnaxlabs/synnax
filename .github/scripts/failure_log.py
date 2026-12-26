@@ -74,7 +74,8 @@ _SOFT = (
     (
         "registry",
         r"\btoomanyrequests\b|(ghcr\.io|docker\.io)\S*.*\b(denied|unauthorized"
-        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer)",
+        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer"
+        r"|failed to authorize)",
     ),
     (
         "rate limit",
@@ -130,6 +131,7 @@ _BEFORE = 10
 _AFTER = 50
 _GH_ERROR = "##[error]"
 _GROUP_RUN = "##[group]Run "
+_CHECKOUT = "##[group]Run actions/checkout@"
 # A line that tells what went wrong, such as `TimeoutError: …` or `panic: …`.
 _CAUSE = re.compile(
     r"\b\w*(?:Error|Exception)\b:|\bAssertionError\b|\b(?:ERROR|EXCEPTION):"
@@ -350,12 +352,14 @@ def _errors(
         for test in tests
     }
     counts = Counter(needles.values())
+    names = {
+        test: re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+        for test, needle in needles.items()
+        if len(needle) >= 4 and counts[needle] == 1
+    }
     found = {}
     causes = {}
-    for test, needle in needles.items():
-        if len(needle) < 4 or counts[needle] > 1:
-            continue
-        name = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
+    for test, name in names.items():
         # The error word must be outside the name, which can hold one itself.
         at = next(
             (
@@ -368,12 +372,6 @@ def _errors(
         if at is not None:
             lines_around = step[max(0, at - _BEFORE) : at + _AFTER]
             found[test.key()] = "\n".join(lines_around).strip()
-    names = {
-        test: re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)")
-        for test, needle in needles.items()
-        if len(needle) >= 4 and counts[needle] == 1
-    }
-    for test, name in names.items():
         others = [n for t, n in names.items() if t != test]
         cause = _test_cause(step, name, others)
         if cause:
@@ -459,14 +457,48 @@ def _error(lines: list[str]) -> str:
     return out[-1] if out else ""
 
 
+def _drop_retried(lines: list[str], notes: list[str]) -> tuple[list[str], list[str]]:
+    """Returns lines and notes, the job's annotations, without each checkout that failed
+    right before another checkout. A workflow tries a failed checkout again, so its
+    error did not fail the job."""
+    starts = [i for i, line in enumerate(lines) if line.startswith(_GROUP_RUN)]
+    out = lines[: starts[0]] if starts else list(lines)
+    dropped: list[str] = []
+    for n, start in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        step = lines[start:end]
+        errors = [
+            line.removeprefix(_GH_ERROR).strip()
+            for line in step
+            if line.startswith(_GH_ERROR)
+        ]
+        if (
+            step[0].startswith(_CHECKOUT)
+            and errors
+            and end < len(lines)
+            and lines[end].startswith(_CHECKOUT)
+        ):
+            dropped += errors
+        else:
+            out += step
+    # Each error also leaves an annotation.
+    kept = []
+    for note in notes:
+        if note.strip() in dropped:
+            dropped.remove(note.strip())
+        else:
+            kept.append(note)
+    return out, kept
+
+
 def _cause(causes: tuple[tuple[str, str], ...], text: str) -> str | None:
     return next((name for name, p in causes if re.search(p, text, re.MULTILINE)), None)
 
 
 def read(log: str, annotations: str = "") -> Verdict:
     """Returns why the job with log and the messages of its annotations failed."""
-    lines = clean(log)
-    text = "\n".join([*clean(annotations), *lines])
+    lines, notes = _drop_retried(clean(log), clean(annotations))
+    text = "\n".join([*notes, *lines])
     tail = _tail(lines) or annotations.strip()
     error = _error(lines)
     again = _retried(lines)

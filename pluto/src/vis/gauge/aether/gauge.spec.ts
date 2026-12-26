@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -74,6 +75,12 @@ const ZOOM = 2;
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 describe("gauge/aether/Gauge", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder } = setup({ state: { faded: true } });
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("color", () => {
     it("should stroke the arc with the first series color while its color is absent", () => {
       const first = color.construct("#20a4f3");

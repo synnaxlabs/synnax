@@ -11,20 +11,12 @@ import { box } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { aether } from "@/aether/aether";
 import { renderHook } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
 
-// Stands in for the worker component and reports its source as stale.
-class StaleGauge extends aether.Leaf<typeof gauge.Gauge.z> {
-  static readonly TYPE = gauge.Gauge.TYPE;
-  override schema = gauge.Gauge.z;
-
-  override afterUpdate(): void {
-    if (!this.state.stale) this.setState((s) => ({ ...s, stale: true }));
-  }
-}
+const STALE = stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z);
 
 describe("Gauge.use", () => {
   it("should render once for each prop change", () => {
@@ -49,7 +41,7 @@ describe("Gauge.use", () => {
     const { result } = renderHook(
       () => Gauge.use({ aetherKey: "gauge", box: box.ZERO }),
       {
-        registry: { [StaleGauge.TYPE]: StaleGauge },
+        registry: STALE,
       },
     );
     await waitFor(() => expect(result.current.stale).toBe(true));

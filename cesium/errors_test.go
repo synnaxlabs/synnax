@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -47,34 +46,6 @@ var _ = Describe("ErrorProvider", func() {
 		Expect(pld.Data).To(ContainSubstring("overlaps with existing data"))
 		decoded := codec.Decode(pld)
 		Expect(decoded).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(pld.Data),
-		))
-		Expect(codec.Encode(decoded, false)).To(Equal(pld))
-	})
-	It("Should encode samples that a writer dropped as unstamped, and decode them "+
-		"back", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, xfs.NewMem())
-		const index, data cesium.ChannelKey = 1, 2
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
-			Start:  10 * telem.SecondTS,
-			Types:  testutil.Types(withIndex(index, data, telem.Float64T)...),
-		}))
-		MustSucceed2(w.Write(
-			ctx,
-			telem.UnaryFrame(data, telem.NewSeriesV[float64](1, 2, 3)),
-			nil,
-		))
-		MustSucceed2(w.Commit(ctx, nil))
-		err := w.Close(ctx)
-		Expect(err).To(MatchError(cesium.ErrSamplesDropped))
-		pld := codec.Encode(err, false)
-		Expect(pld.Type).To(Equal("sy.validation.unstamped"))
-		Expect(pld.Data).To(ContainSubstring("count 3"))
-		decoded := codec.Decode(pld)
-		Expect(decoded).To(SatisfyAll(
-			MatchError(cesium.ErrSamplesDropped),
 			MatchError(validate.ErrValidation),
 			MatchError(pld.Data),
 		))

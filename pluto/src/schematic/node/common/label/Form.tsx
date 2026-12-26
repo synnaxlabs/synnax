@@ -14,7 +14,6 @@ import { Select } from "@synnaxlabs/lyra/select";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Direction } from "@/direction";
 import {
   type Config,
   WRAP_WIDTH_BOUNDS,
@@ -107,16 +106,6 @@ export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement =>
     >
       {({ value, onChange }) => (
         <Select.Flex.Alignment value={value} onChange={onChange} />
-      )}
-    </Base.Field>
-    <Base.Field
-      visible={!omit.includes("direction")}
-      path={path.direction}
-      label="Direction"
-      padHelpText={false}
-    >
-      {({ value, onChange }) => (
-        <Direction.Select value={value} onChange={onChange} yDirection="down" />
       )}
     </Base.Field>
   </Flex.Box>

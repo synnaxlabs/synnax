@@ -27,9 +27,10 @@ from synnax.certificate.types_gen import (
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
+from x.sensitive import SensitiveModel
 
 
-class _CreateRequest(BaseModel):
+class _CreateRequest(SensitiveModel):
     certificates: list[New]
 
 

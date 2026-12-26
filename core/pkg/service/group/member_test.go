@@ -322,23 +322,4 @@ var _ = Describe("Member", func() {
 			},
 		)
 	})
-
-	Describe("CreateObjects", func() {
-		It("Should add each distinct group that new records join", func() {
-			kept, a, b := uuid.New(), uuid.New(), uuid.New()
-			stored := []rack{{Key: "kept", Group: &kept}}
-			records := []rack{
-				{Key: "kept", Group: &b},
-				{Key: "r1", Group: &a},
-				{Key: "r2"},
-				{Key: "r3", Group: &a},
-				{Key: "r4", Group: &b},
-			}
-			Expect(group.CreateObjects(
-				records,
-				stored,
-				func(r rack) *group.Key { return r.Group },
-			)).To(Equal([]resource.ID{group.ResourceID(a), group.ResourceID(b)}))
-		})
-	})
 })

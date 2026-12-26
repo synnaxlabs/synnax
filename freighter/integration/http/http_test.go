@@ -12,24 +12,24 @@ package http_test
 import (
 	"bytes"
 	"encoding/json/v2"
-	"io"
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/fasthttp/websocket"
+	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http/testutil"
 	ihttp "github.com/synnaxlabs/freighter/integration/http"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// serveOne serves req on h and returns the response.
-func serveOne(h http.Handler, req *http.Request) *http.Response {
+// serveOne serves req on h and returns the recorded response.
+func serveOne(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	GinkgoHelper()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	return rec.Result()
+	return rec
 }
 
 type message struct {
@@ -82,8 +82,7 @@ var _ = Describe("BindTo", func() {
 			req.Header.Set("Accept", "application/json")
 
 			resp := serveOne(app, req)
-			DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-			Expect(resp.StatusCode).To(Equal(http.StatusOK))
+			Expect(resp.Code).To(Equal(http.StatusOK))
 
 			var msg message
 			Expect(json.UnmarshalRead(resp.Body, &msg)).To(Succeed())
@@ -106,8 +105,7 @@ var _ = Describe("BindTo", func() {
 		req.Header.Set("Accept", "application/json")
 
 		resp := serveOne(app, req)
-		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-		Expect(resp.StatusCode).ToNot(Equal(http.StatusOK))
+		Expect(resp.Code).ToNot(Equal(http.StatusOK))
 	})
 
 	It(
@@ -128,8 +126,7 @@ var _ = Describe("BindTo", func() {
 			req.Header.Set("Test", "test")
 
 			resp := serveOne(app, req)
-			DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-			Expect(resp.StatusCode).To(Equal(http.StatusOK))
+			Expect(resp.Code).To(Equal(http.StatusOK))
 
 			var msg message
 			Expect(json.UnmarshalRead(resp.Body, &msg)).To(Succeed())
@@ -155,8 +152,7 @@ var _ = Describe("unaryParamEcho", func() {
 		req.Header.Set("Accept", "application/json")
 
 		resp := serveOne(app, req)
-		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-		Expect(resp.StatusCode).To(Equal(http.StatusOK))
+		Expect(resp.Code).To(Equal(http.StatusOK))
 
 		var msg message
 		Expect(json.UnmarshalRead(resp.Body, &msg)).To(Succeed())
@@ -195,7 +191,7 @@ var _ = Describe("unaryParamEcho", func() {
 })
 
 var _ = Describe("flakyUnavailable", func() {
-	post := func(app http.Handler, msg message) *http.Response {
+	post := func(app http.Handler, msg message) *httptest.ResponseRecorder {
 		GinkgoHelper()
 		body := MustSucceed(json.Marshal(msg))
 		req := MustSucceed(
@@ -207,16 +203,14 @@ var _ = Describe("flakyUnavailable", func() {
 		)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
-		resp := serveOne(app, req)
-		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-		return resp
+		return serveOne(app, req)
 	}
 
 	It("Should respond with a retryable 503 the first time it sees a message", func() {
 		app := MustSucceed(ihttp.New())
 
 		resp := post(app, message{Message: "flaky-first-503", ID: 1})
-		Expect(resp.StatusCode).To(Equal(http.StatusServiceUnavailable))
+		Expect(resp.Code).To(Equal(http.StatusServiceUnavailable))
 
 		var pld errors.Payload
 		Expect(json.UnmarshalRead(resp.Body, &pld)).To(Succeed())
@@ -229,10 +223,10 @@ var _ = Describe("flakyUnavailable", func() {
 			app := MustSucceed(ihttp.New())
 
 			first := post(app, message{Message: "flaky-recovers", ID: 1})
-			Expect(first.StatusCode).To(Equal(http.StatusServiceUnavailable))
+			Expect(first.Code).To(Equal(http.StatusServiceUnavailable))
 
 			second := post(app, message{Message: "flaky-recovers", ID: 1})
-			Expect(second.StatusCode).To(Equal(http.StatusOK))
+			Expect(second.Code).To(Equal(http.StatusOK))
 			var msg message
 			Expect(json.UnmarshalRead(second.Body, &msg)).To(Succeed())
 			Expect(msg).To(Equal(message{Message: "flaky-recovers", ID: 2}))
@@ -242,11 +236,11 @@ var _ = Describe("flakyUnavailable", func() {
 	It("Should track the first-seen state of each message independently", func() {
 		app := MustSucceed(ihttp.New())
 
-		Expect(post(app, message{Message: "flaky-a", ID: 1}).StatusCode).
+		Expect(post(app, message{Message: "flaky-a", ID: 1}).Code).
 			To(Equal(http.StatusServiceUnavailable))
-		Expect(post(app, message{Message: "flaky-b", ID: 1}).StatusCode).
+		Expect(post(app, message{Message: "flaky-b", ID: 1}).Code).
 			To(Equal(http.StatusServiceUnavailable))
-		Expect(post(app, message{Message: "flaky-a", ID: 1}).StatusCode).
+		Expect(post(app, message{Message: "flaky-a", ID: 1}).Code).
 			To(Equal(http.StatusOK))
 	})
 
@@ -254,8 +248,8 @@ var _ = Describe("flakyUnavailable", func() {
 		first := MustSucceed(ihttp.New())
 		second := MustSucceed(ihttp.New())
 		msg := message{Message: "flaky-per-server", ID: 1}
-		Expect(post(first, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
-		Expect(post(second, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
+		Expect(post(first, msg).Code).To(Equal(http.StatusServiceUnavailable))
+		Expect(post(second, msg).Code).To(Equal(http.StatusServiceUnavailable))
 	})
 })
 
@@ -275,9 +269,8 @@ var _ = Describe("emptyResponse", func() {
 		req.Header.Set("Accept", "application/json")
 
 		resp := serveOne(app, req)
-		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
-		Expect(resp.StatusCode).To(Equal(http.StatusOK))
-		Expect(MustSucceed(io.ReadAll(resp.Body))).To(BeEmpty())
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		Expect(resp.Body.Bytes()).To(BeEmpty())
 	})
 })
 
@@ -293,7 +286,6 @@ var _ = Describe("Test error", func() {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
 		resp := serveOne(app, req)
-		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		var pld errors.Payload
 		Expect(json.UnmarshalRead(resp.Body, &pld)).To(Succeed())
 		Expect(pld).To(Equal(errors.Payload{
@@ -315,12 +307,12 @@ var _ = Describe("Test error over a stream", func() {
 		StartRun(app.Run)
 		srv := httptest.NewServer(app)
 		DeferCleanup(srv.Close)
-		conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+		conn, _ := MustSucceed2(testutil.Dial(
 			ctx,
+			websocket.DefaultDialer,
 			"ws://"+srv.Listener.Addr().String()+"/stream/echo",
 			http.Header{"Content-Type": {"application/json"}},
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 		var open wsMessage
 		Expect(conn.ReadJSON(&open)).To(Succeed())

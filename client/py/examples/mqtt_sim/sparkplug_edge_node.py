@@ -34,34 +34,19 @@ client = sy.Synnax()
 
 broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
-edge_time = client.channels.create(
-    name="edge_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 temperature = client.channels.create(
     name="edge_temperature",
-    index=edge_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 setpoint = client.channels.create(
     name="edge_setpoint",
-    index=edge_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 # A command for the setpoint tag is written to this channel.
-setpoint_cmd_time = client.channels.create(
-    name="edge_setpoint_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 setpoint_cmd = client.channels.create(
     name="edge_setpoint_cmd",
-    index=setpoint_cmd_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
@@ -90,7 +75,7 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[edge_time.key, temperature.key, setpoint.key],
+            channels=[temperature.name, setpoint.name],
         ) as writer:
             with client.open_streamer([setpoint_cmd.key]) as streamer:
                 t = 0.0
@@ -101,9 +86,9 @@ try:
                         current_setpoint = frame[setpoint_cmd.key].to_numpy()[-1]
                     writer.write(
                         {
-                            edge_time.key: sy.Timestamp.now(),
-                            temperature.key: 23.5 + 5 * math.sin(t),
-                            setpoint.key: current_setpoint,
+                            "time": sy.Timestamp.now(),
+                            temperature.name: 23.5 + 5 * math.sin(t),
+                            setpoint.name: current_setpoint,
                         }
                     )
                     t += 0.5

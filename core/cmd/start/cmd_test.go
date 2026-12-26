@@ -12,6 +12,7 @@ package start_test
 import (
 	"encoding/base64"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +21,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
+	"github.com/onsi/gomega/gexec"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
@@ -27,15 +30,16 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("AddFlags", func() {
@@ -373,6 +377,52 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Disk reserve", func() {
+		It(
+			"Should leave the reserve to the storage layer when the flag is unset",
+			func() {
+				viper.Set(start.FlagInsecure, true)
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+				)
+				Expect(cfg.Validate()).
+					ToNot(MatchError(ContainSubstring("disk_reserve")))
+			},
+		)
+
+		It("Should reject a negative reserve", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagDiskReserve, -1)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("disk_reserve: must not be negative")))
+		})
+
+		It("Should stop saving at the reserve, in megabytes", func(ctx SpecContext) {
+			configureCore()
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk, and 100 MB is less.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core, logs := observer.New(zapcore.ErrorLevel)
+			c := newCore(start.CoreConfig{
+				Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+			})
+			errs := runCore(ctx, c)
+			Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			c.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(logs.FilterMessage("survived a storage fault").All()).To(
+				ContainElement(HaveField("ContextMap()", HaveKeyWithValue(
+					"error", ContainSubstring("the disk is full"),
+				))),
+			)
+		})
+	})
+
 	Describe("API key maximum lifetime", func() {
 		It("Should accept no limit when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)
@@ -474,6 +524,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				"client-id":              "synnax",
 				"client-secret":          "secret",
 				"user-creation-disabled": true,
+				"pictures-disabled":      true,
 			}})
 			cfg := MustSucceed(
 				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
@@ -488,6 +539,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 					ClientID:             "synnax",
 					ClientSecret:         "secret",
 					UserCreationDisabled: true,
+					PicturesDisabled:     true,
 				},
 			)))
 		})
@@ -592,6 +644,16 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 				))
 		})
 
+		It("Should read a license file with a byte order mark", func() {
+			file := filepath.Join(GinkgoT().TempDir(), "synnax.lic")
+			Expect(os.WriteFile(file, []byte("\ufeffa.b.c\r\n"), 0o600)).To(Succeed())
+			viper.Set(start.FlagLicenseFile, file)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(fmt.Sprintf("%+v", cfg)).To(ContainSubstring("licenseKey:a.b.c "))
+		})
+
 		It("Should not read the license file when the key flag is set", func() {
 			viper.Set(start.FlagLicenseKey, "key")
 			viper.Set(start.FlagLicenseFile, missing)
@@ -632,28 +694,6 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	})
 })
 
-var _ = Describe("DriverTrustAnchors", func() {
-	It("Should return nil in insecure mode", func() {
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(true, cert.LoaderConfig{}),
-		)).To(BeNil())
-	})
-
-	It("Should return the CA and node certificates", func() {
-		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		Expect(MustSucceed(
-			start.DriverTrustAnchors(false, cert.LoaderConfig{FS: fs}),
-		)).ToNot(BeEmpty())
-	})
-
-	It("Should fail when no certificates exist", func() {
-		Expect(start.DriverTrustAnchors(false, cert.LoaderConfig{FS: xfs.NewMem()})).
-			Error().
-			To(MatchError(validate.ErrValidation))
-	})
-})
-
 var _ = Describe("AddDataFlag", func() {
 	It("Should add the data flag with its shorthand and default", func() {
 		cmd := &cobra.Command{}
@@ -663,4 +703,17 @@ var _ = Describe("AddDataFlag", func() {
 		Expect(flag.Shorthand).To(Equal("d"))
 		Expect(flag.DefValue).To(Equal("synnax-data"))
 	})
+})
+
+var _ = Describe("Start", func() {
+	It(
+		"Should shut down cleanly on the stop keyword followed by a closed stdin",
+		func() {
+			session, stdin, _ := startCore("--stop-on-stdin-close")
+			MustSucceed(io.WriteString(stdin, "stop\n"))
+			Expect(stdin.Close()).To(Succeed())
+			Eventually(session, 30*time.Second).Should(gexec.Exit(0))
+			Expect(session.Out).To(gbytes.Say("Synnax has shut down"))
+		},
+	)
 })

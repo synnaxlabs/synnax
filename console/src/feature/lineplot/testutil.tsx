@@ -11,8 +11,8 @@ import { lineplot, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
-import { Canvas, LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { aether, canvas, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
+import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import { type bounds, id, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -29,6 +29,7 @@ import { TABS } from "@/feature/lineplot/external";
 import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -67,7 +68,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   tooltip: leafStub("tooltip"),
   measure: leafStub("measure"),
   "range-provider": leafStub("range-provider"),
-  [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
+  ...POINTER_REGISTRY,
 };
 
 const xBoundsMethodsZ = { getXBounds: pLineplot.linePlotMethodsZ.getXBounds };
@@ -167,15 +168,9 @@ export interface RenderLinePlotOptions {
 }
 
 const { Content } = TABS[lineplot.TYPE_RESOURCE_ID.type];
-// A plot reads the pointer of its canvas, and a spec has no canvas.
-const BODY = { current: document.body };
 
 /** The tab content of a plot, in a pointer scope on the page. */
-export const ContentInPointer = (): ReactElement => (
-  <Canvas.Pointer container={BODY}>
-    <Content />
-  </Canvas.Pointer>
-);
+export const ContentInPointer = inPointer(Content);
 
 /** Opens the context menu of the plot that renderLinePlot rendered. */
 export const openPlotMenu = (): void => {

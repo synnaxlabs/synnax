@@ -250,6 +250,81 @@ var _ = Describe("Database identity", func() {
 		)
 	})
 
+	Describe("WithConversionProgress", func() {
+		var (
+			disk  xfs.FS
+			calls [][2]int
+		)
+		BeforeEach(func() {
+			disk, calls = xfs.NewMem(), nil
+		})
+		record := cesium.WithConversionProgress(func(done, total int) error {
+			calls = append(calls, [2]int{done, total})
+			return nil
+		})
+
+		It("Should count the channels of a conversion, and call nothing at the next "+
+			"open", func(ctx SpecContext) {
+			root := oldRootOf("one-writer")
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			db, closeDB := openConverted(
+				ctx,
+				disk,
+				record,
+			)
+			id := db.Identity().DB
+			closeDB()
+			want := make([][2]int, len(root)+1)
+			for done := range want {
+				want[done] = [2]int{done, len(root)}
+			}
+			Expect(calls).To(Equal(want))
+			calls = nil
+			_, closeDB = openConverted(
+				ctx,
+				disk,
+				cesium.WithIdentity(id),
+				record,
+			)
+			closeDB()
+			Expect(calls).To(BeEmpty())
+		})
+
+		It("Should call nothing for a new database", func(ctx SpecContext) {
+			_, closeDB := openConverted(
+				ctx,
+				disk,
+				record,
+			)
+			closeDB()
+			Expect(calls).To(BeEmpty())
+		})
+
+		It("Should fail the Open with the error of the function, and leave the old "+
+			"layout to a later conversion", func(ctx SpecContext) {
+			Expect(oldlayout.Write(disk, oldRootOf("one-writer")...)).To(Succeed())
+			before := filesOf(disk)
+			errStop := errors.New("stop")
+			Expect(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(disk),
+				cesium.WithConversionProgress(func(done, _ int) error {
+					if done == 1 {
+						return errStop
+					}
+					return nil
+				}),
+			)).Error().To(MatchError(errStop))
+			for name, b := range before {
+				Expect(filesOf(disk)).To(HaveKeyWithValue(name, b))
+			}
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.Identity().Converted).To(BeTrue())
+			closeDB()
+		})
+	})
+
 	It("Should report each old file that the conversion left unread, with the time "+
 		"range of its samples", func(ctx SpecContext) {
 		root := oldRootOf("three-samples")
@@ -515,6 +590,17 @@ var _ = Describe("Database identity", func() {
 
 		It("Should remove the files of the database that the caller stored, and keep "+
 			"the old files and those of an earlier undo", func() { expectRemoved(id) })
+
+		It("Should count the channel directories", func() {
+			var calls [][2]int
+			Expect(cesium.RemoveConversion(disk, id, cesium.WithUndoProgress(
+				func(done, total int) { calls = append(calls, [2]int{done, total}) },
+			))).To(BeTrue())
+			total := len(oldRootOf("three-samples"))
+			Expect(calls).To(HaveLen(total))
+			Expect(calls[0]).To(Equal([2]int{1, total}))
+			Expect(calls[total-1]).To(Equal([2]int{total, total}))
+		})
 
 		It("Should remove the files when the caller stored an identity and no head "+
 			"passes its checks", func() {

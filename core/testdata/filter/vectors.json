@@ -940,13 +940,20 @@
         "rack": 131073,
         "config": {},
         "internal": false
+      },
+      "d": {
+        "key": "00000000-0000-4000-8000-00000000000d",
+        "name": "Draft",
+        "type": "labjack_read",
+        "config": {},
+        "internal": false
       }
     },
     "cases": [
       {
         "name": "an empty where matches every task",
         "where": {},
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "key eq",
@@ -1079,6 +1086,16 @@
         "expected": ["c"]
       },
       {
+        "name": "on_rack true matches the tasks on a rack",
+        "where": { "on_rack": true },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "on_rack false matches the drafts on no rack",
+        "where": { "on_rack": false },
+        "expected": ["d"]
+      },
+      {
         "name": "internal eq true",
         "where": {
           "internal": {
@@ -1094,7 +1111,7 @@
             "eq": false
           }
         },
-        "expected": ["a", "c"]
+        "expected": ["a", "c", "d"]
       },
       {
         "name": "the slots on one node are ANDed",
@@ -1113,7 +1130,7 @@
         "where": {
           "and": []
         },
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "an empty or matches nothing",
@@ -1169,7 +1186,7 @@
             }
           }
         },
-        "expected": ["c"]
+        "expected": ["c", "d"]
       },
       {
         "name": "not of an empty node matches nothing",
@@ -1187,8 +1204,6 @@
         "name": "pressure_1",
         "leaseholder": 1,
         "data_type": "float32",
-        "is_index": false,
-        "index": 1048578,
         "virtual": false,
         "builtin": false
       },
@@ -1197,18 +1212,14 @@
         "name": "time_1",
         "leaseholder": 1,
         "data_type": "timestamp",
-        "is_index": true,
-        "index": 1048578,
         "virtual": false,
         "builtin": false
       },
       "c": {
-        "key": 1048579,
+        "key": 4293918721,
         "name": "pressure_x2",
-        "leaseholder": 1,
+        "leaseholder": 4095,
         "data_type": "float32",
-        "is_index": false,
-        "index": 0,
         "virtual": true,
         "builtin": false,
         "calculated": true
@@ -1218,18 +1229,14 @@
         "name": "valve_cmd",
         "leaseholder": 1,
         "data_type": "uint8",
-        "is_index": false,
-        "index": 0,
         "virtual": true,
         "builtin": false
       },
       "e": {
         "key": 2097153,
         "name": "sy_node_2_metrics",
-        "leaseholder": 2,
+        "leaseholder": 1,
         "data_type": "float64",
-        "is_index": false,
-        "index": 2097154,
         "virtual": false,
         "builtin": true
       }
@@ -1308,10 +1315,10 @@
         "name": "leaseholder eq",
         "where": {
           "leaseholder": {
-            "eq": 2
+            "eq": 4095
           }
         },
-        "expected": ["e"]
+        "expected": ["c"]
       },
       {
         "name": "leaseholder in",
@@ -1320,7 +1327,7 @@
             "in": [1]
           }
         },
-        "expected": ["a", "b", "c", "d"]
+        "expected": ["a", "b", "d", "e"]
       },
       {
         "name": "data_type in",
@@ -1341,15 +1348,6 @@
           }
         },
         "expected": ["d", "e"]
-      },
-      {
-        "name": "is_index eq",
-        "where": {
-          "is_index": {
-            "eq": true
-          }
-        },
-        "expected": ["b"]
       },
       {
         "name": "builtin eq",

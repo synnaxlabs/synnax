@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv/pebblekv"
@@ -202,7 +204,11 @@ var _ = Describe("Cesium identity", func() {
 		ctx SpecContext,
 	) {
 		dir := newDataDir()
-		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		id := l.TS.Identity().DB
 		Expect(id).ToNot(BeZero())
@@ -224,7 +230,11 @@ var _ = Describe("Cesium identity", func() {
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		before := oldSamples(1)
-		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		id := l.TS.Identity()
 		Expect(id.Converted).To(BeTrue())
@@ -254,7 +264,11 @@ var _ = Describe("Cesium identity", func() {
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		_, closeLayer := MustSucceed2(openOnLog(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(closeLayer()).To(Succeed())
 		name, marker := onlyBackup(dir), filepath.Join(dir, updateMarkerFile)
@@ -286,7 +300,11 @@ var _ = Describe("Cesium identity", func() {
 		Expect(old.Close()).To(Succeed())
 		l, closeLayer := MustSucceed2(openOnLog(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
@@ -303,14 +321,22 @@ var _ = Describe("Cesium identity", func() {
 		dir := newDataDir()
 		l, closeLayer := MustSucceed2(openOnLog(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		id := l.TS.Identity().DB
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(closeLayer()).To(Succeed())
 		l, closeLayer = MustSucceed2(openOnLog(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.64.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.64.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		write(ctx, l, 100, indexCh.Key, dataCh.Key)
 		written := MustSucceed(samplesOf(ctx, l))
@@ -324,7 +350,11 @@ var _ = Describe("Cesium identity", func() {
 		Expect(entries(filepath.Join(dir, "cesium"))).To(Equal(files))
 		l, closeLayer = MustSucceed2(openOnLog(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(l.TS.Identity()).To(Equal(cesium.Identity{DB: id}))
 		Expect(samplesOf(ctx, l)).To(Equal(written))
@@ -345,6 +375,7 @@ var _ = Describe("Cesium identity", func() {
 				FS:   xfs.Default,
 				name: path.Join(filepath.ToSlash(dir), "cesium", "1", "1.domain"),
 			},
+			LogFileSize: LogFileSize,
 		}))
 		Expect(l.TS.Identity().Unread).To(HaveLen(1))
 		Expect(closeLayer()).To(Succeed())
@@ -369,6 +400,7 @@ var _ = Describe("Cesium identity", func() {
 			Dirname:      dir,
 			Version:      "0.63.0",
 			ErrorHandler: h.handle,
+			LogFileSize:  LogFileSize,
 		}))
 		Expect(closeLayer()).To(Succeed())
 		Expect(h.all()).To(ContainElement(And(
@@ -389,6 +421,7 @@ var _ = Describe("Cesium identity", func() {
 			Dirname:              dir,
 			Version:              "0.63.0",
 			UpdateBackupDisabled: new(true),
+			LogFileSize:          LogFileSize,
 		}
 		stopped := cfg
 		stopped.TSFS = headStopFS{FS: xfs.Default}
@@ -411,6 +444,7 @@ var _ = Describe("Cesium identity", func() {
 				Dirname:      dir,
 				Version:      v,
 				ErrorHandler: h.handle,
+				LogFileSize:  LogFileSize,
 			}))
 			Expect(closeLayer()).To(Succeed())
 			return h.all()
@@ -426,7 +460,11 @@ var _ = Describe("Cesium identity", func() {
 		dir := newDataDir()
 		createOld(ctx, dir, "0.62.0")
 		writeOld(dir, 1, indexCh.Key, dataCh.Key)
-		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		suffix := fmt.Sprintf(".%016x.undone", l.TS.Identity().DB)
 		Expect(closeLayer()).To(Succeed())
@@ -447,15 +485,18 @@ var _ = Describe("Cesium identity", func() {
 		)
 		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
 		Expect(start()).To(ConsistOf(movedAside, markedBy(storage.ErrConverted)))
-		Expect(filepath.WalkDir(
-			filepath.Join(dir, "cesium"),
-			func(name string, _ os.DirEntry, err error) error {
+		root := MustSucceed(os.OpenRoot(filepath.Join(dir, "cesium")))
+		Expect(fs.WalkDir(
+			root.FS(),
+			".",
+			func(name string, _ fs.DirEntry, err error) error {
 				if err != nil || !strings.HasSuffix(name, suffix) {
 					return err
 				}
-				return os.Remove(name)
+				return root.Remove(name)
 			},
 		)).To(Succeed())
+		Expect(root.Close()).To(Succeed())
 		Expect(start()).To(ConsistOf(markedBy(storage.ErrConverted)))
 	})
 
@@ -468,7 +509,11 @@ var _ = Describe("Cesium identity", func() {
 			before := oldSamples(1)
 			l, closeLayer := MustSucceed2(openOnLog(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.63.0",
+					LogFileSize: LogFileSize,
+				},
 			))
 			first := l.TS.Identity().DB
 			write(ctx, l, 100, indexCh.Key, dataCh.Key)
@@ -483,6 +528,7 @@ var _ = Describe("Cesium identity", func() {
 				Dirname:      dir,
 				Version:      "0.63.0",
 				ErrorHandler: h.handle,
+				LogFileSize:  LogFileSize,
 			}))
 			again := l.TS.Identity()
 			Expect(again.Converted).To(BeTrue())
@@ -515,7 +561,11 @@ var _ = Describe("Cesium identity", func() {
 	It("Should refuse a root of another database outside an update that converts, "+
 		"name both ways on, and move no file", func(ctx SpecContext) {
 		dir := newDataDir()
-		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		cfg := storage.LayerConfig{
+			Dirname:     dir,
+			Version:     "0.63.0",
+			LogFileSize: LogFileSize,
+		}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())

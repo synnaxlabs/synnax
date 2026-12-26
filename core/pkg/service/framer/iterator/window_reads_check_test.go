@@ -12,9 +12,7 @@ package iterator_test
 import (
 	"fmt"
 	"math"
-	"math/rand/v2"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -50,8 +48,8 @@ var _ = Describe(
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
 			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in := createIndexed(ctx, node, channelSvc, "table_in")
-				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				in := createTurned(ctx, node, channelSvc, "table_in", false)
+				slow := createTurned(ctx, node, channelSvc, "table_slow", false)
 				storeTurns(ctx, node, in, 1, turns)
 				storeTurns(ctx, node, slow, 100, slowTurns)
 				var stored []float64
@@ -110,9 +108,7 @@ var _ = Describe(
 					names = make(map[channel.Key]string)
 					byKey = make(map[channel.Key]calc)
 					keys  channel.Keys
-					// indexes holds the index of each calculation that has one.
-					indexes = make(map[channel.Key]channel.Key)
-					named   = map[string]channel.Key{
+					named = map[string]channel.Key{
 						"table_in": in.Key(), "table_slow": slow.Key(),
 					}
 				)
@@ -152,25 +148,8 @@ var _ = Describe(
 					}
 					names[ch.Key()], byKey[ch.Key()] = c.name, c
 					keys = append(keys, ch.Key())
-					indexes[ch.Key()] = ch.Index()
 				}
-				// A read of each calculation alone, of all of them in two orders, and
-				// of some sets in an order of their own.
-				sets := make([]channel.Keys, 0, 2*len(keys))
-				for _, key := range keys {
-					sets = append(sets, channel.Keys{key})
-				}
-				back := slices.Clone(keys)
-				slices.Reverse(back)
-				sets = append(sets, keys, back)
-				random := rand.New(rand.NewPCG(7653, 1))
-				for range 4 {
-					set := slices.Clone(keys)
-					random.Shuffle(len(set), func(i, j int) {
-						set[i], set[j] = set[j], set[i]
-					})
-					sets = append(sets, set[:2+random.IntN(3)])
-				}
+				sets := readSets(keys, 4)
 				var (
 					wrong []string
 					count int
@@ -197,84 +176,16 @@ var _ = Describe(
 								fmt.Sprintf(format, args...),
 							))
 						}
-						request := slices.Clone(set)
-						for _, key := range set {
-							if index := indexes[key]; index != 0 {
-								request = append(request, index)
-							}
-						}
-						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-							Keys: request,
-							Bounds: telem.TimeRange{
-								Start: secs(r.from), End: secs(r.to),
-							},
-							ChunkSize: r.chunk,
-						}))
-						var (
-							stamps = make(map[channel.Key][]telem.TimeStamp)
-							values = make(map[channel.Key][]float32)
-							timed  = true
-							steps  = 200
-							span   = iterator.AutoSpan
+						stamps, values, ok := readSet(
+							ctx,
+							iteratorSvc,
+							set,
+							names,
+							nil,
+							r,
+							fail,
 						)
-						if r.span != 0 {
-							// A step over a gap holds no sample, and does not end the
-							// read.
-							span, steps = r.span, 2
-							if span != telem.TimeSpanMax {
-								steps = int(60*telem.Second/span) + 2
-							}
-						}
-						seek, step := iter.SeekFirst, iter.Next
-						if r.back {
-							seek, step = iter.SeekLast, iter.Prev
-						}
-						Expect(seek()).To(BeTrue())
-						var private []channel.Key
-						for i := 0; ; i++ {
-							if i == steps {
-								if r.span == 0 {
-									fail("no end after %d steps", steps)
-								}
-								break
-							}
-							if !step(span) {
-								if r.span == 0 {
-									break
-								}
-								continue
-							}
-							// The keys below 2^20 are of no stored channel.
-							for key, s := range iter.Value().Entries() {
-								for _, k := range []channel.Key{
-									key, channel.Key(s.Clock),
-								} {
-									if k != 0 && k < 1<<20 {
-										private = append(private, k)
-									}
-								}
-							}
-							for _, key := range set {
-								var ok bool
-								stamps[key], values[key], ok = appendSamples(
-									iter.Value(),
-									key,
-									indexes[key],
-									stamps[key],
-									values[key],
-								)
-								timed = timed && ok
-							}
-						}
-						if err := iter.Error(); err != nil {
-							fail("error %v", err)
-						}
-						Expect(iter.Close()).To(Succeed())
-						if len(private) > 0 {
-							fail("the frames hold the private keys %v", private)
-						}
-						if !timed {
-							fail("a series has no stamps")
+						if !ok {
 							continue
 						}
 						for _, key := range set {
@@ -282,10 +193,6 @@ var _ = Describe(
 								wantStamps []telem.TimeStamp
 								wantValues []float32
 							)
-							if r.back {
-								// A back read gives the last step first.
-								sort.Stable(byStamp{stamps[key], values[key]})
-							}
 							for _, s := range byKey[key].samples {
 								if s.at >= r.from && s.at < r.to {
 									wantStamps = append(wantStamps, secs(s.at))

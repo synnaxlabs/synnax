@@ -53,6 +53,7 @@ var _ = Describe("Write and records with many links", func() {
 		held, added := createLabels(), createLabels()
 		// Each write adds n links to a record that holds n.
 		doubled := func(key string) apply {
+			GinkgoHelper()
 			holder := tagged{Key: key, Reads: held}
 			Expect(views.NewCreate().Entry(&holder).Exec(ctx, db)).To(Succeed())
 			return change[*tagged](key, func(t *tagged) {
@@ -62,6 +63,7 @@ var _ = Describe("Write and records with many links", func() {
 		u := newUser(ctx)
 		grant(ctx, u, access.ActionRetrieve, resource.ID{Type: resource.TypeLabel})
 		timed := func(f func() error) time.Duration {
+			GinkgoHelper()
 			start := time.Now()
 			Expect(f()).To(Succeed())
 			return time.Since(start)

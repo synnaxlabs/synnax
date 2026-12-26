@@ -62,7 +62,7 @@ func (w Writer) Set(
 			Created:  telem.Now(),
 		}).Exec(ctx, w.tx)
 	}
-	if err = h.check(p); err != nil {
+	if err := h.check(p); err != nil {
 		return err
 	}
 	return w.svc.table.NewUpdate().
@@ -85,7 +85,7 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 	if err != nil {
 		return err
 	}
-	if err = h.check(p); err != nil {
+	if err := h.check(p); err != nil {
 		return err
 	}
 	return w.svc.table.NewUpdate().
@@ -115,7 +115,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return err
 	}
 	if changed.Username != p.Username {
-		if err = w.assertUsernameFree(ctx, p.Subject, changed.Username); err != nil {
+		if err := w.assertUsernameFree(ctx, p.Subject, changed.Username); err != nil {
 			return err
 		}
 	}

@@ -2201,7 +2201,7 @@ TEST_F(IGHMasterTest, RecoverResetsTheMasterForAFaultedSlave) {
     slave.info.al_state = EC_AL_STATE_SAFEOP;
     slave.info.error_flag = 1;
     ASSERT_TRUE(this->master.check(this->brk)[0].faulted);
-    this->master.recover(this->brk);
+    EXPECT_FALSE(this->master.recover(this->brk));
     EXPECT_EQ(this->api->resets, 1);
 }
 

@@ -44,15 +44,9 @@ const ALARMS: Alarm[] = [
 const startAlarms = async (
   client: Synnax,
 ): Promise<{ key: channel.Key; stop: () => Promise<void> }> => {
-  const index = await client.channels.create({
-    name: "alarm_log_time",
-    isIndex: true,
-    dataType: "timestamp",
-  });
   const alarmLog = await client.channels.create({
     name: "alarm_log",
     dataType: "string",
-    index: index.key,
   });
   const sensors = await client.channels.retrieve([
     ...new Set(ALARMS.map((a) => a.sensor)),
@@ -71,7 +65,7 @@ const startAlarms = async (
   const loop = (async () => {
     for await (const frame of streamer) {
       const lines: string[] = [];
-      ALARMS.forEach((a, i) => {
+      for (const [i, a] of ALARMS.entries())
         for (const sample of frame.get(sensor(a.sensor))) {
           const v = Number(sample);
           const normal = a.low ? v > a.clear : v < a.clear;
@@ -84,7 +78,6 @@ const startAlarms = async (
             lines.push(`${a.label} normal: ${v.toFixed(1)} psi`);
           }
         }
-      });
       if (lines.length > 0) await writer.write(alarmLog.key, lines);
     }
   })();

@@ -38,13 +38,7 @@ export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS
 // A symbol label pastes all but its text onto another symbol. A line label and a symbol
 // label share only their size and whether they show, so only those paste between them.
 const LINE_LABEL = ["hidden", "level"];
-const SYMBOL_LABEL = [
-  ...LINE_LABEL,
-  "orientation",
-  "direction",
-  "maxInlineSize",
-  "align",
-];
+const SYMBOL_LABEL = [...LINE_LABEL, "direction", "maxInlineSize", "align"];
 
 const has = (config: Config, field: string): boolean =>
   !(config.variant === "vacuum" && field === "strokeColor") &&
@@ -124,7 +118,7 @@ const UNKNOWN: Lookup = { dataTypeOf: () => undefined, specOf: () => undefined }
 
 const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
-    ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
+    ? Schematic.Edge.VARIANTS[config.variant].states.find((s) => s.type === "number")
     : config.variant === "symbol" && config.spec.type === "builtin"
       ? Schematic.Node.BUILTINS.get(config.spec.name)?.states.find(
           (s) => s.key === "rate",
@@ -155,7 +149,7 @@ export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
   const channel = flowChannelOf(config);
   if (channel != null) {
     const dataType = dataTypeOf(channel);
-    if (dataType == null || Schematic.Edge.Segmented.showsState(dataType)) return;
+    if (dataType == null || Schematic.Flow.showsState(dataType)) return;
   }
   const { state, binding, states } = rate;
   return {
@@ -231,15 +225,20 @@ const writes = (
     if (from != null && to != null) {
       const lines = Schematic.Edge.isConfig(source) || Schematic.Edge.isConfig(target);
       const keys = lines ? LINE_LABEL : SYMBOL_LABEL;
-      const label = { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) };
-      // A label inside its node moves above a node that cannot hold it.
-      if (!Schematic.Edge.isConfig(target) && label.orientation === "center")
-        label.orientation = Schematic.Node.placeLabel(
-          "center",
-          false,
-          Schematic.Node.insideOf(target),
-        );
-      out.push(["label", label]);
+      out.push([
+        "label",
+        { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
+      ]);
+      // Each item takes the side of the screen that it has on the source.
+      if ("places" in source && "places" in target)
+        out.push([
+          "places",
+          Schematic.Node.Places.reframe(
+            source.places,
+            Schematic.Node.Places.frameOf(source),
+            Schematic.Node.Places.frameOf(target),
+          ),
+        ]);
     }
   }
   return out;
@@ -269,7 +268,7 @@ export const paste = (
     Schematic.Edge.isConfig(source) &&
     Schematic.Edge.isConfig(target)
   )
-    target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
+    target = Schematic.Edge.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
     for (const [field, value] of writes(source, target, c, fitted, lookup))

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -45,7 +46,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("ReadMigration", func() {
@@ -103,13 +103,11 @@ var _ = Describe("ReadMigration", func() {
 				db,
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
-			core, logs := observer.New(zapcore.WarnLevel)
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			groups := channeltestutil.OpenGroups(ctx, db)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
-					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-				))),
-				DB: db,
+				Instrumentation: ins,
+				DB:              db,
 				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 					Channel: node.Channel,
 					TS:      node.Storage.TS,
@@ -150,7 +148,7 @@ var _ = Describe("ReadMigration", func() {
 				ctx,
 				db,
 				enumerations,
-				MustBeOk(p, ok).Fields[0],
+				MustBeOK(p, ok).Fields[0],
 				"Tank: level",
 				enumeration.Entry{Value: 1, Name: "LOW"},
 				enumeration.Entry{Value: 2, Name: "HIGH"},
@@ -272,7 +270,7 @@ var _ = Describe("ICDMigration", func() {
 			ctx,
 			db,
 			enumerationSvc,
-			MustBeOk(p, ok).Fields[0],
+			MustBeOK(p, ok).Fields[0],
 			"Valves: value",
 			enumeration.Entry{Value: 1, Name: "OPEN"},
 			enumeration.Entry{Value: 0, Name: "SHUT"},

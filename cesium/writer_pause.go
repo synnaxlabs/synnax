@@ -39,6 +39,9 @@ type adaptive struct {
 	holder any
 	// pauses holds the pause count of each key of the group.
 	pauses map[ChannelKey]*pauses
+	// cut is true when the running write skipped each key of the group with samples in
+	// its frame.
+	cut bool
 	// skip is the predicate of the current call. While memo is true, call keeps the
 	// answers of skip in answers, which a declared group shares with the groups that
 	// moves made from it, so that a Write asks skip once for each key.
@@ -137,8 +140,7 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 
 // recount starts the count of lk again when lk has no open segment, as the checked
 // frame then starts one, or when lk has another open segment than the one that p
-// counts, such as one that a handoff gave it. It then counts the pauses in that
-// segment.
+// counts, such as one that it took over. It then counts the pauses in that segment.
 func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
 	if lk.w == nil {
 		p.n, p.segment = 0, 0
@@ -229,7 +231,11 @@ func (w *logWriter) lands(lk *logKey) bool {
 func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) {
 	adapts := false
 	for _, g := range w.groups {
-		if g.adapt != nil && !g.moved() {
+		if g.adapt == nil {
+			continue
+		}
+		g.adapt.cut = false
+		if !g.moved() {
 			adapts = true
 			clear(g.adapt.answers.asked)
 			clear(g.adapt.answers.skipped)
@@ -244,12 +250,20 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 		if g.adapt == nil || ask == nil {
 			continue
 		}
+		lost, kept := false, false
 		for i, k := range fr.RawKeys() {
-			if _, ok := g.byKey[k]; ok && k != g.clock && !fr.ShouldExcludeRaw(i) &&
-				ask(k) {
-				w.excluded = append(w.excluded, k)
+			_, ok := g.byKey[k]
+			if !ok || k == g.clock || fr.ShouldExcludeRaw(i) {
+				continue
 			}
+			if !ask(k) {
+				kept = true
+				continue
+			}
+			w.excluded = append(w.excluded, k)
+			lost = lost || fr.RawSeriesAt(i).Len() > 0
 		}
+		g.adapt.cut = lost && !kept
 	}
 	cut := len(w.excluded) > 0
 	return withStamps(fr.ExcludeKeys(w.excluded), w.groups), cut
@@ -344,7 +358,7 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 					if o.w.st != nil {
 						err = errors.Join(
 							err,
-							o.w.close(context.WithoutCancel(ctx), true),
+							o.w.close(context.WithoutCancel(ctx)),
 						)
 					}
 				}
@@ -434,7 +448,7 @@ func (w *Writer) movePause(
 		}
 	}
 	if p.st != nil {
-		err = errors.Join(err, p.close(context.WithoutCancel(ctx), true))
+		err = errors.Join(err, p.close(context.WithoutCancel(ctx)))
 	}
 	if ctx.Err() != nil {
 		return nil, errors.Join(err, ctx.Err())
@@ -494,6 +508,7 @@ func (w *logWriter) pauseGroup(keys []*logKey) logGroup {
 		syncClock:  w.syncClock,
 		lock:       w.lock,
 		due:        w.due,
+		skipsLate:  w.skipsLate,
 	}
 	p.skipHeldKeys = p.heldOrSkipped
 	cfg := state.WriterConfig{
@@ -548,9 +563,8 @@ func (w *Writer) openPause(
 }
 
 // leave takes keys, whose claims moved to p, out of the keys of w. w keeps each in
-// extra with the open segment that it left, marked with the refusal of a write of the
-// key, so that no handoff moves it. p then takes over the open segment of each key that
-// the state gave it, and starts the pause count of each key.
+// extra with the open segment that it left. p then takes over the open segment of each
+// key that the state gave it, and starts the pause count of each key.
 func (w *logWriter) leave(p *logWriter, keys []*logKey) error {
 	for _, lk := range keys {
 		k := lk.ch.Key
@@ -646,7 +660,7 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 		)
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
-				err = errors.Join(err, opened.close(context.WithoutCancel(ctx), true))
+				err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))
 			}
 			return err
 		}

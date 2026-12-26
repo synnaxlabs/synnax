@@ -176,23 +176,19 @@ func generateBuf(
 ) error {
 	p.bufGenerateStart(len(changedProtos))
 	bufStart := time.Now()
-	bufResult, err := codegen.RunBufGenerate(ctx, repoRoot, changedProtos, cache)
+	bufResult, err := codegen.RunBufGenerate(
+		ctx,
+		repoRoot,
+		changedProtos,
+		formatters,
+		cache,
+	)
 	if err != nil {
 		return errors.Wrap(err, "buf generate")
 	}
 	p.bufGenerateDone(bufResult.Cached, time.Since(bufStart))
 	if err := cache.Save(); err != nil {
 		p.dim(fmt.Sprintf("save cache: %v", err))
-	}
-
-	// buf generate emits .pb.go and _grpc.pb.go files alongside their .proto sources
-	// without a license header. Run them through the same formatter chain the Oracle
-	// plugin outputs use so the header is added and gofmt is applied.
-	if bufResult.Cached {
-		return nil
-	}
-	if _, err := codegen.FormatBufOutputs(ctx, repoRoot, formatters, 0); err != nil {
-		return errors.Wrap(err, "format buf outputs")
 	}
 	return nil
 }

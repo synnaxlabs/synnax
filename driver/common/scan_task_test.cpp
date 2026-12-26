@@ -378,6 +378,22 @@ TEST(TestScanTask, testRunningTransitions) {
     EXPECT_EQ(ctx->snapshot()[1].message, "Stopped scan task");
 }
 
+/// @brief it should send no status on a stop before a reconfigure, as the task can be
+/// deleted, and a later status would bring back the status of a deleted task.
+TEST(TestScanTask, testStopBeforeReconfigureSendsNoStatus) {
+    const auto ctx = create_context();
+    const auto task = new_test_task_record();
+    const auto scan_task = new_test_task(ctx, task);
+
+    scan_task->start();
+    x::defer::defer stop([&] { scan_task->stop(true); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started scan task");
+
+    scan_task->stop(true);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+}
+
 /// @brief it should refuse a start while disabled, and answer it with a status that
 /// names the state.
 TEST(TestScanTask, testDisabledRefusesStart) {
@@ -786,5 +802,23 @@ TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
     scan.cluster_api->signals = std::make_shared<SignalQueue>();
     ASSERT_TRUE(scan.task->start());
     ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 3);
+}
+
+/// @brief it should refuse to configure a scan task that is not on a rack, and build no
+/// scanner.
+TEST(TestScanTask, ConfigureRefusesTaskWithoutRack) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    bool built = false;
+    auto [res, err] = configure_scan<ScanTaskConfig>(
+        ctx,
+        new_test_task_record(),
+        [&](const auto &) {
+            built = true;
+            return std::make_unique<MockScanner>();
+        }
+    );
+    ASSERT_MATCHES(err, NO_RACK);
+    EXPECT_EQ(res.task, nullptr);
+    EXPECT_FALSE(built);
 }
 }

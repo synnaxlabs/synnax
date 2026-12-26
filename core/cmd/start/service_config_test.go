@@ -19,10 +19,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -67,11 +67,7 @@ var _ = Describe("FIPS setting", func() {
 		viper.Reset()
 		DeferCleanup(viper.Reset)
 		viper.SetDefault(listener.FlagListen, "localhost:9090")
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.InfoLevel)
-		ins = alamos.New("start", alamos.WithLogger(MustSucceed(
-			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-		)))
+		ins, logs = ObservedInstrumentation(zapcore.InfoLevel)
 		servicePath = filepath.Join(GinkgoT().TempDir(), "config.yaml")
 	})
 

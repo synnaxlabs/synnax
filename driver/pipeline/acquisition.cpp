@@ -33,6 +33,7 @@ x::errors::Error SynnaxWriter::set_authority(const Authorities &authorities) {
 
 x::errors::Error SynnaxWriter::commit() {
     const auto [res, err] = this->internal.commit_result();
+    this->last_unsaved = !err && res.unsaved;
     if (err) return err;
     if (!res.authorized)
         return x::errors::Error(

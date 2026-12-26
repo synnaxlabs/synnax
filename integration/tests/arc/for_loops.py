@@ -10,7 +10,7 @@
 from dataclasses import dataclass
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 
 ARC_FOR_LOOP_SOURCE = """
@@ -689,7 +689,7 @@ class ForLoops(ArcCase):
             create_virtual_channel(self.client, name, data_type=dtype)
         for case in CASES:
             create_virtual_channel(self.client, case.in_ch, data_type=case.in_dtype)
-            create_indexed_pair(self.client, case.out_ch, data_type=case.out_dtype)
+            create_channel(self.client, case.out_ch, data_type=case.out_dtype)
         super().setup()
 
     def verify_sequence_execution(self) -> None:

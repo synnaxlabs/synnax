@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
@@ -27,7 +28,7 @@ var _ = Describe("Actions", func() {
 			Key:  uuid.New(),
 			Name: "Alerts",
 			Type: "pagerduty_alert",
-			Rack: 1,
+			Rack: new(rack.Key(1)),
 		}
 	})
 
@@ -57,7 +58,7 @@ var _ = Describe("Actions", func() {
 				Path:  []string{"rack"},
 				Value: 7,
 			})))
-			Expect(next.Rack).To(BeEquivalentTo(7))
+			Expect(next.Rack).To(HaveValue(BeEquivalentTo(7)))
 		})
 
 		It("Should reject a guard that names no union the path goes into", func() {

@@ -14,12 +14,17 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkReadDomains reads an index and a data channel stored as one-sample domains,
@@ -366,6 +371,66 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
+// BenchmarkReadTimed reads whole channels of the old layout that a writer stored in 100
+// pieces, with the stamps of each piece, on one clock or on a clock for each channel.
+func BenchmarkReadTimed(b *testing.B) {
+	pieces := make([]int, 100)
+	for i := range pieces {
+		pieces[i] = i
+	}
+	for _, shape := range []struct{ clocks, perClock int }{{1, 1}, {1, 100}, {100, 1}} {
+		name := fmt.Sprintf("clocks=%d/perClock=%d", shape.clocks, shape.perClock)
+		b.Run(name, func(b *testing.B) {
+			_, chs := createIndexedChannels(shape.clocks, shape.perClock)
+			mem := xfs.NewMem()
+			data := make([]cesium.ChannelKey, 0, len(chs))
+			for _, ch := range chs {
+				if err := oldlayout.Write(mem, oldPieces(ch, pieces)); err != nil {
+					b.Fatal(err)
+				}
+				if !ch.IsIndex {
+					data = append(data, ch.Key)
+				}
+			}
+			db := openBenchDB(b, true, cesium.WithFS(mem))
+			want := oldPieceSamples * len(pieces) * len(chs)
+			b.ReportAllocs()
+			for b.Loop() {
+				readTimed(b, db, data, want)
+			}
+		})
+	}
+}
+
+// readTimed reads every sample of keys and its stamp, and expects want samples.
+func readTimed(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey, want int) {
+	b.Helper()
+	iter, err := db.OpenIterator(cesium.IteratorConfig{
+		Channels: keys,
+		Timed:    keys,
+		Bounds:   telem.TimeRangeMax,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	read := 0
+	for ok := iter.SeekFirst(b.Context()) && iter.Next(b.Context(), wholeSpan); ok; {
+		for _, s := range iter.Value().Entries() {
+			read += int(s.Len())
+		}
+		ok = iter.Next(b.Context(), wholeSpan)
+	}
+	if err := iter.Error(); err != nil {
+		b.Fatal(err)
+	}
+	if err := iter.Close(); err != nil {
+		b.Fatal(err)
+	}
+	if read != want {
+		b.Fatalf("read %d samples, want %d", read, want)
+	}
+}
+
 // createIndexedChannels returns the given number of index channels, each with perIndex
 // float32 data channels that it indexes, and their keys, each index followed by its
 // data channels.
@@ -553,4 +618,84 @@ func seekAndRead(b *testing.B, op string, n, total int) {
 	if err := iter.Close(); err != nil {
 		b.Fatal(err)
 	}
+}
+
+// BenchmarkSeekAndReadStrings reads ten samples of a string channel from a random stamp
+// of one range on disk. With cache=cold, each read is the first of a DB, whose open the
+// time does not count.
+func BenchmarkSeekAndReadStrings(b *testing.B) {
+	for _, shape := range []struct{ size, total int }{
+		{size: 10, total: 1_000_000},
+		{size: 40_000, total: 1_000},
+	} {
+		for _, cold := range []bool{true, false} {
+			cache := "warm"
+			if cold {
+				cache = "cold"
+			}
+			b.Run(fmt.Sprintf("size=%d/cache=%s", shape.size, cache), func(
+				b *testing.B,
+			) {
+				seekAndReadStrings(b, shape.size, shape.total, cold)
+			})
+		}
+	}
+}
+
+func seekAndReadStrings(b *testing.B, size, total int, cold bool) {
+	b.Helper()
+	const n = 10
+	var (
+		ctx    = b.Context()
+		dir    = b.TempDir()
+		keys   = []cesium.ChannelKey{1, 2}
+		chs    = withIndex(keys[0], keys[1], telem.StringT)
+		stamps = make([]telem.TimeStamp, total)
+		values = make([]string, total)
+		value  = strings.Repeat("a", size)
+	)
+	for i := range stamps {
+		stamps[i], values[i] = telem.TimeStamp(i+1)*telem.MillisecondTS, value
+	}
+	var identity uint64
+	open := func() (*cesium.DB, func()) {
+		db, err := cesium.Open(ctx, dir, cesium.WithIdentity(identity))
+		if err != nil {
+			b.Fatal(err)
+		}
+		identity = db.Identity().DB
+		stop := xtestutil.GoRun(ctx, db.Run)
+		return db, func() {
+			if err := errors.Join(stop(), db.Close(ctx)); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	db, closeDB := open()
+	if err := write(ctx, db, stamps[0], telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.NewSeries(values),
+	}), chs...); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		if cold {
+			b.StopTimer()
+			closeDB()
+			db, closeDB = open()
+			b.StartTimer()
+		}
+		tr := stamps[(i*7919)%(total-n)].SpanRange(n * telem.Millisecond)
+		i++
+		fr, err := db.Read(ctx, tr, keys[1])
+		if err != nil {
+			b.Fatal(err)
+		}
+		if got := fr.Get(keys[1]).Len(); got != n {
+			b.Fatalf("read %d samples, want %d", got, n)
+		}
+	}
+	closeDB()
 }

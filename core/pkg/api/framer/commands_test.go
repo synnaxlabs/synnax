@@ -45,7 +45,7 @@ var _ = Describe("Task commands", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type:   taskType,
-			Rack:   r.Key,
+			Rack:   new(r.Key),
 			Name:   "Scanner",
 			Config: msgpack.EncodedJSON{},
 		}
@@ -93,7 +93,7 @@ var _ = Describe("Task commands", func() {
 		Expect(client.Send(apiframer.WriterRequest{
 			Config: apiframer.WriterConfig{
 				Keys:           channel.Keys{key},
-				ControlSubject: testSubject,
+				ControlSubject: testWriter,
 			},
 		})).To(Succeed())
 		Expect(client.Receive()).
@@ -191,6 +191,54 @@ var _ = Describe("Task commands", func() {
 			resource.TypeOPCUAServer,
 			resource.TypeModbusServer,
 		),
+		Entry(
+			"HTTP",
+			"http_scan",
+			resource.TypeHTTPServer,
+			resource.TypeModbusServer,
+		),
+	)
+
+	DescribeTable("HTTP and EtherCAT commands",
+		func(
+			ctx SpecContext,
+			taskType, cmdType string,
+			target resource.Type,
+			args msgpack.EncodedJSON,
+		) {
+			t := createTask(ctx, taskType)
+			cmd := command(t, cmdType, args)
+			By("Refusing a subject that may only retrieve records")
+			reader := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, reader, cmd)).To(MatchError(access.ErrDenied))
+			By("Allowing a subject that may update the task")
+			editor := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, editor, cmd)).To(Succeed())
+			By("Allowing a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, cmd)).To(Succeed())
+		},
+		Entry("HTTP test_connection", "http_scan", "test_connection",
+			resource.TypeHTTPServer, nil),
+		Entry("HTTP sample of a stored server", "http_scan", "sample",
+			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"server": uuid.New().String()}),
+		Entry("HTTP command with a grant", "http_scan", "other",
+			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"grant": uuid.New().String()}),
+		Entry("EtherCAT test_interface", "ethercat_scan", "test_interface",
+			resource.TypeEtherCATMaster,
+			msgpack.EncodedJSON{"interface": "eth0"}),
+	)
+
+	DescribeTable("Samples that only read a stored record",
+		func(ctx SpecContext, taskType string) {
+			t := createTask(ctx, taskType)
+			subject := operator(ctx, access.ActionRetrieve)
+			Expect(send(ctx, subject, command(t, "sample", nil))).To(Succeed())
+		},
+		Entry("Kafka", "kafka_scan"),
+		Entry("MQTT", "mqtt_scan"),
 	)
 
 	It("Should allow a connection test on a scan task that the check does not cover",

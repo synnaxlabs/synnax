@@ -18,7 +18,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 
 interface RenderProps extends Omit<
   schematic.PolygonNodeConfig,
-  "variant" | "label" | "scale" | "strokeColor" | "fillColor"
+  "variant" | "label" | "places" | "scale" | "strokeColor" | "fillColor"
 > {
   strokeColor?: color.Crude;
   fillColor?: color.Crude;

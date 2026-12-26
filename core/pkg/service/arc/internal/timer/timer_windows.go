@@ -117,7 +117,7 @@ func (t *Timer) wait() error {
 		if event == windows.WAIT_OBJECT_0+1 {
 			return nil
 		}
-		if err = t.expire(); err != nil {
+		if err := t.expire(); err != nil {
 			return err
 		}
 	}

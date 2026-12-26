@@ -61,10 +61,15 @@ func (s *synchronizer) merge(_ context.Context, res Response) (Response, bool, e
 	c, ok := s.cycles[res.SeqNum]
 	if !ok {
 		c.res = res
+	} else {
+		c.res.Late = append(c.res.Late, res.Late...)
 	}
 	c.counter++
 	if !res.Authorized {
 		c.res.Authorized = false
+	}
+	if res.Unsaved {
+		c.res.Unsaved = true
 	}
 	if res.Command == CommandCommit && res.End > c.res.End {
 		c.res.End = res.End

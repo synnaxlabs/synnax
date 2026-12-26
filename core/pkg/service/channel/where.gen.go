@@ -108,14 +108,6 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchDataTypes(l.In...))
 		}
 	}
-	if l := w.IsIndex; l != nil {
-		if l.Eq == nil {
-			return nil, validate.PathedError(filter.ErrNoOperator, "is_index")
-		}
-		if l.Eq != nil {
-			fs = append(fs, MatchIsIndex(*l.Eq))
-		}
-	}
 	if l := w.Builtin; l != nil {
 		if l.Eq == nil {
 			return nil, validate.PathedError(filter.ErrNoOperator, "builtin")

@@ -1,0 +1,35 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Synnax Core",
+  "identifier": "com.synnaxlabs.core.manager",
+  "build": {
+    "beforeBuildCommand": "pnpm build-vite",
+    "beforeDevCommand": "pnpm dev-vite",
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:5180"
+  },
+  "bundle": {
+    "active": true,
+    "category": "DeveloperTool",
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "12.0" }
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": "'self' data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  }
+}

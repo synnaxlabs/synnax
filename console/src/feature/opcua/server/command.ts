@@ -7,48 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type certificate,
-  type opcua,
-  type secret,
-  type Synnax,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { type opcua, TimeSpan } from "@synnaxlabs/client";
 
-export interface GrantItems {
-  secrets: secret.Key[];
-  certificates: certificate.Key[];
-}
-
-const addCertificate = async (
-  client: Synnax,
-  key: certificate.Key,
-  items: GrantItems,
-): Promise<void> => {
-  const c = await client.certificates.retrieve(key);
-  if (c.source === "file") items.certificates.push(c.key);
-  else if (c.privateKey == null)
-    throw new Error(`Certificate ${c.name} has no private key.`);
-  else items.secrets.push(c.privateKey);
-};
+import type { Secret } from "@/platform/secret";
 
 /**
  * @returns the secrets and certificates that the Driver reads to connect: the password,
  * the login certificate, and the client certificate of a secured connection.
  */
-export const retrieveGrantItems = async (
-  client: Synnax,
-  { auth, security }: opcua.server.Connection,
-): Promise<GrantItems> => {
-  const items: GrantItems = { secrets: [], certificates: [] };
-  if (auth.type === "username" && auth.password != null)
-    items.secrets.push(auth.password);
-  if (auth.type === "certificate")
-    await addCertificate(client, auth.certificate, items);
-  if (security.mode !== "none" && security.clientCertificate != null)
-    await addCertificate(client, security.clientCertificate, items);
-  return items;
-};
+export const grantSources = ({
+  auth,
+  security,
+}: opcua.server.Connection): Secret.GrantSources => ({
+  secrets: [auth.type === "username" ? auth.password : undefined],
+  certificates: [
+    auth.type === "certificate" ? auth.certificate : undefined,
+    security.mode !== "none" ? security.clientCertificate : undefined,
+  ],
+});
 
 const MARGIN = TimeSpan.seconds(2);
 

@@ -32,6 +32,10 @@ real-time performance.
   Synnax-aware members under the same namespace names.
 - **Console** (`/console/`, Tauri + React) — desktop app; Redux Toolkit + Drift
   multi-window state sync; mosaic drag-and-drop layouts. See `console/AGENTS.md`.
+- **Core management tool** (`/manager/`, Tauri + React) — the icon, panel, and window
+  that control the Core service of a computer. The Core embeds it and installs it. It
+  reads the state files of the Core and has no connection to it. See
+  `manager/AGENTS.md`.
 - **Driver** (`/driver/`, C++) — task-based hardware integration (LabJack, NI, OPC UA,
   Modbus). See `driver/AGENTS.md`.
 - **Arc** (`/arc/`, Go) — DSL for control systems: reactive event-driven stages,
@@ -51,8 +55,9 @@ lower, never the reverse.
   `freighter` → `arc` → `core`. `cesium` uses only `x` + `alamos` (no transport).
   `oracle` uses only `x` + `alamos`.
 - **TS**: `x` → `alamos` → `freighter` → `client` → `pluto` → `console`. `lyra` depends
-  only on `x` and feeds `pluto`, `console`, and `site/docs`. `drift` depends only on
-  `x`; `arc` is consumed by `pluto` and the sites.
+  only on `x` and feeds `pluto`, `console`, `manager`, and `site/docs`. `manager` uses
+  only the types and parsers of `client`. `drift` depends only on `x`; `arc` is consumed
+  by `pluto` and the sites.
 - **Python**: `x` → `alamos` → `freighter` → `client` (synnax) → `integration`.
 - **C++**: `x` → `freighter` → `client` → `driver`.
 
@@ -77,6 +82,8 @@ Put code in the lowest package that can hold it without gaining a forbidden depe
 - `pluto` — reusable Synnax-aware React/viz components. Arrangement-blind: no mosaic, no
   layout registries — that's console.
 - `console` — the desktop app: composition + arrangement (see `console/AGENTS.md`).
+- `manager` — the Core management tool: the state of the service and the changes to it.
+  Anything that needs a connection to the Core is for the Console.
 - `driver` — hardware integration (see `driver/AGENTS.md`).
 - `integration` — cross-component integration tests + the tc conductor.
 

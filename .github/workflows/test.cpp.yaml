@@ -162,7 +162,7 @@ jobs:
             SYNNAX_PASSWORD
 
       - name: Install packages
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: runner.os == 'Linux' && inputs.apt_packages != ''
         env:
           PACKAGES: ${{ inputs.apt_packages }}
@@ -346,6 +346,30 @@ jobs:
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
 
+      # Defender once removed a test program that Bazel had just linked. These events name
+      # the threat and the file. The runners of one bot share the log, so an event can
+      # come from another job.
+      - name: Show Defender detections
+        if: failure() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $filter = @{
+            LogName = 'Microsoft-Windows-Windows Defender/Operational'
+            Id = 1006, 1007, 1008, 1015, 1116, 1117, 1118, 1119
+            StartTime = (Get-Date).AddHours(-3)
+          }
+          # Get-WinEvent errors when no event matches, which is a valid answer here.
+          try {
+            Get-WinEvent -FilterHashtable $filter -ErrorAction Stop |
+              Format-List TimeCreated, Id, Message
+          } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+              Write-Host 'Defender detected nothing in the last 3 hours.'
+            } else {
+              Write-Host "Could not read the Defender log: $_"
+            }
+          }
+
       - name: Show the native Core log
         if: failure() && runner.os == 'Windows' && inputs.native_artifact != ''
         shell: bash
@@ -366,7 +390,8 @@ jobs:
         run: docker rm --force synnax 2> /dev/null || true
 
   # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
-  # input changed on main after the pull request branched.
+  # input changed on main after the pull request branched. Both lint only the targets
+  # that own a changed file. Every other event, such as Nightly, lints all the targets.
   lint:
     name: Lint
     if:
@@ -374,18 +399,20 @@ jobs:
       inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-cpp-bot
-    timeout-minutes: 60
+    # Nightly can lint every file with a cold cache, which passes 60 minutes.
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Clean build caches
         run: integration/scripts/clean_build_caches.sh 25
 
       - name: Install packages
-        timeout-minutes: 10
+        timeout-minutes: 20
         if: inputs.apt_packages != ''
         env:
           PACKAGES: ${{ inputs.apt_packages }}
@@ -404,21 +431,44 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
-      # swap only in RAM and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four, one for each vCPU.
-      - name: Lint
+      # The first parent is the base of a pull request, or the group ahead of a merge
+      # group.
+      - name: Choose the targets
+        id: targets
         env:
+          CHANGED_ONLY:
+            ${{ github.event_name == 'pull_request' || github.event_name ==
+            'merge_group' }}
           TARGETS: ${{ inputs.targets }}
         run: |
-          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS"
+          read -ra targets <<< "$TARGETS"
+          file="$RUNNER_TEMP/lint_targets"
+          if [ "$CHANGED_ONLY" = true ]; then
+            python3 .github/scripts/cpp_lint_targets.py "$(git rev-parse HEAD^1)" \
+              "${targets[@]}" > "$file"
+          else
+            printf '%s\n' "${targets[@]}" > "$file"
+          fi
+          echo "Targets to lint:"
+          cat "$file"
+          if [ -s "$file" ]; then echo "lint=true" >> "$GITHUB_OUTPUT"; fi
+
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
+      # swap only in RAM and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four, one for each vCPU. Without the
+      # skip flag, a named target that does not build on Linux fails the build.
+      - name: Lint
+        if: steps.targets.outputs.lint == 'true'
+        run: |
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
           jobs=$(((avail - 1024) / 2700))
           jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
           echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
           exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
-            "${args[@]}"
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file="$RUNNER_TEMP/lint_targets" "${args[@]}"
 
   fork-release:
     name: Fork into a release branch

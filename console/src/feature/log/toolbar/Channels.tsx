@@ -120,7 +120,6 @@ const ChannelRow = ({
   return (
     <List.Item
       itemKey={channel}
-      key={channel}
       index={index}
       selected={false}
       align="center"

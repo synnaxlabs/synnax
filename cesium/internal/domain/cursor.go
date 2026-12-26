@@ -62,6 +62,10 @@ type currentRange interface {
 	// Samples returns the count of samples of the current range. The range holds no
 	// sample past this count, whatever its bytes hold.
 	Samples() int64
+	// Seekable returns true when the storage of the current range finds a sample of a
+	// variable type by its position, so a RangeReader of it takes SampleOffset and
+	// CountWithin.
+	Seekable() bool
 	// DataType returns the data type of the samples of the current range, or the empty
 	// type when the cursor is at no range.
 	DataType() telem.DataType
@@ -87,6 +91,14 @@ type Location struct {
 type RangeReader interface {
 	// ReadAt reads len(p) bytes at off of the range.
 	ReadAt(p []byte, off int64) (int, error)
+	// SampleOffset returns the offset of the sample at position n, which the range must
+	// hold, in a Seekable range of a variable type. Calls with rising positions cost
+	// the least.
+	SampleOffset(n int64) (int64, error)
+	// CountWithin returns how many samples in a row from the sample at offset off fit
+	// in size bytes, in a Seekable range of a variable type. The bytes must lie in the
+	// range.
+	CountWithin(off int64, size telem.Size) (int64, error)
 	// Search returns where stamp falls in a range of rising index stamps: the first
 	// position that holds stamp as both lower and upper, or the positions before and
 	// after it.
@@ -172,6 +184,10 @@ func (c *Cursor) Clock() uint32 { return c.ranges.Clock() }
 
 // Samples returns the count of samples of the current range.
 func (c *Cursor) Samples() int64 { return c.ranges.Samples() }
+
+// Seekable returns true when the storage of the current range finds a sample of a
+// variable type by its position.
+func (c *Cursor) Seekable() bool { return c.ranges.Seekable() }
 
 // DataType returns the data type of the samples of the current range, or the empty type
 // when the cursor is at no range.

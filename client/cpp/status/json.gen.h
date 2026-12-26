@@ -103,6 +103,7 @@ inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
         .name = parser.field<std::optional<std::string>>("name"),
+        .time = parser.field<std::optional<::x::telem::Timestamp>>("time"),
     };
 }
 
@@ -110,6 +111,7 @@ inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     if (this->name.has_value()) j["name"] = *this->name;
+    if (this->time.has_value()) j["time"] = this->time->nanoseconds();
     return j;
 }
 

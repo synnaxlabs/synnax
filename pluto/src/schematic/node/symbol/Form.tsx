@@ -30,7 +30,7 @@ import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
-import { fixedEnds, labelInside, scalable } from "@/schematic/node/builtins";
+import { fixedEnds, scalable } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -46,6 +46,7 @@ import {
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
+import { Command } from "@/vis/command";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
@@ -138,7 +139,7 @@ const EnumerationFields = ({
 }: EnumerationFieldsProps): ReactElement => {
   const shown = binding.enumeration ?? state.enumeration;
   const value = binding.default ?? state.default;
-  // A valve that draws hollow shows no default, so a pick of any entry sets one.
+  // A valve that shows no state shows no default, so a pick of any entry sets one.
   const stateless = Custom.isStateless(
     { ...state, enumeration: shown },
     { builtin, sourced: bind.sourced(binding), defaulted: binding.default != null },
@@ -498,7 +499,7 @@ const ControlForm = (): ReactElement => {
               label={single ? "Channel" : command.name}
             />
           ))}
-          <NodeForm.ControlChipField />
+          <NodeForm.ControlIconField />
         </Base.Section>
       )}
       {clickable(spec) && (
@@ -508,7 +509,7 @@ const ControlForm = (): ReactElement => {
             label="Clickable"
             padHelpText={false}
           />
-          <NodeForm.ActivationDelayField />
+          <Command.DelayField />
         </Base.Section>
       )}
     </Base.Sections>
@@ -552,7 +553,7 @@ const StyleForm = ({
           label="Motion"
           padHelpText={false}
         />
-        <Orientation.Field path={path} hideOuter label="Orientation" />
+        <Orientation.Field path={path.orientation} />
         {!fixed && <NodeForm.EndsField />}
       </Base.Section>
     </Base.Sections>
@@ -569,10 +570,9 @@ export const Form = ({
   onTabChange,
   nodeKey,
   onBuiltinChange,
+  places,
 }: FormProps): ReactElement => {
   const { spec } = useSymbol();
-  const ref = Base.useFieldValue(path.spec);
-  const inside = ref.type === "builtin" && labelInside(ref.name);
   const telemetry = hasStates(spec);
   const control = clickable(spec) || commanded(spec);
   const tabs: Properties.TabKey[] = [];
@@ -595,7 +595,7 @@ export const Form = ({
         <StyleForm nodeKey={nodeKey} onBuiltinChange={onBuiltinChange} />
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <NodeForm.LabelSections showOuterCenter={inside} />
+        <NodeForm.LabelSections places={places} />
       </Tabs.Content>
     </Properties.Tabs>
   );

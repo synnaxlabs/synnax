@@ -18,6 +18,8 @@ export interface FormProps extends Properties.SelectionProps {
   schematicKey?: string;
   nodeKey?: string;
   accessories?: ReactElement;
+  /** places is the section that places the items around the symbol. */
+  places?: ReactElement;
   /** Changes a symbol node to the built-in symbol with the name. */
   onBuiltinChange?: (name: string) => void;
 }

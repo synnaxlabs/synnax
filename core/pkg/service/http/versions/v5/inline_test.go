@@ -11,6 +11,7 @@ package v5_test
 
 import (
 	"context"
+	"maps"
 	"math"
 	"strconv"
 	"uuid"
@@ -46,34 +47,53 @@ func channelsOf(found map[channel.Key]icdv0.Channel) icdv0.Channels {
 }
 
 // resolve resolves cfg with found as the channels that exist. It returns the ICD, the
-// resolved config, and each path that a note named.
+// resolved config, and each path that a note named. No endpoint may have two times.
 func resolve(
 	ctx context.Context,
 	cfg v5.ReadConfig,
 	found map[channel.Key]icdv0.Channel,
 ) (icdv1.ICD, v5.ReadConfig, []string) {
 	GinkgoHelper()
+	resolved, cfg, notes := resolveSplit(ctx, cfg, found)
+	Expect(resolved.Further).To(BeEmpty())
+	return resolved.ICD, cfg, notes
+}
+
+// resolveSplit resolves cfg as resolve does, for endpoints that can have two times.
+func resolveSplit(
+	ctx context.Context,
+	cfg v5.ReadConfig,
+	found map[channel.Key]icdv0.Channel,
+) (v5.ResolvedRead, v5.ReadConfig, []string) {
+	GinkgoHelper()
 	var notes []string
-	ic, ok := MustSucceed2(v5.ResolveReadConfig(
+	resolved, ok := MustSucceed2(v5.ResolveReadConfig(
 		ctx, nil, channelsOf(found), "Plant", &cfg,
 		enumeration.NewPendingInterner().Intern,
 		func(path, _ string) { notes = append(notes, path) },
 	))
 	Expect(ok).To(BeTrue())
 	Expect(cfg.Inline).To(BeNil())
-	return ic, cfg, notes
+	return resolved, cfg, notes
 }
 
-// staged returns a v5 config whose endpoints read fields, with the fields staged.
+// staged returns a v5 config whose endpoints read fields, with the requests and fields
+// staged. An endpoint with no method polls with GET, as the Console stored it.
 func staged(ctx context.Context, endpoints ...v4.ReadEndpoint) v5.ReadConfig {
 	GinkgoHelper()
+	for i := range endpoints {
+		if endpoints[i].Method == "" {
+			endpoints[i].Method = v4.MethodGet
+		}
+	}
 	return MustSucceed(v5.MigrateReadConfig(ctx, v4.ReadConfig{Endpoints: endpoints}))
 }
 
-// jsonFields returns the fields of the first message of ic, which must be JSON.
+// jsonFields returns the fields of the reply of the first endpoint in ic, which must be
+// JSON. Its request goes before it.
 func jsonFields(ic icdv1.ICD) []icdv1.JSONField {
 	GinkgoHelper()
-	return as[icdv1.JSONPayload](ic.Messages[0].Payload.Variant).Fields
+	return as[icdv1.JSONPayload](ic.Messages[1].Payload.Variant).Fields
 }
 
 // as returns v as a T, and fails the spec when v is not a T.
@@ -124,25 +144,34 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(ok).To(BeFalse())
 	})
 
-	It("Should name each message after the method and path of its endpoint",
-		func(ctx SpecContext) {
-			ic, cfg, _ := resolve(ctx, staged(
-				ctx,
-				v4.ReadEndpoint{Key: "a", Method: "GET", Path: "/a"},
-				v4.ReadEndpoint{Key: "b", Method: "GET", Path: "/a"},
-				v4.ReadEndpoint{Key: "c", Method: "POST", Path: "/c"},
-			), nil)
-			Expect(ic.Name).To(Equal("Plant"))
-			names := make([]string, len(ic.Messages))
-			for i, m := range ic.Messages {
-				names[i] = m.Name
-				Expect(*cfg.Endpoints[i].ICD).To(Equal(ic.Key))
-				Expect(cfg.Endpoints[i].Messages).To(HaveLen(1))
-				Expect(cfg.Endpoints[i].Messages[0].Message).To(Equal(m.Key))
-			}
-			Expect(names).To(Equal([]string{"GET /a", "GET /a (2)", "POST /c"}))
-		},
-	)
+	It("Should name each request after the method and path of its endpoint, and its "+
+		"reply after the request", func(ctx SpecContext) {
+		ic, cfg, _ := resolve(ctx, staged(
+			ctx,
+			v4.ReadEndpoint{Key: "a", Method: "GET", Path: "/a"},
+			v4.ReadEndpoint{Key: "b", Method: "GET", Path: "/a"},
+			v4.ReadEndpoint{Key: "c", Method: "POST", Path: "/c"},
+		), nil)
+		Expect(ic.Name).To(Equal("Plant"))
+		names := make([]string, len(ic.Messages))
+		for i, m := range ic.Messages {
+			names[i] = m.Name
+		}
+		Expect(names).To(Equal([]string{
+			"GET /a", "GET /a response",
+			"GET /a (2)", "GET /a response (2)",
+			"POST /c", "POST /c response",
+		}))
+		for i, ep := range cfg.Endpoints {
+			request, reply := ic.Messages[2*i], ic.Messages[2*i+1]
+			Expect(*ep.ICD).To(Equal(ic.Key))
+			Expect(ep.Request).ToNot(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(request.Replies).To(Equal([]icdv1.MessageKey{reply.Key}))
+			Expect(ep.Messages).To(HaveLen(1))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
+		}
+	})
 
 	It("Should bind each field to its channel and keep the fields of the endpoint",
 		func(ctx SpecContext) {
@@ -157,14 +186,13 @@ var _ = Describe("ResolveReadConfig", func() {
 				},
 			}), map[channel.Key]icdv0.Channel{
 				6: {DataType: telem.TimestampT, Index: true},
-				7: {DataType: telem.Float32T},
+				7: {DataType: telem.Float32T, IndexKey: 6},
 			})
 			fields := jsonFields(ic)
 			Expect(fields).To(HaveLen(3))
 			read := cfg.Endpoints[0].Messages[0]
 			Expect(*read.Time).To(Equal(fields[0].Base().Key))
 			Expect(read.Bindings).To(Equal([]icdv1.ReadBinding{
-				{Field: fields[0].Base().Key, Channel: 6},
 				{Field: fields[1].Base().Key, Channel: 7},
 			}))
 		},
@@ -335,7 +363,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			ctx, nil, channelsOf(nil), "Plant", &cfg, in.Intern, nil,
 		))
 		Expect(ok).To(BeTrue())
-		f := as[icdv1.UnsignedJSONField](jsonFields(ic)[0].Variant)
+		f := as[icdv1.UnsignedJSONField](jsonFields(ic.ICD)[0].Variant)
 		Expect(f.Default).To(HaveValue(Equal(payload.Unsigned(2))))
 		pending := in.Pending()
 		Expect(pending).To(HaveLen(1))
@@ -508,7 +536,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(changes).To(Equal([]string{
 				"endpoints.0.fields.0: fill value was dropped: default cannot be infinite",
 			}))
-			Expect(as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant).Default).
+			Expect(as[icdv1.FloatJSONField](jsonFields(ic.ICD)[0].Variant).Default).
 				To(BeNil())
 		},
 		Entry("inf", "inf"),
@@ -518,10 +546,14 @@ var _ = Describe("ResolveReadConfig", func() {
 
 	Describe("Read check", func() {
 		found := map[channel.Key]icdv0.Channel{
-			6:  {Name: "time", DataType: telem.TimestampT, Index: true},
-			7:  {Name: "pressure", DataType: telem.Float32T},
-			9:  {Name: "time_b", DataType: telem.TimestampT, Index: true},
-			10: {Name: "stamp", DataType: telem.TimestampT},
+			6:  {Name: "time", DataType: telem.TimestampT, Index: true, IndexKey: 6},
+			7:  {Name: "pressure", DataType: telem.Float32T, IndexKey: 6},
+			9:  {Name: "time_b", DataType: telem.TimestampT, Index: true, IndexKey: 9},
+			10: {Name: "stamp", DataType: telem.TimestampT, IndexKey: 6},
+			11: {Name: "level", DataType: telem.Float32T, IndexKey: 9},
+			12: {Name: "live", DataType: telem.Float32T, Virtual: true},
+			13: {Name: "polled", DataType: telem.Float32T, IndexKey: 14},
+			15: {Name: "polled_b", DataType: telem.Float32T, IndexKey: 16},
 		}
 		timeField := func(key string, ch channel.Key) v4.ReadField {
 			return v4.ReadField{
@@ -605,66 +637,250 @@ var _ = Describe("ResolveReadConfig", func() {
 			},
 		)
 
-		Describe("Two timestamp fields on index channels", func() {
-			// twoIndexes lifts an endpoint whose fields t and u write the index
-			// channels time and time_b, with u as its index.
-			twoIndexes := func(
-				ctx context.Context,
-			) (icdv1.ICD, v5.ReadConfig, []string) {
-				GinkgoHelper()
-				return resolve(ctx, staged(ctx, v4.ReadEndpoint{
+		value := func(key string, ch channel.Key) v4.ReadField {
+			return v4.ReadField{
+				Key:      key,
+				Channel:  ch,
+				Pointer:  "/" + key,
+				DataType: telem.Float32T,
+			}
+		}
+		// timeOf returns the name of the time field of rm in the first message of ic,
+		// or "" for a read that takes the time of arrival.
+		timeOf := func(ic icdv1.ICD, rm icdv1.ReadMessage) string {
+			if rm.Time == nil {
+				return ""
+			}
+			for _, f := range jsonFields(ic) {
+				if f.Base().Key == *rm.Time {
+					return f.Base().Name
+				}
+			}
+			return "none of the message"
+		}
+		bound := func(rm icdv1.ReadMessage) []channel.Key {
+			keys := make([]channel.Key, len(rm.Bindings))
+			for i, b := range rm.Bindings {
+				keys[i] = b.Channel
+			}
+			return keys
+		}
+		type reads struct {
+			time     string
+			channels []channel.Key
+		}
+
+		DescribeTable("Should give each read one time",
+			func(
+				ctx SpecContext,
+				index string,
+				fields []v4.ReadField,
+				want ...reads,
+			) {
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key: "ep", Index: index, Fields: fields,
+				}), found)
+				got := make([]reads, 0, 1+len(resolved.Further))
+				for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
+					Expect(check(ctx, resolved.ICD, c, found)).To(Succeed())
+					Expect(c.Endpoints).To(HaveLen(1))
+					ep := c.Endpoints[0]
+					Expect(ep.ICD).To(HaveValue(Equal(resolved.ICD.Key)))
+					Expect(ep.Messages).To(HaveLen(1))
+					rm := ep.Messages[0]
+					Expect(resolved.ICD.Messages).To(HaveLen(2))
+					Expect(rm.Message).To(Equal(resolved.ICD.Messages[1].Key))
+					Expect(ep.Request).To(HaveValue(
+						HaveField("Message", resolved.ICD.Messages[0].Key),
+					))
+					got = append(got, reads{timeOf(resolved.ICD, rm), bound(rm)})
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("with one time field that the endpoint names",
+				"t", []v4.ReadField{timeField("t", 6), value("p", 7)},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("with no field named and one on an index channel",
+				"", []v4.ReadField{value("p", 7), timeField("t", 6)},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("with no field named and two on index channels, in field order",
+				"", []v4.ReadField{
+					timeField("u", 9), timeField("t", 6), value("p", 7), value("l", 11),
+				},
+				reads{"u", []channel.Key{11}},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("with the named field first",
+				"u", []v4.ReadField{
+					timeField("t", 6), value("p", 7), timeField("u", 9), value("l", 11),
+				},
+				reads{"u", []channel.Key{11}},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("with the time of arrival last",
+				"t", []v4.ReadField{
+					value("q", 13), timeField("t", 6), value("p", 7),
+				},
+				reads{"t", []channel.Key{7}},
+				reads{"", []channel.Key{13}},
+			),
+			Entry("with three times",
+				"", []v4.ReadField{
+					value("q", 13), timeField("t", 6), value("p", 7),
+					timeField("u", 9), value("l", 11),
+				},
+				reads{"t", []channel.Key{7}},
+				reads{"u", []channel.Key{11}},
+				reads{"", []channel.Key{13}},
+			),
+			Entry("with two indexes of arrival, which become one",
+				"", []v4.ReadField{value("q", 13), value("r", 15)},
+				reads{"", []channel.Key{13, 15}},
+			),
+			Entry("with a time field that times no other field",
+				"t", []v4.ReadField{timeField("t", 6), value("q", 13)},
+				reads{"", []channel.Key{6, 13}},
+			),
+			Entry("with only a time field",
+				"t", []v4.ReadField{timeField("t", 6)},
+				reads{"", []channel.Key{6}},
+			),
+			Entry("with the named field on an index that times no other field",
+				"u", []v4.ReadField{
+					timeField("u", 9), timeField("t", 6), value("p", 7), value("q", 13),
+				},
+				reads{"t", []channel.Key{9, 7}},
+				reads{"", []channel.Key{13}},
+			),
+			Entry("with a channel that has no index in the first read",
+				"t", []v4.ReadField{
+					value("v", 12), timeField("t", 6), value("p", 7),
+					timeField("u", 9), value("l", 11),
+				},
+				reads{"t", []channel.Key{12, 7}},
+				reads{"u", []channel.Key{11}},
+			),
+		)
+
+		DescribeTable("Should bind no channel that the upgrade removed",
+			func(
+				ctx SpecContext,
+				index string,
+				fields []v4.ReadField,
+				want ...reads,
+			) {
+				imported := maps.Clone(found)
+				for key, ch := range imported {
+					ch.Removed = ch.Index
+					imported[key] = ch
+				}
+				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
+					Key: "ep", Index: index, Fields: fields,
+				}), imported)
+				got := make([]reads, 0, 1+len(resolved.Further))
+				for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
+					Expect(c.Endpoints).To(HaveLen(1))
+					Expect(c.Endpoints[0].Messages).To(HaveLen(1))
+					rm := c.Endpoints[0].Messages[0]
+					got = append(got, reads{timeOf(resolved.ICD, rm), bound(rm)})
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("beside a field that it timed",
+				"t", []v4.ReadField{timeField("t", 6), value("p", 7)},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside a field on another index",
+				"t", []v4.ReadField{timeField("t", 6), value("q", 13)},
+				reads{"", []channel.Key{0, 13}},
+			),
+			Entry("alone",
+				"t", []v4.ReadField{timeField("t", 6)},
+				reads{"", []channel.Key{0}},
+			),
+			Entry("beside another one, each with a field",
+				"u", []v4.ReadField{
+					timeField("t", 6), value("p", 7), timeField("u", 9), value("l", 11),
+				},
+				reads{"u", []channel.Key{11}},
+				reads{"t", []channel.Key{7}},
+			),
+			Entry("beside another one, which timed the only other field",
+				"u", []v4.ReadField{
+					timeField("u", 9), timeField("t", 6), value("p", 7),
+				},
+				reads{"t", []channel.Key{0, 7}},
+			),
+		)
+
+		It("Should put the second time of each endpoint in one config, with the "+
+			"settings of the first", func(ctx SpecContext) {
+			two := func(key string, t, p, u, l channel.Key) v4.ReadEndpoint {
+				return v4.ReadEndpoint{
+					Key:     key,
+					Method:  v4.MethodGet,
+					Path:    "/" + key,
+					Headers: []v4.Header{{Name: "X-Unit", Value: key}},
+					Index:   "t",
+					Fields: []v4.ReadField{
+						timeField("t", t), value("p", p),
+						timeField("u", u), value("l", l),
+					},
+				}
+			}
+			found := map[channel.Key]icdv0.Channel{}
+			for i := range channel.Key(4) {
+				at := 100 + i*10
+				found[at] = icdv0.Channel{DataType: telem.TimestampT, Index: true}
+				found[at+1] = icdv0.Channel{DataType: telem.Float32T, IndexKey: at}
+			}
+			old := staged(
+				ctx,
+				two("a", 100, 101, 110, 111),
+				v4.ReadEndpoint{Key: "b", Method: v4.MethodGet, Path: "/b"},
+				two("c", 120, 121, 130, 131),
+			)
+			old.Key, old.Rate, old.AutoStart = uuid.New(), 5, true
+			old.Endpoints[2].Disabled = true
+			resolved, cfg, _ := resolveSplit(ctx, old, found)
+			Expect(cfg.Key).To(Equal(old.Key))
+			Expect(cfg.Endpoints).To(HaveLen(3))
+			Expect(resolved.Further).To(HaveLen(1))
+			next := resolved.Further[0]
+			Expect(next.Key).To(Equal(uuid.Nil()))
+			Expect(next.Rate).To(Equal(telem.Rate(5)))
+			Expect(next.AutoStart).To(BeTrue())
+			Expect(next.Endpoints).To(HaveExactElements(
+				SatisfyAll(HaveField("Request", Equal(cfg.Endpoints[0].Request)),
+					HaveField("Disabled", BeFalse())),
+				SatisfyAll(HaveField("Request", Equal(cfg.Endpoints[2].Request)),
+					HaveField("Disabled", BeTrue())),
+			))
+			Expect(next.Endpoints[0].Request.Bindings).To(HaveLen(1))
+			Expect(bound(next.Endpoints[0].Messages[0])).To(Equal([]channel.Key{111}))
+			Expect(bound(next.Endpoints[1].Messages[0])).To(Equal([]channel.Key{131}))
+		})
+
+		It("Should drop the fill value of each field on an index channel",
+			func(ctx SpecContext) {
+				t, u := timeField("t", 6), timeField("u", 9)
+				t.Optional, t.FillValue = true, new(any(3))
+				u.Optional, u.FillValue = true, new(any(4))
+				ic, _, notes := lift(ctx, v4.ReadEndpoint{
 					Key:    "ep",
 					Index:  "u",
-					Fields: []v4.ReadField{timeField("t", 6), timeField("u", 9)},
-				}), found)
-			}
-
-			It("Should prefer the index field that the endpoint names",
-				func(ctx SpecContext) {
-					ic, cfg, _ := twoIndexes(ctx)
-					Expect(cfg.Endpoints[0].Messages[0].Time).
-						To(HaveValue(Equal(jsonFields(ic)[1].Base().Key)))
-				},
-			)
-
-			It("Should keep the binding of the other timestamp field",
-				func(ctx SpecContext) {
-					ic, cfg, notes := twoIndexes(ctx)
-					Expect(cfg.Endpoints[0].Messages[0].Bindings).To(ContainElement(
-						SatisfyAll(
-							HaveField("Field", jsonFields(ic)[0].Base().Key),
-							HaveField("Channel", channel.Key(6)),
-						),
-					))
-					Expect(notes).To(BeEmpty())
-				},
-			)
-
-			It("Should lift a read that the read check accepts", func(ctx SpecContext) {
-				ic, cfg, _ := twoIndexes(ctx)
-				Expect(check(ctx, ic, cfg, found)).To(Succeed())
-			})
-
-			It("Should drop the fill value of each field on an index channel",
-				func(ctx SpecContext) {
-					t, u := timeField("t", 6), timeField("u", 9)
-					t.Optional, t.FillValue = true, new(any(3))
-					u.Optional, u.FillValue = true, new(any(4))
-					ic, _, notes := lift(ctx, v4.ReadEndpoint{
-						Key:    "ep",
-						Index:  "u",
-						Fields: []v4.ReadField{t, u},
-					})
-					for _, f := range jsonFields(ic) {
-						Expect(as[icdv1.TimestampJSONField](f.Variant).Default).
-							To(BeNil())
-					}
-					Expect(notes).To(Equal([]string{
-						"endpoints.0.fields.0", "endpoints.0.fields.1",
-					}))
-				},
-			)
-		})
+					Fields: []v4.ReadField{t, u, value("l", 11)},
+				})
+				for _, f := range jsonFields(ic)[:2] {
+					Expect(as[icdv1.TimestampJSONField](f.Variant).Default).To(BeNil())
+				}
+				Expect(notes).To(Equal([]string{
+					"endpoints.0.fields.0", "endpoints.0.fields.1",
+				}))
+			},
+		)
 
 		It("Should drop the fill value of the time field", func(ctx SpecContext) {
 			t := timeField("t", 6)

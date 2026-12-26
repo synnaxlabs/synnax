@@ -457,7 +457,8 @@ describe("Vessel symbols", () => {
         { x: 50, y: 10 },
         {
           fillColor: { type: "fixed", value: "#ff0000" },
-          label: { text: "Tank", orientation: "center" },
+          label: { text: "Tank" },
+          places: { items: [{ item: "label", side: "center" }] },
         },
       );
       const label = container.querySelector<HTMLElement>(
@@ -868,13 +869,18 @@ describe("Vessel symbols", () => {
     const gap = (path: SVGPathElement, p: DOMPoint): number => {
       const ctm = path.getScreenCTM();
       if (ctm == null) throw new Error("no screen transform");
-      const length = path.getTotalLength();
-      let best = Infinity;
-      for (let i = 0; i <= 4000; i++) {
-        const q = path.getPointAtLength((length * i) / 4000).matrixTransform(ctm);
-        best = Math.min(best, Math.hypot(q.x - p.x, q.y - p.y));
-      }
-      return best;
+      const at = p.matrixTransform(ctm.inverse());
+      const off = (length: number): number => {
+        const { x, y } = path.getPointAtLength(length);
+        return Math.hypot(x - at.x, y - at.y) * Math.hypot(ctm.a, ctm.b);
+      };
+      const step = path.getTotalLength() / 200;
+      const near = Array.from({ length: 201 }, (_, i) => off(i * step));
+      let center = near.indexOf(Math.min(...near)) * step;
+      for (let span = step / 2; span > 0.01; span /= 2)
+        for (const next of [center - span, center + span])
+          if (off(next) < off(center)) center = next;
+      return off(center);
     };
 
     it.each([

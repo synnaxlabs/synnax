@@ -10,19 +10,13 @@
 package cesium
 
 import (
-	"strconv"
-
-	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const (
-	overlapType   = "sy.validation.overlap"
-	unstampedType = "sy.validation.unstamped"
-)
+const overlapType = "sy.validation.overlap"
 
 // overlapError is a decoded write conflict. It keeps the message of the encoded
 // error.
@@ -34,61 +28,47 @@ func (overlapError) Is(target error) bool {
 	return target == state.ErrWriteConflict || target == validate.ErrValidation
 }
 
-// unstampedError is an ErrSamplesDropped. A new one holds its index channel as a
-// ChannelError in index, after msg, so the Core names the index as it names the
-// channel. A decoded one holds the whole message in msg.
-type unstampedError struct {
-	msg   string
-	index error
+// LateError is the refusal, by a writer with WriterConfig.SkipsLate, of a write with a
+// stamp that is not after the one before it, or whose time holds stored samples. The
+// write stored nothing, and the writer stays open.
+type LateError struct {
+	// Clock is the clock of the refused samples, as Writer.Clocks returns it.
+	Clock ChannelKey
+	// Stamp is the first stamp that does not fit, and Last the one that it had to come
+	// after.
+	Stamp, Last telem.TimeStamp
+	cause       error
 }
 
-func (e unstampedError) Error() string {
-	if e.index == nil {
-		return e.msg
+// newLate returns the LateError of clock with the text of cause.
+func newLate(clock ChannelKey, stamp, last telem.TimeStamp, cause error) error {
+	return LateError{
+		Clock: clock,
+		Stamp: stamp,
+		Last:  last,
+		cause: cause,
 	}
-	return e.msg + e.index.Error()
 }
 
-func (e unstampedError) Unwrap() error { return e.index }
+func (e LateError) Error() string { return e.cause.Error() }
 
-// newUnstamped returns an ErrSamplesDropped of key for n samples, which msg names, with
-// no timestamps in the index channel of key. todo says what the caller must do first.
-func newUnstamped(key, index ChannelKey, msg string, n uint32, todo string) error {
-	return channel.Wrap(key, unstampedError{
-		msg:   "count " + strconv.FormatUint(uint64(n), 10) + ": " + msg + " in index ",
-		index: channel.Wrap(index, errors.New(todo)),
-	})
-}
-
-func (unstampedError) Is(target error) bool {
-	return target == ErrSamplesDropped || target == index.ErrDiscontinuous ||
-		target == validate.ErrValidation
-}
+func (e LateError) Unwrap() error { return e.cause }
 
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	var t string
-	switch {
-	case errors.CheapIs(err, state.ErrWriteConflict):
-		t = overlapType
-	case errors.Is(err, ErrSamplesDropped):
-		t = unstampedType
-	default:
+	if !errors.CheapIs(err, state.ErrWriteConflict) {
 		return errors.Payload{}, false
 	}
 	return errors.Payload{
-		Type: t,
+		Type: overlapType,
 		Data: errors.MessageWithout(err, validate.ErrValidation),
 	}, true
 }
 
 func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
-	switch p.Type {
-	case overlapType:
-		return overlapError{msg: p.Data}, true
-	case unstampedType:
-		return unstampedError{msg: p.Data}, true
+	if p.Type != overlapType {
+		return nil, false
 	}
-	return nil, false
+	return overlapError{msg: p.Data}, true
 }
 
 // ErrorProvider encodes and decodes the error of a write that overlaps stored data as

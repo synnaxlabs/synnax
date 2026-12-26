@@ -57,6 +57,7 @@ var _ = Describe("Retrieve", func() {
 	})
 	// loose drops the built-in named colors, which sit in a palette.
 	loose := func() color.Filter {
+		GinkgoHelper()
 		return MustSucceed(color.MatchWhere(color.Where{Grouped: new(false)}))
 	}
 	names := func(ctx SpecContext, q color.Retrieve) []string {

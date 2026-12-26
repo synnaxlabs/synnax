@@ -10,7 +10,7 @@
 from dataclasses import dataclass
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 
 ARC_RUNTIME_ERRORS_SOURCE = """
@@ -85,8 +85,8 @@ class RuntimeErrors(ArcCase):
     def setup(self) -> None:
         for ch in ("rt_err_div_in", "rt_err_len_in"):
             create_virtual_channel(self.client, ch, data_type=sy.DataType.INT32)
-        create_indexed_pair(self.client, "rt_err_div_out", data_type=sy.DataType.INT32)
-        create_indexed_pair(self.client, "rt_err_len_out")
+        create_channel(self.client, "rt_err_div_out", data_type=sy.DataType.INT32)
+        create_channel(self.client, "rt_err_len_out", data_type=sy.DataType.FLOAT64)
         super().setup()
 
     def verify_sequence_execution(self) -> None:

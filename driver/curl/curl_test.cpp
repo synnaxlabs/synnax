@@ -82,4 +82,35 @@ TEST(EncodePath, KeepsPathCharacters) {
     EXPECT_EQ(encode_path("/Az09-._~!$&'()*+,;=:@"), "/Az09-._~!$&'()*+,;=:@");
     EXPECT_EQ(encode_path(""), "");
 }
+
+/// @brief it should encode '/', so a value stays one segment.
+TEST(EncodeSegment, EncodesSlash) {
+    EXPECT_EQ(encode_segment("a/b"), "a%2Fb");
+}
+
+/// @brief it should encode every '%', so a value that looks like an escape reaches the
+/// server as written.
+TEST(EncodeSegment, EncodesEachPercent) {
+    EXPECT_EQ(encode_segment("a%20b"), "a%2520b");
+    EXPECT_EQ(encode_segment("100%"), "100%25");
+}
+
+/// @brief it should encode a space, '?', '#', braces, and each UTF-8 byte.
+TEST(EncodeSegment, EncodesBarredBytes) {
+    EXPECT_EQ(encode_segment("a b?c#d{e}"), "a%20b%3Fc%23d%7Be%7D");
+    EXPECT_EQ(encode_segment("caf\xC3\xA9"), "caf%C3%A9");
+}
+
+/// @brief it should keep letters, digits, the unreserved marks, the sub-delimiters,
+/// ':', and '@'.
+TEST(EncodeSegment, KeepsSegmentCharacters) {
+    EXPECT_EQ(encode_segment("Az09-._~!$&'()*+,;=:@"), "Az09-._~!$&'()*+,;=:@");
+    EXPECT_EQ(encode_segment(""), "");
+}
+
+/// @brief it should give a segment that encode_path keeps as it is.
+TEST(EncodeSegment, SurvivesEncodePath) {
+    const auto segment = encode_segment("a/b c%d");
+    EXPECT_EQ(encode_path(segment), segment);
+}
 }

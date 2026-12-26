@@ -271,6 +271,11 @@ class Channels:
         index = sy.Channel(name=name, data_type=sy.DataType.TIMESTAMP, is_index=True)
         return self.create(f"index {name}", index)[0]
 
+    def timed(self, time: str, *, channels: dict[str, sy.DataType]) -> None:
+        """Creates stored channels that share the times stored under the name time."""
+        if self.enabled and channels:
+            self.data(index=self.index(time), channels=channels)
+
     def virtual(self, name: str, *, data_type: sy.DataType) -> None:
         if not self.enabled:
             return
@@ -285,9 +290,8 @@ class Channels:
         for r in sorted(runners):
             if instance_prefix(r) is None:
                 continue
-            index = self.index(channel_name(AGENT_INDEX, runner=r))
-            self.data(
-                index=index,
+            self.timed(
+                channel_name(AGENT_INDEX, runner=r),
                 channels={
                     channel_name(s, runner=r): t for s, t in AGENT_CHANNELS.items()
                 },

@@ -71,6 +71,7 @@ import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { binding } from "@/inspector/binding";
+import type { node } from "@/node";
 import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
@@ -110,13 +111,6 @@ export class Channel {
    * This property is mostly for internal use.
    */
   readonly leaseholder: number;
-  /**
-   * The key of the index channel that this channel is associated with i.e. the channel
-   * that stores its timestamps.
-   */
-  readonly index: Key;
-  /** This is set to true if the channel is an index channel, and false otherwise. */
-  readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
   readonly builtin: boolean;
   /**
@@ -151,18 +145,11 @@ export class Channel {
   /** Free text that says what the channel holds. */
   readonly description: string;
 
-  constructor(
-    args: New & { frameClient?: framer.Client; channelClient?: Client; uses?: Use[] },
-  );
-
-  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
     leaseholder = 0,
     key = 0,
-    isIndex = false,
-    index = 0,
     builtin = false,
     virtual = false,
     frameClient,
@@ -174,18 +161,15 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & {
+  }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
     uses?: Use[];
-    builtin?: boolean;
   }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
-    this.index = zod.parse(keyZ, index, { label: "channel index" });
-    this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
     this.calculated = calculated;
@@ -218,8 +202,6 @@ export class Channel {
         name: this.name,
         dataType: this.dataType.valueOf(),
         leaseholder: this.leaseholder,
-        index: this.index,
-        isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
         calculated: this.calculated,
@@ -347,6 +329,8 @@ export interface ClientConfig {
   batch: batch.Client;
   /** The groups, whose folders the path of each channel passes. */
   groups: group.Client;
+  /** Returns the node that the client is connected to, or undefined until it knows. */
+  node: () => node.Key | undefined;
 }
 
 /**
@@ -399,7 +383,9 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Channel, Action>({
       store,
       listed: (action) =>
-        action.type === "rename" || actions.changesField(action, LIST_ACTION_FIELDS),
+        action.type === "create" ||
+        action.type === "rename" ||
+        actions.changesField(action, LIST_ACTION_FIELDS),
       ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
@@ -412,7 +398,7 @@ export class Client extends query.Retriever<
         };
       },
       createOf: (action) => {
-        const created = createOf(action);
+        const created = createOf(action, cfg.node());
         return created == null ? undefined : sugar(created);
       },
     });
@@ -522,30 +508,20 @@ export class Client extends query.Retriever<
   /**
    * Creates a single channel with the given properties.
    * @param channel - The properties of the channel. `name` is a human-readable name.
-   * `dataType` is the data type of its samples. `index` is the key of the index channel
-   * that stores its timestamps: create the index channel first, and leave `index` out
-   * for an index channel or a virtual channel. `isIndex` is true for an index channel,
-   * which must have the data type `DataType.TIMESTAMP`. See
-   * https://docs.synnaxlabs.com/reference/channels.
+   * `dataType` is the data type of its samples. The Core keeps the time of each sample:
+   * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
    * @param options - Set `retrieveIfNameExists` to true to return the channel of the
    * same name in the same group, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
+   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have.
    *
    * @example
    * ```typescript
-   * const indexChannel = await client.channels.create({
-   *    name: "time",
-   *    dataType: DataType.TIMESTAMP,
-   *    isIndex: true,
-   * })
-   *
-   *
-   * const dataChannel = await client.channels.create({
+   * const channel = await client.channels.create({
    *    name: "temperature",
    *    dataType: DataType.FLOAT32,
-   *    index: indexChannel.key,
    * });
    * ```
    */

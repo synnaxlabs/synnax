@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -33,6 +34,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -562,6 +565,69 @@ func taskNames(
 		return lo.SliceToMap(tasks, func(t task.Task) (task.Key, string) {
 			return t.Key, t.Name
 		}), nil
+	}
+}
+
+// splitTask returns the config.SplitTask of the migrations that give each task one
+// time.
+func splitTask(svc *task.Service, statuses *status.Service) config.SplitTask {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		from task.Key,
+		count int,
+	) ([]task.Key, error) {
+		var old task.Task
+		if err := svc.NewRetrieve().
+			Where(task.MatchKeys(from)).
+			Entry(&old).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		w := svc.NewWriter(tx)
+		keys := make([]task.Key, count)
+		names := make([]string, count)
+		for i := range count {
+			names[i] = fmt.Sprintf("%s (time %d)", old.Name, i+2)
+			t := task.Task{
+				Rack:     old.Rack,
+				Name:     names[i],
+				Type:     old.Type,
+				Config:   msgpack.EncodedJSON{},
+				Internal: old.Internal,
+			}
+			if err := w.Create(ctx, &t); err != nil {
+				return nil, errors.Wrapf(err, "task %q", names[i])
+			}
+			keys[i] = t.Key
+		}
+		return keys, statuses.NewWriter(tx).Set(ctx, new(splitStatus(old.Name, names)))
+	}
+}
+
+// splitStatus returns the warning status of the task name, whose upgrade created the
+// tasks further.
+func splitStatus(name string, further []string) status.Status[any] {
+	created := "task " + strconv.Quote(further[0])
+	if len(further) > 1 {
+		created = "tasks " + strings.Join(lo.Map(further, func(n string, _ int) string {
+			return strconv.Quote(n)
+		}), ", ")
+	}
+	return status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Split task by time",
+		Description: fmt.Sprintf(
+			"The task gave more than one time to the values of one read. A read now "+
+				"stores all its values at one time, so the upgrade moved the values "+
+				"with another time to the new %s. Start and stop each task on its "+
+				"own. A script or a schematic that starts or stops task %q acts on "+
+				"that task alone.",
+			created,
+			name,
+		),
+		Time: telem.Now(),
 	}
 }
 

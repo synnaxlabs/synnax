@@ -247,7 +247,6 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		ctx SpecContext,
 	) {
 		for _, scope := range []resource.Type{
-			resource.TypeProject,
 			resource.TypeColor,
 			resource.TypeSchematicSymbol,
 		} {

@@ -18,7 +18,7 @@
 namespace driver::common {
 /// @brief names the data type of each channel of cfg to be the type it has in
 /// channels, so the writer keeps those types on every open, after a channel edit too.
-/// A type that cfg already names stays, and an index takes its own type.
+/// A type that cfg already names stays.
 /// @param cfg the writer config to name the types in.
 /// @param channels the channels of the task, in the types that the task reads them.
 inline void name_data_types(
@@ -27,7 +27,6 @@ inline void name_data_types(
 ) {
     const std::unordered_set keys(cfg.channels.begin(), cfg.channels.end());
     for (const auto &ch: channels)
-        if (!ch.is_index && keys.contains(ch.key))
-            cfg.data_types.try_emplace(ch.key, ch.data_type);
+        if (keys.contains(ch.key)) cfg.data_types.try_emplace(ch.key, ch.data_type);
 }
 }

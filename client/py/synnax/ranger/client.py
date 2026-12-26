@@ -221,16 +221,6 @@ class ScopedChannel(ArrayOperators):
         return self._internal[0].data_type
 
     @property
-    def is_index(self) -> bool:
-        self._guard()
-        return self._internal[0].is_index
-
-    @property
-    def index(self) -> channel.Key:
-        self._guard()
-        return self._internal[0].index
-
-    @property
     def leaseholder(self) -> node.Key:
         self._guard()
         return self._internal[0].leaseholder

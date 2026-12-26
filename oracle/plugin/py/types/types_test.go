@@ -1569,6 +1569,28 @@ var _ = Describe("Python Types Plugin", func() {
 			).To(ContainSubstring(`default_factory=lambda: Point(x=1, y=2)`))
 		})
 
+		It("Should bind a generic struct's type arguments in a struct default", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x int32
+				}
+
+				Box struct<T> {
+					value T
+				}
+
+				Config struct {
+					box Box<Point> = { value = { x = 1 } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`default_factory=lambda: Box(value=Point(x=1))`,
+			))
+		})
+
 		It(
 			"Should emit an empty record default as default_factory=dict",
 			func() {

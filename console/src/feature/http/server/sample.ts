@@ -22,11 +22,11 @@ import {
   SCAN_TYPE,
 } from "@/feature/http/device/scan";
 
-/** The request that a read endpoint sends. */
-export type SampleRequest = Pick<
-  http.ReadEndpoint,
-  "method" | "path" | "queryParams" | "headers" | "body"
->;
+/** The request that a read endpoint sends: its ICD message, and the write of it. */
+export interface SampleRequest {
+  message: icd.Message;
+  request: icd.WriteMessage;
+}
 
 /** The scan task of a rack, which sends the samples of its servers. */
 export type ScanTask = task.Task<typeof SCAN_SCHEMAS>;
@@ -58,7 +58,7 @@ const SAMPLE_MARGIN = TimeSpan.seconds(15);
 export const sample = async (
   scanTask: ScanTask,
   server: Pick<http.server.Server, "key" | "timeout">,
-  { method, path, queryParams, headers, body }: SampleRequest,
+  { message, request }: SampleRequest,
 ): Promise<icd.ShapesResponse> => {
   const requested = new TimeSpan(server.timeout);
   const wait = requested.greaterThan(SAMPLE_MAX_TIMEOUT)
@@ -67,10 +67,7 @@ export const sample = async (
   const res = await scanTask.executeCommandSync({
     type: SAMPLE_COMMAND_TYPE,
     timeout: wait.add(SAMPLE_MARGIN),
-    args: {
-      server: server.key,
-      endpoint: { method, path, queryParams, headers, body },
-    },
+    args: { server: server.key, message, request },
   });
   if (res.variant === "error") throw status.toError(res);
   const data = res.details?.data;

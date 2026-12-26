@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
@@ -35,17 +37,24 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
     },
   } = rest;
   const resolve = Color.useResolve();
-  const theme = Theming.use();
+  const t = Theming.use();
+  const fill = resolve(fillColor);
+  const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
-  const { stale } = StringValue.use({
+  const { stale, received } = StringValue.use({
     aetherKey: nodeKey,
+    faded,
     box,
     justify: "center",
     telem: telem.streamChannelStringValue({ channel }),
     level,
-    color: resolve(textColor) ?? theme.colors.gray.l11,
+    color: resolve(textColor) ?? theme.textOn(t, t.colors.gray.l11, fill),
     stalenessTimeout,
     placeholder: Primitive.PLACEHOLDER,
+  });
+  Lens.useReport(nodeKey, {
+    reading: true,
+    lost: Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
   });
   return (
     <Frame
@@ -53,7 +62,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
       stale={stale}
       width={inlineSize ?? Primitive.DEFAULT_WIDTH}
       strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      fillColor={fill}
       contentRef={ref}
     />
   );

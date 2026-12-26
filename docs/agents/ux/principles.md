@@ -109,12 +109,14 @@ locks a rule, add it to its file in the same PR.
 - confirm, delete, where used: `confirms.md`
 - task form, device, port map: `tasks.md`
 - shared item, named color, enumeration, picker: `shared-items.md`
-- symbol, symbol editor, schematic line, tee: `symbols.md`
+- symbol, symbol editor, schematic line, tee, readout, redline, control cell:
+  `symbols.md`
 - menu, context menu, select, dropdown: `menus.md`
 - list, caret, group heading, record table: `lists.md`
 - explorer, view tab, filter chip, record page, Settings: `explorers.md`
+- table view, column letters, row numbers: `tables.md`
 - status, toast: `statuses.md`
 - code block, code preview, log: `code-and-logs.md`
-- plot, legend, tooltip, axis: `plots.md`
+- plot, legend, tooltip, axis, sparkline, video view: `plots.md`
 - response time, keys, focus, hover, copy, selection, drag: `interaction.md`
 - docs page: `docs-pages.md`

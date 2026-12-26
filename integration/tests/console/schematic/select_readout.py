@@ -10,17 +10,14 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Readout, Schematic, Select
-from framework.utils import create_indexed_channel, create_time_index
+from framework.utils import create_channel
 from x import random_name
 
 
 def create_state_channel(client: sy.Synnax) -> str:
-    """Creates an indexed channel for a state and returns its name."""
+    """Creates a stored channel for a state and returns its name."""
     name = f"state_channel_{random_name()}"
-    index_ch = create_time_index(client, f"idx_channel_{random_name()}")
-    create_indexed_channel(
-        client, name, data_type=sy.DataType.FLOAT64, index_key=index_ch.key
-    )
+    create_channel(client, name, data_type=sy.DataType.FLOAT64)
     return name
 
 

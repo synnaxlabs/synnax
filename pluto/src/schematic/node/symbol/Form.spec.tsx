@@ -14,11 +14,11 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Form } from "@/schematic/node/symbol/Form";
-import { CreatePromptStub } from "@/schematic/node/testutil";
 import {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,
@@ -88,29 +88,19 @@ describe("Symbol form", () => {
   const render = async (
     config: Partial<schematic.SymbolNodeConfig>,
     tab: "telemetry" | "control" | "style" | "label" = "telemetry",
+    places?: ReactElement,
   ) =>
     await renderFormSuspended(
-      <Form tab={tab} onTabChange={vi.fn()} />,
+      <Form tab={tab} onTabChange={vi.fn()} places={places} />,
       schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config }),
       schematic.symbolNodeConfigZ,
       wrapper,
     );
 
-  it.each([
-    ["an instrument bubble", "instrument_bubble", true],
-    ["a valve", "gate_valve", false],
-  ] as const)(
-    "should offer Center for the label of %s only when it holds its label inside",
-    async (_, name, center) => {
-      const { container } = await render({ spec: { type: "builtin", name } }, "label");
-      await waitFor(() =>
-        expect(
-          container.querySelector(".pluto-select-orientation__inner"),
-        ).not.toBeNull(),
-      );
-      expect(container.querySelector(".pluto--show-outer-center") != null).toBe(center);
-    },
-  );
+  it("should draw the places it gets beside the label", async () => {
+    const { findByText } = await render({ spec: VALVE }, "label", <p>Places</p>);
+    expect(await findByText("Places")).toBeDefined();
+  });
 
   describe("sources", () => {
     it("should add a binding on the first pick of a Local source", async () => {
@@ -455,7 +445,7 @@ describe("Symbol form", () => {
         { spec: heater },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
       expect(queryByLabelText("Clickable")).toBeNull();
     });
 
@@ -479,7 +469,7 @@ describe("Symbol form", () => {
         { spec: { type: "custom", key: symbol.key } },
         "control",
       );
-      expect(await findByLabelText("Control chip")).toBeDefined();
+      expect(await findByLabelText("Control icon")).toBeDefined();
     });
 
     it("should open the Telemetry tab of a light when Control was open", async () => {
@@ -522,15 +512,6 @@ describe("Symbol form", () => {
       fireEvent.click(input);
       expect(value(path.readout.hidden)).toBeUndefined();
       expect(input.checked).toBe(false);
-    });
-
-    it("should keep the side of the readout when it shows or hides", async () => {
-      const { findByLabelText, value } = await render({
-        spec: { type: "builtin", name: "valve" },
-        readout: { orientation: "left" },
-      });
-      fireEvent.click(await findByLabelText("Show readout"));
-      expect(value(path.readout)).toEqual({ hidden: true, orientation: "left" });
     });
 
     it.each([

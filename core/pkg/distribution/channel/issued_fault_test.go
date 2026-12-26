@@ -54,10 +54,10 @@ var _ = Describe("Issued after a failed counter write", func() {
 			}))
 		}
 		ch := channel.Channel{
-			Name:        "pressure",
-			DataType:    telem.Float32T,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:     "pressure",
+			DataType: telem.Float32T,
+			RawKey:   channel.FreeKey,
+			Virtual:  true,
 		}
 		svc := open()
 		first := MustSucceed(svc.Allocate(ctx, []channel.Channel{ch}))[0]
@@ -65,7 +65,7 @@ var _ = Describe("Issued after a failed counter write", func() {
 		Expect(svc.Allocate(ctx, []channel.Channel{ch})).Error().
 			To(MatchError(errDiskFull))
 		failing.Store(false)
-		next := channel.NewKey(node.KeyFree, first.LocalKey+1)
+		next := first.Key() + 1
 		issued := svc.Issued(next)
 		// After a restart, the counter gives next to a new channel, so a weak link
 		// that a write accepted while Issued(next) was true binds to it.

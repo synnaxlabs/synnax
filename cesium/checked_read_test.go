@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -101,8 +102,8 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				To(HaveLen(1), "another key reads on")
 		})
 
-	It("Should check each block that the offset scan of a variable read reads, past "+
-		"the samples of the read", func(ctx SpecContext) {
+	It("Should read the samples of a variable type around a damaged block, and fail "+
+		"a read of a sample in it", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		open := func() (*cesium.DB, error) {
 			return cesium.Open(
@@ -142,12 +143,16 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		flip(fs, data, 2*65_536+100)
-		// A new database has no offsets of the segment, so the read of the first sample
-		// scans the whole pointer for them before it reads the sample.
 		db = MustOpenContext(open())
 		StartRun(db.Run)
-		tr := telem.TimeRange{Start: stamps[0], End: stamps[0] + 1}
-		Expect(db.Read(ctx, tr, data)).Error().To(MatchError(place.ErrCorrupt))
+		read := func(i int) (cesium.Frame, error) {
+			return db.Read(ctx, stamps[i].SpanRange(1), data)
+		}
+		for _, i := range []int{0, count - 1} {
+			Expect(MustSucceed(read(i)).Get(data).Series).
+				To(HaveExactElements(MatchSeriesDataV(values[i])))
+		}
+		Expect(read(count / 2)).Error().To(MatchError(place.ErrCorrupt))
 	})
 
 	// The change is at stream offset 4 of the clock, in the first stamp, or of a key of

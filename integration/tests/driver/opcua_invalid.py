@@ -18,14 +18,13 @@ from uuid import uuid4
 from examples.opcua import OPCUASim
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_configure_not_found,
     assert_create_refused,
     assert_deploy_fails,
     assert_duplicate_channel_rejected,
-    create_channel,
-    create_index,
 )
 
 
@@ -60,7 +59,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         self.log("Testing: Nonexistent server key")
         task = self._read_task(
             "OPCUA Invalid Device Test",
-            self._float_channel("opcua_inv_dev_idx", "opcua_inv_dev_ch"),
+            self._float_channel("opcua_inv_dev_ch"),
             device=uuid4(),
         )
         assert_configure_not_found(self, task, "a nonexistent server")
@@ -70,7 +69,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         self.log("Testing: No enabled channels")
         task = self._read_task(
             "OPCUA No Enabled Channels Test",
-            self._float_channel("opcua_inv_no_ch_idx", "opcua_inv_no_ch"),
+            self._float_channel("opcua_inv_no_ch"),
             disabled=True,
         )
         assert_deploy_fails(self, task, "no enabled channels")
@@ -80,7 +79,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         self.log("Testing: Invalid rates (sample_rate < stream_rate)")
         task = self._read_task(
             "OPCUA Invalid Rate Test",
-            self._float_channel("opcua_inv_rate_idx", "opcua_inv_rate_ch"),
+            self._float_channel("opcua_inv_rate_ch"),
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
@@ -100,7 +99,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         self.log("Testing: Invalid node ID (runtime)")
         task = self._read_task(
             "OPCUA Invalid Node ID Test",
-            self._float_channel("opcua_inv_node_idx", "opcua_inv_node_ch"),
+            self._float_channel("opcua_inv_node_ch"),
             node_id="NS=99;I=99999",
         )
         assert_deploy_fails(self, task, "invalid node ID")
@@ -108,17 +107,14 @@ class OPCUAInvalidConfig(SimulatorCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        channel = self._float_channel("opcua_dup_ch_idx", "opcua_dup_ch")
+        channel = self._float_channel("opcua_dup_ch")
         task_a = self._read_task("OPCUA Dup Channel Task A", channel)
         task_b = self._read_task("OPCUA Dup Channel Task B", channel)
         assert_duplicate_channel_rejected(self, task_a, task_b, channel)
 
-    def _float_channel(self, index_name: str, name: str) -> int:
-        """Create a float32 channel on a new index and return its key."""
-        idx = create_index(self.client, index_name)
-        return create_channel(
-            self.client, name=name, data_type=sy.DataType.FLOAT32, index=idx.key
-        )
+    def _float_channel(self, name: str) -> int:
+        """Create a float32 channel and return its key."""
+        return create_channel(self.client, name=name, data_type=sy.DataType.FLOAT32).key
 
     def _read_task(
         self,

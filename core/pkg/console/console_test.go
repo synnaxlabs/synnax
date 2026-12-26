@@ -79,35 +79,25 @@ var _ = Describe("Config", func() {
 			overridden := base.Override(console.Config{})
 			Expect(overridden.FS).To(BeNil())
 		})
-		It("Should override UpdateFS and Insecure with non-nil values", func() {
+		It("Should override UpdateFS with a non-nil value", func() {
 			updateFS := fstest.MapFS{}
-			base := console.Config{UpdateFS: testFS, Insecure: new(false)}
-			overridden := base.Override(
-				console.Config{UpdateFS: updateFS, Insecure: new(true)},
-			)
+			base := console.Config{UpdateFS: testFS}
+			overridden := base.Override(console.Config{UpdateFS: updateFS})
 			Expect(overridden.UpdateFS).To(Equal(updateFS))
-			Expect(*overridden.Insecure).To(BeTrue())
 		})
-		It("Should not override UpdateFS and Insecure with nil", func() {
-			base := console.Config{UpdateFS: testFS, Insecure: new(true)}
+		It("Should not override UpdateFS with nil", func() {
+			base := console.Config{UpdateFS: testFS}
 			overridden := base.Override(console.Config{})
 			Expect(overridden.UpdateFS).To(Equal(testFS))
-			Expect(*overridden.Insecure).To(BeTrue())
 		})
 	})
 
 	Describe("Validate", func() {
 		It("Should succeed when FS is nil", func() {
-			cfg := console.Config{Insecure: new(false)}
-			Expect(cfg.Validate()).To(Succeed())
+			Expect(console.Config{}.Validate()).To(Succeed())
 		})
 		It("Should succeed when FS is set", func() {
-			cfg := console.Config{FS: testFS, Insecure: new(false)}
-			Expect(cfg.Validate()).To(Succeed())
-		})
-		It("Should fail when Insecure is nil", func() {
-			Expect(console.Config{}.Validate()).
-				To(MatchError("insecure: must be non-nil"))
+			Expect(console.Config{FS: testFS}.Validate()).To(Succeed())
 		})
 	})
 })
@@ -115,7 +105,7 @@ var _ = Describe("Config", func() {
 var _ = Describe("Console", func() {
 	Describe("New", func() {
 		It("Should use the embedded files when no file system is provided", func() {
-			cons := MustSucceed(console.New(console.Config{Insecure: new(false)}))
+			cons := MustSucceed(console.New())
 			want := "disabled"
 			if _, err := os.Stat("dist/index.html"); err == nil {
 				want = "enabled"
@@ -123,14 +113,8 @@ var _ = Describe("Console", func() {
 			Expect(cons.Report()).To(HaveKeyWithValue("console", want))
 		})
 		It("Should serve the Console when its FS refuses to open files", func() {
-			cons := MustSucceed(console.New(console.Config{
-				FS:       deniedFS{},
-				Insecure: new(false),
-			}))
+			cons := MustSucceed(console.New(console.Config{FS: deniedFS{}}))
 			Expect(cons.Report()["console"]).To(Equal("enabled"))
-		})
-		It("Should fail when Insecure is nil", func() {
-			Expect(console.New()).Error().To(MatchError("insecure: must be non-nil"))
 		})
 	})
 
@@ -140,9 +124,7 @@ var _ = Describe("Console", func() {
 			app  *http.ServeMux
 		)
 		BeforeEach(func() {
-			cons = MustSucceed(
-				console.New(console.Config{FS: testFS, Insecure: new(false)}),
-			)
+			cons = MustSucceed(console.New(console.Config{FS: testFS}))
 			app = http.NewServeMux()
 			// The Core serves its API beside the Console.
 			app.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -236,7 +218,7 @@ var _ = Describe("Console", func() {
 		})
 
 		Describe("Compression", func() {
-			get := func(path, acceptEncoding string) *http.Response {
+			get := func(path, acceptEncoding string) response {
 				GinkgoHelper()
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				if acceptEncoding != "" {
@@ -343,7 +325,6 @@ var _ = Describe("Console", func() {
 			cons = MustSucceed(console.New(console.Config{
 				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
 				UpdateFS: fstest.MapFS{".gitkeep": &fstest.MapFile{}},
-				Insecure: new(false),
 			}))
 			app = cons
 		})
@@ -448,9 +429,9 @@ type closeFailFile struct {
 func (closeFailFile) Close() error { return fs.ErrClosed }
 
 var _ = Describe("File faults", func() {
-	get := func(fsys fs.FS, path string) *http.Response {
+	get := func(fsys fs.FS, path string) response {
 		GinkgoHelper()
-		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		cons := MustSucceed(console.New(console.Config{FS: fsys}))
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("Accept-Encoding", "gzip")
 		return serve(cons, req)
@@ -482,9 +463,9 @@ var _ = Describe("File faults", func() {
 			reads:   &atomic.Int32{},
 			release: make(chan struct{}),
 		}
-		cons := MustSucceed(console.New(console.Config{FS: fsys, Insecure: new(false)}))
+		cons := MustSucceed(console.New(console.Config{FS: fsys}))
 		var wg sync.WaitGroup
-		responses := make([]*http.Response, 8)
+		responses := make([]response, 8)
 		for i := range responses {
 			wg.Go(func() {
 				req := httptest.NewRequest(

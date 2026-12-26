@@ -42,6 +42,7 @@ func convertRoot(
 		Codec:           o.metaCodec,
 		Intents:         intents,
 		Pointers:        pointers,
+		Progress:        o.conversionProgress,
 	})
 	if err != nil {
 		return nil, nil, err

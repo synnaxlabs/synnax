@@ -356,14 +356,46 @@ Dimensions::to_proto() const {
 inline std::pair<Dimensions, x::errors::Error>
 Dimensions::from_proto(const ::arc::types::pb::Dimensions &pb) {
     Dimensions cpp;
-    cpp.length = pb.length();
-    cpp.mass = pb.mass();
-    cpp.time = pb.time();
-    cpp.current = pb.current();
-    cpp.temperature = pb.temperature();
-    cpp.angle = pb.angle();
-    cpp.count = pb.count();
-    cpp.data = pb.data();
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.length());
+        if (err) return {{}, err};
+        cpp.length = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.mass());
+        if (err) return {{}, err};
+        cpp.mass = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.time());
+        if (err) return {{}, err};
+        cpp.time = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.current());
+        if (err) return {{}, err};
+        cpp.current = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.temperature());
+        if (err) return {{}, err};
+        cpp.temperature = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.angle());
+        if (err) return {{}, err};
+        cpp.angle = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.count());
+        if (err) return {{}, err};
+        cpp.count = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::int8_t>(pb.data());
+        if (err) return {{}, err};
+        cpp.data = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

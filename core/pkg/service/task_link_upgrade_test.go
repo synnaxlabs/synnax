@@ -155,7 +155,7 @@ var _ = Describe("Task link upgrade", func() {
 			Where(gorp.MatchKeys[uuid.UUID, *mqtt.ReadConfig](u.key)), &cfg).
 			Exec(ctx, u.db)).To(Succeed())
 		entry, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
-		plain := MustBeOk(entry, ok)
+		plain := MustBeOK(entry, ok)
 		fields := make([]uuid.UUID, len(plain.Messages[0].Bindings))
 		for i, b := range plain.Messages[0].Bindings {
 			fields[i] = b.Field

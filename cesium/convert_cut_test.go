@@ -137,6 +137,47 @@ func dataOf(
 	return data, nil
 }
 
+// takeCrashes returns an FS over disk that takes a crash image of disk at each change
+// of its files, as eventFS calls onEvent, and checks the image with check. stop ends
+// the takes and returns the number of images and a line for each image that check
+// failed.
+func takeCrashes(
+	disk *fault.FS,
+	check func(image *fault.FS) error,
+) (fs xfs.FS, stop func() (int, []string)) {
+	var (
+		mu       sync.Mutex
+		taking   = true
+		images   int
+		failures []string
+	)
+	take := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !taking {
+			return
+		}
+		image, err := disk.Crash(fault.CrashConfig{
+			RunKey:            uint64(images),
+			EntrySurvivalRate: 0.5,
+			DataSurvivalRate:  0.5,
+		})
+		if err == nil {
+			err = check(image)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
+		}
+		images++
+	}
+	return eventFS{FS: disk, onEvent: take}, func() (int, []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		taking = false
+		return images, failures
+	}
+}
+
 // eventFS calls onEvent after each call that changes the files of its root: a create, a
 // write, a truncate, a sync, a remove, a rename, or a directory sync.
 type eventFS struct {
@@ -374,35 +415,9 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 			}
 			return sameOld(image, before)
 		}
-		var (
-			mu       sync.Mutex
-			taking   = true
-			images   int
-			failures []string
-		)
-		take := func() {
-			mu.Lock()
-			defer mu.Unlock()
-			if !taking {
-				return
-			}
-			image, err := disk.Crash(fault.CrashConfig{
-				RunKey:            uint64(images),
-				EntrySurvivalRate: 0.5,
-				DataSurvivalRate:  0.5,
-			})
-			if err == nil {
-				err = check(image)
-			}
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d: %v", images, err))
-			}
-			images++
-		}
-		db, closeDB := openConverted(ctx, eventFS{FS: disk, onEvent: take})
-		mu.Lock()
-		taking = false
-		mu.Unlock()
+		crashFS, stopCrashes := takeCrashes(disk, check)
+		db, closeDB := openConverted(ctx, crashFS)
+		images, failures := stopCrashes()
 		Expect(bytesOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		Expect(images).To(BeNumerically(">", 10))

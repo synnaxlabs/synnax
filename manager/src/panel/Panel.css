@@ -1,0 +1,60 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The page is the whole native panel, which clips it to the same corners. */
+.manager-panel {
+    padding: 1rem;
+    color: var(--pluto-gray-l10);
+    background: var(--pluto-gray-l1-l2);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius-large);
+    outline: none;
+}
+
+.manager-panel__body {
+    padding: 1rem 2rem;
+}
+
+.manager-panel__state {
+    flex-shrink: 0;
+}
+
+.manager-panel__address {
+    min-width: 0;
+}
+
+.manager-panel__actions {
+    padding: 0.5rem 1rem 1rem;
+}
+
+/* A long list scrolls, so the panel fits a small display. */
+.manager-panel__activities {
+    max-height: 32rem;
+    padding: 0 2rem;
+    overflow-y: auto;
+}
+
+.manager-panel__end {
+    display: grid;
+    margin-left: auto;
+}
+
+.manager-panel__stop > svg {
+    color: var(--pluto-error-z);
+}
+
+.manager-panel__update > svg {
+    color: var(--pluto-secondary-z);
+}
+
+.manager-panel__progress {
+    padding: 0.5rem 0;
+}

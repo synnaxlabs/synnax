@@ -16,6 +16,7 @@ from typing import TypedDict
 from playwright.sync_api import FloatRect, Locator, Page, expect
 
 import synnax as sy
+from console.context_menu import ContextMenu
 from console.layout import LayoutClient
 from console.notifications import click_past
 from x.control import Authority
@@ -30,8 +31,8 @@ class Properties(TypedDict, total=False):
     state_channel: str
     command_channel: str
     activation_delay: float
-    show_control_chip: bool
-    mode: sy.schematic.ButtonMode
+    show_control_icon: bool
+    mode: sy.vis.ButtonMode
     notation: Notation
     precision: int
     averaging_window: int
@@ -304,14 +305,16 @@ class Symbol(ABC):
 
     @property
     def extent(self) -> FloatRect:
-        """Get the symbol's bounding box with its labels and badges above and below
+        """Get the symbol's bounding box with its labels above and below
         it, the box that the Console distributes vertically.
 
         :raises RuntimeError: If the symbol's bounding box cannot be retrieved
         """
         box = self.position
         top, bottom = box_top(box), box_bottom(box)
-        for item in self.locator.locator(".pluto-grid__item").all():
+        for item in self.locator.locator(
+            ".pluto-grid__item, .pluto-grid__item > *"
+        ).all():
             item_box = item.bounding_box()
             if item_box is None:
                 continue
@@ -338,28 +341,29 @@ class Symbol(ABC):
         self.click()
         self.layout.press_delete()
 
-    def toggle_absolute_control(self) -> None:
-        """Toggle absolute control authority for this symbol by clicking its control
-        chip button.
-        """
-        control_chip = self.locator.locator(".pluto-control-chip").first
-        self.layout.click(control_chip)
+    def take_absolute_control(self) -> None:
+        """Take absolute control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Take absolute control")
 
-    def get_properties(self, *, tab: str = "Symbols") -> Properties:
+    def return_control(self) -> None:
+        """Return control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Return control")
+
+    def _open_control_menu(self) -> ContextMenu:
+        self._disable_edit_mode()
+        return ContextMenu(self.page).open_on(self.locator)
+
+    def get_properties(self) -> Properties:
         """
         Get the current properties of the symbol.
 
-        Base implementation opens the Properties panel and optionally selects a tab.
-        Subclasses should call super().get_properties(tab="TabName") to open the correct
-        tab.
+        Base implementation selects the symbol and opens its form. Subclasses open the
+        tab of the form that holds their properties.
 
-        :param tab: Optional tab name to select (e.g., "Control", "Telemetry", "Style")
         :returns: Empty dict - subclasses should populate with actual properties
         """
         self.click()
         self.open_properties_tab()
-        if tab:
-            click_past(self.page.get_by_text(tab).last)
         return {}
 
     def open_properties_tab(self) -> None:

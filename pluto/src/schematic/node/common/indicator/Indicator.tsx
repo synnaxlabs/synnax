@@ -16,7 +16,6 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Grid } from "@/schematic/node/common/grid";
 import { Staleness } from "@/vis/staleness";
 
 /** Unknown shows that a state has no data, or names no entry. */
@@ -46,13 +45,18 @@ export const Badges = ({ stale, unknown = false }: BadgesProps): ReactElement =>
   </Flex.Box>
 );
 
-/** Slot shows the indicators of a symbol side by side below it, or nothing. */
-export const Slot = Grid.createItem(({ stale, unknown = false }: BadgesProps) => {
+/**
+ * Corner shows the badges of a symbol on the top right corner of its body, or nothing.
+ * It takes no room, so a badge that comes or goes moves nothing.
+ */
+export const Corner = ({
+  stale,
+  unknown = false,
+}: BadgesProps): ReactElement | null => {
   if (!stale && !unknown) return null;
   return (
-    <Grid.Item itemKey="indicator" location="bottom">
+    <div className={CSS.B("badge-corner")}>
       <Badges stale={stale} unknown={unknown} />
-    </Grid.Item>
+    </div>
   );
-});
-Slot.displayName = "Indicator.Slot";
+};

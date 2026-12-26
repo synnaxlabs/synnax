@@ -13,6 +13,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Theming } from "@synnaxlabs/lyra/theming";
+import { Window } from "@synnaxlabs/lyra/window";
 import { Errors, OS, Synnax } from "@synnaxlabs/pluto";
 import type { record, runtime } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
@@ -21,7 +22,6 @@ import { type PropsWithChildren, type ReactElement, useEffect, useState } from "
 
 import { CSS } from "@/platform/css";
 import { Shell } from "@/platform/shell";
-import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
 export interface OverlayProps extends PropsWithChildren {}
@@ -107,7 +107,7 @@ const WindowControls = ({ os }: WindowControlsProps): ReactElement | null => {
   if (Session.Runtime.ENGINE !== "tauri" || os !== "Windows") return null;
   return (
     <Shell.Islands justify="end">
-      <Shell.Island>
+      <Shell.Island className={CSS.BE("shell", "window-buttons")}>
         <Window.Buttons
           onClose={handleClose}
           onMinimize={handleMinimize}

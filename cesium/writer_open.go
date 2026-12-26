@@ -19,50 +19,40 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Group lists the keys to write on one clock. Include Index in Keys to write its
-// stamps. Without it, the writer uses stored stamps from Start until a write includes
-// Index. Each later write must then include Index.
+// Group lists the keys to write on one clock, which the open picks: the clock that the
+// most of its channels stored their newest samples on, or else a new key from
+// WithClockKeys. It picks no clock that has a channel, that another open writer writes,
+// or that holds a stamp at or after the start of the writer. Writer.Clocks returns the
+// clock, and each frame that holds a series of the group holds its stamps under that
+// key.
 //
-// The open picks the clock of a group with no Index: the clock that the most of its
-// channels stored their newest samples on, or else a new key from WithClockKeys. It
-// picks no clock that has a channel, that another open writer writes, or that holds a
-// stamp at or after the start of the writer. Writer.Clocks returns the clock, and each
-// frame that holds a series of the group holds its stamps under that key.
-//
-// A group with TimeOf writes sample k of each key at the stamp of sample k of the
-// source from Start, on the clock of the source at that sample. When the source moves
-// to another clock, or its alignment does not go on, the commit splits there, and each
-// key starts a new segment on the new clock. Writer.Clocks returns the clock of the
-// source at Start, and each series that a write returns names the clock of its samples.
+// A group with TimeOf writes each sample at the stored sample of the source with the
+// same time. Each frame holds those times under the key that Writer.Clocks returns: the
+// clock of the source at Start, also after the source moved to another clock. The times
+// of a frame go forward and may leave out samples of the source. When the samples move
+// to another clock, the commit splits there, and each key starts a new segment on the
+// new clock. Each series that a write returns names the clock of its samples.
 type Group struct {
-	// Index identifies the channel that supplies the timestamps. No group without an
-	// Index can write an index channel.
-	//
-	// [OPTIONAL]
-	Index channel.Key
 	// Keys lists the channels to write. Duplicate keys count once.
 	Keys []channel.Key
 	// TimeOf identifies a channel of data whose stamps time Keys, from a sample at the
-	// start of the writer. The writer claims no channel of the source. A group sets at
-	// most one of Index and TimeOf, and its Keys hold neither TimeOf nor an index. The
-	// clock of the source at the start is the clock of no other group.
+	// start of the writer. The writer claims no channel of the source. Keys cannot hold
+	// it, and the clock of the source at the start is the clock of no other group.
 	//
 	// [OPTIONAL]
 	TimeOf channel.Key
-	// SyncClock makes the stamps that time the group durable, for a group with TimeOf
-	// or one whose Keys leave Index out. The writer calls it when the stamps of its
-	// commits are not durable, with no lock of the database held: in Sync, in a Write
-	// that follows the source to another clock, and in Close on a background context.
-	// Close does not wait: when those stamps are still not durable, it takes back the
-	// commits that no sync made durable, and its error keeps the error of SyncClock.
-	// The writer does not call SyncClock for stamps that the clock took back, so a
-	// caller that synced every writer of the clock may hold the lock that SyncClock
-	// takes.
+	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
+	// The writer calls it when the stamps of its commits are not durable, with no lock
+	// of the database held: in Sync, in a Write that follows the source to another
+	// clock, and in Close on a background context. Close does not wait: when those
+	// stamps are still not durable, it takes back the commits that no sync made
+	// durable, and its error keeps the error of SyncClock. The writer does not call
+	// SyncClock for stamps that the clock took back, so a caller that synced every
+	// writer of the clock may hold the lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -71,41 +61,37 @@ type Group struct {
 	// group leaves it out after one that held it. A key that pauses often moves to
 	// another clock. The returned frame names the clock of each series of the group in
 	// its Clock, and holds the stamps of each clock of a series. Clocks still names the
-	// clock of the group. A group with an Index or a TimeOf cannot be adaptive, and a
-	// Bounded or Unstored writer moves no key.
+	// clock of the group. A group with a TimeOf cannot be adaptive, and a Bounded or
+	// Unstored writer moves no key.
 	//
 	// [OPTIONAL]
 	Adaptive bool
+	// Clock is the clock of an Unstored group, such as the clock of a stored writer
+	// that the group streams in place of. The group then picks no clock.
+	//
+	// [OPTIONAL]
+	Clock channel.Key
 }
 
-// ErrNoSampleAtStart is the error of an open, a Commit, a Sync, or a Close of a writer
-// whose group has TimeOf, when its start is not a sample of the source and no open
-// writer of the source can still write one there, or when the source writes its sample
-// at start on another clock than the one that the writer waits on.
+// ErrNoSampleAtStart is the error of an open of a writer whose group has TimeOf, when
+// the source holds no stored sample at its start.
 var ErrNoSampleAtStart = errors.Wrap(
 	validate.ErrValidation,
 	"start is not a sample of the source",
 )
 
-// errSourceDeleted is the error of each Commit and Close of a writer whose group has
-// TimeOf, after a delete of the source. Earlier commits keep their samples.
-var errSourceDeleted = errors.Wrap(
-	channel.ErrNotFound,
-	"the source of the group was deleted",
-)
-
-// errTimeOfHandoff is the error of a Handoff that would move a key into or out of a
-// group that has TimeOf. The Handoff moves nothing.
-var errTimeOfHandoff = errors.Wrap(
+// errTimeOfTakeover is the error of a Takeover that would move a key into or out of a
+// group that has TimeOf. The Takeover moves nothing.
+var errTimeOfTakeover = errors.Wrap(
 	errors.ErrUnsupported,
-	"a handoff moves no key into or out of a group with a source",
+	"a takeover moves no key into or out of a group with a source",
 )
 
 // WriterConfig sets the configuration used to open a new writer on the DB.
 type WriterConfig struct {
 	// Groups sets the groups of the writer, each with a clock of its own. A channel is
 	// in at most one group. Start, Bounded, Inheriting, Unstored, Streamed, and Holder
-	// apply to every group. Leave Clock and Channels unset when you supply groups.
+	// apply to every group. Leave Clock, Channels, and SyncClock unset with groups.
 	//
 	// [OPTIONAL]
 	Groups []Group
@@ -121,10 +107,16 @@ type WriterConfig struct {
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
-	// Clock is the key of the clock that times every channel of the writer.
+	// Clock is the key of the clock that times every channel of the writer. Only specs
+	// use it, to store samples as an older release did, and CopyUnusedStamps, whose
+	// channel is its own clock: other callers use Groups.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key
+	// SyncClock is the Group.SyncClock of a writer that sets Clock. Only specs use it.
+	//
+	// [OPTIONAL]
+	SyncClock func(ctx context.Context) error
 	// Start marks the start of the writer's claim. When Start is zero, the writer
 	// claims no time until its first write. If a sample exists for any channel at a
 	// non-zero Start, the writer fails to open. The domains of the clock start at the
@@ -143,8 +135,8 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
 	// Inheriting opens the writer to take channels from another writer through
-	// DB.Handoff. The writer then takes no claim on a channel that another writer that
-	// is not Bounded claims. Its writes of that channel fail until a Handoff moves the
+	// DB.Takeover. The writer then takes no claim on a channel that another writer that
+	// is not Bounded claims. Its writes of that channel fail until a Takeover moves the
 	// channel to it, or until that writer closes. Without Inheriting, the open fails on
 	// such a channel.
 	//
@@ -153,27 +145,30 @@ type WriterConfig struct {
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. It stamps its series in an alignment domain of its own. It takes
-	// no claim, so it opens beside a writer of the same channels and at any start. A
-	// writer of channels without their clock commits even when the clock holds no stamp
-	// for its last sample: Commit then returns the end of the last commit.
+	// no claim, so it opens beside a writer of the same channels and at any start.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
 	// Streamed is for a caller that streams the frames that Write returns. A writer of
-	// channels without their clock then also returns, after the series of each run of
-	// samples that it places on the stored stamps of the clock, the stamps of that run
-	// as a series of the clock at the same alignment. The series holds the stamps of
-	// the samples of the run before the first one that the clock has not committed, and
-	// Write returns none when that is the first sample. Each data series of the run
-	// then names the clock.
+	// channels without their clock then also returns, after the series of the samples
+	// that lie on stamps of a clock that follow each other, those stamps as a series of
+	// the clock at the same alignment.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Streamed bool
-	// Types sets the data type of each key that the writer writes, its clock and
-	// the index of each group included. A key missing from Types is a validation
-	// error that names the key, and keys that the writer does not write are ignored.
-	// A key may hold segments of another type: the writer starts a new segment in the
-	// type that Types gives, and older segments keep their stored type.
+	// SkipsLate makes the writer refuse a write whose time does not fit with a
+	// LateError and stay open: a write out of order, or one whose time holds stored
+	// samples or the claim of a bounded writer. It also lets the writer go on past
+	// stored samples in front of it. Without SkipsLate, each of these breaks the
+	// writer.
+	//
+	// [OPTIONAL] - Defaults to false.
+	SkipsLate bool
+	// Types sets the data type of each key that the writer writes, and of Clock. A key
+	// missing from Types is a validation error that names the key, and keys that the
+	// writer does not write are ignored. A key may hold segments of another type: the
+	// writer starts a new segment in the type that Types gives, and older segments keep
+	// their stored type.
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType
@@ -195,21 +190,15 @@ func (c WriterConfig) Validate() error {
 	} else {
 		v.Ternary(
 			"groups",
-			c.Clock != 0 || len(c.Channels) > 0,
-			"cannot set clock or channels with groups",
+			c.Clock != 0 || len(c.Channels) > 0 || c.SyncClock != nil,
+			"cannot set clock, channels, or sync_clock with groups",
 		)
-		indexes := make(set.Set[channel.Key], len(c.Groups))
 		grouped := make(map[channel.Key]int)
 		for i, g := range c.Groups {
 			path := fmt.Sprintf("groups.%d.", i)
-			v.Ternary(path+"index", indexes.Contains(g.Index), "must be unique")
-			if g.Index != 0 {
-				indexes.Add(g.Index)
-			}
 			v.NotEmptySlice(path+"keys", g.Keys)
 			v.Ternary(path+"keys", slices.Contains(g.Keys, 0), "keys must be nonzero")
 			if g.TimeOf != 0 {
-				v.Ternary(path+"time_of", g.Index != 0, "cannot be set with an index")
 				v.Ternaryf(
 					path+"keys",
 					slices.Contains(g.Keys, g.TimeOf),
@@ -218,10 +207,16 @@ func (c WriterConfig) Validate() error {
 				)
 				v.Ternary(path+"time_of", c.Start.IsZero(), "needs a start")
 			}
-			if g.Adaptive {
-				v.Ternary(path+"adaptive", g.Index != 0, "cannot be set with an index")
-				v.Ternary(path+"adaptive", g.TimeOf != 0, "cannot be set with time_of")
-			}
+			v.Ternary(
+				path+"clock",
+				g.Clock != 0 && (!c.Unstored || g.TimeOf != 0),
+				"needs an unstored writer and no time_of",
+			)
+			v.Ternary(
+				path+"adaptive",
+				g.Adaptive && g.TimeOf != 0,
+				"cannot be set with time_of",
+			)
 			for _, key := range g.Keys {
 				j, ok := grouped[key]
 				v.Ternaryf(
@@ -246,10 +241,12 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Types = override.If(c.Types, other.Types, len(other.Types) > 0)
 	c.Clock = override.Numeric(c.Clock, other.Clock)
+	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	c.Bounded = c.Bounded || other.Bounded
 	c.Inheriting = c.Inheriting || other.Inheriting
 	c.Unstored = c.Unstored || other.Unstored
 	c.Streamed = c.Streamed || other.Streamed
+	c.SkipsLate = c.SkipsLate || other.SkipsLate
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c

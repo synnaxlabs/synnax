@@ -40,10 +40,10 @@ struct RegisterValue {
     /// @brief data_type is the data type the register contents are interpreted as.
     ::x::telem::DataType data_type = ::x::telem::DataType("uint16");
     /// @brief bytes_swapped is true when the byte order within each 16-bit word is
-    /// swapped. When absent, the device's byte order applies.
+    /// swapped. When absent, the bytes_swapped of the server connection applies.
     std::optional<bool> bytes_swapped;
     /// @brief words_swapped is true when the word order of multi-register values is
-    /// swapped. When absent, the device's word order applies.
+    /// swapped. When absent, the words_swapped of the server connection applies.
     std::optional<bool> words_swapped;
 
     static RegisterValue parse(x::json::Parser parser);
@@ -106,7 +106,7 @@ struct RegisterString {
     /// @brief length is the number of characters, two to each register.
     std::uint16_t length = 0;
     /// @brief bytes_swapped is true when the two characters of each register are
-    /// swapped. When absent, the device's byte order applies.
+    /// swapped. When absent, the bytes_swapped of the server connection applies.
     std::optional<bool> bytes_swapped;
 
     static RegisterString parse(x::json::Parser parser);
