@@ -51,7 +51,7 @@ type Returns interface {
 //     owner or to an owned record that the subject owns. For an owned record, a target
 //     in ServiceConfig.OwnedPlaces needs only retrieve. A target that the record
 //     joins or leaves with its carrier (ServiceConfig.Carriers) needs update on the
-//     carrier instead;
+//     carrier instead, and so does one that it leaves to follow a new carrier;
 //   - retrieve on the target of each use link added. A rack is denied a new use of a
 //     record that ServiceConfig.Vouched reports, and a move onto a rack of a record
 //     that uses one or holds a record that uses one;
@@ -392,13 +392,21 @@ func (s *Service) changeNeeds(
 		return err
 	}
 	added, removed := linkChanges(c)
-	if err := s.carry(added, c.Links, func(t gorp.Target) ([]gorp.Link, error) {
+	joined, err := s.carry(added, c.Links, func(t gorp.Target) ([]gorp.Link, error) {
 		return gorp.LinksOf(ctx, tx, t)
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
+	if to, ok := s.cfg.Carriers[joined.Table]; ok {
+		for i, l := range removed {
+			if l.Kind == gorp.Place && l.Target.Table == to {
+				removed[i].Target = joined
+			}
+		}
+	}
 	if slices.ContainsFunc(removed, func(l link) bool { return l.Kind == gorp.Place }) {
-		if err := s.carry(removed, linksBefore(c), func(
+		if _, err := s.carry(removed, linksBefore(c), func(
 			t gorp.Target,
 		) ([]gorp.Link, error) {
 			if carrier, ok := carriers[t]; ok {
@@ -417,12 +425,14 @@ func (s *Service) changeNeeds(
 // carry sets the target of each place link of changed that the record holds along with
 // its carrier (ServiceConfig.Carriers) to the carrier. links holds every link of the
 // record, and linksOf returns every link of a carrier, both on the side of the write
-// that changed is from.
+// that changed is from. It returns the carrier when changed also holds the link to it,
+// and a zero target when only the carrier moved.
 func (s *Service) carry(
 	changed []link,
 	links []gorp.Link,
 	linksOf func(carrier gorp.Target) ([]gorp.Link, error),
-) error {
+) (gorp.Target, error) {
+	var own gorp.Target
 	for _, carrier := range links {
 		if carrier.Kind != gorp.Place {
 			continue
@@ -439,15 +449,19 @@ func (s *Service) carry(
 		}
 		held, err := linksOf(carrier.Target)
 		if err != nil {
-			return err
+			return gorp.Target{}, err
 		}
-		if slices.ContainsFunc(held, func(l gorp.Link) bool {
+		if !slices.ContainsFunc(held, func(l gorp.Link) bool {
 			return l.Kind == gorp.Place && l.Target == changed[i].Target
 		}) {
-			changed[i].Target = carrier.Target
+			continue
 		}
+		if slices.Contains(changed, link{Target: carrier.Target, Kind: gorp.Place}) {
+			own = carrier.Target
+		}
+		changed[i].Target = carrier.Target
 	}
-	return nil
+	return own, nil
 }
 
 // recordNeeds adds the access that subject needs on the record of c, or on its owner

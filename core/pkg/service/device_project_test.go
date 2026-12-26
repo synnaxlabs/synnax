@@ -655,7 +655,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		everyType,
 	)
 
-	It("Should take the modules of a chassis into its project", func(ctx SpecContext) {
+	It("Should take the modules of a chassis along to another project", func(
+		ctx SpecContext,
+	) {
 		tx := DeferClose(db.OpenTx())
 		c := chassis.Chassis{
 			Rack:         rk,
@@ -663,6 +665,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Serial:       uuid.New().String(),
 			ResourceName: uuid.New().String(),
 			Model:        "PXIe-1071",
+			Project:      &stand4,
 		}
 		Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 		d := ni.Device{
@@ -683,19 +686,38 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Entries(&devices).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(devices).To(HaveExactElements(HaveField("Key", d.Key)))
+
+		By("leaving them there when the chassis becomes Core-wide")
+		Expect(layer.NI.Chassis.NewWriter(tx).Apply(
+			ctx,
+			c.Key,
+			chassis.NewRemoveAction(chassis.RemovePayload{Key: "project"}),
+		)).To(Succeed())
+		Expect(layer.NI.Devices.NewRetrieve().
+			Where(ni.MatchKeys(d.Key)).
+			Entry(&d).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(d.Project).To(Equal(&stand3))
 	})
 
-	It("Should take the slaves of a master into its project", func(ctx SpecContext) {
+	It("Should take the slaves of a master along to another project", func(
+		ctx SpecContext,
+	) {
 		tx := DeferClose(db.OpenTx())
+		move := func(to project.Key) {
+			GinkgoHelper()
+			Expect(layer.EtherCAT.Masters.NewWriter(tx).Apply(
+				ctx,
+				ecat.Key,
+				master.NewSetAction(
+					master.SetPayload{Path: []string{"project"}, Value: to},
+				),
+			)).To(Succeed())
+		}
+		move(stand4)
 		s := slave.Slave{Rack: rk, Name: "Fridge", Serial: 1001, Master: ecat.Key}
 		Expect(layer.EtherCAT.Slaves.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-		Expect(layer.EtherCAT.Masters.NewWriter(tx).Apply(
-			ctx,
-			ecat.Key,
-			master.NewSetAction(
-				master.SetPayload{Path: []string{"project"}, Value: stand3},
-			),
-		)).To(Succeed())
+		move(stand3)
 		var slaves []slave.Slave
 		Expect(layer.EtherCAT.Slaves.NewRetrieve().
 			Where(slave.MatchProjects(stand3)).

@@ -1467,9 +1467,37 @@ var _ = Describe("Carried records", func() {
 		Expect(writeAs(ctx, rck.ResourceID(), edit(d.Key, device.NewRemoveAction(
 			device.RemovePayload{Key: "project"},
 		)))).To(deniedUpdate(stand3.ResourceID()))
+	})
+
+	It("Should let a rack move a module with its own project to a chassis", func(
+		ctx SpecContext,
+	) {
+		d := createModule(ctx, new(createChassis(ctx, nil).Key), &stand3.Key)
 		to := createChassis(ctx, &stand4.Key)
-		Expect(writeAs(ctx, rck.ResourceID(), moveTo(d.Key, to.Key))).
-			To(deniedUpdate(stand3.ResourceID()))
+		Expect(writeAs(ctx, rck.ResourceID(), moveTo(d.Key, to.Key))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4.Key))
+	})
+
+	It("Should require update on the project that a chassis takes a module from", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		d := createModule(ctx, &c.Key, &stand3.Key)
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, stand3.ResourceID())
+		grant(
+			ctx,
+			u,
+			access.ActionUpdate,
+			c.ResourceID(),
+			d.ResourceID(),
+			stand4.ResourceID(),
+		)
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: stand4.Key},
+			))
+		})).To(denied(u, access.ActionUpdate, stand3.ResourceID()))
 	})
 
 	It("Should require update on the project to move the chassis", func(
@@ -1511,6 +1539,44 @@ var _ = Describe("Carried records", func() {
 		grant(ctx, u, access.ActionUpdate, d.ResourceID())
 		Expect(write(ctx, u, move)).To(Succeed())
 		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3.Key))
+	})
+
+	It("Should not name a module that the user cannot retrieve", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, nil)
+		createModule(ctx, &c.Key, nil)
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionUpdate, c.ResourceID(), stand3.ResourceID())
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: stand3.Key},
+			))
+		})).To(MatchError(fmt.Sprintf(
+			"%s cannot update a record that it cannot retrieve: %s",
+			u.ResourceID(),
+			access.ErrDenied,
+		)))
+	})
+
+	It("Should let a user delete a chassis of a project with its modules", func(
+		ctx SpecContext,
+	) {
+		c := createChassis(ctx, &stand3.Key)
+		d := createModule(ctx, &c.Key, nil)
+		u := newUser(ctx)
+		grant(
+			ctx,
+			u,
+			access.ActionDelete,
+			c.ResourceID(),
+			d.ResourceID(),
+			resource.ID{Type: resource.TypeStatus},
+		)
+		grant(ctx, u, access.ActionUpdate, rck.ResourceID(), stand3.ResourceID())
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Delete(ctx, c.Key)
+		})).To(Succeed())
 	})
 })
 

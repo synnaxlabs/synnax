@@ -104,8 +104,7 @@ func (s *Service) DropDangling(
 
 // FollowChassis moves each device in the chassis with key into the project proj in tx.
 // Give it to the OnProjectSet of the chassis service. It returns a validation error
-// when
-// the chassis is in another project.
+// when the chassis is in another project.
 func (s *Service) FollowChassis(
 	ctx context.Context,
 	tx gorp.Tx,

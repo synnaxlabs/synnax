@@ -83,9 +83,8 @@ func validateDevice(d Device) error {
 // Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one, and a device in
 // a chassis takes the project of the chassis, if any. It returns a validation error
-// when
-// d is invalid, two of its ports write into one channel, its key exists, its rack does
-// not exist, or it is in another project than its chassis. After the transaction
+// when d is invalid, two of its ports write into one channel, its key exists, its rack
+// does not exist, or it is in another project than its chassis. After the transaction
 // commits, Create broadcasts a create action that carries the stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {

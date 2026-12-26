@@ -55,7 +55,8 @@ type ServiceConfig struct {
 	// Carriers maps the table of a record that takes the records placed in it along to
 	// the table that it takes them to, such as an NI chassis to projects. A record that
 	// joins or leaves a target of that table with its carrier needs update on the
-	// carrier in place of the target.
+	// carrier in place of the target. So does a record that leaves a target to follow a
+	// new carrier into another one.
 	Carriers map[string]string
 	// Mirrors names the tables of the records that a change to another record writes
 	// beside it, such as the tombstone of a deleted channel. A change to one needs

@@ -149,6 +149,45 @@ var _ = Describe("Project", func() {
 		Expect(projectOf(ctx, d.Key)).To(BeNil())
 	})
 
+	It("Should let one write set the master and the project of the master", func(
+		ctx SpecContext,
+	) {
+		from, to := createMaster(ctx, &stand3), createMaster(ctx, &stand4)
+		d := create(ctx, from, nil)
+		Expect(apply(ctx, d.Key, set("master", to), set("project", stand4))).
+			To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4))
+	})
+
+	It("Should refuse one write that sets the master and another project", func(
+		ctx SpecContext,
+	) {
+		from, to := createMaster(ctx, nil), createMaster(ctx, &stand4)
+		d := create(ctx, from, nil)
+		Expect(apply(ctx, d.Key, set("master", to), set("project", stand3))).
+			To(refuse(to))
+		Expect(projectOf(ctx, d.Key)).To(BeNil())
+	})
+
+	It("Should keep the project of a slave that moves to a Core-wide master", func(
+		ctx SpecContext,
+	) {
+		from, to := createMaster(ctx, &stand3), createMaster(ctx, nil)
+		d := create(ctx, from, nil)
+		Expect(apply(ctx, d.Key, set("master", to))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3))
+	})
+
+	It("Should let one write move a slave to a Core-wide master and a project", func(
+		ctx SpecContext,
+	) {
+		from, to := createMaster(ctx, &stand3), createMaster(ctx, nil)
+		d := create(ctx, from, nil)
+		Expect(apply(ctx, d.Key, set("master", to), set("project", stand4))).
+			To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4))
+	})
+
 	Describe("FollowMaster", func() {
 		It("Should move only the slaves of the master", func(ctx SpecContext) {
 			in, other := createMaster(ctx, nil), createMaster(ctx, nil)

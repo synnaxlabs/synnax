@@ -81,8 +81,8 @@ func (s *Service) Close() error { return s.closer.Close() }
 
 // OnProjectSet sets the hook that runs in the transaction of each update that moves a
 // chassis into a project, after the update, with the key of the chassis and the
-// project.
-// An error from the hook fails the update. Set it before the service serves writes.
+// project. An error from the hook fails the update. Set it before the service serves
+// writes.
 func (s *Service) OnProjectSet(
 	hook func(ctx context.Context, tx gorp.Tx, key Key, proj project.Key) error,
 ) {

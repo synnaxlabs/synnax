@@ -80,9 +80,8 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 func (s *Service) Close() error { return s.closer.Close() }
 
 // FollowMaster moves each slave of the master with key into the project proj in tx.
-// Give
-// it to the OnProjectSet of the master service. It returns a validation error when the
-// master is in another project.
+// Give it to the OnProjectSet of the master service. It returns a validation error when
+// the master is in another project.
 func (s *Service) FollowMaster(
 	ctx context.Context,
 	tx gorp.Tx,

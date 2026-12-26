@@ -47,6 +47,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Status:  env.Status,
 			Signals: env.Provider,
 		}))
+		chassisS.OnProjectSet(svc.FollowChassis)
 		env.Run()
 	})
 
@@ -124,6 +125,51 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(added.DispatchKey).To(BeEmpty())
 		Expect(added.Actions).To(HaveLen(1))
 		Expect(string(added.Actions[0])).To(SatisfyAll(
+			ContainSubstring(`"project"`),
+			ContainSubstring(p.Key.String()),
+		))
+	})
+
+	It("Should publish the project of a device that moves with its chassis", func(
+		ctx SpecContext,
+	) {
+		p := project.Project{Name: "stand_3"}
+		c := chassis.Chassis{
+			Rack:         env.Rack.EmbeddedKey,
+			Name:         "PXIe-1071",
+			Serial:       "01A2B3C4",
+			ResourceName: "Chassis1",
+			Model:        "PXIe-1071",
+		}
+		d := newDevice()
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := projects.NewWriter(tx).Create(ctx, &p); err != nil {
+				return err
+			}
+			if err := chassisS.NewWriter(tx).Create(ctx, &c); err != nil {
+				return err
+			}
+			d.Chassis = &c.Key
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
+			})).To(Succeed())
+		})
+		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return chassisS.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
+				chassis.SetPayload{Path: []string{"project"}, Value: p.Key},
+			))
+		})).To(Succeed())
+		moved := svctestutil.ReceiveJSON[struct {
+			Key     device.Key       `json:"key"`
+			Actions []jsontext.Value `json:"actions"`
+		}](acts)
+		Expect(moved.Key).To(Equal(d.Key))
+		Expect(moved.Actions).To(HaveLen(1))
+		Expect(string(moved.Actions[0])).To(SatisfyAll(
 			ContainSubstring(`"project"`),
 			ContainSubstring(p.Key.String()),
 		))

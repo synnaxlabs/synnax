@@ -36,12 +36,11 @@ func CheckMember(proj *Key) error {
 
 // Follow returns the project of a record that holder holds, such as an NI device in a
 // chassis, after a write changes the project of the record from prev to next. Pass a
-// nil
-// prev for a new record. A holder in a project keeps each record it holds in that
+// nil prev for a new record. A holder in a project keeps each record it holds in that
 // project, so Follow returns the holder's project when the write leaves the project as
 // it was. With a Core-wide holder, it returns next. It returns a validation error on
-// the
-// project field when the write moves the record to a project that is not its holder's.
+// the project field when the write moves the record to a project that is not its
+// holder's.
 func Follow(
 	ctx context.Context,
 	tx gorp.Tx,

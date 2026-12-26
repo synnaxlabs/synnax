@@ -165,12 +165,11 @@ func validateSlave(s Slave) error {
 
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one, and a slave
-// takes
-// the project of its master, if any. It returns a validation error when s is invalid, a
-// binding does not address one entry of its PDOs, two bindings hold one read or state
-// channel, its rack or master does not exist, it is in another project than its master,
-// or a slave with its key exists. After the transaction commits, Create broadcasts a
-// create action that carries the stored slave.
+// takes the project of its master, if any. It returns a validation error when s is
+// invalid, a binding does not address one entry of its PDOs, two bindings hold one read
+// or state channel, its rack or master does not exist, it is in another project than
+// its master, or a slave with its key exists. After the transaction commits, Create
+// broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -230,10 +229,9 @@ func (w Writer) follow(
 	return project.Follow(ctx, w.tx, master.ResourceID(s.Master), prev, s.Project)
 }
 
-// update applies change to the slave stored under key and writes the status on a
-// rename or rack move. When the slave takes the project of its master and change did
-// not
-// set it, update returns that project.
+// update applies change to the slave stored under key and writes the status on a rename
+// or rack move. When the slave takes the project of its master and change did not set
+// it, update returns that project.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,

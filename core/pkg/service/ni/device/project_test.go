@@ -151,6 +151,56 @@ var _ = Describe("Project", func() {
 		Expect(projectOf(ctx, d.Key)).To(BeNil())
 	})
 
+	It("Should let one write set the chassis and the project of the chassis", func(
+		ctx SpecContext,
+	) {
+		from, to := createChassis(ctx, &stand3), createChassis(ctx, &stand4)
+		d := create(ctx, &from, nil)
+		Expect(apply(ctx, d.Key, set("chassis", to), set("project", stand4))).
+			To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4))
+	})
+
+	It("Should refuse one write that sets the chassis and another project", func(
+		ctx SpecContext,
+	) {
+		from, to := createChassis(ctx, nil), createChassis(ctx, &stand4)
+		d := create(ctx, &from, nil)
+		Expect(apply(ctx, d.Key, set("chassis", to), set("project", stand3))).
+			To(refuse(to))
+		Expect(projectOf(ctx, d.Key)).To(BeNil())
+	})
+
+	It("Should keep the project of a device that moves to a Core-wide chassis", func(
+		ctx SpecContext,
+	) {
+		from, to := createChassis(ctx, &stand3), createChassis(ctx, nil)
+		d := create(ctx, &from, nil)
+		Expect(apply(ctx, d.Key, set("chassis", to))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3))
+	})
+
+	It("Should let one write move a device to a Core-wide chassis and a project", func(
+		ctx SpecContext,
+	) {
+		from, to := createChassis(ctx, &stand3), createChassis(ctx, nil)
+		d := create(ctx, &from, nil)
+		Expect(apply(ctx, d.Key, set("chassis", to), set("project", stand4))).
+			To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand4))
+	})
+
+	It("Should keep the project of a device that leaves its chassis", func(
+		ctx SpecContext,
+	) {
+		in := createChassis(ctx, &stand3)
+		d := create(ctx, &in, nil)
+		Expect(apply(ctx, d.Key, device.NewRemoveAction(
+			device.RemovePayload{Key: "chassis"},
+		))).To(Succeed())
+		Expect(projectOf(ctx, d.Key)).To(Equal(&stand3))
+	})
+
 	It("Should let a device with no chassis have its own project", func(
 		ctx SpecContext,
 	) {

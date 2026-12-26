@@ -11,15 +11,22 @@ import { compare, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
+import { project } from "@/project";
 import { websocket } from "@/websocket";
 
-const record = (key: string, name: string, g?: string): websocket.server.Server =>
+const LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+const record = (
+  key: string,
+  name: string,
+  place: { group?: string; project?: string } = {},
+): websocket.server.Server =>
   websocket.server.serverZ.parse({
     key,
     rack: 1,
     name,
     address: { host: "feed.example.com" },
-    group: g,
+    ...place,
   });
 
 describe("compareCursors", () => {
@@ -56,20 +63,21 @@ describe("matches", () => {
   const g = uuid.create();
 
   it("should match a server by its group", () => {
-    const server = record(key, "feed", g);
-    expect(websocket.server.matches(group.MEMBER_LINES, server, { groups: [g] })).toBe(
-      true,
-    );
-    expect(
-      websocket.server.matches(group.MEMBER_LINES, server, { grouped: false }),
-    ).toBe(false);
+    const server = record(key, "feed", { group: g });
+    expect(websocket.server.matches(LINES, server, { groups: [g] })).toBe(true);
+    expect(websocket.server.matches(LINES, server, { grouped: false })).toBe(false);
   });
 
   it("should match a server with no group as ungrouped", () => {
     expect(
-      websocket.server.matches(group.MEMBER_LINES, record(key, "feed"), {
-        grouped: false,
-      }),
+      websocket.server.matches(LINES, record(key, "feed"), { grouped: false }),
     ).toBe(true);
+  });
+
+  it("should match a server by its project", () => {
+    const p = uuid.create();
+    const server = record(key, "feed", { project: p });
+    expect(websocket.server.matches(LINES, server, { projects: [p] })).toBe(true);
+    expect(websocket.server.matches(LINES, server, { projects: [g] })).toBe(false);
   });
 });

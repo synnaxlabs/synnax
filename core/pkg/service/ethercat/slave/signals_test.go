@@ -48,6 +48,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Status:  env.Status,
 			Signals: env.Provider,
 		}))
+		masters.OnProjectSet(svc.FollowMaster)
 		env.Run()
 	})
 
@@ -142,6 +143,32 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(added.DispatchKey).To(BeEmpty())
 		Expect(added.Actions).To(HaveLen(1))
 		Expect(string(added.Actions[0])).To(SatisfyAll(
+			ContainSubstring(`"project"`),
+			ContainSubstring(p.Key.String()),
+		))
+	})
+
+	It("Should publish the project of a slave that moves with its master", func(
+		ctx SpecContext,
+	) {
+		s := create(ctx)
+		p := project.Project{Name: "stand_3"}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return projects.NewWriter(tx).Create(ctx, &p)
+		})).To(Succeed())
+		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return masters.NewWriter(tx).Apply(ctx, s.Master, master.NewSetAction(
+				master.SetPayload{Path: []string{"project"}, Value: p.Key},
+			))
+		})).To(Succeed())
+		moved := svctestutil.ReceiveJSON[struct {
+			Key     slave.Key        `json:"key"`
+			Actions []jsontext.Value `json:"actions"`
+		}](acts)
+		Expect(moved.Key).To(Equal(s.Key))
+		Expect(moved.Actions).To(HaveLen(1))
+		Expect(string(moved.Actions[0])).To(SatisfyAll(
 			ContainSubstring(`"project"`),
 			ContainSubstring(p.Key.String()),
 		))

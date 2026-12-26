@@ -12,7 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
 import { kafka } from "@/kafka";
+import { project } from "@/project";
 import { vectors } from "@/testutil/vectors";
+
+const LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 describe("whereZ", () => {
   const { records, cases } = vectors.read(
@@ -30,9 +33,7 @@ describe("whereZ", () => {
     ({ where, expected }) => {
       const parsed = kafka.cluster.whereZ.parse(where);
       const matched = records
-        .filter(([, record]) =>
-          kafka.cluster.matches(group.MEMBER_LINES, record, parsed),
-        )
+        .filter(([, record]) => kafka.cluster.matches(LINES, record, parsed))
         .map(([alias]) => alias);
       expect(matched.sort()).toEqual([...expected].sort());
     },
