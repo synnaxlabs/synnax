@@ -648,21 +648,13 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
     # Uninstall-Core also waits until this file is gone.
     Set-Content "$synnax.waiting" "A Core that waits"
     $shortcut = Add-Shortcut "$env:SystemRoot\notepad.exe"
-<<<<<<< HEAD
-||||||| 17b57abbd42
-=======
     $null = New-Item $listedBefore
     Set-ItemProperty $listedBefore "DisplayName" "Synnax"
->>>>>>> core-windows-look
     Uninstall-Core
     Assert (Test-Path $shortcut) "the uninstaller removed the shortcut of the Console"
     Remove-Item $shortcut
-<<<<<<< HEAD
-||||||| 17b57abbd42
-=======
     Assert (Test-Path $listedBefore) "the uninstaller removed the entry of the Console"
     Remove-Item $listedBefore
->>>>>>> core-windows-look
     Assert (-not (Test-Path $listed)) "Windows still lists the Core as installed"
     Assert-NoTool
     Assert (-not (Test-Path $update)) "the uninstaller left $update"

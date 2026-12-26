@@ -1,5 +1,5 @@
 # Temporary: builds two test installers of the Core for a check by hand.
-name: Temporary - Windows test installers
+name: Temporary - Windows test build
 
 on:
   push:

@@ -29,15 +29,11 @@ Var FinishText
 ; The management tool, which comes with the service.
 !define TOOL "$INSTDIR\Manager\synnax-manager.exe"
 
-<<<<<<< HEAD
-||||||| 17b57abbd42
-=======
 ; The entry in the list of installed programs of Windows. The key up to 0.62 is also the
 ; one of the Console, and Windows lists only one program for a key.
 !define LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax Core"
 !define LISTED_BEFORE "Software\Microsoft\Windows\CurrentVersion\Uninstall\Synnax"
 
->>>>>>> core-windows-look
 ; NSIS takes only bitmaps of these sizes: 164 x 314 for the side of the first and the
 ; last page, and 150 x 57 for the top of the others.
 !define MUI_ICON "${__FILEDIR__}\..\..\manager\src-tauri\icons\icon.ico"
