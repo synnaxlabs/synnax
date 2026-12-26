@@ -104,7 +104,7 @@ describe("block", () => {
         timeRange: new TimeRange(0n, span.mult(3).valueOf()),
       });
 
-    it("should put each series of a read in the raw block of its own run", () => {
+    it("should put each series of a read in the raw block of its own stamps", () => {
       const edge = Number(span.milliseconds);
       const reads = [
         [0, 1, 2],

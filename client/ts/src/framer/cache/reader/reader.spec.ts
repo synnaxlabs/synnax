@@ -345,13 +345,14 @@ describe("Reader", () => {
           return frame;
         },
       });
-      // Both blocks start at the same time, so they share one Core read.
+      // A read must bring the clock of each series it returns, so each read also reads
+      // the old clock. Both blocks start at the same time, so they share one Core read.
       const fill = async (end: number): Promise<void> => {
         const tr = at(0).range(at(end));
         await Promise.all([reader.fill(tr, data), reader.fill(tr, old)]);
       };
       await fill(5);
-      // The second read starts at the coverage end of the first, at 29 s.
+      // The second read starts at the coverage end of the first, at 24.5 s.
       now = at(60);
       await fill(40);
       const held = store.findRaw(data, 100)?.fetchedOf(old) ?? [];

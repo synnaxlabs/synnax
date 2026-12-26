@@ -128,10 +128,13 @@ describe("DynamicCache", () => {
         const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
         // A writer that stores, and a stream-only writer in the stretch above it.
         const [stored, streamOnly] = [2n << 32n, 3n << 32n];
-        const flushed = [stored, streamOnly, stored + 3n, streamOnly + 3n, stored + 6n]
-          .map((a, i) => f32([1, 2, 3].map((v) => v + 3 * i)).reAlign(a))
-          .flatMap((s) => cache.write(new MultiSeries([s])).flushed.series)
-          .flatMap((s) => Array.from(s, Number));
+        const turns = [stored, streamOnly, stored + 3n, streamOnly + 3n, stored + 6n];
+        const flushed: number[] = [];
+        turns.forEach((a, i) => {
+          const series = f32([1, 2, 3].map((v) => v + 3 * i)).reAlign(a);
+          const res = cache.write(new MultiSeries([series]));
+          flushed.push(...res.flushed.series.flatMap((s) => Array.from(s, Number)));
+        });
         const leading = Array.from(cache.leadingBuffer ?? [], Number);
         expect([...flushed, ...leading]).toEqual(
           Array.from({ length: 15 }, (_, i) => i + 1),

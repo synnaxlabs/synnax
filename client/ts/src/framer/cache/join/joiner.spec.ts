@@ -108,10 +108,11 @@ const createJoiner = (
 };
 
 // Advances the Core's clock by 50ms on each tick of the real clock. Returns a function
-// that stops it.
-const tick = (core: SyntheticCore): (() => void) => {
+// that stops it, and dispose calls it.
+const tick = (core: SyntheticCore): (() => void) & Disposable => {
   const id = setInterval(() => core.advance(TimeSpan.milliseconds(50)), 2);
-  return () => clearInterval(id);
+  const stop = (): void => clearInterval(id);
+  return Object.assign(stop, { [Symbol.dispose]: stop });
 };
 
 // Pins the channel's raw block of the Core's clock, as a subscription to it does.
@@ -143,15 +144,11 @@ describe("Joiner", () => {
     await using h = createJoiner(core);
     let landings = 0;
     h.join(data, index, () => landings++);
-    const stop = tick(core);
-    try {
-      await expect.poll(() => countOf(h.store.open(data)), POLL).toBeGreaterThan(0);
-      expect(h.joins.joined(data)).toBe(true);
-      expect(landings).toBeGreaterThan(0);
-      await expect.poll(() => paired(h.store, data, index), POLL).toBe(true);
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect.poll(() => countOf(h.store.open(data)), POLL).toBeGreaterThan(0);
+    expect(h.joins.joined(data)).toBe(true);
+    expect(landings).toBeGreaterThan(0);
+    await expect.poll(() => paired(h.store, data, index), POLL).toBe(true);
   });
 
   it("should hold every sample of a channel written apart from its index after its catch-up read", async () => {
@@ -342,27 +339,23 @@ describe("Joiner", () => {
     });
     h.join(allowed, index);
     h.join(denied, index);
-    const stop = tick(core);
-    try {
-      await expect
-        .poll(() => h.joiner.status(denied), POLL)
-        .toMatchObject({
-          variant: "error",
-          message: "Failed to read channel data",
-          description: `You do not have permission to do that. access to channel ${denied} denied`,
-        });
-      // The missed marker of a dropped span sends the whole join back to wait, and the
-      // allowed member lands again.
-      core.advance(TimeSpan.seconds(2), false);
-      const gap = core.now();
-      await expect
-        .poll(() => h.store.open(allowed)?.coveredEnd.after(gap) ?? false, POLL)
-        .toBe(true);
-      expect(h.joiner.status(allowed)).toBeUndefined();
-      expect(read).not.toContain(denied);
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect
+      .poll(() => h.joiner.status(denied), POLL)
+      .toMatchObject({
+        variant: "error",
+        message: "Failed to read channel data",
+        description: `You do not have permission to do that. access to channel ${denied} denied`,
+      });
+    // The missed marker of a dropped span sends the whole join back to wait, and the
+    // allowed member lands again.
+    core.advance(TimeSpan.seconds(2), false);
+    const gap = core.now();
+    await expect
+      .poll(() => h.store.open(allowed)?.coveredEnd.after(gap) ?? false, POLL)
+      .toBe(true);
+    expect(h.joiner.status(allowed)).toBeUndefined();
+    expect(read).not.toContain(denied);
   });
 
   it("should land the rest of a join when a member leaves before its ack", async () => {
@@ -406,15 +399,11 @@ describe("Joiner", () => {
     // The stream stops delivering the member after each landing, before it places a
     // sample.
     h.join(data, index, () => h.joins.flush(data));
-    const stop = tick(core);
-    try {
-      await expect.poll(() => reads, POLL).toBeGreaterThan(1);
-      // Waits of 20, 40, 80, 160, and 320ms leave room for about six reads.
-      await sleep.sleep(TimeSpan.milliseconds(600));
-      expect(reads).toBeLessThanOrEqual(8);
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect.poll(() => reads, POLL).toBeGreaterThan(1);
+    // Waits of 20, 40, 80, 160, and 320ms leave room for about six reads.
+    await sleep.sleep(TimeSpan.milliseconds(600));
+    expect(reads).toBeLessThanOrEqual(8);
   });
 
   it("should retry a failed read until it lands", async () => {
@@ -429,14 +418,10 @@ describe("Joiner", () => {
       },
     });
     h.join(data, index);
-    const stop = tick(core);
-    try {
-      await expect.poll(() => h.joins.joined(data), POLL).toBe(true);
-      expect(failures).toBeLessThan(0);
-      expect(h.joiner.status(data)).toBeUndefined();
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect.poll(() => h.joins.joined(data), POLL).toBe(true);
+    expect(failures).toBeLessThan(0);
+    expect(h.joiner.status(data)).toBeUndefined();
   });
 
   it("should retry a calculation's read that fails for another reason", async () => {
@@ -451,14 +436,10 @@ describe("Joiner", () => {
       },
     });
     h.join(calculated, core.index.key);
-    const stop = tick(core);
-    try {
-      await expect.poll(() => h.joins.joined(calculated), POLL).toBe(true);
-      expect(failures).toBeLessThan(0);
-      expect(h.joiner.status(calculated)).toBeUndefined();
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect.poll(() => h.joins.joined(calculated), POLL).toBe(true);
+    expect(failures).toBeLessThan(0);
+    expect(h.joiner.status(calculated)).toBeUndefined();
   });
 
   it("should land a stored member whose read shared a calculation's failure", async () => {
@@ -474,19 +455,15 @@ describe("Joiner", () => {
     });
     h.join(stored, core.index.key);
     h.join(calculated, core.index.key);
-    const stop = tick(core);
-    try {
-      await expect
-        .poll(() => h.joiner.status(calculated), POLL)
-        .toMatchObject({
-          variant: "warning",
-          message: "Failed to read calculated channel history",
-        });
-      await expect.poll(() => h.joins.joined(stored), POLL).toBe(true);
-      expect(h.joiner.status(stored)).toBeUndefined();
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect
+      .poll(() => h.joiner.status(calculated), POLL)
+      .toMatchObject({
+        variant: "warning",
+        message: "Failed to read calculated channel history",
+      });
+    await expect.poll(() => h.joins.joined(stored), POLL).toBe(true);
+    expect(h.joiner.status(stored)).toBeUndefined();
   });
 
   it("should join a calculation and its index without history when reads fail", async () => {
@@ -500,20 +477,14 @@ describe("Joiner", () => {
       },
     });
     h.join(calculated, core.index.key);
-    const stop = tick(core);
-    try {
-      await expect
-        .poll(() => h.joiner.status(calculated), POLL)
-        .toMatchObject({
-          variant: "warning",
-          message: "Failed to read calculated channel history",
-        });
-      await expect
-        .poll(() => countOf(h.store.open(calculated)), POLL)
-        .toBeGreaterThan(0);
-      expect(h.joins.joined(calculated)).toBe(true);
-    } finally {
-      stop();
-    }
+    using _ = tick(core);
+    await expect
+      .poll(() => h.joiner.status(calculated), POLL)
+      .toMatchObject({
+        variant: "warning",
+        message: "Failed to read calculated channel history",
+      });
+    await expect.poll(() => countOf(h.store.open(calculated)), POLL).toBeGreaterThan(0);
+    expect(h.joins.joined(calculated)).toBe(true);
   });
 });
