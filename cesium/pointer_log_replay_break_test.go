@@ -71,6 +71,13 @@ func (s *brkSerial) stop() {
 	<-s.done
 }
 
+// waiting returns the count of jobs that wait for the job in progress.
+func (s *brkSerial) waiting() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.jobs)
+}
+
 func (s *brkSerial) run(f func()) {
 	s.mu.Lock()
 	s.jobs = append(s.jobs, f)

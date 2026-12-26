@@ -103,7 +103,9 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish the project that a slave takes from its master", func(
 		ctx SpecContext,
 	) {
+		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		p := project.Project{Name: "stand_3"}
 		m := master.Master{
 			Rack:      env.Rack.EmbeddedKey,
@@ -122,7 +124,6 @@ var _ = Describe("Signals", Ordered, func() {
 				return masters.NewWriter(tx).Delete(ctx, m.Key)
 			})).To(Succeed())
 		})
-		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 				ctx,
@@ -151,12 +152,13 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish the project of a slave that moves with its master", func(
 		ctx SpecContext,
 	) {
+		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		p := project.Project{Name: "stand_3"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &p)
 		})).To(Succeed())
-		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return masters.NewWriter(tx).Apply(ctx, s.Master, master.NewSetAction(
 				master.SetPayload{Path: []string{"project"}, Value: p.Key},
@@ -177,7 +179,11 @@ var _ = Describe("Signals", Ordered, func() {
 	It("Should publish a create when a channel that a slave holds is deleted", func(
 		ctx SpecContext,
 	) {
+		acts := env.OpenStreamer(ctx, "sy_ethercat_slave_action_set")
 		s := create(ctx)
+		// ExpectCreateOnChannelDelete opens its own stream, which would take a late
+		// create of s for the one that it expects.
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(s.Key))
 		svctestutil.ExpectCreateOnChannelDelete(
 			ctx,
 			env,
