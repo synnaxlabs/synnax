@@ -548,7 +548,7 @@ class Symbol(BaseModel):
         name: Is a human-readable name for the symbol.
         data: Is the complete symbol specification.
         group: Is the group the symbol sits in, if any.
-        project: Is the project that holds the symbol. Absent when Core-wide.
+        project: Is the project that holds the symbol. Absent when global.
         uses: Are the schematics that use the symbol and that the caller can read,
             filled only when a retrieve request asks for them.
     """

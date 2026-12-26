@@ -235,8 +235,7 @@ type Camera struct {
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the camera sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
-	// Project is the project that holds the camera. Absent when the camera is
-	// Core-wide.
+	// Project is the project that holds the camera. Absent when the camera is global.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 

@@ -144,7 +144,7 @@ Cluster struct {
     }
     project   project.Key?  {
         @doc value """
-            is the project that holds the cluster. Absent when the cluster is Core-wide.
+            is the project that holds the cluster. Absent when the cluster is global.
         """
     }
 
