@@ -551,6 +551,25 @@ describe("Channel.Overview", () => {
       expect((await read(ch.key)).description).toBe("Kept");
     });
 
+    it("should keep the typed description when the save fails", async () => {
+      const ch = await createChannel("Kept");
+      const as = createTestClient();
+      vi.spyOn(as.channels, "dispatch").mockRejectedValueOnce(new Error("no answer"));
+      await renderOverview(ch.key, { as });
+      const input = await findDescription();
+      await fill(input, "Tank outlet");
+      const note = "Not saved. Edit the description to try again.";
+      await screen.findByText(note);
+      expect(input.value).toBe("Tank outlet");
+      expect((await read(ch.key)).description).toBe("Kept");
+      await fill(input, "Tank outlet, 200 bar");
+      await waitFor(async () =>
+        expect((await read(ch.key)).description).toBe("Tank outlet, 200 bar"),
+      );
+      await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+      expect(input.value).toBe("Tank outlet, 200 bar");
+    });
+
     it("should save a description at the cap with white space around it", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key);

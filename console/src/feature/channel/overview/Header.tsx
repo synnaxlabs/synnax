@@ -92,26 +92,38 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
 };
 
 const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
-  const { update } = PChannel.useEdit();
   const stored = ch.payload.description ?? "";
-  const [refused, setRefused] = useState<{ text: string; message: string } | null>(
-    null,
-  );
+  // The text stays in the input until the Core stores it, so a failure loses no edit.
+  const [draft, setDraft] = useState<{ text: string; message?: string } | null>(null);
+  const { update } = PChannel.useEdit({
+    afterSuccess: ({ data }) =>
+      setDraft((prev) => (prev?.text === data.description ? null : prev)),
+    afterFailure: ({ data }) =>
+      setDraft((prev) =>
+        prev != null && prev.text === data.description
+          ? { ...prev, message: "Not saved. Edit the description to try again." }
+          : prev,
+      ),
+  });
   const handleChange = (text: string): void => {
-    const issue = PChannel.descriptionZ.safeParse(text).error?.issues[0]?.message;
-    setRefused(issue == null ? null : { text, message: issue });
-    if (issue == null && text !== stored) update({ key: ch.key, description: text });
+    if (text === stored) {
+      setDraft(null);
+      return;
+    }
+    const message = PChannel.descriptionZ.safeParse(text).error?.issues[0]?.message;
+    setDraft({ text, message });
+    if (message == null) update({ key: ch.key, description: text });
   };
   if (!canEdit) return stored === "" ? null : <Text.Text color={9}>{stored}</Text.Text>;
   return (
     <Input.Item
-      helpText={refused?.message}
-      status={refused != null ? "error" : "success"}
+      helpText={draft?.message}
+      status={draft?.message != null ? "error" : "success"}
     >
       <Channel.DescriptionInput
         variant="text"
         placeholder="Add a description"
-        value={refused?.text ?? stored}
+        value={draft?.text ?? stored}
         onChange={handleChange}
         onlyChangeOnBlur
         className={CSS.BE("channel-overview", "description")}
