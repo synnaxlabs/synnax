@@ -220,6 +220,16 @@ func (s useStream) next(description ...any) framer.Frame {
 	return res.Frame
 }
 
+// skip reads frames until they have given n samples of key.
+func (s useStream) skip(key channel.Key, n int) {
+	GinkgoHelper()
+	for n > 0 {
+		for _, d := range s.next("%d samples to go", n).Get(key).Series {
+			n -= int(d.Len())
+		}
+	}
+}
+
 func (c *useCore) stream(
 	ctx context.Context,
 	calculations ...channel.Channel,
@@ -932,9 +942,15 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				Expect(w.Write(framed(w, b, flow))).To(BeTrue())
 				Expect(w.Write(framed(w, a, pressure))).To(BeTrue())
 			}
+			// At the first stamps of all, flow has no value yet, and then no input
+			// leads, so the outputs differ from the echoes. A write returns before its
+			// frame passes, so without a wait the first read can get those stamps.
+			first := c.streamKeys(ctx, pressure)
 			for range 3 {
 				write()
 			}
+			first.skip(pressure[0], 3*frameSize)
+			first.close()
 			for open := range 25 {
 				// The frames of the writer go on while the read opens.
 				var (
