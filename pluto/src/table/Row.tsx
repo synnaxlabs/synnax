@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, box, dimensions, xy } from "@synnaxlabs/x";
 import { memo, type ReactElement } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
+import type { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { DragOver, useDroppable } from "@/table/dragOver";
 import { Indicator } from "@/table/indicator";
@@ -23,9 +24,9 @@ import { Shift } from "@/table/shift";
 export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMovePress"> {
   index: number;
   size: number;
-  /** Canvas x coordinate of the row's first cell. */
+  /** The x position of the row's first cell in the table. */
   x: number;
-  /** Canvas y coordinate of the row. */
+  /** The y position of the row in the table. */
   y: number;
   resourceKey: table.Key;
   cells: string[];
@@ -33,6 +34,10 @@ export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMoveP
   editable: boolean;
   /** True when this is the table's bottom row. */
   last: boolean;
+  /** The rounding of the corners of the table. */
+  corners: Borders.Corners;
+  /** The height that the line under each cell takes from it. */
+  bottomInsets: number[];
   showIndicator?: boolean;
   onResize: (size: number, key: string) => void;
   onSelect: (index: number, ev: React.MouseEvent) => void;
@@ -55,6 +60,8 @@ export const Row = memo(
     columns,
     editable,
     last,
+    corners,
+    bottomInsets,
     showIndicator = true,
     onResize,
     onSelect,
@@ -69,27 +76,18 @@ export const Row = memo(
       cellXs.push(xCursor);
       xCursor += columns[i];
     }
-    const theme = Theming.use();
-    // Table.css rounds the table's outer corners on the corner <td> by
-    // --pluto-border-radius-small, but a cell that draws a sparkline to its edge
-    // squares them off unless it knows the radius, so both sides read the same theme
-    // step. The indicators occupy the first row and column when shown, so a data cell
-    // only reaches the top and left edges without them.
-    const r = theme.sizes.border.radius.small * theme.sizes.base;
-    const top = index === 0 && !showIndicator;
+    // Only the values are stable: each render of the table makes a new corners object.
+    const { topLeft, topRight, bottomLeft, bottomRight } = corners;
+    const top = index === 0;
     const borderRadii = cells.map((_, i): border.CrudeRadius | undefined => {
-      const left = i === 0 && !showIndicator;
+      const left = i === 0;
       const right = i === cells.length - 1;
-      const topLeft = top && left;
-      const topRight = top && right;
-      const bottomRight = last && right;
-      const bottomLeft = last && left;
-      if (!topLeft && !topRight && !bottomRight && !bottomLeft) return undefined;
+      if ((!top && !last) || (!left && !right)) return undefined;
       return {
-        topLeft: topLeft ? r : 0,
-        topRight: topRight ? r : 0,
-        bottomRight: bottomRight ? r : 0,
-        bottomLeft: bottomLeft ? r : 0,
+        topLeft: top && left ? topLeft : 0,
+        topRight: top && right ? topRight : 0,
+        bottomRight: last && right ? bottomRight : 0,
+        bottomLeft: last && left ? bottomLeft : 0,
       };
     });
     return (
@@ -118,6 +116,7 @@ export const Row = memo(
             width={columns[i]}
             height={size}
             borderRadius={borderRadii[i]}
+            bottomInset={bottomInsets[i]}
             editable={editable}
             onSelect={onCellSelect}
             shiftX={colShifts?.[i] ?? 0}
@@ -139,6 +138,7 @@ interface VariantCellProps {
   width: number;
   height: number;
   borderRadius?: border.CrudeRadius;
+  bottomInset: number;
   editable: boolean;
   onSelect: (cellKey: string, ev: React.MouseEvent) => void;
   shiftX: number;
@@ -162,6 +162,7 @@ const VariantCell = memo(
     width,
     height,
     borderRadius,
+    bottomInset,
     editable,
     onSelect,
     shiftX,
@@ -172,33 +173,37 @@ const VariantCell = memo(
     const droppable = useDroppable();
     const dragOver = DragOver.useIsMember(cellKey);
     const { dispatch } = useDispatch();
+    const resolve = Color.useResolve();
     const b = box.construct(
       xy.construct({ x, y }),
       dimensions.construct(width, height),
     );
     const shift = { x: shiftX, y: shiftY };
     if (cell == null) return null;
+    const { config, fillColor } = cell;
     const handleChange = (next: table.CellConfig) => {
       dispatch({
         key: resourceKey,
-        actions: table.setChanged({ row, key: cellKey, base: cell, next }),
+        actions: table.setChanged({ row, key: cellKey, base: config, next }),
       });
     };
-    const Spec = Cell.resolveSpec(cell.variant);
-    const takesDrag = droppable && Cell.isDroppable(cell.variant);
+    const Spec = Cell.resolveSpec(config.variant);
+    const takesDrag = droppable && Cell.isDroppable(config.variant);
     return (
       <Shift value={shift}>
         <Spec.Cell
           cellKey={cellKey}
           box={b}
           borderRadius={borderRadius}
+          fill={resolve(fillColor)}
+          bottomInset={bottomInset}
           selected={selected}
           droppable={takesDrag}
           dragOver={takesDrag && dragOver}
           editable={editable}
           onSelect={onSelect}
           onChange={handleChange}
-          {...cell}
+          {...config}
         />
       </Shift>
     );

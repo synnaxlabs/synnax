@@ -24,9 +24,28 @@ const CreateCommand = Command.create({
 
 const PauseCommand = Command.create({
   key: Video.PAUSE_COMMAND,
-  name: "Pause or resume video",
+  name: "Pause or play video",
   icon: <Icon.Pause />,
   keys: ["H"],
 });
 
-export const COMMANDS = [CreateCommand, PauseCommand];
+const StepBackCommand = Command.create({
+  key: Video.STEP_BACK_COMMAND,
+  name: "Step video back one frame",
+  icon: <Icon.StepBack />,
+  keys: ["ArrowLeft"],
+});
+
+const StepForwardCommand = Command.create({
+  key: Video.STEP_FORWARD_COMMAND,
+  name: "Step video forward one frame",
+  icon: <Icon.StepForward />,
+  keys: ["ArrowRight"],
+});
+
+export const COMMANDS = [
+  CreateCommand,
+  PauseCommand,
+  StepBackCommand,
+  StepForwardCommand,
+];

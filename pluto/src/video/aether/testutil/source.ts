@@ -7,10 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { VideoCodec } from "@synnaxlabs/x";
+import type { TimeRange, TimeStamp, VideoCodec } from "@synnaxlabs/x";
 
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import type { VideoSource, VideoSourceSpec } from "@/video/aether/telem/types";
+import type {
+  VideoPlayer,
+  VideoPlayerSpec,
+  VideoSource,
+  VideoSourceSpec,
+} from "@/video/aether/telem/types";
 
 /** Stands in for a decoder: the spec sets each picture. */
 export class TestVideoSource
@@ -36,6 +42,84 @@ export class TestVideoSource
       variant: "source",
       valueType: "video",
     };
+  }
+}
+
+/** Stands in for a player: the spec sets the recording and each picture. */
+export class TestVideoPlayer
+  extends telemTest.TestSource<VideoFrame | null>
+  implements VideoPlayer
+{
+  recorded: TimeRange[] = [];
+  position: TimeStamp | null = null;
+  playing = false;
+  seeking = false;
+  speed = 1;
+  unsupported?: VideoCodec;
+  held = false;
+
+  constructor() {
+    super(null);
+    this.status = telem.LOADING_STATUS;
+  }
+
+  /** The spec that resolves to this player. */
+  get spec(): VideoPlayerSpec {
+    return {
+      type: telemTest.TEST_SOURCE_TYPE,
+      props: { testId: this.id },
+      variant: "source",
+      valueType: "video-player",
+    };
+  }
+
+  /** Lands a seek on the picture of the time end, or on none. */
+  land(picture: VideoFrame | null, end?: TimeStamp): void {
+    this.status = telem.SUCCESS_STATUS;
+    this.seeking = false;
+    this.end = end;
+    this.setValue(picture);
+  }
+
+  setHeld(held: boolean): void {
+    this.held = held;
+  }
+
+  hold(time: TimeStamp): void {
+    this.move(time, false);
+  }
+
+  seek(time: TimeStamp, _dragging?: boolean): void {
+    this.seeking = true;
+    this.move(time, this.playing || this.position == null);
+  }
+
+  step(): void {
+    this.move(this.position, false);
+  }
+
+  play(): void {
+    if (this.recorded.length === 0) this.live();
+    else this.move(this.position, true);
+  }
+
+  pause(): void {
+    this.move(this.position, false);
+  }
+
+  setSpeed(speed: number): void {
+    this.speed = speed;
+    this.setValue(this.value().data);
+  }
+
+  live(): void {
+    this.move(null, false);
+  }
+
+  private move(position: TimeStamp | null, playing: boolean): void {
+    this.position = position;
+    this.playing = playing;
+    this.setValue(this.value().data);
   }
 }
 

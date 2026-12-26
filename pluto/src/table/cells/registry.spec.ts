@@ -22,7 +22,7 @@ const parse = (config: Record<string, unknown>): table.CellConfig =>
 
 /** A config of each variant with a value in every field that another variant has. */
 const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
-  text: parse({ variant: "text", value: "Heater", level: "h3", fillColor: RED }),
+  text: parse({ variant: "text", value: "Heater", level: "h3", textColor: RED }),
   readout: parse({
     variant: "readout",
     channel: 5,
@@ -30,11 +30,12 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
     level: "h3",
     enumeration: KEY,
     stalenessTimeout: 7_000_000_000,
-    fillColor: RED,
+    textColor: RED,
   }),
   button: parse({
     variant: "button",
     commandChannel: 6,
+    label: "Vent",
     onClickDelay: 9,
     fillColor: RED,
   }),
@@ -104,14 +105,11 @@ describe("Cell.changeConfig", () => {
       if (field in changed && !moved.has(field)) expect(changed[field]).toEqual(value);
   });
 
-  it.each(PAIRS)(
-    "should carry the fill from a %s to a %s only when both use it the same way",
-    (from, to) => {
-      const changed = Cell.changeConfig(CONFIGS[from], to);
-      const same = isControl(CONFIGS[from]) === isControl(changed);
-      expect(changed.fillColor).toEqual(same ? RED : undefined);
-    },
-  );
+  it.each(PAIRS)("should keep a control color from a %s to a %s only", (from, to) => {
+    const changed = Cell.changeConfig(CONFIGS[from], to);
+    if (!("fillColor" in changed)) return;
+    expect(changed.fillColor).toEqual(isControl(CONFIGS[from]) ? RED : undefined);
+  });
 });
 
 describe("Cell.dropChannel", () => {
@@ -150,13 +148,47 @@ describe("Cell.dropChannel", () => {
   });
 });
 
-describe("Cell.fillFallback", () => {
+describe("Cell.clearContent", () => {
+  it("should empty the text of a text cell and keep its style", () => {
+    expect(Cell.clearContent(CONFIGS.text)).toEqual({ ...CONFIGS.text, value: "" });
+  });
+
+  it("should empty the label of a button and keep its settings", () => {
+    expect(Cell.clearContent(CONFIGS.button)).toEqual({
+      ...CONFIGS.button,
+      commandChannel: 0,
+      label: "",
+    });
+  });
+
+  it.each(VARIANTS)("should keep a %s valid, with no channel", (variant) => {
+    const cleared = Cell.clearContent(CONFIGS[variant]);
+    expect(cleared.variant).toBe(variant);
+    expect(table.cellConfigZ.parse(cleared)).toEqual(cleared);
+    for (const [field, value] of Object.entries(cleared))
+      if (field.toLowerCase().endsWith("channel")) expect(value).toBe(0);
+  });
+
+  it("should keep the units and the format of a readout", () => {
+    expect(Cell.clearContent(CONFIGS.readout)).toMatchObject({
+      units: "psi",
+      level: "h3",
+      textColor: RED,
+    });
+  });
+});
+
+describe("Cell.colorFallbacks", () => {
   const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
-  it.each(VARIANTS)("should be the color that a %s paints with no fill", (variant) => {
-    const control = isControl(Cell.defaultConfig(variant));
-    expect(Cell.fillFallback(Cell.defaultConfig(variant), THEME)).toEqual(
-      control ? THEME.colors.primary.z : xcolor.TRANSPARENT,
-    );
+  it("should give text the color that suits its fill", () => {
+    const { textColor } = Cell.colorFallbacks;
+    expect(textColor(THEME)).toEqual(THEME.colors.gray.l11);
+    expect(xcolor.isLight(textColor(THEME, xcolor.construct("#101010")))).toBe(true);
+    expect(xcolor.isDark(textColor(THEME, xcolor.construct("#f0f0f0")))).toBe(true);
+  });
+
+  it("should give a control the primary color", () => {
+    expect(Cell.colorFallbacks.controlColor(THEME)).toEqual(THEME.colors.primary.z);
   });
 });

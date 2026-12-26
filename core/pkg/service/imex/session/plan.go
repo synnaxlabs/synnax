@@ -129,12 +129,9 @@ func planFile(
 	f File,
 	chosen *impact.Picks,
 ) (filePlan, error) {
-	var env imex.Envelope
-	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
-		return filePlan{}, validate.PathedError(
-			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
-			"file",
-		)
+	env, err := decodeText(f)
+	if err != nil {
+		return filePlan{}, err
 	}
 	required, err := registry.RequiresLinks(env)
 	if err != nil {
@@ -178,28 +175,46 @@ func planFile(
 		}
 		p.plan.Entries = append(p.plan.Entries, e)
 	}
-	// The entry of a key of no channel offers nothing. A pick for it comes from a plan
-	// made while the channel was live, as a pick for a record that no entry holds does.
-	offered := slices.DeleteFunc(
-		slices.Clone(p.plan.Entries),
-		func(e impact.Entry) bool {
-			return len(e.Choices) == 0
-		},
-	)
-	if err = chosen.Check(offered); err != nil {
+	if err = chosen.Check(offered(p.plan.Entries)); err != nil {
 		return filePlan{}, err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
-	p.plan.Token = impact.Token(
+	p.plan.Token = tokenOf(f, p.plan)
+	return p, nil
+}
+
+// decodeText returns the envelope of the text of f.
+func decodeText(f File) (imex.Envelope, error) {
+	var env imex.Envelope
+	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
+		return imex.Envelope{}, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
+			"file",
+		)
+	}
+	return env, nil
+}
+
+// tokenOf returns the token of plan, a plan of the import of f.
+func tokenOf(f File, plan impact.Plan) string {
+	return impact.Token(
 		importChange,
 		nil,
-		p.plan,
+		plan,
 		f.Text,
 		f.Options.Filename,
 		f.Options.Parent.String(),
 		groupText(f),
 	)
-	return p, nil
+}
+
+// offered returns the entries that offer a choice. The entry of a key of no channel
+// offers nothing. A pick for it comes from a plan made while the channel was live, as a
+// pick for a record that no entry holds does.
+func offered(entries []impact.Entry) []impact.Entry {
+	return slices.DeleteFunc(slices.Clone(entries), func(e impact.Entry) bool {
+		return len(e.Choices) == 0
+	})
 }
 
 // entryOf returns the entry of the raw key k with its pick in chosen. paths holds the

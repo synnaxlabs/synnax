@@ -71,4 +71,13 @@ TEST(ToValuePointer, PopulatesExistingValue) {
     const auto result = ASSERT_NIL_P(from_value(pb));
     ASSERT_EQ(result, "populated");
 }
+
+/// @brief it should replace each byte that is not valid UTF-8, in values and in keys,
+/// and keep the rest of the text.
+TEST(ToValue, ReplacesInvalidUTF8) {
+    const json j = {{"name", "caf\xE9 1"}, {"\xFF", "caf\xC3\xA9"}};
+    const auto result = ASSERT_NIL_P(from_value(ASSERT_NIL_P(to_value(j))));
+    ASSERT_EQ(result["name"], "caf\xEF\xBF\xBD 1");
+    ASSERT_EQ(result["\xEF\xBF\xBD"], "caf\xC3\xA9");
+}
 }

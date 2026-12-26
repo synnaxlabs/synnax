@@ -52,12 +52,23 @@ func deriveKey(base string, index int) string {
 func expandTemplate(template Cell, count int) []Cell {
 	cells := make([]Cell, count)
 	for i := range cells {
-		cells[i] = Cell{
-			Key:    deriveKey(template.Key, i),
-			Config: template.Config,
-		}
+		cells[i] = template
+		cells[i].Key = deriveKey(template.Key, i)
 	}
 	return cells
+}
+
+// fitCells returns the cells for a new row or column across an axis of n entries. A
+// template fills the entries that cells does not reach, and with one, extra cells are
+// dropped. Another client can change the axis after the cells were made.
+func fitCells(cells []Cell, template *Cell, n int) []Cell {
+	if template == nil {
+		return cells
+	}
+	if len(cells) >= n {
+		return cells[:n]
+	}
+	return slices.Concat(cells, expandTemplate(*template, n-len(cells)))
 }
 
 // rowIndex returns the index of the row with the given key, or -1 if no row has it.
@@ -78,23 +89,20 @@ func (CreatePayload) Handle(Table) (Table, error) {
 }
 
 // Handle inserts a row with the given key at the given index. When CellTemplate is
-// non-nil it replaces Cells with one replica per existing column (or one when the table
-// is empty, which also creates a default column keyed from the row's key). When both
-// are absent against a column-less table, the new row is inserted with no cells. Sizes
-// clamp up to minCellDim; indices clamp down to the end of the rows slice. Returns a
-// validation error if the key is empty.
+// non-nil, Cells is cut or filled with replicas to hold one cell per existing column,
+// or at least one when the table is empty. An empty table also gets default columns
+// keyed from the row's key. When both are absent against a column-less table, the new
+// row is inserted with no cells. Sizes clamp up to minCellDim; indices clamp down to
+// the end of the rows slice. Returns a validation error if the key is empty.
 func (p AddRowPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "row key is required")
 	}
-	cells := p.Cells
-	if p.CellTemplate != nil {
-		n := len(state.Columns)
-		if n == 0 && len(state.Rows) == 0 {
-			n = 1
-		}
-		cells = expandTemplate(*p.CellTemplate, n)
+	n := len(state.Columns)
+	if n == 0 && len(state.Rows) == 0 {
+		n = max(1, len(p.Cells))
 	}
+	cells := fitCells(p.Cells, p.CellTemplate, n)
 	if len(state.Columns) == 0 && len(cells) > 0 {
 		state.Columns = make([]Column, len(cells))
 		for i := range state.Columns {
@@ -124,14 +132,11 @@ func (p AddColPayload) Handle(state Table) (Table, error) {
 	if p.Key == "" {
 		return Table{}, errors.Wrap(validate.ErrValidation, "column key is required")
 	}
-	cells := p.Cells
-	if p.CellTemplate != nil {
-		n := len(state.Rows)
-		if n == 0 && len(state.Columns) == 0 {
-			n = 1
-		}
-		cells = expandTemplate(*p.CellTemplate, n)
+	n := len(state.Rows)
+	if n == 0 && len(state.Columns) == 0 {
+		n = max(1, len(p.Cells))
 	}
+	cells := fitCells(p.Cells, p.CellTemplate, n)
 	if len(state.Rows) == 0 && len(cells) > 0 {
 		state.Rows = make([]Row, len(cells))
 		for i := range state.Rows {
@@ -244,8 +249,8 @@ func cellPositions(rows []Row) map[string]cellPos {
 	return pos
 }
 
-// Handle replaces the config of the cell with the key p.Cell.Key. No-op if no row holds
-// a cell with that key.
+// Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
+// and borders. No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
 	pos, ok := cellPositions(state.Rows)[p.Cell.Key]
 	if !ok {
@@ -257,7 +262,7 @@ func (p SetCellPayload) Handle(state Table) (Table, error) {
 
 // Handle erases the selected cells. Fully-selected rows and columns are removed
 // entirely; surviving cells in the selection take the template's config, keeping their
-// original keys. Keys that no row holds are skipped.
+// keys, fills, and borders. Keys that no row holds are skipped.
 func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	if len(p.Cells) == 0 {
 		return state, nil
@@ -306,14 +311,14 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	return state, nil
 }
 
-// Handle applies the set to the table's name, group, or project, or to the config of a
-// cell.
+// Handle applies the set to the table's name, group, project, or gridlines, or to the
+// config, fill, or borders of a cell.
 func (p SetPayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Set(p))
 }
 
-// Handle applies the remove to the table's group or project, or to the config of a
-// cell.
+// Handle applies the remove to the table's group, project, or gridlines, or to the
+// config, fill, or borders of a cell.
 func (p RemovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Remove(p))
 }
@@ -328,9 +333,9 @@ func (p MovePayload) Handle(state Table) (Table, error) {
 	return apply(state, patch.Move(p))
 }
 
-// apply applies a path action to the table's name, group, or project, or to the config
-// of a cell. Any other path fails, except that a path through a row or cell that does
-// not exist does nothing.
+// apply applies a path action to a field that the schema marks as editable. Any other
+// path fails, except that a path through a row or cell that does not exist does
+// nothing.
 func apply[A patch.Action](state Table, a A) (Table, error) {
 	c, err := patch.Begin(a)
 	if err != nil {

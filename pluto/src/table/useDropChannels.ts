@@ -9,25 +9,19 @@
 
 import { type channel, DisconnectedError, query, table } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { id, math } from "@synnaxlabs/x";
 
 import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
+import { addCols, addRows } from "@/table/insert";
 import { useDispatch } from "@/table/queries";
 import { Scope } from "@/table/scope";
 
-const BASE_ROW_SIZE = table.rowZ.parse({}).size;
-const BASE_COL_SIZE = table.columnZ.parse({}).size;
-
-const readoutCell = (ch: channel.Key): table.Cell => ({
-  key: id.create(),
-  config: { ...Cell.defaultConfig("readout"), channel: ch },
+const readout = (ch: channel.Key): table.CellConfig => ({
+  ...Cell.defaultConfig("readout"),
+  channel: ch,
 });
 
-const textCell = (): table.Cell => ({
-  key: id.create(),
-  config: Cell.defaultConfig("text"),
-});
+const text = (): table.CellConfig => Cell.defaultConfig("text");
 
 // readoutColumn returns the column of the last row's first readout, or the first
 // column.
@@ -37,47 +31,39 @@ const readoutColumn = (t: table.Table): number =>
     t.rows.at(-1)?.cells.findIndex((c) => c.config.variant === "readout") ?? 0,
   );
 
-// newRow returns a row whose readout, bound to the channel, sits in the column.
-const newRow = (t: table.Table, ch: channel.Key, at: number): table.Row => {
-  const last = t.rows.at(-1);
-  const count = Math.max(1, t.columns.length);
-  const cells = Array.from({ length: count }, (_, x) =>
-    x === at ? readoutCell(ch) : textCell(),
-  );
-  return { key: id.create(), size: last?.size ?? BASE_ROW_SIZE, cells };
-};
-
 interface Drop {
   actions: table.Action[];
   /** The keys of the cells that the drop binds. */
   bound: string[];
 }
 
-// addColumn adds a column at the end whose cells, from the top row down, are readouts
-// bound to the channels. Rows are added at the end when there are more channels
-// than rows.
-const addColumn = (t: table.Table, keys: channel.Key[]): Drop => {
-  const actions: table.Action[] = [];
-  const size = t.rows.at(-1)?.size ?? BASE_ROW_SIZE;
-  for (let y = t.rows.length; y < keys.length; y++)
-    actions.push(
-      table.addRow({
-        index: math.MAX_UINT32,
-        size,
-        cells: t.columns.map(textCell),
-      }),
-    );
-  const cells = Array.from({ length: Math.max(t.rows.length, keys.length) }, (_, y) =>
-    y < keys.length ? readoutCell(keys[y]) : textCell(),
-  );
-  actions.push(
-    table.addCol({
-      index: math.MAX_UINT32,
-      size: t.columns.at(-1)?.size ?? BASE_COL_SIZE,
-      cells,
-    }),
-  );
-  return { actions, bound: cells.slice(0, keys.length).map((c) => c.key) };
+// addBoundRows adds a row at the end for each channel, with a readout bound to it in
+// the column.
+const addBoundRows = (t: table.Table, keys: channel.Key[], column: number): Drop => {
+  if (keys.length === 0) return { actions: [], bound: [] };
+  const actions = addRows(t, {
+    count: keys.length,
+    configOf: (i, x) => (x === column ? readout(keys[i]) : text()),
+  });
+  const { rows } = table.reduceAll(t, actions).next;
+  return { actions, bound: rows.slice(t.rows.length).map((r) => r.cells[column].key) };
+};
+
+// addBoundColumn adds a column at the end whose cells, from the top row down, are
+// readouts bound to the channels. Rows are added at the end when there are more
+// channels than rows.
+const addBoundColumn = (t: table.Table, keys: channel.Key[]): Drop => {
+  const missing = keys.length - t.rows.length;
+  const rowActions = missing > 0 ? addRows(t, { count: missing, configOf: text }) : [];
+  const grown = table.reduceAll(t, rowActions).next;
+  const colActions = addCols(grown, {
+    configOf: (_, y) => (y < keys.length ? readout(keys[y]) : text()),
+  });
+  const { rows } = table.reduceAll(grown, colActions).next;
+  return {
+    actions: [...rowActions, ...colActions],
+    bound: rows.slice(0, keys.length).map((r) => r.cells[t.columns.length].key),
+  };
 };
 
 /** Where a drop outside the cells goes: new rows, or a new column. */
@@ -91,8 +77,8 @@ export type DropTarget = { cell: string } | DropArea;
  * channel, and a cell that cannot take one ignores the drop. Each other channel adds a
  * row at the end with a readout bound to it, in the column of the bound cell or else of
  * the last row's first readout. On the column area, the channels fill a new column at
- * the end from the top row down. The drop is one undo step, and it selects the cells it
- * binds.
+ * the end from the top row down. A new row or column takes the format of the last one.
+ * The drop is one undo step, and it selects the cells it binds.
  */
 export type DropChannels = (keys: channel.Key[], target: DropTarget) => void;
 
@@ -115,8 +101,9 @@ export const useDropChannels = ({
         throw new DisconnectedError("Cannot drop channels: no Core connected.");
       const t = client.tables.watch(key).getCached();
       if (!query.isLive(t) || keys.length === 0) return;
-      if (target === "column") {
-        const { actions, bound } = addColumn(t, keys);
+      // A table with no columns has no cell to bind in a new row.
+      if (target === "column" || t.columns.length === 0) {
+        const { actions, bound } = addBoundColumn(t, keys);
         dispatch({ key, actions });
         onSelectionChange?.(bound);
         return;
@@ -136,15 +123,10 @@ export const useDropChannels = ({
         selected.push(cell);
         column = row.cells.findIndex((c) => c.key === cell);
       }
-      for (const ch of selected.length > 0 ? keys.slice(1) : keys) {
-        const { key: rowKey, size, cells } = newRow(t, ch, column);
-        actions.push(
-          table.addRow({ index: math.MAX_UINT32, key: rowKey, size, cells }),
-        );
-        selected.push(
-          ...cells.filter((c) => c.config.variant === "readout").map((c) => c.key),
-        );
-      }
+      const rest = selected.length > 0 ? keys.slice(1) : keys;
+      const added = addBoundRows(t, rest, column);
+      actions.push(...added.actions);
+      selected.push(...added.bound);
       dispatch({ key, actions });
       onSelectionChange?.(selected);
     }, "Failed to drop channels");

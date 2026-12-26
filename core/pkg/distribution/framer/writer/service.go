@@ -84,9 +84,10 @@ type Config struct {
 	// [OPTIONAL]
 	Authorities []control.Authority
 	// Start marks the start of the time range that the writer claims, which keeps late
-	// data and deletes of other callers out. When Start is zero, the writer claims no
-	// time until its first write, in every mode. If telemetry occupying a non-zero
-	// Start already exists for the provided keys, the writer fails to open.
+	// data of other callers out. The claim of a writer that only persists also keeps
+	// their deletes out. When Start is zero, the writer claims no time until its first
+	// write, in every mode. If telemetry occupying a non-zero Start already exists for
+	// the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp

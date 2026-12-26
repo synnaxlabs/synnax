@@ -1,0 +1,97 @@
+{
+  "composite_bottle": {
+    "size": "42 118",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "top 21 1.5"
+    },
+    "shapes": [
+      "transform=translate(20 0.5) path d=M-19.5 23A19.5 19.5 0 0 1 19.5 23V93A19.5 19.5 0 0 1 -19.5 93Z | fill gray-l4 stroke none non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-18.3 23A18.3 18.3 0 0 1 18.3 23V93A18.3 18.3 0 0 1 -18.3 93Z | fill none stroke gray-l8 2.4px butt round dash 0.7px, 2.3px non-scaling-stroke opacity 0.55",
+      "transform=translate(20 0.5) path d=M-19.5 23A19.5 19.5 0 0 1 19.5 23V93A19.5 19.5 0 0 1 -19.5 93Z | fill none stroke gray-l6 1px round round non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-17 23A17 17 0 0 1 17 23V93A17 17 0 0 1 -17 93Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-17 23A17 17 0 0 1 17 23V93A17 17 0 0 1 -17 93Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-17 23A17 17 0 0 1 17 23V93A17 17 0 0 1 -17 93Z | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-3 0H3A1 1 0 0 1 4 1V7A1 1 0 0 1 3 8H-3A1 1 0 0 1 -4 7V1A1 1 0 0 1 -3 0ZM-2 111H2A1 1 0 0 1 3 112V114A1 1 0 0 1 2 115H-2A1 1 0 0 1 -3 114V112A1 1 0 0 1 -2 111Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(20 0.5) path d=M-2.8 0.6H2.8M-1.8 111.6H1.8 | fill none stroke gray-l8 1px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "4": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "5": "fill none stroke medium 1.5px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "118 42 | 0 -1 1 0 1 41 | 1: left 1.5 21",
+      "right": "42 118 | -1 0 0 -1 41 117 | 1: bottom 21 116.5",
+      "bottom": "118 42 | 0 1 -1 0 117 1 | 1: right 116.5 21",
+      "left x2": "82 234 | 2 0 0 2 1 1 | 1: top 41 2",
+      "top x2": "234 82 | 0 -2 2 0 1 81 | 1: left 2 41"
+    }
+  },
+  "steel_bottle": {
+    "size": "17 123.3",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "top 8.5 1.5"
+    },
+    "shapes": [
+      "transform=translate(7.5 0.5) path d=M-10 20A10 10 0 0 1 10 20V110A10 10 0 0 1 -10 110Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-10 20A10 10 0 0 1 10 20V110A10 10 0 0 1 -10 110Z | fill symbol-display at 0.1 stroke none non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-10 20A10 10 0 0 1 10 20V110A10 10 0 0 1 -10 110Z | fill none stroke symbol-display 1.5px butt round non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-3.3 0H3.3A1.2 1.2 0 0 1 4.5 1.2V9.8A1.2 1.2 0 0 1 3.3 11H-3.3A1.2 1.2 0 0 1 -4.5 9.8V1.2A1.2 1.2 0 0 1 -3.3 0ZM5.3 2H6.2A0.8 0.8 0 0 1 7 2.8V7.2A0.8 0.8 0 0 1 6.2 8H5.3A0.8 0.8 0 0 1 4.5 7.2V2.8A0.8 0.8 0 0 1 5.3 2Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-3.3 0.6H3.3M5.7 2.6H5.8 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-6 9H6A1 1 0 0 1 7 10V10.5A1 1 0 0 1 6 11.5H-6A1 1 0 0 1 -7 10.5V10A1 1 0 0 1 -6 9Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(7.5 0.5) path d=M-5.8 9.6H5.8 | fill none stroke gray-l8 1px round round non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {
+        "1": "fill medium at 0.1 stroke none non-scaling-stroke",
+        "2": "fill none stroke medium 1.5px butt round non-scaling-stroke"
+      }
+    },
+    "places": {
+      "top": "123.3 17 | 0 -1 1 0 1 16 | 1: left 1.5 8.5",
+      "right": "17 123.3 | -1 0 0 -1 16 122 | 1: bottom 8.5 121.8",
+      "bottom": "123.3 17 | 0 1 -1 0 122 1 | 1: right 121.8 8.5",
+      "left x2": "32 244.5 | 2 0 0 2 1 1 | 1: top 16 2",
+      "top x2": "244.5 32 | 0 -2 2 0 1 31 | 1: left 2 16"
+    }
+  },
+  "vacuum_chamber": {
+    "size": "201.5 138.3",
+    "matrix": "1 0 0 1 1 1",
+    "handles": {
+      "1": "bottom 94.8 132"
+    },
+    "shapes": [
+      "transform=translate(99.75 67.75) path d=M-60.04 51H-34.04A1 1 0 0 1 -33.04 52V53.5A1 1 0 0 1 -34.04 54.5H-60.04A1 1 0 0 1 -61.04 53.5V52A1 1 0 0 1 -60.04 51ZM-57.04 54.5L-60.04 65H-34.04L-37.04 54.5ZM-62.04 65H-32.04A1 1 0 0 1 -31.04 66V67A1 1 0 0 1 -32.04 68H-62.04A1 1 0 0 1 -63.04 67V66A1 1 0 0 1 -62.04 65ZM34.04 51H60.04A1 1 0 0 1 61.04 52V53.5A1 1 0 0 1 60.04 54.5H34.04A1 1 0 0 1 33.04 53.5V52A1 1 0 0 1 34.04 51ZM37.04 54.5L34.04 65H60.04L57.04 54.5ZM32.04 65H62.04A1 1 0 0 1 63.04 66V67A1 1 0 0 1 62.04 68H32.04A1 1 0 0 1 31.04 67V66A1 1 0 0 1 32.04 65Z | fill gray-l4 stroke gray-l6 1px butt round non-scaling-stroke",
+      "transform=translate(99.75 67.75) path d=M-59.84 51.6H-34.24M-47.04 55.5V64M-61.84 65.6H-32.24M34.24 51.6H59.84M47.04 55.5V64M32.24 65.6H61.84 | fill none stroke gray-l8 1px round round non-scaling-stroke",
+      "transform=translate(99.75 67.75) path d=M95.89 4.25L88.89 4.25Q83.89 4.25 83.55 9.24L83.46 10.58L82.5 17.41L81.09 23.92L79.24 29.99L77 35.49L74.41 40.34L71.51 44.43L68.36 47.69L65.01 50.07L61.54 51.52L58 52L3.25 52Q-1.75 52 -1.75 57L-1.75 63.25L-10.25 63.25L-10.25 57Q-10.25 52 -15.25 52L-58 52L-61.54 51.52L-65.01 50.07L-68.36 47.69L-71.51 44.43L-74.41 40.34L-77 35.49L-79.24 29.99L-81.09 23.92L-82.5 17.41L-83.46 10.58L-83.55 9.24Q-83.89 4.25 -88.89 4.25L-95.89 4.25L-95.89 -4.25L-88.89 -4.25Q-83.89 -4.25 -83.55 -9.24L-83.46 -10.58L-82.5 -17.41L-81.09 -23.92L-79.24 -29.99L-77 -35.49L-74.41 -40.34L-71.51 -44.43L-68.36 -47.69L-65.01 -50.07L-61.54 -51.52L-58 -52L-53.25 -52Q-48.25 -52 -48.25 -57L-48.25 -64L-39.75 -64L-39.75 -57Q-39.75 -52 -34.75 -52L-5.25 -52Q-0.25 -52 -0.25 -57L-0.25 -64L8.25 -64L8.25 -57Q8.25 -52 13.25 -52L58 -52L61.54 -51.52L65.01 -50.07L68.36 -47.69L71.51 -44.43L74.41 -40.34L77 -35.49L79.24 -29.99L81.09 -23.92L82.5 -17.41L83.46 -10.58L83.55 -9.24Q83.89 -4.25 88.89 -4.25L95.89 -4.25Z | fill gray-l1 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) path d=M95.89 4.25L88.89 4.25Q83.89 4.25 83.55 9.24L83.46 10.58L82.5 17.41L81.09 23.92L79.24 29.99L77 35.49L74.41 40.34L71.51 44.43L68.36 47.69L65.01 50.07L61.54 51.52L58 52L3.25 52Q-1.75 52 -1.75 57L-1.75 63.25M-10.25 63.25L-10.25 57Q-10.25 52 -15.25 52L-58 52L-61.54 51.52L-65.01 50.07L-68.36 47.69L-71.51 44.43L-74.41 40.34L-77 35.49L-79.24 29.99L-81.09 23.92L-82.5 17.41L-83.46 10.58L-83.55 9.24Q-83.89 4.25 -88.89 4.25L-95.89 4.25M-95.89 -4.25L-88.89 -4.25Q-83.89 -4.25 -83.55 -9.24L-83.46 -10.58L-82.5 -17.41L-81.09 -23.92L-79.24 -29.99L-77 -35.49L-74.41 -40.34L-71.51 -44.43L-68.36 -47.69L-65.01 -50.07L-61.54 -51.52L-58 -52L-53.25 -52Q-48.25 -52 -48.25 -57L-48.25 -64M-39.75 -64L-39.75 -57Q-39.75 -52 -34.75 -52L-5.25 -52Q-0.25 -52 -0.25 -57L-0.25 -64M8.25 -64L8.25 -57Q8.25 -52 13.25 -52L58 -52L61.54 -51.52L65.01 -50.07L68.36 -47.69L71.51 -44.43L74.41 -40.34L77 -35.49L79.24 -29.99L81.09 -23.92L82.5 -17.41L83.46 -10.58L83.55 -9.24Q83.89 -4.25 88.89 -4.25L95.89 -4.25 | fill none stroke gray-l7 1.5px butt round non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-6 63.25) rotate(90) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-6 63.25) rotate(90) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-44 -64) rotate(90) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-44 -64) rotate(90) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(4 -64) rotate(90) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(4 -64) rotate(90) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-95.89 0) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(-95.89 0) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(95.89 0) path d=M-3 -8H-2A0.75 0.75 0 0 1 -1.25 -7.25V7.25A0.75 0.75 0 0 1 -2 8H-3A0.75 0.75 0 0 1 -3.75 7.25V-7.25A0.75 0.75 0 0 1 -3 -8ZM2 -8H3A0.75 0.75 0 0 1 3.75 -7.25V7.25A0.75 0.75 0 0 1 3 8H2A0.75 0.75 0 0 1 1.25 7.25V-7.25A0.75 0.75 0 0 1 2 -8Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(95.89 0) path d=M-1.25 -8H1.25V8H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(58 0) path d=M-3 -55H-2A0.75 0.75 0 0 1 -1.25 -54.25V54.25A0.75 0.75 0 0 1 -2 55H-3A0.75 0.75 0 0 1 -3.75 54.25V-54.25A0.75 0.75 0 0 1 -3 -55ZM2 -55H3A0.75 0.75 0 0 1 3.75 -54.25V54.25A0.75 0.75 0 0 1 3 55H2A0.75 0.75 0 0 1 1.25 54.25V-54.25A0.75 0.75 0 0 1 2 -55Z | fill gray-l7 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) transform=translate(58 0) path d=M-1.25 -55H1.25V55H-1.25Z | fill gray-l0 stroke none non-scaling-stroke",
+      "transform=translate(99.75 67.75) path d=M86.75 -2.5H91A0.75 0.75 0 0 1 91.75 -1.75V1.75A0.75 0.75 0 0 1 91 2.5H86.75A0.75 0.75 0 0 1 86 1.75V-1.75A0.75 0.75 0 0 1 86.75 -2.5Z | fill gray-l11 at 0.28 stroke none non-scaling-stroke"
+    ],
+    "looks": {
+      "colored": {}
+    },
+    "places": {
+      "top": "138.3 201.5 | 0 -1 1 0 1 201 | 1: right 132 106.8",
+      "right": "201.5 138.3 | -1 0 0 -1 201 137 | 1: top 106.8 6.3",
+      "bottom": "138.3 201.5 | 0 1 -1 0 137 1 | 1: left 6.3 94.8",
+      "left x2": "401 274.5 | 2 0 0 2 1 1 | 1: bottom 188.5 263",
+      "top x2": "274.5 401 | 0 -2 2 0 1 400 | 1: right 263 212.5"
+    }
+  }
+}

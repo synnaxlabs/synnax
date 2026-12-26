@@ -7,27 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { strings, uuid } from "@synnaxlabs/x";
+import { id, strings, uuid } from "@synnaxlabs/x";
 import type { ClipboardEventHandler } from "react";
 
-import { Synnax } from "@/synnax";
+import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
-import { findCellPosition, layoutOf, useDispatch } from "@/table/queries";
+import { formatOf, type RowFormat, setCellFill } from "@/table/format";
+import {
+  findCellPosition,
+  layoutOf,
+  useDispatch,
+  useGetCurrent,
+} from "@/table/queries";
 
 // The "web " prefix is required: Chrome silently drops custom MIME types from
 // the clipboard without it.
 const MIME = "web application/synnax-table+json";
-const VERSION = 1;
+const VERSION = 2;
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 
-interface CellPayload {
+interface CellPayload extends Pick<table.Cell, "config" | "fillColor" | "borders"> {
   row: number;
   col: number;
-  config: table.CellConfig;
 }
 
 interface Payload {
@@ -58,14 +63,8 @@ export const useClipboard = ({
   onPaste,
 }: UseClipboardParams): UseClipboardReturn => {
   const { dispatch } = useDispatch();
-  const client = Synnax.use();
   const selectedRef = useSyncedRef(selected ?? []);
-
-  const getTable = (): table.Table | undefined => {
-    const cached = client?.tables.watch(key).getCached();
-    if (!query.isLive(cached)) return undefined;
-    return cached;
-  };
+  const getTable = useGetCurrent({ key });
 
   const handleCopy: ClipboardEventHandler = (e) => {
     // The field of a control cell copies its own text.
@@ -78,25 +77,25 @@ export const useClipboard = ({
     const sel = selectedRef.current;
     if (sel.length === 0) return;
     const rows = layoutOf(t.rows);
-    const cells: CellPayload[] = [];
+    const shown = Borders.shown(formatOf(t.rows));
+    const copied: CellPayload[] = [];
     let minRow = Number.POSITIVE_INFINITY;
     let minCol = Number.POSITIVE_INFINITY;
-    const intermediate: Array<{
-      row: number;
-      col: number;
-      cell: table.CellConfig;
-    }> = [];
     for (const cellKey of sel) {
       const p = findCellPosition(rows, cellKey);
       if (p == null) continue;
-      const c = t.rows[p.y].cells[p.x].config;
+      const { config, fillColor } = t.rows[p.y].cells[p.x];
+      const borders = shown.get(cellKey) ?? {};
       if (p.y < minRow) minRow = p.y;
       if (p.x < minCol) minCol = p.x;
-      intermediate.push({ row: p.y, col: p.x, cell: c });
+      copied.push({ row: p.y, col: p.x, config, fillColor, borders });
     }
-    if (intermediate.length === 0) return;
-    for (const { row, col, cell } of intermediate)
-      cells.push({ row: row - minRow, col: col - minCol, config: cell });
+    if (copied.length === 0) return;
+    const cells = copied.map((c) => ({
+      ...c,
+      row: c.row - minRow,
+      col: c.col - minCol,
+    }));
     const payload: Payload = { version: VERSION, cells };
     e.preventDefault();
     e.clipboardData.setData(MIME, JSON.stringify(payload));
@@ -138,6 +137,8 @@ export const useClipboard = ({
 
     const actions: table.Action[] = [];
     const defaultConfig = Cell.defaultConfig("text");
+    // The format of each cell after the new rows and columns land.
+    const formats: RowFormat[] = formatOf(t.rows);
     // keyAt maps a final-state grid position to the cell key at that position. Existing
     // positions use the current document keys; newly-added positions get fresh UUIDs
     // that are baked into the addCol/addRow actions below so the post-batch state is
@@ -157,7 +158,8 @@ export const useClipboard = ({
       for (let r = 0; r < existingRows; r++) {
         const newKey = uuid.create();
         keyAt[posKey(r, colIdx)] = newKey;
-        cellsForExistingRows.push({ key: newKey, config: defaultConfig });
+        cellsForExistingRows.push({ key: newKey, config: defaultConfig, borders: {} });
+        formats[r].cells.push({ key: newKey, borders: {} });
       }
       actions.push(
         table.addCol({
@@ -175,10 +177,16 @@ export const useClipboard = ({
       for (let c = 0; c < targetCols; c++) {
         const newKey = uuid.create();
         keyAt[posKey(rowIdx, c)] = newKey;
-        cellsForAllCols.push({ key: newKey, config: defaultConfig });
+        cellsForAllCols.push({ key: newKey, config: defaultConfig, borders: {} });
       }
+      const rowKey = id.create();
+      formats.push({
+        key: rowKey,
+        cells: cellsForAllCols.map(({ key }) => ({ key, borders: {} })),
+      });
       actions.push(
         table.addRow({
+          key: rowKey,
           index: rowIdx,
           size: BASE_ROW_SIZE,
           cells: cellsForAllCols,
@@ -187,14 +195,21 @@ export const useClipboard = ({
     }
 
     const overwritten: string[] = [];
+    const borders = new Map<string, table.Borders>();
     for (const c of payload.cells) {
       const r = anchorPos.y + c.row;
       const col = anchorPos.x + c.col;
       const k = keyAt[posKey(r, col)];
       if (k == null) continue;
-      actions.push(table.setCell({ cell: { key: k, config: c.config } }));
+      const { key: rowKey, cells } = formats[r];
+      actions.push(
+        table.setCell({ cell: { key: k, config: c.config } }),
+        ...setCellFill(rowKey, cells[col], c.fillColor),
+      );
+      borders.set(k, c.borders);
       overwritten.push(k);
     }
+    actions.push(...Borders.replace(formats, borders));
     dispatch({ key, actions });
     if (actions.length > 0) onPaste?.(overwritten);
   };

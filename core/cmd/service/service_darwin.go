@@ -36,6 +36,15 @@ const (
 	system = "macOS"
 )
 
+// otherComputersNote says what the setting other-computers does on Windows only.
+const otherComputersNote = ""
+
+// firewallSetter returns nil. The firewall of macOS is off by default, and it lets in
+// signed programs by default.
+func firewallSetter() func(context.Context, bool) (undo func() error, err error) {
+	return nil
+}
+
 func core() macos.Host { return macos.System() }
 
 // ConfigDir returns the directory where the service config file is stored.
@@ -76,8 +85,9 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Ready: func(ctx context.Context) error {
 					return errors.Combine(core().Update(), tool().Update(ctx))
 				},
-				GoBack: findGoBack,
-				Resume: func(context.Context) error { return RequestResume() },
+				GoBack:   findGoBack,
+				Resume:   func(context.Context) error { return RequestResume() },
+				Describe: describeStatus,
 			})
 		},
 	}, &cobra.Command{
@@ -108,9 +118,16 @@ func customize(group, _ *cobra.Command, _ ...*cobra.Command) {
 				Set: func(setting, value string) error {
 					return changeSetting(c.Context(), io.Discard, setting, value)
 				},
+				Log:         recentLog,
+				SupportFile: supportFile,
 			}), conn.Close())
 		},
 	})
+}
+
+// readLog returns the end of the log in the file at path, up to limit bytes.
+func readLog(path string, limit int) ([]byte, error) {
+	return installation.ReadLog(path, limit)
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.

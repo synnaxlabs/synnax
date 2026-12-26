@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Channel } from "@/channel";
 import { aetherTest, createAsyncSynnaxWrapper } from "@/testutil";
 import { Video } from "@/video";
-import { streamVideo, video as aetherVideo } from "@/video/aether";
+import { playVideo, streamVideo, video as aetherVideo } from "@/video/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
 const client = createTestClient();
@@ -92,12 +92,15 @@ describe("Video", () => {
     return await screen.findByRole("figure");
   };
 
-  it("should stream the channel of the view", async () => {
+  it("should stream the channel of the view, and play its recording", async () => {
     const { key: channel } = await createChannel();
     const { key } = await createVideo(channel);
     const area = await renderVideo(key);
     await waitFor(() =>
-      expect(recorder.last()?.telem).toEqual(streamVideo({ channel })),
+      expect(recorder.last()).toMatchObject({
+        telem: streamVideo({ channel }),
+        recording: playVideo({ channel }),
+      }),
     );
     const { width } = area.getBoundingClientRect();
     await waitFor(() => expect(box.width(recorder.last()!.region)).toBe(width));

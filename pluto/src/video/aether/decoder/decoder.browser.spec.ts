@@ -20,8 +20,9 @@ describe("Decoder", () => {
   const errors: Array<[string, VideoCodec | undefined]> = [];
   let current: decoder.Decoder;
 
-  const open = (): decoder.Decoder => {
+  const open = (lowLatency = true): decoder.Decoder => {
     current = new decoder.Decoder({
+      lowLatency,
       onPicture: (p) => pictures.push(p),
       onError: (e, unsupported) => errors.push([e.message, unsupported]),
     });
@@ -59,6 +60,44 @@ describe("Decoder", () => {
     await expect.poll(() => pictures.length === 8 || errors.length > 0).toBe(true);
     if (errors.length > 0) expect(errors[0][1]).toEqual(VideoCodec.h265);
     else expect(colorOf(pictures[7])).toEqual("blue");
+  });
+
+  it("should give every picture by the end of a flush, then decode on", async () => {
+    const d = open(false);
+    feed(d, H264.slice(0, 4));
+    await d.flush();
+    expect(pictures).toHaveLength(4);
+    feed(d, H264.slice(4), 10_000);
+    await d.flush();
+    expect(pictures.map(colorOf).at(-1)).toEqual("blue");
+    expect(pictures).toHaveLength(8);
+  });
+
+  it("should tell when fewer samples wait, also when they fail", async () => {
+    const waiting: number[] = [];
+    current = new decoder.Decoder({
+      onPicture: (p) => p.close(),
+      onError: () => {},
+      onDequeue: () => waiting.push(current.pending),
+    });
+    feed(current, H264);
+    expect(current.pending).toBeGreaterThan(0);
+    await expect.poll(() => waiting.at(-1)).toBe(0);
+    const [keyframe, ...rest] = H264;
+    waiting.length = 0;
+    const broken = { ...keyframe, data: keyframe.data.slice(0, 40).fill(1, 12) };
+    feed(current, [broken, ...rest.slice(0, 3)], 10_000);
+    await expect.poll(() => waiting.at(-1)).toBe(0);
+  });
+
+  it("should end a flush that a close or a failed sample interrupts", async () => {
+    const d = open(false);
+    feed(d, H264);
+    const flushed = d.flush();
+    d.close();
+    await flushed;
+    await d.flush();
+    expect(errors).toEqual([]);
   });
 
   it("should give ascending times to samples with equal ones", async () => {

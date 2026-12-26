@@ -214,7 +214,7 @@ class Mac:
         return result.returncode, log.read_text().splitlines(), output
 
 
-INSTALL = "synnax service install --config  --insecure"
+INSTALL = "synnax service install --config  --encrypt"
 START = "synnax service start"
 UPDATE = "synnax update from-package"
 PORT = "Error: the Core did not start: port 9090 is in use by synnax"

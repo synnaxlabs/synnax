@@ -133,8 +133,6 @@ export const SchematicBench = ({ children }: PropsWithChildren): ReactElement =>
         viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
         onViewportChange={() => {}}
         onEditableChange={() => {}}
-        fitViewOnResize={false}
-        setFitViewOnResize={() => {}}
         viewportMode="select"
         onViewportModeChange={() => {}}
       >

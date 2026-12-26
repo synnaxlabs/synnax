@@ -97,6 +97,19 @@ install_fails() {
 
 install_errors() { sudo grep "Error: " "$INSTALL_LOG" | tail -3; }
 
+# Waits until the log of the installer has an error with the text $1. macOS can write
+# the output of a script to the log after the installer exits.
+wait_install_error() {
+    local deadline=$((SECONDS + 30))
+    until install_errors | grep -F "$1"; do
+        if [ $SECONDS -ge $deadline ]; then
+            install_errors || true
+            fail "after 30 s, no error in $INSTALL_LOG says '$1'"
+        fi
+        sleep 1
+    done
+}
+
 post() {
     curl --silent --fail --max-time 5 --header "Content-Type: application/json" \
         --data @- "http://localhost:$PORT/api/v1/$1"
@@ -110,6 +123,17 @@ wait_core() {
     until version=$(answer | jq -r .node_version) && [ "$version" = "$1" ]; do
         [ $SECONDS -lt $deadline ] \
             || fail "after 90 s, Core '$version' answers on port $PORT, not Core $1"
+        sleep 1
+    done
+}
+
+# Waits until the state says that the Core serves, and so holds its addresses and its CA.
+# The Core writes the state at most once per second.
+wait_state() {
+    local deadline=$((SECONDS + 30))
+    until [ "$(state core .phase)" = running ]; do
+        [ $SECONDS -lt $deadline ] \
+            || fail "after 30 s, the state of the Core is '$(state core .phase)'"
         sleep 1
     done
 }
@@ -192,6 +216,26 @@ fresh_install() {
     [ "$(readlink "$LINK")" = "$CORE" ] || fail "$LINK is no link to the Core"
     "$LINK" version | grep -F "$OLD_VERSION"
     ! pgrep -x synnax-manager || fail "an install with no window opened the tool"
+}
+
+# A new Core uses TLS with a certificate of its own CA, and only programs on this Mac
+# reach it, with or without TLS.
+encrypted() {
+    local address
+    wait_state
+    [ "$(state core '.addresses | map([.secure, .loopback, .plain_loopback]) | tojson')" \
+        = "[[true,true,true]]" ] || fail "the Core serves $(state core .addresses)"
+    state core .ca.certificate > "$WORK/ca.crt"
+    curl --silent --fail --max-time 5 --cacert "$WORK/ca.crt" --request POST \
+        --header "Content-Type: application/json" --data "{}" \
+        "https://localhost:$PORT/api/v1/connectivity/check" > /dev/null \
+        || fail "the CA in the state does not prove the Core"
+    answer > /dev/null || fail "a program on this Mac needs TLS"
+    address=$(ipconfig getifaddr en0) || fail "this Mac has no network"
+    ! curl --silent --insecure --max-time 5 "https://$address:$PORT" > /dev/null \
+        || fail "the Core answers other computers at $address"
+    "$LINK" service status | grep -F "Certificate code: " \
+        || fail "the status has no certificate code"
 }
 
 first_setup() {
@@ -289,8 +333,7 @@ failed_update() {
     wait_update "failed from $OLD_VERSION to $NEW_VERSION"
     wait_core "$OLD_VERSION"
     [ "$(cluster)" = "$key" ] || fail "Core $OLD_VERSION does not open its data again"
-    install_errors | grep -F "Update to Core $NEW_VERSION failed" \
-        || fail "$INSTALL_LOG does not say why the install failed"
+    wait_install_error "Update to Core $NEW_VERSION failed"
 
     sudo "$CORE" update retry
     install_core "$NEW"
@@ -314,8 +357,14 @@ lost_binary() {
 }
 
 uninstall() {
-    local key
+    local key config
     key=$(cluster)
+    # The settings of an install from before Cores encrypted connections, with the note
+    # of a person. The command writes them only when the file is not there.
+    sudo rm "$CONFIG"
+    sudo "$CORE" service install --config "" --insecure
+    echo "# Ask Ana first." | sudo tee -a "$CONFIG" > /dev/null
+    config=$(hash_of "$CONFIG")
     uninstall_core
     [ ! -L "$LINK" ] || fail "$LINK is left"
     sudo test -e "$CONFIG" || fail "the uninstall removed the settings"
@@ -324,6 +373,10 @@ uninstall() {
     wait_core "$NEW_VERSION"
     [ "$(cluster)" = "$key" ] || fail "a new install does not open the kept data"
     [ "$(state core .setup)" = null ] || fail "a new install asks for a setup again"
+    [ "$(hash_of "$CONFIG")" = "$config" ] || fail "the install changed $CONFIG"
+    wait_state
+    [ "$(state core '.addresses[0].secure')" = false ] \
+        || fail "the install encrypted a Core that a person set up without it"
 }
 
 # An uninstall that cannot move the tool leaves the window, the job that answers it, and
@@ -362,8 +415,7 @@ by_hand() {
     echo "$key" > "$WORK/key"
 
     install_fails "$NEW" "another Core uses port $PORT"
-    install_errors | grep -F "port $PORT is in use by" \
-        || fail "$INSTALL_LOG does not name the program on the port"
+    wait_install_error "port $PORT is in use by"
     cmp "$STABLE" "$LINK" || fail "the install changed $LINK"
     [ "$(cluster)" = "$key" ] || fail "the install stopped the Core that ran"
     kill "$pid"
@@ -391,6 +443,7 @@ if [ -e "$DIR" ] || [ -e "$LINK" ] || [ -e "$TOOL" ]; then
 fi
 
 check "A fresh install starts the service" fresh_install
+check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { certificate, user } from "@synnaxlabs/client";
+import { certificate, connection, user } from "@synnaxlabs/client";
 import {
   CERTIFICATE,
   createTestClient,
@@ -31,6 +31,7 @@ import { assert, describe, expect, it } from "vitest";
 import { Settings } from "@/app/settings";
 import { renderSettings } from "@/app/settings/testutil";
 import { renderPalette } from "@/feature/command/testutil";
+import { answerAsService, json } from "@/feature/core/testutil";
 import { findCommand } from "@/platform/command/testutil";
 import {
   createPanelWrapper,
@@ -78,6 +79,38 @@ describe("Settings", () => {
     expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
     for (const name of ["License", "Users", "Secrets", "Certificates"])
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
+  });
+
+  it("should show the Core page to an administrator of a Core that is a service", async () => {
+    answerAsService();
+    await renderSettings(undefined, {
+      ...connection.DEFAULT_STATUS,
+      variant: "success",
+      message: "Connected",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
+    expect(await screen.findByRole("heading", { name: "Core" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();
+  });
+
+  it("should hide the Core page of a Core that is no service", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => json({ installation: null }),
+    });
+    await renderSettings();
+    // The answers to both arrive before the check.
+    expect(await screen.findByRole("menuitem", { name: "Users" })).toBeTruthy();
+    await waitFor(() => expect(retrieve).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("menuitem", { name: "Core" })).toBeNull();
+  });
+
+  it("should not ask for the service of the Core without its grant", async () => {
+    const { retrieve } = answerAsService();
+    await renderSettings(await createLimitedClient());
+    expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Core" })).toBeNull();
+    expect(retrieve).not.toHaveBeenCalled();
   });
 
   it("should show Certificates and not Secrets to a user who can read only certificates", async () => {

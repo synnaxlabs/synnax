@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -180,12 +181,18 @@ type Transport struct {
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
 	LicenseDeactivate freighter.UnaryServer[license.DeactivateRequest, license.DeactivateResponse]
+	// INSTALLATION
+	InstallationRetrieve    freighter.UnaryServer[installation.RetrieveRequest, installation.RetrieveResponse]
+	InstallationRetrieveLog freighter.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]
+	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
+	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
 	// FRAME
-	FrameWriter   freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete   freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead     freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -566,6 +573,7 @@ type Layer struct {
 	Control      *control.Service
 	Connectivity *connectivity.Service
 	License      *license.Service
+	Installation *installation.Service
 	Resource     *apiresource.Service
 	Range        *ranger.Service
 	KV           *kv.Service
@@ -675,12 +683,17 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordSet,
 	)
 
-	// The license endpoints skip the gate so an unlicensed Core can be activated.
+	// The license endpoints skip the gate so an unlicensed Core can be activated, and
+	// the installation endpoints so an administrator can find out why it has none.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.LicenseRetrieve,
 		t.LicenseActivate,
 		t.LicenseDeactivate,
+		t.InstallationRetrieve,
+		t.InstallationRetrieveLog,
+		t.InstallationSupportFile,
+		t.InstallationRestart,
 	)
 
 	freighter.UseOnAll(
@@ -729,6 +742,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameStreamer,
 		t.FrameDelete,
 		t.FrameRead,
+		t.FrameTimesWithData,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -1095,6 +1109,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.LicenseActivate.BindHandler(l.License.Activate)
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
 
+	// INSTALLATION
+	t.InstallationRetrieve.BindHandler(l.Installation.Retrieve)
+	t.InstallationRetrieveLog.BindHandler(l.Installation.RetrieveLog)
+	t.InstallationSupportFile.BindHandler(l.Installation.SupportFile)
+	t.InstallationRestart.BindHandler(l.Installation.Restart)
+
 	// USER
 	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
 	t.UserDelete.BindHandler(bind.Write(l.binder, l.User.Delete))
@@ -1133,6 +1153,7 @@ func (l *Layer) BindTo(t Transport) {
 	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
 	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
 	t.FrameRead.BindHandler(l.Framer.Read)
+	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
@@ -1701,6 +1722,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:      cfg.Distribution.DB,
 		RBAC:    cfg.Service.RBAC,
 		License: cfg.Service.License,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Installation, err = installation.NewService(installation.ServiceConfig{
+		DB:           cfg.Distribution.DB,
+		RBAC:         cfg.Service.RBAC,
+		Installation: cfg.Installation,
 	}); err != nil {
 		return nil, err
 	}

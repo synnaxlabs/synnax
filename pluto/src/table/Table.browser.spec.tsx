@@ -86,8 +86,8 @@ describe("Table", () => {
         key: "r0",
         size: 40,
         cells: [
-          { key: "label", config: TEXT },
-          { key: "readout", config: READOUT },
+          { key: "label", config: TEXT, borders: {} },
+          { key: "readout", config: READOUT, borders: {} },
         ],
       },
     ];
@@ -336,6 +336,48 @@ describe("Table", () => {
       expect((await client.tables.retrieve(key)).rows[1].size).toBe(40);
     });
 
+    describe("format", () => {
+      const RED = { type: "fixed", value: [255, 0, 0, 255] } as const;
+      const LINE = table.lineZ.parse({ width: 2 });
+      const ROWS: table.Row[] = ["a", "b"].map((key) =>
+        table.rowZ.parse({
+          key,
+          size: 40,
+          cells: [
+            {
+              key: `${key}0`,
+              config: TEXT,
+              fillColor: RED,
+              borders: { bottom: LINE, right: LINE },
+            },
+          ],
+        }),
+      );
+
+      it("should keep the fill and the lines of a text cell that takes a channel", async () => {
+        const { key, cell } = await renderTable({ rows: ROWS, columns: 1 });
+        fireEvent.drop(cell("b0"), DRAG);
+        await waitFor(async () => {
+          const [dropped] = (await client.tables.retrieve(key)).rows[1].cells;
+          expect(dropped.config.variant).toBe("readout");
+          expect(dropped.fillColor).toEqual(RED);
+          expect(dropped.borders).toMatchObject({ bottom: LINE, right: LINE });
+        });
+      });
+
+      it("should give a new row the fill of the last one and move the outer line to it", async () => {
+        const { key, surface } = await renderTable({ rows: ROWS, columns: 1 });
+        fireEvent.drop(surface, DRAG);
+        await waitFor(async () => {
+          const { rows } = await client.tables.retrieve(key);
+          expect(rows).toHaveLength(3);
+          expect(rows[1].cells[0].borders.bottom).toBeUndefined();
+          expect(rows[2].cells[0].fillColor).toEqual(RED);
+          expect(rows[2].cells[0].borders).toMatchObject({ bottom: LINE, right: LINE });
+        });
+      });
+    });
+
     it("should turn a text cell into a readout bound to a channel dropped on it", async () => {
       const { key, channels, cell, configs } = await renderTable();
       fireEvent.drop(cell("label"), DRAG);
@@ -383,8 +425,8 @@ describe("Table", () => {
             key: "r0",
             size: 40,
             cells: [
-              { key: "a", config: TEXT },
-              { key: "b", config: TEXT },
+              { key: "a", config: TEXT, borders: {} },
+              { key: "b", config: TEXT, borders: {} },
             ],
           },
         ],
@@ -409,8 +451,8 @@ describe("Table", () => {
             key: "r0",
             size: 40,
             cells: [
-              { key: "a", config: TEXT },
-              { key: "b", config: TEXT },
+              { key: "a", config: TEXT, borders: {} },
+              { key: "b", config: TEXT, borders: {} },
             ],
           },
         ],
@@ -436,7 +478,7 @@ describe("Table", () => {
     });
 
     const rowOf = (config: table.CellConfig): table.Row[] => [
-      { key: "r0", size: 40, cells: [{ key: "control", config }] },
+      { key: "r0", size: 40, cells: [{ key: "control", config, borders: {} }] },
     ];
 
     it.each(["switch", "setpoint", "select"] as const)(
