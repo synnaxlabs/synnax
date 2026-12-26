@@ -14,6 +14,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { ERASE_COMMAND } from "@/table/commands";
 import { Indicator } from "@/table/indicator";
+import type { InsertOptions } from "@/table/insert";
 import {
   useCellPosition,
   useColumns,
@@ -21,6 +22,7 @@ import {
   useRows,
   useUndo,
 } from "@/table/queries";
+import { Control } from "@/telem/control";
 
 export interface DefaultProps {
   resourceKey: table.Key;
@@ -37,8 +39,10 @@ export interface DefaultProps {
   centered?: boolean;
   /** When defined, surfaces a Center / Align item in the menu. */
   onCenteredChange?: (next: boolean) => void;
-  onAddRow: (index?: number) => void;
-  onAddCol: (index?: number) => void;
+  /** Whether the user may command hardware. When false, the menu offers no control. */
+  canCommand?: boolean;
+  onAddRow: (options: InsertOptions) => void;
+  onAddCol: (options: InsertOptions) => void;
   /** Removes the rows with the given keys. */
   onRemoveRow: (keys: string[]) => void;
   /** Removes the columns with the given keys. */
@@ -101,6 +105,21 @@ const targetIndices = (index: number | null, fullySelected: number[]): number[] 
   return fullySelected.includes(index) ? fullySelected : [index];
 };
 
+interface ControlItemsProps {
+  cellKey: string | null;
+}
+
+// The control items of the control cell under the pointer. Anywhere else, the one item
+// that acts on the whole table.
+const ControlItems = ({ cellKey }: ControlItemsProps): ReactElement => {
+  const commands = Control.Parts.useRead((s) => cellKey != null && s.has(cellKey));
+  return commands === true && cellKey != null ? (
+    <Control.Menu.PartItems size="small" part={cellKey} />
+  ) : (
+    <Control.Menu.ToggleItem size="small" />
+  );
+};
+
 export const Default = ({
   resourceKey,
   targetID,
@@ -111,6 +130,7 @@ export const Default = ({
   onShowIndicatorsChange,
   centered = false,
   onCenteredChange,
+  canCommand = true,
   onAddRow,
   onAddCol,
   onRemoveRow,
@@ -154,7 +174,7 @@ export const Default = ({
           <Menu.Item
             size="small"
             itemKey="addRowAbove"
-            onClick={() => onAddRow(rowIdx)}
+            onClick={() => onAddRow({ index: rowIdx, like: rowIdx })}
           >
             <Icon.Insert.Row.Above />
             Add row above
@@ -162,7 +182,7 @@ export const Default = ({
           <Menu.Item
             size="small"
             itemKey="addRowBelow"
-            onClick={() => onAddRow(rowIdx + 1)}
+            onClick={() => onAddRow({ index: rowIdx + 1, like: rowIdx })}
           >
             <Icon.Insert.Row.Below />
             Add row below
@@ -172,14 +192,18 @@ export const Default = ({
       {editable && colIdx != null && (
         <>
           <Menu.Divider />
-          <Menu.Item size="small" itemKey="addColLeft" onClick={() => onAddCol(colIdx)}>
+          <Menu.Item
+            size="small"
+            itemKey="addColLeft"
+            onClick={() => onAddCol({ index: colIdx, like: colIdx })}
+          >
             <Icon.Insert.Col.Left />
             Add column left
           </Menu.Item>
           <Menu.Item
             size="small"
             itemKey="addColRight"
-            onClick={() => onAddCol(colIdx + 1)}
+            onClick={() => onAddCol({ index: colIdx + 1, like: colIdx })}
           >
             <Icon.Insert.Col.Right />
             Add column right
@@ -227,6 +251,8 @@ export const Default = ({
       {editable && (rowIdx != null || colIdx != null || selected.length > 0) && (
         <Menu.Divider />
       )}
+      {canCommand && <ControlItems cellKey={editable ? null : cellKey} />}
+      <Menu.Divider />
       {onEditableChange != null && (
         <Menu.Item size="small" itemKey="toggleEdit" onClick={handleToggleEditable}>
           {editable ? <Icon.EditOff /> : <Icon.Edit />}

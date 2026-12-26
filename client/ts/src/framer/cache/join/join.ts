@@ -53,6 +53,10 @@ class Member {
   // fresh is true from a landing until the member places a streamed sample. A landing
   // that sends the member back to wait leaves it true.
   fresh = false;
+  // readTo is the end of the newest sample the last catch-up read brought to a channel
+  // with a clock of its own, or zero. A streamed sample before it is a repeat, whatever
+  // its number.
+  readTo = 0n;
 
   constructor(
     readonly key: channel.Key,
@@ -135,9 +139,15 @@ export class Joins {
     const m = j?.members.get(ch);
     if (j == null || m == null || --m.refs > 0) return;
     this.store.flush(ch);
+    this.store.settle(ch);
     j.members.delete(ch);
     this.members.delete(ch);
     if (j.members.size === 0) this.joins.delete(clock);
+  }
+
+  /** Settles the samples of a catch-up read that landed after its channel left. */
+  landedLate(ch: channel.Key): void {
+    if (!this.members.has(ch)) this.store.settle(ch);
   }
 
   /** @returns true when the channel is in a join. */
@@ -186,11 +196,12 @@ export class Joins {
 
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * of its first held sample, or of at, whichever is first. A stream drop never moves
-   * it back, since windows read the raw blocks they need before it.
+   * of its first held sample, or the block that has its commit point at now, whichever
+   * is first. A stream drop never moves it back, since windows read the raw blocks they
+   * need before it.
    */
-  catchUpFrom(ch: channel.Key, at: TimeStamp): number {
-    const from = cacheBlock.rawTile(at);
+  catchUpFrom(ch: channel.Key, now: TimeStamp): number {
+    const from = cacheBlock.rawTile(now.sub(this.store.commitMargin(ch)));
     const m = this.members.get(ch);
     if (m == null) return from;
     const first = m.held.find(({ series }) => series.length > 0);
@@ -218,6 +229,9 @@ export class Joins {
       m.joined = true;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
+      const read = this.store.newestBlock(key);
+      if (this.store.hasOwnClock(key) && Number.isFinite(read))
+        m.readTo = this.store.raw(key, read).coveredEnd.valueOf();
       const held = m.take();
       // The read can miss a series the stream sent with no stamps while it was in
       // flight. The series after the first one it missed stay held, so the open
@@ -289,7 +303,7 @@ export class Joins {
       const m = this.members.get(ch);
       const { start } = grid.tileRange({
         level: cacheBlock.RAW_LEVEL,
-        tile: cacheBlock.rawTile(this.store.commitPoint),
+        tile: cacheBlock.rawTile(this.store.commitPoint(ch)),
       });
       if (
         m != null &&
@@ -364,6 +378,12 @@ export class Joins {
   // the stamps into the blocks of the series' clock. Samples a block holds stay out.
   private place(m: Member, { series: s, time }: Timed, stamped = new Stamped()): void {
     if (time == null || s.length === 0) return;
+    if (BigInt(time.data[0]) < m.readTo) {
+      const count = cacheBlock.search(time, m.readTo);
+      s = s.sub(count);
+      time = time.sub(count);
+      if (s.length === 0) return;
+    }
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);

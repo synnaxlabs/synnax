@@ -49,9 +49,10 @@
         gap: 1.5rem;
     }
 
+    /* A control cell keeps the focus ring of its button, field, or switch. */
     &,
-    & *:focus,
-    & *:focus-visible {
+    & *:focus:where(:not(.pluto-table__cell--control *)),
+    & *:focus-visible:where(:not(.pluto-table__cell--control *)) {
         outline: none;
     }
 
@@ -104,28 +105,28 @@
     flex-shrink: 1;
     min-width: 0;
 
-    .pluto-table__row:first-child > * {
-        border-top: var(--pluto-border-l6);
-    }
+    /* The letters and numbers draw their own edges. The overlay draws the ones of the
+       cells. */
+    & > tbody > .pluto-table__row > :not(.pluto-table__cell) {
+        &:first-child {
+            border-left: var(--pluto-border-l6);
+        }
 
-    .pluto-table__row > *:first-child {
-        border-left: var(--pluto-border-l6);
-    }
+        .pluto-table__row:first-child > & {
+            border-top: var(--pluto-border-l6);
+        }
 
-    .pluto-table__row:first-child > *:first-child {
-        border-top-left-radius: var(--pluto-border-radius-small);
-    }
+        .pluto-table__row:first-child > &:first-child {
+            border-top-left-radius: var(--pluto-border-radius-small);
+        }
 
-    .pluto-table__row:first-child > *:last-child {
-        border-top-right-radius: var(--pluto-border-radius-small);
-    }
+        .pluto-table__row:first-child > &:last-child {
+            border-top-right-radius: var(--pluto-border-radius-small);
+        }
 
-    .pluto-table__row:last-child > *:first-child {
-        border-bottom-left-radius: var(--pluto-border-radius-small);
-    }
-
-    .pluto-table__row:last-child > *:last-child {
-        border-bottom-right-radius: var(--pluto-border-radius-small);
+        .pluto-table__row:last-child > &:first-child {
+            border-bottom-left-radius: var(--pluto-border-radius-small);
+        }
     }
 
     .pluto-table__row:not(.pluto-table__col-resizer) {
@@ -225,20 +226,11 @@
     }
 
     .pluto-table__cell {
-        border: var(--pluto-border);
         box-sizing: border-box;
         z-index: 5;
         position: relative;
-        border-top: none;
-        border-left: none;
         padding: 0;
 
-        /*
-         * Stored size goes on the <td> with box-sizing: border-box so the content div
-         * fills the rest and overflow clips at the row's bottom. border-box also
-         * absorbs the bottom border into the size, keeping the DOM row height in
-         * lockstep with the canvas's rowYCursor (which advances by row.size).
-         */
         & > .pluto-table__cell--content {
             overflow: hidden;
             border-radius: inherit;
@@ -246,27 +238,11 @@
             height: 100%;
         }
 
-        &::after {
-            content: "";
-            box-sizing: content-box;
-            position: absolute;
-            pointer-events: none;
-            opacity: 0;
-            inset: -1px;
-            border: var(--pluto-border);
-            border-width: 2px;
-            border-radius: inherit;
-            z-index: 7;
-        }
-
         &.lyra--selected {
-            border: none;
-            z-index: 8;
-
-            &::after {
-                opacity: 1;
-                border-color: var(--pluto-primary-z);
-            }
+            background-image: linear-gradient(
+                var(--pluto-primary-z-10),
+                var(--pluto-primary-z-10)
+            );
         }
     }
 

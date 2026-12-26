@@ -27,7 +27,7 @@ type Calculation struct {
 	Expression string
 	// Operations are the operations of the calculation.
 	Operations []calculation.Operation
-	// Primary is the input that times the calculation. When nil, the Core picks one.
+	// Primary is the input that times the calculation, or nil for none.
 	Primary *channel.Key
 	// DataType is not read: the data type of Expression types the output.
 	DataType telem.DataType

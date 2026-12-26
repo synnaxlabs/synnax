@@ -179,8 +179,15 @@ func (s *appliedMoves[K, E, A, W]) itRejectsGroups() {
 	ginkgo.It(
 		"Should reject a group under no project",
 		func(ctx ginkgo.SpecContext) {
-			top := group.Group{Name: "top", Scope: resource.TypeProject}
-			s.m.createGroup(ctx, &top)
+			// The writer refuses a project group with no parent, so the spec stores
+			// one as a v0.62 Core did.
+			top := group.Group{
+				Key:   uuid.New(),
+				Name:  "top",
+				Scope: resource.TypeProject,
+			}
+			gomega.Expect(gorp.WrapWriter[group.Key, *group.Group](s.m.DB).
+				Set(ctx, &top)).To(gomega.Succeed())
 			gomega.Expect(s.m.tryApply(ctx, s.target, s.m.SetGroup(top.Key))).Error().
 				To(gomega.MatchError(s.m.underNoProject()))
 			gomega.Expect(s.groupOf(ctx, s.target)).To(gomega.BeNil())

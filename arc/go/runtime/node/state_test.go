@@ -2306,9 +2306,9 @@ var _ = Describe("ProgramState", func() {
 				*b.Output(0) = telem.NewSeriesV[int32](2)
 				*b.OutputTime(0) = telem.NewSeriesSecondsTSV(20)
 				b.MarkFresh(0)
-				Expect(MustBeOk(target.LastChanged())).
+				Expect(MustBeOK(target.LastChanged())).
 					To(MatchSeries(telem.NewSeriesV[int32](2)))
-				Expect(MustBeOk(target.LastChanged())).
+				Expect(MustBeOK(target.LastChanged())).
 					To(MatchSeries(telem.NewSeriesV[int32](1)))
 				_, ok := target.LastChanged()
 				Expect(ok).To(BeFalse())
@@ -2328,7 +2328,7 @@ var _ = Describe("ProgramState", func() {
 			*reg.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
 			reg.MarkFresh(0)
 			// Only the defaulted data input is eligible; the reference never is.
-			Expect(MustBeOk(reader.LastChanged())).
+			Expect(MustBeOK(reader.LastChanged())).
 				To(MatchSeries(telem.NewSeriesV[float32](0)))
 			_, ok := reader.LastChanged()
 			Expect(ok).To(BeFalse())

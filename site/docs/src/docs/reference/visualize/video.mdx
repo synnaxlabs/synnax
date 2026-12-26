@@ -1,0 +1,115 @@
+---
+title: "Video"
+description: "Watch a camera live in a Console tab, and play back what it recorded."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A video view shows the picture of one camera, live or recorded. Put it in a tab beside
+your plots and schematics to watch the hardware while you read its sensors.
+
+A video view reads a `video` channel. To write one, connect an IP camera and create an
+[RTSP read task](/reference/hardware/rtsp/read-task). While **Data saving** is on in the
+task, the Core also stores the video, and the view can play it back.
+
+<Divider.Divider x />
+
+## Create a video view
+
+1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
+2. Select **Video**.
+3. Click **Select channel**, then select the video channel in the component toolbar.
+
+You can also double-click a video channel in the channels toolbar, or run the "Create
+video" command from the
+[command palette](/reference/get-started/ui-overview#search-and-command-palette).
+
+<Divider.Divider x />
+
+## Pause
+
+Click <Icon.Pause /> (**Pause video**) or press **H** to hold the picture. To play on
+from there, click <Icon.Play /> or press **H** again. When the channel stores no video,
+the view returns to live instead.
+
+Pause and playback apply only to your screen. Other people keep the live picture, and a
+view always opens live.
+
+<Divider.Divider x />
+
+## Play back recorded video
+
+When the channel holds stored video, a time strip shows under the picture. Its light bar
+shows when the camera recorded, and the ranges of that time sit above the bar, as they
+do on a line plot.
+
+- **Go to a time**: Click the strip, or drag along it.
+- **Zoom**: Scroll on the strip. It shows from 5 seconds to 12 hours.
+- **See older video**: Scroll sideways on the strip.
+- **Step one frame**: Press the left or right arrow key, or click <Icon.StepBack /> or
+  <Icon.StepForward />. Hold the key to keep going.
+- **Change the speed**: Click **1×** to go through 0.25, 0.5, 1, 2, 4, and 8 times.
+- **Return to live**: Click **Live**, or the right end of the strip.
+
+The time of the picture shows beside the controls, to the millisecond while paused.
+
+Playback skips the time when the camera did not record. A click into that time shows the
+last picture before it, dimmed, and says how much older the picture is. Playback that
+reaches a camera that still records goes on live.
+
+<Divider.Divider x />
+
+## Read the state of the picture
+
+| The view shows                    | Meaning                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| Waiting for a keyframe            | No complete picture has arrived. A camera sends one every few seconds.                 |
+| No new picture for a time         | No picture arrived in the last 2 seconds. The view dims the last one.                  |
+| Paused                            | You paused the view.                                                                   |
+| A time                            | The view plays back recorded video, or is paused in it.                                |
+| Not recorded                      | The channel stores no video for this time.                                             |
+| Deleted channel                   | The channel of the view was deleted. Select another one in the component toolbar.      |
+| This computer does not play H.265 | The computer or the browser cannot decode H.265. Set the camera to H.264.              |
+| This browser does not play video  | The browser has no video decoder. Update it, or use the desktop Console.               |
+| Video needs a secure connection   | The browser Console is open over HTTP. Open it over HTTPS, or use the desktop Console. |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+### The view keeps waiting for a keyframe
+
+<Problem.Body>
+<Problem.Cause>
+
+No task writes to the channel, or the camera sends keyframes too rarely.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the read task runs and that its status shows no error. Then set the keyframe
+interval of the camera to 2 seconds or less.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The picture skips on a slow connection
+
+<Problem.Body>
+<Problem.Cause>
+
+The connection cannot carry the full video. Synnax drops pictures up to the next
+keyframe to stay live.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read a second stream of the camera with a lower resolution or bit rate, and show that
+channel.
+
+</Problem.Fix>
+</Problem.Body>

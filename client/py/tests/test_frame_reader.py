@@ -19,8 +19,10 @@ import pytest
 from nptdms import TdmsChannel, TdmsFile, TdmsGroup, types
 
 import synnax as sy
+from tests.channel import create_stored
+from tests.user import create_user_client
 from x.strings import random_name
-from x.telem import seconds_linspace
+from x.telem import CrudeSeries, seconds_linspace
 
 _TDMS_EPOCH_OFFSET = 2082844800
 
@@ -42,14 +44,6 @@ _TDMS_TYPES: dict[sy.DataType, type[types.TdmsType]] = {
     sy.DataType.UUID: types.String,
     sy.DataType.BYTES: types.String,
 }
-
-
-def _create_index(client: sy.Synnax) -> sy.Channel:
-    return client.channels.create(
-        name=f"test_{random_name()}_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
-    )
 
 
 def _read_tdms(
@@ -100,21 +94,19 @@ def _tdms_segment_count(content: bytes) -> int:
 @pytest.mark.reader
 class TestReader:
     @pytest.fixture
-    def written_pair(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> tuple[sy.Channel, sy.Channel]:
-        idx_ch, data_ch = indexed_pair
+    def written(self, stored_channel: sy.Channel, client: sy.Synnax) -> sy.Channel:
+        """A channel that holds 0 to 9 at seconds 1 to 10."""
         with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=indexed_pair
+            start=1 * sy.TimeSpan.SECOND, channels=stored_channel
         ) as w:
             w.write(
                 {
-                    idx_ch.key: seconds_linspace(1, count=10),
-                    data_ch.key: np.arange(10, dtype=np.float64),
+                    "time": seconds_linspace(1, count=10),
+                    stored_channel.key: np.arange(10, dtype=np.float64),
                 }
             )
             w.commit()
-        return idx_ch, data_ch
+        return stored_channel
 
     @pytest.fixture
     def sent_untimed(
@@ -134,156 +126,122 @@ class TestReader:
 
     def test_read_single_channel_untimed(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         sent_untimed: list[list[int]],
     ) -> None:
         """Should send the key of a single channel read as untimed"""
-        _, data_ch = written_pair
+        data_ch = written
         client.read(sy.TimeRange.MAX, data_ch.key)
         assert sent_untimed == [[data_ch.key]]
 
     def test_read_channels_timed(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         sent_untimed: list[list[int]],
     ) -> None:
-        """Should send no untimed keys for a read of several channels"""
-        idx_ch, data_ch = written_pair
-        client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        """Should send no untimed keys for a read of a list of channels"""
+        other = create_stored(client, sy.DataType.FLOAT64)
+        client.read(sy.TimeRange.MAX, [written.key, other.key])
         assert sent_untimed == [[]]
 
-    def test_read_by_key(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_by_key(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should key the frame by channel key"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        data_ch = written
+        f = client.read(sy.TimeRange.MAX, [data_ch.key])
+        assert f.channels == [data_ch.key]
         assert np.array_equal(f[data_ch.key], np.arange(10, dtype=np.float64))
-        assert np.array_equal(f[idx_ch.key], seconds_linspace(1, count=10))
+        assert np.array_equal(f.time(data_ch.key), seconds_linspace(1, count=10))
 
     def test_read_by_key_get_by_name(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, written: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should find a channel by name in a frame read by key"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        data_ch = written
+        f = client.read(sy.TimeRange.MAX, [data_ch.key])
         assert data_ch.name in f
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
     @pytest.mark.parametrize("by_name", [True, False])
     def test_read_to_df(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         by_name: bool,
     ) -> None:
-        """Should convert the frame to a DataFrame indexed by the index channel"""
-        idx_ch, data_ch = written_pair
-        requested = [data_ch, idx_ch]
-        if by_name:
-            fr = client.read(sy.TimeRange.MAX, [ch.name for ch in requested])
-        else:
-            fr = client.read(sy.TimeRange.MAX, [ch.key for ch in requested])
+        """Should convert the frame to a DataFrame indexed by time"""
+        data_ch = written
+        fr = client.read(sy.TimeRange.MAX, [data_ch.name if by_name else data_ch.key])
         df = fr.to_df()
         assert list(df.columns) == [data_ch.name]
-        assert df.index.name == idx_ch.name
+        assert df.index.name == "time"
         assert np.array_equal(df[data_ch.name], np.arange(10, dtype=np.float64))
         stamps = np.array(seconds_linspace(1, count=10), dtype=np.int64)
         times = pd.to_datetime(stamps, unit="ns", utc=True)
         assert list(df.index) == list(times)
 
-    def test_read_by_name(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_by_name(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should key the frame by channel name"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, [idx_ch.name, data_ch.name])
+        data_ch = written
+        f = client.read(sy.TimeRange.MAX, [data_ch.name])
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
-    def test_read_keys_and_names(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_keys_and_names(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should read a list that mixes keys and names"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.name])
+        data_ch = written
+        other = create_stored(client, sy.DataType.INT64)
+        other.write(1 * sy.TimeSpan.SECOND, [7], time=seconds_linspace(1, count=1))
+        f = client.read(sy.TimeRange.MAX, [other.key, data_ch.name])
         assert isinstance(f, sy.Frame)
-        assert f.channels == [idx_ch.key, data_ch.name]
-        assert np.array_equal(f[idx_ch.key], seconds_linspace(1, count=10))
+        assert f.channels == [other.key, data_ch.name]
+        assert list(f[other.key]) == [7]
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
     def test_read_keys_and_names_tuple(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, written: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should read a tuple that mixes keys and names"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, (idx_ch.key, data_ch.name))
+        data_ch = written
+        other = create_stored(client, sy.DataType.INT64)
+        other.write(1 * sy.TimeSpan.SECOND, [7], time=seconds_linspace(1, count=1))
+        f = client.read(sy.TimeRange.MAX, (other.key, data_ch.name))
         assert isinstance(f, sy.Frame)
-        assert f.channels == [idx_ch.key, data_ch.name]
+        assert f.channels == [other.key, data_ch.name]
 
-    def test_read_single_key(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_single_key(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should return a MultiSeries for a single key"""
-        _, data_ch = written_pair
+        data_ch = written
         series = client.read(sy.TimeRange.MAX, data_ch.key)
         assert isinstance(series, sy.MultiSeries)
         assert np.array_equal(series, np.arange(10, dtype=np.float64))
 
-    def test_read_single_name(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_single_name(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should return a MultiSeries for a single name"""
-        _, data_ch = written_pair
+        data_ch = written
         series = client.read(sy.TimeRange.MAX, data_ch.name)
         assert isinstance(series, sy.MultiSeries)
         assert np.array_equal(series, np.arange(10, dtype=np.float64))
 
-    def test_read_one_key_list(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should return a Frame for a list with one key, with its index after it"""
-        idx_ch, data_ch = written_pair
+    def test_read_one_key_list(self, written: sy.Channel, client: sy.Synnax) -> None:
+        """Should return a Frame for a list with one key"""
+        data_ch = written
         f = client.read(sy.TimeRange.MAX, [data_ch.key])
         assert isinstance(f, sy.Frame)
-        assert f.channels == [data_ch.key, idx_ch.key]
+        assert f.channels == [data_ch.key]
         assert np.array_equal(f[data_ch.key], np.arange(10, dtype=np.float64))
 
-    def test_read_one_name_tuple(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should return a Frame for a tuple with one name, with its index after it"""
-        idx_ch, data_ch = written_pair
+    def test_read_one_name_tuple(self, written: sy.Channel, client: sy.Synnax) -> None:
+        """Should return a Frame for a tuple with one name"""
+        data_ch = written
         f = client.read(sy.TimeRange.MAX, (data_ch.name,))
         assert isinstance(f, sy.Frame)
-        assert f.channels == [data_ch.name, idx_ch.name]
+        assert f.channels == [data_ch.name]
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
-    @pytest.mark.parametrize("by_name", [True, False])
-    def test_read_without_index_to_df(
-        self,
-        written_pair: tuple[sy.Channel, sy.Channel],
-        client: sy.Synnax,
-        by_name: bool,
-    ) -> None:
-        """Should index the DataFrame by time when the read leaves out the index"""
-        idx_ch, data_ch = written_pair
-        if by_name:
-            fr = client.read(sy.TimeRange.MAX, [data_ch.name])
-        else:
-            fr = client.read(sy.TimeRange.MAX, [data_ch.key])
-        df = fr.to_df()
-        assert list(df.columns) == [data_ch.name]
-        assert df.index.name == idx_ch.name
-        stamps = np.array(seconds_linspace(1, count=10), dtype=np.int64)
-        assert list(df.index) == list(pd.to_datetime(stamps, unit="ns", utc=True))
-
-    def test_read_time_by_channel(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_time_by_channel(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should give the time of a data channel that the read names alone"""
-        _, data_ch = written_pair
+        data_ch = written
         fr = client.read(sy.TimeRange.MAX, [data_ch.key])
         assert list(fr.time(data_ch.key)) == list(seconds_linspace(1, count=10))
         assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
@@ -293,23 +251,14 @@ class TestReader:
         of the frame by its key.
         """
         g = client.groups.create(f"test_{random_name()}", scope="channel")
-        idx_ch = client.channels.create(
-            name=f"test_{random_name()}_time",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-            group=g.key,
-        )
         data_ch = client.channels.create(
-            name=f"test_{random_name()}",
-            data_type=sy.DataType.FLOAT64,
-            index=idx_ch.key,
-            group=g.key,
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, group=g.key
         )
         stamps = seconds_linspace(1, count=3)
         with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=[idx_ch.key, data_ch.key]
+            start=1 * sy.TimeSpan.SECOND, channels=data_ch.key
         ) as w:
-            w.write({idx_ch.key: stamps, data_ch.key: [1.0, 2.0, 3.0]})
+            w.write({"time": stamps, data_ch.key: [1.0, 2.0, 3.0]})
         path = f"{g.name}.{data_ch.name}"
         fr = client.read(sy.TimeRange.MAX, [path])
         assert data_ch.key in fr
@@ -317,7 +266,7 @@ class TestReader:
         assert list(fr.time(data_ch.key)) == list(stamps)
         df = fr.to_df()
         assert list(df.columns) == [path]
-        assert df.index.name == idx_ch.name
+        assert df.index.name == "time"
         assert df[path].tolist() == [1.0, 2.0, 3.0]
         times = pd.to_datetime(np.array(stamps, dtype=np.int64), unit="ns", utc=True)
         assert list(df.index) == list(times)
@@ -325,31 +274,33 @@ class TestReader:
     def test_read_by_path_finds_a_channel_by_name(self, client: sy.Synnax) -> None:
         """Should find a channel of a read by path by its bare name."""
         g = client.groups.create(f"test_{random_name()}", scope="channel")
-        idx_ch, data_ch = _create_group_pair(client, g.key, f"test_{random_name()}")
-        _write_pair(client, idx_ch, data_ch, [1.0, 2.0, 3.0])
+        data_ch = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, group=g.key
+        )
+        _write(client, data_ch, [1.0, 2.0, 3.0])
         fr = client.read(sy.TimeRange.MAX, [f"{g.name}.{data_ch.name}"])
         assert data_ch.name in fr
         assert list(fr[data_ch.name]) == [1.0, 2.0, 3.0]
         assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
 
-    def test_read_by_path_to_df_shared_index_name(self, client: sy.Synnax) -> None:
-        """Should key two added indexes that share a name by key, so that to_df joins
-        the channels of two groups on time.
-        """
-        time_name = f"test_{random_name()}_time"
+    def test_read_by_path_to_df_shared_name(self, client: sy.Synnax) -> None:
+        """Should join on time the channels of two groups that share a name."""
         data_name = f"test_{random_name()}"
         g1 = client.groups.create(f"test_{random_name()}", scope="channel")
         g2 = client.groups.create(f"test_{random_name()}", scope="channel")
-        i1, d1 = _create_group_pair(client, g1.key, data_name, time_name)
-        i2, d2 = _create_group_pair(client, g2.key, data_name, time_name)
-        _write_pair(client, i1, d1, [1.0, 2.0, 3.0])
-        _write_pair(client, i2, d2, [4.0, 5.0, 6.0])
+        d1, d2 = (
+            client.channels.create(
+                name=data_name, data_type=sy.DataType.FLOAT64, group=g.key
+            )
+            for g in (g1, g2)
+        )
+        _write(client, d1, [1.0, 2.0, 3.0])
+        _write(client, d2, [4.0, 5.0, 6.0])
         p1, p2 = f"{g1.name}.{data_name}", f"{g2.name}.{data_name}"
         fr = client.read(sy.TimeRange.MAX, [p1, p2])
-        assert fr.channels == [p1, p2, i1.key, i2.key]
-        assert list(fr[i1.key]) == list(fr.time(d1.key))
+        assert fr.channels == [p1, p2]
         with pytest.raises(sy.MultipleFoundError):
-            fr[time_name]
+            fr[data_name]
         df = fr.to_df()
         assert list(df.columns) == [p1, p2]
         assert df.index.name == "time"
@@ -362,13 +313,12 @@ class TestReader:
         """
         name = f"test_{random_name()}"
         g = client.groups.create(f"test_{random_name()}", scope="channel")
-        i1, d1 = _create_group_pair(client, g.key, name)
-        i2 = _create_index(client)
-        d2 = client.channels.create(
-            name=name, data_type=sy.DataType.FLOAT64, index=i2.key
+        d1 = client.channels.create(
+            name=name, data_type=sy.DataType.FLOAT64, group=g.key
         )
-        _write_pair(client, i1, d1, [1.0, 2.0, 3.0])
-        _write_pair(client, i2, d2, [4.0, 5.0, 6.0])
+        d2 = client.channels.create(name=name, data_type=sy.DataType.FLOAT64)
+        _write(client, d1, [1.0, 2.0, 3.0])
+        _write(client, d2, [4.0, 5.0, 6.0])
         path = f"{g.name}.{name}"
         fr = client.read(sy.TimeRange.MAX, [path, name])
         assert list(fr[name]) == [4.0, 5.0, 6.0]
@@ -379,26 +329,11 @@ class TestReader:
 
     def test_read_partial_channel_to_df(self, client: sy.Synnax) -> None:
         """Should leave a cell blank where a channel has no sample at another's time."""
-        idx_ch = _create_index(client)
-        full, partial = client.channels.create(
-            [
-                sy.Channel(
-                    name=f"test_{random_name()}_{i}",
-                    index=idx_ch.key,
-                    data_type=sy.DataType.FLOAT64,
-                )
-                for i in range(2)
-            ]
-        )
+        full = create_stored(client, sy.DataType.FLOAT64)
+        partial = create_stored(client, sy.DataType.FLOAT64)
         stamps = seconds_linspace(1, count=20)
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=[idx_ch.key, full.key]
-        ) as w:
-            w.write({idx_ch.key: stamps, full.key: np.arange(20, dtype=np.float64)})
-            w.commit()
-        with client.open_writer(start=stamps[15], channels=[partial.key]) as w:
-            w.write({partial.key: np.arange(5, dtype=np.float64)})
-            w.commit()
+        full.write(stamps[0], np.arange(20, dtype=np.float64), time=stamps)
+        partial.write(stamps[15], np.arange(5, dtype=np.float64), time=stamps[15:])
         df = client.read(sy.TimeRange.MAX, [full.key, partial.key]).to_df()
         assert list(df.columns) == [full.name, partial.name]
         assert len(df) == 20
@@ -407,67 +342,51 @@ class TestReader:
         assert df[partial.name].dropna().index.tolist() == df.index[15:].tolist()
 
     def test_read_limited_text_to_df(self, client: sy.Synnax) -> None:
-        """Should not index text by time, as a limit reduces only its timestamps."""
-        idx_ch = _create_index(client)
-        text = client.channels.create(
-            name=f"test_{random_name()}_text",
-            index=idx_ch.key,
-            data_type=sy.DataType.STRING,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND, channels=[idx_ch.key, text.key]
-        ) as w:
-            w.write(
-                {
-                    idx_ch.key: seconds_linspace(1, count=10),
-                    text.key: [str(i) for i in range(10)],
-                }
-            )
-            w.commit()
+        """Should index each text at its own time, as a limit does not reduce text."""
+        text = create_stored(client, sy.DataType.STRING)
+        stamps = seconds_linspace(1, count=10)
+        text.write(stamps[0], [str(i) for i in range(10)], time=stamps)
         fr = client.read(
             sy.TimeRange.MAX,
             [text.key],
             reduction=sy.LimitReduction(aggregation="decimate", point_limit=5),
         )
         assert fr.channels == [text.key]
-        assert len(fr.to_df()) == 10
+        df = fr.to_df()
+        assert df[text.name].tolist() == [str(i) for i in range(10)]
+        assert df.index.astype("int64").tolist() == [int(s) for s in stamps]
 
-    def test_read_requested_index_once(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    def test_read_two_clocks_to_df(
+        self, written: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should not read an index again when the read already holds it"""
-        idx_ch, data_ch = written_pair
-        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
-        assert f.channels == [idx_ch.key, data_ch.key]
+        """Should give each of two channels its own time, and join both in one index
+        named time."""
+        other = create_stored(client, sy.DataType.INT64)
+        stamps = [sy.Timestamp(sy.TimeSpan.SECOND * s) for s in (2, 20)]
+        other.write(stamps[0], [7, 8], time=stamps)
+        fr = client.read(sy.TimeRange.MAX, [written.key, other.key])
+        assert fr.channels == [written.key, other.key]
+        assert list(fr.time(written.key)) == list(seconds_linspace(1, count=10))
+        assert list(fr.time(other.key)) == stamps
+        df = fr.to_df()
+        assert df.index.name == "time"
+        seconds = df.index.astype("int64") // 10**9
+        assert seconds.tolist() == [*range(1, 11), 20]
+        assert df[other.name].dropna().tolist() == [7, 8]
+        assert df[written.name].dropna().tolist() == list(range(10))
 
-    def test_read_min_max_leaves_out_index(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
-        """Should not read the index under a min_max reduction"""
-        _, data_ch = written_pair
-        f = client.read(
-            sy.TimeRange.MAX,
-            [data_ch.key],
-            reduction=sy.LimitReduction(aggregation="min_max", point_limit=4),
-        )
-        assert f.channels == [data_ch.key]
-
-    def test_read_strided(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_strided(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should keep every factor-th sample under a stride"""
-        _, data_ch = written_pair
+        data_ch = written
         series = client.read(
             sy.TimeRange.MAX, data_ch.key, reduction=sy.StrideReduction(factor=2)
         )
         assert np.array_equal(series, np.arange(0, 10, 2, dtype=np.float64))
         assert series.series[0].alignment_multiple == 2
 
-    def test_read_limited(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_limited(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should reduce each channel to the point limit with its alignment multiple"""
-        _, data_ch = written_pair
+        data_ch = written
         series = client.read(
             sy.TimeRange.MAX,
             data_ch.key,
@@ -476,40 +395,37 @@ class TestReader:
         assert np.array_equal(series, np.arange(0, 10, 2, dtype=np.float64))
         assert series.series[0].alignment_multiple == 2
 
-    def test_read_min_max_to_df(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_min_max_to_df(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should not index a min_max read by time, because the extremes of a channel
-        do not keep the times of the index samples"""
-        idx_ch, data_ch = written_pair
+        are not at the stamps of their group"""
+        data_ch = written
         fr = client.read(
             sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
+            [data_ch.key],
             reduction=sy.LimitReduction(aggregation="min_max", point_limit=4),
         )
-        assert fr.indexes == {}
+        assert fr.channels == [data_ch.key]
+        assert len(fr.time(data_ch.key)) == len(fr[data_ch.key])
         assert isinstance(fr.to_df().index, pd.RangeIndex)
 
-    def test_read_decimated_to_df(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_decimated_to_df(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should index a decimated read by time"""
-        idx_ch, data_ch = written_pair
+        data_ch = written
         fr = client.read(
             sy.TimeRange.MAX,
-            [idx_ch.key, data_ch.key],
+            [data_ch.key],
             reduction=sy.LimitReduction(aggregation="decimate", point_limit=5),
         )
         assert isinstance(fr.to_df().index, pd.DatetimeIndex)
 
     def test_read_csv_strided(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should write every factor-th row under a stride"""
-        _, data_ch = written_pair
+        data_ch = written
         dest = tmp_path / "out.csv"
         client.read_csv(
             sy.TimeRange.MAX,
@@ -522,12 +438,12 @@ class TestReader:
 
     def test_read_csv(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should write a time column and the channel to a CSV file"""
-        _, data_ch = written_pair
+        data_ch = written
         dest = tmp_path / "out.csv"
         client.read_csv(sy.TimeRange.MAX, data_ch.key, dest=dest)
         lines = dest.read_text().splitlines()
@@ -535,11 +451,9 @@ class TestReader:
         assert lines[1] == "1000000000,0"
         assert len(lines) == 11
 
-    def test_read_time_ranges(
-        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_times_with_data(self, written: sy.Channel, client: sy.Synnax) -> None:
         """Should read the samples of several time ranges in time order"""
-        _, data_ch = written_pair
+        data_ch = written
         s = client.read(
             [
                 sy.TimeRange(7 * sy.TimeSpan.SECOND, 9 * sy.TimeSpan.SECOND),
@@ -552,12 +466,12 @@ class TestReader:
 
     def test_read_csv_time_ranges(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should write one header and the rows of several time ranges"""
-        _, data_ch = written_pair
+        data_ch = written
         dest = tmp_path / "out.csv"
         client.read_csv(
             [
@@ -577,7 +491,6 @@ class TestReader:
 
     def test_read_tdms(self, client: sy.Synnax, tmp_path: pathlib.Path) -> None:
         """Should write every data type so that a TDMS reader recovers each sample"""
-        index = _create_index(client)
         start = 1_700_000_000_123_456_789
         timestamps = [
             start,
@@ -647,29 +560,23 @@ class TestReader:
         data_types = [*numeric, *text, sy.DataType.TIMESTAMP]
         channels = client.channels.create(
             [
-                sy.Channel(
-                    name=f"test_{random_name()}_{dt}", data_type=dt, index=index.key
-                )
+                sy.Channel(name=f"test_{random_name()}_{dt}", data_type=dt)
                 for dt in data_types
             ]
         )
         by_type = {ch.data_type: ch for ch in channels}
-        with client.open_writer(
-            start=start, channels=[index.key, *(ch.key for ch in channels)]
-        ) as w:
-            w.write(
-                {
-                    index.key: sy.Series(timestamps, data_type=sy.DataType.TIMESTAMP),
-                    **{
-                        by_type[dt].key: sy.Series(v, data_type=dt)
-                        for dt, v in numeric.items()
-                    },
-                    **{by_type[dt].key: v for dt, (v, _) in text.items()},
-                    by_type[sy.DataType.TIMESTAMP].key: sy.Series(
-                        stamps, data_type=sy.DataType.TIMESTAMP
-                    ),
-                }
-            )
+        with client.open_writer(start=start, channels=channels) as w:
+            frame: dict[int | str, CrudeSeries] = {
+                "time": sy.Series(timestamps, data_type=sy.DataType.TIMESTAMP),
+                by_type[sy.DataType.TIMESTAMP].key: sy.Series(
+                    stamps, data_type=sy.DataType.TIMESTAMP
+                ),
+            }
+            for dt, v in numeric.items():
+                frame[by_type[dt].key] = sy.Series(v, data_type=dt)
+            for dt, (s, _) in text.items():
+                frame[by_type[dt].key] = s
+            w.write(frame)
             w.commit()
 
         tdms = _read_tdms(client, channels, tmp_path / "out.tdms")
@@ -701,19 +608,16 @@ class TestReader:
         assert _tdms_timestamps(tdms_stamps) == stamps
 
     def test_read_tdms_groups(self, client: sy.Synnax, tmp_path: pathlib.Path) -> None:
-        """Should merge the rows of every index into the time group"""
-        fast_index, slow_index = _create_index(client), _create_index(client)
+        """Should merge the rows of every channel into the time group"""
         fast, slow = client.channels.create(
             [
                 sy.Channel(
                     name=f"test_{random_name()}_fast",
                     data_type=sy.DataType.FLOAT64,
-                    index=fast_index.key,
                 ),
                 sy.Channel(
                     name=f"test_{random_name()}_slow",
                     data_type=sy.DataType.INT32,
-                    index=slow_index.key,
                 ),
             ]
         )
@@ -721,13 +625,8 @@ class TestReader:
             seconds_linspace(1, count=10),
             seconds_linspace(2, count=3),
         )
-        for index, ch, times, values in (
-            (fast_index, fast, fast_times, np.arange(10, dtype=np.float64)),
-            (slow_index, slow, slow_times, np.array([-1, 0, 1], dtype=np.int32)),
-        ):
-            with client.open_writer(start=times[0], channels=[index.key, ch.key]) as w:
-                w.write({index.key: times, ch.key: values})
-                w.commit()
+        fast.write(fast_times[0], np.arange(10, dtype=np.float64), time=fast_times)
+        slow.write(slow_times[0], np.array([-1, 0, 1], dtype=np.int32), time=slow_times)
 
         tdms = _read_tdms(client, [fast, slow], tmp_path / "out.tdms")
 
@@ -748,26 +647,23 @@ class TestReader:
     ) -> None:
         """Should pair the samples of channels that start late with their
         timestamps"""
-        index = _create_index(client)
         full, late_float, late_int = client.channels.create(
             [
-                sy.Channel(
-                    name=f"test_{random_name()}_{dt}", data_type=dt, index=index.key
-                )
+                sy.Channel(name=f"test_{random_name()}_{dt}", data_type=dt)
                 for dt in (sy.DataType.FLOAT64, sy.DataType.FLOAT32, sy.DataType.INT32)
             ]
         )
         times = seconds_linspace(1, count=6)
-        with client.open_writer(start=times[0], channels=[index.key, full.key]) as w:
-            w.write({index.key: times[:3], full.key: np.arange(3, dtype=np.float64)})
+        with client.open_writer(start=times[0], channels=full.key) as w:
+            w.write({"time": times[:3], full.key: np.arange(3, dtype=np.float64)})
             w.commit()
         with client.open_writer(
             start=times[3],
-            channels=[index.key, full.key, late_float.key, late_int.key],
+            channels=[full.key, late_float.key, late_int.key],
         ) as w:
             w.write(
                 {
-                    index.key: times[3:],
+                    "time": times[3:],
                     full.key: np.arange(3, 6, dtype=np.float64),
                     late_float.key: np.array([3, 4, 5], dtype=np.float32),
                     late_int.key: np.array([-3, -4, -5], dtype=np.int32),
@@ -795,21 +691,21 @@ class TestReader:
 
     def test_read_tdms_segments(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should write a large read as a chain of segments"""
-        index, data = indexed_pair
+        data = stored_channel
         timestamps = np.arange(150_000, dtype=np.int64) * 1_000_007 + 10**18
         values = np.random.default_rng(0).standard_normal(150_000)
         for part in np.array_split(np.arange(150_000), 3):
             with client.open_writer(
-                start=int(timestamps[part[0]]), channels=[index.key, data.key]
+                start=int(timestamps[part[0]]), channels=data.key
             ) as w:
                 w.write(
                     {
-                        index.key: sy.Series(
+                        "time": sy.Series(
                             timestamps[part], data_type=sy.DataType.TIMESTAMP
                         ),
                         data.key: values[part],
@@ -827,12 +723,12 @@ class TestReader:
 
     def test_read_tdms_downsampled(
         self,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should keep one sample of the channel and its time in every factor"""
-        _, data = written_pair
+        data = written
         tdms = _read_tdms(
             client, [data], tmp_path / "out.tdms", sy.StrideReduction(factor=2)
         )
@@ -846,12 +742,12 @@ class TestReader:
 
     def test_read_tdms_empty(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         client: sy.Synnax,
         tmp_path: pathlib.Path,
     ) -> None:
         """Should declare the time and the channel when the range holds no samples"""
-        _, data = indexed_pair
+        data = stored_channel
         dest = tmp_path / "out.tdms"
         tdms = _read_tdms(client, [data], dest)
         assert _tdms_segment_count(dest.read_bytes()) == 1
@@ -860,41 +756,82 @@ class TestReader:
         assert [c.name for c in channels] == ["time", data.name]
         assert [len(c) for c in channels] == [0, 0]
 
-    def test_read_empty(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_read_empty(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should return no samples when the channel has no data in the range"""
-        _, data_ch = indexed_pair
+        data_ch = stored_channel
         assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
 
     def test_read_empty_list(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+        self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
         """Should return an empty series for a listed channel with no data"""
-        _, data_ch = indexed_pair
+        data_ch = stored_channel
         f = client.read(sy.TimeRange.MAX, [data_ch.key])
         assert len(f[data_ch.key]) == 0
 
 
-def _create_group_pair(
-    client: sy.Synnax, group: uuid.UUID, name: str, time_name: str | None = None
-) -> tuple[sy.Channel, sy.Channel]:
-    idx_ch = client.channels.create(
-        name=time_name or f"test_{random_name()}_time",
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        group=group,
+def _write(client: sy.Synnax, ch: sy.Channel, data: list[float]) -> None:
+    client.write(
+        1 * sy.TimeSpan.SECOND,
+        {"time": seconds_linspace(1, count=len(data)), ch.key: data},
     )
-    data_ch = client.channels.create(
-        name=name, data_type=sy.DataType.FLOAT64, index=idx_ch.key, group=group
-    )
-    return idx_ch, data_ch
 
 
-def _write_pair(
-    client: sy.Synnax, idx_ch: sy.Channel, data_ch: sy.Channel, data: list[float]
-) -> None:
-    with client.open_writer(
-        start=1 * sy.TimeSpan.SECOND, channels=[idx_ch.key, data_ch.key]
-    ) as w:
-        w.write({idx_ch.key: seconds_linspace(1, count=len(data)), data_ch.key: data})
+@pytest.mark.framer
+@pytest.mark.access
+class TestTimeAccess:
+    """Reads by a caller that may read a calculation and its input alone."""
+
+    @pytest.fixture
+    def calculated(self, client: sy.Synnax) -> tuple[sy.Channel, sy.Channel, sy.Synnax]:
+        """The input, the calculation, and the client of the caller."""
+        data = create_stored(client, sy.DataType.FLOAT64)
+        calc = client.channels.retrieve(
+            client.calculations.create(
+                name=f"test_{random_name()}", expression=f"return {data.name} * 2"
+            ).output
+        )
+        _write(client, data, [0, 1, 2, 3, 4])
+        role = client.access.roles.create(sy.Role(name=f"time_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="calculation",
+                objects=[
+                    r
+                    for ch in (data, calc)
+                    for r in (
+                        ch.resource_id,
+                        sy.resource.ID(type="framer", key=str(ch.key)),
+                    )
+                ],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        return data, calc, create_user_client(client, role.key)[1]
+
+    def test_read(self, calculated: tuple[sy.Channel, sy.Channel, sy.Synnax]) -> None:
+        """Should read the samples of a calculation with their time."""
+        _, calc, caller = calculated
+        fr = caller.read(sy.TimeRange.MAX, [calc.key])
+        assert list(fr[calc.key]) == [0, 2, 4, 6, 8]
+        assert list(fr.time(calc.key)) == list(seconds_linspace(1, count=5))
+        assert isinstance(fr.to_df().index, pd.DatetimeIndex)
+
+    def test_stream(
+        self,
+        calculated: tuple[sy.Channel, sy.Channel, sy.Synnax],
+        client: sy.Synnax,
+    ) -> None:
+        """Should stream the samples of a calculation with their time."""
+        data, calc, caller = calculated
+        stamp = sy.Timestamp.now()
+        with (
+            caller.open_streamer([calc.key]) as streamer,
+            client.open_writer(stamp, data.key) as w,
+        ):
+            w.write({"time": stamp, data.key: 3.0})
+            live = streamer.read(timeout=20)
+        assert live is not None
+        assert list(live[calc.key]) == [6]
+        assert list(live.time(calc.key)) == [stamp]

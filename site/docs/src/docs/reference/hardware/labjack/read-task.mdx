@@ -35,6 +35,10 @@ A task streams: the device samples the inputs on its own clock. A T7 task with
 thermocouple channels polls instead: the Driver reads one sample of each channel at a
 time, on its own clock. See [timing](/reference/hardware/tasks#timing).
 
+When a T7 restarts during a polling task, the Driver sends the channel settings to it
+again. The Driver writes no value for the samples that it read without those settings.
+This needs T7 firmware 1.0071 or later.
+
 A T8 task with thermocouple channels samples at 250 Hz or less. It needs T8 firmware
 1.0038 or later and LJM 1.2304 or later.
 
@@ -64,10 +68,8 @@ Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` t
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `lj1`, the channel
-for `AIN0` is `lj1_AIN0`. The new channels use the index channel of the input channels
-that the device already has. When there is none, the Console creates the index channel
-`lj1_time`. To use a different name, enter it in the channel list before you start the
-task.
+for `AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before
+you start the task.
 
 <Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
 
@@ -81,15 +83,8 @@ import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-time = client.channels.create(
-    name="lj1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="lj1_AIN0", index=time.key, data_type=sy.DataType.FLOAT32
-)
-switch = client.channels.create(
-    name="lj1_DIO4", index=time.key, data_type=sy.DataType.UINT8
-)
+pressure = client.channels.create(name="lj1_AIN0", data_type=sy.DataType.FLOAT32)
+switch = client.channels.create(name="lj1_DIO4", data_type=sy.DataType.UINT8)
 
 task = labjack.ReadTask(
     name="Test stand inputs",
@@ -117,14 +112,8 @@ TypeScript does not create channels. Create them first.
 import { labjack } from "@synnaxlabs/client";
 
 const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
-const time = await client.channels.create({
-  name: "lj1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "lj1_AIN0",
-  index: time.key,
   dataType: "float32",
 });
 
@@ -274,6 +263,22 @@ value for a skipped sample.
 <Problem.Fix>
 
 Lower the **Sample rate**, or check the USB cable or the network.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Device restarted"}>
+<Problem.Cause>
+
+The T7 of a polling task restarted, for example after a power loss, and lost its channel
+settings. The Driver sent the settings again, and the task continues to record data. The
+warning shows until the task stops, while the task has no other warning.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the power supply and the cable of the device. To clear the warning, stop the task
+and start it again.
 
 </Problem.Fix>
 </Problem.Item>

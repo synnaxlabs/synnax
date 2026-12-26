@@ -62,6 +62,47 @@
   window, never saved with the plot. A setting saved with the plot goes in the toolbar,
   even when it changes what the plot shows, such as the time mode.
 
+## Sparklines
+
+- A sparkline is a setting of a value, never a component of its own. It draws the recent
+  samples of the value's channel, by default the last 2 min, with no axis, no time
+  labels, and no hover. A person who needs those opens a line plot.
+- The number stays fixed: a new sample never moves it, and it draws over the line. With
+  overlay off, the line takes the free space beside, above, or below the number. With no
+  free space, it draws behind the number, lighter.
+- The line is the average, 1.25 px in primary blue, over a pale band from the least to
+  the greatest sample, so a spike of one sample shows. A 2 px dot marks the newest
+  sample of a line that ends inside its cell.
+- The scale is automatic and has no setting. Noise fills at most a quarter of the
+  height, and a move below the last digit of the number stays flat.
+- Extra channels are gray lines under the line of the value, on the same scale.
+- A redline tints its zones behind the line at 22%. It reaches the scale only when its
+  threshold is near the line.
+- A line ends at the newest sample, not at the clock. It breaks where the channel has no
+  samples, and dims to 40% when the number goes stale.
+
+## Video view
+
+- A live picture has no sign. A sign to the left of the buttons shows only while the
+  picture is late ("No new picture for 2s"), or paused with nothing recorded ("Paused 2s
+  ago"), and stays when the pointer leaves. A late picture also dims. Rejected: a "Live"
+  sign, because it says only that nothing is wrong, and "Live" as the pause button,
+  because in other players a click on it returns to live.
+- When the channel holds stored video, a time strip sits under the picture: the time
+  that is recorded, the ranges of a line plot over it, and its ticks. Rejected: a strip
+  over the picture, which hides part of it, and a drag on the picture with no strip,
+  which shows nobody where the recordings are.
+- A pause keeps the picture, and play goes on from it. "Live" shows only while the view
+  is not live.
+- The sign of a recorded picture is its time: whole seconds while it plays, milliseconds
+  while it is paused. In a gap it adds "Not recorded, picture from 14s before", and the
+  picture dims. An old picture never looks current.
+- A tile under 480px wide hides the speed and the step buttons. The arrow keys still
+  step.
+- The sign has an l2 background and an l7 border, so it reads over any picture.
+- The pause button keeps the corner, so it does not move when the text of the sign
+  changes.
+
 ## Plot range select
 
 - The dialog opens above the field. The Live row holds one chip per preset and an Off

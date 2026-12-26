@@ -13,6 +13,7 @@ import type { record } from "@synnaxlabs/x";
 import { useSelector } from "react-redux";
 
 import {
+  type Position,
   SLICE_NAME,
   type SliceState,
   type State,
@@ -41,21 +42,26 @@ const selectEditable = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectEditable = createSelector(selectEditable);
 
-const selectHideIndicators = (params: KeyedSelectorParams): boolean =>
-  selectState(params).hideIndicators;
+const selectIndicatorsVisible = (params: KeyedSelectorParams): boolean =>
+  selectState(params).indicatorsVisible;
 
-export const useSelectHideIndicators = createSelector(selectHideIndicators);
+export const useSelectIndicatorsVisible = createSelector(selectIndicatorsVisible);
 
-const selectCentered = (params: KeyedSelectorParams): boolean =>
-  selectState(params).centered;
+const selectPosition = (params: KeyedSelectorParams): Position =>
+  selectState(params).position;
 
-export const useSelectCentered = createSelector(selectCentered);
+export const useSelectPosition = createSelector(selectPosition);
 
 const selectPropertiesTab = (
   params: KeyedSelectorParams,
 ): Properties.TabKey | undefined => selectState(params).propertiesTab;
 
 export const useSelectPropertiesTab = createSelector(selectPropertiesTab);
+
+const selectControlIsAcquired = (params: KeyedSelectorParams): boolean =>
+  selectState(params).controlStatus === "acquired";
+
+export const useSelectControlIsAcquired = createSelector(selectControlIsAcquired);
 
 const selectSelectedCellKeys = (params: KeyedSelectorParams): string[] =>
   selectState(params).selectedCells;

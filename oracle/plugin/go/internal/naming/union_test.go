@@ -19,7 +19,7 @@ import (
 
 var _ = Describe("UnionTagMethod", func() {
 	It("Should name the tag method after the discriminator", func() {
-		Expect(MustBeOk(naming.UnionTagMethod(
+		Expect(MustBeOK(naming.UnionTagMethod(
 			resolution.UnionForm{Discriminator: "type"},
 		))).To(Equal("Type"))
 	})

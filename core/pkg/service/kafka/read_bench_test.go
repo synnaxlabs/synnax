@@ -38,11 +38,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -200,13 +197,12 @@ var _ = Describe("Read task benchmark", Serial, func() {
 			b := MustSucceed(json.Marshal(res))
 			GinkgoWriter.Printf("BENCH %s\n", b)
 			if out := os.Getenv("KAFKA_BENCH_OUT"); out != "" {
-				f := MustSucceed(
-					os.OpenFile(
-						filepath.Clean(out),
-						os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-						0o644,
-					),
-				)
+				root := MustOpen(os.OpenRoot(filepath.Dir(out)))
+				f := MustSucceed(root.OpenFile(
+					filepath.Base(out),
+					os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+					0o644,
+				))
 				MustSucceed(f.Write(append(b, '\n')))
 				Expect(f.Close()).To(Succeed())
 			}
@@ -268,11 +264,10 @@ func benchEntries() []TableEntry {
 	return entries
 }
 
-// benchGroup is one record key's channels: an index and its data channels.
+// benchGroup is the channels of one record key, which share one time.
 type benchGroup struct {
-	key   string
-	index channel.Channel
-	data  []channel.Channel
+	key  string
+	data []channel.Channel
 	// first is the position of this group's first channel among all channels.
 	first int
 }
@@ -280,53 +275,23 @@ type benchGroup struct {
 func createBenchGroups(ctx context.Context, sc benchScenario) []benchGroup {
 	GinkgoHelper()
 	suffix := strconv.Itoa(int(time.Now().UnixNano() % 1e9))
-	newIndex := func(name string) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: name, DataType: telem.TimestampT, IsIndex: true}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
-	}
-	newData := func(name string, idx channel.Channel) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:       name,
-			DataType:   telem.Float64T,
-			LocalIndex: idx.LocalKey,
+	data := make([]channel.Channel, sc.channels)
+	for i := range data {
+		data[i] = channel.Channel{
+			Name:     fmt.Sprintf("bench_%s_%d", suffix, i),
+			DataType: telem.Float64T,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		return ch
 	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &data)
+	})).To(Succeed())
 	if sc.shape == wide {
-		idx := newIndex("bench_idx_" + suffix)
-		g := benchGroup{key: "tick", index: idx}
-		data := make([]channel.Channel, sc.channels)
-		for i := range data {
-			data[i] = channel.Channel{
-				Name:       fmt.Sprintf("bench_%s_%d", suffix, i),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
-			}
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).CreateMany(ctx, &data)
-		})).To(Succeed())
-		g.data = data
-		return []benchGroup{g}
+		return []benchGroup{{key: "tick", data: data}}
 	}
-	groups := make([]benchGroup, sc.channels)
+	groups := make([]benchGroup, len(data))
 	for i := range groups {
-		idx := newIndex(fmt.Sprintf("bench_idx_%s_%d", suffix, i))
 		groups[i] = benchGroup{
-			key:   fmt.Sprintf("ch_%d", i),
-			index: idx,
-			data: []channel.Channel{
-				newData(fmt.Sprintf("bench_%s_%d", suffix, i), idx),
-			},
-			first: i,
+			key: fmt.Sprintf("ch_%d", i), data: data[i : i+1], first: i,
 		}
 	}
 	return groups
@@ -341,19 +306,15 @@ func benchRecords(
 	messages := make([]icd.Message, len(groups))
 	reads := make([]icd.ReadMessage, len(groups))
 	for gi, g := range groups {
-		var (
-			fields   []icd.JSONField
-			channels []channel.Channel
-		)
+		var fields []icd.JSONField
 		if !sc.kafkaTime {
 			fields = append(fields, jsonField(
 				"ts",
 				"/ts",
 				icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
 			))
-			channels = append(channels, g.index)
 		}
-		for i, ch := range g.data {
+		for i := range g.data {
 			ptr := "/value"
 			if sc.shape == wide {
 				ptr = "/c" + strconv.Itoa(i)
@@ -362,10 +323,9 @@ func benchRecords(
 				fields,
 				jsonField("f"+strconv.Itoa(i), ptr, icd.FloatJSONField{}),
 			)
-			channels = append(channels, ch)
 		}
 		messages[gi] = jsonMessage(fmt.Sprintf("r%d", gi), nil, fields...)
-		reads[gi] = read(messages[gi], channels...)
+		reads[gi] = read(messages[gi], g.data...)
 	}
 	ic := createICD(ctx, messages...)
 	recs := make([]kafka.ReadRecord, len(groups))
@@ -396,7 +356,12 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	if !sc.backlog {
 		startTask()
 	}
-	outlet, isIndex, closeRequests := openBenchStreamer(ctx, groups)
+	// The first channel of each group stands for the group.
+	streamed := make(set.Set[channel.Key], len(groups))
+	for _, g := range groups {
+		streamed.Add(g.data[0].Key())
+	}
+	outlet, closeRequests := openStreamer(ctx, streamed.Slice()...)
 
 	var (
 		ll       latencyLog
@@ -406,7 +371,7 @@ func runBench(ctx SpecContext, sc benchScenario) benchResult {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ll.collect(outlet, isIndex, &received, &t0)
+		ll.collect(outlet, streamed, &received, &t0)
 	}()
 
 	ticks := int(sc.duration.Seconds() * float64(sc.rate))
@@ -536,36 +501,6 @@ func configureBenchTask(
 	return t, startTask
 }
 
-// openBenchStreamer streams the index channels of groups. It returns the responses, the
-// set of streamed keys, and a function that closes the requests.
-func openBenchStreamer(
-	ctx context.Context,
-	groups []benchGroup,
-) (<-chan framer.StreamerResponse, set.Set[channel.Key], func()) {
-	GinkgoHelper()
-	streamKeys := make(channel.Keys, 0, len(groups))
-	isIndex := make(set.Set[channel.Key])
-	for _, g := range groups {
-		streamKeys = append(streamKeys, g.index.Key())
-		isIndex.Add(g.index.Key())
-	}
-	streamer := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
-		Keys:        streamKeys,
-		SendOpenAck: true,
-	}))
-	sCtx, cancel := signal.Isolated()
-	requests, responses := confluencetestutil.Attach(streamer, 1000)
-	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	// A streamer left open blocks the relay's close at suite teardown.
-	DeferCleanup(func() {
-		requests.Close()
-		cancel()
-		Expect(sCtx.Wait()).To(Or(Succeed(), MatchError(context.Canceled)))
-	})
-	Eventually(responses.Outlet()).Should(Receive())
-	return responses.Outlet(), isIndex, requests.Close
-}
-
 // benchMeasure measures the CPU time and allocations of a scenario.
 type benchMeasure struct {
 	profile   *benchProfile
@@ -591,9 +526,9 @@ func (m *benchMeasure) end() (elapsed, cpu time.Duration, alloc uint64) {
 	return elapsed, cpu, msAfter.TotalAlloc - m.msBefore.TotalAlloc
 }
 
-// checkStored compares the stored index and data channels of each group to what was
-// produced, records the mismatches and stamp errors in res, and returns the intervals
-// between stored index stamps in milliseconds.
+// checkStored compares the stored samples and times of each group to what was produced,
+// records the mismatches and stamp errors in res, and returns the intervals between
+// stored times in milliseconds.
 func checkStored(
 	ctx context.Context,
 	sc benchScenario,
@@ -605,11 +540,7 @@ func checkStored(
 	GinkgoHelper()
 	var stampErrs, intervals []float64
 	for gi, g := range groups {
-		idx := stored(ctx, g.index.Key())
-		got := make([]telem.TimeStamp, idx.Len())
-		for i := range got {
-			got[i] = idx.ValueAt[telem.TimeStamp](i)
-		}
+		got := storedTimes(ctx, g.data[0].Key())
 		want := produced[gi]
 		if n := int64(len(got)) - int64(len(want)); n > 0 {
 			res.Extra += n
@@ -648,13 +579,13 @@ func checkStoredValues(
 	GinkgoHelper()
 	for ci, ch := range g.data {
 		s := stored(ctx, ch.Key())
-		chIndex := g.first + ci
+		position := g.first + ci
 		if sc.shape == wide {
-			chIndex = ci
+			position = ci
 		}
 		for k := range min(int(s.Len()), ticks) {
 			if math.Float64bits(s.ValueAt[float64](k)) !=
-				math.Float64bits(benchValue(chIndex, k)) {
+				math.Float64bits(benchValue(position, k)) {
 				res.ValueMismatches++
 			}
 		}
@@ -777,11 +708,12 @@ func (bp *benchProducer) produceTicks(
 	}
 }
 
-// collect records the latency of each index sample in the streamer responses, and adds
-// the count of each index series to received. t0 is when production started.
+// collect records the latency of each sample of the streamed channels in the streamer
+// responses, and adds the count of each series to received. t0 is when production
+// started.
 func (l *latencyLog) collect(
 	responses <-chan framer.StreamerResponse,
-	isIndex set.Set[channel.Key],
+	streamed set.Set[channel.Key],
 	received *atomic.Int64,
 	t0 *time.Time,
 ) {
@@ -789,16 +721,19 @@ func (l *latencyLog) collect(
 		now := telem.Now()
 		since := time.Since(*t0)
 		l.mu.Lock()
-		for key, s := range res.Frame.Entries() {
-			if !isIndex.Contains(key) {
+		for i, key := range res.Frame.RawKeys() {
+			if !streamed.Contains(key) || res.Frame.ShouldExcludeRaw(i) {
 				continue
 			}
-			for i := range int(s.Len()) {
-				ts := s.ValueAt[telem.TimeStamp](i)
+			times, ok := res.Frame.Time(i)
+			if !ok {
+				continue
+			}
+			for _, ts := range times.Unmarshal[telem.TimeStamp]() {
 				l.lat = append(l.lat, float64(now-ts)/1e6)
 				l.seen = append(l.seen, since)
 			}
-			received.Add(s.Len())
+			received.Add(times.Len())
 		}
 		l.mu.Unlock()
 	}

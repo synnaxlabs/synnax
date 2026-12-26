@@ -12,7 +12,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
@@ -29,9 +28,7 @@ import {
   useForm,
 } from "@/feature/can/bus/queries";
 import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
-import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 
 const beforeValidate = ({
   get,
@@ -84,81 +81,50 @@ const FDFields = (): ReactElement => {
   );
 };
 
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "CAN",
+  initialValues: INITIAL_VALUES,
+  beforeValidate,
+});
+
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeValidate,
-    afterSave: ({ get }) => {
-      if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "CAN",
-    rack: rackKey,
-  });
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.CAN />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.CAN />}
+      header={HEADER}
+      namePlaceholder="Bus name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
+    >
+      <Form.Section title="Interface">
+        <Flex.Box x>
+          <InterfaceField blocked={result.reason} />
+          <BackendField path={formPath.adapter.backend} />
+        </Flex.Box>
+        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+      </Form.Section>
+      <Form.Section title="Bus">
+        <Flex.Box x>
+          <Form.NumericField
+            path={formPath.bitrate}
+            label="Bitrate"
+            padHelpText={false}
+            inputProps={BITRATE_INPUT_PROPS}
           />
-          <Form.Sections>
-            <Form.Section title="Interface">
-              <Flex.Box x>
-                <InterfaceField blocked={reason} />
-                <BackendField path={formPath.adapter.backend} />
-              </Flex.Box>
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Bus">
-              <Flex.Box x>
-                <Form.NumericField
-                  path={formPath.bitrate}
-                  label="Bitrate"
-                  padHelpText={false}
-                  inputProps={BITRATE_INPUT_PROPS}
-                />
-                <Form.CheckboxField
-                  path={formPath.listenOnly}
-                  label="Listen only"
-                  padHelpText={false}
-                />
-              </Flex.Box>
-              <FDFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+          <Form.CheckboxField
+            path={formPath.listenOnly}
+            label="Listen only"
+            padHelpText={false}
+          />
+        </Flex.Box>
+        <FDFields />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
@@ -168,14 +134,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 );
 
 const HEADER = ["Device", "Connect", "CAN bus"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Bus name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 

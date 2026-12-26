@@ -51,7 +51,7 @@ var _ = Describe("DanglingMigration", func() {
 		}))
 		const kept, cleared channel.Key = 1<<20 | 3, 1<<20 | 4
 		row := table.Row{Key: "r0", Size: 30}
-		tbl := table.Table{Key: uuid.New(), Name: "imported"}
+		tbl := defaults.Fill(table.Table{Key: uuid.New(), Name: "imported"})
 		for i, k := range []channel.Key{kept, cleared} {
 			tbl.Columns = append(tbl.Columns, table.Column{
 				Key:  []string{"c0", "c1"}[i],
@@ -60,7 +60,7 @@ var _ = Describe("DanglingMigration", func() {
 			row.Cells = append(row.Cells, table.Cell{
 				Key: []string{"cell_0", "cell_1"}[i],
 				Config: defaults.Fill(table.CellConfig{
-					Variant: table.ValueCellConfig{Channel: k},
+					Variant: table.ReadoutCellConfig{Channel: k},
 				}),
 			})
 		}
@@ -82,7 +82,7 @@ var _ = Describe("DanglingMigration", func() {
 			Exec(ctx, fresh)).To(Succeed())
 		channels := make([]channel.Key, len(got.Rows[0].Cells))
 		for i, cell := range got.Rows[0].Cells {
-			value, ok := cell.Config.Variant.(table.ValueCellConfig)
+			value, ok := cell.Config.Variant.(table.ReadoutCellConfig)
 			Expect(ok).To(BeTrue())
 			channels[i] = value.Channel
 		}

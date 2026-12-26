@@ -25,6 +25,7 @@ import {
   createAsyncSynnaxWrapper,
   expectMultiple,
   expectMultipleRename,
+  expectRename,
   renderHookSuspended,
 } from "@/testutil";
 
@@ -201,28 +202,7 @@ describe("lineplot queries", () => {
         name: "original_name",
       });
 
-      const { result } = await renderHookSuspended(
-        () => {
-          const retrieve = LinePlot.use({ key: plot.key });
-          const rename = LinePlot.useRename();
-          return { retrieve, rename };
-        },
-        { wrapper },
-      );
-
-      await waitFor(() => expect(result.current.retrieve).not.toBeNull());
-      expect(result.current.retrieve?.name).toEqual("original_name");
-
-      await act(async () => {
-        await result.current.rename.updateAsync({
-          key: plot.key,
-          name: "renamed_plot",
-        });
-      });
-
-      await waitFor(() =>
-        expect(result.current.retrieve?.name).toEqual("renamed_plot"),
-      );
+      await expectRename(LinePlot, wrapper, plot.key, "original_name", "renamed_plot");
       const retrieved = await client.lineplots.retrieve(plot.key);
       expect(retrieved.name).toEqual("renamed_plot");
     });
@@ -1093,15 +1073,9 @@ describe("lineplot queries", () => {
 
     it("useXAxis returns the value kind of a non-timestamp channel", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lp_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const data = await client.channels.create({
         name: `lp_data_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -1574,20 +1548,13 @@ describe("lineplot queries", () => {
 
     it("useLine keeps a stable reference when a different line changes", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lnstab_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const chA = await client.channels.create({
         name: `lnstab_a_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const chB = await client.channels.create({
         name: `lnstab_b_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const lineA = lineplotClient.lineKey(created.key, {

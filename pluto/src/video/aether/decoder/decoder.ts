@@ -25,6 +25,14 @@ export interface Props {
    * then waits for the next keyframe.
    */
   onError: (error: Error, unsupported?: VideoCodec) => void;
+  /** Called each time that fewer samples wait to decode. */
+  onDequeue?: () => void;
+  /**
+   * Whether each picture comes as soon as its sample decodes, as live video needs.
+   * Without it, a decoder can work on several samples at a time, and gives the last of
+   * them on a flush.
+   */
+  lowLatency?: boolean;
 }
 
 /**
@@ -86,6 +94,20 @@ export class Decoder {
     }
   }
 
+  /**
+   * Waits until each sample before it gave its picture. The next sample must be a
+   * keyframe. An error in a sample goes to onError only.
+   */
+  async flush(): Promise<void> {
+    try {
+      await this.decoder?.flush();
+    } catch (e) {
+      // A decoder that fails or closes also rejects its flush.
+      if (this.decoder != null && this.decoder.state !== "closed")
+        throw errors.fromUnknown(e);
+    }
+  }
+
   /** Releases the WebCodecs decoder. Later samples do nothing. */
   close(): void {
     this.closed = true;
@@ -95,6 +117,7 @@ export class Decoder {
   private release(): void {
     if (this.decoder != null && this.decoder.state !== "closed") this.decoder.close();
     this.decoder = null;
+    this.props.onDequeue?.();
   }
 
   // With no description in its config, the decoder reads Annex B, and takes a new size
@@ -121,9 +144,13 @@ export class Decoder {
         void this.report(e, config, sample.codec);
       },
     });
+    decoder.ondequeue = () => this.props.onDequeue?.();
     this.decoder = decoder;
     this.config = config;
-    decoder.configure({ codec: config, optimizeForLatency: true });
+    decoder.configure({
+      codec: config,
+      optimizeForLatency: this.props.lowLatency ?? false,
+    });
   }
 
   // Browsers give different errors for a codec that they do not play, so this asks.

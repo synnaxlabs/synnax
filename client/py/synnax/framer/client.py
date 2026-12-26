@@ -40,6 +40,7 @@ from synnax.framer.frame import (
 from synnax.framer.iterator import AUTO_SPAN, AsyncIterator, Iterator
 from synnax.framer.reader import Reader
 from synnax.framer.streamer import AsyncStreamer, Streamer
+from synnax.framer.times_with_data import times_with_data
 from synnax.framer.writer import (
     AsyncWriter,
     CrudeWriterMode,
@@ -49,6 +50,7 @@ from synnax.framer.writer import (
 )
 from synnax.telem import (
     CrudeSeries,
+    CrudeTimeRange,
     CrudeTimeSpan,
     CrudeTimestamp,
     MultiSeries,
@@ -142,11 +144,10 @@ class Client:
         """Opens a new writer on the given channels.
 
         :param start: Sets where the time range that the writer claims begins. The claim
-        keeps late data and deletes of other callers out. With no start, the writer
-        claims no time until its first write, in every mode. A writer fails to open when
-        stored data on any of its channels holds start. A writer that writes data
-        channels without their index needs a start, and it must be a sample of that
-        index.
+        keeps late data of other callers out, and that of a writer that only persists
+        also keeps their deletes out. With no start, the writer claims no time until its
+        first write, in every mode. A writer fails to open when stored data on any of
+        its channels holds start.
         :param channels: The channels to write to. This can be a single channel name, a
         list of channel names, a single channel key, or a list of channel keys.
         :param authorities: The control authority to set for each channel on the writer.
@@ -173,18 +174,21 @@ class Client:
         :param auto_index_persist_interval: interval at which commits to the index will
         be persisted. To persist every commit to guarantee minimal loss of data, set
         auto_index_persist_interval to TimeSpan(-1).
-        :param time_groups: The channels that share their times. Each item is one group,
-        and each stored data channel with no index channel is in exactly one group. A
-        write holds all or none of the channels of a group. A channel with an index
-        channel that is in no group takes the times of its index channel. Without it,
-        the channels that have one index channel share their times. The channels with no
-        index channel then also share one time, and a write can hold some of them.
+        :param time_groups: The channels that share their times, as a list of groups.
+        Each data channel is in one group, and a write holds all or none of the channels
+        of a group. Without `time_groups`, all the channels of the writer share one
+        time, and a write can hold some of them.
         :param arrival_timed: When True, the Core stamps the samples when a write
         arrives, so a write holds no time. The first sample of a write gets the time of
         its arrival, and each later sample is 1 nanosecond after the one before it. The
         stamps of a writer always increase.
-        :param time_of: A stored channel whose stamps the samples take, in order, from
-        start. Use it to add data to times that are already stored.
+        :param time_of: A stored channel that already holds a sample at the time of each
+        sample of the writer. Use it to add results to stored data. A write still gives
+        the time of each sample, as frame.time(channel) returns it, and fails when
+        time_of has no stored sample at one of them. While the disk of the Core is full,
+        a write fails with a DiskFullError.
+        :raises ValidationError: If channels or time_groups names "time", which holds
+        the time of a write. Open the writer on the key of a channel named "time".
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")
@@ -289,7 +293,8 @@ class Client:
         :param channels: A list of channel keys to iterator over.
         :param tr: A time range to iterate over.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
@@ -307,7 +312,10 @@ class Client:
         *,
         untimed: bool,
     ) -> Iterator:
-        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        adapter = ReadFrameAdapter(
+            self._channels,
+            reduction=reduction,
+        )
         adapter.update(channels)
         return Iterator(
             tr=tr,
@@ -335,14 +343,18 @@ class Client:
             name, a list of channel names, a single channel key, or a list of channel
             keys.
         :param chunk_size: The number of samples to read in a chunk with AUTO_SPAN.
-            Defaults to 100000.
+            Defaults to 100000. A chunk of all channels over 256 MiB fails, so use a
+            smaller number for a read of many channels.
         :param reduction: How the Core reduces the samples of each channel. A
             StrideReduction keeps every factor-th sample. A LimitReduction reduces each
             channel to about point_limit points. Defaults to keeping every sample.
         :returns: An AsyncIterator over the given channels within the provided time
             range. See the AsyncIterator documentation for more.
         """
-        adapter = ReadFrameAdapter(self._channels, reduction=reduction)
+        adapter = ReadFrameAdapter(
+            self._channels,
+            reduction=reduction,
+        )
         # The channel retrieve is a blocking request, so it runs off the event loop.
         await asyncio.to_thread(adapter.update, channels)
         i = AsyncIterator(
@@ -415,6 +427,8 @@ class Client:
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
+        :raises DiskFullError: If the disk of the Core is full. Write the samples again
+        later.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
         if time is not None:
@@ -489,23 +503,42 @@ class Client:
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
         channel to about point_limit points. Defaults to keeping every sample.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
-        a sequence with one item. A Frame also holds the index channels that channels
-        leaves out, after the requested channels. A calculated channel has no index
-        channel: get its times with time, as in ``frame.time("temp_f")``. A channel with
-        no data in the time range gives an empty series.
+        a sequence with one item. A Frame holds the time of each channel: get it with
+        time, as in ``frame.time("temperature")``. A channel with no data in the time
+        range gives an empty series.
         """
         single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(
             tr,
             channels,
             reduction=reduction,
-            timestamps_included=not single,
             untimed=single,
         )
         if not isinstance(channels, (channel.Key, str)):
             return frame
         # A read of one channel holds only its series, however the lookup keyed them.
         return MultiSeries(frame.series)
+
+    def times_with_data(
+        self,
+        tr: CrudeTimeRange,
+        channel: channel.Key | str,
+    ) -> list[TimeRange]:
+        """Reads when a channel holds stored samples, and none of the samples. A new
+        time range starts where the storage of the channel was interrupted: a new writer
+        opened, a device went offline, or a delete took samples. A pause inside one
+        recording does not start one.
+
+        :param tr: The time range to look in.
+        :param channel: The key or name of the channel.
+        :returns: The time ranges in time order, cut to tr, with none that overlap or
+        touch. It is empty when the channel stores nothing in tr.
+        :raises NotFoundError: If the channel does not exist.
+        :raises AccessDenied: If the caller may not read the channel.
+        :raises ValidationError: If the channel is calculated, since it stores no
+        samples.
+        """
+        return times_with_data(self._unary_client, self._channels, tr, channel)
 
     @deprecate_positional("dest", "reduction")
     def read_csv(
@@ -588,7 +621,8 @@ class Client:
 
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
-        :param n: The maximum number of samples to read from each channel.
+        :param n: The maximum number of samples to read from each channel. A read of
+            all channels over 256 MiB fails.
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """
@@ -681,6 +715,8 @@ class Client:
         delete deletes data in the specified channels in the specified time range.
         The time range is start-inclusive and end-exclusive. Deleting all data in a
         channel does not delete the channel: use client.channels.delete() for that.
+        In a video channel, a delete keeps the frames that the first frame after the
+        time range needs, back to its keyframe.
         :param channels: channels to delete data from.
         :param tr: time range to delete data from.
         """

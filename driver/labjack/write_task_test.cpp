@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,15 @@ protected:
         .data_type = x::telem::FLOAT64_T,
         .is_virtual = true
     };
+    synnax::channel::Channel state_ch_2 = synnax::channel::Channel{
+        .name = make_unique_channel_name("state_ch_2"),
+        .data_type = x::telem::FLOAT64_T
+    };
+    synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
+        .name = make_unique_channel_name("cmd_ch_2"),
+        .data_type = x::telem::FLOAT64_T,
+        .is_virtual = true
+    };
 
     /// @brief the serial number of the device of the parsed config.
     std::string serial;
@@ -55,6 +65,8 @@ protected:
         this->serial = std::to_string(dev.serial);
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
+        ASSERT_NIL(client->channels.create(state_ch_2));
+        ASSERT_NIL(client->channels.create(cmd_ch_2));
 
         const x::json::json j{
             {"device", dev.key.to_string()},
@@ -67,13 +79,25 @@ protected:
                    {"port", "DAC0"},
                    {"disabled", false},
                    {"cmd_channel", cmd_ch.key},
-                   {"state_channel", state_ch.key}}}
+                   {"state_channel", state_ch.key}},
+                  {{"type", "analog"},
+                   {"key", "dac1"},
+                   {"port", "DAC1"},
+                   {"disabled", false},
+                   {"cmd_channel", cmd_ch_2.key},
+                   {"state_channel", state_ch_2.key}}}
              )}
         };
         auto p = x::json::Parser(j);
         this->cfg = std::make_unique<WriteTaskConfig>(client, p);
         ASSERT_NIL(p.error());
         this->devs = std::make_shared<device::MockManager>();
+    }
+
+    /// @brief returns a frame that commands the given value on the command channel.
+    static x::telem::Frame
+    command(const synnax::channel::Channel &ch, const double value) {
+        return {ch.key, x::telem::Series(value)};
     }
 };
 
@@ -82,12 +106,15 @@ protected:
 TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels();
-    ASSERT_EQ(outs.size(), 1);
-    EXPECT_EQ(outs[0].command, cmd_ch.key);
-    EXPECT_EQ(outs[0].name, cmd_ch.name);
-    EXPECT_EQ(outs[0].data_type, x::telem::FLOAT64_T);
-    ASSERT_TRUE(outs[0].state.has_value());
-    EXPECT_EQ(outs[0].state.value().key, state_ch.key);
+    ASSERT_EQ(outs.size(), 2);
+    const auto it = std::ranges::find_if(outs, [this](const auto &o) {
+        return o.command == this->cmd_ch.key;
+    });
+    ASSERT_NE(it, outs.end());
+    EXPECT_EQ(it->name, cmd_ch.name);
+    EXPECT_EQ(it->data_type, x::telem::FLOAT64_T);
+    ASSERT_TRUE(it->state.has_value());
+    EXPECT_EQ(it->state.value().key, state_ch.key);
 }
 
 /// @brief it should claim the device on start and release it on stop, so a device
@@ -121,52 +148,56 @@ TEST_F(SinkClaimTest, testSinkAcquireFailureRetriesOnNextStart) {
     ASSERT_NIL(sink.stop());
 }
 
-/// @brief it should release the claim when the initial state write fails so the
-/// next start acquires again.
-TEST_F(SinkClaimTest, testSinkReleasesClaimOnFailedInitialWrite) {
-    parse_config();
-    auto mock_dev = std::make_shared<device::Mock>();
-    mock_dev->set_should_fail(true);
-    devs = std::make_shared<device::MockManager>(mock_dev);
-    WriteSink sink(devs, std::move(*cfg));
-    // The local mock_dev and the manager both hold the device.
-    EXPECT_EQ(devs->dev.use_count(), 2);
-    ASSERT_OCCURRED_AS(
-        sink.start("start_cmd", this->cancel),
-        x::errors::Error("mock failure")
-    );
-    EXPECT_EQ(devs->dev.use_count(), 2);
-    mock_dev->set_should_fail(false);
-    ASSERT_NIL(sink.start("start_cmd", this->cancel));
-    EXPECT_EQ(devs->acquire_call_count, 2);
-    EXPECT_EQ(devs->dev.use_count(), 3);
-    ASSERT_NIL(sink.stop());
-    EXPECT_EQ(devs->dev.use_count(), 2);
-}
-
-/// @brief it should release the device after a temporary write error, then claim it
-/// and write the current state of every output before the next command.
-TEST_F(SinkClaimTest, testSinkWritesStateAfterReconnect) {
+/// @brief it should write no output on start, so each output keeps the value the
+/// device has until a command comes.
+TEST_F(SinkClaimTest, testSinkWritesNoOutputOnStart) {
     parse_config();
     const auto mock = std::make_shared<device::Mock>();
     devs = std::make_shared<device::MockManager>(mock);
     WriteSink sink(devs, std::move(*cfg));
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
-    auto command = [this](const double value) {
-        return x::telem::Frame(this->cmd_ch.key, x::telem::Series(value));
-    };
-    auto first = command(3);
+    EXPECT_TRUE(mock->name_write_calls.empty());
+    ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should write no output when a stopped task starts again, and not
+/// write the last command again.
+TEST_F(SinkClaimTest, testSinkWritesNoOutputOnRestart) {
+    parse_config();
+    const auto mock = std::make_shared<device::Mock>();
+    devs = std::make_shared<device::MockManager>(mock);
+    WriteSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    auto first = command(this->cmd_ch, 3);
+    ASSERT_NIL(sink.write(first));
+    ASSERT_NIL(sink.stop());
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    EXPECT_EQ(devs->acquire_call_count, 2);
+    ASSERT_EQ(mock->name_write_calls.size(), 1);
+    EXPECT_EQ(mock->name_write_calls[0], (std::map<std::string, double>{{"DAC0", 3}}));
+    ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should release the device after a temporary write error, then claim it
+/// again and write only the commanded output, with no old value of another output.
+TEST_F(SinkClaimTest, testSinkWritesOnlyCommandedOutputAfterReconnect) {
+    parse_config();
+    const auto mock = std::make_shared<device::Mock>();
+    devs = std::make_shared<device::MockManager>(mock);
+    WriteSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    auto first = command(this->cmd_ch, 3);
     ASSERT_NIL(sink.write(first));
     mock->write_errors = {UNREACHABLE};
-    auto lost = command(4);
+    auto lost = command(this->cmd_ch_2, 4);
     ASSERT_OCCURRED_AS(sink.write(lost), ljm::UNREACHABLE);
     EXPECT_EQ(mock.use_count(), 2);
-    auto next = command(5);
+    mock->name_write_calls.clear();
+    auto next = command(this->cmd_ch_2, 5);
     ASSERT_NIL(sink.write(next));
     EXPECT_EQ(devs->acquire_call_count, 2);
-    ASSERT_EQ(mock->name_write_calls.size(), 4);
-    EXPECT_EQ(mock->name_write_calls[2].at("DAC0"), 3);
-    EXPECT_EQ(mock->name_write_calls[3].at("DAC0"), 5);
+    ASSERT_EQ(mock->name_write_calls.size(), 1);
+    EXPECT_EQ(mock->name_write_calls[0], (std::map<std::string, double>{{"DAC1", 5}}));
     ASSERT_NIL(sink.stop());
 }
 
@@ -190,6 +221,67 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     WriteTaskConfig cfg(client, p);
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
+}
+
+/// @brief it should refuse two outputs that take commands from one channel, instead of
+/// dropping one of them.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneCommandChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto output = [](const std::string &port, const int state) {
+        return x::json::json{
+            {"type", "analog"},
+            {"key", port},
+            {"port", port},
+            {"disabled", false},
+            {"cmd_channel", 1},
+            {"state_channel", state}
+        };
+    };
+    auto p = x::json::Parser(
+        x::json::json{
+            {"device", dev.key.to_string()},
+            {"state_rate", 10},
+            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
+        }
+    );
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
+        return e["path"] == "channels.1.cmd_channel";
+    })) << errs.dump();
+}
+
+/// @brief it should refuse two enabled outputs that share one state channel.
+TEST(WriteTaskConfigTest, testRefusesTwoOutputsOnOneStateChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    const auto dev = create_task_device(*client, rack.key);
+    const auto output = [](const std::string &port, const int cmd) {
+        return x::json::json{
+            {"type", "analog"},
+            {"key", port},
+            {"port", port},
+            {"disabled", false},
+            {"cmd_channel", cmd},
+            {"state_channel", 1}
+        };
+    };
+    auto p = x::json::Parser(
+        x::json::json{
+            {"device", dev.key.to_string()},
+            {"state_rate", 10},
+            {"channels", x::json::json::array({output("DAC0", 2), output("DAC1", 3)})}
+        }
+    );
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
+        return e["path"] == "channels.1.state_channel";
+    })) << errs.dump();
 }
 
 /// @brief it should fail to parse a config whose device key is not a UUID.

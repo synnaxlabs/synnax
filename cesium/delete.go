@@ -162,7 +162,8 @@ func removeChannelDir(fs xfs.FS, name string) error {
 // old once it returns, and the delete checks it again. A part that it cannot read goes
 // to the error handler, and it leaves out each clock that it could find or prove
 // unused only through that part, so the delete of keys goes on and the clock stays for
-// a later delete. It returns ErrDBClosed after Close, and the error of ctx when ctx
+// a later delete. While the recovery entry of Open is pending, it returns the cause, as
+// the delete does. It returns ErrDBClosed after Close, and the error of ctx when ctx
 // ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
@@ -189,11 +190,21 @@ func (db *DB) Clocks(
 // handlers, so a handler may call the DB. DeleteTimeRange waits until Run or Close
 // starts, deletes from every channel or from none, and returns ErrDBClosed after Close
 // or the stop of Run. While the recovery entry of Open is pending, it deletes nothing
-// and returns the cause. A commit that reaches tr fails with a HeldError that also
-// wraps validate.ErrValidation, and DeleteTimeRange fails with a HeldError when the
-// claim of an open writer, or the range of a DeleteTimeRange in flight on one of its
-// channels, reaches tr. Otherwise, it waits until no other DeleteTimeRange is in flight
-// on one of its channels.
+// and returns the cause. A commit that reaches tr waits until the delete ends.
+// DeleteTimeRange fails with a HeldError when the claim of a bounded writer, or the
+// range of a DeleteTimeRange in flight on one of its channels, reaches tr. Otherwise,
+// it waits until no other DeleteTimeRange is in flight on one of its channels.
+//
+// A writer that is not bounded goes on during the delete. In each channel that it
+// records, the delete keeps the newest durable sample and each sample that is not
+// durable yet, and in an index each timestamp that a sample left needs. When tr also
+// holds data of such a channel that is newer than its recording, the delete deletes
+// nothing and returns an error that wraps validate.ErrValidation.
+//
+// In a channel of a type with keyframes, the delete can end before tr does: at the
+// keyframe that the first sample after tr needs. The delete of the clock of that
+// channel then ends there too, and a delete with nothing left before that keyframe
+// takes no sample of the channel.
 //
 // DeleteTimeRange also deletes, in the same entry, the parts of tr in the stamps of
 // each of clocks, a clock with no channel, that no key outside keys uses. Clocks
@@ -215,12 +226,12 @@ func (db *DB) DeleteTimeRange(
 	return err
 }
 
-// indexInUse returns the refusal of a delete of tr from index while dependent, a
-// channel on index, holds data in tr.
-func indexInUse(index, dependent ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(index, errors.Wrapf(
-		channel.Wrap(dependent, errors.New("depends on the index")),
-		"cannot delete the index on the time range %s",
+// clockInUse returns the refusal of a delete of tr from clock while dependent, a
+// channel that clock times, holds data in tr.
+func clockInUse(clock, dependent ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(clock, errors.Wrapf(
+		channel.Wrap(dependent, errors.New("needs these timestamps")),
+		"cannot delete the timestamps in the time range %s",
 		tr,
 	))
 }

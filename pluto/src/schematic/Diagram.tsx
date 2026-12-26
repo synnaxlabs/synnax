@@ -17,6 +17,7 @@ import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/
 import {
   type PropsWithChildren,
   type ReactElement,
+  type RefObject,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -25,6 +26,7 @@ import {
 } from "react";
 
 import { CSS } from "@/css";
+import { type Body, usePlacement } from "@/schematic/control/usePlacement";
 import { DragScope } from "@/schematic/DragScope";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, renameElement } from "@/schematic/element";
@@ -36,6 +38,7 @@ import {
   useHighlighted,
 } from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
+import { Lens } from "@/schematic/lens";
 import { useLock } from "@/schematic/lock";
 import { Node } from "@/schematic/node";
 import {
@@ -50,6 +53,7 @@ import {
   useParentOf,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { rect } from "@/schematic/rect";
 import { useKey } from "@/schematic/Suspended";
 import { usePen } from "@/schematic/usePen";
 import { useSplice } from "@/schematic/useSplice";
@@ -137,6 +141,8 @@ const NodeRenderer = ({
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
   const focused = useFocusContext() === nodeKey;
   const highlighted = useHighlighted(nodeKey);
+  const faded = Lens.useFaded(nodeKey);
+  const hover = Lens.useHover();
   const lock = useLock();
   const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
   Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
@@ -175,7 +181,10 @@ const NodeRenderer = ({
         covered && CSS.BEM("schematic", "node", "covered"),
         focused && CSS.BEM("schematic", "node", "focused"),
         highlighted && CSS.BEM("schematic", "node", "highlighted"),
+        faded && CSS.BEM("schematic", "node", "faded"),
       )}
+      onPointerEnter={() => hover(nodeKey)}
+      onPointerLeave={() => hover(null)}
     >
       {content}
     </div>
@@ -214,6 +223,7 @@ const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
     <div
       className={CSS.cls(
         CSS.B("tee"),
+        Base.LIVE_ZOOM_CLASS,
         Node.Grid.DRAG_HANDLE_CLASS,
         pen != null && CSS.BM("tee", pen),
       )}
@@ -235,7 +245,11 @@ const FormingTees = (): ReactElement | null => {
       {tees.map((at, i) => (
         <div
           key={i}
-          className={CSS.cls(CSS.B("tee"), CSS.BM("tee", "forming"))}
+          className={CSS.cls(
+            CSS.B("tee"),
+            Base.LIVE_ZOOM_CLASS,
+            CSS.BM("tee", "forming"),
+          )}
           style={{ left: at.x, top: at.y }}
         />
       ))}
@@ -296,6 +310,57 @@ const FRAME_BUDGET = 4_000;
 /** DRAFT_TARGET is the key of the body at the free end of a line a person draws. */
 const DRAFT_TARGET = "pluto-lines-draft-target";
 
+/**
+ * useControlPlacement keeps the control icons clear of what the diagram draws. An item
+ * of edits changes only when a person edits the diagram.
+ */
+const useControlPlacement = (
+  lines: Edge.Lines.Store,
+  keepouts: Keepout.Store,
+  configsRef: RefObject<ReadonlyMap<string, unknown>>,
+  editsRef: RefObject<readonly unknown[]>,
+): void => {
+  const { nodesStore } = useReactFlowStoreApi();
+  usePlacement({
+    read: () => {
+      const bodies: Body[] = [];
+      for (const node of nodesStore.getState().nodeLookup.values()) {
+        const config = configsRef.current.get(node.id) as Node.Config | undefined;
+        if (config == null) continue;
+        const origin = node.internals.positionAbsolute;
+        const parts = keepouts.get().get(node.id) ?? [];
+        bodies.push({
+          key: node.id,
+          origin,
+          box: box.construct(xy.ZERO, box.dims(Base.internalNodeBox(node))),
+          through: Node.routingOf(config) === "through",
+          readout: keepouts.readouts().get(node.id),
+          side: Node.iconSideOf(config),
+          icon: keepouts.icons().get(node.id),
+          texts: parts.filter((p) => !p.drawing).map((p) => p.box),
+          drawing: parts.find((p) => p.drawing)?.box,
+        });
+      }
+      const drawn = lines.get();
+      return {
+        bodies,
+        drawing: [...editsRef.current, keepouts.refits()],
+        lines: {
+          texts: drawn.flatMap(({ labels }) => labels.map(Edge.Lines.areaOf)),
+          shapes: drawn.flatMap(({ points, width }) => rect.ofLine(points, width)),
+        },
+      };
+    },
+    subscribe: (onChange) => {
+      const unsubscribers = [
+        lines.subscribeCommit(onChange),
+        keepouts.subscribeItems(onChange),
+      ];
+      return () => unsubscribers.forEach((u) => u());
+    },
+  });
+};
+
 const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const key = useKey();
   const edges = useAllEdges({ key });
@@ -320,6 +385,8 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const snapRef = useSyncedRef(useSnapContext());
   usePen(lines, fullRef, nodeConfigsRef, snapRef);
   useSplice(lines, fullRef, nodeConfigsRef, snapRef);
+  const editsRef = useSyncedRef([edges, configs, nodeConfigs]);
+  useControlPlacement(lines, keepouts, nodeConfigsRef, editsRef);
 
   const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
@@ -520,7 +587,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         )
         .map((p) => p.key),
     );
-    lines.commit(laid, meets, unrouted);
+    lines.commit(laid, meets, unrouted, bodies);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);

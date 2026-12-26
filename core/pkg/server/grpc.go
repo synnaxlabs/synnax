@@ -11,10 +11,13 @@ package server
 
 import (
 	"cmp"
+	"sync"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/errors"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -34,6 +37,7 @@ const (
 
 // GRPCBranch is a Branch that serves gRPC traffic.
 type GRPCBranch struct {
+	ins    alamos.Instrumentation
 	server *grpc.Server
 	// Transports is a list of bindable transports that the Branch will serve.
 	Transports []fgrpc.BindableTransport
@@ -52,6 +56,13 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
+	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
+	// abandoned closes when Stop stops waiting for the calls in flight.
+	abandoned chan struct{}
+	stopOnce  sync.Once
 }
 
 var _ Branch = (*GRPCBranch)(nil)
@@ -76,8 +87,11 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
+	g.ins = ctx.Instrumentation
+	g.abandoned = make(chan struct{})
 	g.server = grpc.NewServer(
 		g.credentials(ctx),
+		grpc.WaitForHandlers(true),
 		grpc.MaxConcurrentStreams(
 			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
 		),
@@ -106,17 +120,46 @@ func (g *GRPCBranch) Serve(ctx BranchContext) error {
 	if *ctx.Security.Insecure {
 		// The secure credentials need the connection of the multiplexer itself.
 		lis = handshakeDrainListener{Listener: lis}
+	} else if ctx.PlainLoopback {
+		lis = plainLoopbackListener{Listener: lis}
 	}
-	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
-	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
+	served := make(chan error, 1)
+	go func() { served <- g.server.Serve(lis) }()
+	select {
+	case err := <-served:
+		// Stop can land before this routine reaches Serve. gRPC then refuses to start
+		// and closes the listener itself, which is a clean stop rather than a failure.
+		return errors.Skip(err, grpc.ErrServerStopped)
+	case <-g.abandoned:
+		// The Serve of gRPC returns only after the last handler does.
+		return nil
+	}
 }
 
-// Stop implements Branch.
+// Stop implements Branch. It cancels the calls in flight and waits up to
+// ShutdownTimeout for their handlers to return, so that the caller can close what the
+// handlers use, such as the storage that a frame writer syncs as it closes.
 func (g *GRPCBranch) Stop() {
-	if g.server != nil {
-		g.server.Stop()
+	if g.server == nil {
+		return
 	}
+	g.stopOnce.Do(func() {
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			g.server.Stop()
+		}()
+		timeout := cmp.Or(g.ShutdownTimeout, shutdownTimeout)
+		select {
+		case <-stopped:
+		case <-time.After(timeout):
+			close(g.abandoned)
+			g.ins.L.Warn(
+				"stopped with grpc calls that did not return in time",
+				zap.Duration("timeout", timeout),
+			)
+		}
+	})
 }
 
 func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
@@ -126,5 +169,7 @@ func (g *GRPCBranch) credentials(ctx BranchContext) grpc.ServerOption {
 	// If we're running in secure mode, use mux credentials that pass TLS handshake
 	// information from the TLS multiplexer to the grpc server, which allows
 	// our services that need mTLS to validate against it.
-	return grpc.Creds(&fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation})
+	return grpc.Creds(plainLoopbackCredentials{
+		MuxCredentials: &fgrpc.MuxCredentials{Instrumentation: ctx.Instrumentation},
+	})
 }

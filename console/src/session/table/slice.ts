@@ -10,19 +10,25 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
-import { Properties } from "@synnaxlabs/pluto";
+import { type Control, control, Properties } from "@synnaxlabs/pluto";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
+
+const positionZ = z.enum(["center", "top_left"]);
+export type Position = z.infer<typeof positionZ>;
 
 const stateZ = z.object({
   editable: z.boolean().default(true),
   selectedCells: z.array(z.string()).default([]),
   lastSelected: z.string().nullable().default(null),
-  hideIndicators: z.boolean().default(false),
-  centered: z.boolean().default(false),
+  /** Whether the column letters and row numbers show outside edit mode. */
+  indicatorsVisible: z.boolean().default(false),
+  /** Where the table sits in its tab. */
+  position: positionZ.default("center"),
   /** The last tab selected in a cell's properties form. */
   propertiesTab: Properties.tabKeyZ.optional(),
+  controlStatus: control.statusZ.default("released"),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -61,21 +67,30 @@ export interface SetEditablePayload extends KeyedPayload {
   editable?: boolean;
 }
 
-export interface SetHideIndicatorsPayload extends KeyedPayload {
-  hideIndicators?: boolean;
+export interface SetIndicatorsVisiblePayload extends KeyedPayload {
+  indicatorsVisible: boolean;
 }
 
-export interface SetCenteredPayload extends KeyedPayload {
-  centered?: boolean;
+export interface SetPositionPayload extends KeyedPayload {
+  position: Position;
 }
 
 export interface SetPropertiesTabPayload extends KeyedPayload {
   tab: Properties.TabKey;
 }
 
+export interface SetControlStatusPayload extends KeyedPayload {
+  status: Control.Status;
+}
+
 export interface RemovePayload {
   keys: string[];
 }
+
+const clearSelection = (state: State): void => {
+  state.selectedCells = [];
+  state.lastSelected = null;
+};
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -94,25 +109,30 @@ export const { actions, reducer } = createSlice({
     setEditable: withSelectedState<SetEditablePayload, SliceState>(
       (state, { payload: { editable } }) => {
         state.editable = editable ?? !state.editable;
-        if (!state.editable) {
-          state.selectedCells = [];
-          state.lastSelected = null;
-        }
+        if (!state.editable) clearSelection(state);
       },
     ),
-    setHideIndicators: withSelectedState<SetHideIndicatorsPayload, SliceState>(
-      (state, { payload: { hideIndicators } }) => {
-        state.hideIndicators = hideIndicators ?? !state.hideIndicators;
+    setIndicatorsVisible: withSelectedState<SetIndicatorsVisiblePayload, SliceState>(
+      (state, { payload: { indicatorsVisible } }) => {
+        state.indicatorsVisible = indicatorsVisible;
       },
     ),
-    setCentered: withSelectedState<SetCenteredPayload, SliceState>(
-      (state, { payload: { centered } }) => {
-        state.centered = centered ?? !state.centered;
+    setPosition: withSelectedState<SetPositionPayload, SliceState>(
+      (state, { payload: { position } }) => {
+        state.position = position;
       },
     ),
     setPropertiesTab: withSelectedState<SetPropertiesTabPayload, SliceState>(
       (state, { payload: { tab } }) => {
         state.propertiesTab = tab;
+      },
+    ),
+    setControlStatus: withSelectedState<SetControlStatusPayload, SliceState>(
+      (state, { payload: { status } }) => {
+        state.controlStatus = status;
+        if (status !== "acquired") return;
+        clearSelection(state);
+        state.editable = false;
       },
     ),
     remove: (state, { payload }: PayloadAction<RemovePayload>) => {
@@ -126,17 +146,18 @@ export const {
   create,
   setSelectedCells,
   setEditable,
-  setHideIndicators,
-  setCentered,
+  setIndicatorsVisible,
+  setPosition,
   setPropertiesTab,
+  setControlStatus,
   remove,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
 
 const purgeState = (state: State): State => {
-  state.selectedCells = [];
-  state.lastSelected = null;
+  state.controlStatus = "released";
+  clearSelection(state);
   return state;
 };
 
@@ -152,8 +173,9 @@ export const MIDDLEWARE = [
     create,
     setSelectedCells,
     setEditable,
-    setHideIndicators,
-    setCentered,
+    setIndicatorsVisible,
+    setPosition,
     setPropertiesTab,
+    setControlStatus,
   ]),
 ];

@@ -34,9 +34,13 @@ field to close the search.
 You can also find a channel from anywhere in the Console. Click <Icon.Search /> at the
 top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
-type part of the name. Select a result to open the channel. The Console uses the focused
-log if you can edit it or the focused line plot if it can show the channel. Otherwise,
-the Console opens a new line plot or [log](/reference/visualize/logs#create-a-log).
+type part of the name. For a channel that a line plot can show, the palette shows its
+newest value and a small plot of its last 2 minutes of data, with the highest and the
+lowest value. It also shows what writes and reads the channel. Select a result to open
+the channel. A video channel opens in a new [video view](/reference/visualize/video).
+For other channels, the Console uses the focused log if you can edit it or the focused
+line plot if it can show the channel. Otherwise, the Console opens a new line plot or
+[log](/reference/visualize/logs#create-a-log).
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -184,18 +188,17 @@ import synnax as sy
 
 matches = client.channels.retrieve(search_term="pressure", limit=10)
 floats = client.channels.retrieve(
-    data_types=[sy.DataType.FLOAT32], is_index=False, virtual=False
+    data_types=[sy.DataType.FLOAT32], virtual=False
 )
 calculated = client.channels.retrieve(calculated=True)
 ```
 
-Filters include `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`calculated`, `builtin`, `used`, `path`, `groups`, `within`, `grouped`, `node_key`, and
-`limit`. Results match all the filters. `used=True` keeps the channels that a record
-reads or writes, and `used=False` keeps the channels that no record uses.
-`calculated=True` keeps only the channels that calculations write. `virtual=True` keeps
-all virtual channels, including calculated channels. `grouped=False` keeps only channels
-outside all groups.
+Filters include `search_term`, `data_types`, `not_data_types`, `virtual`, `calculated`,
+`builtin`, `used`, `path`, `groups`, `within`, `grouped`, `node_key`, and `limit`.
+Results match all the filters. `used=True` keeps the channels that a record reads or
+writes, and `used=False` keeps the channels that no record uses. `calculated=True` keeps
+only the channels that calculations write. `virtual=True` keeps all virtual channels,
+including calculated channels. `grouped=False` keeps only channels outside all groups.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:
@@ -225,7 +228,6 @@ const matches = await client.channels.retrieve({
 const floats = await client.channels.retrieve({
   where: {
     dataType: { eq: DataType.FLOAT32 },
-    isIndex: { eq: false },
     virtual: false,
   },
 });
@@ -240,10 +242,9 @@ const calculated = await client.channels.retrieve({ calculated: true });
 | `order`      | Sort by this field.                        |
 | `after`      | Come after this position in the order.     |
 
-A `where` filter can match `key`, `name`, `dataType`, `isIndex`, `virtual`,
-`calculated`, `builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, and
-`grouped`. You can also pass these fields at the top level. Use `and`, `or`, and `not`
-to combine filters.
+A `where` filter can match `key`, `name`, `dataType`, `virtual`, `calculated`,
+`builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, and `grouped`. You can
+also pass these fields at the top level. Use `and`, `or`, and `not` to combine filters.
 
 Use `calculated: true` for the outputs of calculations. Use `virtual: true` for all
 virtual channels, including those outputs. To include stored channels and calculated

@@ -14,10 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
@@ -31,18 +28,11 @@ import (
 var _ = Describe("Check: a failed open leaves its channels free to delete", func() {
 	var (
 		db   *testDB
-		key  cesium.ChannelKey
 		keys channel.Keys
 	)
 	BeforeEach(func(spec SpecContext) {
-		key = GenerateChannelKey()
 		db = mustOpenDBOnFS(context.WithoutCancel(spec), fs.NewMem())
-		Expect(db.CreateChannel(spec, cesiumtestutil.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		keys = channel.Keys{channel.Key(key)}
+		keys = channel.Keys{channel.Key(db.createStored(spec, telem.Int64T))}
 	})
 	config := func(name string, auth control.Authority) writer.Config {
 		return writer.Config{
@@ -60,10 +50,7 @@ var _ = Describe("Check: a failed open leaves its channels free to delete", func
 			stored := MustSucceed(
 				db.svc.Open(context.WithoutCancel(spec), config("s", 5)),
 			)
-			Expect(stored.Write(frame.NewUnary(
-				keys[0],
-				telem.NewSeriesSecondsTSV(10, 11),
-			))).To(BeTrue())
+			Expect(stored.Write(clockedFrame(stored, keys, 10, 11))).To(BeTrue())
 			MustSucceed2(stored.Commit())
 			Expect(stored.Close()).To(Succeed())
 			Expect(

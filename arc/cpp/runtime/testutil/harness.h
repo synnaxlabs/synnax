@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <limits>
 #include <memory>
 #include <ranges>
 #include <set>
@@ -58,7 +59,7 @@ class Harness {
     std::unique_ptr<scheduler::Scheduler> sched;
     std::shared_ptr<stl::time::Module> time_mod;
     x::telem::MonoClock clock;
-    /// @brief the stamp the last tick ran with. drain() and flush() stamp indexes
+    /// @brief the stamp the last tick ran with. drain() and flush() stamp writes
     /// from it, matching what the runtime loop does after every pass.
     x::telem::Timestamp cycle_now;
     x::telem::Alignment alignment;
@@ -91,17 +92,18 @@ public:
         for (const auto &[key, val]: this->program.authorities.channels)
             writes.insert(key);
 
-        std::vector<types::ChannelKey> keys;
-        keys.insert(keys.end(), reads.begin(), reads.end());
-        keys.insert(keys.end(), writes.begin(), writes.end());
-        auto [channels, ch_err] = client.channels.retrieve(keys);
+        auto named = reads;
+        named.insert(writes.begin(), writes.end());
+        auto [channels, ch_err] = client.channels.retrieve(
+            std::vector(named.begin(), named.end())
+        );
         if (ch_err)
             throw std::runtime_error(
                 "Failed to retrieve channels: " + ch_err.message()
             );
         std::vector<state::ChannelDigest> digests;
         for (const auto &ch: channels)
-            digests.push_back({ch.key, ch.data_type, ch.index, ch.is_virtual, ch.name});
+            digests.push_back({ch.key, ch.data_type, ch.is_virtual, ch.name});
 
         auto groups = stl::channels::create_groups(
             digests,
@@ -130,6 +132,7 @@ public:
 
         auto time_mod = std::make_shared<stl::time::Module>(
             str_st,
+            this->channel_state,
             [](const std::string &, const std::string &) {}
         );
         this->time_mod = time_mod;
@@ -209,21 +212,22 @@ public:
         this->node_state->ingest(fr);
     }
 
-    void ingest_indexed(
-        const types::ChannelKey index_key,
+    /// @brief ingests data on key with timestamps as the time of its clock beside the
+    /// channels, as the Core sends it.
+    void ingest_timed(
+        const types::ChannelKey key,
         x::telem::Series &&timestamps,
-        const types::ChannelKey data_key,
         x::telem::Series &&data
     ) {
+        constexpr auto clock = std::numeric_limits<types::ChannelKey>::max();
         timestamps.alignment = this->alignment;
         data.alignment = this->alignment;
-        // The Core and the bus stamp both series with the clock of the index.
-        timestamps.clock = index_key;
-        data.clock = index_key;
+        timestamps.clock = clock;
+        data.clock = clock;
         this->alignment += x::telem::Alignment(data.size());
-        x::telem::Frame fr(2);
-        fr.emplace(index_key, std::move(timestamps));
-        fr.emplace(data_key, std::move(data));
+        x::telem::Frame fr(1);
+        fr.emplace(key, std::move(data));
+        fr.emplace_time(x::telem::NO_GROUP, std::move(timestamps));
         this->node_state->ingest(fr);
     }
 

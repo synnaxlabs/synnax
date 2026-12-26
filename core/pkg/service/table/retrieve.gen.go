@@ -13,11 +13,13 @@ package table
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/compare"
@@ -42,10 +44,19 @@ type indexes struct {
 	name                             *gorp.SortedIndex[Key, *Table, string]
 	group                            *gorp.KeyReference[Key, *Table, group.Key]
 	project                          *gorp.KeyReference[Key, *Table, project.Key]
-	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsConfigChannel           *gorp.KeyReference[Key, *Table, channel.Key]
+	rowsCellsConfigEnumeration       *gorp.KeyReference[Key, *Table, enumeration.Key]
 	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigSparklineChannels *gorp.KeyReference[Key, *Table, channel.Key]
+	rowsCellsConfigCommandChannel    *gorp.KeyReference[Key, *Table, channel.Key]
+	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigStateChannel      *gorp.KeyReference[Key, *Table, channel.Key]
+	rowsCellsFillColorKey            *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsBordersTopColorKey      *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsBordersRightColorKey    *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsBordersBottomColorKey   *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsBordersLeftColorKey     *gorp.KeyReference[Key, *Table, color.Key]
 	search                           *gorp.SearchIndex[Key, *Table]
 }
 
@@ -109,163 +120,6 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
-		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
-			Name:     "rows.cells.config.fill_color.key",
-			Table:    "color",
-			OnDelete: gorp.Inline,
-			Kind:     gorp.Use,
-			Targets: func(e *Table) []color.Key {
-				var targets []color.Key
-				for _, v1 := range e.Rows {
-					for _, v2 := range v1.Cells {
-						switch v3 := v2.Config.Variant.(type) {
-						case TextCellConfig:
-							if v3.FillColor != nil {
-								switch v4 := v3.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if targets == nil {
-										targets = make([]color.Key, 0, len(e.Rows))
-									}
-									targets = append(targets, v4.Key)
-								}
-							}
-						case ValueCellConfig:
-							if v3.FillColor != nil {
-								switch v5 := v3.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if targets == nil {
-										targets = make([]color.Key, 0, len(e.Rows))
-									}
-									targets = append(targets, v5.Key)
-								}
-							}
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Table, t color.Key) []string {
-				for i21, v22 := range e.Rows {
-					for i23, v24 := range v22.Cells {
-						switch v25 := v24.Config.Variant.(type) {
-						case TextCellConfig:
-							if v25.FillColor != nil {
-								switch v26 := v25.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if v26.Key == t {
-										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "fill_color", "key"}
-									}
-								}
-							}
-						case ValueCellConfig:
-							if v25.FillColor != nil {
-								switch v27 := v25.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if v27.Key == t {
-										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "fill_color", "key"}
-									}
-								}
-							}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Table, t color.Key) {
-				for i11 := range e.Rows {
-					for i12 := range e.Rows[i11].Cells {
-						switch v13 := e.Rows[i11].Cells[i12].Config.Variant.(type) {
-						case TextCellConfig:
-							if v13.FillColor != nil {
-								if v14, ok := v13.FillColor.Variant.(color.NamedRef); ok && v14.Key == t {
-									v13.FillColor = nil
-								}
-							}
-							e.Rows[i11].Cells[i12].Config.Variant = v13
-						case ValueCellConfig:
-							if v13.FillColor != nil {
-								if v15, ok := v13.FillColor.Variant.(color.NamedRef); ok && v15.Key == t {
-									v13.FillColor = nil
-								}
-							}
-							e.Rows[i11].Cells[i12].Config.Variant = v13
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Table,
-				to map[color.Key]color.Key,
-			) error {
-				for i16 := range e.Rows {
-					for i17 := range e.Rows[i16].Cells {
-						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
-						case TextCellConfig:
-							if v18.FillColor != nil {
-								switch v19 := v18.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if t, ok := to[v19.Key]; ok {
-										v19.Key = t
-									}
-									v18.FillColor.Variant = v19
-								}
-							}
-							e.Rows[i16].Cells[i17].Config.Variant = v18
-						case ValueCellConfig:
-							if v18.FillColor != nil {
-								switch v20 := v18.FillColor.Variant.(type) {
-								case color.NamedRef:
-									if t, ok := to[v20.Key]; ok {
-										v20.Key = t
-									}
-									v18.FillColor.Variant = v20
-								}
-							}
-							e.Rows[i16].Cells[i17].Config.Variant = v18
-						}
-					}
-				}
-				return nil
-			},
-			Inline: func(
-				ctx context.Context,
-				tx gorp.Tx,
-				e *Table,
-				t color.Key,
-			) error {
-				var target color.Named
-				if err := gorp.BindValue(
-					gorp.NewRetrieve[color.Key, *color.Named]().
-						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
-					&target,
-				).Exec(ctx, tx); err != nil {
-					return err
-				}
-				for i6 := range e.Rows {
-					for i7 := range e.Rows[i6].Cells {
-						switch v8 := e.Rows[i6].Cells[i7].Config.Variant.(type) {
-						case TextCellConfig:
-							if v8.FillColor != nil {
-								if v9, ok := v8.FillColor.Variant.(color.NamedRef); ok && v9.Key == t {
-									v8.FillColor.Variant = target.Inline()
-								}
-							}
-							e.Rows[i6].Cells[i7].Config.Variant = v8
-						case ValueCellConfig:
-							if v8.FillColor != nil {
-								if v10, ok := v8.FillColor.Variant.(color.NamedRef); ok && v10.Key == t {
-									v8.FillColor.Variant = target.Inline()
-								}
-							}
-							e.Rows[i6].Cells[i7].Config.Variant = v8
-						}
-					}
-				}
-				return nil
-			},
-		}),
 		rowsCellsConfigTextColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
 			Name:     "rows.cells.config.text_color.key",
 			Table:    "color",
@@ -286,7 +140,7 @@ func newIndexes() indexes {
 									targets = append(targets, v4.Key)
 								}
 							}
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v3.TextColor != nil {
 								switch v5 := v3.TextColor.Variant.(type) {
 								case color.NamedRef:
@@ -314,7 +168,7 @@ func newIndexes() indexes {
 									}
 								}
 							}
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v25.TextColor != nil {
 								switch v27 := v25.TextColor.Variant.(type) {
 								case color.NamedRef:
@@ -339,7 +193,7 @@ func newIndexes() indexes {
 								}
 							}
 							e.Rows[i11].Cells[i12].Config.Variant = v13
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v13.TextColor != nil {
 								if v15, ok := v13.TextColor.Variant.(color.NamedRef); ok && v15.Key == t {
 									v13.TextColor = nil
@@ -370,7 +224,7 @@ func newIndexes() indexes {
 								}
 							}
 							e.Rows[i16].Cells[i17].Config.Variant = v18
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v18.TextColor != nil {
 								switch v20 := v18.TextColor.Variant.(type) {
 								case color.NamedRef:
@@ -410,7 +264,7 @@ func newIndexes() indexes {
 								}
 							}
 							e.Rows[i6].Cells[i7].Config.Variant = v8
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v8.TextColor != nil {
 								if v10, ok := v8.TextColor.Variant.(color.NamedRef); ok && v10.Key == t {
 									v8.TextColor.Variant = target.Inline()
@@ -434,7 +288,7 @@ func newIndexes() indexes {
 				for _, v1 := range e.Rows {
 					for _, v2 := range v1.Cells {
 						switch v3 := v2.Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v3.Channel != 0 {
 								if targets == nil {
 									targets = make([]channel.Key, 0, len(e.Rows))
@@ -450,7 +304,7 @@ func newIndexes() indexes {
 				for i10, v11 := range e.Rows {
 					for i12, v13 := range v11.Cells {
 						switch v14 := v13.Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v14.Channel == t {
 								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "channel"}
 							}
@@ -463,7 +317,7 @@ func newIndexes() indexes {
 				for i4 := range e.Rows {
 					for i5 := range e.Rows[i4].Cells {
 						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v6.Channel == t {
 								v6.Channel = 0
 							}
@@ -481,9 +335,119 @@ func newIndexes() indexes {
 				for i7 := range e.Rows {
 					for i8 := range e.Rows[i7].Cells {
 						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if t, ok := to[v9.Channel]; ok {
 								v9.Channel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, enumeration.Key]{
+			Name:     "rows.cells.config.enumeration",
+			Table:    "enumeration",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []enumeration.Key {
+				var targets []enumeration.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v3.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, *v3.Enumeration)
+							}
+						case SelectCellConfig:
+							if v3.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, *v3.Enumeration)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t enumeration.Key) []string {
+				for i10, v11 := range e.Rows {
+					for i12, v13 := range v11.Cells {
+						switch v14 := v13.Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v14.Enumeration != nil && *v14.Enumeration == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "enumeration"}
+							}
+						case SelectCellConfig:
+							if v14.Enumeration != nil && *v14.Enumeration == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "enumeration"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t enumeration.Key) {
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v6.Enumeration != nil && *v6.Enumeration == t {
+								v6.Enumeration = nil
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SelectCellConfig:
+							if v6.Enumeration != nil && *v6.Enumeration == t {
+								v6.Enumeration = nil
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						}
+					}
+				}
+			},
+			Drop: func(e *Table, t enumeration.Key) {
+				for i15 := range e.Rows {
+					e.Rows[i15].Cells = slices.DeleteFunc(e.Rows[i15].Cells, func(v16 Cell) bool {
+						switch v17 := v16.Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v17.Enumeration != nil && *v17.Enumeration == t {
+								return true
+							}
+						case SelectCellConfig:
+							if v17.Enumeration != nil && *v17.Enumeration == t {
+								return true
+							}
+						}
+						return false
+					})
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case ReadoutCellConfig:
+							if v9.Enumeration != nil {
+								if t, ok := to[*v9.Enumeration]; ok {
+									*v9.Enumeration = t
+								}
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SelectCellConfig:
+							if v9.Enumeration != nil {
+								if t, ok := to[*v9.Enumeration]; ok {
+									*v9.Enumeration = t
+								}
 							}
 							e.Rows[i7].Cells[i8].Config.Variant = v9
 						}
@@ -502,7 +466,7 @@ func newIndexes() indexes {
 				for _, v1 := range e.Rows {
 					for _, v2 := range v1.Cells {
 						switch v3 := v2.Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v3.StalenessColor != nil {
 								switch v4 := v3.StalenessColor.Variant.(type) {
 								case color.NamedRef:
@@ -521,7 +485,7 @@ func newIndexes() indexes {
 				for i17, v18 := range e.Rows {
 					for i19, v20 := range v18.Cells {
 						switch v21 := v20.Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v21.StalenessColor != nil {
 								switch v22 := v21.StalenessColor.Variant.(type) {
 								case color.NamedRef:
@@ -539,7 +503,7 @@ func newIndexes() indexes {
 				for i9 := range e.Rows {
 					for i10 := range e.Rows[i9].Cells {
 						switch v11 := e.Rows[i9].Cells[i10].Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v11.StalenessColor != nil {
 								if v12, ok := v11.StalenessColor.Variant.(color.NamedRef); ok && v12.Key == t {
 									v11.StalenessColor = nil
@@ -559,7 +523,7 @@ func newIndexes() indexes {
 				for i13 := range e.Rows {
 					for i14 := range e.Rows[i13].Cells {
 						switch v15 := e.Rows[i13].Cells[i14].Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v15.StalenessColor != nil {
 								switch v16 := v15.StalenessColor.Variant.(type) {
 								case color.NamedRef:
@@ -592,13 +556,1094 @@ func newIndexes() indexes {
 				for i5 := range e.Rows {
 					for i6 := range e.Rows[i5].Cells {
 						switch v7 := e.Rows[i5].Cells[i6].Config.Variant.(type) {
-						case ValueCellConfig:
+						case ReadoutCellConfig:
 							if v7.StalenessColor != nil {
 								if v8, ok := v7.StalenessColor.Variant.(color.NamedRef); ok && v8.Key == t {
 									v7.StalenessColor.Variant = target.Inline()
 								}
 							}
 							e.Rows[i5].Cells[i6].Config.Variant = v7
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigSparklineChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, channel.Key]{
+			Name:     "rows.cells.config.sparkline.channels",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ReadoutCellConfig:
+							for _, k4 := range v3.Sparkline.Channels {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, k4)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						switch v17 := v16.Config.Variant.(type) {
+						case ReadoutCellConfig:
+							for i18, k19 := range v17.Sparkline.Channels {
+								if k19 == t {
+									return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "config", "sparkline", "channels", strconv.Itoa(i18)}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i5 := range e.Rows {
+					for i6 := range e.Rows[i5].Cells {
+						switch v7 := e.Rows[i5].Cells[i6].Config.Variant.(type) {
+						case ReadoutCellConfig:
+							v7.Sparkline.Channels = slices.DeleteFunc(v7.Sparkline.Channels, func(k8 channel.Key) bool {
+								return k8 == t
+							})
+							e.Rows[i5].Cells[i6].Config.Variant = v7
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Rows {
+					for i10 := range e.Rows[i9].Cells {
+						switch v11 := e.Rows[i9].Cells[i10].Config.Variant.(type) {
+						case ReadoutCellConfig:
+							v11.Sparkline.Channels = gorp.RetargetEach(
+								v11.Sparkline.Channels,
+								to,
+								func(k12 channel.Key) channel.Key {
+									return k12
+								},
+								func(k12 *channel.Key, t channel.Key) {
+									*k12 = t
+								},
+							)
+							e.Rows[i9].Cells[i10].Config.Variant = v11
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigCommandChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, channel.Key]{
+			Name:     "rows.cells.config.command_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v3.CommandChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.CommandChannel)
+							}
+						case SwitchCellConfig:
+							if v3.CommandChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.CommandChannel)
+							}
+						case SetpointCellConfig:
+							if v3.CommandChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.CommandChannel)
+							}
+						case SelectCellConfig:
+							if v3.CommandChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.CommandChannel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i10, v11 := range e.Rows {
+					for i12, v13 := range v11.Cells {
+						switch v14 := v13.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v14.CommandChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "command_channel"}
+							}
+						case SwitchCellConfig:
+							if v14.CommandChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "command_channel"}
+							}
+						case SetpointCellConfig:
+							if v14.CommandChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "command_channel"}
+							}
+						case SelectCellConfig:
+							if v14.CommandChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "command_channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v6.CommandChannel == t {
+								v6.CommandChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SwitchCellConfig:
+							if v6.CommandChannel == t {
+								v6.CommandChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SetpointCellConfig:
+							if v6.CommandChannel == t {
+								v6.CommandChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SelectCellConfig:
+							if v6.CommandChannel == t {
+								v6.CommandChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if t, ok := to[v9.CommandChannel]; ok {
+								v9.CommandChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SwitchCellConfig:
+							if t, ok := to[v9.CommandChannel]; ok {
+								v9.CommandChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SetpointCellConfig:
+							if t, ok := to[v9.CommandChannel]; ok {
+								v9.CommandChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SelectCellConfig:
+							if t, ok := to[v9.CommandChannel]; ok {
+								v9.CommandChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.config.fill_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v3.FillColor != nil {
+								switch v4 := v3.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v4.Key)
+								}
+							}
+						case SwitchCellConfig:
+							if v3.FillColor != nil {
+								switch v5 := v3.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v5.Key)
+								}
+							}
+						case SetpointCellConfig:
+							if v3.FillColor != nil {
+								switch v6 := v3.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v6.Key)
+								}
+							}
+						case SelectCellConfig:
+							if v3.FillColor != nil {
+								switch v7 := v3.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v7.Key)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i29, v30 := range e.Rows {
+					for i31, v32 := range v30.Cells {
+						switch v33 := v32.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v33.FillColor != nil {
+								switch v34 := v33.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v34.Key == t {
+										return []string{"rows", strconv.Itoa(i29), "cells", strconv.Itoa(i31), "config", "fill_color", "key"}
+									}
+								}
+							}
+						case SwitchCellConfig:
+							if v33.FillColor != nil {
+								switch v35 := v33.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v35.Key == t {
+										return []string{"rows", strconv.Itoa(i29), "cells", strconv.Itoa(i31), "config", "fill_color", "key"}
+									}
+								}
+							}
+						case SetpointCellConfig:
+							if v33.FillColor != nil {
+								switch v36 := v33.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v36.Key == t {
+										return []string{"rows", strconv.Itoa(i29), "cells", strconv.Itoa(i31), "config", "fill_color", "key"}
+									}
+								}
+							}
+						case SelectCellConfig:
+							if v33.FillColor != nil {
+								switch v37 := v33.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v37.Key == t {
+										return []string{"rows", strconv.Itoa(i29), "cells", strconv.Itoa(i31), "config", "fill_color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i15 := range e.Rows {
+					for i16 := range e.Rows[i15].Cells {
+						switch v17 := e.Rows[i15].Cells[i16].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v17.FillColor != nil {
+								if v18, ok := v17.FillColor.Variant.(color.NamedRef); ok && v18.Key == t {
+									v17.FillColor = nil
+								}
+							}
+							e.Rows[i15].Cells[i16].Config.Variant = v17
+						case SwitchCellConfig:
+							if v17.FillColor != nil {
+								if v19, ok := v17.FillColor.Variant.(color.NamedRef); ok && v19.Key == t {
+									v17.FillColor = nil
+								}
+							}
+							e.Rows[i15].Cells[i16].Config.Variant = v17
+						case SetpointCellConfig:
+							if v17.FillColor != nil {
+								if v20, ok := v17.FillColor.Variant.(color.NamedRef); ok && v20.Key == t {
+									v17.FillColor = nil
+								}
+							}
+							e.Rows[i15].Cells[i16].Config.Variant = v17
+						case SelectCellConfig:
+							if v17.FillColor != nil {
+								if v21, ok := v17.FillColor.Variant.(color.NamedRef); ok && v21.Key == t {
+									v17.FillColor = nil
+								}
+							}
+							e.Rows[i15].Cells[i16].Config.Variant = v17
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i22 := range e.Rows {
+					for i23 := range e.Rows[i22].Cells {
+						switch v24 := e.Rows[i22].Cells[i23].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v24.FillColor != nil {
+								switch v25 := v24.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v25.Key]; ok {
+										v25.Key = t
+									}
+									v24.FillColor.Variant = v25
+								}
+							}
+							e.Rows[i22].Cells[i23].Config.Variant = v24
+						case SwitchCellConfig:
+							if v24.FillColor != nil {
+								switch v26 := v24.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v26.Key]; ok {
+										v26.Key = t
+									}
+									v24.FillColor.Variant = v26
+								}
+							}
+							e.Rows[i22].Cells[i23].Config.Variant = v24
+						case SetpointCellConfig:
+							if v24.FillColor != nil {
+								switch v27 := v24.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v27.Key]; ok {
+										v27.Key = t
+									}
+									v24.FillColor.Variant = v27
+								}
+							}
+							e.Rows[i22].Cells[i23].Config.Variant = v24
+						case SelectCellConfig:
+							if v24.FillColor != nil {
+								switch v28 := v24.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v28.Key]; ok {
+										v28.Key = t
+									}
+									v24.FillColor.Variant = v28
+								}
+							}
+							e.Rows[i22].Cells[i23].Config.Variant = v24
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i8 := range e.Rows {
+					for i9 := range e.Rows[i8].Cells {
+						switch v10 := e.Rows[i8].Cells[i9].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v10.FillColor != nil {
+								if v11, ok := v10.FillColor.Variant.(color.NamedRef); ok && v11.Key == t {
+									v10.FillColor.Variant = target.Inline()
+								}
+							}
+							e.Rows[i8].Cells[i9].Config.Variant = v10
+						case SwitchCellConfig:
+							if v10.FillColor != nil {
+								if v12, ok := v10.FillColor.Variant.(color.NamedRef); ok && v12.Key == t {
+									v10.FillColor.Variant = target.Inline()
+								}
+							}
+							e.Rows[i8].Cells[i9].Config.Variant = v10
+						case SetpointCellConfig:
+							if v10.FillColor != nil {
+								if v13, ok := v10.FillColor.Variant.(color.NamedRef); ok && v13.Key == t {
+									v10.FillColor.Variant = target.Inline()
+								}
+							}
+							e.Rows[i8].Cells[i9].Config.Variant = v10
+						case SelectCellConfig:
+							if v10.FillColor != nil {
+								if v14, ok := v10.FillColor.Variant.(color.NamedRef); ok && v14.Key == t {
+									v10.FillColor.Variant = target.Inline()
+								}
+							}
+							e.Rows[i8].Cells[i9].Config.Variant = v10
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsConfigStateChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, channel.Key]{
+			Name:     "rows.cells.config.state_channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case SwitchCellConfig:
+							if v3.StateChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.StateChannel)
+							}
+						case SetpointCellConfig:
+							if v3.StateChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.StateChannel)
+							}
+						case SelectCellConfig:
+							if v3.StateChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.StateChannel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i10, v11 := range e.Rows {
+					for i12, v13 := range v11.Cells {
+						switch v14 := v13.Config.Variant.(type) {
+						case SwitchCellConfig:
+							if v14.StateChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "state_channel"}
+							}
+						case SetpointCellConfig:
+							if v14.StateChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "state_channel"}
+							}
+						case SelectCellConfig:
+							if v14.StateChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "state_channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case SwitchCellConfig:
+							if v6.StateChannel == t {
+								v6.StateChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SetpointCellConfig:
+							if v6.StateChannel == t {
+								v6.StateChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case SelectCellConfig:
+							if v6.StateChannel == t {
+								v6.StateChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case SwitchCellConfig:
+							if t, ok := to[v9.StateChannel]; ok {
+								v9.StateChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SetpointCellConfig:
+							if t, ok := to[v9.StateChannel]; ok {
+								v9.StateChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case SelectCellConfig:
+							if t, ok := to[v9.StateChannel]; ok {
+								v9.StateChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.fill_color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						if v2.FillColor != nil {
+							switch v3 := v2.FillColor.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						if v16.FillColor != nil {
+							switch v17 := v16.FillColor.Variant.(type) {
+							case color.NamedRef:
+								if v17.Key == t {
+									return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "fill_color", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						if e.Rows[i7].Cells[i8].FillColor != nil {
+							if v9, ok := e.Rows[i7].Cells[i8].FillColor.Variant.(color.NamedRef); ok && v9.Key == t {
+								e.Rows[i7].Cells[i8].FillColor = nil
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i10 := range e.Rows {
+					for i11 := range e.Rows[i10].Cells {
+						if e.Rows[i10].Cells[i11].FillColor != nil {
+							switch v12 := e.Rows[i10].Cells[i11].FillColor.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v12.Key]; ok {
+									v12.Key = t
+								}
+								e.Rows[i10].Cells[i11].FillColor.Variant = v12
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						if e.Rows[i4].Cells[i5].FillColor != nil {
+							if v6, ok := e.Rows[i4].Cells[i5].FillColor.Variant.(color.NamedRef); ok && v6.Key == t {
+								e.Rows[i4].Cells[i5].FillColor.Variant = target.Inline()
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsBordersTopColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.borders.top.color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						if v2.Borders.Top != nil {
+							if v2.Borders.Top.Color != nil {
+								switch v3 := v2.Borders.Top.Color.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v3.Key)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						if v16.Borders.Top != nil {
+							if v16.Borders.Top.Color != nil {
+								switch v17 := v16.Borders.Top.Color.Variant.(type) {
+								case color.NamedRef:
+									if v17.Key == t {
+										return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "borders", "top", "color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						if e.Rows[i7].Cells[i8].Borders.Top != nil {
+							if e.Rows[i7].Cells[i8].Borders.Top.Color != nil {
+								if v9, ok := e.Rows[i7].Cells[i8].Borders.Top.Color.Variant.(color.NamedRef); ok && v9.Key == t {
+									e.Rows[i7].Cells[i8].Borders.Top.Color = nil
+								}
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i10 := range e.Rows {
+					for i11 := range e.Rows[i10].Cells {
+						if e.Rows[i10].Cells[i11].Borders.Top != nil {
+							if e.Rows[i10].Cells[i11].Borders.Top.Color != nil {
+								switch v12 := e.Rows[i10].Cells[i11].Borders.Top.Color.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v12.Key]; ok {
+										v12.Key = t
+									}
+									e.Rows[i10].Cells[i11].Borders.Top.Color.Variant = v12
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						if e.Rows[i4].Cells[i5].Borders.Top != nil {
+							if e.Rows[i4].Cells[i5].Borders.Top.Color != nil {
+								if v6, ok := e.Rows[i4].Cells[i5].Borders.Top.Color.Variant.(color.NamedRef); ok && v6.Key == t {
+									e.Rows[i4].Cells[i5].Borders.Top.Color.Variant = target.Inline()
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsBordersRightColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.borders.right.color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						if v2.Borders.Right != nil {
+							if v2.Borders.Right.Color != nil {
+								switch v3 := v2.Borders.Right.Color.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v3.Key)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						if v16.Borders.Right != nil {
+							if v16.Borders.Right.Color != nil {
+								switch v17 := v16.Borders.Right.Color.Variant.(type) {
+								case color.NamedRef:
+									if v17.Key == t {
+										return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "borders", "right", "color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						if e.Rows[i7].Cells[i8].Borders.Right != nil {
+							if e.Rows[i7].Cells[i8].Borders.Right.Color != nil {
+								if v9, ok := e.Rows[i7].Cells[i8].Borders.Right.Color.Variant.(color.NamedRef); ok && v9.Key == t {
+									e.Rows[i7].Cells[i8].Borders.Right.Color = nil
+								}
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i10 := range e.Rows {
+					for i11 := range e.Rows[i10].Cells {
+						if e.Rows[i10].Cells[i11].Borders.Right != nil {
+							if e.Rows[i10].Cells[i11].Borders.Right.Color != nil {
+								switch v12 := e.Rows[i10].Cells[i11].Borders.Right.Color.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v12.Key]; ok {
+										v12.Key = t
+									}
+									e.Rows[i10].Cells[i11].Borders.Right.Color.Variant = v12
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						if e.Rows[i4].Cells[i5].Borders.Right != nil {
+							if e.Rows[i4].Cells[i5].Borders.Right.Color != nil {
+								if v6, ok := e.Rows[i4].Cells[i5].Borders.Right.Color.Variant.(color.NamedRef); ok && v6.Key == t {
+									e.Rows[i4].Cells[i5].Borders.Right.Color.Variant = target.Inline()
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsBordersBottomColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.borders.bottom.color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						if v2.Borders.Bottom != nil {
+							if v2.Borders.Bottom.Color != nil {
+								switch v3 := v2.Borders.Bottom.Color.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v3.Key)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						if v16.Borders.Bottom != nil {
+							if v16.Borders.Bottom.Color != nil {
+								switch v17 := v16.Borders.Bottom.Color.Variant.(type) {
+								case color.NamedRef:
+									if v17.Key == t {
+										return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "borders", "bottom", "color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						if e.Rows[i7].Cells[i8].Borders.Bottom != nil {
+							if e.Rows[i7].Cells[i8].Borders.Bottom.Color != nil {
+								if v9, ok := e.Rows[i7].Cells[i8].Borders.Bottom.Color.Variant.(color.NamedRef); ok && v9.Key == t {
+									e.Rows[i7].Cells[i8].Borders.Bottom.Color = nil
+								}
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i10 := range e.Rows {
+					for i11 := range e.Rows[i10].Cells {
+						if e.Rows[i10].Cells[i11].Borders.Bottom != nil {
+							if e.Rows[i10].Cells[i11].Borders.Bottom.Color != nil {
+								switch v12 := e.Rows[i10].Cells[i11].Borders.Bottom.Color.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v12.Key]; ok {
+										v12.Key = t
+									}
+									e.Rows[i10].Cells[i11].Borders.Bottom.Color.Variant = v12
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						if e.Rows[i4].Cells[i5].Borders.Bottom != nil {
+							if e.Rows[i4].Cells[i5].Borders.Bottom.Color != nil {
+								if v6, ok := e.Rows[i4].Cells[i5].Borders.Bottom.Color.Variant.(color.NamedRef); ok && v6.Key == t {
+									e.Rows[i4].Cells[i5].Borders.Bottom.Color.Variant = target.Inline()
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		rowsCellsBordersLeftColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, color.Key]{
+			Name:     "rows.cells.borders.left.color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Table) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						if v2.Borders.Left != nil {
+							if v2.Borders.Left.Color != nil {
+								switch v3 := v2.Borders.Left.Color.Variant.(type) {
+								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
+									targets = append(targets, v3.Key)
+								}
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						if v16.Borders.Left != nil {
+							if v16.Borders.Left.Color != nil {
+								switch v17 := v16.Borders.Left.Color.Variant.(type) {
+								case color.NamedRef:
+									if v17.Key == t {
+										return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "borders", "left", "color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t color.Key) {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						if e.Rows[i7].Cells[i8].Borders.Left != nil {
+							if e.Rows[i7].Cells[i8].Borders.Left.Color != nil {
+								if v9, ok := e.Rows[i7].Cells[i8].Borders.Left.Color.Variant.(color.NamedRef); ok && v9.Key == t {
+									e.Rows[i7].Cells[i8].Borders.Left.Color = nil
+								}
+							}
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
+				for i10 := range e.Rows {
+					for i11 := range e.Rows[i10].Cells {
+						if e.Rows[i10].Cells[i11].Borders.Left != nil {
+							if e.Rows[i10].Cells[i11].Borders.Left.Color != nil {
+								switch v12 := e.Rows[i10].Cells[i11].Borders.Left.Color.Variant.(type) {
+								case color.NamedRef:
+									if t, ok := to[v12.Key]; ok {
+										v12.Key = t
+									}
+									e.Rows[i10].Cells[i11].Borders.Left.Color.Variant = v12
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Table,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.BindValue(
+					gorp.NewRetrieve[color.Key, *color.Named]().
+						Where(gorp.MatchKeys[color.Key, *color.Named](t)),
+					&target,
+				).Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						if e.Rows[i4].Cells[i5].Borders.Left != nil {
+							if e.Rows[i4].Cells[i5].Borders.Left.Color != nil {
+								if v6, ok := e.Rows[i4].Cells[i5].Borders.Left.Color.Variant.(color.NamedRef); ok && v6.Key == t {
+									e.Rows[i4].Cells[i5].Borders.Left.Color.Variant = target.Inline()
+								}
+							}
 						}
 					}
 				}
@@ -629,10 +1674,19 @@ func (i indexes) references() []gorp.Reference[Key, *Table] {
 	return []gorp.Reference[Key, *Table]{
 		i.group,
 		i.project,
-		i.rowsCellsConfigFillColorKey,
 		i.rowsCellsConfigTextColorKey,
 		i.rowsCellsConfigChannel,
+		i.rowsCellsConfigEnumeration,
 		i.rowsCellsConfigStalenessColorKey,
+		i.rowsCellsConfigSparklineChannels,
+		i.rowsCellsConfigCommandChannel,
+		i.rowsCellsConfigFillColorKey,
+		i.rowsCellsConfigStateChannel,
+		i.rowsCellsFillColorKey,
+		i.rowsCellsBordersTopColorKey,
+		i.rowsCellsBordersRightColorKey,
+		i.rowsCellsBordersBottomColorKey,
+		i.rowsCellsBordersLeftColorKey,
 	}
 }
 

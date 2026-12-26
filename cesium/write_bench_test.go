@@ -157,20 +157,17 @@ func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 }
 
 // openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
-// in a temporary directory otherwise. The DB runs until the benchmark ends, then
-// closes.
+// in a temporary directory otherwise. A file system in extra takes the place of the
+// one in memory. The DB runs until the benchmark ends, then closes.
 func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	b.Helper()
-	opts := append(
-		[]cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))},
-		extra...,
-	)
+	opts := []cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))}
 	dir := b.TempDir()
 	if mem {
 		dir = ""
 		opts = append(opts, cesium.WithFS(fs.NewMem()))
 	}
-	db, err := cesium.Open(b.Context(), dir, opts...)
+	db, err := cesium.Open(b.Context(), dir, append(opts, extra...)...)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -243,24 +240,21 @@ func benchCommitDataOnly(b *testing.B, ahead int) {
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	types := ctestutil.Types(benchChannels(keys)...)
-	open := func(group cesium.Group) *cesium.Writer {
+	open := func(cfg cesium.WriterConfig) *cesium.Writer {
 		b.Helper()
-		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-			Groups: []cesium.Group{group},
-			Start:  telem.SecondTS,
-			Types:  types,
-		})
+		cfg.Clock, cfg.Start, cfg.Types = keys[0], telem.SecondTS, types
+		w, err := db.OpenWriter(b.Context(), cfg)
 		if err != nil {
 			b.Fatal(err)
 		}
 		serveSyncDue(b, w)
 		return w
 	}
-	idx := open(cesium.Group{Index: keys[0], Keys: keys[:1]})
+	idx := open(cesium.WriterConfig{Channels: keys[:1]})
 	// The data writer waits for durable stamps when it fills a segment, and this
 	// goroutine also drives the index writer, so the data writer syncs it, as the
 	// Core does.
-	data := open(cesium.Group{Index: keys[0], Keys: keys[1:], SyncClock: idx.Sync})
+	data := open(cesium.WriterConfig{Channels: keys[1:], SyncClock: idx.Sync})
 	values := telem.NewSeries(make([]float32, benchFrameSamples))
 	stamps := make([]telem.TimeStamp, benchFrameSamples)
 	start := telem.SecondTS

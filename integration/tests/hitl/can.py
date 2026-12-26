@@ -22,9 +22,8 @@ from pydantic import ValidationError
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from synnax import can
-from tests.driver.task import create_channel, create_index
 from x import payload
 
 BACKENDS: tuple[can.bus.Backend, can.bus.Backend] = ("kvaser", "gs_usb")
@@ -36,6 +35,8 @@ _BITRATE = 500_000
 _SLOW_BITRATE = 250_000
 _RATE = 100 * sy.Rate.HZ
 _STATUSES = "sy_status_set"
+_MAX_GAPS = 100
+"""The most gaps that a failed case logs."""
 
 
 def find_adapters(
@@ -72,13 +73,21 @@ def find_adapters(
     return adapters
 
 
+def find_gaps(lost: np.ndarray) -> list[tuple[int, int]]:
+    """Returns the first value and the length of each run of consecutive values in
+    lost, which is sorted."""
+    if len(lost) == 0:
+        return []
+    runs = np.split(lost, np.flatnonzero(np.diff(lost) != 1) + 1)
+    return [(int(run[0]), len(run)) for run in runs]
+
+
 @dataclass(frozen=True)
 class Counter:
     """A message that carries a counter, and the channels that send and receive it."""
 
     icd: sy.ICD
     command: int
-    command_index: int
     received: int
 
 
@@ -134,22 +143,18 @@ class StationCase(HardwareCase):
         )
         icd = self.client.icds.create(sy.ICD(name=name, messages=[message]))
         self.track_test_icds([icd])
-        command_index = create_index(self.client, f"{name}_cmd_time").key
         return Counter(
             icd=icd,
-            command_index=command_index,
             command=create_channel(
                 self.client,
                 name=f"{name}_cmd",
                 data_type=sy.DataType.UINT32,
-                index=command_index,
-            ),
+            ).key,
             received=create_channel(
                 self.client,
                 name=name,
                 data_type=sy.DataType.UINT32,
-                index=create_index(self.client, f"{name}_time").key,
-            ),
+            ).key,
         )
 
     def create_write(self, counter: Counter, bus: can.bus.Bus) -> can.WriteTask:
@@ -194,7 +199,7 @@ class StationCase(HardwareCase):
 
         :returns: The time of the first write, taken after the writer opens.
         """
-        channels = [ch for c in counters for ch in (c.command, c.command_index)]
+        channels = [c.command for c in counters]
         with self.client.open_writer(
             sy.Timestamp.now(), channels, enable_auto_commit=True
         ) as writer:
@@ -205,16 +210,23 @@ class StationCase(HardwareCase):
                 if early > 0:
                     hold(sy.TimeSpan(early), reason="paces the commands")
                 part = slice(i, i + chunk)
-                frame = dict[int, np.ndarray]()
+                frame: dict[int | str, np.ndarray] = {"time": times[part]}
                 for c in counters:
                     frame[c.command] = values[part]
-                    frame[c.command_index] = times[part]
                 writer.write(frame)
         return sy.Timestamp(start)
 
     def expect(self, counter: Counter, values: np.ndarray, since: sy.Timestamp) -> None:
         """Checks that counter received each of values once, in order. Ignores smaller
         values, which an earlier send left."""
+        self.check(self.receive(counter, values, since), values)
+
+    def receive(
+        self, counter: Counter, values: np.ndarray, since: sy.Timestamp
+    ) -> np.ndarray:
+        """Waits up to _READ_TIMEOUT for as many frames of counter as values has.
+
+        :returns: What counter received, without the values smaller than the first."""
 
         def received() -> np.ndarray:
             got = self.client.read(
@@ -227,8 +239,16 @@ class StationCase(HardwareCase):
         while len(got) < len(values) and timer.elapsed() < _READ_TIMEOUT:
             hold(0.5, reason="the frames are still on the way to the Core")
             got = received()
+        return got
+
+    def check(self, got: np.ndarray, values: np.ndarray) -> None:
+        """Checks that got is values, and logs the gaps in it before it fails."""
         if not np.array_equal(got, values):
             lost = np.setdiff1d(values, got)
+            gaps = find_gaps(lost)
+            self.log(
+                f"{len(gaps)} gaps as (first lost value, length): {gaps[:_MAX_GAPS]}"
+            )
             self.fail(
                 f"Expected {len(values)} frames in order, but read {len(got)} and lost "
                 f"{len(lost)}, the first at {lost[:5].tolist()}"

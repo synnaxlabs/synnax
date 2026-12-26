@@ -78,6 +78,13 @@
     fill: none;
 }
 
+/* Without its own layer in WebKit, a part that moves repaints every symbol around it. */
+@supports (font: -apple-system-body) {
+    .pluto-symbol__drawing--moving {
+        will-change: transform;
+    }
+}
+
 /* A flipped drawing turns its text back, so the text stays readable. Each text sits in
    a group of this class only while its drawing is flipped. */
 .pluto-symbol__text {
@@ -275,155 +282,5 @@
             var(--pluto-symbol-display) 8%,
             var(--pluto-gray-l1)
         );
-    }
-}
-
-/* A field pairs an outlined input or select with a filled Set button, and the
-   symbol's color tints both. Lyra buttons set their color inputs on themselves, so the
-   overrides target the buttons, not the symbol. */
-.pluto-symbol-field {
-    .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
-        background: var(--pluto-gray-l1);
-
-        --pluto-border-color: var(--pluto-gray-l6);
-        --pluto-hover-border-color: var(--pluto-gray-l6);
-        --pluto-active-border-color: var(--pluto-gray-l6);
-    }
-
-    input,
-    .lyra-select__label {
-        font-variant-numeric: tabular-nums;
-    }
-
-    .lyra-btn.lyra-btn--filled {
-        margin-left: 0;
-        border-width: 1px 1px 1px 0;
-
-        &:not(.lyra--disabled) {
-            --pluto-bg: var(--pluto-gray-l3);
-            --pluto-hover-bg: var(--pluto-gray-l4);
-            --pluto-active-bg: var(--pluto-gray-l5);
-            --pluto-border-color: var(--pluto-gray-l6);
-            --pluto-hover-border-color: var(--pluto-gray-l6);
-            --pluto-active-border-color: var(--pluto-gray-l6);
-            --pluto-btn-text-color: var(--pluto-gray-l10);
-        }
-    }
-
-    &.pluto--colored {
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled) {
-            background: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 8%,
-                var(--pluto-gray-l1)
-            );
-
-            --pluto-border-color: var(--pluto-symbol-display);
-            --pluto-hover-border-color: var(--pluto-symbol-display);
-            --pluto-active-border-color: var(--pluto-symbol-display);
-        }
-
-        .lyra-btn.lyra-btn--outlined:not(.lyra--disabled):focus-within {
-            background: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 16%,
-                var(--pluto-gray-l1)
-            );
-
-            /* Keeps the focus ring in the symbol's hue instead of primary. */
-            --pluto-btn-border-color: var(--pluto-symbol-display);
-        }
-
-        .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-            --pluto-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 20%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-hover-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 30%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-active-bg: color-mix(
-                in oklab,
-                var(--pluto-symbol-display) 40%,
-                var(--pluto-gray-l1)
-            );
-            --pluto-border-color: var(--pluto-symbol-display);
-            --pluto-hover-border-color: var(--pluto-symbol-display);
-            --pluto-active-border-color: var(--pluto-symbol-display);
-            --pluto-btn-text-color: var(--pluto-gray-l11);
-        }
-    }
-
-    /* An edit not yet sent gives the Set button the emphasis. */
-    &.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-        --pluto-bg: var(--pluto-primary-z);
-        --pluto-hover-bg: var(--pluto-primary-p1);
-        --pluto-active-bg: var(--pluto-primary-p2);
-        --pluto-border-color: var(--pluto-primary-z);
-        --pluto-hover-border-color: var(--pluto-primary-p1);
-        --pluto-active-border-color: var(--pluto-primary-p2);
-        --pluto-btn-text-color: var(--pluto-text-on-primary);
-    }
-
-    /* A colored symbol fills the Set button with its color, like a button symbol. */
-    &.pluto--colored.pluto--dirty .lyra-btn.lyra-btn--filled:not(.lyra--disabled) {
-        --pluto-bg: var(--pluto-symbol-display);
-        --pluto-hover-bg: oklch(from var(--pluto-symbol-display) l c h / 85%);
-        --pluto-active-bg: oklch(from var(--pluto-symbol-display) l c h / 60%);
-        --pluto-border-color: var(--pluto-symbol-display);
-        --pluto-hover-border-color: oklch(from var(--pluto-symbol-display) l c h / 85%);
-        --pluto-active-border-color: oklch(
-            from var(--pluto-symbol-display) l c h / 70%
-        );
-        --pluto-btn-text-color: var(--pluto-symbol-contrast);
-    }
-
-    /* The field takes the symbol's inline size, and the Set button keeps its own. */
-    .pluto-symbol-field__control {
-        width: var(--pluto-symbol-field-width);
-    }
-
-    .pluto-symbol-field__control input {
-        flex: 1 1 0;
-        min-width: 0;
-    }
-
-    /* A readout hangs under the field as a tray, so it reads as part of the control
-       and not as a label. Its text never sizes the field, so a long value truncates. */
-    .pluto-symbol-field__readout {
-        contain: inline-size;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-        margin: 0 4px;
-        padding: 0 5px;
-        border: 1px solid var(--pluto-gray-l6);
-        border-top: none;
-        border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
-        background: var(--pluto-gray-l2);
-        white-space: nowrap;
-    }
-
-    &.pluto--colored .pluto-symbol-field__readout {
-        border-color: var(--pluto-symbol-display);
-        background: color-mix(
-            in oklab,
-            var(--pluto-symbol-display) 16%,
-            var(--pluto-gray-l1)
-        );
-    }
-
-    .pluto-symbol-field__readout-value {
-        flex: 1;
-        min-width: 0;
-
-        /* The canvas draws the value into an empty cell, so the cell keeps one line of
-           height to center the text in. */
-        min-height: 1lh;
-        color: var(--pluto-gray-l10);
     }
 }

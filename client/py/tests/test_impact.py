@@ -70,12 +70,9 @@ def plan_and_apply(
     assert client.impact.apply(change, token=planned.token) == planned
 
 
-def create_index(client: sy.Synnax, group: sy.group.Key | None = None) -> sy.Channel:
+def create_stored(client: sy.Synnax, group: sy.group.Key | None = None) -> sy.Channel:
     return client.channels.create(
-        name=f"test_{random_name()}",
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        group=group,
+        name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, group=group
     )
 
 
@@ -169,7 +166,7 @@ class TestImpact:
     def test_folder_ungroup(self, client: sy.Synnax) -> None:
         """Should ungroup a channel folder, moving its channel out of any folder"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        ch = create_index(client, g.key)
+        ch = create_stored(client, g.key)
         change = sy.impact.ungroup_groups([g.key])
         plan_and_apply(client, change, [sy.group.resource_id(g.key)])
         assert client.channels.retrieve(ch.key).group is None
@@ -179,14 +176,14 @@ class TestImpact:
     def test_move_channels(self, client: sy.Synnax) -> None:
         """Should move a channel into a channel folder"""
         g = client.groups.create(str(uuid4()), scope="channel")
-        ch = create_index(client)
+        ch = create_stored(client)
         change = sy.impact.move_channels([ch.key], g.key)
         plan_and_apply(client, change, [ch.resource_id, sy.group.resource_id(g.key)])
         assert client.channels.retrieve(ch.key).group == g.key
 
     def test_rename_channel(self, client: sy.Synnax) -> None:
         """Should rename a channel"""
-        ch = create_index(client)
+        ch = create_stored(client)
         name = f"test_{random_name()}"
         plan_and_apply(client, sy.impact.rename_channel(ch.key, name), [ch.resource_id])
         assert client.channels.retrieve(ch.key).name == name
@@ -241,7 +238,7 @@ class TestImpact:
 
     def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a channel rename to another name"""
-        ch = create_index(client)
+        ch = create_stored(client)
         planned = client.impact.plan(
             sy.impact.rename_channel(ch.key, f"test_{random_name()}")
         )

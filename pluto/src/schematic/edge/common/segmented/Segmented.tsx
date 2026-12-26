@@ -58,6 +58,9 @@ const SET_BACK = 16;
 /** PULL is how far, in screen pixels, a dragged part snaps onto a target. */
 const PULL = 8;
 
+/** SPECK is the widest step, in diagram units, that a drag never leaves in a line. */
+const SPECK = 1;
+
 /** SHORT is the length, in screen pixels, under which a part gets no handle. */
 const SHORT = 6;
 
@@ -263,7 +266,10 @@ const Edge: Edge = ({
               ),
               PULL / zoom,
             );
-      const next = Pen.clean(Pen.corner(points, index, xy.sub(snapped.at, a), stub));
+      const next = Pen.straighten(
+        Pen.corner(points, index, xy.sub(snapped.at, a), stub),
+        { reach: SPECK, stub },
+      );
       return { bends: next.slice(1, -1), guides: snapped.guides };
     }
     const n = xy.normal(xy.sub(points[index + 1], a));
@@ -288,7 +294,10 @@ const Edge: Edge = ({
       guides = snapped.guides;
       // A 45° part has no targets, so it snaps only to close a part beside it.
     } else by = Pen.close(points, index, by, PULL / zoom);
-    const next = Pen.clean(Pen.slide(points, index, by, stub));
+    const next = Pen.straighten(Pen.slide(points, index, by, stub), {
+      reach: SPECK,
+      stub,
+    });
     return { bends: next.slice(1, -1), guides };
   };
 
@@ -449,7 +458,7 @@ const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElem
         return (
           <div
             key={end}
-            className={CSS.BE("diagram-edge", "end")}
+            className={CSS.cls(CSS.BE("diagram-edge", "end"), Diagram.LIVE_ZOOM_CLASS)}
             {...{ [END_ATTRIBUTE]: end, [PIPE_ATTRIBUTE]: edgeKey }}
             style={{ left: at.x, top: at.y }}
           />

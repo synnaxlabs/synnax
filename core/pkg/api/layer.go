@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -140,6 +141,8 @@ type Transport struct {
 	AvatarSet freighter.UnaryServer[avatar.SetRequest, struct{}]
 	// AvatarRemove records that the caller or another user wants no picture.
 	AvatarRemove freighter.UnaryServer[avatar.RemoveRequest, struct{}]
+	// AvatarReset deletes the avatar of the caller or another user.
+	AvatarReset freighter.UnaryServer[avatar.ResetRequest, struct{}]
 	// AvatarRetrieve reads the avatars of users.
 	AvatarRetrieve freighter.UnaryServer[
 		avatar.RetrieveRequest,
@@ -178,12 +181,18 @@ type Transport struct {
 	LicenseRetrieve   freighter.UnaryServer[license.RetrieveRequest, license.RetrieveResponse]
 	LicenseActivate   freighter.UnaryServer[license.ActivateRequest, license.ActivateResponse]
 	LicenseDeactivate freighter.UnaryServer[license.DeactivateRequest, license.DeactivateResponse]
+	// INSTALLATION
+	InstallationRetrieve    freighter.UnaryServer[installation.RetrieveRequest, installation.RetrieveResponse]
+	InstallationRetrieveLog freighter.UnaryServer[installation.RetrieveLogRequest, installation.RetrieveLogResponse]
+	InstallationSupportFile freighter.UnaryServer[installation.SupportFileRequest, installation.SupportFileResponse]
+	InstallationRestart     freighter.UnaryServer[installation.RestartRequest, struct{}]
 	// FRAME
-	FrameWriter   freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
-	FrameIterator freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
-	FrameStreamer freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
-	FrameDelete   freighter.UnaryServer[framer.DeleteRequest, struct{}]
-	FrameRead     freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameWriter        freighter.StreamServer[framer.WriterRequest, framer.WriterResponse]
+	FrameIterator      freighter.StreamServer[framer.IteratorRequest, framer.IteratorResponse]
+	FrameStreamer      freighter.StreamServer[framer.StreamerRequest, framer.StreamerResponse]
+	FrameDelete        freighter.UnaryServer[framer.DeleteRequest, struct{}]
+	FrameRead          freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
+	FrameTimesWithData freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -564,6 +573,7 @@ type Layer struct {
 	Control      *control.Service
 	Connectivity *connectivity.Service
 	License      *license.Service
+	Installation *installation.Service
 	Resource     *apiresource.Service
 	Range        *ranger.Service
 	KV           *kv.Service
@@ -577,7 +587,7 @@ type Layer struct {
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
-	// Avatar sets, removes, and reads the pictures of users.
+	// Avatar sets, removes, resets, and reads the pictures of users.
 	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
 	OIDC           *oidc.Service
@@ -661,22 +671,29 @@ func (l *Layer) BindTo(t Transport) {
 		t.ConnectivityCheck,
 	)
 
-	// Session and key upkeep skip the gate so a client can renew its session or key and
-	// log out of an unlicensed Core.
+	// Session, key, and password upkeep skip the gate so a client can renew its session
+	// or key and log out of an unlicensed Core. A person sets their password there
+	// before they add the license.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
 		t.AuthAPIKeyRotate,
+		t.AuthPasswordSet,
 	)
 
-	// The license endpoints skip the gate so an unlicensed Core can be activated.
+	// The license endpoints skip the gate so an unlicensed Core can be activated, and
+	// the installation endpoints so an administrator can find out why it has none.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.LicenseRetrieve,
 		t.LicenseActivate,
 		t.LicenseDeactivate,
+		t.InstallationRetrieve,
+		t.InstallationRetrieveLog,
+		t.InstallationSupportFile,
+		t.InstallationRestart,
 	)
 
 	freighter.UseOnAll(
@@ -695,11 +712,11 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
-		t.AuthPasswordSet,
 
 		// AVATAR
 		t.AvatarSet,
 		t.AvatarRemove,
+		t.AvatarReset,
 		t.AvatarRetrieve,
 
 		// USER
@@ -725,6 +742,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameStreamer,
 		t.FrameDelete,
 		t.FrameRead,
+		t.FrameTimesWithData,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -1083,12 +1101,19 @@ func (l *Layer) BindTo(t Transport) {
 		l.Avatar.Set,
 	))
 	t.AvatarRemove.BindHandler(bind.Write(l.binder, l.Avatar.Remove))
+	t.AvatarReset.BindHandler(bind.Write(l.binder, l.Avatar.Reset))
 	bind.Retrieve(l.binder, t.AvatarRetrieve, l.Avatar.Retrieve)
 
 	// LICENSE
 	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
 	t.LicenseActivate.BindHandler(l.License.Activate)
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
+
+	// INSTALLATION
+	t.InstallationRetrieve.BindHandler(l.Installation.Retrieve)
+	t.InstallationRetrieveLog.BindHandler(l.Installation.RetrieveLog)
+	t.InstallationSupportFile.BindHandler(l.Installation.SupportFile)
+	t.InstallationRestart.BindHandler(l.Installation.Restart)
 
 	// USER
 	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
@@ -1128,6 +1153,7 @@ func (l *Layer) BindTo(t Transport) {
 	// Frame delete changes Cesium data, not Gorp records, so it checks its own access.
 	t.FrameDelete.BindHandler(bind.WriteUnchecked(db, l.Framer.Delete))
 	t.FrameRead.BindHandler(l.Framer.Read)
+	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
@@ -1527,7 +1553,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcLSP.BindHandler(l.Arc.LSP)
 
 	// IMPORT/EXPORT
-	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
+	t.ImExImport.BindHandler(bind.WriteRights(l.binder, l.ImEx.Import))
 	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
 	l.binder.RejectKeys(t.all()...)
 }
@@ -1655,6 +1681,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
 		Task:            cfg.Service.Task,
+		Activity:        cfg.Service.Activity,
 	}); err != nil {
 		return nil, err
 	}
@@ -1695,6 +1722,13 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:      cfg.Distribution.DB,
 		RBAC:    cfg.Service.RBAC,
 		License: cfg.Service.License,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Installation, err = installation.NewService(installation.ServiceConfig{
+		DB:           cfg.Distribution.DB,
+		RBAC:         cfg.Service.RBAC,
+		Installation: cfg.Installation,
 	}); err != nil {
 		return nil, err
 	}

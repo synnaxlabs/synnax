@@ -64,13 +64,10 @@ describe("LinePlot.Frame", () => {
         onRoot: (r) => roots.push(r),
       });
       const { container } = render(
-        <>
-          <div className="pluto-canvas--lower2d" />
-          <LinePlot.Frame aetherKey="plot">
-            <LinePlot.Title value="Pressure" />
-            <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
-          </LinePlot.Frame>
-        </>,
+        <LinePlot.Frame aetherKey="plot">
+          <LinePlot.Title value="Pressure" />
+          <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
+        </LinePlot.Frame>,
         { wrapper },
       );
       const frame = container.querySelector<HTMLElement>(".pluto-line-plot");
@@ -125,13 +122,7 @@ describe("LinePlot.Frame", () => {
         renderContext: canvasTest.record(),
         onRoot: (r) => roots.push(r),
       });
-      const { container } = render(
-        <>
-          <div className="pluto-canvas--lower2d" />
-          <LinePlot.Frame aetherKey="plot" />
-        </>,
-        { wrapper },
-      );
+      const { container } = render(<LinePlot.Frame aetherKey="plot" />, { wrapper });
       const frame = container.querySelector(".pluto-line-plot");
       assert(frame != null);
       vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(

@@ -66,6 +66,7 @@ const x::json::json BINARY_MESSAGE = {
          {"multiplexor", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e02"},
          {"multiplex_values", {1, 3}},
          {"default", "-5"}}}}}},
+    {"replies", x::json::json::array()},
 };
 
 const x::json::json TEXT_MESSAGE = {
@@ -91,6 +92,8 @@ const x::json::json TEXT_MESSAGE = {
          {"units", ""},
          {"encoding", "tagged"},
          {"tag", "HDG="}}}}}},
+    {"replies", x::json::json::array({"7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e01"})},
+    {"reply_time", 250000000},
 };
 
 x::json::json json_field(
@@ -156,6 +159,7 @@ const x::json::json JSON_MESSAGE = {
         json_field("07", "json", {{"default", R"({"id":9007199254740993})"}}),
         json_field("08", "uuid", {{"default", {{"type", "random"}}}}),
         json_field("09", "bytes", {{"default", "AQI="}})}}}},
+    {"replies", x::json::json::array()},
 };
 
 const x::json::json FULL_ICD = {

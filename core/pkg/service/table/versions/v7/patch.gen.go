@@ -14,6 +14,54 @@ package v7
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
+func (b *Borders) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "top":
+		if c = c.Next(); c.Done() || b.Top == nil {
+			return patch.OptionalValue(&b.Top, c)
+		}
+		next := *b.Top
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Top = &next
+		return nil
+	case "right":
+		if c = c.Next(); c.Done() || b.Right == nil {
+			return patch.OptionalValue(&b.Right, c)
+		}
+		next := *b.Right
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Right = &next
+		return nil
+	case "bottom":
+		if c = c.Next(); c.Done() || b.Bottom == nil {
+			return patch.OptionalValue(&b.Bottom, c)
+		}
+		next := *b.Bottom
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Bottom = &next
+		return nil
+	case "left":
+		if c = c.Next(); c.Done() || b.Left == nil {
+			return patch.OptionalValue(&b.Left, c)
+		}
+		next := *b.Left
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		b.Left = &next
+		return nil
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (cv *Cell) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "config":
@@ -21,6 +69,23 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 			return patch.Value(&cv.Config, c)
 		}
 		return cv.Config.Patch(c)
+	case "fill_color":
+		if c = c.Next(); c.Done() || cv.FillColor == nil {
+			return patch.OptionalValue(&cv.FillColor, c)
+		}
+		next := *cv.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cv.FillColor = &next
+		return nil
+	case "borders":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cv.Borders, c, func(def *Cell) {
+				cv.Borders = def.Borders
+			})
+		}
+		return cv.Borders.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -28,6 +93,32 @@ func (cv *Cell) Patch(c patch.Cursor) error {
 
 // PatchKey returns the key that paths name the value by in a list.
 func (cv *Cell) PatchKey() string { return cv.Key }
+
+// Patch applies the path action at c, which is not done, to the value.
+func (l *Line) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "style":
+		return patch.Defaulted(&l.Style, c.Next(), func(def *Line) {
+			l.Style = def.Style
+		})
+	case "width":
+		return patch.Defaulted(&l.Width, c.Next(), func(def *Line) {
+			l.Width = def.Width
+		})
+	case "color":
+		if c = c.Next(); c.Done() || l.Color == nil {
+			return patch.OptionalValue(&l.Color, c)
+		}
+		next := *l.Color
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		l.Color = &next
+		return nil
+	default:
+		return c.UnknownField()
+	}
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (r *Row) Patch(c patch.Cursor) error {
@@ -43,6 +134,30 @@ func (r *Row) Patch(c patch.Cursor) error {
 func (r *Row) PatchKey() string { return r.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (s *Sparkline) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "visible":
+		return patch.Value(&s.Visible, c.Next())
+	case "overlaid":
+		return patch.Value(&s.Overlaid, c.Next())
+	case "style":
+		return patch.Defaulted(&s.Style, c.Next(), func(def *Sparkline) {
+			s.Style = def.Style
+		})
+	case "redline_visible":
+		return patch.Value(&s.RedlineVisible, c.Next())
+	case "time_span":
+		return patch.Defaulted(&s.TimeSpan, c.Next(), func(def *Sparkline) {
+			s.TimeSpan = def.TimeSpan
+		})
+	case "channels":
+		return patch.Value(&s.Channels, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (t *Table) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
@@ -53,6 +168,10 @@ func (t *Table) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&t.Group, c.Next())
 	case "project":
 		return patch.OptionalValue(&t.Project, c.Next())
+	case "gridlines":
+		return patch.Defaulted(&t.Gridlines, c.Next(), func(def *Table) {
+			t.Gridlines = def.Gridlines
+		})
 	default:
 		return c.UnknownField()
 	}
@@ -74,8 +193,60 @@ func (cc *CellConfig) Patch(c patch.Cursor) error {
 		}
 		cc.Variant = v
 		return nil
-	case ValueCellConfig:
-		c, ok := c.Guard("variant", "value")
+	case ReadoutCellConfig:
+		c, ok := c.Guard("variant", "readout")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case ButtonCellConfig:
+		c, ok := c.Guard("variant", "button")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SwitchCellConfig:
+		c, ok := c.Guard("variant", "switch")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SetpointCellConfig:
+		c, ok := c.Guard("variant", "setpoint")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(cc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		cc.Variant = v
+		return nil
+	case SelectCellConfig:
+		c, ok := c.Guard("variant", "select")
 		if !ok {
 			return nil
 		}
@@ -109,16 +280,6 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tcc.Align, c.Next(), func(def *TextCellConfig) {
 			tcc.Align = def.Align
 		})
-	case "fill_color":
-		if c = c.Next(); c.Done() || tcc.FillColor == nil {
-			return patch.OptionalValue(&tcc.FillColor, c)
-		}
-		next := *tcc.FillColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		tcc.FillColor = &next
-		return nil
 	case "text_color":
 		if c = c.Next(); c.Done() || tcc.TextColor == nil {
 			return patch.OptionalValue(&tcc.TextColor, c)
@@ -135,67 +296,196 @@ func (tcc *TextCellConfig) Patch(c patch.Cursor) error {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (vcc *ValueCellConfig) Patch(c patch.Cursor) error {
+func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "channel":
-		return patch.Value(&vcc.Channel, c.Next())
+		return patch.Value(&rcc.ReadoutConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&vcc.RollingAverage, c.Next(), func(def *ValueCellConfig) {
-			vcc.RollingAverage = def.RollingAverage
+		return patch.Defaulted(&rcc.ReadoutConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ReadoutCellConfig) {
+			rcc.ReadoutConfig.NumericTelemConfig.RollingAverage = def.ReadoutConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&vcc.Precision, c.Next())
+		return patch.OptionalValue(&rcc.ReadoutConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&vcc.Notation, c.Next(), func(def *ValueCellConfig) {
-			vcc.Notation = def.Notation
+		return patch.Defaulted(&rcc.ReadoutConfig.NumericTelemConfig.Notation, c.Next(), func(def *ReadoutCellConfig) {
+			rcc.ReadoutConfig.NumericTelemConfig.Notation = def.ReadoutConfig.NumericTelemConfig.Notation
 		})
+	case "staleness_timeout":
+		return patch.Defaulted(&rcc.ReadoutConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ReadoutCellConfig) {
+			rcc.ReadoutConfig.StalenessConfig.StalenessTimeout = def.ReadoutConfig.StalenessConfig.StalenessTimeout
+		})
+	case "enumeration":
+		return patch.OptionalValue(&rcc.ReadoutConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&rcc.ReadoutConfig.Units, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&vcc.Redline, c, func(def *ValueCellConfig) {
-				vcc.Redline = def.Redline
+			return patch.Defaulted(&rcc.ReadoutConfig.Redline, c, func(def *ReadoutCellConfig) {
+				rcc.ReadoutConfig.Redline = def.ReadoutConfig.Redline
 			})
 		}
-		return vcc.Redline.Patch(c)
-	case "fill_color":
-		if c = c.Next(); c.Done() || vcc.FillColor == nil {
-			return patch.OptionalValue(&vcc.FillColor, c)
+		return rcc.ReadoutConfig.Redline.Patch(c)
+	case "text_color":
+		if c = c.Next(); c.Done() || rcc.ReadoutConfig.TextColor == nil {
+			return patch.OptionalValue(&rcc.ReadoutConfig.TextColor, c)
 		}
-		next := *vcc.FillColor
+		next := *rcc.ReadoutConfig.TextColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		vcc.FillColor = &next
+		rcc.ReadoutConfig.TextColor = &next
 		return nil
 	case "level":
-		return patch.Defaulted(&vcc.Level, c.Next(), func(def *ValueCellConfig) {
-			vcc.Level = def.Level
+		return patch.Defaulted(&rcc.Level, c.Next(), func(def *ReadoutCellConfig) {
+			rcc.Level = def.Level
 		})
-	case "text_color":
-		if c = c.Next(); c.Done() || vcc.TextColor == nil {
-			return patch.OptionalValue(&vcc.TextColor, c)
+	case "location":
+		if c = c.Next(); c.Done() || rcc.Location == nil {
+			return patch.OptionalValue(&rcc.Location, c)
 		}
-		next := *vcc.TextColor
+		next := *rcc.Location
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		vcc.TextColor = &next
+		rcc.Location = &next
 		return nil
-	case "units":
-		return patch.Value(&vcc.Units, c.Next())
-	case "staleness_timeout":
-		return patch.Defaulted(&vcc.StalenessTimeout, c.Next(), func(def *ValueCellConfig) {
-			vcc.StalenessTimeout = def.StalenessTimeout
-		})
 	case "staleness_color":
-		if c = c.Next(); c.Done() || vcc.StalenessColor == nil {
-			return patch.OptionalValue(&vcc.StalenessColor, c)
+		if c = c.Next(); c.Done() || rcc.StalenessColor == nil {
+			return patch.OptionalValue(&rcc.StalenessColor, c)
 		}
-		next := *vcc.StalenessColor
+		next := *rcc.StalenessColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		vcc.StalenessColor = &next
+		rcc.StalenessColor = &next
 		return nil
+	case "sparkline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rcc.Sparkline, c, func(def *ReadoutCellConfig) {
+				rcc.Sparkline = def.Sparkline
+			})
+		}
+		return rcc.Sparkline.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (bcc *ButtonCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&bcc.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&bcc.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || bcc.ButtonConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bcc.ButtonConfig.CommandConfig.FillColor, c)
+		}
+		next := *bcc.ButtonConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		bcc.ButtonConfig.CommandConfig.FillColor = &next
+		return nil
+	case "mode":
+		return patch.Defaulted(&bcc.ButtonConfig.Mode, c.Next(), func(def *ButtonCellConfig) {
+			bcc.ButtonConfig.Mode = def.ButtonConfig.Mode
+		})
+	case "label":
+		return patch.Value(&bcc.Label, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SwitchCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SwitchCellConfig) {
+			scc.SettableConfig.StalenessConfig.StalenessTimeout = def.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SettableConfig.StateChannel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SetpointCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SetpointConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SetpointConfig.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SetpointConfig.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SetpointConfig.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SetpointCellConfig) {
+			scc.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SetpointConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SetpointConfig.SettableConfig.StateChannel, c.Next())
+	case "units":
+		return patch.Value(&scc.SetpointConfig.Units, c.Next())
+	case "level":
+		return patch.Defaulted(&scc.Level, c.Next(), func(def *SetpointCellConfig) {
+			scc.Level = def.Level
+		})
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (scc *SelectCellConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "command_channel":
+		return patch.Value(&scc.SelectConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
+	case "on_click_delay":
+		return patch.Value(&scc.SelectConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
+	case "fill_color":
+		if c = c.Next(); c.Done() || scc.SelectConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&scc.SelectConfig.SettableConfig.CommandConfig.FillColor, c)
+		}
+		next := *scc.SelectConfig.SettableConfig.CommandConfig.FillColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		scc.SelectConfig.SettableConfig.CommandConfig.FillColor = &next
+		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&scc.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *SelectCellConfig) {
+			scc.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.SelectConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&scc.SelectConfig.SettableConfig.StateChannel, c.Next())
+	case "enumeration":
+		return patch.OptionalValue(&scc.SelectConfig.Enumeration, c.Next())
 	default:
 		return c.UnknownField()
 	}

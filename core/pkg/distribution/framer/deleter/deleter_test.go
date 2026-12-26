@@ -22,11 +22,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Deleter", Ordered, func() {
@@ -48,12 +49,14 @@ var _ = Describe("Deleter", Ordered, func() {
 						Start:          10 * telem.SecondTS,
 						ControlSubject: testSubject,
 					}))
+					clock := w.Clocks[s.keys[0]]
 					Expect(w.Write(frame.NewMulti(
-						s.keys,
+						append(channel.Keys{clock}, s.keys...),
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(10, 11, 12),
-							telem.NewSeriesSecondsTSV(10, 11, 12),
-							telem.NewSeriesSecondsTSV(10, 11, 12),
+							telem.NewSeriesV[int64](10, 11, 12),
+							telem.NewSeriesV[int64](20, 21, 22),
+							telem.NewSeriesV[int64](30, 31, 32),
 						},
 					))).To(BeTrue())
 					Expect(MustCommit(w)).To(Equal(telem.SecondTS*12 + 1))
@@ -84,10 +87,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					).To(Succeed())
 					Expect(i.SeekFirst()).To(BeTrue())
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
-					Expect(i.Value().Get(s.keys[0]).Len()).To(Equal(int64(1)))
-					Expect(
-						i.Value().Get(s.keys[0]).TimeRange(),
-					).To(Equal((12 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+					expectLast(i.Value(), s.keys[0], 12)
 				})
 				It("Should delete many channels by keys", func(ctx SpecContext) {
 					Expect(
@@ -99,10 +99,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					).To(Succeed())
 					Expect(i.SeekFirst()).To(BeTrue())
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
-					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(1)))
-					Expect(
-						i.Value().Get(s.keys[1]).TimeRange(),
-					).To(Equal((12 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+					expectLast(i.Value(), s.keys[1], 22)
 				})
 				It("Should delete all data in a time range", func(ctx SpecContext) {
 					Expect(
@@ -141,10 +138,10 @@ var _ = Describe("Deleter", Ordered, func() {
 				)
 				It("Should skip free channels", func(ctx SpecContext) {
 					free := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
-						Name:        "free",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "free",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					}}))
 					keys := channel.Keys{s.keys[0], free[0].Key()}
 					Expect(
@@ -157,10 +154,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				})
 				It("Should skip virtual channels", func(ctx SpecContext) {
 					virtual := channel.Channel{
-						Name:        "virtual",
-						DataType:    telem.Float32T,
-						Leaseholder: s.dist.Host.Key,
-						Virtual:     true,
+						Name:     "virtual",
+						DataType: telem.Float32T,
+						Virtual:  true,
 					}
 					created := MustSucceed(
 						s.dist.CreateChannels(ctx, []channel.Channel{virtual}),
@@ -188,13 +184,16 @@ var _ = Describe("Deleter", Ordered, func() {
 			})
 		})
 		Describe("Held time range", func() {
-			It("Should refuse a delete that reaches the time range of an open writer, "+
-				"naming the writer and the time range it holds", func(ctx SpecContext) {
+			It("Should refuse a delete that reaches the time range of an open persist "+
+				"only writer, naming the writer and the time range it holds", func(
+				ctx SpecContext,
+			) {
 				subject := control.Subject{Key: "holder", Name: "Holder"}
 				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: subject,
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
 				}))
 				Expect(s.dist.Framer.DeleteTimeRange(
 					ctx,
@@ -204,42 +203,129 @@ var _ = Describe("Deleter", Ordered, func() {
 					MatchError(control.ErrUnauthorized),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"cannot access time range %v because writer %v holds it",
-						(10*telem.SecondTS).Range(30*telem.SecondTS),
+						(10*telem.SecondTS).SpanRange(telem.Nanosecond),
 						subject,
 					))),
 				))
 				Expect(w.Close()).To(Succeed())
 			})
-			It("Should name the data channel when a writer holds it and its index has "+
-				"no stamps yet", func(ctx SpecContext) {
-				index := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
-					Name:     "held_index",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}}))[0]
-				data := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
-					Name:       "held_data",
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
-				}}))[0]
+			It("Should name the channel that a writer holds beside a channel that no "+
+				"writer holds", func(ctx SpecContext) {
+				chs := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+					{Name: "free_of_writers", DataType: telem.Float32T},
+					{Name: "held", DataType: telem.Float32T},
+				}))
+				other, held := chs[0].Key(), chs[1].Key()
 				subject := control.Subject{Key: "holder", Name: "Holder"}
 				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: subject,
-					Keys:           channel.Keys{data.Key()},
+					Keys:           channel.Keys{held},
 					Start:          10 * telem.SecondTS,
+					Mode:           writer.ModePersistOnly,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				Expect(s.dist.Framer.DeleteTimeRange(
 					ctx,
-					channel.Keys{index.Key(), data.Key()},
+					channel.Keys{other, held},
 					(10 * telem.SecondTS).Range(13*telem.SecondTS),
 				)).To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
 					MatchError(HavePrefix(fmt.Sprintf(
 						"channel <%d>: cannot access time range ",
-						data.Key(),
+						held,
 					))),
 				))
+			})
+		})
+		Describe("Recording channel", func() {
+			var key channel.Key
+			BeforeEach(func(ctx SpecContext) {
+				key = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{
+					{Name: "recording", DataType: telem.Int64T},
+				}))[0].Key()
+			})
+			// write stores a sample of key at each of seconds, with its second as its
+			// value.
+			write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
+				GinkgoHelper()
+				values := lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 {
+					return int64(s)
+				})
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks[key], key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(seconds...),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				MustCommit(w)
+			}
+			open := func(
+				ctx context.Context,
+				start telem.TimeStamp,
+				mode writer.Mode,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{key},
+					Start:          start * telem.SecondTS,
+					Mode:           mode,
+				}))
+			}
+			read := func(g Gomega, ctx context.Context) []int64 {
+				GinkgoHelper()
+				iter, err := s.dist.Framer.OpenIterator(ctx, iterator.Config{
+					Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
+				})
+				g.Expect(err).ToNot(HaveOccurred())
+				defer func() { g.Expect(iter.Close()).To(Succeed()) }()
+				var out []int64
+				if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
+					for _, series := range iter.Value().Get(key).Series {
+						out = append(out, series.Unmarshal[int64]()...)
+					}
+				}
+				return out
+			}
+			remove := func(ctx context.Context) error {
+				return s.dist.Framer.DeleteTimeRange(
+					ctx, channel.Keys{key}, telem.TimeRangeMax,
+				)
+			}
+
+			It(
+				"Should delete all but its newest saved sample, and let the writer go on",
+				func(ctx SpecContext) {
+					w := open(ctx, 10, writer.ModePersistStream)
+					write(w, 10, 11, 12)
+					Eventually(ctx, func(g Gomega) {
+						g.Expect(remove(ctx)).To(Succeed())
+						g.Expect(read(g, ctx)).To(Equal([]int64{12}))
+					}).Should(Succeed())
+					write(w, 13)
+					Expect(w.Close()).To(Succeed())
+					Expect(read(Default, ctx)).To(Equal([]int64{12, 13}))
+				},
+			)
+
+			It("Should refuse to delete newer data in the same call", func(
+				ctx SpecContext,
+			) {
+				w := open(ctx, 20, writer.ModePersistOnly)
+				write(w, 20, 21)
+				Expect(w.Close()).To(Succeed())
+				w = open(ctx, 10, writer.ModePersistStream)
+				write(w, 10, 11)
+				Eventually(ctx, func() error { return remove(ctx) }).Should(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(fmt.Sprintf("channel <%d>: ", key))),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"the channel also holds newer data from %v", 20*telem.SecondTS,
+					))),
+				))
+				Expect(w.Close()).To(Succeed())
+				Expect(read(Default, ctx)).To(Equal([]int64{10, 11, 20, 21}))
 			})
 		})
 		Describe("Channel not found", func() {
@@ -271,6 +357,22 @@ var _ = Describe("No channel resolver", func() {
 	})
 })
 
+// expectLast asserts that fr holds one sample of key, value at 12 s.
+func expectLast(fr frame.Frame, key channel.Key, value int64) {
+	GinkgoHelper()
+	series := fr.Get(key).Series
+	Expect(series).To(HaveLen(1))
+	Expect(series[0]).To(MatchSeriesData(telem.NewSeriesV(value)))
+	// The frame holds stamps for each alignment that its series have.
+	Expect(fr.Get(channel.Key(series[0].Clock)).Series).To(ContainElement(SatisfyAll(
+		WithTransform(
+			telem.Series.AlignmentBounds,
+			Equal(series[0].AlignmentBounds()),
+		),
+		MatchSeriesData(telem.NewSeriesSecondsTSV(12)),
+	)))
+}
+
 type scenario struct {
 	dist     testutil.Node
 	closer   io.Closer
@@ -286,18 +388,15 @@ func newChannelSet() []channel.Channel {
 	return []channel.Channel{
 		{
 			Name:     "test1",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		},
 		{
 			Name:     "test2",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		},
 		{
 			Name:     "test3",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		},
 	}
 }
@@ -307,7 +406,7 @@ func storageScenario(ctx context.Context) scenario {
 	channels := newChannelSet()
 	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
-	keys := channel.KeysFromChannels(channels)
+	keys := testutil.ChannelKeys(channels)
 	names := lo.Map(channels, func(ch channel.Channel, _ int) string { return ch.Name })
 	return scenario{
 		name:     "Storage",

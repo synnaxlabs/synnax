@@ -1,0 +1,358 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { installation } from "@synnaxlabs/client";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+
+import { Core } from "@/core";
+import type { Bridge } from "@/native/bridge";
+
+const ago = (span: TimeSpan): TimeStamp => TimeStamp.now().sub(span);
+
+const AUTHORITY: installation.Authority = {
+  certificate: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+  fingerprint: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  starts: ago(TimeSpan.days(30)),
+  expires: TimeStamp.now().add(TimeSpan.days(20 * 365)),
+};
+
+/** What a new Core reports, which encrypts and serves only its own computer. */
+export const PRETEND_ENCRYPTED: Partial<installation.State> = {
+  addresses: [
+    {
+      host: "test-cell-2",
+      port: 9090,
+      secure: true,
+      loopback: true,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
+/** What an encrypted Core reports that lets other computers connect. */
+export const PRETEND_SHARED: Partial<installation.State> = {
+  addresses: [
+    {
+      host: "test-cell-2",
+      port: 9090,
+      secure: true,
+      loopback: false,
+      plainLoopback: true,
+    },
+  ],
+  ca: AUTHORITY,
+};
+
+/** Like PRETEND_SHARED, with a certificate that ends soon. */
+const PRETEND_EXPIRING: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, expires: TimeStamp.now().add(TimeSpan.days(41)) },
+};
+
+/** Like PRETEND_SHARED, on a computer with a clock that is behind. */
+export const PRETEND_FUTURE: Partial<installation.State> = {
+  ...PRETEND_SHARED,
+  ca: { ...AUTHORITY, starts: TimeStamp.now().add(TimeSpan.days(1)) },
+};
+
+const RECORDINGS: installation.Activity[] = [
+  {
+    type: "task",
+    name: "Tank pressures",
+    started: ago(TimeSpan.minutes(102)),
+    autoStart: true,
+  },
+  {
+    type: "task",
+    name: "Load cells",
+    started: ago(TimeSpan.minutes(102)),
+    autoStart: false,
+  },
+  { type: "writer", name: "Valve control", started: ago(TimeSpan.seconds(751)) },
+];
+
+const PORT_IN_USE: installation.State["cause"] = {
+  type: "port_in_use",
+  message: "listen tcp :9090: bind: address already in use",
+  port: 9090,
+  program: "nginx",
+};
+
+// Where the state of each condition differs from the state of a Core that records.
+const STATES: Record<Core.Condition, Partial<installation.State>> = {
+  running: {},
+  starting: { phase: "starting", step: "services", addresses: [], activities: [] },
+  stopping: { phase: "stopping", activities: [] },
+  updating: { phase: "stopped", addresses: [], activities: [] },
+  held: { phase: "stopped", addresses: [], activities: [] },
+  stopped: { phase: "stopped", addresses: [], activities: [] },
+  crashed: { activities: [], updated: ago(TimeSpan.minutes(18)) },
+  failed: {
+    phase: "failed",
+    step: "port",
+    addresses: [],
+    activities: [],
+    cause: PORT_IN_USE,
+  },
+  unknown: {},
+};
+
+export interface PretendOptions {
+  /** What differs from the state that the condition usually has. */
+  state?: Partial<installation.State>;
+  /** What differs from the rest of the snapshot. */
+  snapshot?: Partial<Omit<Core.Snapshot, "state" | "condition">>;
+}
+
+/** @returns an update from 0.63.0 to 0.64.0, changed by overrides. */
+export const pretendUpdate = (
+  overrides: Partial<installation.Update> = {},
+): installation.Update => ({
+  from: "0.63.0",
+  to: "0.64.0",
+  phase: "running",
+  step: "install",
+  whenIdle: false,
+  undo: false,
+  process: 512,
+  started: ago(TimeSpan.seconds(40)),
+  updated: TimeStamp.now(),
+  ...overrides,
+});
+
+/** The undo of an update to the version of the pretend Core. */
+export const PRETEND_GO_BACK: installation.GoBack = {
+  version: "0.62.1",
+  created: ago(TimeSpan.hours(27)),
+  losesTelemetry: false,
+  removesTool: false,
+};
+
+/** @returns what the tool knows about a Core in the given condition. */
+export const pretendSnapshot = (
+  condition: Core.Condition = "running",
+  { state, snapshot }: PretendOptions = {},
+): Core.Snapshot => ({
+  host: "test-cell-2",
+  condition,
+  iconHidden: false,
+  fileVault: false,
+  hold:
+    condition === "held"
+      ? { user: "ana", created: ago(TimeSpan.minutes(47)), startType: "automatic" }
+      : undefined,
+  update: condition === "updating" ? pretendUpdate() : undefined,
+  state: {
+    version: "0.63.0",
+    phase: "running",
+    step: "driver",
+    process: 412,
+    started: ago(TimeSpan.hours(27)),
+    updated: TimeStamp.now(),
+    addresses: [
+      {
+        host: "test-cell-2",
+        port: 9090,
+        secure: false,
+        loopback: false,
+        plainLoopback: false,
+      },
+    ],
+    activities: RECORDINGS,
+    diskFull: false,
+    data: "/Library/Application Support/synnax-core/data",
+    ...STATES[condition],
+    ...state,
+  },
+  ...snapshot,
+});
+
+/** @returns a native side that always shows the snapshot, changed by overrides. */
+export const pretend = (
+  snapshot: Core.Snapshot,
+  overrides: Partial<Bridge> = {},
+): Bridge => ({
+  platform: "macos",
+  watchCore: (onChange) => {
+    onChange(snapshot);
+    return () => {};
+  },
+  watchQuestion: () => () => {},
+  change: () => {},
+  check: () => {},
+  checkRelease: () => {},
+  chooseFile: () => {},
+  dismissUpdate: () => {},
+  saveCertificate: () => {},
+  openConsole: () => {},
+  openWindow: () => {},
+  closeWindow: () => {},
+  minimizeWindow: () => {},
+  closePanel: () => {},
+  resizePanel: () => {},
+  showIcon: () => {},
+  hideIcon: () => {},
+  ...overrides,
+});
+
+const LONG_ERROR =
+  "failed to open the engine: open /Library/Application Support/synnax-core/data/kv/000123.sst: too many open files: raise the limit of open files for the service, then start the Core again";
+
+const SCENES: Record<string, () => Core.Snapshot> = {
+  idle: () => pretendSnapshot("running", { state: { activities: [] } }),
+  busy: () =>
+    pretendSnapshot("running", {
+      state: {
+        activities: Array.from({ length: 24 }, (_, i) => ({
+          type: "task",
+          name: `Thermocouple rack ${i + 1}`,
+          started: ago(TimeSpan.minutes(i + 1)),
+          autoStart: i % 3 !== 0,
+        })),
+      },
+    }),
+  encrypted: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_ENCRYPTED, activities: [] } }),
+  shared: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_SHARED, activities: [] } }),
+  shared_busy: () => pretendSnapshot("running", { state: PRETEND_SHARED }),
+  firewall_closed: () =>
+    pretendSnapshot("running", {
+      state: { ...PRETEND_SHARED, activities: [] },
+      snapshot: { firewallOpen: false },
+    }),
+  certificate_ends: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_EXPIRING, activities: [] } }),
+  clock_behind: () =>
+    pretendSnapshot("running", { state: { ...PRETEND_FUTURE, activities: [] } }),
+  disk_full: () => pretendSnapshot("running", { state: { diskFull: true } }),
+  other: () =>
+    pretendSnapshot("failed", {
+      state: { step: "data", cause: { type: "other", message: LONG_ERROR } },
+    }),
+  setup: () =>
+    pretendSnapshot("running", {
+      state: {
+        started: ago(TimeSpan.seconds(20)),
+        activities: [],
+        setup: { username: "synnax" },
+      },
+    }),
+  setup_failed: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], setup: { username: "synnax" } },
+      snapshot: {
+        request: {
+          change: { type: "setup" },
+          error: "Choose a password that is not the one that the Core made.",
+        },
+      },
+    }),
+  setup_disk_full: () =>
+    pretendSnapshot("running", {
+      state: { activities: [], diskFull: true, setup: { username: "synnax" } },
+    }),
+  no_details: () => ({ ...pretendSnapshot(), state: undefined }),
+  waiting: () =>
+    pretendSnapshot("held", { snapshot: { request: { change: { type: "start" } } } }),
+  declined: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        request: {
+          change: { type: "stop" },
+          error: "the service did not stop in time",
+        },
+        iconHidden: true,
+        fileVault: true,
+      },
+    }),
+  update: () => pretendSnapshot("running", { snapshot: { latest: "0.64.0" } }),
+  update_idle: () =>
+    pretendSnapshot("running", {
+      state: { activities: [] },
+      snapshot: { latest: "0.64.0", file: "synnax-core-v0.64.0-macos" },
+    }),
+  update_downloading: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({ step: "download", whenIdle: true }),
+      },
+    }),
+  update_waiting: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({ phase: "waiting", step: "download", whenIdle: true }),
+      },
+    }),
+  update_restoring: () =>
+    pretendSnapshot("updating", {
+      snapshot: { update: pretendUpdate({ step: "restore" }) },
+    }),
+  update_failed: () =>
+    pretendSnapshot("running", {
+      snapshot: {
+        latest: "0.64.0",
+        update: pretendUpdate({
+          phase: "failed",
+          step: "restore",
+          error:
+            "the new Core did not start: failed to open the engine: too many open files",
+        }),
+      },
+    }),
+  update_checked: () => pretendSnapshot("running", { snapshot: { check: "done" } }),
+  update_unknown: () => pretendSnapshot("running", { snapshot: { check: "failed" } }),
+  go_back: () => pretendSnapshot("running", { state: { goBack: PRETEND_GO_BACK } }),
+  go_back_costly: () =>
+    pretendSnapshot("running", {
+      state: {
+        goBack: { ...PRETEND_GO_BACK, losesTelemetry: true, removesTool: true },
+      },
+    }),
+  going_back: () =>
+    pretendSnapshot("updating", {
+      snapshot: { update: pretendUpdate({ to: "0.62.1", undo: true }) },
+    }),
+};
+
+/** @returns the snapshot with the paths and the names of programs that Windows has. */
+const toWindows = ({ state, ...rest }: Core.Snapshot): Core.Snapshot => {
+  if (state == null) return rest;
+  const cause =
+    state.cause?.type === "port_in_use"
+      ? { ...state.cause, program: "nginx.exe" }
+      : state.cause;
+  const data = "C:\\ProgramData\\Synnax\\data";
+  return { ...rest, state: { ...state, data, cause } };
+};
+
+/**
+ * @returns the native side of a page in a browser, which has no Core. The address picks
+ * what to show: `scene` or `condition`, `question`, `platform`, and `filevault`.
+ */
+export const pretendPage = (params: URLSearchParams): Bridge => {
+  const scene = SCENES[params.get("scene") ?? ""];
+  const { data: condition } = Core.conditionZ.safeParse(params.get("condition"));
+  const { data: question } = Core.questionZ.safeParse(params.get("question"));
+  const snapshot = {
+    ...(scene?.() ?? pretendSnapshot(condition)),
+    ...(params.has("filevault") && { fileVault: true }),
+  };
+  const windows = params.get("platform") === "windows";
+  return pretend(windows ? toWindows(snapshot) : snapshot, {
+    platform: windows ? "windows" : "macos",
+    watchQuestion: (onAsk) => {
+      if (question != null) onAsk(question);
+      return () => {};
+    },
+  });
+};

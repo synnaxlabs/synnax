@@ -142,44 +142,64 @@ describe("Table Slice", () => {
     });
   });
 
-  describe("setHideIndicators", () => {
-    it("should set the hide indicators flag", () => {
+  describe("setControlStatus", () => {
+    it("should leave edit mode and clear the selection when control is acquired", () => {
       act(() => {
         store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(Table.setHideIndicators({ key: KEY, hideIndicators: true }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"], anchor: "a" }));
+        store.dispatch(Table.setControlStatus({ key: KEY, status: "acquired" }));
       });
-      expect(doc().hideIndicators).toBe(true);
+      expect(doc()).toMatchObject({
+        controlStatus: "acquired",
+        editable: false,
+        selectedCells: [],
+        lastSelected: null,
+      });
     });
 
-    it("should toggle the flag when no value is provided", () => {
-      act(() => void store.dispatch(Table.create({ key: KEY })));
-      act(() => void store.dispatch(Table.setHideIndicators({ key: KEY })));
-      expect(doc().hideIndicators).toBe(true);
-      act(() => void store.dispatch(Table.setHideIndicators({ key: KEY })));
-      expect(doc().hideIndicators).toBe(false);
+    it("should keep the edit mode and the selection for another status", () => {
+      act(() => {
+        store.dispatch(Table.create({ key: KEY }));
+        store.dispatch(Table.setSelectedCells({ key: KEY, cells: ["a"] }));
+        store.dispatch(Table.setControlStatus({ key: KEY, status: "released" }));
+      });
+      expect(doc()).toMatchObject({ editable: true, selectedCells: ["a"] });
     });
   });
 
-  describe("setCentered", () => {
-    it("should set the centered flag", () => {
+  describe("setIndicatorsVisible", () => {
+    it("should show and hide the indicators", () => {
       act(() => {
         store.dispatch(Table.create({ key: KEY }));
-        store.dispatch(Table.setCentered({ key: KEY, centered: true }));
+        store.dispatch(
+          Table.setIndicatorsVisible({ key: KEY, indicatorsVisible: true }),
+        );
       });
-      expect(doc().centered).toBe(true);
+      expect(doc().indicatorsVisible).toBe(true);
+      act(() => {
+        store.dispatch(
+          Table.setIndicatorsVisible({ key: KEY, indicatorsVisible: false }),
+        );
+      });
+      expect(doc().indicatorsVisible).toBe(false);
     });
+  });
 
-    it("should toggle the flag when no value is provided", () => {
-      act(() => void store.dispatch(Table.create({ key: KEY })));
-      act(() => void store.dispatch(Table.setCentered({ key: KEY })));
-      expect(doc().centered).toBe(true);
-      act(() => void store.dispatch(Table.setCentered({ key: KEY })));
-      expect(doc().centered).toBe(false);
+  describe("setPosition", () => {
+    it("should set the position", () => {
+      act(() => {
+        store.dispatch(Table.create({ key: KEY }));
+        store.dispatch(Table.setPosition({ key: KEY, position: "top_left" }));
+      });
+      expect(doc().position).toBe("top_left");
     });
 
     it("should lazily create the entry when the key does not exist", () => {
-      act(() => void store.dispatch(Table.setCentered({ key: KEY })));
-      expect(doc().centered).toBe(true);
+      act(
+        () =>
+          void store.dispatch(Table.setPosition({ key: KEY, position: "top_left" })),
+      );
+      expect(doc().position).toBe("top_left");
     });
   });
 
@@ -241,8 +261,9 @@ describe("Table Slice", () => {
         editable: true,
         selectedCells: [],
         lastSelected: null,
-        hideIndicators: false,
-        centered: false,
+        indicatorsVisible: false,
+        position: "center",
+        controlStatus: "released",
       });
     });
   });
@@ -251,6 +272,33 @@ describe("Table Slice", () => {
     it("should default the slice version to 0", () => {
       expect(Table.sliceStateZ.parse({}).version).toBe(0);
       expect(Table.ZERO_SLICE_STATE.version).toBe(0);
+    });
+
+    // A release stored `hideIndicators` and `centered` for each table it opened. Both
+    // held false unless a person changed them, so neither value tells what a person
+    // wants from the new defaults.
+    it("should load a stored slice that holds the names from before the defaults changed", () => {
+      const stored = {
+        version: 0,
+        windows: inWindow({
+          [KEY]: {
+            editable: false,
+            selectedCells: [],
+            lastSelected: null,
+            hideIndicators: false,
+            centered: false,
+            propertiesTab: "redline",
+            controlStatus: "released",
+          },
+        }),
+      };
+      expect(documentIn(Table.sliceStateZ.parse(stored), KEY)).toEqual({
+        ...Table.ZERO_STATE,
+        editable: false,
+        propertiesTab: "redline",
+        indicatorsVisible: false,
+        position: "center",
+      });
     });
   });
 });
@@ -277,12 +325,17 @@ describe("persistence", () => {
     expect(purged?.lastSelected).toBeNull();
   });
 
+  it("should not store that the table has control", () => {
+    const purged = persist({ ...Table.ZERO_STATE, controlStatus: "acquired" });
+    expect(purged?.controlStatus).toBe("released");
+  });
+
   it("should leave the rest of the document alone", () => {
     const purged = persist({
       ...Table.ZERO_STATE,
       selectedCells: ["a"],
-      centered: true,
+      position: "top_left",
     });
-    expect(purged?.centered).toBe(true);
+    expect(purged?.position).toBe("top_left");
   });
 });

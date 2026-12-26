@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -38,9 +39,10 @@ type File struct {
 // channel keeps the link by default, and has the path of the channel unless the subject
 // cannot retrieve a group above it. It offers drop too, unless a record of the type of
 // f needs each of its channel links (imex.Importer.RequiresLinks). The entry of a key
-// of no live channel takes drop, or detach for such a type. It offers nothing, and a
-// pick for it has no effect. A path of f that matches no channel fails, as the import
-// route fails. PlanImport writes nothing.
+// of no live channel takes drop, or detach for such a type, or retarget with the path
+// of another channel when a link that reads it moves there (imex.Service.PlanMove). It
+// offers nothing, and a pick for it has no effect. A path of f that matches no channel
+// fails, as the import route fails. PlanImport writes nothing.
 func PlanImport(
 	ctx context.Context,
 	registry *imex.Service,
@@ -127,12 +129,9 @@ func planFile(
 	f File,
 	chosen *impact.Picks,
 ) (filePlan, error) {
-	var env imex.Envelope
-	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
-		return filePlan{}, validate.PathedError(
-			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
-			"file",
-		)
+	env, err := decodeText(f)
+	if err != nil {
+		return filePlan{}, err
 	}
 	required, err := registry.RequiresLinks(env)
 	if err != nil {
@@ -158,33 +157,64 @@ func planFile(
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
 		e := entryOf(k, paths, required, *chosen)
+		if len(e.Choices) == 0 {
+			target := gorp.NewTarget(string(resource.TypeChannel), k)
+			path, moves, err := registry.PlanMove(ctx, snap, env, f.Options, target)
+			if err != nil {
+				return filePlan{}, err
+			}
+			if moves {
+				e.Effect = impact.EffectRetarget
+			}
+			if path != "" {
+				e.Path = &path
+			}
+		}
 		if e.Effect == impact.EffectDrop && len(e.Choices) > 0 {
 			p.dropped = append(p.dropped, k)
 		}
 		p.plan.Entries = append(p.plan.Entries, e)
 	}
-	// The entry of a key of no channel offers nothing. A pick for it comes from a plan
-	// made while the channel was live, as a pick for a record that no entry holds does.
-	offered := slices.DeleteFunc(
-		slices.Clone(p.plan.Entries),
-		func(e impact.Entry) bool {
-			return len(e.Choices) == 0
-		},
-	)
-	if err = chosen.Check(offered); err != nil {
+	if err = chosen.Check(offered(p.plan.Entries)); err != nil {
 		return filePlan{}, err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
-	p.plan.Token = impact.Token(
+	p.plan.Token = tokenOf(f, p.plan)
+	return p, nil
+}
+
+// decodeText returns the envelope of the text of f.
+func decodeText(f File) (imex.Envelope, error) {
+	var env imex.Envelope
+	if err := imex.Codec.Decode([]byte(f.Text), &env); err != nil {
+		return imex.Envelope{}, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "invalid file: %v", err),
+			"file",
+		)
+	}
+	return env, nil
+}
+
+// tokenOf returns the token of plan, a plan of the import of f.
+func tokenOf(f File, plan impact.Plan) string {
+	return impact.Token(
 		importChange,
 		nil,
-		p.plan,
+		plan,
 		f.Text,
 		f.Options.Filename,
 		f.Options.Parent.String(),
 		groupText(f),
 	)
-	return p, nil
+}
+
+// offered returns the entries that offer a choice. The entry of a key of no channel
+// offers nothing. A pick for it comes from a plan made while the channel was live, as a
+// pick for a record that no entry holds does.
+func offered(entries []impact.Entry) []impact.Entry {
+	return slices.DeleteFunc(slices.Clone(entries), func(e impact.Entry) bool {
+		return len(e.Choices) == 0
+	})
 }
 
 // entryOf returns the entry of the raw key k with its pick in chosen. paths holds the

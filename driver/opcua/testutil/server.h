@@ -209,7 +209,8 @@ public:
     /// @brief the list to set as the customDataTypes of a server.
     UA_DataTypeArray array{};
 
-    StructureTypes() {
+    /// @param running the name of the second member of Motor, which this borrows.
+    explicit StructureTypes(const char *running) {
         const auto *f = &UA_TYPES[UA_TYPES_FLOAT];
         set_member(this->point_members[0], "X", f, 0);
         set_member(
@@ -230,7 +231,7 @@ public:
         set_member(this->motor_members[0], "Speed", &UA_TYPES[UA_TYPES_DOUBLE], 0);
         set_member(
             this->motor_members[1],
-            "Running",
+            running,
             &UA_TYPES[UA_TYPES_BOOLEAN],
             offsetof(Motor, running) - offsetof(Motor, speed) - sizeof(UA_Double)
         );
@@ -340,6 +341,9 @@ struct ServerConfig {
     std::uint32_t max_nodes_per_write = 0;
     /// @brief the most nodes that one Browse request can name. 0 means no limit.
     std::uint32_t max_nodes_per_browse = 0;
+    /// @brief whether the server enforces its limits on the nodes in a request without
+    /// reporting them.
+    bool limits_hidden = false;
     /// @brief the most children that the server returns for a node before it returns a
     /// continuation point. 0 means no limit.
     std::uint32_t max_references_per_node = 0;
@@ -353,6 +357,8 @@ struct ServerConfig {
     /// @brief the value of the NS=1;S=TestMotor node, of the Motor data type. The
     /// server adds the node only when it is set.
     std::optional<Motor> motor;
+    /// @brief the name of the running member of the Motor data type.
+    std::string motor_running_name = "Running";
     /// @brief the value of the NS=1;S=TestBroken node, of the Broken data type, which
     /// does not build. The server adds the node, with its child NS=1;S=TestBrokenChild,
     /// only when it is set.
@@ -1080,9 +1086,15 @@ private:
         server_config->maxNodesPerWrite = cfg.max_nodes_per_write;
         server_config->maxNodesPerBrowse = cfg.max_nodes_per_browse;
         server_config->maxReferencesPerNode = cfg.max_references_per_node;
+        if (cfg.limits_hidden)
+            UA_Server_deleteNode(
+                server,
+                UA_NS0ID(SERVER_SERVERCAPABILITIES_OPERATIONLIMITS),
+                true
+            );
         for (const auto &uri: cfg.namespaces)
             UA_Server_addNamespace(server, uri.c_str());
-        const StructureTypes structures;
+        const StructureTypes structures(cfg.motor_running_name.c_str());
         server_config->customDataTypes = const_cast<UA_DataTypeArray *>(
             &structures.array
         );

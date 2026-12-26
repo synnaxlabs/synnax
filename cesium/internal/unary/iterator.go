@@ -118,6 +118,8 @@ type Iterator struct {
 	// means the read has no limit.
 	aggregation telem.Aggregation
 	pointLimit  uint32
+	// autoCap is the most samples of the next chunk of AutoSpan when it is positive.
+	autoCap int64
 	// groupSize is the number of samples per aggregation group over bounds on the clock
 	// of the current range. groups holds the size of each clock that the iterator sized
 	// since bounds last changed, and groupArr backs it for one clock.
@@ -448,7 +450,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 	// it replaces the end once the read reaches it.
 	i.reset(i.view.End.Range(i.bounds.End))
 	var (
-		nRemaining = i.AutoChunkSize
+		nRemaining = i.autoSize()
 		end        = i.view.Start
 		closed     bool
 		more       bool
@@ -467,20 +469,12 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		endSample, err := i.chunkEnd(ctx, startSample, limit, nRemaining)
+		edge, endSample, err := i.alignedChunkEnd(ctx, startSample, limit, nRemaining)
 		if err != nil {
 			i.err = err
 			return false
 		}
 		end = readTR.End
-		var edge telem.TimeStamp
-		if endSample < limit {
-			edge, endSample, err = i.alignEnd(ctx, startSample, endSample, limit)
-			if err != nil {
-				i.err = err
-				return false
-			}
-		}
 		if closed = endSample < limit; closed {
 			// On a clock in order, the edge lies inside the view, and past its start
 			// unless the chunk is full. On a clock that falls it may not, and the next
@@ -525,7 +519,7 @@ func (i *Iterator) autoPrev(ctx context.Context) bool {
 func (i *Iterator) prevChunk(ctx context.Context) bool {
 	i.reset(i.bounds.Start.Range(i.view.Start))
 	var (
-		nRemaining = i.AutoChunkSize
+		nRemaining = i.autoSize()
 		start      = i.view.End
 		closed     bool
 		more       bool
@@ -544,20 +538,12 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 			i.err = err
 			return false
 		}
-		startSample, err := i.chunkStart(ctx, first, endSample, nRemaining)
+		edge, startSample, err := i.alignedChunkStart(ctx, first, endSample, nRemaining)
 		if err != nil {
 			i.err = err
 			return false
 		}
 		start = readTR.Start
-		var edge telem.TimeStamp
-		if startSample > first {
-			edge, startSample, err = i.alignStart(ctx, first, startSample, endSample)
-			if err != nil {
-				i.err = err
-				return false
-			}
-		}
 		if closed = startSample > first; closed {
 			// On a clock in order, the edge lies inside the view, and before its end
 			// unless the chunk is full. On a clock that falls it may not, and the next
@@ -584,6 +570,39 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 	}
 	i.view.Start = max(start, i.bounds.Start)
 	return more && !i.atStart()
+}
+
+// alignedChunkEnd returns the end sample of a forward chunk in a domain, aligned by
+// alignEnd, and the time of that edge. The edge is zero when the chunk reaches limit.
+func (i *Iterator) alignedChunkEnd(
+	ctx context.Context,
+	start, limit, nRemaining int64,
+) (telem.TimeStamp, int64, error) {
+	end, err := i.chunkEnd(ctx, start, limit, nRemaining)
+	if err != nil {
+		return 0, 0, err
+	}
+	if end >= limit {
+		return 0, end, nil
+	}
+	return i.alignEnd(ctx, start, end, limit)
+}
+
+// alignedChunkStart returns the first sample of a backward chunk in a domain, aligned
+// by alignStart, and the time of that edge. The edge is zero when the chunk reaches
+// first.
+func (i *Iterator) alignedChunkStart(
+	ctx context.Context,
+	first, end, nRemaining int64,
+) (telem.TimeStamp, int64, error) {
+	start, err := i.chunkStart(ctx, first, end, nRemaining)
+	if err != nil {
+		return 0, 0, err
+	}
+	if start <= first {
+		return 0, start, nil
+	}
+	return i.alignStart(ctx, first, start, end)
 }
 
 // chunkEnd returns the sample after the last one a forward chunk reads from a domain,
@@ -872,8 +891,13 @@ func (i *Iterator) accumulate(ctx context.Context) {
 // loadSegments loads the index segments of samples [start, end) of the current domain
 // into i.segments.
 func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err error) {
-	if i.Channel.IsIndex {
-		// An index channel timestamps itself, so the domain it reads is its segment.
+	own := i.Channel.IsIndex
+	if clock := i.internal.Clock(); clock != 0 {
+		// A key can store its own stamps first and data on another clock later.
+		own = clock == i.Channel.Key
+	}
+	if own {
+		// The domain timestamps itself, so it is its own segment.
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
 			Alignment: i.internal.Alignment().AddSamples(uint32(start)),
@@ -1073,6 +1097,7 @@ func (i *Iterator) readSegment(
 	offset, err := i.resolver.byteOffset(
 		ctx,
 		&i.internal,
+		r,
 		start,
 	)
 	if err != nil {
@@ -1081,6 +1106,7 @@ func (i *Iterator) readSegment(
 	endOffset, err := i.resolver.byteOffset(
 		ctx,
 		&i.internal,
+		r,
 		start+seg.Len,
 	)
 	if err != nil {
@@ -1375,6 +1401,13 @@ func (i *Iterator) readSamples(
 		return i.readReduced(r, series, offset, size)
 	}
 	if factor := i.stride; factor > 1 {
+		if series.DataType.HasKeyframes() {
+			return segmentRead{}, errors.Wrapf(
+				validate.ErrValidation,
+				"a stride cannot read %s samples: each can need the ones before it",
+				series.DataType,
+			)
+		}
 		skip := (factor - series.Alignment.SampleIndex()%factor) % factor
 		series.Alignment = series.Alignment.AddSamples(skip)
 		series.AlignmentMultiple = factor

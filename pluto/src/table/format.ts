@@ -1,0 +1,68 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { color, table } from "@synnaxlabs/client";
+import { deep, type location } from "@synnaxlabs/x";
+
+/** The fill and the lines of a cell. */
+export interface CellFormat extends Pick<table.Cell, "key" | "fillColor" | "borders"> {}
+
+/** A row of a table, with the format of each cell. */
+export interface RowFormat extends Pick<table.Row, "key"> {
+  cells: CellFormat[];
+}
+
+/** @returns the format of each cell, without the cell configs. */
+export const formatOf = (rows: table.Row[]): RowFormat[] =>
+  rows.map(({ key, cells }) => ({
+    key,
+    cells: cells.map(({ key, fillColor, borders }) => ({ key, fillColor, borders })),
+  }));
+
+const write = (path: string[], key: string, value: unknown): table.Action =>
+  value === undefined
+    ? { type: "remove", remove: { path, key, guards: [] } }
+    : { type: "set", set: { path: [...path, key], value, guards: [] } };
+
+/** @returns the actions that give a cell a fill. Undefined clears it. */
+export const setCellFill = (
+  row: string,
+  cell: CellFormat,
+  fill?: color.Ref,
+): table.Action[] =>
+  deep.equal(cell.fillColor, fill)
+    ? []
+    : [write(["rows", row, "cells", cell.key], "fillColor", fill)];
+
+/** @returns the actions that give one side of a cell a line. Undefined clears it. */
+export const setCellLine = (
+  row: string,
+  cell: CellFormat,
+  side: location.Outer,
+  line?: table.Line,
+): table.Action[] =>
+  deep.equal(cell.borders[side], line)
+    ? []
+    : [write(["rows", row, "cells", cell.key, "borders"], side, line)];
+
+/** @returns the action that sets when a table shows its gridlines. */
+export const setGridlines = (gridlines: table.Gridlines): table.Action =>
+  write([], "gridlines", gridlines);
+
+/** @returns the actions that give cells a fill. Undefined clears it. */
+export const setFill = (
+  rows: RowFormat[],
+  cellKeys: string[],
+  fill?: color.Ref,
+): table.Action[] => {
+  const keys = new Set(cellKeys);
+  return rows.flatMap(({ key, cells }) =>
+    cells.flatMap((cell) => (keys.has(cell.key) ? setCellFill(key, cell, fill) : [])),
+  );
+};

@@ -9,15 +9,15 @@
 
 import "@/video/Sign.css";
 
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { TimeStamp } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import { Synnax } from "@/synnax";
+import { usePlayback } from "@/video/playback";
 
 interface AgeProps {
   /** The time of the picture on the Core's clock, in nanoseconds. */
@@ -31,34 +31,47 @@ const Age = ({ time }: AgeProps): string => {
   return Telem.Text.useTimeSpanSince(local).toString("semantic");
 };
 
-export interface SignProps {
-  paused: boolean;
-  stale: boolean;
-  /** The time of the picture in nanoseconds, or empty when it is not known. */
-  pictureTime: string;
-}
+export interface SignProps extends Pick<Text.TextProps, "className"> {}
 
-/** Says whether the picture is live, and how old it is when it is not. */
-export const Sign = ({ paused, stale, pictureTime }: SignProps): ReactElement => {
-  const age = pictureTime === "" ? null : <Age time={pictureTime} />;
-  if (paused)
-    return (
-      <Text.Text level="small" variant="numeric" className={CSS.B("video-sign")}>
-        <Icon.Pause />
-        <span>Paused{age != null && <>, {age} ago</>}</span>
-      </Text.Text>
+/**
+ * Says the time of a recorded picture, or how old a live one is while it is paused or
+ * late. Render it within a video view. It shows nothing while the picture is live.
+ */
+export const Sign = ({ className }: SignProps): ReactElement | null => {
+  const { live, recorded, playing, time, gap, age, picture } = usePlayback();
+  let content: ReactNode;
+  if (!live && recorded)
+    content = (
+      <>
+        <span className={CSS.BE("video-sign", "time")}>{time}</span>
+        {gap && age !== "" && (
+          <span className={CSS.BE("video-sign", "gap")}>
+            Not recorded, picture from {age} before
+          </span>
+        )}
+      </>
     );
-  if (stale)
-    return (
-      <Text.Text level="small" variant="numeric" className={CSS.B("video-sign")}>
-        <Status.Indicator variant="warning" />
-        <span>No new picture{age != null && <> for {age}</>}</span>
-      </Text.Text>
+  else if (picture == null || (playing && !picture.stale)) return null;
+  else {
+    const since = picture.time === "" ? null : <Age time={picture.time} />;
+    content = (
+      <>
+        <Status.Indicator variant={playing ? "warning" : "disabled"} />
+        {playing ? (
+          <span>No new picture{since != null && <> for {since}</>}</span>
+        ) : (
+          <span>Paused{since != null && <> {since} ago</>}</span>
+        )}
+      </>
     );
+  }
   return (
-    <Text.Text level="small" className={CSS.B("video-sign")}>
-      <Status.Indicator variant="success" />
-      Live
+    <Text.Text
+      level="small"
+      variant="numeric"
+      className={CSS.cls(CSS.B("video-sign"), className)}
+    >
+      {content}
     </Text.Text>
   );
 };

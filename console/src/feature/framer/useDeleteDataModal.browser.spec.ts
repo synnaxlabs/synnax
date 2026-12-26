@@ -9,15 +9,12 @@
 
 import type { channel, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Framer } from "@/feature/framer";
-import {
-  createTestIndexedPair,
-  type TestIndexedPair,
-} from "@/platform/channel/testutil";
 import {
   findButton,
   getSwitch,
@@ -37,14 +34,16 @@ const openModal = async (c: Synnax | null = null): Promise<ModalOpenerHandle<voi
   return handle;
 };
 
-const createWrittenPair = async (): Promise<TestIndexedPair> => {
-  const pair = await createTestIndexedPair(client);
-  const timestamps = SAMPLES.map((i) => TimeStamp.seconds(i));
+const createStored = async (dataType: DataType): Promise<channel.Channel> =>
+  await client.channels.create({ name: uniqueName("data"), dataType });
+
+const createWritten = async (): Promise<channel.Channel> => {
+  const data = await createStored(DataType.FLOAT64);
   await client.write(TimeStamp.seconds(1), {
-    [pair.index.key]: timestamps,
-    [pair.data.key]: SAMPLES,
+    time: SAMPLES.map((i) => TimeStamp.seconds(i)),
+    [data.key]: SAMPLES,
   });
-  return pair;
+  return data;
 };
 
 const selectChannel = async (name: string): Promise<void> => {
@@ -99,7 +98,7 @@ describe("DeleteModal", () => {
 
   describe("with test client", () => {
     it("should delete the channel's data through the confirm flow", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       const before = await client.read(TimeRange.MAX, data.key);
       expect(before.data.length).toEqual(SAMPLES.length);
 
@@ -114,7 +113,7 @@ describe("DeleteModal", () => {
     });
 
     it("should delete on the shortcut the confirm step advertises", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       await openModal(client);
       await selectChannel(data.name);
       await goToConfirmStep();
@@ -124,8 +123,36 @@ describe("DeleteModal", () => {
       await expectDeleted(data.key);
     });
 
+    describe("for video", () => {
+      const KEPT = /^Video channels keep the frames/;
+
+      it("should say that it keeps frames only when the time range has an end", async () => {
+        const video = await createStored(DataType.VIDEO);
+        await openModal(client);
+        await selectChannel(video.name);
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        await screen.findByText(KEPT);
+        fireEvent.click(findButton("Back"));
+        await screen.findByText("Delete data");
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        expect(screen.queryByText(KEPT)).toBeNull();
+      });
+
+      it("should not say so for channels with no video", async () => {
+        const data = await createStored(DataType.FLOAT64);
+        await openModal(client);
+        await selectChannel(data.name);
+        fireEvent.click(getSwitch("To end of time"));
+        await goToConfirmStep();
+        await act(async () => {});
+        expect(screen.queryByText(KEPT)).toBeNull();
+      });
+    });
+
     it("should preserve the selection and delete nothing when backing out of the confirmation", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       await openModal(client);
       await selectChannel(data.name);
       await goToConfirmStep();

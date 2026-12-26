@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	"github.com/synnaxlabs/synnax/pkg/api/installation"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -182,6 +183,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/avatar/remove",
 		),
+		AvatarReset: unary[avatar.ResetRequest, struct{}](
+			router,
+			"/api/v1/avatar/reset",
+		),
 		AvatarRetrieve: unary[avatar.RetrieveRequest, avatar.RetrieveResponse](
 			router,
 			"/api/v1/avatar/retrieve",
@@ -264,6 +269,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/license/deactivate",
 		),
+		// INSTALLATION
+		InstallationRetrieve: unary[installation.RetrieveRequest, installation.RetrieveResponse](
+			router,
+			"/api/v1/installation/retrieve",
+		),
+		InstallationRetrieveLog: unary[installation.RetrieveLogRequest, installation.RetrieveLogResponse](
+			router,
+			"/api/v1/installation/log/retrieve",
+		),
+		InstallationSupportFile: unary[installation.SupportFileRequest, installation.SupportFileResponse](
+			router,
+			"/api/v1/installation/support-file",
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
+		),
+		InstallationRestart: unary[installation.RestartRequest, struct{}](
+			router,
+			"/api/v1/installation/restart",
+		),
 
 		// FRAME
 		FrameWriter: stream[framer.WriterRequest, framer.WriterResponse](
@@ -284,6 +307,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		FrameDelete: unary[framer.DeleteRequest, struct{}](
 			router,
 			"/api/v1/frame/delete",
+		),
+		FrameTimesWithData: unary[framer.TimesWithDataRequest, framer.TimesWithDataResponse](
+			router,
+			"/api/v1/frame/times-with-data",
 		),
 		FrameRead: unary[framer.ReadRequest, framer.ReadResponse](
 			router,

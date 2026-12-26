@@ -10,9 +10,9 @@ import { Note } from "@/components/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
+import InstallerButton from "@/components/core/InstallerButton.astro";
 import MoveCommand from "@/components/core/MoveCommand.astro";
 import VersionOutput from "@/components/core/VersionOutput.astro";
-import WindowsDownloadButton from "@/components/core/WindowsDownloadButton.astro";
 import Step from "@/components/text/Step.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 
@@ -92,7 +92,27 @@ You should see:
 
 <Fragment slot="macOS">
 
-Download the latest binary for Apple silicon:
+Download the installer for a Mac with Apple silicon, and open it. It needs macOS 13.3 or
+newer and no internet access.
+
+<InstallerButton os="macos" />
+
+The installer sets up the Core as a [service](/reference/enterprise/service), so the
+Core starts now and each time the Mac starts. At the end, the **Synnax Core** window
+opens:
+
+1. Enter a new password for the user `synnax`, and click **Finish setup**. macOS asks
+   for an administrator.
+2. The Console opens in your browser. Log in as `synnax` with that password, then
+   continue with [step 4](#activate-the-license).
+
+At first, only programs on this computer can connect. To
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect),
+use the switch in the Synnax Core window. Their connections are encrypted.
+
+### Without the installer
+
+To start a Core by hand in a terminal, download the binary instead:
 
 <DownloadURL os="macos" />
 
@@ -128,29 +148,23 @@ You should see:
 
 Download and run the latest installer. The installer adds `synnax` to your `PATH`.
 
-<WindowsDownloadButton />
+<InstallerButton os="windows" />
 
 Earlier versions are on the
 [Synnax releases page](https://github.com/synnaxlabs/synnax/releases).
 
 The installer also offers to install the Core as a Windows service, and selects that
-option by default. With the service, the Core starts now and each time Windows starts,
-so skip step 2. The service runs without TLS and listens on port 9090 of every network
-interface, so other computers on the network can reach it. To limit it to this computer,
-replace the `listen: localhost:9090` line in `C:\ProgramData\Synnax\config.yaml` with a
-listener that sets [`loopback`](/reference/enterprise/cli-reference#listener-loopback),
-then restart the service. The host must be `localhost` or `127.0.0.1`:
+option by default. With the service, the Core starts now and each time Windows starts.
+When you click **Finish**, the **Synnax Core** window opens:
 
-```yaml
-listen:
-  - address: localhost:9090
-    loopback: true
-```
+1. Enter a new password for the user `synnax`, and click **Finish setup**. Windows asks
+   for an administrator.
+2. The Console opens in your browser. Log in as `synnax` with that password, then
+   continue with [step 4](#activate-the-license).
 
-A `loopback` key outside the `listen` list has no effect. You can also block the port
-with a firewall. To use TLS, edit the same file. See
-[Run the Core as a service](/reference/enterprise/service) and
-[Set up TLS](/reference/enterprise/tls).
+At first, only programs on this computer can connect. To
+[let other computers connect](/reference/enterprise/service#let-other-computers-connect),
+use the switch in the Synnax Core window. Their connections are encrypted.
 
 Verify the installation in a **PowerShell** terminal:
 
@@ -169,6 +183,9 @@ You should see:
 <Divider.Divider x />
 
 ## <Step step={2} level="h2">Start the Core</Step>
+
+When the installer of Windows or macOS set up the service, the Core runs already. Go to
+[step 4](#activate-the-license).
 
 <Platform.Tabs>
 
@@ -282,9 +299,9 @@ The Console is also a desktop application for Windows and macOS. To use it, see
 2. Select the license, enter a **Machine name**, and click **Activate**.
 3. Go back to the Console. It gets the license key from the portal and shows
    **Projects**.
-4. Give the root user a new password, as in
-   [Set a password](/reference/enterprise/users#set-a-password). Then delete the
-   `root-password` file.
+4. If you did not finish the setup in the Synnax Core window, give the root user a new
+   password, as in [Set a password](/reference/enterprise/users#set-a-password). Then
+   delete the `root-password` file.
 
 The Core stores the key in its data folder, so it stays active after a restart. To give
 the key at start instead, click **Download key file** on the portal, and pass the file

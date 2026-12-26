@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type color as clientColor,
   type Synnax as Client,
   table as clientTable,
   type table,
@@ -16,7 +17,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
-import { id } from "@synnaxlabs/x";
+import { color, id } from "@synnaxlabs/x";
 import { act, render } from "@testing-library/react";
 import type { ComponentType } from "react";
 import * as z from "zod";
@@ -72,8 +73,14 @@ export const ROW_KEY = "r0";
 // configs, keyed by the entry key, and a column per cell.
 export const createCellRow = (
   configs: Record<string, CellInput>,
+  fills: Record<string, clientColor.Ref> = {},
 ): Pick<table.New, "rows" | "columns"> => {
-  const cells = Object.entries(configs).map(([key, config]) => ({ key, config }));
+  const cells = Object.entries(configs).map(([key, config]) => ({
+    key,
+    config,
+    fillColor: fills[key],
+    borders: {},
+  }));
   return {
     rows: [{ key: ROW_KEY, size: 36, cells }],
     columns: cells.map(() => ({ size: 72 })),
@@ -82,24 +89,24 @@ export const createCellRow = (
 
 // createCellGrid builds a two-cell text table body: cells "a" and "b" in one row.
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
-  createCellRow({
-    a: {
-      variant: "text",
-      value: "Cell A",
-      level: "h5",
-      fillColor: { type: "fixed", value: "#ff0000ff" },
+  createCellRow(
+    {
+      a: { variant: "text", value: "Cell A", level: "h5" },
+      b: { variant: "text", value: "Cell B", level: "h5" },
     },
-    b: {
-      variant: "text",
-      value: "Cell B",
-      level: "h5",
-      fillColor: { type: "fixed", value: "#00ff00ff" },
+    {
+      a: { type: "fixed", value: color.construct("#ff0000") },
+      b: { type: "fixed", value: color.construct("#00ff00") },
     },
-  });
+  );
+
+/** @returns the cell with the key, or undefined when no row holds it. */
+export const cellOf = (t: table.Table, key: string): table.Cell | undefined =>
+  t.rows.flatMap((r) => r.cells).find((c) => c.key === key);
 
 /** @returns the config of the cell with the key, or undefined when no row holds it. */
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
-  t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
+  cellOf(t, key)?.config;
 
 /** @returns the element that scrolls the mounted table. */
 export const getScrollRegion = (): HTMLElement =>
@@ -120,6 +127,15 @@ export const createPreloadedState = (
     },
   },
 });
+
+const stubStateZ = z.looseObject({});
+
+class TableStub extends aether.Composite<typeof stubStateZ> {
+  override schema = stubStateZ;
+}
+
+/** Stands in for the worker side of a table, which draws nothing in a spec. */
+export const STUB_REGISTRY: aether.ComponentRegistry = { Table: TableStub };
 
 export interface RenderTableOptions {
   table?: Partial<table.New>;

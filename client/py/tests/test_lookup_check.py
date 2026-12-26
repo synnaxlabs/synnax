@@ -31,17 +31,18 @@ class TestLookupCheck:
     def test_read_key_text(
         self,
         client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
+        virtual_channel: sy.Channel,
         text: str,
     ) -> None:
         """Should refuse a read of the text of a key, alone and beside a channel it
         finds, and read the channel by its key.
         """
-        idx, data = indexed_pair
+        data = stored_channel
         start = sy.Timestamp(sy.TimeSpan.SECOND)
-        client.write(start, {idx.key: [start], data.key: [1.0]})
+        client.write(start, {"time": [start], data.key: [1.0]})
         ref = text.format(data.key)
-        for refs in ((ref,), (idx.key, ref)):
+        for refs in ((ref,), (virtual_channel.key, ref)):
             with pytest.raises(sy.NotFoundError, match=not_found(ref)):
                 client.read(sy.TimeRange.MAX, refs)
         frame = client.read(sy.TimeRange.MAX, [data.key])
@@ -50,15 +51,15 @@ class TestLookupCheck:
     def test_read_one_key_text(
         self,
         client: sy.Synnax,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         text: str,
     ) -> None:
         """Should refuse a read and a read of the latest sample of one channel named by
         the text of its key.
         """
-        idx, data = indexed_pair
+        data = stored_channel
         start = sy.Timestamp(sy.TimeSpan.SECOND)
-        client.write(start, {idx.key: [start], data.key: [1.0]})
+        client.write(start, {"time": [start], data.key: [1.0]})
         ref = text.format(data.key)
         with pytest.raises(sy.NotFoundError, match=not_found(ref)):
             client.read(sy.TimeRange.MAX, ref)

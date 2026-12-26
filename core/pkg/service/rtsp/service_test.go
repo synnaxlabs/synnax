@@ -55,7 +55,7 @@ var _ = Describe("Service", func() {
 		t := task.Task{
 			Name:   "Flame Trench Video",
 			Type:   readTaskType,
-			Rack:   c.Rack,
+			Rack:   new(c.Rack),
 			Config: config,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -88,7 +88,7 @@ var _ = Describe("Service", func() {
 
 		It("Should report a bound channel that stops holding video until it "+
 			"holds video again", func(ctx SpecContext) {
-			ch := createVirtual(ctx, telem.VideoT)
+			ch := createStored(ctx, telem.VideoT)
 			t := create(ctx, ch, livePath)
 			setType(ctx, ch, telem.BytesT)
 			st := taskStatus(ctx, t)
@@ -101,10 +101,24 @@ var _ = Describe("Service", func() {
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		})
 
+		It("Should report a bound channel that stores no samples", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx, telem.VideoT)
+			st := taskStatus(ctx, create(ctx, ch, livePath))
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Channel %s is virtual, but a camera needs a channel that stores its "+
+					"samples",
+				ch.Name,
+			))
+		})
+
 		It("Should report nothing for a path that the camera does not bind", func(
 			ctx SpecContext,
 		) {
-			t := create(ctx, createVirtual(ctx, telem.VideoT), "/new")
+			t := create(ctx, createStored(ctx, telem.VideoT), "/new")
 			Expect(taskStatus(ctx, t).Message).ToNot(Equal("Task cannot start"))
 		})
 	})
@@ -120,7 +134,7 @@ var _ = Describe("Service", func() {
 		) (before, after string) {
 			GinkgoHelper()
 			c := createCamera(ctx, createRack(ctx), 554, append(edits, withRead(
-				livePath, createVirtual(ctx, telem.VideoT),
+				livePath, createStored(ctx, telem.VideoT),
 			))...)
 			t := createRead(ctx, c, livePath)
 			stored := func() string {
@@ -164,7 +178,7 @@ var _ = Describe("Service", func() {
 					{
 						Key:     livePath,
 						Path:    livePath,
-						Channel: createVirtual(ctx, telem.VideoT).Key(),
+						Channel: createStored(ctx, telem.VideoT).Key(),
 					},
 				}
 			})
@@ -239,7 +253,7 @@ var _ = Describe("Service", func() {
 				return append(c.Reads, camera.Read{
 					Key:     "other",
 					Path:    "/other",
-					Channel: createVirtual(ctx, telem.VideoT).Key(),
+					Channel: createStored(ctx, telem.VideoT).Key(),
 				})
 			})
 			Expect(after).To(Equal(before))

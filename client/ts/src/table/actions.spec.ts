@@ -29,7 +29,7 @@ describe("table action wire decode", () => {
                 {
                   size: 36,
                   cells: [
-                    { key: "UnSv19BHjPB", config: { variant: "value" } },
+                    { key: "UnSv19BHjPB", config: { variant: "readout" } },
                     { key: "SMm7XhRkCJM", config: { variant: "text" } },
                   ],
                 },
@@ -53,7 +53,7 @@ describe("table action wire decode", () => {
     if (action.type !== "create") return;
     const [row] = action.create.table.rows;
     expect(row.cells.map(({ key, config }) => [key, config.variant])).toEqual([
-      ["UnSv19BHjPB", "value"],
+      ["UnSv19BHjPB", "readout"],
       ["SMm7XhRkCJM", "text"],
     ]);
   });
@@ -73,24 +73,25 @@ describe("table path actions", () => {
         },
       ],
     });
-  const configPath = (key: string, ...fields: string[]) => [
+  const cellPath = (key: string, ...fields: string[]) => [
     "rows",
     "r0",
     "cells",
     key,
-    "config",
     ...fields,
   ];
+  const configPath = (key: string, ...fields: string[]) =>
+    cellPath(key, "config", ...fields);
   const set = (path: string[], value: unknown) => table.set({ path, value });
 
   it("should set a field of a cell config from its wire form", () => {
     const state = create();
     const { next, targets } = table.reduceAll(state, [
-      set(configPath("a", "fill_color"), { type: "fixed", value: "#ff0000" }),
+      set(configPath("a", "text_color"), { type: "fixed", value: "#ff0000" }),
     ]);
     expect(next.rows[0].cells[0].config).toMatchObject({
       variant: "text",
-      fillColor: { type: "fixed", value: [255, 0, 0, 255] },
+      textColor: { type: "fixed", value: [255, 0, 0, 255] },
     });
     expect(next.rows[0].cells[1]).toBe(state.rows[0].cells[1]);
     expect(targets).toEqual(["a"]);
@@ -101,7 +102,7 @@ describe("table path actions", () => {
     (value) => {
       const state = table.tableZ.parse({
         name: "Readings",
-        rows: [{ key: "r0", cells: [{ key: "a", config: { variant: "value" } }] }],
+        rows: [{ key: "r0", cells: [{ key: "a", config: { variant: "readout" } }] }],
       });
       const precise = table.reduceAll(state, [
         set(configPath("a", "precision"), 2),
@@ -125,6 +126,47 @@ describe("table path actions", () => {
     expect(table.reduceAll(next, inverse).next).toEqual(state);
   });
 
+  it("should set the fill of a cell and return an inverse that restores it", () => {
+    const state = create();
+    const { next, inverse, targets } = table.reduceAll(state, [
+      set(cellPath("a", "fill_color"), { type: "fixed", value: "#ff0000" }),
+    ]);
+    expect(next.rows[0].cells[0].fillColor).toEqual({
+      type: "fixed",
+      value: [255, 0, 0, 255],
+    });
+    expect(next.rows[0].cells[0].config).toBe(state.rows[0].cells[0].config);
+    expect(targets).toEqual(["a"]);
+    expect(table.reduceAll(next, inverse).next).toEqual(state);
+  });
+
+  it("should set one line of a cell and keep the others", () => {
+    const { next: base } = table.reduceAll(create(), [
+      set(cellPath("a", "borders", "bottom"), { style: "solid", width: 2 }),
+    ]);
+    const { next, inverse } = table.reduceAll(base, [
+      set(cellPath("a", "borders", "top"), { style: "none" }),
+    ]);
+    expect(next.rows[0].cells[0].borders).toEqual({
+      bottom: { style: "solid", width: 2 },
+      top: { style: "none", width: 1 },
+    });
+    expect(table.reduceAll(next, inverse).next).toEqual(base);
+  });
+
+  it("should set the gridlines", () => {
+    const { next } = table.reduceAll(create(), [set(["gridlines"], "editing")]);
+    expect(next.gridlines).toEqual("editing");
+  });
+
+  it("should classify edits to the fill and a line of one cell as one kind", () => {
+    const actions = [
+      set(cellPath("a", "fill_color"), { type: "fixed", value: "#ff0000" }),
+      set(cellPath("a", "borders", "top"), { style: "none" }),
+    ];
+    expect(table.kindOf(actions)).toEqual("set_cell:a");
+  });
+
   it("should do nothing when no row holds the cell", () => {
     const state = create();
     const { next, inverse } = table.reduceAll(state, [
@@ -140,7 +182,7 @@ describe("table path actions", () => {
     ["the key of a cell", ["rows", "r0", "cells", "a", "key"]],
   ])("should throw for a path to %s", (_, path) => {
     expect(() => table.reduceAll(create(), [set(path, 1)])).toThrow(
-      "[Table] - a path into rows must go into the config of one cell",
+      "[Table] - a path into rows must go into the config, fill, or borders of one cell",
     );
   });
 
@@ -212,6 +254,56 @@ describe("table edits after an insert in one batch", () => {
       setValue("r2", "t-0000", "New"),
     ]);
     expect(next.rows[2].cells.map((c) => c.config)).toEqual([text("New"), text("Old")]);
+  });
+
+  it.each([
+    ["fill the gap after", ["x"], ["x", "t-0000"]],
+    ["drop the extra of", ["x", "y", "z"], ["x", "y"]],
+  ])("should %s the given cells when there is a template", (_, given, want) => {
+    const cells = given.map((key) => ({ key, config: text(key) }));
+    const cellTemplate = { key: "t", config: text("") };
+    const keys = (row: table.Row): string[] => row.cells.map(({ key }) => key);
+    const row = table.addRow({ index: 2, key: "r2", size: 36, cells, cellTemplate });
+    expect(keys(table.reduceAll(create(), [row]).next.rows[2])).toEqual(want);
+    const col = table.addCol({ index: 2, key: "k2", size: 72, cells, cellTemplate });
+    const { rows } = table.reduceAll(create(), [col]).next;
+    expect(rows.map((r) => keys(r)[2])).toEqual(want);
+  });
+
+  it("should give each replica of a cell template its own fill and lines", () => {
+    const template: table.Cell = table.cellZ.parse({
+      key: "t",
+      config: text(""),
+      fillColor: { type: "fixed", value: "#ff0000" },
+      borders: { top: { width: 2 } },
+    });
+    const { next } = table.reduceAll(create(), [
+      table.addRow({ index: 2, key: "r2", size: 36, cellTemplate: template }),
+      table.set({
+        path: ["rows", "r2", "cells", "t-0000", "borders", "top", "width"],
+        value: 4,
+      }),
+    ]);
+    const [first, second] = next.rows[2].cells;
+    expect(first.borders.top?.width).toEqual(4);
+    expect(second).toEqual({ ...template, key: "t-0001" });
+  });
+
+  it("should keep the fill and lines of a cell that is set or erased", () => {
+    const line = { style: "solid", width: 2 };
+    const { next } = table.reduceAll(create(), [
+      ...["a", "b"].map((key) =>
+        table.set({
+          path: ["rows", "r0", "cells", key, "borders", "top"],
+          value: line,
+        }),
+      ),
+      table.setCell({ cell: { key: "a", config: text("New") } }),
+      table.eraseCells({ cells: ["b"], template: text("") }),
+    ]);
+    const [a, b] = next.rows[0].cells;
+    expect([a.config, a.borders.top]).toEqual([text("New"), line]);
+    expect([b.config, b.borders.top]).toEqual([text(""), line]);
   });
 
   it("should edit one erased cell without changing the others", () => {

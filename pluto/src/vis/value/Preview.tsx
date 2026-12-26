@@ -1,0 +1,184 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/vis/value/Preview.css";
+
+import type { channel } from "@synnaxlabs/client";
+import { Telem } from "@synnaxlabs/lyra/telem";
+import { Text } from "@synnaxlabs/lyra/text";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, location, TimeSpan, xy } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode } from "react";
+
+import { Aether } from "@/aether";
+import { CSS } from "@/css";
+import { Synnax } from "@/synnax";
+import { Canvas } from "@/vis/canvas";
+import { LatestSample } from "@/vis/latestSample";
+import { Staleness } from "@/vis/staleness";
+import { value } from "@/vis/value/aether";
+import { sparklineSources, stringSource } from "@/vis/value/telem";
+import { use } from "@/vis/value/use";
+
+const TIME_SPAN = TimeSpan.minutes(2);
+
+const GUTTER_VARIABLE = CSS.variable("value-preview", "gutter");
+
+const MISSING_LABELS: Record<value.Missing, string> = {
+  samples: "No data yet",
+  // A sensor that is not connected can write NaN.
+  numbers: "Only NaN in the last 2 min of data",
+};
+
+// The space at the sides of the text, over the line, and under the area that it fills.
+// Preview.css places its labels in the last two.
+const SIDE = 18;
+const TOP = 48;
+const BOTTOM = 26;
+
+const regionOf = (b: box.Box): box.Box => {
+  const { width, height } = box.dims(b);
+  return box.construct(
+    xy.translate(box.topLeft(b), { x: 0, y: TOP }),
+    Math.max(0, width - SIDE),
+    Math.max(0, height - TOP - BOTTOM),
+  );
+};
+
+export interface PreviewProps {
+  channel: channel.Key;
+}
+
+interface LabelsProps {
+  /** How fresh the number is. */
+  freshness: ReactNode;
+  /** The times at the two ends of the line. */
+  start: ReactNode;
+  end: ReactNode;
+  /** The space between the end of the line and the side of the text. */
+  gutter: number;
+}
+
+const Labels = ({ freshness, start, end, gutter }: LabelsProps): ReactElement => (
+  <>
+    <Text.Text
+      level="small"
+      color={9}
+      gap="tiny"
+      className={CSS.BE("value-preview", "freshness")}
+    >
+      {freshness}
+    </Text.Text>
+    <Text.Text
+      level="small"
+      color={9}
+      justify="between"
+      className={CSS.BE("value-preview", "times")}
+      style={{ [GUTTER_VARIABLE]: `${gutter}px` }}
+    >
+      <span>{start}</span>
+      <span>{end}</span>
+    </Text.Text>
+  </>
+);
+
+type LiveProps = Pick<LabelsProps, "gutter">;
+
+const Live = ({ gutter }: LiveProps): ReactElement => (
+  <Labels
+    freshness={
+      <>
+        <span className={CSS.BE("value-preview", "dot")} />
+        Live
+      </>
+    }
+    start="2 min ago"
+    end="Now"
+    gutter={gutter}
+  />
+);
+
+interface StoppedProps extends PreviewProps, LiveProps {}
+
+const Stopped = ({ channel, gutter }: StoppedProps): ReactElement | null => {
+  const last = LatestSample.use({ channel });
+  // The age counts on the local clock, so the stamp moves by the measured skew.
+  const { clockSkew } = Synnax.useConnectionStatus().details;
+  if (last == null) return null;
+  return (
+    <Labels
+      freshness={
+        <>
+          Last sample
+          <Telem.Text.TimeSpanSince el="span" level="small" color={9} format="semantic">
+            {last.add(clockSkew)}
+          </Telem.Text.TimeSpanSince>
+          ago
+        </>
+      }
+      start={last.sub(TIME_SPAN).toString("time", "local")}
+      end={last.toString("time", "local")}
+      gutter={gutter}
+    />
+  );
+};
+
+interface ContentProps extends PreviewProps {
+  box: box.Box;
+}
+
+const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
+  const theme = Theming.use();
+  const { missing, received, stale, gutter } = use({
+    aetherKey: "value",
+    box: b,
+    telem: stringSource({ channel }),
+    level: "h3",
+    stalenessColor: Staleness.resolveColor(undefined, theme),
+    location: location.TOP_LEFT,
+    side: SIDE,
+    sparkline: {
+      ...sparklineSources({ channel, timeSpan: TIME_SPAN }),
+      region: regionOf(b),
+      filled: true,
+      marked: true,
+    },
+    clip: true,
+  });
+  if (missing != null)
+    return (
+      <Text.Text level="small" color={9} className={CSS.BE("value-preview", "missing")}>
+        {MISSING_LABELS[missing]}
+      </Text.Text>
+    );
+  if (!received) return null;
+  if (stale) return <Stopped key={channel} channel={channel} gutter={gutter} />;
+  return <Live gutter={gutter} />;
+};
+
+/**
+ * Shows the newest value of a channel and how fresh it is, over a plot of its last
+ * 2 min of data that starts at its left edge. It fills its parent, and draws on the
+ * {@link Canvas.Canvas} above it, which needs no WebGL.
+ */
+export const Preview = ({ channel }: PreviewProps): ReactElement => {
+  const [{ path }, { region }, setState] = Aether.use({
+    type: value.View.TYPE,
+    schema: value.View.z,
+    initialState: { region: box.ZERO },
+  });
+  const ref = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
+  return (
+    <div ref={ref} className={CSS.B("value-preview")}>
+      <Aether.Composite path={path}>
+        <Content channel={channel} box={box.construct(xy.ZERO, box.dims(region))} />
+      </Aether.Composite>
+    </div>
+  );
+};

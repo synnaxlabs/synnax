@@ -17,9 +17,8 @@ export const components = mdxOverrides;
 Write samples that you already have in one call. To write samples as they arrive, open a
 writer. Every write must obey [the rules of writes](#the-rules-of-writes).
 
-The examples on this page use an index channel `time` and a data channel `temperature`
-that `time` indexes. To create channels like these, see
-[Create channels](/reference/channels/create).
+The examples on this page write to a data channel `temperature`. To create a channel
+like this, see [Create channels](/reference/channels/create).
 
 <Divider.Divider x />
 
@@ -75,7 +74,7 @@ to the Core. Use a writer instead.
 ## Write with a writer
 
 A writer stays open and writes many frames to its channels. Open it with the channels it
-writes to. Each index starts at the first timestamp written to it:
+writes to, and give the time of the samples as `time` in each write:
 
 <Client.Tabs
   unavailable={{
@@ -86,9 +85,7 @@ writes to. Each index starts at the first timestamp written to it:
   <Fragment slot="python">
 
 ```python
-with client.open_writer(
-    channels=["time", "temperature"],
-) as writer:
+with client.open_writer(channels=["temperature"]) as writer:
     for i in range(100):
         writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
@@ -101,9 +98,7 @@ The `with` block closes the writer, also when the code raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
-});
+await using writer = await client.openWriter({ channels: ["temperature"] });
 for (let i = 0; i < 100; i++) {
   await writer.write({ time: TimeStamp.now(), temperature: 20 + i * 0.1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -173,18 +168,17 @@ writer mode sets which of the two the Core does:
 
 ### The time of a write
 
-In a write, `time` holds the time of the samples, whatever the index channels are named.
-The client sends it to the index channel of each channel in the write. A write that also
-names an index channel keeps the samples given for that index channel.
+In a write, `time` holds the time of the samples. All the channels in the write share
+it, so give one time for each sample of a channel. A read or a stream gives these times
+back with the samples of each channel.
 
-To write to a channel named `time`, use its key, or name it in the channels that the
-writer opens. A write fails when its `time` is the time of no channel.
+A channel in a folder, or an older channel, can also have the name `time`. To write to
+the older channel, use its key. A write fails when its `time` is the time of no channel.
 
 ### Write formats
 
-`write` takes the samples in several shapes. When a write holds samples for one channel
-of an index, it must hold samples for all the channels of the writer that share that
-index, as [Rule 1](#rule-1) says.
+`write` takes the samples in several shapes. A write can hold some of the channels of
+the writer and leave out the others.
 
 <Client.Tabs
   unavailable={{
@@ -264,7 +258,7 @@ that `at` or `latest` returns can be an array, so write it back as `[value]`.
 
 In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
 Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the
-writes need no index:
+writes need no `time`:
 
 ```typescript
 await using writer = await client.openWriter({ channels: ["valve_state", "packet"] });
@@ -316,6 +310,14 @@ After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Pyth
 error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
 TypeScript.
 
+In TypeScript, `onEnd` tells you at once that the Core or the connection ended the
+writer, with no other call. It does not run when you close the writer:
+
+```typescript
+const writer = await client.openWriter({ channels: "valve_cmd" });
+writer.onEnd((err) => console.error("The writer ended:", err.message));
+```
+
 ### Write with asyncio in Python
 
 `open_async_writer` gives a writer for `asyncio` code. It has the same options and
@@ -324,9 +326,7 @@ methods as `open_writer`, and you await each method:
 ```python
 import asyncio
 
-async with await client.open_async_writer(
-    channels=["time", "temperature"],
-) as writer:
+async with await client.open_async_writer(channels=["temperature"]) as writer:
     for i in range(100):
         await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         await asyncio.sleep(0.1)
@@ -347,22 +347,9 @@ each write.
 
 To make a group of writes available together, turn auto-commit off and call `commit`
 after the group. `commit` waits for the Core and returns the end of the committed time
-range. Samples that you did not commit are lost when the writer closes. The exception is
-a channel that another writer took control of: when the writer closes, the Core stores
-the samples it wrote to that channel before it lost control, with two limits:
-
-- When the writer also writes the index of that channel and keeps control of the index,
-  the Core stores only the samples whose timestamps the writer committed. It drops the
-  others with no error.
-- When another writer writes the index of that channel, the Core stores only the samples
-  that the other writer committed timestamps for by the time the last writer of the
-  channel closes. It drops the others, and reports them as a status instead of an error
-  from `close`. When the writer's `start` falls between two timestamps that the other
-  writer already committed, the Core stores none of the samples, and `close` raises an
-  error.
-
-That close can also store the samples that the writer in control wrote to the channel
-and has not committed. To keep every sample, commit before another writer can take
+range. Samples that you did not commit are lost when the writer closes. When another
+writer takes control of a channel, its commits can also store the samples that you wrote
+before you lost control. To keep every sample, commit before another writer can take
 control of a channel.
 
 The <Client.Var py="commit_result" ts="commitResult" /> method commits in the same way,
@@ -371,6 +358,12 @@ and also tells you if the writer had control. It returns `end` and `authorized`.
 refused a write since the last commit. When the commit itself lacked control, `end` is
 zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
+
+The result also has `unsaved`. It is true when the Core streamed samples since the last
+commit and did not save them, because its disk was full. The writer stays open, and
+saves again once the disk has room. A write that only saves samples, such as
+`client.write`, raises `DiskFullError` instead, so you can write the samples again
+later.
 
 <Client.Tabs
   unavailable={{
@@ -382,7 +375,7 @@ zero. The writer stays open, so it can write again when it gets control back. Se
 
 ```python
 with client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     enable_auto_commit=False,
 ) as writer:
     for path in files:
@@ -397,7 +390,7 @@ with client.open_writer(
 
 ```typescript
 await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   enableAutoCommit: false,
 });
 for (const path of files) {
@@ -448,7 +441,7 @@ and sends them to streamers. This is the default.
 
 ```python
 writer = client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     mode="persist",
 )
 ```
@@ -459,7 +452,7 @@ writer = client.open_writer(
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   mode: "persist",
 });
 ```
@@ -474,8 +467,8 @@ const writer = await client.openWriter({
 
 With <Client.Var py="arrival_timed" ts="arrivalTimed" /> on, the Core makes the
 timestamps. Each write gets the time at which the Core receives it. The samples in one
-write are 1 nanosecond apart. A write that includes the index channel fails. To write
-some data with your own timestamps, close this writer and open one without this option.
+write are 1 nanosecond apart. A write that holds `time` fails. To write some data with
+your own timestamps, close this writer and open one without this option.
 
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
@@ -516,9 +509,75 @@ With no `start`, the Core uses the current time.
 
 </Client.Tabs>
 
-The writer adds the index channel of `temperature` by itself. The timestamps include the
-time that a sample takes to reach the Core. For sensor data, send the time at which you
-read each sample.
+The Core stamps the samples when each write arrives, so a write holds no time. The
+timestamps include the time that a sample takes to reach the Core. For sensor data, send
+the time at which you read each sample.
+
+<Divider.Divider x />
+
+## Write at stored timestamps
+
+To add the results of an analysis to the data that you analyzed, open a writer with the
+option <Client.Var py="time_of" ts="timeOf" /> set to the channel that you read. Set
+`start` to the time of one of its samples, and send the time of each result. The results
+share the stored timestamps of that channel, so the Core stores each timestamp once.
+
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+frame = client.read(time_range, ["temperature"])
+time = frame.time("temperature")
+
+with client.open_writer(
+    start=time[0],
+    channels=["temperature_f"],
+    time_of="temperature",
+) as writer:
+    writer.write({
+        "time": time,
+        "temperature_f": frame["temperature"].to_numpy() * 1.8 + 32,
+    })
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const frame = await client.read(timeRange, ["temperature"]);
+const time = frame.time("temperature").as("bigint");
+
+await using writer = await client.openWriter({
+  start: time.at(0, true),
+  channels: ["temperature_f"],
+  timeOf: "temperature",
+});
+await writer.write({
+  time,
+  temperature_f: Array.from(frame.get("temperature"), (t) => Number(t) * 1.8 + 32),
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- Send each time as you read it. A floating-point number, such as a `float` in Python or
+  a `number` in TypeScript, cannot hold every nanosecond, so a time that you convert can
+  name a different sample.
+- When the channel has no stored sample at one of the times, the Core refuses the write
+  and stores none of it. Close the writer, and open a new one to continue. A sample that
+  you stream is not stored yet when its writer has [auto-commit](#auto-commit) off and
+  did not commit it.
+- You can leave samples out. When your results skip most of the samples, write them with
+  their own times and without <Client.Var py="time_of" ts="timeOf" />. They then take
+  less disk space.
 
 <Divider.Divider x />
 
@@ -536,10 +595,11 @@ read each sample.
 
 <Field.Item name="start" id="python-start" type="Timestamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer on data channels without
-  their index needs a start, and it must be a sample of that index.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `time_of` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
 <Field.Item name="channels" id="python-channels" type="list[str] | list[int]">
@@ -576,12 +636,13 @@ read each sample.
 <Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
   The channels that share their times, as a list of groups. Each data channel is in one
   group, and a write holds all or none of the channels of a group. Without
-  `time_groups`, the channels of one index channel are a group.
+  `time_groups`, all the channels of the writer share one time, and a write can hold
+  some of them. See [Rule 2](#rule-2).
 </Field.Item>
 
 <Field.Item name="time_of" id="python-time-of" type="str | int">
-  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
-  add data to times that are already stored.
+  A channel whose stored timestamps the samples take. Use it to add data to times that
+  are already stored. See [write at stored timestamps](#write-at-stored-timestamps).
 </Field.Item>
 
 <Field.Item
@@ -595,7 +656,8 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="name" id="python-name" type="str">
-  The name of the writer in the control state of its channels. The Console shows it.
+  The name of the writer in the control state of its channels. The Console shows it. The
+  Core also makes a key for the writer, which is its `subject_key`.
 </Field.Item>
 
 <Field.Item
@@ -645,10 +707,11 @@ read each sample.
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
   The time from which the writer holds its channels, so that no other writer fills that
-  time and no delete removes it. With no start, the writer holds no time until its first
-  write. When you give a start that stored data holds, the writer fails to open. With no
-  start, the first write or commit fails instead. A writer on data channels without
-  their index needs a start, and it must be a sample of that index.
+  time. In the `persist` mode, no delete removes it either. With no start, the writer
+  holds no time until its first write. When you give a start that stored data holds, the
+  writer fails to open. With no start, the first write or commit fails instead. A writer
+  with `timeOf` needs a start, and it must be the time of a stored sample of that
+  channel.
 </Field.Item>
 
 <Field.Item name="channels" id="typescript-channels" type="string[] | number[]">
@@ -690,12 +753,13 @@ read each sample.
 <Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
   The channels that share their times, as a list of groups. Each data channel is in one
   group, and a write holds all or none of the channels of a group. Without `timeGroups`,
-  the channels of one index channel are a group.
+  all the channels of the writer share one time, and a write can hold some of them. See
+  [Rule 2](#rule-2).
 </Field.Item>
 
 <Field.Item name="timeOf" id="typescript-time-of" type="string | number">
-  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
-  add data to times that are already stored.
+  A channel whose stored timestamps the samples take. Use it to add data to times that
+  are already stored. See [write at stored timestamps](#write-at-stored-timestamps).
 </Field.Item>
 
 <Field.Item
@@ -709,8 +773,10 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="controlSubject" id="typescript-control-subject" type="object">
-  The `name` and `key` of the writer in the control state of its channels. The Console
-  shows the name.
+  What the control state of the channels says about the writer: a `name`, which the
+  Console shows, and the `source` that it writes for, such as a schematic, as an ID with
+  a `type` and a `key`. Both are optional. Without a name, the Core names the writer
+  after the login. The Core also makes a key for the writer, which is its `subjectKey`.
 </Field.Item>
 
 <Field.Item
@@ -739,11 +805,9 @@ The Core rejects a write that breaks one of these rules. Rules 1 and 2 do not ap
 
 ### Rule 1
 
-In one write, an index channel and each of its data channels must have the same number
-of samples, and each channel of the writer that shares the index must be in the write.
+In one write, `time` and each channel must have the same number of samples.
 
-Here, `temperature` and `pressure` are data channels that `time` indexes, and a writer
-is open on all three. This write is valid:
+This write is valid:
 
 ```jsonc
 {
@@ -753,7 +817,7 @@ is open on all three. This write is valid:
 }
 ```
 
-These writes are not valid:
+This write is not valid:
 
 ```jsonc
 {
@@ -764,30 +828,26 @@ These writes are not valid:
 }
 ```
 
-```jsonc
-{
-  "time": [1791028800000000000, 1791028800100000000, 1791028800200000000],
-  "temperature": [19.17, 19.18, 19.19],
-  // The pressure channel is missing.
-}
-```
+A write with no `time` is not valid either, unless the Core
+[makes the timestamps](#write-without-timestamps).
 
 ### Rule 2
 
-Write to an index channel before or together with its data channels.
+In one writer, each time must be later than the one before it, whatever channels the
+writes hold. For example, after a write of `temperature` at 12:00:05, a write of
+`pressure` at 12:00:04 fails.
 
-A writer that is open on `time` and `temperature` must write `time` in each write,
-unless the Core makes the timestamps. To write only `temperature` after the timestamps
-are in `time`, open a writer on `temperature` with <Client.Var py="time_of" ts="timeOf"
-/> set to `time`. Its samples take the stored timestamps in order. Use this to calculate
-a new channel from stored data with the same index.
+When the channels of a writer have times that do not depend on each other, put them in
+separate groups with <Client.Var py="time_groups" ts="timeGroups" />. The times then
+increase in each group alone. A write must hold all or none of the channels of a group.
 
 ### What the rules mean for your channels
 
-All data channels that share an index must have samples at the same times, so they must
-have the same sample rate. Give a channel with a different rate its own index.
+Write channels together when you sample them at the same times. When channels have
+different sample rates, open a writer for each rate, or put the channels of each rate in
+a group of their own. Set the groups with <Client.Var py="time_groups" ts="timeGroups"
+/>.
 
-[Command channels](/reference/hardware/tasks#command-channels) usually need their own
-index too. You often write one command at a time, such as to open one valve, wait, and
-open a second valve. Commands that do not have the same timestamps cannot share an
-index.
+[Command channels](/reference/hardware/tasks#command-channels) usually need groups of
+their own too. You often write one command at a time, such as to open one valve, wait,
+and open a second valve.

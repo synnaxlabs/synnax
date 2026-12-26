@@ -174,7 +174,17 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey, t.Rack)
+	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey, *t.Rack)
+	if err != nil {
+		f.reporter.Report(ctx, t, cmdKey, err)
+		return nil, err
+	}
+	dataTypes, err := runtime.RetrieveDataTypes(
+		ctx,
+		f.cfg.DB,
+		f.cfg.Channel,
+		*prog.Program,
+	)
 	if err != nil {
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
@@ -184,6 +194,7 @@ func (f *factory) ConfigureTask(
 		task:       t,
 		cfg:        cfg,
 		prog:       prog,
+		dataTypes:  dataTypes,
 		status:     driver.NewStatusHandler(f.cfg.DB, f.cfg.Status, t),
 	}
 	// A successful configure writes no status: the start that follows it answers the
