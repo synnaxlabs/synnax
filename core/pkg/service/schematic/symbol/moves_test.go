@@ -11,6 +11,7 @@ package symbol_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -49,7 +50,7 @@ var _ = Describe("Moves", func() {
 			Enumeration:   openEnumerations(ctx, db),
 			RemoveOrphans: noOrphans,
 		}))
-		proj = project.Project{Name: "stand_3"}
+		proj = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return projects.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())

@@ -403,7 +403,7 @@ var _ = Describe("Writer", func() {
 	Describe("Apply of a project move", func() {
 		It("Should move the line plot into the project", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
-			dest := project.Project{Name: "destination"}
+			dest := project.Project{Name: uuid.New().String()}
 			Expect(projectSvc.NewWriter(tx).Create(ctx, &dest)).To(Succeed())
 			v := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "moved"})
 			Expect(svc.NewWriter(tx).Create(ctx, &v)).To(Succeed())

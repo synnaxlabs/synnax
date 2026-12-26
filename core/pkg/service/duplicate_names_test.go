@@ -71,19 +71,26 @@ var _ = Describe("Duplicate names of an older release", func() {
 		}
 		return found
 	}
+	// start starts the services, calls f, and stops them.
+	start := func(ctx context.Context, f func(*service.Layer)) {
+		GinkgoHelper()
+		l := MustSucceed(layer.Open(ctx, n))
+		defer func() { Expect(l.Close(ctx)).To(Succeed()) }()
+		f(l)
+	}
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
-		l := MustSucceed(layer.Open(ctx, n))
 		stand = project.Project{Name: "stand_3"}
 		views = group.Group{Name: "Overview", Scope: resource.TypeSchematic}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := l.Project.NewWriter(tx).Create(ctx, &stand); err != nil {
-				return err
-			}
-			views.Parent = new(stand.ResourceID())
-			return l.Group.NewWriter(tx).Create(ctx, &views)
-		})).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
+		start(ctx, func(l *service.Layer) {
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Project.NewWriter(tx).Create(ctx, &stand); err != nil {
+					return err
+				}
+				views.Parent = new(stand.ResourceID())
+				return l.Group.NewWriter(tx).Create(ctx, &views)
+			})).To(Succeed())
+		})
 		forgetApplied(ctx, n.DB, "Composition", migration)
 	})
 	schematicOf := func(name string) *schematic.Schematic {
@@ -98,8 +105,8 @@ var _ = Describe("Duplicate names of an older release", func() {
 		Expect(gorp.WrapWriter[schematic.Key, *schematic.Schematic](n.DB).Set(
 			ctx, schematicOf("Fridge"), schematicOf("Fridge"), schematicOf("Pumps"),
 		)).To(Succeed())
-		for range 2 {
-			l := MustSucceed(layer.Open(ctx, n))
+		numbered := func(l *service.Layer) {
+			GinkgoHelper()
 			var stored []schematic.Schematic
 			Expect(l.Schematic.NewRetrieve().Entries(&stored).Exec(ctx, n.DB)).
 				To(Succeed())
@@ -117,8 +124,9 @@ var _ = Describe("Duplicate names of an older release", func() {
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Schematic.NewWriter(tx).Create(ctx, schematicOf("Fridge"))
 			})).To(MatchError(validate.ErrValidation))
-			Expect(l.Close(ctx)).To(Succeed())
 		}
+		start(ctx, numbered)
+		start(ctx, numbered)
 	})
 
 	It("Should send no status for a store with unique names", func(ctx SpecContext) {

@@ -402,7 +402,7 @@ var _ = Describe("ImEx", func() {
 			projects := MustOpen(
 				project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
 			)
-			proj := project.Project{Name: "stand_3"}
+			proj := project.Project{Name: uuid.New().String()}
 			commit(ctx, func(tx gorp.Tx) error {
 				return projects.NewWriter(tx).Create(ctx, &proj)
 			})

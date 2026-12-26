@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -159,7 +160,7 @@ func (m Moves[K, E, A, W]) keepAppliedGroup(ctx context.Context) {
 // concurrent applies move it between groups and projects.
 func (m Moves[K, E, A, W]) keepProjectOfGroup(ctx context.Context) {
 	ginkgo.GinkgoHelper()
-	dest := project.Project{Name: "destination"}
+	dest := project.Project{Name: uuid.New().String()}
 	gomega.Expect(m.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return m.Projects.NewWriter(tx).Create(ctx, &dest)
 	})).To(gomega.Succeed())

@@ -202,7 +202,6 @@ var _ = Describe("ExportGroup", func() {
 			Expect(filenames(files)).
 				To(ConsistOf("manifest.json", firstFile, secondFile))
 		},
-		Entry("identical names", "Inlet", "Inlet", "Inlet.json", "Inlet (1).json"),
 		Entry("differing past the filename limit",
 			strings.Repeat("a", 300)+"one", strings.Repeat("a", 300)+"two",
 			strings.Repeat("a", 250)+".json", strings.Repeat("a", 246)+" (1).json"),

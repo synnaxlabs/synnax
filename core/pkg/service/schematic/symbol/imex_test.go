@@ -288,7 +288,8 @@ var _ = Describe("ImEx", func() {
 		var used enumeration.Enumeration
 		BeforeEach(func(ctx SpecContext) {
 			created := []enumeration.Enumeration{{
-				Name:    "Valve",
+				Name:    "Vent",
+				Project: &proj.Key,
 				Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

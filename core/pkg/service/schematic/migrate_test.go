@@ -1210,8 +1210,9 @@ var _ = Describe("Imported v13 state overrides", func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = write(ctx, tx, imex.ImportOptions{
-				Parent:      proj.ResourceID(),
-				Retrievable: retrievable,
+				Parent:        proj.ResourceID(),
+				RenameIfTaken: true,
+				Retrievable:   retrievable,
 			})
 			return err
 		})).To(Succeed())
