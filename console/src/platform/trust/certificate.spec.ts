@@ -143,7 +143,7 @@ describe("Trust.statusOf", () => {
     [
       { state: "no_ca" },
       "The certificate of the Core is not trusted",
-      /does not send its CA certificate, so there is no code to compare/,
+      /there is no code to compare\. .* see "Install certificates" at docs\.synnaxlabs/,
     ],
     [{ state: "expired" }, "The certificate of the Core ended", /is too old/],
     [

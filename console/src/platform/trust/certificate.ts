@@ -142,7 +142,8 @@ const textOf = (
         message: "The certificate of the Core is not trusted",
         description:
           `The Core at ${address} does not send its CA certificate, so there is no ` +
-          "code to compare. Install the CA certificate of the Core on this computer.",
+          "code to compare. Install the CA certificate of the Core on this computer: " +
+          'see "Install certificates" at docs.synnaxlabs.com.',
       };
     case "expired":
       return {
