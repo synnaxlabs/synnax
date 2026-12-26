@@ -139,7 +139,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		want string,
 	) {
 		GinkgoHelper()
-		expectFiles(fs, first)
+		expectBytes(fs, first)
 		last := lo.OmitByKeys(undoneIn(fs), lo.Keys(first))
 		Expect(last).ToNot(BeEmpty())
 		for file := range last {

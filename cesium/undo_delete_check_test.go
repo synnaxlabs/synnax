@@ -34,9 +34,10 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			fs, backup := MustSucceed(disk.Sub("db")), xfs.NewMem()
 			writeOldSamples(fs)
 			backUpMeta(fs, backup)
-			convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			kept := undoneIn(fs)
+			Expect(kept).To(HaveKey(HavePrefix("0000000000000001.head.")))
 			// files holds the names of the kept files in the directory of each key.
 			files := map[string][]string{}
 			for file := range kept {
@@ -46,7 +47,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 				}
 			}
 			Expect(files).To(HaveLen(len(keys)))
-			convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+			writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 			// A crash that keeps every change makes the setup durable, so a later crash
 			// loses only what the delete did not make durable.
 			disk = MustSucceed(disk.Crash(fault.CrashConfig{
@@ -80,7 +81,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
 			image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"))
-			expectFiles(image, kept)
+			expectBytes(image, kept)
 			db = open(image)
 			for dir, names := range files {
 				Expect(entryNames(image, dir)).To(ConsistOf(names), dir)
@@ -100,7 +101,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			Expect(values).To(Equal([]float64{1, 2, 3}))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			expectFiles(image, kept)
+			expectBytes(image, kept)
 			mu.Lock()
 			defer mu.Unlock()
 			Expect(reported).To(BeEmpty())

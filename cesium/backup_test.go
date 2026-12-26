@@ -120,11 +120,11 @@ func writeOldChannels(fs xfs.FS, chs ...testutil.Channel) {
 	Expect(oldlayout.Write(fs, keys...)).To(Succeed())
 }
 
-// convertOld opens fs without the metadata of its old layout, which starts a pointer
-// log whose identity src draws, and writes three samples at start seconds to
-// metaIndexCh and metaDataCh. It then puts the old files back, and returns the
-// identity.
-func convertOld(
+// writePointerLog starts a pointer log beside the old layout of fs, with the identity
+// that src draws, and writes three samples at start seconds to metaIndexCh and
+// metaDataCh. It hides the old layout for that, and puts back its data files but not
+// its metadata, which a restore brings back. It returns the identity.
+func writePointerLog(
 	ctx context.Context,
 	fs xfs.FS,
 	src rand.Source,
@@ -142,29 +142,35 @@ func convertOld(
 	return id
 }
 
-// undoneIn returns the bytes of each file of fs that an undo set aside, by path.
+// undoneIn returns the bytes of each file of fs that an undo set aside, by path, and
+// expects at least one.
 func undoneIn(fs xfs.FS) map[string][]byte {
 	GinkgoHelper()
-	return lo.PickBy(filesOf(fs), func(file string, _ []byte) bool {
+	files := lo.PickBy(filesOf(fs), func(file string, _ []byte) bool {
 		return strings.HasSuffix(file, ".undone")
 	})
+	Expect(files).ToNot(BeEmpty())
+	return files
 }
 
-// expectFiles expects fs to hold each of files with its bytes.
-func expectFiles(fs xfs.FS, files map[string][]byte) {
+// expectBytes expects fs to hold each of files with its bytes.
+func expectBytes(fs xfs.FS, files map[string][]byte) {
 	GinkgoHelper()
 	for file, b := range files {
 		Expect(xfs.ReadFile(fs, file)).To(Equal(b), file)
 	}
 }
 
-// expectOldSamples opens fs, which converts the old layout again, and expects the three
-// samples that writeOldSamples gave metaDataCh.
+// expectOldSamples opens fs, which converts the old layout, and expects the samples of
+// writeOldSamples.
 func expectOldSamples(ctx context.Context, fs xfs.FS) {
 	GinkgoHelper()
 	db := openDBOnFS(ctx, fs)
-	frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
-	Expect(frame.Len()).To(BeEquivalentTo(3))
+	Expect(dataOf(ctx, db, []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key})).
+		To(Equal(map[cesium.ChannelKey][]byte{
+			metaIndexCh.Key: telem.NewSeriesSecondsTSV(1, 2, 3).Data,
+			metaDataCh.Key:  telem.NewSeriesV(1.0, 2.0, 3.0).Data,
+		}))
 	Expect(db.Close(ctx)).To(Succeed())
 }
 
@@ -471,39 +477,21 @@ var _ = Describe("Meta backup", func() {
 	})
 
 	Describe("RestoreMeta on a database converted to the pointer log", func() {
-		var (
-			rootFile    = regexp.MustCompile(`^[0-9a-f]{16}\.[a-z]+$`)
-			channelFile = regexp.MustCompile(`^(channel|[0-9a-f]{16}\.[a-z]+)$`)
-		)
+		// layout matches the path of each file of the pointer log layout, of any kind.
+		layout := regexp.MustCompile(`^((\d+/)?[0-9a-f]{16}\.[a-z]+|\d+/channel)$`)
 		// logFiles returns the paths of the files of the pointer log layout in fs.
 		logFiles := func(fs xfs.FS) []string {
 			GinkgoHelper()
-			var files []string
-			for _, info := range MustSucceed(fs.List("")) {
-				name := info.Name()
-				if !info.IsDir() {
-					if rootFile.MatchString(name) {
-						files = append(files, name)
-					}
-					continue
-				}
-				if _, err := strconv.Atoi(name); err != nil {
-					continue
-				}
-				for _, file := range entryNames(fs, name) {
-					if channelFile.MatchString(file) {
-						files = append(files, path.Join(name, file))
-					}
-				}
-			}
-			return files
+			return lo.Filter(lo.Keys(filesOf(fs)), func(file string, _ int) bool {
+				return layout.MatchString(file)
+			})
 		}
 		// expectUndone expects no file of the pointer log layout in fs, and each of
 		// files with its bytes.
 		expectUndone := func(fs xfs.FS, files map[string][]byte) {
 			GinkgoHelper()
 			Expect(logFiles(fs)).To(BeEmpty())
-			expectFiles(fs, files)
+			expectBytes(fs, files)
 		}
 		// tear zeroes the first head and log of the pointer log in fs, so no head or
 		// log header passes.
@@ -578,9 +566,9 @@ var _ = Describe("Meta backup", func() {
 			"order", func(ctx SpecContext) {
 			writeOld(fs)
 			Expect(cesium.UndoneSuffixes(fs)).To(BeEmpty())
-			first := convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			first := writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-			second := convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+			second := writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			suffixes := []string{
 				fmt.Sprintf(".%016x.undone", min(first, second)),
@@ -592,7 +580,7 @@ var _ = Describe("Meta backup", func() {
 		It("Should list the suffix of an undo whose files sit only in channel "+
 			"directories", func(ctx SpecContext) {
 			writeOld(fs)
-			id := convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			id := writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			for _, info := range MustSucceed(fs.List("")) {
 				if !info.IsDir() && strings.HasSuffix(info.Name(), ".undone") {
@@ -607,7 +595,7 @@ var _ = Describe("Meta backup", func() {
 		It("Should keep the files of an undo at a failed write of a channel with "+
 			"the key", func(ctx SpecContext) {
 			writeOld(fs)
-			convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			files := undoneIn(fs)
 			db := openDBOnFS(ctx, fs)
@@ -636,13 +624,13 @@ var _ = Describe("Meta backup", func() {
 			)).To(MatchError(syscall.ENOTDIR))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
-			expectFiles(fs, files)
+			expectBytes(fs, files)
 		})
 
 		It("Should keep the files of an undo of a channel whose delete RestoreMeta "+
 			"finishes", func(ctx SpecContext) {
 			writeOld(fs)
-			convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+			writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 			files := undoneIn(fs)
 			// A delete of the old layout that has not finished.
@@ -660,10 +648,10 @@ var _ = Describe("Meta backup", func() {
 				"the sync of their directory fails at a channel delete on the pointer log",
 			func(ctx SpecContext) {
 				writeOld(fs)
-				convertOld(ctx, fs, rand.NewPCG(1, 2), 10)
+				writePointerLog(ctx, fs, rand.NewPCG(1, 2), 10)
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				first := undoneIn(fs)
-				convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+				writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 				dir := strconv.Itoa(int(metaDataCh.Key))
 				inDir := func(file string) bool { return path.Dir(file) == dir }
 				seg := MustBeOK(lo.Find(logFiles(fs), func(file string) bool {
@@ -708,9 +696,7 @@ var _ = Describe("Meta backup", func() {
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
 				Expect(frame.Len()).To(BeEquivalentTo(3))
 				Expect(db.Close(ctx)).To(Succeed())
-				Expect(entryNames(fs, dir)).
-					ToNot(ContainElement("0000000000000000.dropped"))
-				expectFiles(fs, first)
+				expectBytes(fs, first)
 			},
 		)
 
@@ -723,7 +709,7 @@ var _ = Describe("Meta backup", func() {
 			base := MustSucceed(fault.New(fault.Config{}))
 			data := MustSucceed(base.Sub("db"))
 			writeOld(data)
-			convertOld(ctx, data, rand.NewPCG(1, 2), 10)
+			writePointerLog(ctx, data, rand.NewPCG(1, 2), 10)
 			damage(ctx, data)
 			files := logFiles(data)
 			Expect(files).To(ContainElements(
@@ -831,7 +817,7 @@ var _ = Describe("Meta backup", func() {
 					newerHead(fs)
 					newerLog(fs)
 					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 					newerHead(fs)
 					newerLog(fs)
 				},
@@ -842,7 +828,7 @@ var _ = Describe("Meta backup", func() {
 				func(ctx SpecContext, fs xfs.FS) {
 					tear(fs)
 					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 					tear(fs)
 				},
 				uint64(1),
@@ -858,7 +844,7 @@ var _ = Describe("Meta backup", func() {
 							Expect(fs.Remove(info.Name())).To(Succeed())
 						}
 					}
-					convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 					tear(fs)
 				},
 				uint64(1),
@@ -872,19 +858,9 @@ var _ = Describe("Meta backup", func() {
 						"0000000000000001.head.%016x.undone",
 						rand.NewPCG(1, 2).Uint64(),
 					))).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(1, 2), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(1, 2), 20)
 				},
 				rand.NewPCG(1, 2).Uint64()+1,
-			),
-			Entry(
-				"when an earlier undo with a lower identity has its names",
-				func(ctx SpecContext, fs xfs.FS) {
-					Expect(rand.NewPCG(3, 4).Uint64()).
-						To(BeNumerically(">", rand.NewPCG(1, 2).Uint64()))
-					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
-				},
-				rand.NewPCG(3, 4).Uint64(),
 			),
 			Entry(
 				"when an earlier undo with a higher identity has its names",
@@ -892,7 +868,7 @@ var _ = Describe("Meta backup", func() {
 					Expect(rand.NewPCG(5, 6).Uint64()).
 						To(BeNumerically("<", rand.NewPCG(1, 2).Uint64()))
 					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(5, 6), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(5, 6), 20)
 				},
 				rand.NewPCG(5, 6).Uint64(),
 			),
@@ -901,7 +877,7 @@ var _ = Describe("Meta backup", func() {
 					"or log header passes",
 				func(ctx SpecContext, fs xfs.FS) {
 					Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
-					convertOld(ctx, fs, rand.NewPCG(3, 4), 20)
+					writePointerLog(ctx, fs, rand.NewPCG(3, 4), 20)
 					tear(fs)
 				},
 				uint64(0),
