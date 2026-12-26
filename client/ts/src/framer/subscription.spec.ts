@@ -545,7 +545,6 @@ describe("Feed.subscribe", () => {
   describe("shared reads", () => {
     const window = staticWindow({ start: START, end: START.add(TimeSpan.minutes(5)) });
 
-    // A channel can be created between the shared read and the reads alone.
     it.each<[string, Omit<framer.SubscribeRequest, "keys">]>([
       [
         "points",
@@ -557,10 +556,11 @@ describe("Feed.subscribe", () => {
       async (_, request) => {
         const core = createCore({ channels: 2 });
         const keys = core.data.map(({ key }) => key);
-        let refused = 0;
+        // The Core refuses a channel that a task creates just after the shared read.
+        let shared: channel.Key[] = [];
         const refuse = (read: channel.Key[]): void => {
-          if (read.length === 1) return;
-          refused++;
+          if (shared.length > 0 || !read.includes(keys[1])) return;
+          shared = read;
           throw new NotFoundError("channel not found");
         };
         const feed = core.openFeed({
@@ -583,7 +583,7 @@ describe("Feed.subscribe", () => {
             const [first] = await loaded(sub, keys[i]);
             expect(first.length).toBeGreaterThan(0);
           }
-          expect(refused).toBeGreaterThan(0);
+          expect(shared).toHaveLength(2);
         } finally {
           subs.forEach((sub) => sub.close());
           await feed.close();
