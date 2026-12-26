@@ -460,6 +460,18 @@ class TestAsyncStreamerClose:
         await asyncio.sleep(0.1)
         await s.close()
 
+    @pytest.mark.asyncio
+    async def test_timeout(self) -> None:
+        """Should raise TimeoutError when the Core does not acknowledge the close and no
+        read waits."""
+        async with _open() as (s, core):
+            core.stall()
+            # Less than the time that the closing handshake waits for the Core.
+            async with asyncio.timeout(5):
+                with pytest.raises(TimeoutError):
+                    await s.close(timeout=0.1)
+            core.resume()
+
 
 _EMPTY: dict[str, Any] = {"frame": {"keys": [], "series": []}}
 _MISSED = {**_EMPTY, "missed": True}
@@ -624,7 +636,7 @@ class TestAsyncStreamerUpdate:
         update."""
         frame = sy.Frame({1: sy.Series([1.0]), 2: sy.Series([2.0])})
         core = _StreamerCore(_EMPTY, frame, keys=[1, 2])
-        async with connect(core, HeldUnaryClient(3)) as client:
+        async with connect(core, SlowUnaryClient("a", "b")) as client:
             async with await client.open_async_streamer([1, 2]) as s:
                 await s.update(1)
                 read = await s.read()

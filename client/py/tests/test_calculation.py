@@ -34,9 +34,11 @@ class TestCalculationClient:
     def test_create_from_kwargs(self, client: sy.Synnax) -> None:
         """Should create a calculation from an output and an expression, and count the
         output as calculated and still virtual."""
-        out = _virtual(client)
+        src, out = _virtual(client), _virtual(client)
         assert not _calculated(client, out.key)
-        created = client.calculations.create(output=out.key, expression="return 2")
+        created = client.calculations.create(
+            output=out.key, expression=f"return {src.name} * 2"
+        )
         assert created.output == out.key
         assert client.calculations.retrieve(key=created.key) == created
         assert _calculated(client, out.key)
