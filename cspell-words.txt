@@ -92,6 +92,7 @@ aveva
 azerty
 backplane
 backticked
+backzone
 badc
 basex
 bazelbuild
@@ -415,6 +416,7 @@ ingestv
 instdir
 interleavings
 interner
+inuvik
 ioav
 iovs
 issubdtype
@@ -593,6 +595,8 @@ oracleparser
 orientable
 overlayable
 owrite
+packratdata
+packratlist
 paho
 panelversions
 parsererror
