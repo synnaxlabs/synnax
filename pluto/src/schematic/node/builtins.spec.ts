@@ -10,7 +10,7 @@
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, location } from "@synnaxlabs/x";
+import { color, id, location } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -18,14 +18,46 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
+import { definitionOf } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-describe("Schematic.Node.flangeFaced", () => {
+describe("Schematic.Node.definitionOf", () => {
+  it("should give each built-in its definition, and other symbols none", () => {
+    expect(definitionOf("pump")?.spec).toBe(Node.BUILTINS.get("pump"));
+    expect(definitionOf("not_a_symbol")).toBeUndefined();
+    expect(definitionOf("constructor")).toBeUndefined();
+    expect(Node.definitionOf({ type: "custom", key: id.create() })).toBeUndefined();
+  });
+});
+
+describe("the scale a node takes", () => {
+  const config = (name: string) =>
+    Node.createConfig({ variant: "symbol", spec: { type: "builtin", name } });
+  const [coil, pump] = [config("immersion_coil"), config("pump")];
+  const least = definitionOf("immersion_coil")!.minScale!;
+
+  it("should hold a coil at the least scale that keeps one full turn", () => {
+    expect(least).toBeGreaterThan(0);
+    expect(Node.clampScale(coil, 0.01)).toBe(least);
+    expect(Node.clampScale(coil, 3)).toBe(3);
+    expect(Node.clampScale(pump, 0.01)).toBe(0.01);
+  });
+
+  it("should offer each scale that at least one of the nodes takes", () => {
+    const free = Node.Form.SCALE_BOUNDS;
+    expect(Node.scaleBounds([coil, coil]).lower).toBe(Math.round(least * 100));
+    expect(Node.scaleBounds([coil, pump])).toEqual(free);
+    expect(Node.scaleBounds([])).toEqual(free);
+  });
+});
+
+describe("flange faces of the built-ins", () => {
+  const isFaced = (name: string) => definitionOf(name)?.flangeFaced === true;
   const valves = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
 
   it("should face the ends of each valve", () => {
     expect(valves.length).toBeGreaterThan(0);
-    expect(valves.filter((name) => !Node.flangeFaced(name))).toEqual([]);
+    expect(valves.filter((name) => !isFaced(name))).toEqual([]);
   });
 
   it("should face the ends of no pump, part, or other symbol", () => {
@@ -33,15 +65,12 @@ describe("Schematic.Node.flangeFaced", () => {
       (g) => g.symbols,
     );
     expect(others).toEqual(expect.arrayContaining(["pump", "flange", "t_junction"]));
-    expect(others.filter((name) => Node.flangeFaced(name))).toEqual([]);
-  });
-
-  it("should face no ends for a name that only an object prototype has", () => {
-    expect(Node.flangeFaced("constructor")).toBe(false);
+    expect(others.filter((name) => isFaced(name))).toEqual([]);
   });
 });
 
-describe("Schematic.Node.labelInside", () => {
+describe("labels inside the built-ins", () => {
+  const isInside = (name: string) => definitionOf(name)?.labelInside === true;
   const BUBBLES = [
     "instrument_bubble",
     "instrument_bubble_panel",
@@ -51,12 +80,12 @@ describe("Schematic.Node.labelInside", () => {
   ];
 
   it("should hold the label of each instrument bubble inside it", () => {
-    expect(BUBBLES.filter((name) => !Node.labelInside(name))).toEqual([]);
+    expect(BUBBLES.filter((name) => !isInside(name))).toEqual([]);
   });
 
   it("should hold the label of every other built-in outside it", () => {
     const others = [...Node.BUILTINS.keys()].filter((name) => !BUBBLES.includes(name));
-    expect(others.filter((name) => Node.labelInside(name))).toEqual([]);
+    expect(others.filter((name) => isInside(name))).toEqual([]);
   });
 });
 
@@ -131,17 +160,18 @@ describe("Schematic.Node.insideOf", () => {
   });
 });
 
-describe("Schematic.Node.frameOf", () => {
+describe("frames of the built-ins", () => {
+  const frameOf = (name: string) => definitionOf(name)?.frame;
   it("should give a valve the box its node keeps, with the drawing anchored in it", () => {
-    const frame = Node.frameOf("solenoid_valve");
+    const frame = frameOf("solenoid_valve");
     expect(frame?.dimensions.width).toBeGreaterThan(0);
     expect(frame?.anchor?.x).toBeGreaterThan(0);
     expect(frame?.anchor?.x).toBeLessThan(1);
   });
 
   it("should give no frame to a symbol that draws at its own size", () => {
-    expect(Node.frameOf("t_junction")).toBeUndefined();
-    expect(Node.frameOf("not_a_symbol")).toBeUndefined();
+    expect(frameOf("t_junction")).toBeUndefined();
+    expect(frameOf("not_a_symbol")).toBeUndefined();
   });
 });
 

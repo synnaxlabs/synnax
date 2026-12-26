@@ -20,7 +20,7 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
-import { cycleOf, paddingOf } from "@/schematic/node/common/custom/builtin";
+import { type Cycle, paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -75,6 +75,8 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
    * where pipes meet the symbol stay where they were. Absent, the box is the drawing's.
    */
   frame?: Frame;
+  /** cycle moves the working parts of a built-in pump. */
+  cycle?: Cycle;
 }
 
 /** Frame is the box a symbol keeps, in the units of its drawing. */
@@ -231,15 +233,16 @@ export const Drawing = ({
   onClickDelay,
   mirrored = false,
   frame,
+  cycle,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  const moving = !still && (spec.looks.some(moves) || cycleOf(spec) != null);
+  const moving = !still && (spec.looks.some(moves) || cycle != null);
   if (context == null && moving)
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null || still
       ? undefined
-      : { ...context, readings, disabled: motionDisabled };
+      : { ...context, readings, disabled: motionDisabled, cycle };
   const setDrawing = useRender({
     spec,
     paints,

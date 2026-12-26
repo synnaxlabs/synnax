@@ -30,7 +30,7 @@ import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
-import { fixedEnds, scalable } from "@/schematic/node/builtins";
+import { ownsEnds, scalable, scaleBounds } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
@@ -524,7 +524,7 @@ const StyleForm = ({
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
   const fitted = useFittedCoils().has(nodeKey);
-  const fixed = ref.type === "builtin" && fixedEnds(ref.name);
+  const fixed = ownsEnds(ref);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
@@ -546,7 +546,7 @@ const StyleForm = ({
       <Base.Section title="Appearance">
         <NodeForm.ColorField path={path.color} label="Color" />
         {scalable(config, fitted) && (
-          <NodeForm.ScaleField path={path.scale} config={config} />
+          <NodeForm.ScaleField path={path.scale} bounds={scaleBounds([config])} />
         )}
         <NodeForm.NegatedSwitchField
           path={path.motionDisabled}

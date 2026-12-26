@@ -113,11 +113,12 @@ describe("Custom.Drawing motion", () => {
   });
 
   describe("built-in cycles", () => {
-    const spec = Pumps.BUILTINS.pump;
+    const { spec, cycle } = Pumps.DEFINITIONS.pump;
     const readings = { active: reading(1) };
     it("should keep the pivot while turning and hold the angle through stale data", async () => {
       const { frame, attr, pending, rerender, unmount } = await setup({
         spec,
+        cycle,
         readings,
         builtin: true,
       });
@@ -141,6 +142,7 @@ describe("Custom.Drawing motion", () => {
     it("should ease down to rest, then stop asking for frames", async () => {
       const { frame, attr, pending, rerender } = await setup({
         spec,
+        cycle,
         readings,
         builtin: true,
       });
@@ -154,6 +156,7 @@ describe("Custom.Drawing motion", () => {
     it("should respect disabled motion and the system setting", async () => {
       const { pending, rerender } = await setup({
         spec,
+        cycle,
         readings,
         builtin: true,
         motionDisabled: true,

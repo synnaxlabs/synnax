@@ -16,6 +16,7 @@ import { Valves } from "@/schematic/node/valves";
 
 type Handles = Record<string, location.Outer>;
 
+const specOf = (name: string) => Valves.DEFINITIONS[name].spec;
 const GROUPED = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
 const LINE: Handles = { "1": "left", "2": "right" };
 const ANGLED: Handles = { "1": "bottom", "2": "right" };
@@ -61,22 +62,13 @@ const SHIPPED: Record<string, Handles> = {
   valve: LINE,
 };
 
-describe("Valves.NAMES", () => {
-  // The symbols toolbar builds an item for each built-in from its names when it loads.
-  it("should name each built-in valve, and nothing else", () => {
-    expect(Object.keys(Valves.NAMES).sort()).toEqual(
-      Object.keys(Valves.BUILTINS).sort(),
-    );
-  });
-});
-
-describe("Valves.BUILTINS", () => {
-  const cryogenic = Object.keys(Valves.BUILTINS).filter((n) =>
+describe("Valves.DEFINITIONS", () => {
+  const cryogenic = Object.keys(Valves.DEFINITIONS).filter((n) =>
     n.endsWith("_cryogenic"),
   );
 
   it.each(cryogenic)("should start the bonnet of %s no lower than its stem", (name) => {
-    const { drawing } = Valves.BUILTINS[name];
+    const { drawing } = specOf(name);
     const markup = drawing.type === "svg" ? drawing.markup : "";
     // The stem runs from y0 to the bonnet's base, then the bonnet's sides rise.
     const match = /M0 (-?[\d.]+)V(-?[\d.]+)M-4 \2V/.exec(markup);
@@ -87,7 +79,7 @@ describe("Valves.BUILTINS", () => {
   it.each(Object.entries(SHIPPED))(
     "should keep the handle keys and sides of %s",
     (name, handles) => {
-      const spec = Valves.BUILTINS[name];
+      const spec = specOf(name);
       expect(
         Object.fromEntries(spec.handles.map((h) => [h.key, h.orientation])),
       ).toEqual(handles);
@@ -145,7 +137,7 @@ describe("piston and positioner actuators", () => {
     "should give each body of the grid a %s, as a built-in of its own",
     (actuator) => {
       const names = BODIES.map((body) => `${body}_${actuator}`);
-      expect(names.filter((name) => Valves.BUILTINS[name] == null)).toEqual([]);
+      expect(names.filter((name) => Valves.DEFINITIONS[name] == null)).toEqual([]);
       expect(names.filter((name) => !GROUPED.includes(name))).toEqual([]);
     },
   );
@@ -159,7 +151,7 @@ describe("piston and positioner actuators", () => {
     ],
   ])("should give %s its pair and its name", (name, pair, shown) => {
     expect(Valves.pairOf(name)).toEqual(pair);
-    expect(Valves.NAMES[name].name).toBe(shown);
+    expect(Valves.DEFINITIONS[name].name).toBe(shown);
   });
 
   it("should pick the positioner and the piston on the same body", () => {
@@ -175,7 +167,7 @@ describe("piston and positioner actuators", () => {
     "should keep the handles of %s on a swap to a positioner or a piston",
     (body) => {
       const sides = (name: string) =>
-        Valves.BUILTINS[name].handles.map((h) => [h.key, h.orientation]);
+        specOf(name).handles.map((h) => [h.key, h.orientation]);
       const pneumatic = sides(`${body}_pneumatic`);
       expect(sides(`${body}_positioner`)).toEqual(pneumatic);
       expect(sides(`${body}_piston`)).toEqual(pneumatic);
@@ -185,7 +177,7 @@ describe("piston and positioner actuators", () => {
   it.each(["globe_valve_piston", "globe_valve_positioner"])(
     "should take a signal on each side and the top of the actuator of %s",
     (name) => {
-      const spec = Valves.BUILTINS[name];
+      const spec = specOf(name);
       expect(
         Object.fromEntries(spec.handles.map((h) => [h.key, h.orientation])),
       ).toEqual(COIL);
@@ -197,7 +189,7 @@ describe("piston and positioner actuators", () => {
     // positioner's box reaches about three dome radii left of the stem.
     const reach = (name: string): number => {
       const x = (key: string): number =>
-        Valves.BUILTINS[name].handles.find((h) => h.key === key)?.position.x ?? NaN;
+        specOf(name).handles.find((h) => h.key === key)?.position.x ?? NaN;
       return (x("4") - x("3")) / (x("5") - x("4"));
     };
     expect(reach("globe_valve_pneumatic")).toBeCloseTo(1, 5);
@@ -205,7 +197,7 @@ describe("piston and positioner actuators", () => {
   });
 
   it("should show the piston at the top of its stroke only while open", () => {
-    const spec = Valves.BUILTINS.globe_valve_piston;
+    const spec = specOf("globe_valve_piston");
     const travel = spec.looks
       .filter((l) => l.part === "open" || l.part === "shut")
       .map(({ part, when, hidden }) => ({ part, when, hidden }));
@@ -250,8 +242,7 @@ describe("Valves.ALIASES", () => {
   it.each(Object.entries(Valves.ALIASES))(
     "should draw %s as %s draws",
     (alias, name) => {
-      const drawing = (n: string): string | undefined =>
-        Valves.BUILTINS[n]?.drawing.markup;
+      const drawing = (n: string): string | undefined => specOf(n).drawing.markup;
       expect(drawing(alias)).toBeDefined();
       expect(drawing(alias)).toEqual(drawing(name));
     },
@@ -263,7 +254,7 @@ describe("Valves.ALIASES", () => {
     "should give %s the handle keys and sides of %s",
     (alias, name) => {
       const handles = (n: string) =>
-        Valves.BUILTINS[n]?.handles.map(({ key, orientation, position }) => ({
+        specOf(n).handles.map(({ key, orientation, position }) => ({
           key,
           orientation,
           position,
@@ -279,18 +270,19 @@ describe("the valves group", () => {
   });
 
   it("should offer each valve that is not an alias", () => {
-    const names = Object.keys(Valves.BUILTINS).filter(
+    const names = Object.keys(Valves.DEFINITIONS).filter(
       (name) => !Object.hasOwn(Valves.ALIASES, name),
     );
     expect(GROUPED).toEqual(names);
   });
 });
 
-describe("Valves.SIZED", () => {
+describe("the drawing of a valve", () => {
   const PIPE: Custom.Tubes = new Map([["1", 10]]);
+  const drawOf = (name: string) => Valves.DEFINITIONS[name].draw!;
 
   it("should draw a valve with no sense line once for every scale", () => {
-    const { draw } = Valves.SIZED.solenoid_valve;
+    const draw = drawOf("solenoid_valve");
     const first = draw(PIPE, 1);
     // A resize drag sends a new scale on each step.
     for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
@@ -298,13 +290,13 @@ describe("Valves.SIZED", () => {
   });
 
   it("should draw a regulator again for a new scale, as its sense line moves", () => {
-    const { draw } = Valves.SIZED.regulator;
+    const draw = drawOf("regulator");
     expect(draw(PIPE, 2)).not.toBe(draw(PIPE, 1));
     expect(draw(PIPE, 2)).toBe(draw(PIPE, 2));
   });
 
   it("should keep only the newest drawings of a valve", () => {
-    const { draw } = Valves.SIZED.regulator;
+    const draw = drawOf("regulator");
     const first = draw(PIPE, 1);
     for (let i = 1; i <= 50; i++) draw(PIPE, 1 + i / 50);
     expect(draw(PIPE, 1)).not.toBe(first);

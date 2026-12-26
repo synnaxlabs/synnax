@@ -542,8 +542,7 @@ export const retargetMoves = ({
       parentOf.get(change.key) === assembly &&
       !(
         member?.config.variant === "symbol" &&
-        member.config.spec.type === "builtin" &&
-        Node.mounted(member.config.spec.name)
+        Node.definitionOf(member.config.spec)?.mounted === true
       )
     )
       chain.push(assembly);

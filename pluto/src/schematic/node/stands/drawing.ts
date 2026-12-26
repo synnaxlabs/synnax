@@ -1514,21 +1514,16 @@ const build = (laid: Sketch.Layout, behavior: Behavior): schematic.symbol.Spec =
   });
 
 /**
- * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
- * drawing centers on the point where the pipe meets it, so the pipe runs under it to
- * its center, and its handles sit where the pipe enters and leaves.
+ * defineOnLine returns how a body of kind that sits on a pipe draws. Its drawing
+ * centers on the point where the pipe meets it, so the pipe runs under it to its
+ * center, and its handles sit where the pipe enters and leaves.
  */
-export const drawOnLine = (
-  kind: LineKindName,
-  behavior: Behavior,
-  tube: number = Tube.DEFAULT_WIDTH,
-  scale?: number,
-  tubes?: Custom.Tubes,
-): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const sketch = LINE[kind](tube / (2 * px), px, tubes);
-  return build(Sketch.layoutOnLine(sketch, Part.INLINE), behavior);
-};
+export const defineOnLine = (kind: LineKindName, behavior: Behavior): Custom.LinePart =>
+  Custom.createLinePart((tube = Tube.DEFAULT_WIDTH, scale, tubes) => {
+    const px = Primitive.resolveScale(scale);
+    const sketch = LINE[kind](tube / (2 * px), px, tubes);
+    return build(Sketch.layoutOnLine(sketch, Part.INLINE), behavior);
+  });
 
 /** drawFixed returns a body of kind, which keeps one size. */
 export const drawFixed = (
@@ -1563,8 +1558,22 @@ const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
     return { value, min, width, inletRadius };
   };
   const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale, config) => {
+    const { value, width, inletRadius } = measure(config, tubes, scale);
+    const key = [value, width, inletRadius].join("/");
+    return cached(key, () => {
+      const sketch = stack(
+        { flare, height: STACK.tee + value, inletRadius },
+        () => width,
+      );
+      return build(Sketch.layout(sketch), behavior);
+    });
+  };
   return {
+    spec: draw(),
     frame: { dimensions, anchor, mount: "1" },
+    draw,
+    settings: ["stackHeight"],
     dimensions: (config, tubes) => {
       const { value, min } = measure(config, tubes);
       return [
@@ -1579,17 +1588,6 @@ const sizedStack = (flare: boolean, behavior: Behavior): Custom.Sized => {
           multiplier: -1,
         },
       ];
-    },
-    draw: (tubes, scale, config) => {
-      const { value, width, inletRadius } = measure(config, tubes, scale);
-      const key = [value, width, inletRadius].join("/");
-      return cached(key, () => {
-        const sketch = stack(
-          { flare, height: STACK.tee + value, inletRadius },
-          () => width,
-        );
-        return build(Sketch.layout(sketch), behavior);
-      });
     },
   };
 };

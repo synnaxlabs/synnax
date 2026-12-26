@@ -755,15 +755,17 @@ export const sized = (valve: Valve): Custom.Sized => {
   const least = DRIVEN.has(valve.actuator) ? LEAST.driven : LEAST.other;
   const sensed = SENSED.has(valve.actuator);
   const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale = 1) => {
+    const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+    const k = scaleFor(tube, least);
+    // A sense line drops to the wall of the pipe, which keeps its width at any scale.
+    const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
+    const pipe = sensed ? n(tube / (2 * px)) : PIPE;
+    return cached(`${tube} ${pipe}`, () => layout(valve, k, pipe).spec);
+  };
   return {
+    spec: draw(),
     frame: { dimensions: full.dimensions, anchor: full.anchor },
-    draw: (tubes, scale = 1) => {
-      const tube = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
-      const k = scaleFor(tube, least);
-      // A sense line drops to the wall of the pipe, which keeps its width at any scale.
-      const px = k * Primitive.BASE_SCALE * Primitive.resolveScale(scale);
-      const pipe = sensed ? n(tube / (2 * px)) : PIPE;
-      return cached(`${tube} ${pipe}`, () => layout(valve, k, pipe).spec);
-    },
+    draw,
   };
 };

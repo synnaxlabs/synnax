@@ -139,7 +139,7 @@ const StaticListItem = (props: List.ItemProps<string>): ReactElement | null => {
           spec={builtin}
           paints={paints}
           builtin
-          frame={Schematic.Node.frameOf(itemKey)}
+          frame={Schematic.Node.definitionOf(ref)?.frame}
         />
       </Schematic.Node.Primitive.Div>
     );

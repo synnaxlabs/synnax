@@ -10,7 +10,6 @@
 import type { enumeration, schematic } from "@synnaxlabs/client";
 import { color, type location } from "@synnaxlabs/x";
 
-import type { Frame } from "@/schematic/node/common/custom/Drawing";
 import type { Reading } from "@/schematic/node/common/custom/motion";
 import { Primitive } from "@/schematic/node/common/primitive";
 
@@ -274,55 +273,6 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
-/** Tubes holds the outer width of the pipe on each handle of a symbol, by its key. */
-export type Tubes = ReadonlyMap<string, number>;
-
-/** @returns the outer width of the widest pipe in tubes, or undefined for none. */
-export const widest = (tubes?: Tubes): number | undefined =>
-  tubes == null || tubes.size === 0 ? undefined : Math.max(...tubes.values());
-
-/** Dimension describes one adjustable length in the unturned frame at unit scale. */
-export interface Dimension {
-  key:
-    | "shaftLength"
-    | "impellerDiameter"
-    | "impellerSpacing"
-    | "impellerHeight"
-    | "probeDepth"
-    | "stackHeight"
-    | "portSpacing"
-    | "mountingHeight"
-    | "coilDepth"
-    | "coilSpan";
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  at: { x: number; y: number };
-  axis: "x" | "y";
-  /** Length added by moving the grip one pixel along its axis. */
-  multiplier: number;
-}
-
-/**
- * Sized is a built-in symbol that draws inside a box that keeps the size the symbol had
- * before, so the positions schematics stored keep their meaning. Most draw for the
- * pipes on their handles.
- */
-export interface Sized {
-  frame: Frame;
-  /**
-   * draw returns the spec of the symbol for the pipes on its handles, for a node drawn
-   * at scale.
-   */
-  draw: (
-    tubes?: Tubes,
-    scale?: number,
-    config?: schematic.SymbolNodeConfig,
-  ) => schematic.symbol.Spec;
-  dimensions?: (config: schematic.SymbolNodeConfig, tubes?: Tubes) => Dimension[];
-}
-
 // Selection padding belongs to the built-in. Keep it non-enumerable so copying the
 // spec into a custom symbol takes only the symbol data.
 const PADDING = Symbol("padding");
@@ -348,13 +298,7 @@ export interface Cycle {
   };
 }
 
-const CYCLE = Symbol("cycle");
-type Builtin = schematic.symbol.Spec & {
-  [PADDING]?: Padding;
-  drawing: schematic.symbol.Spec["drawing"] & { [CYCLE]?: Cycle };
-};
-
-export const cycleOf = (spec: Builtin): Cycle | undefined => spec.drawing[CYCLE];
+type Builtin = schematic.symbol.Spec & { [PADDING]?: Padding };
 
 export const paddingOf = (spec: Builtin): Padding | undefined => spec[PADDING];
 
@@ -366,7 +310,6 @@ export interface BuiltinParams
     > {
   /** padding is the space in the drawing used only to center it on its pipe. */
   padding?: Padding;
-  cycle?: Cycle;
   /** svg is the markup of the drawing. */
   svg: string;
   /**
@@ -392,7 +335,6 @@ export const createBuiltin = ({
   parts = [],
   scale = 1,
   padding,
-  cycle,
   ...overrides
 }: BuiltinParams): Builtin => {
   const spec: Builtin = {
@@ -408,6 +350,5 @@ export const createBuiltin = ({
     strokeScaled: false,
   };
   if (padding != null) Object.defineProperty(spec, PADDING, { value: padding });
-  if (cycle != null) Object.defineProperty(spec.drawing, CYCLE, { value: cycle });
   return spec;
 };

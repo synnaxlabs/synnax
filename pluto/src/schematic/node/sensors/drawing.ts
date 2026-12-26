@@ -13,6 +13,7 @@ import type { location } from "@synnaxlabs/x";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
@@ -21,10 +22,10 @@ type Point = Sketch.Point;
 /** TAP is how far an instrument tap stands out of its pipe's wall. */
 const TAP = 9.5;
 const FLANGE = 3;
-export const MOUNT = { pressure: TAP, process: TAP, level: FLANGE };
+const MOUNT = { pressure: TAP, process: TAP, level: FLANGE };
 /** WELL is how far a thermowell stands out of its pipe's wall. */
 const WELL = 7.5;
-export const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
+const PROBE_TIP = { temperature: Part.WELL_TIP, humidity: 1.7 };
 const MARGIN = 1;
 /** WIRE is the width of a line with no tube, which a current sensor's wire draws at. */
 const WIRE = 2;
@@ -884,32 +885,83 @@ export const differential = (ports: readonly Sketch.Port[]): Custom.Sized => {
     };
     return build(Sketch.layoutOnLine(sketch, ports, MARGIN), "reading");
   };
-  return { frame, draw, dimensions };
+  return {
+    spec: draw(),
+    frame,
+    draw,
+    settings: ["mountingHeight", "portSpacing"],
+    dimensions,
+  };
 };
 
 /**
- * drawOnLine returns a sensor of kind that stands on a pipe of outer width tube. Its
- * drawing centers on the point where the pipe meets it, so the pipe runs under the
- * sensor to its center, and its handles sit on the sides that ports name.
+ * drawOnLine draws a sensor of kind that stands on a pipe. Its drawing centers on the
+ * point where the pipe meets it, so the pipe runs under the sensor to its center, and
+ * its handles sit on the sides that ports name.
  */
-export const drawOnLine = (
-  kind: LineKindName,
+const drawOnLine =
+  (
+    kind: LineKindName,
+    ports: readonly Sketch.Port[],
+    behavior: Sketch.Behavior,
+  ): Custom.DrawLinePart =>
+  (tube = Tube.DEFAULT_WIDTH, scale, _, length) => {
+    const px = Primitive.resolveScale(scale);
+    const sketch = LINE[kind](tube / (2 * px), px, length);
+    const layout = Sketch.layoutOnLine(sketch, ports, MARGIN);
+    if (kind === "level" && length != null) {
+      // The bottom handle stays below the horn as the head rises above the flange.
+      const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
+      layout.handles[0].position = {
+        x: 0.5,
+        y: 0.5 + half / (2 * (MARGIN - sketch.y0)),
+      };
+    }
+    return build(layout, behavior);
+  };
+
+/** defineMounted returns how a sensor whose head stands above its pipe draws. The head
+ * rises from the near wall of the pipe, or from the seam of the level flange. */
+export const defineMounted = (
+  kind: keyof typeof MOUNT,
   ports: readonly Sketch.Port[],
   behavior: Sketch.Behavior,
-  tube: number = Tube.DEFAULT_WIDTH,
-  scale?: number,
-  length?: number,
-): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const sketch = LINE[kind](tube / (2 * px), px, length);
-  const layout = Sketch.layoutOnLine(sketch, ports, MARGIN);
-  if (kind === "level" && length != null) {
-    // The bottom handle stays below the horn as the head rises above the flange.
-    const half = FLANGE + Sketch.HEAD + 0.5 + MARGIN;
-    layout.handles[0].position = { x: 0.5, y: 0.5 + half / (2 * (MARGIN - sketch.y0)) };
-  }
-  return build(layout, behavior);
+): Custom.LinePart => {
+  const min = MOUNT[kind];
+  const heightOf = ({ mountingHeight }: schematic.SymbolNodeConfig): number =>
+    Math.max(min, mountingHeight ?? min);
+  const part = Custom.createLinePart(drawOnLine(kind, ports, behavior), (config) =>
+    config.mountingHeight == null ? undefined : heightOf(config),
+  );
+  return {
+    ...part,
+    settings: ["mountingHeight"],
+    dimensions: (config, tubes) => {
+      const box = Region.measure(part.spec.drawing.markup)!;
+      const value = heightOf(config);
+      const tube = Custom.widest(tubes);
+      const width =
+        tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(config.scale);
+      const mount = kind === "level" ? 0 : width / 2;
+      return [
+        {
+          key: "mountingHeight",
+          label: "Mounting height",
+          value,
+          min,
+          max: 10000,
+          at: { x: box.width / 2, y: box.height / 2 - mount - value },
+          axis: "y",
+          multiplier: -1,
+        },
+      ];
+    },
+  };
 };
+
+/** defineProbe returns how a sensor with a probe in its pipe draws. */
+export const defineProbe = (kind: keyof typeof PROBE_TIP): Custom.LinePart =>
+  Part.defineProbe(drawOnLine(kind, Part.INLINE, "reading"), PROBE_TIP[kind]);
 
 /** drawFixed returns a sensor of kind, which keeps one size. */
 export const drawFixed = (

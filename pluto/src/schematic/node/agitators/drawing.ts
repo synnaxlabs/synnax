@@ -542,12 +542,6 @@ const centeredBlade = (kind: ImpellerName): boolean =>
 const adjustable = (kind: ImpellerName): boolean =>
   centeredBlade(kind) || kind === "anchor" || kind === "gate" || kind === "ribbon";
 
-export const hasBladeHeight = (kind: KindName): boolean => {
-  if (kind === "rotorStator") return false;
-  const { impellers } = MOUNTS[kind];
-  return impellers.length === 1 && adjustable(impellers[0].kind);
-};
-
 const hubsOf = (impellers: Impeller[], v: Vessel): HubPosition[] =>
   impellers.map(({ kind, at }) => {
     const k = KINDS[kind];
@@ -916,13 +910,17 @@ export const sized = (kind: KindName, box: Box): Custom.Sized => {
       return Sketch.createBuiltin(laid, { family: "pump", ...looks });
     });
   };
+  const dimensions = (config?: schematic.SymbolNodeConfig) =>
+    grips(box, kind === "side", lengthsOf(hubs, config));
   return {
+    spec: draw(),
     frame: {
       dimensions: box.dimensions,
       anchor: box.at,
       mount: "4",
     },
     draw,
-    dimensions: (config) => grips(box, kind === "side", lengthsOf(hubs, config)),
+    settings: dimensions().map(({ key }) => key),
+    dimensions,
   };
 };

@@ -1070,20 +1070,18 @@ const ON_LINE: readonly Sketch.Port[] = [
 ];
 
 /**
- * drawOnLine returns a body of kind that sits on a pipe of outer width tube. Its
- * drawing centers on the point where the pipe meets it, so the pipe runs under it to
- * its center, and its handles sit where the pipe enters and leaves, and on top.
+ * defineOnLine returns how a body of kind that sits on a pipe draws. Its drawing
+ * centers on the point where the pipe meets it, so the pipe runs under it to its
+ * center, and its handles sit where the pipe enters and leaves, and on top.
  */
-export const drawOnLine = (
+export const defineOnLine = (
   kind: LineKindName,
   behavior: Sketch.Behavior,
-  tube: number = Tube.DEFAULT_WIDTH,
-  scale?: number,
-): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const sketch = LINE[kind](tube / (2 * px));
-  return build(Sketch.layoutOnLine(sketch, ON_LINE), behavior);
-};
+): Custom.LinePart =>
+  Custom.createLinePart((tube = Tube.DEFAULT_WIDTH, scale) => {
+    const sketch = LINE[kind](tube / (2 * Primitive.resolveScale(scale)));
+    return build(Sketch.layoutOnLine(sketch, ON_LINE), behavior);
+  });
 
 /** drawFixed returns a body of kind, which keeps one size. */
 export const drawFixed = (

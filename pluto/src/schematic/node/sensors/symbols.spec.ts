@@ -13,7 +13,14 @@ import { describe, expect, it } from "vitest";
 import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
-import { expectHandlesInBox, lookOf, specOf } from "@/schematic/testutil";
+import {
+  definitionOf,
+  expectHandlesInBox,
+  expectLinePart,
+  lookOf,
+  sizedOf,
+  specOf,
+} from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
@@ -136,7 +143,7 @@ const DISPLAYS = [
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
     const names = SENSORS.map(([name]) => name);
-    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual([...names].sort());
+    expect(Object.keys(Sensors.DEFINITIONS).sort()).toEqual([...names].sort());
     const grouped = Node.GROUPS.find((g) => g.key === "sensors")?.symbols ?? [];
     expect(names.filter((name) => !grouped.includes(name))).toEqual([]);
   });
@@ -167,10 +174,7 @@ describe("Sensors", () => {
 
   describe.each(ON_LINE)("%s", (name) => {
     it("should stand on its pipe as a line part, sized to the pipe", () => {
-      const draw = Sensors.PARTS[name as keyof typeof Sensors.PARTS];
-      expect(draw).toBeDefined();
-      expect(draw?.(20).drawing.markup).not.toBe(draw?.(6).drawing.markup);
-      expect(draw?.(10)).toEqual(specOf(name));
+      expectLinePart(name);
     });
 
     it("should center its box on the point where its pipe meets it", () => {
@@ -182,7 +186,7 @@ describe("Sensors", () => {
 
   describe.each(FIXED.map(([name]) => name))("%s", (name) => {
     it("should keep one size whatever its lines", () => {
-      expect(Object.hasOwn(Sensors.PARTS, name)).toBe(false);
+      expect(definitionOf(name)?.linePart).not.toBe(true);
     });
   });
 
@@ -333,7 +337,7 @@ describe("Sensors", () => {
           });
           expect(height.at.y).toBeCloseTo(54 - 10 / scale - height.value);
           expect(spacing.at.x - height.at.x).toBeCloseTo(spacing.value / 2);
-          const spec = Sensors.SIZED[name].draw(tubes, scale, config);
+          const spec = sizedOf(name).draw(tubes, scale, config);
           expect(spec.drawing.markup).not.toMatch(/NaN|Infinity/);
           expect(Node.Region.measure(spec.drawing.markup)?.width).toBeCloseTo(
             spacing.value,
@@ -356,7 +360,7 @@ describe("Sensors", () => {
     it.each([0.5, 1, 2])(
       "should fit size 1 tubes to the block at scale %d",
       (scale) => {
-        const spec = Sensors.SIZED[name].draw(
+        const spec = sizedOf(name).draw(
           new Map([
             ["1", Tube.SMALL],
             ["2", 20],
@@ -395,14 +399,14 @@ describe("Sensors", () => {
       });
       expect(Node.routingOf(config)).toBe("around");
       expect(Node.takesEnds(config)).toBe(false);
-      expect(Node.frameOf(name)?.dimensions).toEqual(
+      expect(sizedOf(name).frame.dimensions).toEqual(
         Node.Region.measure(specOf(name).drawing.markup),
       );
     });
 
     it.each([0, 1])("should leave the opposite tube alone with pipe %d", (i) => {
       const bare = specOf(name);
-      const { draw } = Sensors.SIZED[name];
+      const { draw } = sizedOf(name);
       const spec = draw(new Map([[bare.handles[i].key, 14]]));
       expect(taps(spec)[i][1]).toBeLessThan(-7);
       expect(taps(spec)[1 - i]).toEqual(taps(bare)[1 - i]);
@@ -437,7 +441,7 @@ describe("Sensors", () => {
 
   describe.each(BUBBLES)("%s", (name, tag) => {
     it("should hold its tag inside it, from the start", () => {
-      expect(Sensors.LABELED_INSIDE.has(name)).toBe(true);
+      expect(definitionOf(name)?.labelInside).toBe(true);
       expect(Node.builtinLabel(name)).toBe(tag);
     });
 
@@ -452,11 +456,14 @@ describe("Sensors", () => {
   });
 
   it("should hold the label of no other sensor inside it", () => {
-    expect([...Sensors.LABELED_INSIDE].sort()).toEqual(BUBBLES.map(([n]) => n).sort());
+    const inside = Object.entries(Sensors.DEFINITIONS)
+      .filter(([, { labelInside }]) => labelInside)
+      .map(([name]) => name);
+    expect(inside.sort()).toEqual(BUBBLES.map(([n]) => n).sort());
   });
 
   it("should stroke no whole drawing, so its steel keeps its grays", () => {
-    for (const name of Object.keys(Sensors.BUILTINS))
+    for (const name of Object.keys(Sensors.DEFINITIONS))
       expect({
         name,
         whole: specOf(name).looks.filter((l) => l.part == null),

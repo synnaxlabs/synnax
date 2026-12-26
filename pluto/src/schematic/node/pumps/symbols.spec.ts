@@ -12,8 +12,14 @@ import { color } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
-import { Pumps } from "@/schematic/node/pumps";
-import { handleOf, ON, PUMP_ENUMERATION, switchState } from "@/schematic/testutil";
+import {
+  handleOf,
+  ON,
+  PUMP_ENUMERATION,
+  sizedOf,
+  specOf,
+  switchState,
+} from "@/schematic/testutil";
 
 /** on holds one pipe of outer width tube, on the suction handle. */
 const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
@@ -46,12 +52,6 @@ const TURNING = [
 ];
 /** JETS are the pumps whose moving part is a jet. */
 const JETS = ["ejection_pump", "ejector_compressor"];
-
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Pumps.BUILTINS[name];
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
 
 const running = (spec: schematic.symbol.Spec): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === "running");
@@ -123,13 +123,12 @@ describe("Pumps", () => {
       expect(spec.parts.find((p) => p.key === "rotor")?.selectors).toEqual([
         ".pluto-pump__rotor",
       ]);
-      expect(Custom.cycleOf(spec)).toBeDefined();
+      expect(sizedOf(name).cycle).toBeDefined();
     });
   });
 
   describe.each(NAMES)("%s cycle", (name) => {
-    const spec = specOf(name);
-    const cycle = Custom.cycleOf(spec)!;
+    const { spec, cycle } = sizedOf(name) as Required<Custom.Sized>;
 
     it("should move only the rotor and restore its exact resting position", () => {
       const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
@@ -149,8 +148,7 @@ describe("Pumps", () => {
   });
 
   describe("pump speed", () => {
-    const spec = specOf("pump");
-    const cycle = Custom.cycleOf(spec)!;
+    const { spec, cycle } = sizedOf("pump") as Required<Custom.Sized>;
     it("should turn a quarter turn per second on state alone", () => {
       expect(cycle.speed(spec, {})).toBe(0);
       expect(cycle.speed(spec, { active: { value: 1 } })).toBe(0.25);
@@ -254,7 +252,7 @@ describe("Pumps", () => {
   });
 
   describe.each(FRAMES)("%s", (name, frame) => {
-    const sized = Pumps.SIZED[name];
+    const sized = sizedOf(name);
 
     it("should keep the box it had before it drew from code", () => {
       expect(sized.frame).toEqual({ dimensions: { width: frame, height: frame } });
@@ -318,7 +316,7 @@ describe("Pumps", () => {
   });
 
   it("should draw a pump as before after a resize passes many scales", () => {
-    const sized = Pumps.SIZED.pump;
+    const sized = sizedOf("pump");
     for (let k = 0; k < 100; k++) sized.draw(on(10), 1 + k / 50);
     expect(sized.draw()).toEqual(specOf("pump"));
   });

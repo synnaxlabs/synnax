@@ -13,7 +13,7 @@ import { color } from "@synnaxlabs/x";
 import { type RefCallback, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
-import { cycleOf } from "@/schematic/node/common/custom/builtin";
+import type { Cycle } from "@/schematic/node/common/custom/builtin";
 import {
   CycleMotion,
   Motion,
@@ -161,6 +161,11 @@ const applySymbolStrokes = (
   });
 };
 
+/** RenderMotion moves the parts of a drawing by its looks, or by a cycle. */
+export interface RenderMotion extends MotionParams {
+  cycle?: Cycle;
+}
+
 export interface UseRenderParams {
   spec?: schematic.symbol.Spec;
   /** paints are the paints that the drawing shows, from usePaints. */
@@ -171,8 +176,8 @@ export interface UseRenderParams {
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
   builtin?: boolean;
-  /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
-  motion?: MotionParams;
+  /** motion moves the parts of the drawing. With none, nothing moves. */
+  motion?: RenderMotion;
   /**
    * mirrored turns each text of the drawing back, for a drawing that a parent flips
    * across its vertical axis.
@@ -205,12 +210,12 @@ const stopMotion = (state: RenderState) => {
 
 const applyMotion = (
   spec: schematic.symbol.Spec,
-  params: MotionParams | undefined,
+  params: RenderMotion | undefined,
   state: RenderState,
 ) => {
   const { drawing } = state;
   if (drawing == null) return;
-  const cycle = cycleOf(spec);
+  const cycle = params?.cycle;
   if (
     params == null ||
     state.motion?.loop !== params.loop ||

@@ -1182,10 +1182,10 @@ const fitWinding = (config: CoilConfig, scale = config.scale) => {
 };
 
 /** The turns and tubing that fit the winding at the current scale. */
-export const coilLimits = (config: CoilConfig) => fitWinding(config).limits;
+const coilLimits = (config: CoilConfig): Custom.Winding => fitWinding(config).limits;
 
 /** The winding expands about the center of its frame without moving the ports. */
-export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
+const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
   const { width, minSpan, maxSpan, depth, minDepth, maxDepth, radius, limits } =
     fitWinding(config);
   const x = COIL_WIDTH / 2;
@@ -1219,7 +1219,7 @@ export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
 
 /** Draws the coil independently of the bath. Each end takes the width of the
  * attached pipe. The gap between neighboring passes is at least one wall. */
-export const coil = (
+const coil = (
   config: CoilConfig = {},
   tubes?: Custom.Tubes,
   scale = config.scale,
@@ -1261,6 +1261,28 @@ export const coil = (
   );
 };
 
+const NATURAL_COIL = coil();
+const cachedCoil = Custom.createSpecCache();
+
+/** IMMERSION_COIL is how an immersion coil draws. */
+export const IMMERSION_COIL = {
+  spec: NATURAL_COIL,
+  draw: (tubes, scale, config) => {
+    if (config == null) return NATURAL_COIL;
+    const { turns, tubeSize, coilDepth, coilSpan } = config;
+    const widths = [tubes?.get("1"), tubes?.get("2")];
+    return cachedCoil(
+      [scale, turns, tubeSize, coilDepth, coilSpan, ...widths].join(),
+      () => coil(config, tubes, scale),
+    );
+  },
+  settings: ["coilDepth", "coilSpan", "turns", "tubeSize"],
+  dimensions: coilDimensions,
+  winding: coilLimits,
+  // The scale editor writes whole percentages. Round up to keep one full turn.
+  minScale: Math.ceil(COIL_MIN_SCALE * 100) / 100,
+} satisfies Omit<Custom.Definition, "name">;
+
 // Keep one wall of clearance between adjacent ports. The plate frame already
 // spaces its flanges individually.
 const fit = (kind: KindName, initial: Exchanger, sizing: Sizing): Exchanger => {
@@ -1289,6 +1311,7 @@ export const sized = (
   const base = specOf(initial, behavior, dimensions != null);
   const cached = Custom.createSpecCache();
   return {
+    spec: base,
     frame: {
       dimensions: dimensions ?? {
         width: n(n(initial.x1) - n(initial.x0)),

@@ -16,9 +16,9 @@ import { Iso } from "@/schematic/node/iso";
 type Handles = Record<string, location.Outer>;
 
 const specOf = (name: string) => {
-  const spec = Iso.BUILTINS[name];
-  if (spec == null) throw new Error(`${name} is not an ISO symbol`);
-  return spec;
+  const definition = Iso.DEFINITIONS[name];
+  if (definition == null) throw new Error(`${name} is not an ISO symbol`);
+  return definition.spec;
 };
 
 const sides = (name: string): Handles =>
@@ -46,8 +46,7 @@ describe("Iso", () => {
   it("should hold the 79 symbols of the board, each in one group", () => {
     expect(grouped).toHaveLength(79);
     expect(new Set(grouped).size).toBe(79);
-    expect([...grouped].sort()).toEqual(Object.keys(Iso.BUILTINS).sort());
-    expect(Object.keys(Iso.NAMES).sort()).toEqual(Object.keys(Iso.BUILTINS).sort());
+    expect([...grouped].sort()).toEqual(Object.keys(Iso.DEFINITIONS).sort());
   });
 
   it("should name every symbol of the set with the iso_ prefix", () => {
@@ -102,11 +101,15 @@ describe("Iso", () => {
     ["iso_filter", "Filter", "Filter"],
     ["iso_burst_disc", "Burst disc", "Burst disc"],
   ])("should name %s without ISO", (name, toolbar, label) => {
-    expect(Iso.NAMES[name]).toEqual({ name: toolbar, label });
+    expect(Node.builtinName(name)).toBe(toolbar);
+    expect(Node.builtinLabel(name)).toBe(label);
   });
 
   it("should never call a symbol ISO or standard", () => {
-    const words = Object.values(Iso.NAMES).flatMap(({ name, label }) => [name, label]);
+    const words = Object.values(Iso.DEFINITIONS).flatMap(({ name, label = name }) => [
+      name,
+      label,
+    ]);
     expect(words.filter((w) => /\b(ISO|standard)\b/i.test(w))).toEqual([]);
   });
 
@@ -125,8 +128,8 @@ describe("Iso", () => {
   });
 
   describe("look", () => {
-    const STATEFUL = Object.entries(Iso.BUILTINS)
-      .filter(([, spec]) => spec.states.some((s) => s.key === "active"))
+    const STATEFUL = Object.entries(Iso.DEFINITIONS)
+      .filter(([, { spec }]) => spec.states.some((s) => s.key === "active"))
       .map(([name]) => name);
     const shapes = (name: string, selector: string): Element[] => [
       ...parse(specOf(name).drawing.markup).querySelectorAll(selector),
@@ -167,7 +170,7 @@ describe("Iso", () => {
       );
     });
 
-    it.each(Object.keys(Iso.BUILTINS))(
+    it.each(Object.keys(Iso.DEFINITIONS))(
       "should fill only the parts of %s that bound an area",
       (name) => {
         for (const el of shapes(name, '[fill="var(--pluto-gray-l0)"]')) {
@@ -187,8 +190,8 @@ describe("Iso", () => {
     );
 
     it.each(
-      Object.entries(Iso.BUILTINS)
-        .filter(([, spec]) => spec.commands.length > 0)
+      Object.entries(Iso.DEFINITIONS)
+        .filter(([, { spec }]) => spec.commands.length > 0)
         .map(([name]) => name),
     )("should paint a shape of %s to show its state", (name) => {
       const spec = specOf(name);
@@ -210,7 +213,7 @@ describe("Iso", () => {
       expect(strokes.length).toBeGreaterThan(0);
     });
 
-    it.each(Object.keys(Iso.BUILTINS))(
+    it.each(Object.keys(Iso.DEFINITIONS))(
       "should keep the strokes of %s in the symbol color in every state",
       (name) => {
         const state = specOf(name).looks.filter((l) => l.when != null);

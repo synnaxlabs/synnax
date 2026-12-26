@@ -18,11 +18,10 @@ import { CSS } from "@/css";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
-import { labelInside, scalable } from "@/schematic/node/builtins";
+import { definitionOf, minimumScale, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
 import { Deleted } from "@/schematic/node/common/deleted";
-import { Form as NodeForm } from "@/schematic/node/common/form";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -109,6 +108,7 @@ interface DrawnProps
 const Drawn = ({
   spec,
   frame,
+  cycle,
   builtin,
   openPorts,
   missing,
@@ -152,6 +152,7 @@ const Drawn = ({
       partClicks={partClicks}
       onClickDelay={onClickDelay}
       frame={frame}
+      cycle={cycle}
     />
   );
   if (onClick == null)
@@ -409,8 +410,8 @@ export const Node = ({
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
-  const minimum = NodeForm.minimumScale(config);
-  const inside = config.spec.type === "builtin" && labelInside(config.spec.name);
+  const minimum = minimumScale(config);
+  const inside = definitionOf(config.spec)?.labelInside === true;
   return (
     <Grid.Grid
       editable={selected}
@@ -497,7 +498,7 @@ export const Node = ({
 const NO_VALUES: Custom.StateValues = new Map();
 
 export const Preview = (config: PreviewProps<Config>): ReactElement =>
-  config.spec.type === "builtin" && Vessels.JUNCTIONS.has(config.spec.name) ? (
+  config.spec.type === "builtin" && definitionOf(config.spec)?.junction != null ? (
     <Vessels.JunctionPreview {...config} name={config.spec.name} />
   ) : (
     <DrawingPreview {...config} />

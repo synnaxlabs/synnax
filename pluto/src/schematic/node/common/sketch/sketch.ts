@@ -858,6 +858,7 @@ export const sized = (
   const handles = initial.handles ?? [];
   const cached = Custom.createSpecCache();
   return {
+    spec: base,
     frame: frame ?? {
       dimensions: {
         width: round(initial.x1 - initial.x0),

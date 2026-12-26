@@ -92,6 +92,27 @@ export const describeSteelParts = (parts: Array<[name: string, sides: Sides]>): 
     });
   });
 
+/** @returns the definition of the built-in, or undefined for a name with none. */
+export const definitionOf = (name: string): Node.Custom.Definition | undefined =>
+  Node.definitionOf({ type: "builtin", name });
+
+/** @returns how the built-in draws in the box that it keeps. */
+export const sizedOf = (name: string): Node.Custom.Sized => {
+  const { spec, draw, frame, ...rest } = definitionOf(name) ?? {};
+  if (spec == null || draw == null || frame == null)
+    throw new Error(`expected ${name} to keep its box`);
+  return { ...rest, spec, draw, frame };
+};
+
+/** Expects a line part that fits its pipe, and draws its spec for the default pipe. */
+export const expectLinePart = (name: string): void => {
+  const { linePart, draw } = definitionOf(name) ?? {};
+  expect(linePart).toBe(true);
+  const at = (tube: number) => draw?.(new Map([["1", tube]]));
+  expect(at(20)?.drawing.markup).not.toBe(at(6)?.drawing.markup);
+  expect(at(10)).toEqual(specOf(name));
+};
+
 /** @returns the handle of spec with the key. */
 export const handleOf = (
   spec: schematic.symbol.Spec,

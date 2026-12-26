@@ -666,38 +666,36 @@ export const sized = (
 ): Custom.Sized => {
   const kind: Kind = KINDS[name];
   const cached = Custom.createSpecCache();
-  return {
-    frame: { dimensions },
-    draw: (tubes, scale = 1) => {
-      const upright = name === "rotameter";
-      const inlet = tubes?.get("1") ?? (upright ? tubes?.get("4") : undefined);
-      const outlet = tubes?.get("2") ?? (upright ? tubes?.get("3") : undefined);
-      const widths: Pipe["widths"] = [
-        inlet ?? outlet ?? Tube.DEFAULT_WIDTH,
-        outlet ?? inlet ?? Tube.DEFAULT_WIDTH,
-      ];
-      const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
-      const px = k * Primitive.resolveScale(scale);
-      const key = `${widths[0]} ${widths[1]} ${px}`;
-      return cached(key, () => {
-        const half = (w: number): number => n((w - WALL) / (2 * px));
-        const meter = kind.draw({
-          widths,
-          half: [half(widths[0]), half(widths[1])],
-          room: kind.room,
-          px,
-          lap: n(Sketch.LAP / px),
-        });
-        const reach = Math.max(...widths) / (2 * px);
-        if (upright) {
-          meter.x0 = Math.min(meter.x0, -reach);
-          meter.x1 = Math.max(meter.x1, reach);
-        } else {
-          meter.y0 = Math.min(meter.y0, -reach);
-          meter.y1 = Math.max(meter.y1, reach);
-        }
-        return layout(meter, k);
+  const draw: Custom.Sized["draw"] = (tubes, scale = 1) => {
+    const upright = name === "rotameter";
+    const inlet = tubes?.get("1") ?? (upright ? tubes?.get("4") : undefined);
+    const outlet = tubes?.get("2") ?? (upright ? tubes?.get("3") : undefined);
+    const widths: Pipe["widths"] = [
+      inlet ?? outlet ?? Tube.DEFAULT_WIDTH,
+      outlet ?? inlet ?? Tube.DEFAULT_WIDTH,
+    ];
+    const k = Math.max(1, Math.max(...widths) / Tube.DEFAULT_WIDTH);
+    const px = k * Primitive.resolveScale(scale);
+    const key = `${widths[0]} ${widths[1]} ${px}`;
+    return cached(key, () => {
+      const half = (w: number): number => n((w - WALL) / (2 * px));
+      const meter = kind.draw({
+        widths,
+        half: [half(widths[0]), half(widths[1])],
+        room: kind.room,
+        px,
+        lap: n(Sketch.LAP / px),
       });
-    },
+      const reach = Math.max(...widths) / (2 * px);
+      if (upright) {
+        meter.x0 = Math.min(meter.x0, -reach);
+        meter.x1 = Math.max(meter.x1, reach);
+      } else {
+        meter.y0 = Math.min(meter.y0, -reach);
+        meter.y1 = Math.max(meter.y1, reach);
+      }
+      return layout(meter, k);
+    });
   };
+  return { spec: draw(), frame: { dimensions }, draw };
 };

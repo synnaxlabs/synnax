@@ -12,19 +12,24 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Agitators } from "@/schematic/node/agitators";
-import { expectHandlesInBox, lookOf, parseDrawing, specOf } from "@/schematic/testutil";
+import {
+  expectHandlesInBox,
+  lookOf,
+  parseDrawing,
+  sizedOf,
+  specOf,
+} from "@/schematic/testutil";
 
 /** OLD are the agitators that drew before this family, with the box each kept, in
  * pixels. */
-const OLD: Array<[name: keyof typeof Agitators.SIZED, width: number, height: number]> =
-  [
-    ["agitator", 70.4, 68.8],
-    ["propeller_agitator", 69.6, 69.6],
-    ["flat_blade_agitator", 69.6, 69.6],
-    ["paddle_agitator", 69.6, 69.6],
-    ["cross_beam_agitator", 69.6, 69.6],
-    ["helical_agitator", 69.6, 69.6],
-  ];
+const OLD: Array<[name: string, width: number, height: number]> = [
+  ["agitator", 70.4, 68.8],
+  ["propeller_agitator", 69.6, 69.6],
+  ["flat_blade_agitator", 69.6, 69.6],
+  ["paddle_agitator", 69.6, 69.6],
+  ["cross_beam_agitator", 69.6, 69.6],
+  ["helical_agitator", 69.6, 69.6],
+];
 /** HANDLES holds where each agitator's handle 4 sits in its box, as a share of its
  * size: where it sat on main for the agitators that drew before this family. */
 const HANDLES: Record<string, { x: number; y: number }> = {
@@ -40,7 +45,7 @@ const HANDLES: Record<string, { x: number; y: number }> = {
   side_entry_agitator: { x: 0.02, y: 0.5 },
 };
 /** NEW are the agitators this family adds, which keep a box the size of the old. */
-const NEW: Array<keyof typeof Agitators.SIZED> = [
+const NEW = [
   "anchor_agitator",
   "sawtooth_disperser",
   "two_impeller_agitator",
@@ -75,8 +80,8 @@ const LIT = { type: "color", value: { type: "fixed", value: expect.anything() } 
 
 /** handleIn returns where the handle with the key sits in the box that the symbol of
  * the name keeps, in pixels from its top left. */
-const handleIn = (name: keyof typeof Agitators.SIZED, key: string) => {
-  const sized = Agitators.SIZED[name];
+const handleIn = (name: string, key: string) => {
+  const sized = sizedOf(name);
   const spec = sized.draw();
   const placed = Node.Custom.placeInFrame({ spec, frame: sized.frame });
   if (placed == null) throw new Error(`expected ${name} to draw in its frame`);
@@ -100,7 +105,7 @@ describe("Agitators", () => {
 
   it("should list each agitator in its group, in the order of the board", () => {
     expect(grouped).toEqual([...ORDER, "static_mixer"]);
-    expect(Object.keys(Agitators.NAMES)).toEqual(ORDER);
+    expect(Object.keys(Agitators.DEFINITIONS)).toEqual(ORDER);
   });
 
   it("should put the group after the heat exchangers, as the board does", () => {
@@ -126,7 +131,8 @@ describe("Agitators", () => {
     ["rotary_mixer", "Inline rotor stator", "Rotor stator mixer"],
     ["two_impeller_agitator", "Two impellers", "Agitator"],
   ] as const)("should name %s for the kind it draws", (key, name, label) => {
-    expect(Agitators.NAMES[key]).toEqual({ name, label });
+    expect(Node.builtinName(key)).toBe(name);
+    expect(Node.builtinLabel(key)).toBe(label);
   });
 
   describe.each(ORDER)("%s", (name) => {
@@ -219,7 +225,7 @@ describe("Agitators", () => {
     });
 
     it("should fit the flange it stands on to the pipe that holds its mount", () => {
-      const sized = Agitators.SIZED[name];
+      const sized = sizedOf(name);
       const tubes = new Map(specOf(name).handles.map((h) => [h.key, 20]));
       const ring = (s: schematic.symbol.Spec): string | null =>
         parseDrawing(s).querySelector(".pluto--solid")?.getAttribute("d") ?? null;
@@ -233,14 +239,14 @@ describe("Agitators", () => {
 
   describe.each(OLD)("%s", (name, width, height) => {
     it("should keep the box it had before it drew from code, and its handle 4", () => {
-      const sized = Agitators.SIZED[name];
+      const sized = sizedOf(name);
       expect(sized.frame.dimensions).toEqual({ width, height });
       expect(specOf(name).handles.map((h) => h.key)).toEqual(["4"]);
     });
   });
 
   it.each(NEW)("should keep %s in a box the size of the old agitators'", (name) => {
-    expect(Agitators.SIZED[name].frame.dimensions).toEqual({
+    expect(sizedOf(name).frame.dimensions).toEqual({
       width: 69.6,
       height: 69.6,
     });
@@ -266,7 +272,7 @@ describe("Agitators", () => {
 
   describe(MIXER, () => {
     const spec = specOf(MIXER);
-    const sized = Agitators.SIZED[MIXER];
+    const sized = sizedOf(MIXER);
 
     it("should keep its handles on its line, inlet on the left", () => {
       expect(spec.handles.map((h) => [h.key, h.orientation])).toEqual([

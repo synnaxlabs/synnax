@@ -13,7 +13,9 @@ import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
 import {
+  definitionOf,
   describeSteelParts,
+  expectLinePart,
   expectMediaInNodeColor,
   lookOf,
   OFF,
@@ -21,6 +23,7 @@ import {
   parseDrawing,
   PUMP_ENUMERATION,
   type Sides,
+  sizedOf,
   specOf,
   switchCommands,
   switchState,
@@ -159,7 +162,7 @@ const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
 describe("Test stands", () => {
   it("should draw each part of the board", () => {
-    const names = Object.keys(Stands.BUILTINS).sort();
+    const names = Object.keys(Stands.DEFINITIONS).sort();
     expect(names).toEqual(HANDLES.map(([n]) => n).sort());
     expect(
       [...FIRES, ...MACHINES, ...REPORTS, ...STILL, "linear_actuator"].sort(),
@@ -214,10 +217,7 @@ describe("Test stands", () => {
 
   describe.each(ON_LINE)("%s", (name) => {
     it("should sit on its pipe as a line part, sized to the pipe", () => {
-      const draw = Stands.PARTS[name as keyof typeof Stands.PARTS];
-      expect(draw).toBeDefined();
-      expect(draw(20).drawing.markup).not.toBe(draw(6).drawing.markup);
-      expect(draw(10)).toEqual(specOf(name));
+      expectLinePart(name);
     });
 
     it("should center its box on its pipe", () => {
@@ -229,7 +229,7 @@ describe("Test stands", () => {
     "%s",
     (name) => {
       it("should keep one size whatever its lines", () => {
-        expect(Object.hasOwn(Stands.PARTS, name)).toBe(false);
+        expect(definitionOf(name)?.linePart).not.toBe(true);
       });
     },
   );
@@ -252,7 +252,7 @@ describe("Test stands", () => {
     });
 
     it("should keep the box it had before it drew from code", () => {
-      const sized = Stands.SIZED.thruster;
+      const sized = sizedOf("thruster");
       expect(sized.frame).toEqual({
         dimensions: { width: 64.8, height: 33.6 },
         anchor: { x: 0, y: 0.5 },
@@ -263,7 +263,7 @@ describe("Test stands", () => {
     it("should keep its injector port and its axis where a stored thruster had them", () => {
       const placed = Node.Custom.placeInFrame({
         spec,
-        frame: Stands.SIZED.thruster.frame,
+        frame: sizedOf("thruster").frame,
       });
       if (placed == null)
         throw new Error("expected the thruster to spill over its box");
@@ -458,6 +458,6 @@ describe("Test stands", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    expectMediaInNodeColor(Object.keys(Stands.BUILTINS));
+    expectMediaInNodeColor(Object.keys(Stands.DEFINITIONS));
   });
 });

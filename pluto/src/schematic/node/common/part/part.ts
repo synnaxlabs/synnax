@@ -8,10 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { record } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Region } from "@/schematic/node/common/region";
 import { Sketch } from "@/schematic/node/common/sketch";
 import { Tube } from "@/schematic/tube";
 
@@ -114,7 +114,12 @@ const flanges = (x: number, a: number): string => {
 
 /** Part draws a part on a pipe of half width a, along x, with the pipe meeting it at
  * the origin. */
-type Part = (a: number, px: number, tubes?: Custom.Tubes) => Sketch.Sketch;
+type Part = (
+  a: number,
+  px: number,
+  tubes?: Custom.Tubes,
+  length?: number,
+) => Sketch.Sketch;
 
 const around = (a: number, x: number): Sketch.Box => ({
   x0: -x,
@@ -197,6 +202,9 @@ export const well = (a: number, tip = WELL_TIP): Sketch.Sketch => ({
   y0: -a - 7.5,
   y1: a,
 });
+
+const thermowell: Part = (a, _px, _tubes, depth) =>
+  depth == null ? well(a) : { ...well(a, depth - a), y1: Math.max(a, depth - a) };
 
 /** PARTS draws each line part by its kind. */
 const PARTS = {
@@ -312,7 +320,7 @@ const PARTS = {
       y1: a,
     };
   },
-  well: (a) => well(a),
+  well: thermowell,
   filter: (a) => {
     const h = a + 3;
     const count = 7;
@@ -497,35 +505,17 @@ export type Kind = keyof typeof PARTS;
 export const shapesOf = (kind: Kind, a: number, px = 1): Sketch.Sketch =>
   PARTS[kind](a, px);
 
-/**
- * draw returns a part of kind for a pipe of outer width tube. Its drawing centers on
- * the point where the pipe meets it, so the pipe runs under the part to its center, and
- * its handles sit on the sides that ports name.
- */
-const draw = (
-  kind: Kind,
-  ports: readonly Sketch.Port[],
-  tube: number = Tube.DEFAULT_WIDTH,
-  scale?: number,
-  tubes?: Custom.Tubes,
-): schematic.symbol.Spec => {
-  // Convert the pipe to drawing units. Its walls stay put as the part scales.
-  const px = Primitive.resolveScale(scale);
-  return specOf(PARTS[kind](tube / (2 * px), px, tubes), ports);
-};
-
-const specOf = (
-  sketch: Sketch.Sketch,
-  ports: readonly Sketch.Port[],
-): schematic.symbol.Spec =>
-  Sketch.createBuiltin(
-    Sketch.layoutOnLine(sketch, ports, 1),
-    sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
-  );
-
-/** Draw a thermowell with its insertion depth measured from the near wall. */
-export const drawWell = (a: number, depth: number): schematic.symbol.Spec =>
-  specOf({ ...well(a, depth - a), y1: Math.max(a, depth - a) }, INLINE);
+const draw =
+  (kind: Kind, ports: readonly Sketch.Port[]): Custom.DrawLinePart =>
+  (tube = Tube.DEFAULT_WIDTH, scale, tubes, length) => {
+    // Convert the pipe to drawing units. Its walls stay put as the part scales.
+    const px = Primitive.resolveScale(scale);
+    const sketch = PARTS[kind](tube / (2 * px), px, tubes, length);
+    return Sketch.createBuiltin(
+      Sketch.layoutOnLine(sketch, ports, 1),
+      sketch.shapes.includes(Custom.SOLID) ? Custom.SOLID_SHAPES : {},
+    );
+  };
 
 /** INLINE places a handle where the pipe enters a part and one where it leaves. */
 export const INLINE: readonly Sketch.Port[] = [
@@ -536,27 +526,62 @@ export const INLINE: readonly Sketch.Port[] = [
 /** END places the one handle of a part at the end of a pipe. */
 export const END: readonly Sketch.Port[] = [["1", "left"]];
 
-/** Line maps the names of built-in line parts to the kind each draws and its
- * handles. */
-export type Line = Record<string, readonly [Kind, readonly Sketch.Port[]]>;
+/**
+ * define returns how a line part of kind draws. Its drawing centers on the point where
+ * the pipe meets it, so the pipe runs under the part to its center, and its handles sit
+ * on the sides that ports name.
+ */
+export const define = (kind: Kind, ports: readonly Sketch.Port[]): Custom.LinePart =>
+  Custom.createLinePart(draw(kind, ports));
 
-/** specs returns each part of line drawn for a pipe of the default width. */
-export const specs = <L extends Line>(
-  line: L,
-): Record<keyof L, schematic.symbol.Spec> =>
-  record.map(line, ([kind, ports]) => draw(kind, ports));
-
-/** sized returns, for each part of line, the function that draws it for a pipe of a
- * given outer width. */
-export const sized = <L extends Line>(
-  line: L,
-): Record<
-  keyof L,
-  (tube: number, scale?: number, tubes?: Custom.Tubes) => schematic.symbol.Spec
-> =>
-  record.map(
-    line,
-    ([kind, ports]) =>
-      (tube: number, scale?: number, tubes?: Custom.Tubes) =>
-        draw(kind, ports, tube, scale, tubes),
+/**
+ * defineProbe returns how a line part with a probe in its pipe draws. Its depth
+ * measures from the near wall, and on a pipe the probe stops at the far wall. With no
+ * depth set, it reaches tip past the center of the pipe.
+ */
+export const defineProbe = (
+  draw: Custom.DrawLinePart,
+  tip: number,
+): Custom.LinePart => {
+  const sizeOf = (
+    config: schematic.SymbolNodeConfig,
+    tube?: number,
+    scale: number | undefined = config.scale,
+  ) => {
+    const width =
+      tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(scale);
+    const max = tube == null ? 10000 : Math.max(0.1, Math.min(10000, width));
+    const min = Math.min(max, 1);
+    // A saved drawing without a depth keeps its tip even on a narrow pipe.
+    const value =
+      config.probeDepth == null
+        ? width / 2 + tip
+        : Math.min(max, Math.max(min, config.probeDepth));
+    return { width, value, min, max };
+  };
+  const part = Custom.createLinePart(draw, (config, tube, scale) =>
+    config.probeDepth == null ? undefined : sizeOf(config, tube, scale).value,
   );
+  return {
+    ...part,
+    settings: ["probeDepth"],
+    dimensions: (config, tubes) => {
+      const box = Region.measure(part.spec.drawing.markup)!;
+      const { width, ...size } = sizeOf(config, Custom.widest(tubes));
+      return [
+        {
+          key: "probeDepth",
+          label: "Probe depth",
+          ...size,
+          at: { x: box.width / 2, y: (box.height - width) / 2 + size.value },
+          axis: "y",
+          multiplier: 1,
+        },
+      ];
+    },
+  };
+};
+
+/** defineWell returns how a thermowell draws. */
+export const defineWell = (): Custom.LinePart =>
+  defineProbe(draw("well", INLINE), WELL_TIP);

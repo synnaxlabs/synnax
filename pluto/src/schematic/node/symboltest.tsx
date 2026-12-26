@@ -97,7 +97,7 @@ interface DrawnProps {
 
 /** Drawn draws the built-in device with each state at its value, as a node does. */
 const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
-  const { spec } = resolveBuiltin(name, tubes, scale);
+  const { spec, cycle } = resolveBuiltin(name, tubes, scale);
   if (spec == null) throw new Error(`${name} is not a built-in`);
   const paints = Node.Custom.usePaints(spec, values, {
     builtin: true,
@@ -109,7 +109,13 @@ const Drawn = ({ name, values, tubes, scale }: DrawnProps): ReactElement => {
   return (
     <Node.Custom.MotionProvider>
       <Node.Primitive.Div>
-        <Node.Custom.Drawing spec={spec} builtin paints={paints} readings={readings} />
+        <Node.Custom.Drawing
+          spec={spec}
+          cycle={cycle}
+          builtin
+          paints={paints}
+          readings={readings}
+        />
       </Node.Primitive.Div>
     </Node.Custom.MotionProvider>
   );

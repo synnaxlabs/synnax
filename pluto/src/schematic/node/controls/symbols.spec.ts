@@ -100,7 +100,7 @@ const HANDLES: Record<string, Array<[string, location.Outer]>> = {
 describe("Controls", () => {
   it("should list each device in its group, hardware first, then safety", () => {
     expect(Node.GROUPS.find((g) => g.key === "control")?.symbols ?? []).toEqual(NAMES);
-    expect(Object.keys(Controls.NAMES)).toEqual(NAMES);
+    expect(Object.keys(Controls.DEFINITIONS)).toEqual(NAMES);
   });
 
   it("should move the light out of the general group into this one", () => {
@@ -115,7 +115,8 @@ describe("Controls", () => {
     ["plc", "PLC", "PLC"],
     ["light", "Light", "Light"],
   ] as const)("should name %s", (key, name, label) => {
-    expect(Controls.NAMES[key]).toEqual({ name, label });
+    expect(Node.builtinName(key)).toBe(name);
+    expect(Node.builtinLabel(key)).toBe(label);
   });
 
   describe.each(NAMES)("%s", (name) => {
@@ -219,7 +220,7 @@ describe("Controls", () => {
 
   describe("light", () => {
     const spec = specOf("light");
-    const sized = Controls.SIZED.light;
+    const light = Controls.DEFINITIONS.light;
 
     it("should keep its state, with no command", () => {
       expect(spec.states).toEqual([Node.Custom.createFamilyState("light")]);
@@ -237,13 +238,12 @@ describe("Controls", () => {
     });
 
     it("should keep the box it had, 64 units square", () => {
-      expect(sized.frame).toEqual({ dimensions: { width: 51.2, height: 51.2 } });
-      expect(sized.draw()).toBe(spec);
-      expect(sized.draw(new Map([["1", 20]]), 2)).toBe(spec);
+      expect(light.frame).toEqual({ dimensions: { width: 51.2, height: 51.2 } });
+      expect(light.draw).toBeUndefined();
     });
 
     it("should center its drawing on its old box", () => {
-      const placed = Node.Custom.placeInFrame({ spec, frame: sized.frame });
+      const placed = Node.Custom.placeInFrame({ spec, frame: light.frame });
       if (placed == null) throw new Error("expected the light to draw in its frame");
       const { frame, inset } = placed;
       expect(inset.left).toBeCloseTo(inset.right, 6);

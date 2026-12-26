@@ -836,7 +836,6 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
     padding: Sketch.paddingOf({ x0, x1, y0, y1 }, UNIT),
     family: "pump",
     states: [Custom.createFamilyState("pump"), Flow.RATE],
-    cycle: cycle(pump.motion),
     handles: SIDES.map((side) => ({
       key: HANDLE_KEYS[side],
       position: at(pump.ports[side]),
@@ -866,32 +865,37 @@ const layout = (kind: Kind, m: Mouths): schematic.symbol.Spec => {
  */
 export const sized = (name: KindName, frame: number): Custom.Sized => {
   const kind: Kind = KINDS[name];
+  const mouthsOf = (tubes?: Custom.Tubes, scale?: number): Mouths => {
+    const px = SIZE * Primitive.resolveScale(scale);
+    const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
+    const half = (side: location.Outer): number => {
+      const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
+      return n((tube - WALL) / (2 * px));
+    };
+    const pipe = {
+      left: half("left"),
+      right: half("right"),
+      bottom: kind.stub === true ? half("bottom") : 0,
+    };
+    return {
+      left: Math.min(kind.room, pipe.left),
+      right: Math.min(kind.room, pipe.right),
+      bottom: Math.min(kind.room, pipe.bottom),
+      pipe,
+      lap: n(Sketch.LAP / px),
+    };
+  };
   const cached = Custom.createSpecCache();
+  const draw: Custom.Sized["draw"] = (tubes, scale) => {
+    const m = mouthsOf(tubes, scale);
+    const key = `${m.pipe.left} ${m.pipe.right} ${m.pipe.bottom} ${m.lap}`;
+    return cached(key, () => layout(kind, m));
+  };
   return {
+    spec: draw(),
     frame: { dimensions: { width: frame, height: frame } },
-    draw: (tubes, scale = 1) => {
-      const px = SIZE * Primitive.resolveScale(scale);
-      const widest = Custom.widest(tubes) ?? Tube.DEFAULT_WIDTH;
-      const half = (side: location.Outer): number => {
-        const tube = tubes?.get(HANDLE_KEYS[side]) ?? widest;
-        return n((tube - WALL) / (2 * px));
-      };
-      const pipe = {
-        left: half("left"),
-        right: half("right"),
-        bottom: kind.stub === true ? half("bottom") : 0,
-      };
-      const lap = n(Sketch.LAP / px);
-      const key = `${pipe.left} ${pipe.right} ${pipe.bottom} ${lap}`;
-      return cached(key, () =>
-        layout(kind, {
-          left: Math.min(kind.room, pipe.left),
-          right: Math.min(kind.room, pipe.right),
-          bottom: Math.min(kind.room, pipe.bottom),
-          pipe,
-          lap,
-        }),
-      );
-    },
+    draw,
+    // The widths of the pipes never change how a kind moves.
+    cycle: cycle(kind.draw(mouthsOf()).motion),
   };
 };

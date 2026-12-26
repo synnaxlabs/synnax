@@ -125,7 +125,7 @@ describe("Power", () => {
       ...NAMES,
       "electric_machine",
     ]);
-    expect(Object.keys(Power.NAMES)).toEqual(NAMES);
+    expect(Object.keys(Power.DEFINITIONS)).toEqual(NAMES);
   });
 
   it("should put the group after the control hardware", () => {
@@ -139,7 +139,8 @@ describe("Power", () => {
     ["utility_source", "Utility source", "Utility"],
     ["ups", "UPS", "UPS"],
   ] as const)("should name %s", (key, name, label) => {
-    expect(Power.NAMES[key]).toEqual({ name, label });
+    expect(Node.builtinName(key)).toBe(name);
+    expect(Node.builtinLabel(key)).toBe(label);
   });
 
   describe.each(NAMES)("%s", (name) => {

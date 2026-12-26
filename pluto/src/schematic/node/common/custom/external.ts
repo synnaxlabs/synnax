@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/node/common/custom/builtin";
+export * from "@/schematic/node/common/custom/definition";
 export * from "@/schematic/node/common/custom/Drawing";
 export type { Reading } from "@/schematic/node/common/custom/motion";
 export {

@@ -12,7 +12,13 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Flowmeters } from "@/schematic/node/flowmeters";
-import { expectHandlesInBox, handleOf, lookOf, specOf } from "@/schematic/testutil";
+import {
+  expectHandlesInBox,
+  handleOf,
+  lookOf,
+  sizedOf,
+  specOf,
+} from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 /** OLD are the flowmeters that drew before this family, and the width of the box each
@@ -58,12 +64,6 @@ const pair = (inlet: number, outlet: number, a = "1", b = "2"): Node.Custom.Tube
     [a, inlet],
     [b, outlet],
   ]);
-
-const sizedOf = (name: string): Node.Custom.Sized => {
-  const sized = Flowmeters.SIZED[name];
-  if (sized == null) throw new Error(`expected ${name} to draw for its pipe`);
-  return sized;
-};
 
 /** portsInBox returns where handles 1 and 2 of a meter sit, in pixels from the top left
  * of the box it keeps. */
@@ -198,8 +198,7 @@ describe("Flowmeters", () => {
       "flowmeter_nozzle",
       "flowmeter_venturi",
     ]);
-    expect(Object.keys(Flowmeters.BUILTINS).sort()).toEqual([...NAMES].sort());
-    expect(Object.keys(Flowmeters.NAMES).sort()).toEqual([...NAMES].sort());
+    expect(Object.keys(Flowmeters.DEFINITIONS).sort()).toEqual([...NAMES].sort());
   });
 
   it.each([
@@ -210,7 +209,8 @@ describe("Flowmeters", () => {
     ["flowmeter_ultrasonic", "Ultrasonic", "Ultrasonic flowmeter"],
     ["flowmeter_thermal_mass", "Thermal mass", "Thermal mass flowmeter"],
   ] as const)("should name %s for the meter it draws", (key, name, label) => {
-    expect(Flowmeters.NAMES[key]).toEqual({ name, label });
+    expect(Node.builtinName(key)).toBe(name);
+    expect(Node.builtinLabel(key)).toBe(label);
   });
 
   describe.each(NAMES)("%s", (name) => {

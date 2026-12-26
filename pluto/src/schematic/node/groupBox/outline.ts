@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { type dimensions, xy } from "@synnaxlabs/x";
+import { type dimensions, record, xy } from "@synnaxlabs/x";
 
+import type { Custom } from "@/schematic/node/common/custom";
 import { Sketch } from "@/schematic/node/common/sketch";
 
 /** OUTLINES are the names of the built-in outlines, in the order of a picker. */
@@ -377,12 +378,11 @@ export const boundaryOf = (
   return [{ ...local, points: local.points.map((p) => xy.translate(p, origin)) }];
 };
 
-/** BUILTINS maps the name of each built-in outline to its spec. */
-export const BUILTINS: Record<Outline, schematic.symbol.Spec> = {
-  outline_box: createOutlineSpec("outline_box"),
-  outline_can: createOutlineSpec("outline_can"),
-  outline_cabinet: createOutlineSpec("outline_cabinet"),
-};
+/** DEFINITIONS holds each built-in outline by its name. */
+export const DEFINITIONS = record.map(
+  OUTLINE_NAMES,
+  (name, outline): Custom.Definition => ({ name, spec: createOutlineSpec(outline) }),
+);
 
 /**
  * faceOf returns the shapes that a built-in outline fills for a container of the given

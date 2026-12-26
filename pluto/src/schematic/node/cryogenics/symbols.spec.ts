@@ -14,7 +14,9 @@ import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
 import {
+  definitionOf,
   describeSteelParts,
+  expectLinePart,
   expectMediaInNodeColor,
   lookOf,
   OFF,
@@ -22,6 +24,7 @@ import {
   parseDrawing,
   PUMP_ENUMERATION,
   type Sides,
+  sizedOf,
   specOf,
   switchCommands,
   switchState,
@@ -171,7 +174,7 @@ describe("Vacuum and cryogenics", () => {
     );
   });
 
-  const parts = Object.keys(Cryogenics.BUILTINS);
+  const parts = Object.keys(Cryogenics.DEFINITIONS);
 
   it("should draw each part of the board", () => {
     expect([...parts].sort()).toEqual(HANDLES.map(([n]) => n).sort());
@@ -232,11 +235,8 @@ describe("Vacuum and cryogenics", () => {
   describeSteelParts(HANDLES);
 
   describe("bake_out_heater", () => {
-    const draw = Cryogenics.PARTS.bake_out_heater;
-
     it("should sit on its pipe as a line part, sized to the pipe", () => {
-      expect(draw(20).drawing.markup).not.toBe(draw(6).drawing.markup);
-      expect(draw(10)).toEqual(specOf("bake_out_heater"));
+      expectLinePart("bake_out_heater");
     });
 
     it("should center its box on its pipe, with its lead on top", () => {
@@ -252,7 +252,7 @@ describe("Vacuum and cryogenics", () => {
     "%s",
     (name) => {
       it("should keep one size whatever its lines", () => {
-        expect(Object.hasOwn(Cryogenics.PARTS, name)).toBe(false);
+        expect(definitionOf(name)?.linePart).not.toBe(true);
       });
     },
   );
@@ -398,7 +398,7 @@ describe("Vacuum and cryogenics", () => {
   ] as const)(
     "should tint the adapters of %s as the tube they join",
     (name, adapters) => {
-      const { draw } = Cryogenics.SIZED[name];
+      const { draw } = sizedOf(name);
       const tinted = (tubes?: ReadonlyMap<string, number>): number =>
         parseDrawing(draw(tubes)).querySelectorAll(
           `[fill-opacity="${Flow.TINT.rest}"], [stroke-opacity="${Flow.TINT.rest}"]`,
