@@ -214,6 +214,22 @@ var _ = Describe("Directories", func() {
 					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			},
 		)
+		It("Should put a used name at the position of its directory", func(
+			ctx SpecContext,
+		) {
+			grantCreate(ctx, root)
+			name := uniqueName()
+			Expect(createDirectory(
+				AuthedCtx(ctx, author),
+				apiarc.CreateDirectoryRequest{Directories: []directory.Directory{
+					{Name: name, Parent: &root},
+					{Name: name, Parent: &root},
+				}},
+			)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("directories.1.name: %q is already used", name)),
+			))
+		})
 		It("Should reject a directory without a parent", func(ctx SpecContext) {
 			grantCreate(ctx, root)
 			Expect(createDirectory(

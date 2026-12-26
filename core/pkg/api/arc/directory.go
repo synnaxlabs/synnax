@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -56,7 +57,8 @@ type (
 
 // CreateDirectory creates the directories, in order, so a directory may go in one
 // created before it. It returns an error wrapping validate.ErrValidation when the
-// request holds no directories or a directory has no parent.
+// request holds no directories, a directory has no parent, or its parent refuses its
+// name. The path of an error of one directory holds its position in the request.
 func (s *Service) CreateDirectory(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -75,7 +77,13 @@ func (s *Service) CreateDirectory(
 				validate.ErrRequired, "directories", strconv.Itoa(i), "parent",
 			)
 		}
-		if err := w.CreateDirectory(ctx, d, *d.Parent); err != nil {
+		err := w.CreateDirectory(ctx, d, *d.Parent)
+		if errors.Is(err, validate.ErrValidation) {
+			return CreateDirectoryResponse{}, validate.PathedError(
+				err, "directories", strconv.Itoa(i),
+			)
+		}
+		if err != nil {
 			return CreateDirectoryResponse{}, err
 		}
 	}
