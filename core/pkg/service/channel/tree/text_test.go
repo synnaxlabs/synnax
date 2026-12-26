@@ -671,6 +671,23 @@ var _ = Describe("Text pass", Ordered, func() {
 			return planned
 		}
 
+		It("Should return the entries that it applied for a pick with no token", func(
+			ctx SpecContext,
+		) {
+			f := createFolder(ctx, spaced(), nil)
+			ch, id := quoted(ctx, f)
+			e := svc.RenameGroup(f.Key, spaced())
+			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
+				p, err := svc.Apply(ctx, tx, e, nil, impact.ApplyOptions{
+					Picks: map[resource.ID]impact.Effect{
+						ch.ResourceID(): impact.EffectKeep,
+					},
+				})
+				Expect(p.Entries).To(ConsistOf(updateText(id)))
+				return p, err
+			})).To(Succeed())
+		})
+
 		It("Should edit a dotted reference below the folder and the path of a "+
 			"tombstone in it, and no other reference", func(ctx SpecContext) {
 			f := createFolder(ctx, UniqueChannelName(), nil)

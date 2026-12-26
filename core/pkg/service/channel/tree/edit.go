@@ -27,7 +27,8 @@ type Edit struct {
 	kind string
 	// values are what the edit holds beyond its records, for its token.
 	values []string
-	// moves and renames are the new folder and the new name of each channel.
+	// moves and renames are the new folder and the new name of each channel, for the
+	// heals. A folder edit sets neither: its channels keep their folder and name.
 	moves   map[channel.Key]*group.Key
 	renames map[channel.Key]string
 	// records returns the records that the edit changes, as snap sees them.
@@ -210,11 +211,9 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 // Plan.Kept when opts.Allowed accepts it. Each Arc and calculation whose text names a
 // changed path is an entry with the effect update_text, and offers no choice. A record
 // whose text does not parse, or holds a raw format string that cannot hold the new
-// path,
-// carries a note. A pick that no entry of its record offers fails with a validation
-// error. An edit that Apply would refuse fails,
-// but a name whose holder opts.Allowed refuses fails only at the apply. pass is what
-// Prepare prepared, or nil.
+// path, carries a note. A pick that no entry of its record offers fails with a
+// validation error. An edit that Apply would refuse fails, but a name whose holder
+// opts.Allowed refuses fails only at the apply. pass is what Prepare prepared, or nil.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
