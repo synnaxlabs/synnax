@@ -208,11 +208,15 @@ func (g *Graph) link(ctx context.Context, n *node, mod compiler.Module) error {
 		return errors.Wrap(err, "failed to retrieve dependency channels")
 	}
 	for _, ch := range channels {
+		c, ok := calcs[ch.Key()]
+		if !ok {
+			continue
+		}
 		if g.reads(ch.Key(), key) {
 			return errors.Wrapf(ErrCycle, "channel %v", key)
 		}
-		if _, ok := g.nodes[ch.Key()]; !ok {
-			if err = g.add(ctx, ch, calcs[ch.Key()]); err != nil {
+		if _, ok = g.nodes[ch.Key()]; !ok {
+			if err = g.add(ctx, ch, c); err != nil {
 				return errors.Wrapf(
 					err,
 					"failed to add calculated dependency %v",
@@ -592,8 +596,8 @@ func (g *Graph) release(key channel.Key) {
 	}
 }
 
-// fetchChannels retrieves the channels with keys that a calculation writes, and their
-// calculations. It leaves out the others, such as a deleted channel that still runs.
+// fetchChannels retrieves channels by their keys, and the calculation of each one that
+// a calculation writes.
 func (g *Graph) fetchChannels(
 	ctx context.Context,
 	keys channel.Keys,
@@ -604,13 +608,14 @@ func (g *Graph) fetchChannels(
 		calcs    map[channel.Key]calculation.Calculation
 	)
 	if err := g.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if calcs, err = g.cfg.Calculation.Outputs(ctx, snap, keys...); err != nil {
+		if err = g.cfg.Channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(keys...)).
+			Exec(ctx, snap); err != nil {
 			return err
 		}
-		return g.cfg.Channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(lo.Keys(calcs)...)).
-			Exec(ctx, snap)
+		calcs, err = g.cfg.Calculation.Outputs(ctx, snap, keys...)
+		return err
 	}); err != nil {
 		return nil, nil, err
 	}

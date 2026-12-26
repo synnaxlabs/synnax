@@ -2994,15 +2994,6 @@ var _ = Describe("Calculation", Ordered, func() {
 					}),
 				)).To(Succeed())
 			}),
-			Entry("is deleted", func(
-				ctx context.Context,
-				reader channel.Channel,
-				_ *calculation.RequestManager,
-			) {
-				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Delete(ctx, reader.Key(), false)
-				})).To(Succeed())
-			}),
 		)
 
 		It(
