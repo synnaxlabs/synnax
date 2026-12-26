@@ -9,13 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import {
-  channel,
-  DisconnectedError,
-  opcua,
-  status,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { channel, opcua, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -27,8 +21,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import { deep, primitive, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -36,7 +29,6 @@ import { CSV } from "@/feature/opcua/task/csv";
 import type { Channel } from "@/feature/opcua/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
 import { Section } from "@/platform/section";
 import { Task } from "@/platform/task";
@@ -222,24 +214,21 @@ const EmptyContent = () => (
 const VARIABLE_NODE_CLASS = "Variable";
 const OBJECT_NODE_CLASS = "Object";
 
-const isVariableHaulItem = (item: Haul.Item): item is Device.HaulItem =>
-  Device.isHaulItem(item) && item.data.nodeClass === VARIABLE_NODE_CLASS;
+const isVariable = ({ data }: Device.HaulItem): boolean =>
+  data.nodeClass === VARIABLE_NODE_CLASS;
 
-const isFolderHaulItem = (item: Haul.Item): item is Device.HaulItem =>
-  Device.isHaulItem(item) && item.data.nodeClass === OBJECT_NODE_CLASS;
-
-const canDrop = ({ items }: Haul.DraggingState): boolean =>
-  items.some((item) => isVariableHaulItem(item) || isFolderHaulItem(item));
+const isFolder = ({ data }: Device.HaulItem): boolean =>
+  data.nodeClass === OBJECT_NODE_CLASS;
 
 const SEARCH_TIMEOUT = TimeSpan.seconds(30);
 
 const SEARCH_LIMIT_NOTE =
   "The search stopped at a limit before it found every variable. Drag folders further down to add the rest.";
 
+const NOUNS = { device: "server", found: "variable", source: "folder" };
+
 const NAMING_NOTE =
   "Each channel takes its name from the folder and the path to the variable.";
-
-const MOVED_NOTE = "The task moved to another server during the search.";
 
 interface Search {
   nodes: Device.ScannedNode[];
@@ -286,8 +275,8 @@ const withFreeName = <C extends Channel>(ch: C, names: Set<string>): C => {
   return free;
 };
 
-/** @returns why the found variables are not every variable, or null if they are. */
-const describeMissing = ({ truncated, skipped }: Search): string | null => {
+/** @returns why the found variables are not every variable, if they are not. */
+const describeMissing = ({ truncated, skipped }: Search): string | undefined => {
   const notes: string[] = [];
   if (truncated) notes.push(SEARCH_LIMIT_NOTE);
   const count = skipped.length;
@@ -295,7 +284,7 @@ const describeMissing = ({ truncated, skipped }: Search): string | null => {
     notes.push(
       `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
     );
-  return notes.length === 0 ? null : notes.join(" ");
+  return notes.length === 0 ? undefined : notes.join(" ");
 };
 
 interface ChannelListProps<C extends Channel> extends Pick<
@@ -323,10 +312,6 @@ const ChannelList = <C extends Channel>({
   const { path } = rest;
   const fieldListReturn = PForm.useFieldList(path);
   const { data, push } = fieldListReturn;
-  const client = PSynnax.use();
-  const confirm = Modals.useConfirm();
-  const addStatus = Status.useAdder();
-  const handleError = Status.useErrorHandler();
   const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;
     const held = new Set(channels.map(Device.nodeIdentity));
@@ -339,78 +324,31 @@ const ChannelList = <C extends Channel>({
       return [free];
     });
   };
-  const addFolders = (folders: Device.HaulItem[]) =>
-    handleError(async () => {
-      if (client == null) throw new DisconnectedError();
-      const key = id.create();
-      const name = folders.length === 1 ? folders[0].data.name : "";
-      addStatus({ key, variant: "loading", name, message: "Searching for variables" });
-      // Another device mounts another body, but this search still writes to the form.
-      const moved = (): boolean => {
-        if (ctx.get(root.config.device).value === server.key) return false;
-        addStatus({
-          key,
-          variant: "warning",
-          name,
-          message: "Added no variables",
-          description: MOVED_NOTE,
-        });
-        return true;
-      };
-      let search: Search;
-      try {
-        search = await findVariables(
-          client,
-          server,
-          folders.map(({ data }) => data),
-        );
-      } catch (e) {
-        addStatus({
-          ...status.fromException(e, "Failed to search for variables"),
-          key,
-          name,
-        });
-        return;
-      }
-      if (moved()) return;
-      const found = search.nodes;
-      const missing = describeMissing(search);
-      const target = folders.length === 1 ? "the folder" : "the folders";
-      const count = newChannels(found).length;
-      if (count === 0) {
-        const reason =
-          found.length === 0
-            ? `No variables are under ${target}.`
-            : `The task already has every variable under ${target}.`;
-        addStatus({
-          key,
-          variant: "warning",
-          name,
-          message: "Found no new variables",
-          description: missing == null ? reason : `${reason} ${missing}`,
-        });
-        return;
-      }
-      addStatus({
-        key,
-        variant: "success",
-        name,
-        message: `Found ${strings.count(count, "new variable")}`,
-      });
-      const source = name === "" ? `${folders.length} folders` : name;
-      const confirmed = await confirm({
-        message: `Add ${strings.count(count, "variable")} from ${source}?`,
-        description: missing ?? NAMING_NOTE,
-        confirm: { label: "Add", variant: "success" },
-      });
-      if (confirmed !== true || moved()) return;
-      push(newChannels(found));
-    }, "Failed to add the variables of a folder");
+  const addFound = PlatformDevice.useAddFound({
+    path,
+    device: server.key,
+    nouns: NOUNS,
+    namingNote: NAMING_NOTE,
+    newChannels,
+  });
+  const addFolders = (folders: Device.ScannedNode[]) =>
+    addFound({
+      sources: folders.map(({ name }) => name),
+      search: async (client) => {
+        const search = await findVariables(client, server, folders);
+        return { found: search.nodes, missing: describeMissing(search) };
+      },
+    });
+  const isOwnNode = (item: Haul.Item): item is Device.HaulItem =>
+    Device.isHaulItem(item) && item.data.server === server.key;
+  const canDrop = ({ items }: Haul.DraggingState): boolean =>
+    items.filter(isOwnNode).some((item) => isVariable(item) || isFolder(item));
   const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
-    const variables = items.filter(isVariableHaulItem);
-    const folders = items.filter(isFolderHaulItem);
+    const dropped = items.filter(isOwnNode);
+    const variables = dropped.filter(isVariable);
+    const folders = dropped.filter(isFolder);
     push(newChannels(variables.map(({ data }) => data)));
-    if (folders.length > 0) addFolders(folders);
+    if (folders.length > 0) addFolders(folders.map(({ data }) => data));
     return [...variables, ...folders];
   };
 

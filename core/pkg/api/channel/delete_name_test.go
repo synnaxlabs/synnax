@@ -10,8 +10,6 @@
 package channel_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -30,7 +28,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -68,9 +65,7 @@ var _ = Describe("Delete by key and by name", func() {
 		l *service.Layer,
 	) freighter.Context {
 		GinkgoHelper()
-		u := MustSucceed(rbactestutil.CreateUser(
-			ctx, db, l.RBAC, l.User, user.User{Name: uuid.New().String()},
-		))
+		u := CreateUser(ctx, db, l)
 		MustSucceed(rbactestutil.Grant(
 			ctx,
 			db,

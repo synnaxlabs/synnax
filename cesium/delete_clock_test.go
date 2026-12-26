@@ -136,9 +136,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 	}
 	sizeOf := func(clock cesium.ChannelKey) telem.Size {
 		GinkgoHelper()
-		size, ok := clockSize(clock)
-		Expect(ok).To(BeTrue())
-		return size
+		return MustBeOK(clockSize(clock))
 	}
 	gone := func(clock cesium.ChannelKey) {
 		GinkgoHelper()

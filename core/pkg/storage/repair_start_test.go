@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -33,7 +34,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -133,13 +133,10 @@ var _ = Describe("A start on damaged time-series files", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		dir, h = GinkgoT().TempDir(), &handled{}
-		var core zapcore.Core
-		core, logs = observer.New(zapcore.WarnLevel)
-		logger := MustSucceed(
-			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
-		)
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
 		cfg = PointerLog(dir).Override(storage.LayerConfig{
-			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
+			Instrumentation: ins,
 			ErrorHandler:    h.handle,
 		})
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3, 4},

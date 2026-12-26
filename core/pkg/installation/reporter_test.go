@@ -68,6 +68,15 @@ var _ = Describe("Reporter", func() {
 		Expect(state).ToNot(BeNil())
 		return *state
 	}
+	// now returns the state that a Service gets from the Reporter.
+	now := func(r *installation.Reporter) installation.State {
+		GinkgoHelper()
+		s := MustSucceed(installation.NewService(installation.ServiceConfig{
+			Reporter: r,
+			Restart:  func() error { return nil },
+		}))
+		return s.Info(true).State
+	}
 	// current is for Eventually, because on Windows a read can fail while the Reporter
 	// replaces the file.
 	current := func() (installation.State, error) {
@@ -145,9 +154,6 @@ var _ = Describe("Reporter", func() {
 					To(MatchError(ContainSubstring(message)))
 				Expect(dir).ToNot(BeADirectory())
 			},
-			Entry("with no folder", func(c *installation.ReporterConfig) {
-				c.Dir = ""
-			}, "dir: required"),
 			Entry("with no version", func(c *installation.ReporterConfig) {
 				c.Version = ""
 			}, "version: required"),
@@ -160,9 +166,11 @@ var _ = Describe("Reporter", func() {
 	It("Should write each phase of a Core that serves", func(ctx SpecContext) {
 		r := open()
 		addresses := []installation.Address{{
-			Host:   "localhost",
-			Port:   9090,
-			Secure: true,
+			Host:          "localhost",
+			Port:          9090,
+			Secure:        true,
+			Loopback:      true,
+			PlainLoopback: true,
 		}}
 		activities := []installation.Activity{
 			{Variant: installation.TaskActivity{
@@ -183,6 +191,7 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities)
 		clock.Advance(time.Second)
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseRunning))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(Equal(addresses))
 		Expect(read().Activities).To(Equal(activities))
 		r.Stopping()
@@ -190,6 +199,7 @@ var _ = Describe("Reporter", func() {
 		eventually(ctx, current).Should(HaveField("Phase", installation.PhaseStopping))
 		r.Close(nil)
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Step).To(Equal(installation.StepServe))
 		Expect(read().Addresses).To(BeEmpty())
 		Expect(read().Activities).To(BeEmpty())
 	}, SpecTimeout(time.Minute))
@@ -225,6 +235,87 @@ var _ = Describe("Reporter", func() {
 		r.Activities(activities("Script"))
 		Expect(clock.Pending()).To(Equal(1))
 	}, SpecTimeout(time.Minute))
+
+	It("Should write that the disk is full until it has room", func(ctx SpecContext) {
+		r := open()
+		r.DiskFull(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeTrue()))
+		r.DiskFull(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.DiskFull(false)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeFalse()))
+	}, SpecTimeout(time.Minute))
+
+	It("Should show whether the Console can update the Core", func(ctx SpecContext) {
+		r := open()
+		r.ConsoleUpdates(false)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeTrue()))
+		r.ConsoleUpdates(true)
+		Expect(clock.Pending()).To(BeZero())
+		r.ConsoleUpdates(false)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).
+			Should(HaveField("ConsoleUpdates", BeFalse()))
+	}, SpecTimeout(time.Minute))
+
+	It("Should not say after a stop that the disk is full", func(ctx SpecContext) {
+		r := open()
+		r.DiskFull(true)
+		clock.Advance(time.Second)
+		Eventually(current).WithContext(ctx).Should(HaveField("DiskFull", BeTrue()))
+		r.Close(cause)
+		Expect(read().DiskFull).To(BeFalse())
+	}, SpecTimeout(time.Minute))
+
+	It("Should give a Service its state before it writes the file", func() {
+		r := open()
+		clock.Advance(time.Millisecond)
+		r.Step(installation.StepData)
+		state := now(r)
+		Expect(state.Step).To(Equal(installation.StepData))
+		Expect(state.Updated).To(Equal(telem.NewTimeStamp(clock.Now())))
+		Expect(read().Step).To(Equal(installation.StepConfig))
+	})
+
+	It("Should write the authority of the Core, also after the stop", func(
+		ctx SpecContext,
+	) {
+		r := open()
+		ca := installation.Authority{
+			Certificate: "-----BEGIN CERTIFICATE-----",
+			Fingerprint: "0a1b",
+			Expires:     telem.NewTimeStamp(start),
+		}
+		r.Authority(ca)
+		clock.Advance(time.Second)
+		eventually(ctx, current).Should(HaveField("Ca", HaveValue(Equal(ca))))
+		r.Close(nil)
+		Expect(read().Ca).To(HaveValue(Equal(ca)))
+	}, SpecTimeout(time.Minute))
+
+	Describe("With no folder", func() {
+		It("Should keep the state in memory and write nothing", func() {
+			GinkgoT().Chdir(GinkgoT().TempDir())
+			cfg.Dir = ""
+			r := open()
+			r.Running([]installation.Address{{Host: "localhost", Port: 9090}})
+			Expect(now(r).Phase).To(Equal(installation.PhaseRunning))
+			Expect(clock.Pending()).To(BeZero())
+			r.Close(cause)
+			Expect(now(r).Phase).To(Equal(installation.PhaseFailed))
+			Expect(now(r).Cause).To(Equal(cause))
+			Expect(os.ReadDir(".")).To(BeEmpty())
+			Expect(logs.Len()).To(BeZero())
+		})
+	})
 
 	Describe("Idle", func() {
 		writer := []installation.Activity{{Variant: installation.WriterActivity{
@@ -329,9 +420,12 @@ var _ = Describe("Reporter", func() {
 		r.Step(installation.StepData)
 		r.Running(nil)
 		r.Activities(nil)
+		r.DiskFull(true)
+		r.ConsoleUpdates(true)
 		Expect(r.Idle()).To(BeZero())
 		r.GoBack(nil)
 		r.Setup(nil)
+		r.Authority(installation.Authority{})
 		r.Stopping()
 		r.Close(nil)
 		Expect(dir).ToNot(BeADirectory())

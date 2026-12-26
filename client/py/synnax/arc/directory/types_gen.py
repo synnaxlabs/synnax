@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from synnax import project as project_
 from synnax.resource import ID
 from x import filter
 from x.filter import shorthand
@@ -47,11 +48,14 @@ class Directory(BaseModel):
         key: Is the unique identifier for this directory.
         name: Is the name of the directory, one segment of an import path.
         parent: Is the directory that holds this directory. The root has none.
+        project: Is the project that holds the directory. Absent when the directory is
+            Core-wide.
     """
 
     key: Key
     name: str = Field(min_length=1)
     parent: Key | None = None
+    project: project_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -70,6 +74,7 @@ class Where(BaseModel):
         parents: Matches the directories that any of the given directories hold.
         nested: Matches the directories that another directory holds, or the root when
             false.
+        projects: Matches the directories in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -81,8 +86,9 @@ class Where(BaseModel):
     name: filter.String | None = None
     parents: list[Key] | None = None
     nested: bool | None = None
+    projects: list[project_.Key] | None = None
 
-    @field_validator("parents", mode="before")
+    @field_validator("parents", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -100,6 +106,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "parents": Key | list[Key],
         "nested": bool,
+        "projects": project_.Key | list[project_.Key],
     },
     total=False,
 )

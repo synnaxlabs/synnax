@@ -131,10 +131,12 @@ const UNITS_WEIGHT = 400;
 // How many digits a group with no width and no range holds, decimals included.
 const DIGITS = 4;
 
-// widestOf returns a text as wide as a number needs in a group with no width. A number
-// inside a range can have a longer exponent than its ends, so only the standard
-// notation reads the range.
-const widestOf = (
+/**
+ * @returns a text as wide as a number needs, or as wide as four digits need when it has
+ * no range. A number inside a range can have a longer exponent than its ends, so only
+ * the standard notation reads the range.
+ */
+export const widestOf = (
   precision: number,
   n: notation.Notation,
   range?: bounds.Bounds,
@@ -149,6 +151,33 @@ const widestOf = (
   }
   const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
   return notation.stringifyNumber(whole, precision, n);
+};
+
+/** What sets the room that {@link groupEdge} returns, in px. */
+export interface GroupEdgeOptions {
+  /** The base size of the theme. */
+  base: number;
+  fontHeight: number;
+  /** The width of a negative sign. */
+  signWidth: number;
+  /** Where the number stays, when it is known. */
+  range?: bounds.Bounds;
+}
+
+/**
+ * @returns the least space on each side of a number and its units. It holds a negative
+ * sign with a gap beside it. A range with no negative number needs no gap, only the
+ * room for the sign of a number outside it.
+ */
+export const groupEdge = ({
+  base,
+  fontHeight,
+  signWidth,
+  range,
+}: GroupEdgeOptions): number => {
+  const sign = Math.floor(fontHeight * NEGATIVE_SIGN_OFFSET);
+  if (range != null && range.lower >= 0) return Math.max(Math.round(base * 1.5), sign);
+  return Math.max(base * 2, Math.ceil(signWidth + base / 2), sign);
 };
 
 // The whole part, the decimals with their point, and the exponent of a shown number.
@@ -208,6 +237,7 @@ interface InternalState {
   telem: telem.StringSource;
   stopListening?: () => void;
   requestRender: render.Requestor;
+  // The color of the text while the value is not stale.
   textColor: color.Color;
   fontString: string;
   staleness: staleness.Registration;
@@ -238,6 +268,7 @@ export class Value
     i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
+    i.textColor = this.pickTextColor();
     i.requestRender = render.useRequestor(ctx, this.key);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
@@ -298,11 +329,16 @@ export class Value
     return theme.typography[this.state.level].size * theme.sizes.base;
   }
 
-  private getTextColor(): color.Color {
-    const { l0, l11 } = this.internal.theme.colors.gray;
-    const { stale, stalenessColor, fill = color.TRANSPARENT, color: c } = this.state;
-    if (stale && stalenessColor != null) return stalenessColor;
-    if (c == null) return l11;
+  private get textColor(): color.Color {
+    const { stale, stalenessColor } = this.state;
+    return (stale ? stalenessColor : undefined) ?? this.internal.textColor;
+  }
+
+  private pickTextColor(): color.Color {
+    const { theme: t } = this.internal;
+    const { l0, l11 } = t.colors.gray;
+    const { fill = color.TRANSPARENT, color: c } = this.state;
+    if (c == null) return theme.textOn(t, l11, fill);
     const opacity = color.opacity(fill);
     const background = color.over(fill, l0, opacity);
     const reads = (on: color.Color): boolean =>
@@ -327,16 +363,13 @@ export class Value
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 
-  // groupEdge is the least space on each side of a group. It holds a negative sign with
-  // a gap beside it. A range with no negative number needs no gap, only the room for
-  // the sign of a number outside it.
   private get groupEdge(): number {
-    const { base } = this.internal.theme.sizes;
-    const range = this.state.group?.range;
-    const sign = Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET);
-    if (range != null && range.lower >= 0)
-      return Math.max(Math.round(base * 1.5), sign);
-    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2), sign);
+    return groupEdge({
+      base: this.internal.theme.sizes.base,
+      fontHeight: this.fontHeight,
+      signWidth: this.textWidth("-"),
+      range: this.state.group?.range,
+    });
   }
 
   private get defaultGroupWidth(): number {
@@ -465,7 +498,7 @@ export class Value
       negative,
       position,
       fontHeight,
-      color: empty ? theme.colors.gray.l9 : this.getTextColor(),
+      color: empty ? theme.colors.gray.l9 : this.textColor,
       clip,
       sparkline: plot ?? null,
       width,
@@ -502,7 +535,7 @@ export class Value
       font: this.internal.fontString,
       textAlign: "left",
       textBaseline: "alphabetic",
-      fillStyle: color.hex(this.getTextColor()),
+      fillStyle: color.hex(this.textColor),
     };
   }
 

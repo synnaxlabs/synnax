@@ -86,12 +86,13 @@ describe("Deleter", () => {
     expect(res.data).toEqual(data);
   });
 
-  test("Client - delete with writer", async () => {
+  test("Client - delete with a persist only writer", async () => {
     const dataCh = await newStoredChannel(client);
 
     const writer = await client.openWriter({
-      start: TimeStamp.seconds(10),
+      start: TimeStamp.seconds(12),
       channels: [dataCh.key],
+      mode: "persist",
     });
 
     await expect(
@@ -99,5 +100,28 @@ describe("Deleter", () => {
     ).rejects.toThrow(UnauthorizedError);
 
     await writer.close();
+  });
+
+  test("Client - delete while a writer records", async () => {
+    const dataCh = await newStoredChannel(client);
+    const read = async () => Array.from(await client.read(TimeRange.MAX, dataCh.key));
+
+    const writer = await client.openWriter({
+      start: TimeStamp.seconds(10),
+      channels: [dataCh.key],
+    });
+    await writer.write({ time: secondsLinspace(10, 3), [dataCh.key]: [1, 2, 3] });
+    await writer.commit();
+    await expect
+      .poll(async () => {
+        await client.delete(dataCh.key, TimeRange.MAX);
+        return await read();
+      })
+      .toEqual([3]);
+    await writer.write({ time: TimeStamp.seconds(13), [dataCh.key]: 4 });
+    await writer.commit();
+    await writer.close();
+
+    expect(await read()).toEqual([3, 4]);
   });
 });
