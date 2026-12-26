@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { type RefObject, useRef } from "react";
 
 import {
@@ -32,8 +33,19 @@ interface Block {
   head: string;
 }
 
+// indexAt returns which of the rows or columns holds pos. Past an end, it is the last
+// one at that end.
+const indexAt = (items: { size: number }[], pos: number): number => {
+  let edge = 0;
+  const index = items.findIndex(({ size }) => pos < (edge += size));
+  return index === -1 ? items.length - 1 : index;
+};
+
 export interface UseSelectProps {
   rows: RowLayout[];
+  columns: { size: number }[];
+  /** The size of the strips with the letters and the numbers, in px. */
+  inset: number;
   selected: string[];
   editable: boolean;
   /** The table element, which takes the focus with each new selection. */
@@ -51,6 +63,8 @@ export interface UseSelectReturn {
   /** Handles a click or a context menu on the letter of a column. */
   selectColumn: (index: number, e: React.MouseEvent) => void;
   selectAll: () => void;
+  /** Handles a press on the table. A drag from cell to cell selects the block. */
+  onPointerDown: (e: React.PointerEvent) => void;
   /** Handles the arrow keys and Tab. */
   onKeyDown: (e: React.KeyboardEvent) => void;
 }
@@ -58,6 +72,8 @@ export interface UseSelectReturn {
 /** Drives which cells of a table are selected, from the pointer and the keyboard. */
 export const useSelect = ({
   rows,
+  columns,
+  inset,
   selected,
   editable,
   ref,
@@ -65,7 +81,9 @@ export const useSelect = ({
 }: UseSelectProps): UseSelectReturn => {
   const rowsRef = useSyncedRef(rows);
   const selectedRef = useSyncedRef(selected);
+  const columnsRef = useSyncedRef(columns);
   const blockRef = useRef<Block | null>(null);
+  const pressedRef = useRef("");
 
   const commit = (cells: string[], block: Block | null): void => {
     ref.current?.focus({ preventScroll: true });
@@ -85,6 +103,33 @@ export const useSelect = ({
     if (from == null || to == null) return false;
     commit(cellsInRegion(rowsRef.current, from, to), block);
     return true;
+  };
+
+  const startDrag = Cursor.useDrag({
+    onStart: () => {
+      const cell = pressedRef.current;
+      selectBlock({ anchor: cell, head: cell });
+    },
+    onMove: (_: box.Box, e: PointerEvent) => {
+      const block = blockRef.current;
+      if (ref.current == null || block == null) return;
+      const rows = rowsRef.current;
+      const { x, y } = box.topLeft(box.construct(ref.current));
+      const row = rows.at(indexAt(rows, e.clientY - y - inset));
+      const head = row?.cells[indexAt(columnsRef.current, e.clientX - x - inset)];
+      if (head != null && head !== block.head)
+        selectBlock({ anchor: block.anchor, head });
+    },
+  });
+
+  // A touch drag scrolls the table, and a drag in text under edit selects the text.
+  const handlePointerDown = (e: React.PointerEvent): void => {
+    if (!editable || e.pointerType === "touch" || isInputOrContentEditable(e)) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || !(e.target instanceof Element)) return;
+    const cell = e.target.closest("td")?.id;
+    if (cell == null || findCellPosition(rowsRef.current, cell) == null) return;
+    pressedRef.current = cell;
+    startDrag(e);
   };
 
   // A press on a cell, a row, or a column acts on the cells it holds. With Shift, the
@@ -160,6 +205,7 @@ export const useSelect = ({
         ({ x }) => ({ x, y: 0 }),
       ),
     selectAll,
+    onPointerDown: handlePointerDown,
     onKeyDown: handleKeyDown,
   };
 };

@@ -225,8 +225,11 @@ export const Table = ({
   const { redo } = useRedo({ key });
 
   const tableElRef = useRef<HTMLTableElement>(null);
+  const indicatorSize = showIndicators ? Indicator.SIZE : 0;
   const selection = useSelect({
     rows,
+    columns,
+    inset: indicatorSize,
     selected,
     editable,
     ref: tableElRef,
@@ -380,7 +383,6 @@ export const Table = ({
 
   const tableStyle = { width: totalCol, height: totalRow };
 
-  const indicatorSize = showIndicators ? Indicator.SIZE : 0;
   // One offset feeds the frame's translate and the canvas.
   const liveOffset = centered
     ? {
@@ -481,6 +483,7 @@ export const Table = ({
               style={tableStyle}
               onCopy={onCopy}
               onPaste={editable ? onPaste : undefined}
+              onPointerDown={selection.onPointerDown}
               onKeyDown={selection.onKeyDown}
               tabIndex={-1}
             >
