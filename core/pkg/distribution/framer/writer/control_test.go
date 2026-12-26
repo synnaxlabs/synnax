@@ -176,6 +176,15 @@ var _ = Describe("Control", func() {
 			openWriter(ctx, cfg)
 		}}
 	}
+	// mustHold opens a writer of key that would fail to open without control.
+	mustHold := func(name string, auth control.Authority, key channel.Key) controlStep {
+		return controlStep{text: "open " + name, call: func(ctx context.Context) {
+			GinkgoHelper()
+			cfg := controlConfig(name, auth, key)
+			cfg.ErrOnUnauthorized = new(true)
+			openWriter(ctx, cfg)
+		}}
+	}
 	set := func(name string, auths []control.Authority, keys ...channel.Key) controlStep {
 		return controlStep{text: "set " + name, call: func(context.Context) {
 			GinkgoHelper()
@@ -242,7 +251,8 @@ var _ = Describe("Control", func() {
 			open("a", at(5), v1).sends("v1 none -> a@5"),
 			open("b", at(5), v1),
 			open("c", at(4), v1),
-			onlyWrites(v1, "a", "b"),
+			mustHold("d", 5, v1),
+			onlyWrites(v1, "a", "b", "d"),
 		),
 		Entry(
 			"each channel opens at its own authority",
