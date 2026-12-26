@@ -155,6 +155,23 @@ export const clearContent = (config: Config): Config => {
   }
 };
 
+// The settings that describe the values of one channel.
+const CHANNEL_FACTS = ["units", "redline", "enumeration"];
+
+/** @returns the config without the settings that describe the values of one channel. */
+export const clearChannelFacts = (config: Config): Config => {
+  const kept = Object.entries(config).filter(([k]) => !CHANNEL_FACTS.includes(k));
+  return deep.overrideValidItems(
+    defaultConfig(config.variant),
+    Object.fromEntries(kept),
+    REGISTRY[config.variant].schema as z.ZodType<Config>,
+  );
+};
+
+/** @returns whether a cell has no channel and no text. Its settings do not count. */
+export const isEmpty = (config: Config): boolean =>
+  deep.equal(config, clearContent(config));
+
 const TEXT_ALIGNMENT = { left: "start", center: "center", right: "end" } as const;
 const READOUT_X = { start: "left", end: "right" } as const;
 

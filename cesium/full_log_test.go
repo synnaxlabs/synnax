@@ -445,7 +445,8 @@ var _ = Describe("A full log", func() {
 			MatchError(ContainSubstring("rewrite of segment")),
 			MatchError(ContainSubstring("log file is full")),
 		)))
-		// A later signal can start a further pass, whose file stays until it fails too.
+		// A later signal can start another pass, whose new file stays until the log
+		// refuses its Replace too.
 		Eventually(files).Should(Equal(old))
 
 		full.Store(false)

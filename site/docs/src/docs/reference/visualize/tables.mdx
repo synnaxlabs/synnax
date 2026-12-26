@@ -101,12 +101,27 @@ reverses the change.
 
 ## Show a live value in a cell
 
-1. Press **V** to open the component toolbar.
-2. Drag **Readout** from the **Cells** tab onto a cell.
-3. On the **Properties** tab, open **Telemetry** and select the **Channel**.
+Drag a channel from the **Channels** toolbar onto a cell. The cell becomes a readout
+that shows the latest value of the channel. To set the number format and when the value
+shows as stale, see [readout cells](#readout-cells).
 
-The cell shows the latest value of the channel. To set the number format and when the
-value shows as stale, see [readout cells](#readout-cells).
+Select several channels to drop them together:
+
+- They fill one cell each, down from the cell under the pointer. On a selected block
+  that is one row high, they fill to the right.
+- Below or beside the table, they add rows at the end.
+- In an empty row, the name of the channel goes in the first column.
+- A `<name>_cmd` and a `<name>_state` channel of the same data type make one control: a
+  **Switch** for `uint8`, or a **Setpoint** for another numeric type. With no
+  `<name>_state` channel in the drag, a `<name>` channel takes its place.
+
+The table shows each result before you release the pointer. A cell that already fits the
+channel keeps its type and its look. If a cell would lose text or other content, the
+Console asks first. `timestamp`, `uuid`, and `video` channels do not fill a cell.
+
+To pick the channel in a list instead, drag **Readout** from the **Cells** tab of the
+component toolbar onto a cell. Then open the **Properties** tab, open **Telemetry**, and
+select the **Channel**.
 
 <Divider.Divider x />
 

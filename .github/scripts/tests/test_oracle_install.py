@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from scripts_common import stub_env, write_stubs
+from scripts_common import read_lines, stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[3] / "oracle" / "install.sh"
 
@@ -141,9 +141,7 @@ class Harness:
         staged.replace(self.lock)
 
     def marks(self) -> list[str]:
-        if not self.marks_file.exists():
-            return []
-        return self.marks_file.read_text().splitlines()
+        return read_lines(self.marks_file)
 
     def logs(self) -> list[str]:
         return self.logs_file.read_text().splitlines()

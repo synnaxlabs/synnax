@@ -56,6 +56,9 @@ export interface KeyParams {
   key: table.Key;
 }
 
+/** @returns the whole table. The caller renders again on every change to it. */
+export const useCurrent = Scope.bindHook(createSelector((t) => t));
+
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
 /** The key, size, and cell keys of a row: what the grid lays out. */

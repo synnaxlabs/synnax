@@ -8,4 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/table/drop/Overlay";
+export * from "@/table/drop/plan";
+export * from "@/table/drop/Preview";
 export * from "@/table/drop/use";
+export type { ConfirmLosses, Loss } from "@/table/drop/useChannels";
