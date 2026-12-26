@@ -319,6 +319,30 @@ var _ = Describe("ImEx", func() {
 			Expect(res.Group).To(Equal(opts.Group))
 		})
 
+		It("Should keep the project of a symbol that it replaces in no group", func(
+			ctx SpecContext,
+		) {
+			sym := defaults.Fill(symbol.Symbol{
+				Name:    "Valve",
+				Data:    symbol.Spec{Drawing: svg("<svg/>")},
+				Project: &proj.Key,
+			})
+			Expect(svc.NewWriter(tx).Create(ctx, &sym)).To(Succeed())
+			id := sym.ResourceID()
+			Expect(imexSvc.Import(
+				ctx, tx,
+				LoadEnvelope("versions/testdata/import_v2.json"),
+				imex.ImportOptions{Record: &id},
+			)).To(Equal(id))
+			var res symbol.Symbol
+			Expect(svc.NewRetrieve().
+				Where(symbol.MatchKeys(sym.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Name).ToNot(Equal("Valve"))
+			Expect(res.Project).To(HaveValue(Equal(proj.Key)))
+		})
+
 		It("Should return not found for a symbol to replace that does not exist", func(
 			ctx SpecContext,
 		) {
