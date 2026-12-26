@@ -9,11 +9,8 @@
 
 import "@/feature/core/Service.css";
 
-import {
-  DisconnectedError,
-  installation,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type Synnax as Client } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";

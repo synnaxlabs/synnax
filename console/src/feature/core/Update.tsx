@@ -7,11 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  DisconnectedError,
-  installation,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type Synnax as Client } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { lost } from "@synnaxlabs/freighter";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -162,7 +159,7 @@ const Waiting = ({
   onCancel,
 }: WaitingProps): ReactElement => (
   <Settings.Entry
-    label={`${update.to} installs when nothing records`}
+    label={`${update.to} installs after recording`}
     description={
       <Flex.Box y gap="small">
         <Note>{installation.describeWait(state.activities)}.</Note>

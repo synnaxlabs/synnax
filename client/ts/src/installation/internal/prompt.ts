@@ -14,6 +14,13 @@ export const staysStopped = (activity: Activity): boolean =>
   activity.type === "task" && !activity.autoStart;
 
 /**
+ * @returns the activities, and first the tasks that a person must start again, so a long
+ * list hides none of them.
+ */
+export const sortActivities = (activities: Activity[]): Activity[] =>
+  activities.toSorted((a, b) => Number(staysStopped(b)) - Number(staysStopped(a)));
+
+/**
  * @returns what stays stopped after a restart, as a sentence after a space, or nothing
  * when each activity starts again by itself.
  */
@@ -38,15 +45,6 @@ export interface Prompt {
    */
   detail: string;
 }
-
-/** @returns the question before a stop of a Core with the given activities. */
-export const describeStop = (activities: Activity[]): Prompt => ({
-  message:
-    activities.length > 0
-      ? `Stop ${countRecordings(activities)} and the Core?`
-      : "Stop the Core?",
-  detail: `Nothing records while the Core is stopped, and only an administrator can start it again.${describeLeftStopped(activities)}`,
-});
 
 /** @returns the question before a restart of a Core with the given activities. */
 export const describeRestart = (activities: Activity[]): Prompt =>

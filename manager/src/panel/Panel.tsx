@@ -9,7 +9,7 @@
 
 import "@/panel/Panel.css";
 
-import { installation } from "@synnaxlabs/client";
+import { installation } from "@synnaxlabs/client/installation/internal";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useResize } from "@synnaxlabs/lyra/hooks";
