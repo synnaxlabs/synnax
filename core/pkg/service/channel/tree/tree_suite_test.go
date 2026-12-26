@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -65,13 +66,29 @@ type env struct {
 	svc      *tree.Service
 }
 
-func openEnv(ctx context.Context) env {
+// openEnv opens an env on a store that encodes with msgpack, since the records that the
+// specs define have no generated codec. cfgs override the config of the channel
+// service.
+func openEnv(ctx context.Context, cfgs ...channel.ServiceConfig) env {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
-	e := env{db: DeferClose(gorp.Wrap(memkv.New()))}
+	e := env{db: DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))}
 	StartRun(e.db.Run)
-	e.groups = OpenGroups(ctx, e.db)
-	e.channels = openChannels(ctx, node, e.db, e.groups)
+	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        e.db,
+		NameRules: NameRules(),
+		// channels opens after groups, so the hook reads it when it runs.
+		DeleteMembers: map[resource.Type]group.DeleteMembers{
+			resource.TypeChannel: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				folders []group.Key,
+			) error {
+				return e.channels.NewWriter(tx).DeleteTombstones(ctx, folders...)
+			},
+		},
+	}))
+	e.channels = openChannels(ctx, node, e.db, e.groups, cfgs...)
 	e.svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
 		Channel:     e.channels,
 		Group:       e.groups,
