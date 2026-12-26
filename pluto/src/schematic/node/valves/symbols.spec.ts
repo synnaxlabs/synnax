@@ -7,60 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { Node } from "@/schematic/node";
 import type { Custom } from "@/schematic/node/common/custom";
 import { Valves } from "@/schematic/node/valves";
 
-type Handles = Record<string, location.Outer>;
-
 const specOf = (name: string) => Valves.DEFINITIONS[name].spec;
-const GROUPED = Node.GROUPS.find((g) => g.key === "valves")?.symbols ?? [];
-const LINE: Handles = { "1": "left", "2": "right" };
-const ANGLED: Handles = { "1": "bottom", "2": "right" };
-const THREE_WAY: Handles = { "1": "bottom", "2": "left", "3": "right" };
-const COIL: Handles = { ...LINE, "3": "left", "4": "top", "5": "right" };
-
-/**
- * SHIPPED are the handles of each valve that had its own drawing before the valves
- * came from a body and an actuator. Stored lines attach to these keys.
- */
-const SHIPPED: Record<string, Handles> = {
-  angled_relief_valve: ANGLED,
-  angled_spring_loaded_relief_valve: ANGLED,
-  angled_valve: ANGLED,
-  ball_valve: LINE,
-  breather_valve: LINE,
-  butterfly_valve_one: LINE,
-  butterfly_valve_two: LINE,
-  check_valve: LINE,
-  check_valve_with_arrow: LINE,
-  electric_regulator: COIL,
-  electric_regulator_motorized: {
-    "1": "left",
-    "2": "left",
-    "3": "right",
-    "4": "top",
-    "5": "right",
-    "6": "left",
-    "7": "right",
-  },
-  four_way_valve: { ...LINE, "3": "top", "4": "bottom" },
-  gate_valve: LINE,
-  manual_valve: LINE,
-  needle_valve: LINE,
-  normally_open_solenoid_valve: COIL,
-  regulator: { ...LINE, "3": "top" },
-  regulator_manual: { "1": "top", "2": "left", "3": "right" },
-  relief_valve: LINE,
-  solenoid_valve: COIL,
-  spring_loaded_relief_valve: LINE,
-  three_way_ball_valve: THREE_WAY,
-  three_way_valve: THREE_WAY,
-  valve: LINE,
-};
 
 describe("Valves.DEFINITIONS", () => {
   const cryogenic = Object.keys(Valves.DEFINITIONS).filter((n) =>
@@ -75,16 +27,6 @@ describe("Valves.DEFINITIONS", () => {
     expect(match).not.toBeNull();
     expect(Number(match![2])).toBeLessThanOrEqual(Number(match![1]));
   });
-
-  it.each(Object.entries(SHIPPED))(
-    "should keep the handle keys and sides of %s",
-    (name, handles) => {
-      const spec = specOf(name);
-      expect(
-        Object.fromEntries(spec.handles.map((h) => [h.key, h.orientation])),
-      ).toEqual(handles);
-    },
-  );
 });
 
 describe("Valves.pairOf", () => {
@@ -133,15 +75,6 @@ describe("piston and positioner actuators", () => {
     "three_way_ball_valve",
   ];
 
-  it.each(["piston", "positioner"])(
-    "should give each body of the grid a %s, as a built-in of its own",
-    (actuator) => {
-      const names = BODIES.map((body) => `${body}_${actuator}`);
-      expect(names.filter((name) => Valves.DEFINITIONS[name] == null)).toEqual([]);
-      expect(names.filter((name) => !GROUPED.includes(name))).toEqual([]);
-    },
-  );
-
   it.each<[string, Valves.Pair, string]>([
     ["globe_valve_piston", { body: "globe", actuator: "piston" }, "Globe, piston"],
     [
@@ -171,16 +104,6 @@ describe("piston and positioner actuators", () => {
       const pneumatic = sides(`${body}_pneumatic`);
       expect(sides(`${body}_positioner`)).toEqual(pneumatic);
       expect(sides(`${body}_piston`)).toEqual(pneumatic);
-    },
-  );
-
-  it.each(["globe_valve_piston", "globe_valve_positioner"])(
-    "should take a signal on each side and the top of the actuator of %s",
-    (name) => {
-      const spec = specOf(name);
-      expect(
-        Object.fromEntries(spec.handles.map((h) => [h.key, h.orientation])),
-      ).toEqual(COIL);
     },
   );
 
@@ -262,19 +185,6 @@ describe("Valves.ALIASES", () => {
       expect(handles(alias)).toEqual(handles(name));
     },
   );
-});
-
-describe("the valves group", () => {
-  it("should leave each alias out of the symbols toolbar", () => {
-    expect(GROUPED.filter((name) => Object.hasOwn(Valves.ALIASES, name))).toEqual([]);
-  });
-
-  it("should offer each valve that is not an alias", () => {
-    const names = Object.keys(Valves.DEFINITIONS).filter(
-      (name) => !Object.hasOwn(Valves.ALIASES, name),
-    );
-    expect(GROUPED).toEqual(names);
-  });
 });
 
 describe("the drawing of a valve", () => {

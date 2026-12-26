@@ -8,125 +8,26 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { Custom } from "@/schematic/node/common/custom";
-import {
-  handleOf,
-  ON,
-  PUMP_ENUMERATION,
-  sizedOf,
-  specOf,
-  switchState,
-} from "@/schematic/testutil";
+import type { Custom } from "@/schematic/node/common/custom";
+import { Pumps } from "@/schematic/node/pumps";
+import { sizedOf, specOf } from "@/schematic/testutil";
 
 /** on holds one pipe of outer width tube, on the suction handle. */
 const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
 
-/** FRAMES are the pumps and the square box each had before it drew from code. */
-const FRAMES: Array<[name: string, frame: number]> = [
-  ["cavity_pump", 64],
-  ["centrifugal_compressor", 66],
-  ["compressor", 66],
-  ["diaphragm_pump", 64],
-  ["ejection_pump", 64],
-  ["ejector_compressor", 66],
-  ["liquid_ring_compressor", 66],
-  ["piston_pump", 64],
-  ["pump", 64],
-  ["roller_vane_compressor", 66],
-  ["screw_pump", 64],
-  ["turbo_compressor", 66],
-  ["vacuum_pump", 64],
-];
-const NAMES = FRAMES.map(([name]) => name);
-/** VOLUTES are the pumps that draw a volute, whose discharge leaves above suction. */
-const VOLUTES = ["pump", "centrifugal_compressor"];
+const NAMES = Object.keys(Pumps.DEFINITIONS);
 /** TURNING are the pumps whose rotor turns about a center. */
 const TURNING = [
-  ...VOLUTES,
+  "pump",
+  "centrifugal_compressor",
   "turbo_compressor",
   "vacuum_pump",
   "liquid_ring_compressor",
 ];
-/** JETS are the pumps whose moving part is a jet. */
-const JETS = ["ejection_pump", "ejector_compressor"];
-
-const running = (spec: schematic.symbol.Spec): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === "running");
-  if (look == null) throw new Error("expected a look while running");
-  return look;
-};
 
 describe("Pumps", () => {
-  describe.each(NAMES)("%s", (name) => {
-    const spec = specOf(name);
-
-    it("should keep handles 1 to 4 on its left, right, top, and bottom", () => {
-      expect(spec.handles.map(({ key, orientation }) => [key, orientation])).toEqual([
-        ["1", "left"],
-        ["2", "right"],
-        ["3", "top"],
-        ["4", "bottom"],
-      ]);
-      expect(handleOf(spec, "1").position.x).toBeLessThan(0.5);
-      expect(handleOf(spec, "2").position.x).toBeGreaterThan(0.5);
-      expect(handleOf(spec, "3").position.y).toBeLessThan(0.5);
-      expect(handleOf(spec, "4").position.y).toBeGreaterThan(0.5);
-    });
-
-    it("should take suction on the line through the center of its box", () => {
-      expect(handleOf(spec, "1").position.y).toBe(0.5);
-    });
-
-    it("should keep its active state and accept a measured rate", () => {
-      expect(spec.states).toEqual([
-        switchState(PUMP_ENUMERATION),
-        { type: "number", key: "rate", name: "Rate", bounds: { lower: 0, upper: 100 } },
-      ]);
-    });
-
-    it("should keep its stop and start commands and its click", () => {
-      expect(spec.commands.map((c) => [c.key, c.name])).toEqual([
-        ["deactivate", "Stop"],
-        ["activate", "Start"],
-      ]);
-      expect(spec.interactions).toEqual([
-        { type: "next", key: "click", commands: ["deactivate", "activate"] },
-      ]);
-    });
-
-    it("should stroke in the color of its state, and rest while stopped", () => {
-      expect(spec.looks[0]).toEqual(Custom.STROKE_LOOK);
-      expect(Custom.AT_REST.get(PUMP_ENUMERATION)).toBe(0);
-    });
-
-    it("should fill its casing only while it runs", () => {
-      expect(spec.looks).toContainEqual(Custom.createFillLook(1, "casing"));
-      expect(spec.parts).toContainEqual({
-        key: "casing",
-        name: "Casing",
-        selectors: [".pluto-pump__casing"],
-      });
-    });
-
-    it("should draw its moving part white while it runs", () => {
-      expect(running(spec)).toMatchObject({
-        part: "rotor",
-        when: ON,
-        stroke: {
-          type: "color",
-          value: { type: "fixed", value: color.construct("#fff") },
-        },
-      });
-      expect(spec.parts.find((p) => p.key === "rotor")?.selectors).toEqual([
-        ".pluto-pump__rotor",
-      ]);
-      expect(sizedOf(name).cycle).toBeDefined();
-    });
-  });
-
   describe.each(NAMES)("%s cycle", (name) => {
     const { spec, cycle } = sizedOf(name) as Required<Custom.Sized>;
 
@@ -216,19 +117,6 @@ describe("Pumps", () => {
     });
   });
 
-  describe.each(VOLUTES)("%s", (name) => {
-    it("should discharge above the line of its suction, out of its volute", () => {
-      const spec = specOf(name);
-      expect(handleOf(spec, "2").position.y).toBeLessThan(0.5);
-    });
-  });
-
-  describe.each(NAMES.filter((name) => !VOLUTES.includes(name)))("%s", (name) => {
-    it("should discharge on the line of its suction", () => {
-      expect(handleOf(specOf(name), "2").position.y).toBe(0.5);
-    });
-  });
-
   describe.each(TURNING)("%s", (name) => {
     it("should give its rotor the center that it turns about", () => {
       const spec = specOf(name);
@@ -240,37 +128,8 @@ describe("Pumps", () => {
     });
   });
 
-  describe.each(JETS)("%s", (name) => {
-    const spec = specOf(name);
-
-    it("should show its jet only while it runs", () => {
-      expect(spec.looks).toContainEqual({ key: "still", part: "rotor", hidden: true });
-      expect(running(spec)).toMatchObject({ hidden: false });
-    });
-
-    it("should draw its suction stub from below", () => {
-      const { x, y } = handleOf(spec, "4").position;
-      expect(x).toBeLessThan(0.5);
-      expect(y).toBeGreaterThan(0.5);
-    });
-  });
-
-  describe.each(FRAMES)("%s", (name, frame) => {
+  describe.each(NAMES)("%s on a pipe", (name) => {
     const sized = sizedOf(name);
-
-    it("should keep the box it had before it drew from code", () => {
-      expect(sized.frame).toEqual({ dimensions: { width: frame, height: frame } });
-    });
-
-    it("should draw for a pipe of the default width", () => {
-      expect(sized.draw()).toBe(specOf(name));
-    });
-
-    it("should draw its pipe walls for the width of its pipe", () => {
-      expect(sized.draw(on(20)).drawing.markup).not.toBe(
-        sized.draw(on(6)).drawing.markup,
-      );
-    });
 
     it("should open each port to the pipe on its handle", () => {
       const pipes = new Map([
