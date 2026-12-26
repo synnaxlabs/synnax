@@ -149,10 +149,24 @@ describe("Core.Service", () => {
     retrieveLog.mockClear().mockImplementation(fail);
     reconnect(harness);
     expect(await screen.findByText("Failed to read the log")).toBeTruthy();
-    await waitFor(() => expect(retrieve).toHaveResolved());
-    await act(async () => {});
+    expect(
+      await screen.findByText("Failed to read the state of the Core"),
+    ).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
     expect(log.textContent).toContain("opened the store");
+  });
+
+  it("should say why it cannot read the state", async () => {
+    const { retrieve } = answerAsService({
+      retrieve: () => new Response("no file", { status: 500 }),
+    });
+    const harness = await renderService();
+    const message = "Failed to read the state of the Core";
+    expect(await screen.findByText(message)).toBeTruthy();
+    retrieve.mockImplementation(() => json(createInfo()));
+    reconnect(harness);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
   });
 
   it("should wait for an answer before it reads again", async () => {
