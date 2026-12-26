@@ -331,14 +331,12 @@ var _ = Describe("Tree files", func() {
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Task.NewWriter(tx).Create(ctx, &t)
 			})
-			f := fileIn(
-				nil,
-				treeText(ctx, task.ResourceID(t.Key), func(b map[string]any) {
-					alert := b["alerts"].([]any)[0].(map[string]any)
-					Expect(alert).ToNot(HaveKey("status"))
-					alert["component"] = "feed line"
-				}),
-			)
+			f := fileIn(nil, strings.Replace(
+				treeText(ctx, task.ResourceID(t.Key), nil),
+				`"component":"tank"`, `"component":"feed line"`, 1,
+			))
+			Expect(f.Text).To(ContainSubstring("feed line"))
+			Expect(f.Text).ToNot(ContainSubstring("tank_status"))
 			f.Options.Parent = resource.ID{}
 			Expect(MustSucceed(apply(ctx, f, "")).Records).
 				To(Equal([]resource.ID{task.ResourceID(t.Key)}))

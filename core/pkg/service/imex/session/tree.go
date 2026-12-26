@@ -133,7 +133,7 @@ func resolveLinks(
 	links []imex.Link,
 	recs *records,
 ) (imex.Envelope, error) {
-	var wrong []error
+	wrong := make([]error, 0, len(links)+1)
 	env, err := env.MapLinks(links, func(
 		l imex.Link,
 		at []string,
