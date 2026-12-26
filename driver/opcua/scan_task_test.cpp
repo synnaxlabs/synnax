@@ -169,7 +169,7 @@ protected:
 
         task = synnax::task::Task{
             .rack = rack.key,
-            .name = "OPC UA Scan Task Test",
+            .name = make_unique_channel_name("OPC UA Scan Task Test"),
             .type = "opc_scan",
         };
 
