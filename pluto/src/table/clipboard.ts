@@ -109,24 +109,21 @@ export const useClipboard = ({
     if (text != null && text.length > 0) return [];
     const t = getTable();
     if (t == null) return [];
-    const sel = selectedRef.current;
     const rows = layoutOf(t.rows);
     const shown = Borders.shown(formatOf(t.rows));
     const keys: string[] = [];
     const copied: CellPayload[] = [];
-    let minRow = Number.POSITIVE_INFINITY;
-    let minCol = Number.POSITIVE_INFINITY;
-    for (const cellKey of sel) {
+    for (const cellKey of selectedRef.current) {
       const p = findCellPosition(rows, cellKey);
       if (p == null) continue;
       const { config, fillColor } = t.rows[p.y].cells[p.x];
       const borders = shown.get(cellKey) ?? {};
-      if (p.y < minRow) minRow = p.y;
-      if (p.x < minCol) minCol = p.x;
       keys.push(cellKey);
       copied.push({ row: p.y, col: p.x, config, fillColor, borders });
     }
     if (copied.length === 0) return [];
+    const minRow = Math.min(...copied.map(({ row }) => row));
+    const minCol = Math.min(...copied.map(({ col }) => col));
     const cells = copied.map((c) => ({
       ...c,
       row: c.row - minRow,

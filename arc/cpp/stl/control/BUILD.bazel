@@ -29,7 +29,6 @@ cc_test(
     srcs = ["control_test.cpp"],
     deps = [
         "//arc/cpp/ir",
-        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/node",
         "//arc/cpp/runtime/state",
         "//arc/cpp/stl/control",

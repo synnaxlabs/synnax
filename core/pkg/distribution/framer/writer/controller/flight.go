@@ -48,7 +48,7 @@ func NewFlight() *Flight {
 	return f
 }
 
-// add adds b, the barrier of a region that the running write marked a gate of.
+// add adds b, the barrier of a channel that the running write marked a gate of.
 func (f *Flight) add(b *barrier) {
 	if !slices.Contains(f.barriers, b) {
 		f.barriers = append(f.barriers, b)
@@ -56,14 +56,14 @@ func (f *Flight) add(b *barrier) {
 }
 
 // marks reports whether g carries a mark of the running write of f. The caller holds a
-// lock of g's region.
+// lock of g's controller.
 func (f *Flight) marks(g *Gate) bool { return g.mark == f.state.Load()>>1 }
 
 // markStale makes g, which lost control while marked, stale, and returns the channel
 // that closes when the write ends or drops g. It returns false when the write already
 // ended or g is stale already. It sets the stale bit and adds g to stale in one hold of
 // mu, so an End that sees the bit finds g. The caller holds the write lock of g's
-// region.
+// controller.
 func (f *Flight) markStale(g *Gate) (chan struct{}, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -110,7 +110,7 @@ func (f *Flight) Drop(keys []channel.Key, keep func(channel.Key) bool) []channel
 	f.mu.Lock()
 	kept := f.stale[:0]
 	for _, g := range f.stale {
-		key := g.region.controller.Key
+		key := g.controller.key
 		if keep(key) {
 			kept = append(kept, g)
 			continue
@@ -127,9 +127,9 @@ func (f *Flight) Drop(keys []channel.Key, keep func(channel.Key) bool) []channel
 	}
 	f.mu.Unlock()
 	for _, g := range f.dropping {
-		g.region.RLock()
+		g.controller.mu.RLock()
 		g.mark = 0
-		g.region.RUnlock()
+		g.controller.mu.RUnlock()
 	}
 	clear(f.dropping)
 	f.dropping = f.dropping[:0]
@@ -156,8 +156,8 @@ func (f *Flight) End() {
 	}
 }
 
-// barrier holds the writes that lost control of a region while in flight. A write that
-// marks a gate of the region after the loss waits for them, so the writes of a region
+// barrier holds the writes that lost control of a channel while in flight. A write that
+// marks a gate of the channel after the loss waits for them, so the writes of a channel
 // land in the order of its control. A barrier does not change once made.
 type barrier struct {
 	ended []chan struct{}
