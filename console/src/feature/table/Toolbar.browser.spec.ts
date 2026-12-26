@@ -852,4 +852,16 @@ describe("table/Toolbar permissions", () => {
     expect(end).not.toBe(header);
     expect(within(end).getAllByRole("button").length).toBeGreaterThan(0);
   });
+
+  it("should hide the tabs and the cell controls from a viewer", async () => {
+    const { name } = await renderToolbar({
+      tableState: { editable: true, selectedCells: ["a"], lastSelected: "a" },
+      as: await roles.get("Viewer"),
+    });
+    // The message shows only after the grant loads as a denial.
+    await screen.findByText(`${name} is not editable`);
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryAllByRole("tabpanel")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Change cell type" })).toBeNull();
+  });
 });
