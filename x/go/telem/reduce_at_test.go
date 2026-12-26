@@ -54,6 +54,7 @@ func absorb(parts []reducedPart, next reducedPart) []reducedPart {
 
 // points returns the alignment and the data of each of parts.
 func points(parts []reducedPart) map[telem.Alignment][]byte {
+	GinkgoHelper()
 	out := make(map[telem.Alignment][]byte, len(parts))
 	for _, p := range parts {
 		Expect(out).ToNot(HaveKey(p.series.Alignment))
