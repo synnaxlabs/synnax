@@ -872,6 +872,26 @@ describe("task/Toolbar", () => {
       }
     });
 
+    it("says that a task still runs when its redeploy fails", async () => {
+      const t = await createLabJackRead();
+      await setRunning(t, true, true);
+      let statuses: Status.NotificationSpec[] = [];
+      await renderToolbar({ onStatuses: (next) => (statuses = next) });
+      await openContextMenuUntil(t.name, "Redeploy");
+      fireEvent.click(screen.getByText("Redeploy"));
+      await waitFor(() =>
+        expect(statuses).toContainEqual(
+          expect.objectContaining({
+            name: t.name,
+            message: "Failed to deploy changes",
+            description:
+              "The task still runs its last deployed config. Open the task to check " +
+              "its configuration, then redeploy it. Device is required",
+          }),
+        ),
+      );
+    });
+
     it("cancels a redeploy that is under way on a stop", async () => {
       const t = await createDigitalWrite(0);
       const other = await createDigitalWrite(0);

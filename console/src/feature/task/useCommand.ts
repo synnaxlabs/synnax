@@ -16,7 +16,10 @@ import { Arc as PlatformArc } from "@/platform/arc";
 import { Task as PlatformTask } from "@/platform/task";
 import { Session } from "@/session";
 
-const OPEN_TASK = "Open the task to check its configuration, then start it again.";
+const START_HINT = "Open the task to check its configuration, then start it again.";
+const REDEPLOY_HINT =
+  "The task still runs its last deployed config. Open the task to check its " +
+  "configuration, then redeploy it.";
 
 // A user who cannot edit the task starts its stored config, as in the task form.
 const canDeploy = (client: Synnax, { key, type }: task.Task): boolean =>
@@ -57,7 +60,7 @@ export const useCommand = (): ((
         const cached = client.tasks.watch(key).getCached();
         return query.isLive(cached) ? cached.payload : payload;
       },
-      hint: OPEN_TASK,
+      hint: payload.status?.details.running === true ? REDEPLOY_HINT : START_HINT,
     });
 
   return (tasks, command) => {
