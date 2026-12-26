@@ -148,7 +148,15 @@ var _ = Describe("Writer in concurrent transactions", func() {
 					defer GinkgoRecover()
 					for !moved.Load() {
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).Rename(ctx, created.Key, "renamed")
+							_, err := svc.NewWriter(tx).Apply(
+								ctx,
+								created.Key,
+								symbol.NewSetAction(symbol.SetPayload{
+									Path:  []string{"name"},
+									Value: "renamed",
+								}),
+							)
+							return err
 						})).
 							To(Succeed())
 					}
@@ -159,7 +167,15 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				defer moved.Store(true)
 				for _, g := range groups {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).SetGroup(ctx, &g.Key, created.Key)
+						_, err := svc.NewWriter(tx).Apply(
+							ctx,
+							created.Key,
+							symbol.NewSetAction(symbol.SetPayload{
+								Path:  []string{"group"},
+								Value: g.Key,
+							}),
+						)
+						return err
 					})).
 						To(Succeed())
 					Expect(retrieveGroup()).To(Equal(&g.Key))
