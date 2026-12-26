@@ -32,12 +32,6 @@ const Latest = v7.Version
 // Links are the fields of an exported Table that name other records.
 var Links = []imex.Link{
 	{
-		Path:     "rows.*.cells.*.config.fill_color.key",
-		Type:     "color",
-		Union:    "rows.*.cells.*.config.fill_color.type",
-		Variants: []string{"named"},
-	},
-	{
 		Path:     "rows.*.cells.*.config.text_color.key",
 		Type:     "color",
 		Union:    "rows.*.cells.*.config.text_color.type",
@@ -69,10 +63,46 @@ var Links = []imex.Link{
 		Variants: []string{"button", "switch", "setpoint", "select"},
 	},
 	{
+		Path:     "rows.*.cells.*.config.fill_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.config.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
 		Path:     "rows.*.cells.*.config.state_channel",
 		Type:     "channel",
 		Union:    "rows.*.cells.*.config.variant",
 		Variants: []string{"switch", "setpoint", "select"},
+	},
+	{
+		Path:     "rows.*.cells.*.fill_color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.fill_color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.top.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.top.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.right.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.right.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.bottom.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.bottom.color.type",
+		Variants: []string{"named"},
+	},
+	{
+		Path:     "rows.*.cells.*.borders.left.color.key",
+		Type:     "color",
+		Union:    "rows.*.cells.*.borders.left.color.type",
+		Variants: []string{"named"},
 	},
 }
 

@@ -38,6 +38,7 @@ var EnumerationLadder = imex.Ladder[Enumeration]{
 			Union:    "entries.*.color.type",
 			Variants: []string{"named"},
 		},
+		{Path: "project", Type: "project"},
 	},
 	Decode: decodeEnumeration,
 }
