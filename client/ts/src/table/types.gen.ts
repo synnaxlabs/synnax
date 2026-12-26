@@ -147,8 +147,8 @@ const readoutCellConfigZSchema = vis.readoutConfigZ.extend({
   /** level is the typography level of the displayed content. */
   level: text.levelZ.default("h5"),
   /**
-   * location is where the cell places its content. Absent places it in the center, or
-   * at the left center beside a visible sparkline.
+   * location is where the cell places a number beside a visible sparkline. Absent
+   * places it at the left center. A cell with no sparkline centers its content.
    */
   location: zod.nullToUndefined(spatial.locationXYZ),
   /**

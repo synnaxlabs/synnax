@@ -213,8 +213,7 @@ var _ = Describe("Cutover location", func() {
 			k := as[auth.APIKeyHeaderAuth](moved(ctx).Auth.Variant)
 			Expect(k.Header).To(Equal("Authorization"))
 			value := string(MustSucceed(secretSvc.Reveal(ctx, db, k.Key))[k.Key])
-			encoded, ok := strings.CutPrefix(value, "Basic ")
-			Expect(ok).To(BeTrue())
+			encoded := MustBeOK(strings.CutPrefix(value, "Basic "))
 			Expect(string(MustSucceed(base64.StdEncoding.DecodeString(encoded)))).
 				To(Equal(sent))
 			Expect(reports(ctx)).To(And(

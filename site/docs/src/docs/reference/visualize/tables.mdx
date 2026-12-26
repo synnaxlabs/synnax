@@ -49,6 +49,9 @@ find, rename, or delete tables from a Python or TypeScript script, see
 Use the control below the table to add rows, and the control to its right to add
 columns. Enter how many to add, from 1 to 100, then click <Icon.Add />.
 
+A new row or column takes the size, the cell types, the fills, and the borders of the
+one beside it. Its cells have no text and no channel.
+
 Right-click a cell to select **Add row above**, **Add row below**, **Add column left**,
 **Add column right**, or to delete its row or column. While editing is on, an indicator
 shows above each column, with its letter, and beside each row, with its number. To
@@ -127,8 +130,7 @@ colors, select the cell and use the component toolbar. See [text cells](#text-ce
 **None** hides every line of the selected cells, gridlines included.
 
 Two cells share the edge between them, so a new line replaces the one that was there.
-Deleting the content of a cell or changing its type keeps its fill and borders. A new
-row or column copies them from the one beside it.
+Deleting the content of a cell or changing its type keeps its fill and borders.
 
 To choose when the gray gridlines show, click the empty space around the table, then set
 **Gridlines** to **Always**, **While editing**, or **Never**. A gridline does not show

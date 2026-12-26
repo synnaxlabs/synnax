@@ -10,5 +10,7 @@ section: minor
 - Automatic text in table cells and schematic readouts turns light or dark to suit the
   fill behind it, so a dark header or a bright warning color stays easy to read. A color
   that you picked does not change.
+- A new row or column of a table takes the size, the cell types, the fills, and the
+  borders of the one beside it, so a table grows in the style that you gave it.
 - Gridlines no longer show beside a filled cell in a table. To show a line there, draw a
   border.

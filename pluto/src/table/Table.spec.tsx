@@ -20,6 +20,7 @@ import type { z } from "zod";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
+import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -644,6 +645,12 @@ describe("Table", () => {
       expect(rows.map(({ cells }) => drawn(cells[0]))).toEqual([{ bottom: THICK }, {}]);
     });
 
+    it("should leave the line beside a lone column in place", async () => {
+      const { add } = await renderGrid([[{ ...HEADER, borders: { right: THICK } }]]);
+      const { rows } = await add("col");
+      expect(rows[0].cells.map(drawn)).toEqual([{ right: THICK }, {}]);
+    });
+
     it("should repaint a cell when its named fill changes", async () => {
       const named = await client.colors.create({ name: id.create(), light: "#123456" });
       const { container } = await renderGrid([
@@ -749,6 +756,50 @@ describe("Table", () => {
         undefined,
         corner("bottomRight"),
       ]);
+    });
+  });
+
+  describe("renders", () => {
+    const INDICES = [0, 1, 2];
+
+    // The table hides its indicators, so all four of its corners are round. Returns the
+    // keys of the cells that render for each new set of props.
+    const renderCounted = async (props: Partial<Table.TableProps>) => {
+      const project = await client.projects.create({ name: "renders" });
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "renders_table",
+        rows: INDICES.map((y) => ({
+          size: ROW_SIZE,
+          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant: "text" } })),
+        })),
+        columns: INDICES.map(() => ({ size: COL_SIZE })),
+      });
+      await loadTable(wrapper, tableKey);
+      const cell = vi.spyOn(Cell.REGISTRY.text, "Cell");
+      const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
+      const element = (props: Partial<Table.TableProps>): ReactElement => (
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table visible showIndicators={false} {...props} />
+        </Table.Suspended>
+      );
+      const { rerender } = render(element(props), { wrapper });
+      await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      return (next: Partial<Table.TableProps>): string[] => {
+        cell.mockClear();
+        rerender(element(next));
+        return rendered();
+      };
+    };
+
+    it("should render only the cells that the selection takes or leaves", async () => {
+      const rerender = await renderCounted({ selected: ["11"] });
+      expect(rerender({ selected: ["12"] })).toEqual(["11", "12"]);
+    });
+
+    it("should render no cell when the table moves in its container", async () => {
+      const rerender = await renderCounted({ centered: false });
+      expect(rerender({ centered: true })).toEqual([]);
     });
   });
 
@@ -916,6 +967,24 @@ describe("Table", () => {
       expect(frameEl()?.classList).not.toContain("pluto-table-frame--moving");
       expect(transformOf("[id='00']")).toEqual("");
       expect(c.container.querySelector(".pluto-table-frame__move-source")).toBeNull();
+    });
+
+    it("should slide the lines of a row to preview where it lands", async () => {
+      const tableKey = await createGrid();
+      const path = ["rows", "r0", "cells", "00", "borders", "top"];
+      const value = table.lineZ.parse({ width: 4 });
+      await client.tables.dispatch(tableKey, [
+        table.resizeRow({ key: "r1", size: 50 }),
+        { type: "set", set: { path, value, guards: [] } },
+      ]);
+      const c = await renderGrid(tableKey, true);
+      const lineY = (): string | null | undefined =>
+        c.container.querySelector("line[stroke-width='4']")?.getAttribute("y1");
+      // An outer line sits inside the table. An inner one is centered on its edge.
+      expect(lineY()).toBe("2");
+      press(c.getByText("1"), { x: 5, y: 60 });
+      await frame();
+      expect(lineY()).toBe("50");
     });
 
     it("should hold the landing while the pressed indicator slides", async () => {

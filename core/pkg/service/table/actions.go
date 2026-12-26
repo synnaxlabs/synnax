@@ -243,8 +243,7 @@ func cellPositions(rows []Row) map[string]cellPos {
 }
 
 // Handle replaces the config of the cell with the key p.Cell.Key, and keeps its fill
-// and
-// borders. No-op if no row holds a cell with that key.
+// and borders. No-op if no row holds a cell with that key.
 func (p SetCellPayload) Handle(state Table) (Table, error) {
 	pos, ok := cellPositions(state.Rows)[p.Cell.Key]
 	if !ok {

@@ -63,14 +63,17 @@ export const Overlay = ({
       strokeWidth: stroke.width,
     };
   };
-  const renderSegment = ({ stroke, direction, outer, center, start, end }: Segment) => {
+  const renderSegment = (
+    { stroke, direction, outer, center, start, end }: Segment,
+    i: number,
+  ) => {
     const ends =
       direction === "x"
         ? { x1: start, x2: end, y1: center, y2: center }
         : { x1: center, x2: center, y1: start, y2: end };
     return (
       <line
-        key={`${direction}-${center}-${start}`}
+        key={i}
         {...ends}
         {...propsOf(stroke, outer)}
         strokeDasharray={dashes(stroke)}

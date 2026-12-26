@@ -149,7 +149,7 @@ export const clearContent = (config: Config): Config => {
         sparkline: { ...config.sparkline, channels: [] },
       };
     case "button":
-      return { ...config, commandChannel: 0 };
+      return { ...config, commandChannel: 0, label: "" };
     default:
       return { ...config, commandChannel: 0, stateChannel: 0 };
   }

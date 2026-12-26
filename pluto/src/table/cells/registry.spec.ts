@@ -35,6 +35,7 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
   button: parse({
     variant: "button",
     commandChannel: 6,
+    label: "Vent",
     onClickDelay: 9,
     fillColor: RED,
   }),
@@ -114,6 +115,14 @@ describe("Cell.changeConfig", () => {
 describe("Cell.clearContent", () => {
   it("should empty the text of a text cell and keep its style", () => {
     expect(Cell.clearContent(CONFIGS.text)).toEqual({ ...CONFIGS.text, value: "" });
+  });
+
+  it("should empty the label of a button and keep its settings", () => {
+    expect(Cell.clearContent(CONFIGS.button)).toEqual({
+      ...CONFIGS.button,
+      commandChannel: 0,
+      label: "",
+    });
   });
 
   it.each(VARIANTS)("should keep a %s valid, with no channel", (variant) => {
