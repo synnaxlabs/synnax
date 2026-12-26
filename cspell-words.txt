@@ -25,6 +25,7 @@ apicertificate
 apichannel
 apicolor
 apicontrol
+apicontroller
 apidevice
 apienumeration
 apiframer
@@ -87,6 +88,7 @@ automations
 autosequence
 aveva
 azerty
+backplane
 backticked
 badc
 basex
@@ -171,6 +173,7 @@ colorv
 configdc
 configlegacy
 confluencetestutil
+controllerpb
 copyrightignore
 coverprofile
 cppjson
@@ -352,10 +355,12 @@ gridlines
 groupv
 groupversions
 grpcauth
+grpccontroller
 grpcdevice
 grpcenumeration
 grpcframer
 grpcicd
+grpclogixcontroller
 grpcserver
 grpcstatus
 größe
@@ -462,8 +467,12 @@ llvmpipe
 loadgen
 localappdata
 localsubnet
+logix
+logixcontroller
+logixcontrollerversions
 logtext
 lookback
+lreal
 lsan
 lvclass
 lvdt
@@ -602,6 +611,7 @@ pingv
 pirani
 piwheels
 pjdotson
+plctag
 plottable
 plugindomain
 pointee
@@ -674,6 +684,7 @@ retargets
 rigetti
 rngs
 rnode
+rockwellautomation
 rodata
 roleversions
 rotameter
@@ -766,6 +777,7 @@ superproject
 svcarc
 svcauth
 svcchannel
+svccontroller
 svcdevice
 svcframer
 svclayer
@@ -844,9 +856,11 @@ txitem
 typeless
 typeutil
 typev
+udint
 udpsocket
 ufeff
 uform
+ulint
 unacked
 unactivated
 unaries
@@ -913,6 +927,7 @@ usbmodem
 userns
 userv
 userversions
+usint
 uuidjson
 uuidt
 valtype
