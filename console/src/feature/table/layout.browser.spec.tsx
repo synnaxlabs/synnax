@@ -17,8 +17,8 @@ import { Table } from "@/feature/table";
 import {
   client,
   createPreloadedState,
-  getHeaderRow,
   getScrollRegion,
+  getTopRow,
   preloadTab,
   renderTable,
   STUB_REGISTRY,
@@ -58,32 +58,51 @@ const hitAt = (el: Element): Element => {
 
 await preloadTab();
 
-describe("Table tab column headers", () => {
+describe("Table tab view toolbar", () => {
+  const LETTERS = { editable: false, indicatorsVisible: true };
+  const NO_LETTERS = { editable: false, indicatorsVisible: false };
+  // A centered table reaches the toolbar only when its rows overflow the page.
   it.each([
-    { name: "while editing", editable: true, left: 0 },
-    { name: "while editing, after a scroll", editable: true, left: 1000 },
-    { name: "in read-only mode", editable: false, left: 0 },
-    { name: "in read-only mode, after a scroll", editable: false, left: 1000 },
-  ])("stay on top below the view toolbar $name", async ({ editable, left }) => {
+    { name: "the letters while editing", state: { editable: true }, left: 0 },
+    {
+      name: "the letters while editing, after a scroll",
+      state: { editable: true },
+      left: 1000,
+    },
+    { name: "the letters in read-only mode", state: LETTERS, left: 0 },
+    {
+      name: "the letters in read-only mode, after a scroll",
+      state: LETTERS,
+      left: 1000,
+    },
+    { name: "the cells with the letters hidden", state: NO_LETTERS, left: 0 },
+    {
+      name: "the cells with the letters hidden, after a scroll",
+      state: NO_LETTERS,
+      left: 1000,
+    },
+  ])("does not cover $name", async ({ state, left }) => {
     await resizePage(1440, 900);
     await renderTable(Pane, {
-      table: createTextGrid(3, 101),
-      preloadedState: (key) => createPreloadedState(key, { editable }),
+      table: createTextGrid(60, 101),
+      preloadedState: (key) => createPreloadedState(key, state),
       additionalRegistry: STUB_REGISTRY,
     });
     await screen.findByRole("button", {
-      name: editable ? "Disable editing" : "Enable editing",
+      name: state.editable ? "Disable editing" : "Enable editing",
     });
+    // "A" is the letter of the first column.
+    expect(screen.queryAllByText("A")).toHaveLength(state === NO_LETTERS ? 0 : 1);
     const region = getScrollRegion();
     region.scrollTo(left, 0);
     expect(region.scrollLeft).toBe(left);
-    const headers = getHeaderRow();
-    const { top, height } = headers.getBoundingClientRect();
+    const row = getTopRow();
+    const { top, height } = row.getBoundingClientRect();
     const buttons = within(screen.getByRole("toolbar")).getAllByRole("button");
     buttons.forEach((button) => {
       const { left, width } = button.getBoundingClientRect();
       const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-      expect(headers.contains(hit)).toBe(true);
+      expect(row.contains(hit)).toBe(true);
     });
   });
 });
@@ -92,6 +111,8 @@ describe("Table tab add controls", () => {
   const renderGrid = async (rows: number, columns: number): Promise<string> => {
     const { key } = await renderTable(Pane, {
       table: createTextGrid(rows, columns),
+      // Puts a table with few rows beside the toolbar, which the center is far from.
+      preloadedState: (key) => createPreloadedState(key, { position: "top_left" }),
       additionalRegistry: STUB_REGISTRY,
     });
     // Both resolve a permission query, so the view controls hold every button.

@@ -100,9 +100,9 @@ export const configOf = (t: table.Table, key: string): table.CellConfig | undefi
 export const getScrollRegion = (): HTMLElement =>
   getBySelector(document, ".pluto-table-surface__scroll");
 
-/** @returns the row of column headers of the mounted table. */
-export const getHeaderRow = (): HTMLElement =>
-  getBySelector(document, ".pluto-table__col-resizer");
+/** @returns the top row of the mounted table: the letters, or the first cells. */
+export const getTopRow = (): HTMLElement =>
+  getBySelector(document, ".pluto-table__row");
 
 export const createPreloadedState = (
   key: string,
