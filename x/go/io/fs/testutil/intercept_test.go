@@ -39,7 +39,10 @@ type closeFile struct {
 
 func (f *closeFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	return &closeFile{File: file, fs: f}, err
+	if err != nil {
+		return nil, err
+	}
+	return &closeFile{File: file, fs: f}, nil
 }
 
 func (f *closeFile) Close() error {

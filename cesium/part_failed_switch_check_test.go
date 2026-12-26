@@ -46,72 +46,85 @@ type partFailStep struct {
 	stays bool
 }
 
-// do returns the rule that fails the calls of s on the files in the root of a DB,
-// before the call reaches the disk. One switch writes the files with a suffix at a
-// time, so the last write tells whether the next sync is that of the header.
-func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
-	var (
-		mu      sync.Mutex
-		header  bool
-		created string
-	)
-	// fault returns the error of c, or nil when c passes.
-	fault := func(c *fstestutil.Call) error {
-		mu.Lock()
-		defer mu.Unlock()
-		var call string
-		switch c.Op {
-		case fstestutil.OpOpen:
-			call = "read"
-			if c.Flag&os.O_CREATE != 0 {
-				call = "open"
-				if s.call == "directory sync" {
-					created = c.Path
-				}
-			}
-		case fstestutil.OpWriteAt:
-			call, header = "body write", c.Offset == 0
-			if header {
-				call = "header write"
-			}
-		case fstestutil.OpSync:
-			call = "body sync"
-			if header {
-				call = "header sync"
-			}
-		case fstestutil.OpRemove:
-			// A removal of no file does no work.
-			if exists, err := disk.Exists(c.Path); s.stays && (exists || err != nil) {
-				call = s.call
-			}
-		case fstestutil.OpSyncDir:
-			// The entry of the created file fails to sync until the sync after its
-			// removal.
-			if created == "" || c.Path != "." {
-				return nil
-			}
-			exists, err := disk.Exists(created)
-			if !exists {
-				created = ""
-			}
-			return errors.Join(errPartFail, err)
-		case fstestutil.OpRead, fstestutil.OpReadAt, fstestutil.OpWrite,
-			fstestutil.OpSub, fstestutil.OpRename, fstestutil.OpTruncate:
-		default:
+// partFailRule fails the calls of step on the files in the root of disk, before the
+// call reaches the disk.
+type partFailRule struct {
+	step partFailStep
+	disk xfs.FS
+	mu   sync.Mutex
+	// header and created are guarded by mu. header is true when the last write was that
+	// of a header: one switch writes the files with a suffix at a time, so it tells
+	// whether the next sync is that of the header. created is the file of step whose
+	// directory entry no sync covered yet.
+	header  bool
+	created string
+}
+
+func (r *partFailRule) do(c *fstestutil.Call, next func() error) error {
+	var err error
+	if c.Op == fstestutil.OpSyncDir {
+		err = r.syncDir(c.Path)
+	} else if strings.HasSuffix(c.Path, r.step.suffix) && r.name(c) == r.step.call {
+		err = errPartFail
+	}
+	if err != nil {
+		return err
+	}
+	return next()
+}
+
+// name returns the name that a step gives c, or "" for a call that no step names.
+func (r *partFailRule) name(c *fstestutil.Call) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch c.Op {
+	case fstestutil.OpOpen:
+		if c.Flag&os.O_CREATE == 0 {
+			return "read"
 		}
-		if call == s.call {
-			return errPartFail
+		if r.step.call == "directory sync" {
+			r.created = c.Path
 		}
+		return "open"
+	case fstestutil.OpWriteAt:
+		r.header = c.Offset == 0
+		return r.part("write")
+	case fstestutil.OpSync:
+		return r.part("sync")
+	case fstestutil.OpRemove:
+		// A removal of no file does no work.
+		if exists, err := r.disk.Exists(
+			c.Path,
+		); r.step.stays &&
+			(exists || err != nil) {
+			return r.step.call
+		}
+	case fstestutil.OpRead, fstestutil.OpReadAt, fstestutil.OpWrite, fstestutil.OpSub,
+		fstestutil.OpRename, fstestutil.OpTruncate, fstestutil.OpSyncDir:
+	default:
+	}
+	return ""
+}
+
+func (r *partFailRule) part(call string) string {
+	if r.header {
+		return "header " + call
+	}
+	return "body " + call
+}
+
+// syncDir fails from the open of a file of the step until the sync after its removal.
+func (r *partFailRule) syncDir(name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.created == "" || name != "." {
 		return nil
 	}
-	return func(c *fstestutil.Call, next func() error) error {
-		if c.Op == fstestutil.OpSyncDir || strings.HasSuffix(c.Path, s.suffix) {
-			if err := fault(c); err != nil {
-				return err
-			}
-		}
-		return next()
+	exists, err := r.disk.Exists(r.created)
+	if !exists {
+		r.created = ""
 	}
+	return errors.Join(errPartFail, err)
 }
 
 // inRoot matches each call on the root of a DB or on a file in it.
@@ -286,7 +299,7 @@ type partFailRun struct {
 // hit of the rule, so the caller waits for the failure.
 func (r *partFailRun) arm() {
 	GinkgoHelper()
-	r.armed = r.fs.Add(inRoot, r.step.do(r.disk))
+	r.armed = r.fs.Add(inRoot, (&partFailRule{step: r.step, disk: r.disk}).do)
 }
 
 func (r *partFailRun) event(e string) {
