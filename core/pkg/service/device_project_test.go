@@ -892,18 +892,13 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			held, first := newModule(nil, &stand3), newModule(nil, &stand4)
 			second := newModule(nil, &stand4)
 			second.Name = name + " B"
-			var c chassis.Key
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				c = newChassis(ctx, tx, nil)
-				first.Chassis, second.Chassis = &c, &c
-				w := layer.NI.Devices.NewWriter(tx)
-				for _, d := range []*ni.Device{&held, &first, &second} {
-					if err := w.Create(ctx, d); err != nil {
-						return err
-					}
-				}
-				return nil
-			})).To(Succeed())
+			c := newChassis(ctx, tx, nil)
+			first.Chassis, second.Chassis = &c, &c
+			w := layer.NI.Devices.NewWriter(tx)
+			for _, d := range []*ni.Device{&held, &first, &second} {
+				Expect(w.Create(ctx, d)).To(Succeed())
+			}
+			Expect(tx.Commit(ctx)).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.NI.Chassis.NewWriter(tx).Apply(
 					ctx, c, chassis.NewSetAction(chassis.SetPayload{

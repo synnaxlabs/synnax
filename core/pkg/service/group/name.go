@@ -120,9 +120,8 @@ func (r Rename) String() string {
 // NumberDuplicates gives a free name, as Create does, to each stored entry whose name
 // another entry holds at its place, and returns the renames. An entry of builtins keeps
 // the name, or else the Core-wide entry, or else the entry with the lowest key. An
-// entry
-// whose name another table of the space of Index holds gives it up, so the last table
-// that numbers its duplicates keeps the name.
+// entry whose name another table of the space of Index holds gives it up, so the last
+// table that numbers its duplicates keeps the name.
 func (t NamedTable[K, E]) NumberDuplicates(
 	ctx context.Context,
 	tx gorp.Tx,
