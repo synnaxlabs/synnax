@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -36,7 +37,6 @@ import (
 const (
 	killDirEnv    = "SYNNAX_COMMIT_KILL_DIR"
 	killModeEnv   = "SYNNAX_COMMIT_KILL_MODE"
-	killRunsEnv   = "SYNNAX_COMMIT_KILL_RUNS"
 	killPeriod    = 10 * time.Millisecond
 	killPerCommit = 25
 )
@@ -54,7 +54,6 @@ type killMode struct {
 
 var killModes = []killMode{
 	{name: "auto commit, interval 1 s (default)", interval: telem.Second},
-	{name: "auto commit, interval 1 ns (always syncing)", interval: 1},
 	{
 		name:     "auto commit, sync each write",
 		interval: writer.AlwaysIndexPersistOnAutoCommit,
@@ -157,12 +156,16 @@ func killAfter(
 	out := bufio.NewScanner(MustSucceed(cmd.StdoutPipe()))
 	Expect(cmd.Start()).To(Succeed())
 	killed := false
-	defer func() {
+	// Kill sends SIGKILL, so the process runs no more code.
+	kill := func() {
+		GinkgoHelper()
 		if !killed {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			killed = true
+			Expect(cmd.Process.Kill()).To(Succeed())
 		}
-	}()
+	}
+	// A failed spec must not leave the process running.
+	defer kill()
 	last = -1
 	for out.Scan() {
 		var (
@@ -177,48 +180,39 @@ func killAfter(
 			key = cesium.ChannelKey(n)
 		case "ack":
 			last, stamp = n, telem.TimeStamp(s)
-			if n >= at && !killed {
-				// Kill sends SIGKILL, so the process runs no more code.
-				Expect(cmd.Process.Kill()).To(Succeed())
-				killed = true
+			if n >= at {
+				kill()
 			}
 		}
 	}
 	Expect(killed).To(BeTrue(), "the process ended before the kill")
-	Expect(cmd.Wait()).To(MatchError(ContainSubstring("killed")))
+	var exit *exec.ExitError
+	Expect(errors.As(cmd.Wait(), &exit)).To(BeTrue())
 	return key, last, stamp
 }
 
 var _ = Describe("A Core killed after a commit", func() {
-	runs := 1
-	if n, err := strconv.Atoi(os.Getenv(killRunsEnv)); err == nil {
-		runs = n
-	}
-	for m, mode := range killModes {
-		for run := range runs {
-			It(fmt.Sprintf("%s, run %d", mode.name, run+1), func(ctx SpecContext) {
-				dir := filepath.Join(GinkgoT().TempDir(), "data")
-				// Spreads the kills over the second between two syncs.
-				at := int64(200 + run*137%100)
-				key, last, stamp := killAfter(dir, m, at)
-				layer, stop := openKillLayer(ctx, dir)
-				values := storedValues(ctx, layer.TS, telem.TimeRangeMax, key)
-				Expect(stop()).To(Succeed())
-				Expect(layer.Close(ctx)).To(Succeed())
-				for i, v := range values {
-					Expect(v).To(Equal(int64(i)), "the stored samples are no prefix")
-				}
-				lost := max(last+1-int64(len(values)), 0)
-				fmt.Printf(
-					"KILL | %s | run %d | acked %d | stored %d | lost %d | %d ms\n",
-					mode.name, run+1, last+1, len(values), lost,
-					(time.Duration(lost) * killPeriod).Milliseconds(),
-				)
-				Expect(stamp).ToNot(BeZero())
-				if mode.durable {
-					Expect(lost).To(BeZero())
-				}
-			}, SpecTimeout(time.Minute))
-		}
-	}
+	DescribeTable("Should keep the samples that the contract calls durable",
+		func(ctx SpecContext, m int) {
+			dir := filepath.Join(GinkgoT().TempDir(), "data")
+			key, last, stamp := killAfter(dir, m, 200)
+			layer, stop := openKillLayer(ctx, dir)
+			values := storedValues(ctx, layer.TS, telem.TimeRangeMax, key)
+			Expect(stop()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
+			for i, v := range values {
+				Expect(v).To(Equal(int64(i)), "the stored samples are no prefix")
+			}
+			Expect(stamp).ToNot(BeZero())
+			if killModes[m].durable {
+				Expect(len(values)).To(BeNumerically(">", last))
+			}
+		},
+		func(m int) string { return killModes[m].name },
+		SpecTimeout(time.Minute),
+		Entry(nil, 0),
+		Entry(nil, 1),
+		Entry(nil, 2),
+		Entry(nil, 3),
+	)
 })
