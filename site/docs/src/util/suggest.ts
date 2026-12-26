@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { normalizeRoute } from "@/util/route";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 
 // The lowest score of a likely match: a typing error or a moved page scores above it,
 // an unrelated route below it.

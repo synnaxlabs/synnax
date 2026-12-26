@@ -16,13 +16,13 @@ import Article from "@/components/article/Article.astro";
 import Contact from "@/components/blog/Contact.astro";
 import Cover from "@/components/blog/Cover.astro";
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
-import still from "@/components/hero/stills/console/visualize/hero.json";
-import Image from "@/components/media/Image.astro";
-import OnThisPage from "@/components/nav/OnThisPage.astro";
-import OutlineBar from "@/components/nav/OutlineBar.astro";
+import still from "@synnaxlabs/site-common/hero/stills/console/visualize/hero.json";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import OnThisPage from "@synnaxlabs/site-common/outline/OnThisPage.astro";
+import OutlineBar from "@synnaxlabs/site-common/outline/OutlineBar.astro";
 import Root from "@/layouts/Root.astro";
-import { type Entry, outlined } from "@/util/outline";
-import { normalizeRoute } from "@/util/route";
+import { type Entry, outlined } from "@synnaxlabs/site-common/util/outline";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 
 interface Props {
     frontmatter: CollectionEntry<"blog">["data"] & { outline?: Record<string, Entry> };
@@ -125,7 +125,7 @@ const posting = {
                 </aside>
             )}
         </Article>
-        <OnThisPage headings={shown} outline={frontmatter.outline} hideFeedback>
+        <OnThisPage headings={shown} outline={frontmatter.outline}>
             <Contact location="blog_outline" />
             <div class="blog-human-note">
                 All of our blog posts were written and edited carefully by humans

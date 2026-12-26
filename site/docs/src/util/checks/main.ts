@@ -18,6 +18,7 @@
 //   pnpm check-site --strict                       fail on a broken external link
 
 import { image } from "@synnaxlabs/site-common/image";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 import { map } from "@synnaxlabs/x";
 import { preview } from "astro";
 import { inferRemoteSize } from "astro/assets/utils";
@@ -35,7 +36,6 @@ import { nav } from "@/util/checks/nav";
 import { notes } from "@/util/checks/notes";
 import { sizes } from "@/util/checks/sizes";
 import { tabs } from "@/util/checks/tabs";
-import { normalizeRoute } from "@/util/route";
 
 const PORT = 4399;
 // A trailing slash would defeat the fetcher's prefix-matched localhost bypass.

@@ -9,15 +9,15 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
+import { fromPage } from "@synnaxlabs/site-common/util/markdown";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import Blog from "@/layouts/Blog.astro";
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
-import { fromPage } from "@/util/markdown";
 import { type Release, Releases } from "@/util/releases";
 
 const RELEASES: Release[] = [

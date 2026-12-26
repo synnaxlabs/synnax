@@ -10,6 +10,7 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
+import { elements } from "@synnaxlabs/site-common/testutil/hast";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import { readFileSync } from "fs";
 import { fromHtml } from "hast-util-from-html";
@@ -22,7 +23,6 @@ import HmiTile from "@/components/blog/HmiTile.astro";
 import LabJackTile from "@/components/blog/LabJackTile.astro";
 import OneBillionRowsTile from "@/components/blog/OneBillionRowsTile.astro";
 import RigettiTile from "@/components/blog/RigettiTile.astro";
-import { elements } from "@/testutil/hast";
 
 const TILES = {
   ArcTile,

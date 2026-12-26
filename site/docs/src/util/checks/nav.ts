@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
 import type { Check } from "@/util/checks/check";
 import { docFiles, enumerateRoutes, navRefs, toRoute } from "@/util/checks/crawl";
-import { normalizeRoute } from "@/util/route";
 
 const referencePages = (): string[] =>
   docFiles()

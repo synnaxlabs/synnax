@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements } from "@synnaxlabs/site-common/testutil/hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Reference from "@/layouts/Reference.astro";
 import { createContainer } from "@/testutil/container";
-import { elements } from "@/testutil/hast";
 
 const ROUTE = "/reference/channels/create";
 

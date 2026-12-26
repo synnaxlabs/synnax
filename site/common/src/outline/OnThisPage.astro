@@ -1,0 +1,75 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { ComponentProps } from "astro/types";
+import { Flex } from "@synnaxlabs/lyra/flex";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Text } from "@synnaxlabs/lyra/text";
+import Outline from "./Outline.astro";
+
+type Props = Omit<ComponentProps<typeof Outline>, "select">;
+
+const hasHeadings = Astro.props.headings.length > 0;
+---
+
+<Flex.Box el="nav" className="on-this-page" gap="medium">
+    {hasHeadings && (
+        <Flex.Box direction="y" gap={2} className="on-this-page__header">
+            <Text.Text level="small" weight={500} color={8}>
+                <Icon.Log />
+                On this page
+            </Text.Text>
+        </Flex.Box>
+    )}
+    {hasHeadings && (
+        <Flex.Box
+            direction="y"
+            gap={2}
+            className="on-this-page__content styled-scrollbar"
+        >
+            <Outline {...Astro.props}>
+                <slot name="pickers" slot="pickers" />
+            </Outline>
+        </Flex.Box>
+    )}
+    <slot />
+</Flex.Box>
+
+<style is:global>
+    nav.on-this-page {
+        position: sticky;
+        top: calc(var(--nav-height) + 7rem);
+        width: 235px;
+        align-self: flex-start;
+        max-height: calc(100vh - var(--nav-height) - 11rem);
+        margin-bottom: 10rem;
+
+        .on-this-page__header {
+            flex-shrink: 0;
+        }
+
+        .on-this-page__content {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden auto;
+            padding-top: 2rem;
+            padding-bottom: 2rem;
+            mask-image: linear-gradient(
+                to bottom,
+                transparent 0,
+                black 2rem,
+                black calc(100% - 2rem),
+                transparent 100%
+            );
+        }
+
+        flex-shrink: 0;
+    }
+</style>

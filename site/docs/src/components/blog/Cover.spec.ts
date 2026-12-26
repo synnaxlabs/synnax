@@ -9,6 +9,8 @@
 
 // @vitest-environment node
 
+import { CDN } from "@synnaxlabs/site-common/media/cdn";
+import { elements, text, withClass } from "@synnaxlabs/site-common/testutil/hast";
 import { stubImageSize } from "@synnaxlabs/site-common/testutil/image";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { ComponentProps } from "astro/types";
@@ -17,8 +19,6 @@ import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import Cover from "@/components/blog/Cover.astro";
-import { CDN } from "@/components/media/cdn";
-import { elements, text, withClass } from "@/testutil/hast";
 
 const PROPS: ComponentProps<typeof Cover> = {
   image: "blog/post/cover",

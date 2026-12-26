@@ -11,7 +11,7 @@
 import { Breadcrumb } from "@/components/article/Breadcrumb";
 import NextPrev from "@/components/article/NextPrev.astro";
 import { Edition } from "@/components/edition";
-import { InlineCode } from "@/components/text/InlineCode";
+import { InlineCode } from "@synnaxlabs/site-common/text/InlineCode";
 import { Text } from "@synnaxlabs/lyra/text";
 const {
     title,
@@ -111,10 +111,13 @@ const publishedLabel =
         }
 
         /* Held to the column, so a segment longer than the column fades at its end. */
-        & .lyra-breadcrumb {
+        & .docs-breadcrumb {
             max-width: 100%;
-            flex-wrap: wrap;
-            row-gap: 0.5rem;
+
+            & > * {
+                flex-wrap: wrap;
+                row-gap: 0.5rem;
+            }
 
             & a.lyra-text {
                 white-space: nowrap;

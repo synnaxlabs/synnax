@@ -10,13 +10,13 @@
 // @vitest-environment node
 
 import reactRenderer from "@astrojs/react/server.js";
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import NotFound from "@/components/layout/NotFound.astro";
-import { elements, text } from "@/testutil/hast";
 
 const render = async (path: string): Promise<(name: string) => Element[]> => {
   const container = await AstroContainer.create();

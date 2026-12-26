@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
+
 import type { Edition } from "@/components/edition";
-import { normalizeRoute } from "@/util/route";
 
 interface Base {
   name: string;

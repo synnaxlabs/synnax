@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { default as Block } from "@/components/code/Block.astro";
-export * from "@/components/code/codeUtil";
 export { default as Inline } from "@/components/code/Inline.astro";
 export { default as MoveCommand } from "@/components/code/MoveCommand.astro";
 export { default as VersionOutput } from "@/components/code/VersionOutput.astro";
+export { default as Block } from "@synnaxlabs/site-common/code/Block.astro";
+export * from "@synnaxlabs/site-common/code/codeUtil";

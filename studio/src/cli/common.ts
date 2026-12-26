@@ -20,10 +20,7 @@ export const OUT_ROOT = path.join(ROOT, "out");
 export const THEMES = ["light", "dark"] as const;
 
 /** VIDEOS is the docs site's file of the version and size of each uploaded video. */
-export const VIDEOS = path.resolve(
-  ROOT,
-  "../site/docs/src/components/media/videos.json",
-);
+export const VIDEOS = path.resolve(ROOT, "../site/common/src/media/videos.json");
 export const videosZ = z.record(
   z.string(),
   z.object({ version: z.string(), width: z.number(), height: z.number() }),

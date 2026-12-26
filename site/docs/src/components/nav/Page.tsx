@@ -15,12 +15,12 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import type { CSS } from "@synnaxlabs/lyra/css";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Text as DocsText } from "@synnaxlabs/site-common/text";
+import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
 import type { ReactElement } from "react";
 
 import { SECTION_ICONS } from "@/components/nav/icons";
 import { ancestry, type PageNavNode } from "@/components/nav/tree";
-import { Text as DocsText } from "@/components/text";
-import { normalizeRoute } from "@/util/route";
 
 const ITEM_CLASS = "lyra-tree__item lyra--margin lyra-list__item";
 const SELECTED_CLASS = "lyra--selected";

@@ -9,12 +9,12 @@
 
 // @vitest-environment node
 
+import { elements, text } from "@synnaxlabs/site-common/testutil/hast";
 import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it, vi } from "vitest";
 
 import { createContainer } from "@/testutil/container";
-import { elements, text } from "@/testutil/hast";
 import { resolve, ROOT, type Version } from "@/util/version";
 
 const TRAINS = ["0.61", "0.60"];

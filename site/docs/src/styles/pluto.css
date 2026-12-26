@@ -177,7 +177,7 @@ article table code {
 
 /* Let code chips follow the state colors of the item that holds them. */
 .lyra-tree code,
-.lyra-breadcrumb code,
+.docs-breadcrumb code,
 .on-this-page-item code {
     color: inherit;
     line-height: inherit;
@@ -185,7 +185,7 @@ article table code {
 }
 
 .lyra-tree code,
-.lyra-breadcrumb code {
+.docs-breadcrumb code {
     font-size: inherit;
 }
 
