@@ -13,7 +13,7 @@ import { id, uuid } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { Readout } from "@/vis/readout";
 
 const client = createTestClient();
@@ -46,8 +46,8 @@ describe("useKinds", () => {
     );
   });
 
-  it("should give a number or a name to readouts without a channel", async () => {
-    const wrapper = await createAsyncSynnaxWrapper({ client });
+  it("should give a number or a name to readouts without a channel", () => {
+    const wrapper = createSynnaxWrapper({ client: null });
     const { result } = renderHook(
       () =>
         Readout.useKinds([{ channel: 0 }, { channel: 0, enumeration: uuid.create() }]),
@@ -56,8 +56,8 @@ describe("useKinds", () => {
     expect(result.current).toEqual(["number", "name"]);
   });
 
-  it("should give no kinds for no readouts", async () => {
-    const wrapper = await createAsyncSynnaxWrapper({ client });
+  it("should give no kinds for no readouts", () => {
+    const wrapper = createSynnaxWrapper({ client: null });
     const { result } = renderHook(() => Readout.useKinds([]), { wrapper });
     expect(result.current).toEqual([]);
   });
