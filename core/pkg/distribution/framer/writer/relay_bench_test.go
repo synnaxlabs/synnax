@@ -37,8 +37,10 @@ import (
 type relayCase struct {
 	writers int
 	period  time.Duration
-	// commits makes each writer call Commit after each second of writes, as the live
-	// writer of the Driver does.
+	// commits makes each writer call Commit after each second of writes, about as the
+	// live writer of the Driver does. The Driver counts the second from its last
+	// Commit,
+	// so it falls less far behind when a Commit takes longer than that.
 	commits bool
 	// spread starts the writers at even steps over one second. They otherwise start at
 	// even steps over one period, so their commits come at once.

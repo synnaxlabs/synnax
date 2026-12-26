@@ -36,6 +36,12 @@ func (d *durations) add(took time.Duration) {
 	d.took = append(d.took, took)
 }
 
+func (d *durations) reset() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.took = nil
+}
+
 // report reports the p50, p99, and p100 of d.
 func (d *durations) report(b *testing.B, name string) {
 	b.Helper()
@@ -120,6 +126,9 @@ func benchmarkConcurrentSync(b *testing.B, writers int) {
 		wg      sync.WaitGroup
 		next    atomic.Int64
 	)
+	// The open of the DB and its writers syncs files too.
+	times.segment.reset()
+	times.log.reset()
 	b.ResetTimer()
 	for i, w := range ws {
 		wg.Go(func() {
