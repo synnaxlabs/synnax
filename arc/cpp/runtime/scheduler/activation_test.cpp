@@ -608,6 +608,16 @@ TEST_F(ActivationPathTest, KeepsAFullStageAfterAResetOfAPartialOne) {
     }
 }
 
+/// @brief it should start the step that the path names again after a reset.
+TEST_F(ActivationPathTest, StartsTheStepAgainAfterAReset) {
+    const auto &second = mock("second_node");
+    const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
+    tick(*s);
+    s->reset();
+    tick(*s);
+    EXPECT_EQ(second.next_called, 2);
+}
+
 /// @brief it should start only the member at the end of a path of two keys.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberAtTheEndOfAPathOfTwoKeys) {
     const auto &idle = mock("idle_node");
