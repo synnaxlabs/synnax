@@ -216,10 +216,10 @@ func (db *DB) Clocks(
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	keys, clocks []ChannelKey,
-	tr telem.TimeRange,
+	timeRanges ...telem.TimeRange,
 ) error {
 	db.guard.check()
-	changes, err := db.deleteTimeRangeLog(ctx, keys, tr, clocks)
+	changes, err := db.deleteTimeRangesLog(ctx, keys, clocks, timeRanges)
 	for _, c := range changes {
 		db.historyChanges.Notify(ctx, c)
 	}

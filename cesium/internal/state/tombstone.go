@@ -138,14 +138,20 @@ func keptFrom(t *log.Tombstone) telem.TimeStamp {
 	return telem.TimeStamp(t.End)
 }
 
+// rangeOf returns the time range of t.
+func rangeOf(t *log.Tombstone) telem.TimeRange {
+	return telem.TimeRange{Start: telem.TimeStamp(t.Start), End: telem.TimeStamp(t.End)}
+}
+
 // ClockError refuses a Tombstone of a clock range in which a segment of another key
 // keeps a sample. It wraps ErrRefused.
 type ClockError struct {
 	// Clock is the key of the clock.
 	Clock uint32
 	// Key is the key that keeps a sample in the range of the clock.
-	Key         uint32
-	start, end  int64
+	Key uint32
+	// TimeRange is the range of the Tombstone.
+	TimeRange   telem.TimeRange
 	first, last telem.TimeStamp
 }
 
@@ -153,7 +159,13 @@ type ClockError struct {
 func (e ClockError) Error() string {
 	return fmt.Sprintf(
 		"tombstone of clock %d from %d to %d, which key %d uses from %d to %d: %v",
-		e.Clock, e.start, e.end, e.Key, e.first, e.last, ErrRefused,
+		e.Clock,
+		e.TimeRange.Start,
+		e.TimeRange.End,
+		e.Key,
+		e.first,
+		e.last,
+		ErrRefused,
 	)
 }
 
@@ -180,12 +192,11 @@ func (c *core) checkClock(
 		for _, p := range ptrs.All() {
 			if i, ok := hit(p, gone); ok {
 				return ClockError{
-					Clock: clock,
-					Key:   s.key,
-					start: gone[i].t.Start,
-					end:   gone[i].t.End,
-					first: p.First,
-					last:  p.Last,
+					Clock:     clock,
+					Key:       s.key,
+					TimeRange: rangeOf(gone[i].t),
+					first:     p.First,
+					last:      p.Last,
 				}
 			}
 		}
@@ -271,6 +282,7 @@ func checkCut(
 	stamp := telem.TimeStamp(cut.Stamp)
 	err := FallError{
 		Key:       key,
+		TimeRange: rangeOf(t),
 		side:      side,
 		offset:    cut.Offset,
 		alignment: telem.Alignment(cut.Alignment),
@@ -292,7 +304,9 @@ func checkCut(
 // ErrRefused.
 type FallError struct {
 	// Key is the key of the Tombstone of the cut.
-	Key         uint32
+	Key uint32
+	// TimeRange is the range of that Tombstone.
+	TimeRange   telem.TimeRange
 	side        string
 	offset      uint32
 	alignment   telem.Alignment

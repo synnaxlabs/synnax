@@ -10,7 +10,7 @@
 package cesium
 
 import (
-	"maps"
+	"slices"
 	"sort"
 
 	"github.com/samber/lo"
@@ -21,26 +21,26 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// beginDelete begins the delete of tr from keys and clocks in the state. It ends the
-// range of a key early where keepKeyframes asks for it, and leaves out a key with
+// beginDelete begins the delete of times from keys and clocks in the state. It ends the
+// times of a key early where keepKeyframes asks for it, and leaves out a key with
 // nothing left to delete. The caller holds a registered count, and ends the delete.
 func (e *engine) beginDelete(
 	rd *segment.Reader,
 	keys, clocks []ChannelKey,
 	drops uint64,
-	tr telem.TimeRange,
+	times []telem.TimeRange,
 ) (*state.Delete, error) {
-	ends := make(map[ChannelKey]telem.TimeStamp)
+	early := make(map[ChannelKey][]telem.TimeRange)
 	for {
-		d, err := e.state.BeginDeleteTo(keys, ends, drops, tr.Start, tr.End, clocks...)
+		d, err := e.state.BeginDeleteTimes(keys, early, drops, times, clocks...)
 		if err != nil {
 			return nil, err
 		}
-		earlier, err := e.keepKeyframes(rd, d)
+		ends, err := e.keepKeyframes(rd, d)
 		if err != nil {
 			return nil, errors.Join(err, d.Release())
 		}
-		if len(earlier) == 0 {
+		if len(ends) == 0 {
 			return d, nil
 		}
 		// The samples can change once the claim goes, so the claim of the earlier ends
@@ -48,22 +48,37 @@ func (e *engine) beginDelete(
 		if err = d.Release(); err != nil {
 			return nil, err
 		}
-		maps.Copy(ends, earlier)
+		for _, end := range ends {
+			if early[end.key] == nil {
+				early[end.key] = slices.Clone(times)
+			}
+			tr := &early[end.key][timeAfter(times, end.start)]
+			tr.End = max(tr.Start, end.stamp)
+		}
 		keys = lo.Reject(keys, func(key ChannelKey, _ int) bool {
-			end, ok := ends[key]
-			return ok && end <= tr.Start
+			own, ok := early[key]
+			return ok && lo.EveryBy(own, func(tr telem.TimeRange) bool {
+				return tr.Start == tr.End
+			})
 		})
 	}
 }
 
-// keepKeyframes returns an earlier end for the range of each key of d that would take
-// the keyframe of a sample that it leaves.
+// earlyEnd is an earlier end, stamp, for the time of a delete of key that starts at
+// start.
+type earlyEnd struct {
+	key          ChannelKey
+	start, stamp telem.TimeStamp
+}
+
+// keepKeyframes returns an earlier end for each time of a key of d that would take the
+// keyframe of a sample that d leaves.
 func (e *engine) keepKeyframes(
 	rd *segment.Reader,
 	d *state.Delete,
-) (map[ChannelKey]telem.TimeStamp, error) {
+) ([]earlyEnd, error) {
 	var (
-		earlier = make(map[ChannelKey]telem.TimeStamp)
+		earlier []earlyEnd
 		buf     []byte
 	)
 	for _, ends := range d.Ends {
@@ -73,36 +88,41 @@ func (e *engine) keepKeyframes(
 		if buf == nil {
 			buf = make([]byte, segment.BlockSize)
 		}
-		end, ok, err := e.keyframeEnd(rd, buf, ends, d.EndOf(ends.Key))
+		stamp, ok, err := e.keyframeEnd(rd, buf, ends, d.Times(ends.Key))
 		if err != nil {
 			return nil, channel.Wrap(ends.Key, err)
 		}
 		if ok {
-			earlier[ends.Key] = end
+			earlier = append(earlier, earlyEnd{ends.Key, ends.TimeRange.Start, stamp})
 		}
 	}
 	return earlier, nil
 }
 
-// keyframeEnd returns the stamp at which a delete of ends that runs to end must stop to
-// keep the keyframe of the first sample after it. When an earlier pointer holds that
-// keyframe, the stamp is the last one of that pointer, and the caller asks again from
-// there. It returns false when that sample is a keyframe, and when no keyframe leads to
-// it without a gap. buf is scratch space of a block.
+// keyframeEnd returns the stamp at which the delete of ends must stop to keep the
+// keyframe of the first sample after it. When an earlier pointer holds that keyframe,
+// the stamp is the last one of that pointer, and the caller asks again from there. It
+// returns false when that sample is a keyframe, when no keyframe leads to it without a
+// gap, and when it lies in one of times, the times of the delete. buf is scratch space
+// of a block.
 func (e *engine) keyframeEnd(
 	rd *segment.Reader,
 	buf []byte,
 	ends state.Ends,
-	end telem.TimeStamp,
+	times []telem.TimeRange,
 ) (_ telem.TimeStamp, ok bool, err error) {
 	next, k := ends.Next, 0
+	after := next.Pointer.First
 	var stamps *stampReader
-	if next.Pointer.First < end {
+	if after < ends.TimeRange.End {
 		stamps = e.openStamps(rd, next.Segment.Clock, next)
 		defer func() { err = errors.Join(err, stamps.close()) }()
-		if k, _, err = stamps.search(end, false); err != nil {
+		if k, after, err = stamps.search(ends.TimeRange.End, false); err != nil {
 			return 0, false, err
 		}
+	}
+	if i := timeAfter(times, after); i < len(times) && times[i].Start <= after {
+		return 0, false, nil
 	}
 	com, err := e.readCommitted(ends.Key, next.Segment)
 	if err != nil {
