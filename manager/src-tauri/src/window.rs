@@ -13,7 +13,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "window";
 const WIDTH: f64 = 420.0;
-const HEIGHT: f64 = 580.0;
+const HEIGHT: f64 = 600.0;
 
 /// Opens the window, or brings it to the front when it is open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
