@@ -200,8 +200,6 @@ export const useClipboard = ({
     pasted.forEach(({ config, fillColor, borders: lines }, i) => {
       const { x, y } = at[i];
       const target = rows[y].cells[x];
-      // A row can be short of cells.
-      if (target == null) return;
       const { key } = target;
       changes.push(
         table.setCell({ cell: { key, config } }),

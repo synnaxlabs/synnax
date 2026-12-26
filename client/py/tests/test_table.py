@@ -117,14 +117,28 @@ class TestClient:
 
     def test_dispatch(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should add a row to a table, then replace the config of a cell."""
-        t = client.tables.create(name="Edit", project=project.key)
+        t = client.tables.create(
+            table.Table(
+                name="Edit",
+                project=project.key,
+                columns=[table.Column(key="c", size=80)],
+            )
+        )
         cell = table.Cell(key="a", config=table.TextCellConfig(value="Before"))
         replaced = table.Cell(key="a", config=table.TextCellConfig(value="After"))
         client.tables.dispatch(
             t.key,
             [
                 table.add_row(
-                    table.AddRowPayload(index=0, key="r", size=40, cells=[cell])
+                    table.AddRowPayload(
+                        index=0,
+                        key="r",
+                        size=40,
+                        cells={"c": cell},
+                        cell_template=table.Cell(
+                            key="t", config=table.TextCellConfig()
+                        ),
+                    )
                 ),
                 table.set_cell(table.SetCellPayload(cell=replaced)),
             ],
