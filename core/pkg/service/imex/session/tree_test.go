@@ -29,6 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
@@ -260,16 +262,20 @@ var _ = Describe("Tree files", func() {
 			))
 		})
 
-		It("Should update a task and keep its rack", func(ctx SpecContext) {
+		It("Should update a task and keep what its file leaves out", func(
+			ctx SpecContext,
+		) {
 			r := rack.Rack{Name: "Stand"}
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Rack.NewWriter(tx).Create(ctx, &r)
 			})
 			t := task.Task{
-				Rack:   new(r.Key),
-				Name:   "Alerts",
-				Type:   "pagerduty_alert",
-				Config: msgpack.EncodedJSON{"routing_key": strings.Repeat("a", 32)},
+				Rack: new(r.Key),
+				Name: "Alerts",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{"alerts": []any{map[string]any{
+					"key": "trip", "status": "tank_status", "component": "tank",
+				}}},
 			}
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Task.NewWriter(tx).Create(ctx, &t)
@@ -277,7 +283,9 @@ var _ = Describe("Tree files", func() {
 			f := fileIn(
 				nil,
 				treeText(ctx, task.ResourceID(t.Key), func(b map[string]any) {
-					b["routing_key"] = strings.Repeat("b", 32)
+					alert := b["alerts"].([]any)[0].(map[string]any)
+					Expect(alert).ToNot(HaveKey("status"))
+					alert["component"] = "feed line"
 				}),
 			)
 			f.Options.Parent = resource.ID{}
@@ -288,8 +296,11 @@ var _ = Describe("Tree files", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(got.Rack).To(Equal(t.Rack))
 			Expect(got.Name).To(Equal(t.Name))
-			Expect(got.Config).
-				To(HaveKeyWithValue("routing_key", strings.Repeat("b", 32)))
+			Expect(got.Config["alerts"]).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("key", "trip"),
+				HaveKeyWithValue("status", "tank_status"),
+				HaveKeyWithValue("component", "feed line"),
+			)))
 			Expect(got.ConfigHash).ToNot(Equal(t.ConfigHash))
 		})
 	})
@@ -447,14 +458,14 @@ var _ = Describe("Tree files", func() {
 	) {
 		t := task.Task{
 			Name:   "Alerts",
-			Type:   "pagerduty_alert",
-			Config: msgpack.EncodedJSON{"routing_key": strings.Repeat("a", 32)},
+			Type:   pagerduty.AlertTaskType,
+			Config: msgpack.EncodedJSON{},
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			return l.Task.NewWriter(tx).Create(ctx, &t)
 		})
 		scan := task.Task{
-			Name: "Scan", Type: "opc_scan", Config: msgpack.EncodedJSON{},
+			Name: "Scan", Type: opcua.ScanTaskType, Config: msgpack.EncodedJSON{},
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			return l.Task.NewWriter(tx).Create(ctx, &scan)
