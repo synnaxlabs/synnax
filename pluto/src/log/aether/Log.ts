@@ -15,13 +15,15 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import {
   baselineY,
+  drawMatches,
   drawRows,
   drawScrollbar,
   drawSelection,
+  type Matches,
   type Paint,
   paletteOf,
 } from "@/log/aether/draw";
-import { formatsOf } from "@/log/aether/format";
+import { type Columns, formatsOf, searchedText } from "@/log/aether/format";
 import {
   type Anchors,
   anchorsOf,
@@ -52,7 +54,7 @@ import {
   type Scrollbar,
   topOf,
 } from "@/log/aether/layout";
-import { compile, searchZ } from "@/log/aether/search";
+import { compile, find, searchZ } from "@/log/aether/search";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
 import {
   type Filter,
@@ -151,6 +153,10 @@ interface InternalState extends Paint {
   handleError: status.ErrorHandler;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   formats: Lines["formats"];
+  // The name column each channel draws, which a search matches with the value.
+  names: Columns["names"];
+  // Matches the search everywhere in a value, or null when there is no valid search.
+  pattern: RegExp | null;
   // Display name per channel (alias if set, otherwise server name).
   displayNames: Record<string, string>;
   // Padding to align channel names to the same width in the log.
@@ -161,24 +167,28 @@ interface InternalState extends Paint {
   stopListeningRestore?: destructor.Destructor;
 }
 
-// Returns the filter of the source. An invalid regex filters nothing. A search matches
-// the name and value the log draws, so it holds the columns of each channel.
-const filterOf = ({
+// Returns the name column each channel draws, or none when the log hides the names.
+const nameColumnsOf = ({
   channels,
-  channelDataTypes,
   channelNames,
   channelNamesHidden,
-  search: { text, mode, filtered },
-}: z.infer<typeof logStateZ>): Filter => {
+}: z.infer<typeof logStateZ>): Columns["names"] => {
+  const names: Columns["names"] = {};
+  if (channelNamesHidden) return names;
+  const { displayNames, namePadding } = namesOf(channels, channelNames);
+  for (const [key, name] of Object.entries(displayNames))
+    names[key] = name + namePadding[key];
+  return names;
+};
+
+// Returns the filter of the source. An invalid regex filters nothing. A search matches
+// the name and value the log draws, so it holds the columns of each channel.
+const filterOf = (s: z.infer<typeof logStateZ>): Filter => {
+  const { text, mode, filtered } = s.search;
   const search = { text, mode };
   if (!filtered || compile(search) == null) return ZERO_FILTER;
-  const names: Record<string, string> = {};
-  if (!channelNamesHidden) {
-    const { displayNames, namePadding } = namesOf(channels, channelNames);
-    for (const [key, name] of Object.entries(displayNames))
-      names[key] = name + namePadding[key];
-  }
-  return { search, formats: formatsOf(channels, channelDataTypes), names };
+  const formats = formatsOf(s.channels, s.channelDataTypes);
+  return { search, formats, names: nameColumnsOf(s) };
 };
 
 // What one frame draws.
@@ -211,6 +221,7 @@ export class Log
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
+  private readonly matches = new WeakMap<LogEntry, Matches & { pattern: RegExp }>();
   // Whether a press drags the end of the selection.
   private dragging = false;
   // The entry of each row the last draw showed. Entries that streamed in after the draw
@@ -271,7 +282,12 @@ export class Log
     if (colorChanged || i.prefixColors == null)
       Object.assign(i, paletteOf(i.theme, i.textColor, s.channelColors));
     i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
+    i.matchColor = color.setOpacity(i.theme.colors.warning.z, 0.4);
+    const pattern = compile(s.search, "g");
+    // Keeps the pattern while the search holds, so its cached matches stay valid.
+    if (String(pattern) !== String(i.pattern)) i.pattern = pattern;
     i.formats = formatsOf(s.channels, s.channelDataTypes);
+    i.names = nameColumnsOf(s);
     if (
       s.channels !== prev.channels ||
       s.channelNames !== prev.channelNames ||
@@ -530,8 +546,22 @@ export class Log
     const canvas = paint.render[CANVAS];
     const selected = selectedOf(this.state);
     if (selected != null) drawSelection(canvas, lines, paint, rows, selected);
+    const { pattern } = paint;
+    if (pattern != null)
+      drawMatches(canvas, lines, paint, rows, (row) => this.matchesOf(row, pattern));
     drawRows(canvas, lines, paint, rows);
     if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
+  }
+
+  // Returns the matches of the pattern in the name and value of a row's entry.
+  private matchesOf({ entry }: Row, pattern: RegExp): Matches {
+    const key = this.entries[entry];
+    const text = searchedText(key, this.internal);
+    const held = this.matches.get(key);
+    if (held?.pattern === pattern && held.text === text) return held;
+    const matches = { pattern, text, spans: find(pattern, text) };
+    this.matches.set(key, matches);
+    return matches;
   }
 
   afterDraw({ rows, position }: Layout): void {
