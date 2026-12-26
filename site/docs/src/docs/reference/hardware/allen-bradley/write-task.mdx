@@ -48,15 +48,14 @@ task.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first. The task takes the data type of each
-channel.
+Python does not create channels. Create them first.
 
 ```python
 import synnax as sy
 from synnax import logix
 
 controller = client.logix.controllers.retrieve(name="Pump skid PLC")
-start_cmd = client.channels.create(name="pump_start_cmd", data_type=sy.DataType.UINT8)
+start_cmd = client.channels.create(name="pump_start_cmd", data_type=sy.DataType.BOOLEAN)
 
 task = logix.WriteTask(
     name="Pump control",
@@ -80,7 +79,7 @@ import { logix } from "@synnaxlabs/client";
 const controller = await client.logix.controllers.retrieve({ name: "Pump skid PLC" });
 const startCmd = await client.channels.create({
   name: "pump_start_cmd",
-  dataType: "uint8",
+  dataType: "boolean",
 });
 
 const task = await client.tasks.create({
@@ -89,9 +88,7 @@ const task = await client.tasks.create({
   type: "logix_write",
   config: logix.writeConfigZ.parse({
     device: controller.key,
-    channels: [
-      { tag: "Program:Main.Pump.Start", dataType: "uint8", cmdChannel: startCmd.key },
-    ],
+    channels: [{ tag: "Program:Main.Pump.Start", cmdChannel: startCmd.key }],
   }),
 });
 await task.start();
@@ -121,12 +118,12 @@ refuses does not stop the other commands.
 
 ## Channel options
 
-| Field         | Default     | Notes                                                                                           |
-| ------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `tag`         |             | The [name of the tag](/reference/hardware/allen-bradley/read-task#tag-names).                   |
-| `data_type`   | `"float32"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| `cmd_channel` |             | The key of the command channel.                                                                 |
-| `disabled`    | `false`     | Leaves the channel out of the task.                                                             |
+| Field         | Default     | Notes                                                                                                                                                                                                                 |
+| ------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tag`         |             | The [name of the tag](/reference/hardware/allen-bradley/read-task#tag-names).                                                                                                                                         |
+| `data_type`   | `"float32"` | The data type of the channel that the Console creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
+| `cmd_channel` |             | The key of the command channel.                                                                                                                                                                                       |
+| `disabled`    | `false`     | Leaves the channel out of the task.                                                                                                                                                                                   |
 
 <Divider.Divider x />
 

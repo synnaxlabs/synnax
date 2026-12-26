@@ -13,6 +13,34 @@ package logix
 
 import "github.com/synnaxlabs/synnax/pkg/service/logix/versions"
 
+// DataType is a data type that a tag can read into or take commands from.
+type DataType = versions.DataType
+
+const (
+	// DataTypeFloat64 is a 64-bit float.
+	DataTypeFloat64 DataType = versions.DataTypeFloat64
+	// DataTypeFloat32 is a 32-bit float.
+	DataTypeFloat32 DataType = versions.DataTypeFloat32
+	// DataTypeInt64 is a signed 64-bit integer.
+	DataTypeInt64 DataType = versions.DataTypeInt64
+	// DataTypeInt32 is a signed 32-bit integer.
+	DataTypeInt32 DataType = versions.DataTypeInt32
+	// DataTypeInt16 is a signed 16-bit integer.
+	DataTypeInt16 DataType = versions.DataTypeInt16
+	// DataTypeInt8 is a signed 8-bit integer.
+	DataTypeInt8 DataType = versions.DataTypeInt8
+	// DataTypeUint64 is an unsigned 64-bit integer.
+	DataTypeUint64 DataType = versions.DataTypeUint64
+	// DataTypeUint32 is an unsigned 32-bit integer.
+	DataTypeUint32 DataType = versions.DataTypeUint32
+	// DataTypeUint16 is an unsigned 16-bit integer.
+	DataTypeUint16 DataType = versions.DataTypeUint16
+	// DataTypeUint8 is an unsigned 8-bit integer.
+	DataTypeUint8 DataType = versions.DataTypeUint8
+	// DataTypeBoolean is a boolean in 8 bits.
+	DataTypeBoolean DataType = versions.DataTypeBoolean
+)
+
 // BaseChannel carries the fields every Logix channel shares.
 type BaseChannel = versions.BaseChannel
 

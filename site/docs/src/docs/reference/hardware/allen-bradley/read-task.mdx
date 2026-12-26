@@ -40,7 +40,7 @@ type of the channel. Pick a data type that holds every value of the tag:
 
 | Tag type              | Data type           |
 | --------------------- | ------------------- |
-| BOOL, or one bit      | `uint8`             |
+| BOOL, or one bit      | `boolean`           |
 | SINT, INT, DINT, LINT | `int8` to `int64`   |
 | USINT to ULINT        | `uint8` to `uint64` |
 | REAL                  | `float32`           |
@@ -72,14 +72,17 @@ You can also click **Add channel**, enter the **Tag**, and select its **Data typ
 this for one bit of an integer, such as `Faults.4`, which the browser does not list.
 
 The Console creates the channels and names each one after its tag, such as
-`Main_Pump_Speed`. When you read the same tag with the same data type in another task,
-both tasks use the same channel.
+`Main_Pump_Speed`. When you read the same tag in another task, both tasks use the same
+channel.
+
+Once the channel exists, **Data type** shows and changes the data type of the channel
+itself, for every plot and task that uses it. A running task writes the new type after
+its next deploy. Samples that are already stored keep their data type.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create them first. The task takes the data type of each
-channel.
+Python does not create channels. Create them first.
 
 ```python
 import synnax as sy
@@ -87,7 +90,7 @@ from synnax import logix
 
 controller = client.logix.controllers.retrieve(name="Pump skid PLC")
 speed = client.channels.create(name="pump_speed", data_type=sy.DataType.FLOAT32)
-running = client.channels.create(name="pump_running", data_type=sy.DataType.UINT8)
+running = client.channels.create(name="pump_running", data_type=sy.DataType.BOOLEAN)
 
 task = logix.ReadTask(
     name="Pump skid",
@@ -125,9 +128,7 @@ const task = await client.tasks.create({
     device: controller.key,
     sampleRate: 10,
     streamRate: 5,
-    channels: [
-      { tag: "Program:Main.Pump.Speed", dataType: "float32", channel: speed.key },
-    ],
+    channels: [{ tag: "Program:Main.Pump.Speed", channel: speed.key }],
   }),
 });
 await task.start();
@@ -153,12 +154,12 @@ await task.start();
 
 ## Channel options
 
-| Field       | Default     | Notes                                                                                           |
-| ----------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `tag`       |             | The [name of the tag](#tag-names).                                                              |
-| `data_type` | `"float32"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| `channel`   |             | The key of the channel that records the value.                                                  |
-| `disabled`  | `false`     | Leaves the channel out of the task.                                                             |
+| Field       | Default     | Notes                                                                                                                                                                                                                 |
+| ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tag`       |             | The [name of the tag](#tag-names).                                                                                                                                                                                    |
+| `data_type` | `"float32"` | The data type of the channel that the Console creates for the tag: `boolean`, `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, or `float64`. A channel that exists keeps its own. |
+| `channel`   |             | The key of the channel that records the value.                                                                                                                                                                        |
+| `disabled`  | `false`     | Leaves the channel out of the task.                                                                                                                                                                                   |
 
 <Divider.Divider x />
 
