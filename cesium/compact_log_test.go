@@ -844,6 +844,34 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(errs.sent()).To(BeEmpty())
 		})
 
+		It("Should free the space of a delete that comes during an encode with no "+
+			"wait for the next one", func(ctx SpecContext) {
+			for i := range 2 {
+				write(ctx, data, telem.NewSeries(count(blocks)), i<<22)
+			}
+			write(ctx, data, last, 2<<22)
+			closeDB(ctx)
+			clocks := len(files(idx))
+			cutFile := slices.Min(slices.Collect(maps.Keys(files(data))))
+			open(ctx)
+			Eventually(func() map[string]int64 { return files(idx) }).
+				Should(HaveLen(clocks+1), "the encode waits on the rate")
+			deleteRange(ctx, data, 2, cut)
+			const step = 10 * time.Millisecond
+			var took time.Duration
+			Eventually(func() map[string]int64 {
+				if fake.Pending() > 0 {
+					fake.Advance(step)
+					took += step
+				}
+				return files(data)
+			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).
+				ShouldNot(HaveKey(cutFile))
+			// Rate is 1 MiB, so the next encode waits 4 seconds.
+			Expect(took).To(BeNumerically("<", 2*time.Second))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
 		It("Should encode a clock while deletes keep changing the one before it", func(
 			ctx SpecContext,
 		) {

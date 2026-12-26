@@ -218,16 +218,21 @@ func (c *compactor) pass(ctx context.Context) error {
 		return err
 	}
 	c.refreshOld(changed)
-	yields := false
+	paced := false
+	yields := func() bool { return paced && len(c.e.rewrites.wake) > 0 }
 	for _, u := range c.units(candidates) {
 		if u.rank != reclaims {
+			// A new delete gets nothing from the wait, so look for one first.
+			if yields() {
+				return nil
+			}
 			if err = c.files.pace(ctx, 0); err != nil {
 				return err
 			}
-			if yields && len(c.e.rewrites.wake) > 0 {
+			if yields() {
 				return nil
 			}
-			yields = true
+			paced = true
 			if u.rank == converts && u.size > c.olds.room() {
 				// No later copy is smaller. The next removal of a file can make the
 				// room.
