@@ -4,7 +4,7 @@ name: Temporary - Windows rehearsal
 on:
   push:
     branches: [tmp-windows-check]
-    paths: [check/**, rehearse/**, .github/workflows/tmp-windows-rehearse.yaml]
+    paths: [check/**, rehearse/**, "!rehearse/hang.ps1", "!rehearse/listed.ps1", .github/workflows/tmp-windows-rehearse.yaml]
 
 permissions:
   contents: read

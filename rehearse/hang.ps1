@@ -16,6 +16,8 @@ public class W {
     EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(64); GetWindowText(h, s, 64);
       if (ids.Contains(p) && IsWindowVisible(h) && s.ToString() == "Synnax Core") found.Add(new long[] { h.ToInt64(), p }); return true; }, IntPtr.Zero);
     return found; }
+  [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr p);
   public static bool Answers(long h) { IntPtr r; return SendMessageTimeout(new IntPtr(h), 0, IntPtr.Zero, IntPtr.Zero, 2, 1000, out r) != IntPtr.Zero; }
 }
 "@
@@ -58,13 +60,26 @@ $close = {
     foreach ($one in [W]::Of("synnax-manager")) { [void][W]::PostMessage([IntPtr]$one[0], 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep 1
 }
+# Replaces the tool, and stops the old copy for a moment once the new one starts, as on
+# a computer where the old copy ends slowly.
+$slow = {
+    $old = (Procs)[0]; $null = $old.Handle; Replace-Tool
+    $end = (Get-Date).AddSeconds(5)
+    while ((Procs).Count -lt 2 -and (Get-Date) -lt $end) { }
+    [void][W]::NtSuspendProcess($old.Handle); Start-Sleep -Milliseconds 700; [void][W]::NtResumeProcess($old.Handle)
+}
 switch ($Case) {
-    1 { Try-It "replaced with its window open" @() { Replace-Tool } 6 $true }
-    2 { Try-It "replaced with no window" @("--background") { Replace-Tool } 5 $false }
-    3 { Try-It "opened from the Start menu" @("--background") { & $close; Start-Process $exe } 4 $true }
+    1 { Try-It "replaced with its window open, slow end" @() $slow 8 $true }
+    2 { Try-It "replaced with no window, slow end" @("--background") $slow 8 $false }
+    3 {
+        Try-It "started twice" @("--background") {
+            Procs | Stop-Process -Force; Start-Sleep 1
+            Start-Process $exe; Start-Sleep -Milliseconds (Get-Random -Maximum 1200); Start-Process $exe
+        } 6 $true
+    }
     4 {
         Try-It "replaced as the installer opens it" @("--background") {
-            & $close; Replace-Tool; Start-Sleep -Milliseconds (Get-Random -Maximum 2000); Start-Process explorer.exe $exe
+            & $close; Replace-Tool; Start-Sleep -Milliseconds (Get-Random -Maximum 1500); Start-Process $exe
         } 7 $true
     }
 }
