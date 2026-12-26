@@ -187,6 +187,12 @@ const updateZSchema = z.object({
   whenIdle: z.boolean(),
   /** undo is whether the Core goes back to the version before an update. */
   undo: z.boolean(),
+  /**
+   * refused is whether the update failed after the new Core opened the data. The data
+   * is back as it was, and the Core refuses this version until an administrator of the
+   * computer allows it again.
+   */
+  refused: z.boolean(),
   /** process is the ID of the process of the updater. */
   process: z.uint32(),
   /** started is when that process started. */

@@ -352,26 +352,19 @@ func newRetryCmd() *cobra.Command {
 		Example: "synnax update retry --data /mnt/ssd1",
 		Args:    cobra.NoArgs,
 		PreRunE: bindFlags,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cmd.SilenceUsage = true
-			dir, err := service.DataDir()
+	}
+	service.AnswerTool(
+		retryCmd,
+		func(c *cobra.Command, _ []string, tool io.Reader) error {
+			c.SilenceUsage = true
+			inst, dir, err := toUndo(tool != nil)
 			if err != nil {
 				return err
 			}
-			return withLoggedBackups(dir, func(b *storage.Backups) error {
-				failed, err := b.Retry()
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprintf(
-					cmd.OutOrStdout(),
-					"Core %s updates the data again at its next start.\n",
-					failed,
-				)
-				return err
-			})
+			return newUpdater(c.OutOrStdout(), inst, updater.Config{}).
+				Retry(opener(dir, tool))
 		},
-	}
+	)
 	addFlags(retryCmd)
 	return retryCmd
 }
@@ -430,12 +423,7 @@ func undo(c *cobra.Command, args []string, tool io.Reader) error {
 	}
 	w := c.OutOrStdout()
 	request := updater.Undo{
-		Open: func(f func(*storage.Backups) error) error {
-			if tool != nil {
-				return withBackups(alamos.Instrumentation{}, dir, f)
-			}
-			return withLoggedBackups(dir, f)
-		},
+		Open:    opener(dir, tool),
 		Confirm: func() error { return confirmLoss(c.InOrStdin(), w, yes) },
 	}
 	if len(args) == 1 {
@@ -444,8 +432,19 @@ func undo(c *cobra.Command, args []string, tool io.Reader) error {
 	return newUpdater(w, inst, updater.Config{}).Undo(c.Context(), request)
 }
 
-// toUndo returns the data directory of an undo, and the Core that uses it. The Core is
-// empty when the data belongs to no Core of this host.
+// opener returns what runs a function on the backups of the data in dir. It logs for a
+// person, for whom tool is nil.
+func opener(dir string, tool io.Reader) func(func(*storage.Backups) error) error {
+	return func(f func(*storage.Backups) error) error {
+		if tool != nil {
+			return withBackups(alamos.Instrumentation{}, dir, f)
+		}
+		return withLoggedBackups(dir, f)
+	}
+}
+
+// toUndo returns the data directory of an undo or a retry, and the Core that uses it.
+// The Core is empty when the data belongs to no Core of this host.
 func toUndo(needsService bool) (inst installation.Installation, dir string, err error) {
 	if !needsService {
 		if dir, err = service.DataDir(); err != nil {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -116,14 +117,19 @@ func (u Updater) update(ctx context.Context, r request) (err error) {
 		WhenIdle: r.whenIdle,
 		Step:     installation.UpdateStepDownload,
 	})
-	_, waitErr := u.waiting()
-	waits := waitErr == nil
+	// A file that does not read shows no update that waits.
+	if c.last, err = u.last(); err != nil {
+		c.last = nil
+	}
+	waits := c.last != nil && c.last.Phase == installation.UpdatePhaseWaiting
 	if u.cfg.Detached && waits {
 		// The person who asked for the other update did not give it up.
 		return errors.New("another update waits until nothing records")
 	}
 	if ok, err := c.prepareVersion(ctx, r.to); !ok || err != nil {
-		if !u.cfg.Detached {
+		// The management tool offers to allow a version that the Core refuses, so it
+		// must show that one again.
+		if !u.cfg.Detached && (c.why == "" || waits) {
 			return c.errors(err)
 		}
 		if err == nil {
@@ -275,6 +281,10 @@ func (c *change) check(ctx context.Context, to string) (bool, error) {
 	}
 	switch {
 	case state == storage.UpdateUndone:
+		c.why = fmt.Sprintf("The update to Core %s failed before.", to)
+		if l := c.last; l != nil && l.Refused && lo.FromPtr(l.To) == to {
+			c.why = lo.FromPtr(l.Error)
+		}
 		return false, errors.Newf(
 			"The update to Core %s failed before. Fix the cause, run `synnax update "+
 				"retry`, then update again.",
@@ -455,12 +465,14 @@ func (c *change) restore(ctx context.Context, to string, cause error) error {
 // failure returns the error of an update to Core to that failed with cause, once the
 // old Core runs again.
 func (c *change) failure(ctx context.Context, to string, cause error) error {
+	back := fmt.Sprintf("Core %s runs again. ", c.update.From)
 	text := fmt.Sprintf(
 		"Update to Core %s failed. Core %s runs again.",
 		to,
 		c.update.From,
 	)
 	if cause == nil {
+		c.why = back + "Find the cause in the Core log."
 		return errors.New(text + " Find the cause in the Core log, fix it, and run " +
 			"`synnax update retry` before you update again.")
 	}
@@ -469,6 +481,7 @@ func (c *change) failure(ctx context.Context, to string, cause error) error {
 		return after(cause, errors.Wrap(err, text+" The data does not read"))
 	}
 	if state == storage.UpdateUndone {
+		c.why = back + "Cause: " + cause.Error()
 		text += " Fix the cause and run `synnax update retry` before you update again."
 	}
 	return errors.Wrap(cause, text+" Cause")

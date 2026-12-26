@@ -39,12 +39,17 @@ func (c *change) wait(to string) error {
 	return nil
 }
 
+// last returns the update that the state folder shows, or nil when it shows none.
+func (u Updater) last() (*installation.Update, error) {
+	if u.cfg.StateDir == "" {
+		return nil, nil
+	}
+	return installation.ReadUpdate(u.cfg.StateDir)
+}
+
 // waiting returns the update that waits, or ErrNotWaiting.
 func (u Updater) waiting() (installation.Update, error) {
-	if u.cfg.StateDir == "" {
-		return installation.Update{}, ErrNotWaiting
-	}
-	update, err := installation.ReadUpdate(u.cfg.StateDir)
+	update, err := u.last()
 	if err != nil {
 		return installation.Update{}, err
 	}

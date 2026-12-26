@@ -263,7 +263,7 @@ var _ = Describe("Update", func() {
 			failed := show(installation.UpdatePhaseFailed, "0.64.0")
 			Expect(update(ctx, true)).To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("run `synnax update retry`")),
+				MatchError(ContainSubstring("allow this version again")),
 			))
 			Expect(calls).To(BeEmpty())
 			info := MustSucceed(s.Info(true))

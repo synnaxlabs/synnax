@@ -189,8 +189,9 @@ func (s *Service) checkNotUndone(to string) error {
 	if err != nil || lo.FromPtr(undone) != to {
 		return err
 	}
-	return invalid("an update to Core " + to + " failed before. Fix the cause, run " +
-		"`synnax update retry` on the computer of the Core, then update again")
+	return invalid("an update to Core " + to + " failed before. Fix the cause. Then " +
+		"allow this version again on the computer of the Core, in the Synnax Core " +
+		"tool or with `synnax update retry`")
 }
 
 // undoneVersion returns the version whose update of the data in dir failed, or nil when

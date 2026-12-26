@@ -196,6 +196,10 @@ func (b *Backups) undo(
 	return nil
 }
 
+// AdviceMark starts the part of the error of a failed update that tells a person at a
+// terminal where the data is and which command to run.
+const AdviceMark = ". The data is back at "
+
 // failedUpdateError returns the error for the failed update to version, with the data
 // back at recorded. cause is the reason, or nil when it is not known.
 func failedUpdateError(version, recorded string, cause error) error {
@@ -209,9 +213,9 @@ func failedUpdateError(version, recorded string, cause error) error {
 		run, back = "Run that version", "the version before the update"
 	}
 	return errors.Mark(errors.Newf(
-		"%s. The data is back at %s. %s, or fix the cause and run `synnax update "+
-			"retry`.",
+		"%s%s%s. %s, or fix the cause and run `synnax update retry`.",
 		failed,
+		AdviceMark,
 		back,
 		run,
 	), ErrRefused)

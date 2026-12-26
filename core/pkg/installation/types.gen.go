@@ -762,6 +762,10 @@ type Update struct {
 	WhenIdle bool `json:"when_idle" msgpack:"when_idle"`
 	// Undo is whether the Core goes back to the version before an update.
 	Undo bool `json:"undo" msgpack:"undo"`
+	// Refused is whether the update failed after the new Core opened the data. The data
+	// is back as it was, and the Core refuses this version until an administrator of
+	// the computer allows it again.
+	Refused bool `json:"refused" msgpack:"refused"`
 	// Process is the ID of the process of the updater.
 	Process uint32 `json:"process" msgpack:"process"`
 	// Started is when that process started.

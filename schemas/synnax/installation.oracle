@@ -322,6 +322,13 @@ Update struct {
     undo      bool            {
         @doc value "is whether the Core goes back to the version before an update."
     }
+    refused   bool            {
+        @doc value """
+            is whether the update failed after the new Core opened the data. The data is
+            back as it was, and the Core refuses this version until an administrator of
+            the computer allows it again.
+        """
+    }
     process   uint32          {
         @doc value "is the ID of the process of the updater."
     }

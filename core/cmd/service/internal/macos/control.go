@@ -177,6 +177,7 @@ var handedOver = map[string][]string{
 	"update-file-when-idle": {"update", "--file", "-", "--when-idle"},
 	"update-resume":         {"update", "resume"},
 	"update-cancel":         {"update", "cancel"},
+	"update-retry":          {"update", "retry"},
 	"undo":                  {"update", "undo", "--yes"},
 	"setup":                 {"service", "setup"},
 	"uninstall":             {"service", "uninstall"},
@@ -209,9 +210,10 @@ func change(f func() error) func() ([]byte, error) {
 // Each other line needs an administrator: "start-held", "stop", "restart", "set" with a
 // setting and a value, "log", "support-file", "update" or "update-when-idle" with a
 // version, "update-file", "update-file-when-idle", "update-resume", "update-cancel",
-// "undo", "setup", and "uninstall". After such a line comes the external form of a
-// macOS authorization, which must give the right controlRight. After that comes the
-// content of the file, or the new password for "setup", as answer.NewFile reads it.
+// "update-retry", "undo", "setup", and "uninstall". After such a line comes the
+// external form of a macOS authorization, which must give the right controlRight. After
+// that comes the content of the file, or the new password for "setup", as
+// answer.NewFile reads it.
 //
 // The answer to "log" and "support-file" holds the bytes of the file, so no request
 // names a path. The answer to a line that starts with "core" holds the ID of the
