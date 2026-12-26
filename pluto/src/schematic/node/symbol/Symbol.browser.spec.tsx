@@ -15,7 +15,7 @@ import {
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import { act, type FC, type PropsWithChildren } from "react";
+import { act, type FC, Profiler, type PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -406,6 +406,42 @@ describe("Symbol node", () => {
     await expect.element(close).not.toBeInTheDocument();
     await clickInPage(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1, 0, 1]);
+  });
+
+  it("should render nothing for a sent command or an unchanged reading", async () => {
+    const { sinks, sources, factory } = TelemTest.createChannels({ 5: 0, 7: 0 });
+    const onRender = vi.fn();
+    const Wrapper = createSynnaxWrapper({
+      client: null,
+      additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
+      telemFactories: [factory],
+    });
+    const { container } = await renderNode(
+      ({ children }) => (
+        <Wrapper>
+          <Profiler id="symbol" onRender={onRender}>
+            {children}
+          </Profiler>
+        </Wrapper>
+      ),
+      {
+        spec: { type: "builtin", name: "valve" },
+        states: [{ key: "active", source: { type: "channel", key: 5, command: 7 } }],
+      },
+    );
+    const button = await vi.waitUntil(() => queryButton(container));
+    await expect
+      .element(page.getByRole("img", { name: "Unknown" }))
+      .not.toBeInTheDocument();
+    const before = onRender.mock.calls.length;
+    await clickInPage(button);
+    await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
+    act(() => sources.get(5)?.setValue(0));
+    expect(onRender).toHaveBeenCalledTimes(before);
+    // A new value still renders the symbol, so the count above can fail.
+    act(() => sources.get(5)?.setValue(1));
+    await expect.poll(() => onRender.mock.calls.length).toBeGreaterThan(before);
   });
 
   it("should ask which command to send for a value that matches neither", async () => {

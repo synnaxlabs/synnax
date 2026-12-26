@@ -18,8 +18,12 @@ import { Command } from "@/vis/command";
 const setup = (initial: number | null = null) => {
   let now = TimeStamp.seconds(100);
   const clock = () => now;
+  let renders = 0;
   const { result, rerender } = renderHook(
-    (props: Command.UseLastSentProps) => Command.useLastSent(props),
+    (props: Command.UseLastSentProps) => {
+      renders++;
+      return Command.useLastSent(props);
+    },
     {
       initialProps: { reported: { a: initial }, lost: false },
       wrapper: ({ children }) =>
@@ -27,6 +31,7 @@ const setup = (initial: number | null = null) => {
     },
   );
   return {
+    renders: () => renders,
     get: (key = "a") => result.current.get(key),
     send: (value: number) => result.current.record("a", value),
     report: (value: number, lost = false) => rerender({ reported: { a: value }, lost }),
@@ -50,6 +55,13 @@ describe("Command.useLastSent", () => {
     h.send(1);
     expect(h.get()).toBe(1);
     expect(h.get("b")).toBeNull();
+  });
+
+  it("should render nothing for a sent value", () => {
+    const h = setup(0);
+    const before = h.renders();
+    h.send(1);
+    expect(h.renders()).toBe(before);
   });
 
   it("should follow the channel again once it reports the sent value", () => {
