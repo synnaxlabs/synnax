@@ -123,7 +123,7 @@ var _ = Describe("Service", func() {
 	)
 
 	// createBus creates b on the embedded rack under the name name, and returns its
-	// key.
+	// key. The bus gives the name up after the spec, so each spec can use it.
 	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
 		b.Name = name
@@ -133,6 +133,11 @@ var _ = Describe("Service", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Buses.NewWriter(tx).Create(ctx, &b)
 		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			b.Name = uuid.New().String()
+			Expect(gorp.WrapWriter[canbus.Key, *canbus.Bus](db).Set(ctx, &b)).
+				To(Succeed())
+		})
 		return b.Key
 	}
 

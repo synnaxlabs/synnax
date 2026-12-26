@@ -717,7 +717,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Expect(layer.NI.Chassis.NewWriter(tx).Create(ctx, &c)).To(Succeed())
 		d := ni.Device{
 			Rack:         rk,
-			Name:         "Fridge",
+			Name:         "Fridge module",
 			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
@@ -846,14 +846,17 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		It("Should refuse the name of a device of another type", func(
 			ctx SpecContext,
 		) {
-			s := modbustestutil.NewServer(rk)
-			s.Name = name
-			Expect(layer.Modbus.Servers.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &opcua.Server{
+			held := modbustestutil.NewServer(rk)
+			held.Name = name
+			Expect(layer.Modbus.Servers.NewWriter(tx).Create(ctx, &held)).To(Succeed())
+			s := defaults.Fill(opcua.Server{
 				Rack:       rk,
 				Name:       name,
 				Connection: opcua.Connection{Endpoint: "opc.tcp://fridge:4840"},
-			})).To(MatchError(ContainSubstring(
+			})
+			Expect(
+				layer.OPCUA.Servers.NewWriter(tx).Create(ctx, &s),
+			).To(MatchError(ContainSubstring(
 				"name: a Modbus server named %s already exists", name,
 			)))
 		})
