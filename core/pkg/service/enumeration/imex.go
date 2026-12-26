@@ -36,7 +36,7 @@ func (*Service) Format(string) imex.Format {
 		Type:     resource.TypeEnumeration,
 		Version:  versions.Latest,
 		Links:    versions.Links,
-		Builtins: builtinKeys(),
+		Builtins: builtinsByName(),
 		Updates:  true,
 	}
 }

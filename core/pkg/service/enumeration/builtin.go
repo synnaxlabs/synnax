@@ -81,8 +81,8 @@ func Builtins() []Enumeration {
 	}
 }
 
-// builtinKeys returns the key of each built-in enumeration by its shipped name.
-func builtinKeys() map[string]string {
+// builtinsByName returns the key of each built-in enumeration by its shipped name.
+func builtinsByName() map[string]string {
 	return lo.SliceToMap(Builtins(), func(e Enumeration) (string, string) {
 		return e.Name, e.Key.String()
 	})

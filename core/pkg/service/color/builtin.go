@@ -111,8 +111,8 @@ func Builtins() []Named {
 	return named
 }
 
-// builtinKeys returns the key of each built-in named color by its shipped name.
-func builtinKeys() map[string]string {
+// builtinsByName returns the key of each built-in named color by its shipped name.
+func builtinsByName() map[string]string {
 	return lo.SliceToMap(Builtins(), func(n Named) (string, string) {
 		return n.Name, n.Key.String()
 	})

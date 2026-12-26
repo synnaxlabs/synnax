@@ -35,7 +35,7 @@ func (*Service) Format(string) imex.Format {
 	return imex.Format{
 		Type:     resource.TypeColor,
 		Version:  versions.Latest,
-		Builtins: builtinKeys(),
+		Builtins: builtinsByName(),
 		List:     "colors",
 		Updates:  true,
 	}
