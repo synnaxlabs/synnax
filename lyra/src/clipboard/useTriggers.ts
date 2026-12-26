@@ -54,8 +54,10 @@ export const useTriggers = ({
   const exec = (command: "copy" | "paste"): boolean => {
     const el = container?.current;
     if (el == null) return false;
-    window.getSelection()?.removeAllRanges();
     el.focus({ preventScroll: true });
+    // Chromium sends the event to the caret, or to the body when there is none. The
+    // caret replaces selected text, which the browser would copy instead.
+    window.getSelection()?.collapse(el, 0);
     // Monaco's clipboard menu actions call execCommand the same way. It is deprecated
     // with no replacement: WebKit's clipboard API rejects custom MIME types. Only
     // these menu triggers use it; the keyboard path fires native events.

@@ -1,0 +1,47 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { context } from "@synnaxlabs/lyra/context";
+
+import type { InsertOptions } from "@/table/insert";
+
+export interface ContextValue {
+  /** Whether the table is in edit mode. */
+  editable: boolean;
+  /**
+   * The keys of the cells that the menu acts on: the selection in edit mode, or the cell
+   * under the pointer in view mode. Empty when the menu opens beside the cells.
+   */
+  cells: string[];
+  selectAll: () => void;
+  /** Adds every cell of the types in the selection to it. */
+  selectVariant: () => void;
+  cut: () => void;
+  copy: () => void;
+  paste: () => void;
+  /** Erases the content of the cells. */
+  erase: () => void;
+  addRows: (options: InsertOptions) => void;
+  addColumns: (options: InsertOptions) => void;
+  removeRows: (keys: string[]) => void;
+  removeColumns: (keys: string[]) => void;
+}
+
+const [Context, useContextBase] = context.create<ContextValue>({
+  displayName: "Table.Menu.Context",
+  providerName: "Table.Table",
+});
+
+export { Context };
+
+/**
+ * @returns what the open table menu acts on.
+ * @throws if the caller renders outside the menu of a table.
+ */
+export const useContext = (): ContextValue => useContextBase("Table.Menu");

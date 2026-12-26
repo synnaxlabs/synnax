@@ -11,14 +11,13 @@ import "@/table/Table.css";
 
 import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
   type ReactElement,
-  type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -34,14 +33,21 @@ import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
-import { ERASE_COMMAND, SELECT_ALL_COMMAND } from "@/table/commands";
-import { ContextMenu } from "@/table/contextMenu";
+import {
+  BOLD_COMMAND,
+  ERASE_COMMAND,
+  SELECT_ALL_COMMAND,
+  SELECT_VARIANT_COMMAND,
+} from "@/table/commands";
+import { Drop } from "@/table/drop";
 import { useFit } from "@/table/fit";
 import type { RowFormat } from "@/table/format";
 import { Indicator } from "@/table/indicator";
 import { addCols, addRows, type InsertOptions } from "@/table/insert";
+import { Menu } from "@/table/menu";
 import { Move } from "@/table/move";
 import {
+  findCellPosition,
   type RowLayout,
   useColumns,
   useDispatch,
@@ -50,6 +56,7 @@ import {
   useGridlines,
   useRedo,
   useRows,
+  useSetChanged,
   useUndo,
 } from "@/table/queries";
 import { Row } from "@/table/Row";
@@ -60,6 +67,9 @@ import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
 const NONE_HIDDEN: string[] = [];
+
+const REGULAR = 400;
+const BOLD = 600;
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
 const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
@@ -130,44 +140,38 @@ export interface TableProps
   // structural mutations (add/remove row/col, paste, clear), and the in-menu structural
   // items fire.
   editable?: boolean;
-  // onEditableChange, when defined, surfaces a "Enable/Disable editing" item in the
-  // context menu. The callback receives the toggled value.
-  onEditableChange?: (editable: boolean) => void;
   // showIndicators controls whether the row and column indicator strips render.
   // Defaults to true. Consumers typically force this to true while editable is true so
   // structural controls remain reachable, and let it follow a persistent preference
   // otherwise.
   showIndicators?: boolean;
-  // onShowIndicatorsChange, when defined, surfaces a Show / Hide indicators item in the
-  // context menu while editable is false. The callback receives the next visibility
-  // value.
-  onShowIndicatorsChange?: (next: boolean) => void;
   /**
    * Centers the cells in the container. The indicators do not move them, unless the
    * space beside the cells is too small to hold the indicators. No effect on an axis
    * the table overflows.
    */
   centered?: boolean;
-  /** When defined, surfaces a Center / Align item in the context menu. */
-  onCenteredChange?: (next: boolean) => void;
-  /** Whether the user may command hardware. When false, the menu offers no control. */
-  canCommand?: boolean;
-  // extraMenuItems is appended to the default context menu items so consumers can add
-  // app-specific entries (e.g. "Reload Console").
-  extraMenuItems?: ReactNode;
+  /**
+   * The items of the context menu, built from the parts in `Table.Menu` and the caller's
+   * own. Each part reads what the menu acts on from `Table.Menu.useContext`. With no
+   * menu, a right click opens nothing.
+   */
+  menu?: ReactElement;
+  /**
+   * Receives a cell type that a person drops in edit mode, and the cells it landed on,
+   * which the table selects first. Without it, the table takes no cell type.
+   */
+  onChangeVariant?: (cells: string[], variant: Cell.Variant) => void;
 }
 
 export const Table = ({
   selected = [],
   onSelectionChange,
   editable = false,
-  onEditableChange,
   showIndicators = true,
-  onShowIndicatorsChange,
   centered = false,
-  onCenteredChange,
-  canCommand,
-  extraMenuItems,
+  menu,
+  onChangeVariant,
   visible,
   className,
   ...rest
@@ -192,6 +196,7 @@ export const Table = ({
 
   const getCurrent = useGetCurrent({ key });
   const fit = useFit({ key });
+  const setChanged = useSetChanged({ key });
 
   const addRow = (options: InsertOptions) => {
     const current = getCurrent();
@@ -215,13 +220,13 @@ export const Table = ({
       actions: keys.map((colKey) => table.removeCol({ key: colKey })),
     });
   };
-  const eraseSelected = (selected: string[]) => {
-    if (selected.length === 0) return;
+  const eraseCells = (cells: string[]) => {
+    if (cells.length === 0) return;
     dispatch({
       key,
       actions: [
         table.eraseCells({
-          cells: selected,
+          cells,
           template: Cell.defaultConfig("text"),
         }),
       ],
@@ -244,34 +249,89 @@ export const Table = ({
   const handlePaste = (overwritten: string[]) => {
     if (overwritten.length !== 0) selection.select(overwritten);
   };
-  const { onCopy, onPaste } = useClipboard({
+  const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     key,
     selected,
     onPaste: handlePaste,
+    onCut: editable ? eraseCells : undefined,
+    container: tableElRef,
   });
 
-  const menuProps = Menu.useContextMenu();
-  const renderMenu = ({ target }: Menu.ContextMenuMenuProps) => (
-    <ContextMenu.Default
-      resourceKey={key}
-      targetID={target?.id ?? null}
-      selected={selected}
-      editable={editable}
-      onEditableChange={onEditableChange}
-      showIndicators={showIndicators}
-      onShowIndicatorsChange={onShowIndicatorsChange}
-      centered={centered}
-      onCenteredChange={onCenteredChange}
-      canCommand={canCommand}
-      onAddRow={addRow}
-      onAddCol={addCol}
-      onRemoveRow={removeRow}
-      onRemoveCol={removeCol}
-      onEraseCells={eraseSelected}
-      onSelectAll={selection.selectAll}
-      extra={extraMenuItems}
-    />
-  );
+  const cellsOf = (keys: string[]): table.Cell[] => {
+    const held = new Set(keys);
+    const { rows = [] } = getCurrent() ?? {};
+    return rows.flatMap(({ cells }) => cells.filter(({ key }) => held.has(key)));
+  };
+  const selectVariant = () => {
+    const variants = new Set(cellsOf(selected).map(({ config }) => config.variant));
+    const { rows = [] } = getCurrent() ?? {};
+    selection.select(
+      rows.flatMap(({ cells }) =>
+        cells.flatMap((c) => (variants.has(c.config.variant) ? [c.key] : [])),
+      ),
+    );
+  };
+  // Bold text turns regular only when all of it is bold, as in a text editor.
+  const toggleBold = () => {
+    const texts = cellsOf(selected).flatMap(({ key, config }) =>
+      config.variant === "text" ? [{ key, config }] : [],
+    );
+    const weight = texts.every(({ config }) => config.weight >= BOLD) ? REGULAR : BOLD;
+    const actions = setChanged(
+      texts.map(({ key, config }) => ({
+        key,
+        base: config,
+        next: { ...config, weight },
+      })),
+    );
+    if (actions.length > 0) dispatch({ key, actions });
+  };
+
+  const contextMenu = LyraMenu.useContextMenu();
+  // Whether the menu opened over the table, not over the space beside it.
+  const [overTable, setOverTable] = useState(false);
+  const handleContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+    if (menu == null) return;
+    const { target } = e;
+    setOverTable(
+      target instanceof Node && tableElRef.current?.contains(target) === true,
+    );
+    contextMenu.open(e);
+  };
+  const renderMenu = ({ target }: LyraMenu.ContextMenuMenuProps): ReactElement => {
+    const pointed = target?.id ?? "";
+    const at = findCellPosition(rows, pointed) == null ? [] : [pointed];
+    const cells = editable ? selected : at;
+    const value: Menu.ContextValue = {
+      editable,
+      cells: overTable ? cells : [],
+      selectAll: selection.selectAll,
+      selectVariant,
+      cut,
+      copy,
+      paste,
+      erase: () => eraseCells(cells),
+      addRows: addRow,
+      addColumns: addCol,
+      removeRows: removeRow,
+      removeColumns: removeCol,
+    };
+    return (
+      <LyraMenu.Menu gap="small">
+        <Menu.Context value={value}>{menu}</Menu.Context>
+      </LyraMenu.Menu>
+    );
+  };
+
+  const drop = Drop.use({
+    rows,
+    selected,
+    enabled: editable && onChangeVariant != null,
+    onDrop: (cells, variant) => {
+      selection.select(cells);
+      onChangeVariant?.(cells, variant);
+    },
+  });
 
   const { path, setState, subscribe, getSnapshot } = Aether.useLifecycle({
     type: aetherTable.Table.TYPE,
@@ -454,7 +514,7 @@ export const Table = ({
   return (
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
-      onContextMenu={menuProps.open}
+      onContextMenu={handleContextMenu}
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
@@ -463,13 +523,18 @@ export const Table = ({
           <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
           <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
           <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selection.selectAll} />
-          {/* Erase keys act only from the table, so Delete elsewhere in the tab cannot
+          {/* These keys act only from the table, so Delete elsewhere in the tab cannot
           wipe cells. */}
           {selected.length > 0 && (
             <Shortcut.Area active keysActive={tableHasFocus}>
               <Shortcut.Handler
                 command={ERASE_COMMAND}
-                onRun={() => eraseSelected(selected)}
+                onRun={() => eraseCells(selected)}
+              />
+              <Shortcut.Handler command={BOLD_COMMAND} onRun={toggleBold} />
+              <Shortcut.Handler
+                command={SELECT_VARIANT_COMMAND}
+                onRun={selectVariant}
               />
             </Shortcut.Area>
           )}
@@ -491,13 +556,15 @@ export const Table = ({
           onPointerDown={handlePointerDown}
           onClick={handleBlankClick}
         >
-          <Menu.ContextMenu menu={renderMenu} {...menuProps}>
+          <LyraMenu.ContextMenu menu={renderMenu} {...contextMenu}>
             <table
               ref={tableElRef}
-              className={CSS.cls(CSS.B("table"), menuProps.className)}
+              className={CSS.cls(CSS.B("table"), contextMenu.className)}
               style={tableStyle}
               onCopy={onCopy}
+              onCut={onCut}
               onPaste={editable ? onPaste : undefined}
+              {...drop.handlers}
               onPointerDown={selection.onPointerDown}
               onKeyDown={selection.onKeyDown}
               tabIndex={-1}
@@ -547,7 +614,7 @@ export const Table = ({
                 </Aether.Composite>
               </tbody>
             </table>
-          </Menu.ContextMenu>
+          </LyraMenu.ContextMenu>
           <Borders.Overlay
             strokes={drawnStrokes}
             corners={corners}
@@ -562,6 +629,15 @@ export const Table = ({
               corners={corners}
               columns={drawnCols}
               rows={drawnRows}
+              inset={indicatorSize}
+            />
+          )}
+          {drop.droppable && (
+            <Drop.Overlay
+              rows={rows}
+              targets={drop.targets}
+              rowSizes={rowSizes}
+              colSizes={colSizes}
               inset={indicatorSize}
             />
           )}

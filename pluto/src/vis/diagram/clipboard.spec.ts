@@ -606,20 +606,6 @@ describe("clipboard", () => {
       expect(execCommand).toHaveBeenCalledWith("copy");
     });
 
-    it("should clear an existing text selection before firing", () => {
-      const execCommand = stubExecCommand();
-      const removeAllRanges = vi.fn();
-      vi.spyOn(window, "getSelection").mockReturnValue({
-        toString: () => "",
-        removeAllRanges,
-      } as unknown as Selection);
-      const container = makeContainer();
-      const { copy } = renderClipboard(makeAdapter(SNAPSHOT), ["a"], { container });
-      copy();
-      expect(removeAllRanges).toHaveBeenCalled();
-      expect(execCommand).toHaveBeenCalledWith("copy");
-    });
-
     it("should do nothing without a container", () => {
       const execCommand = stubExecCommand();
       const { copy } = renderClipboard(makeAdapter(SNAPSHOT), ["a"]);

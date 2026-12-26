@@ -9,14 +9,14 @@
 
 import type { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { Menu as Base } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Table } from "@/table";
-import { ContextMenu } from "@/table/contextMenu";
+import { Menu } from "@/table/menu";
 import { Control } from "@/telem/control";
 import {
   click,
@@ -28,82 +28,207 @@ import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 const client = createTestClient();
 
-const loadTable = async (
-  wrapper: React.FC<PropsWithChildren>,
-  key: table.Key,
-): Promise<void> => {
-  await renderResolved(() => Table.useEnsure({ key }), wrapper);
-};
-
 const textCell = (key: string) => ({
   key,
   config: { variant: "text" as const, value: key },
 });
 
-describe("table ContextMenu.Default", () => {
+const ITEMS = (
+  <>
+    <Menu.ClipboardItems />
+    <Menu.SelectAllItem />
+    <Menu.SelectSameTypeItem />
+    <Menu.InsertItems />
+    <Menu.HistoryItems />
+    <Menu.DeleteItems />
+  </>
+);
+
+const ALL = ["a", "b", "c", "d", "e", "f"];
+
+const itemNames = (): string[] =>
+  screen.queryAllByRole("menuitem").map((el) => el.textContent ?? "");
+
+describe("Table.Menu", () => {
   let wrapper: React.FC<PropsWithChildren>;
   let key: table.Key;
 
   beforeEach(async () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
     const project = await client.projects.create({ name: "menu_project" });
-    // Migrated rows and columns carry keys with dashes, which indicator ids embed.
     const created = await client.tables.create({
       project: project.key,
       name: "menu_table",
       rows: [
-        { key: "row-0", size: 36, cells: [textCell("a"), textCell("b")] },
-        { key: "row-1", size: 36, cells: [textCell("c"), textCell("d")] },
+        { key: "row-0", size: 36, cells: ["a", "b", "c"].map(textCell) },
+        { key: "row-1", size: 36, cells: ["d", "e", "f"].map(textCell) },
       ],
-      columns: [
-        { key: "col-0", size: 72 },
-        { key: "col-1", size: 72 },
-      ],
+      columns: ["col-0", "col-1", "col-2"].map((key) => ({ key, size: 72 })),
     });
     key = created.key;
-    await loadTable(wrapper, key);
+    await renderResolved(() => Table.useEnsure({ key }), wrapper);
   });
 
-  const menu = (props: Partial<ContextMenu.DefaultProps> = {}): ReactElement => (
-    <ContextMenu.Default
-      resourceKey={key}
-      targetID={null}
-      selected={[]}
-      editable={false}
-      onAddRow={vi.fn()}
-      onAddCol={vi.fn()}
-      onRemoveRow={vi.fn()}
-      onRemoveCol={vi.fn()}
-      onEraseCells={vi.fn()}
-      onSelectAll={vi.fn()}
-      {...props}
-    />
+  const createContext = (props: Partial<Menu.ContextValue>): Menu.ContextValue => ({
+    editable: true,
+    cells: [],
+    selectAll: vi.fn(),
+    selectVariant: vi.fn(),
+    cut: vi.fn(),
+    copy: vi.fn(),
+    paste: vi.fn(),
+    erase: vi.fn(),
+    addRows: vi.fn(),
+    addColumns: vi.fn(),
+    removeRows: vi.fn(),
+    removeColumns: vi.fn(),
+    ...props,
+  });
+
+  const menu = (value: Menu.ContextValue, items: ReactElement = ITEMS) => (
+    <Table.Scope.Provider value={key}>
+      <Base.Menu>
+        <Menu.Context value={value}>{items}</Menu.Context>
+      </Base.Menu>
+    </Table.Scope.Provider>
   );
 
-  const renderMenu = (props?: Partial<ContextMenu.DefaultProps>) =>
-    render(menu(props), { wrapper });
+  const renderMenu = (props: Partial<Menu.ContextValue> = {}) => {
+    const value = createContext(props);
+    render(menu(value), { wrapper });
+    return value;
+  };
 
-  describe("control", () => {
+  it("should act on one cell of an editable table", () => {
+    renderMenu({ cells: ["e"] });
+    expect(itemNames()).toEqual([
+      "Cut",
+      "Copy",
+      "Paste",
+      "Select all",
+      "Select same type",
+      "Add row above",
+      "Add row below",
+      "Add column left",
+      "Add column right",
+      "Undo",
+      "Redo",
+      "Delete row 2",
+      "Delete column B",
+      "Erase cell",
+    ]);
+  });
+
+  it("should offer only what needs no cell beside the cells", () => {
+    renderMenu();
+    expect(itemNames()).toEqual(["Select all", "Undo", "Redo"]);
+  });
+
+  it("should offer nothing in view mode", () => {
+    renderMenu({ editable: false, cells: ["a"] });
+    expect(itemNames()).toEqual([]);
+  });
+
+  it("should name how much it acts on", () => {
+    renderMenu({ cells: ["a", "e"] });
+    expect(itemNames()).toEqual(
+      expect.arrayContaining([
+        "Add 2 rows above",
+        "Add 2 rows below",
+        "Add 2 columns left",
+        "Add 2 columns right",
+        "Delete 2 rows",
+        "Delete 2 columns",
+        "Erase 2 cells",
+      ]),
+    );
+  });
+
+  it.each([
+    ["whole rows", ["a", "b", "c"], ["Delete row 1", "Erase 3 cells"]],
+    ["whole columns", ["b", "e"], ["Delete column B", "Erase 2 cells"]],
+    ["the whole table", ALL, ["Delete 2 rows", "Delete 3 columns", "Erase 6 cells"]],
+    ["cells apart", ["a", "f"], ["Delete 2 rows", "Delete 2 columns", "Erase 2 cells"]],
+  ])("should offer to delete what %s hold", (_, cells, expected) => {
+    renderMenu({ cells });
+    expect(itemNames().filter((n) => /^(Delete|Erase)/.test(n))).toEqual(expected);
+  });
+
+  it.each([
+    ["Cut", "cut"],
+    ["Copy", "copy"],
+    ["Paste", "paste"],
+    ["Select all", "selectAll"],
+    ["Select same type", "selectVariant"],
+    ["Erase cell", "erase"],
+  ] as const)("should act on a click on %s", (name, handler) => {
+    const value = renderMenu({ cells: ["a"] });
+    fireEvent.click(screen.getByText(name));
+    expect(value[handler]).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["Add 2 rows above", { index: 0, count: 2, like: 0 }],
+    ["Add 2 rows below", { index: 2, count: 2, like: 1 }],
+  ])("should add rows like the nearest one: %s", (name, options) => {
+    const { addRows } = renderMenu({ cells: ["a", "e"] });
+    fireEvent.click(screen.getByText(name));
+    expect(addRows).toHaveBeenCalledExactlyOnceWith(options);
+  });
+
+  it.each([
+    ["Add 2 columns left", { index: 1, count: 2, like: 1 }],
+    ["Add 2 columns right", { index: 3, count: 2, like: 2 }],
+  ])("should add columns like the nearest one: %s", (name, options) => {
+    const { addColumns } = renderMenu({ cells: ["b", "f"] });
+    fireEvent.click(screen.getByText(name));
+    expect(addColumns).toHaveBeenCalledExactlyOnceWith(options);
+  });
+
+  it("should delete rows and columns by their keys", () => {
+    const { removeRows, removeColumns } = renderMenu({ cells: ["a", "f"] });
+    fireEvent.click(screen.getByText("Delete 2 rows"));
+    expect(removeRows).toHaveBeenCalledExactlyOnceWith(["row-0", "row-1"]);
+    fireEvent.click(screen.getByText("Delete 2 columns"));
+    expect(removeColumns).toHaveBeenCalledExactlyOnceWith(["col-0", "col-2"]);
+  });
+
+  it("should show the keys of the commands", () => {
+    const bindings = {
+      [Table.ERASE_COMMAND]: ["Delete"],
+      [Table.SELECT_VARIANT_COMMAND]: ["Mod+Alt+A"],
+    };
+    render(
+      <Shortcut.Provider bindings={bindings} os="Windows">
+        {menu(createContext({ cells: ["a"] }))}
+      </Shortcut.Provider>,
+      { wrapper },
+    );
+    const hintOf = (name: string) =>
+      screen.getByText(name).closest("button")?.querySelector('[aria-label="shortcut"]')
+        ?.textContent;
+    expect(hintOf("Erase cell")).toContain("Delete");
+    expect(hintOf("Select same type")).toContain("A");
+  });
+
+  describe("ControlItems", () => {
     // The part that a control cell registers, beside the menu of its table.
     const Valve = (): null => {
       Control.Parts.usePart("a", "Button", [1]);
       return null;
     };
 
-    const items = (): string[] =>
-      screen.queryAllByRole("menuitem").map((el) => el.textContent ?? "");
-
-    const renderControl = async (props: Partial<ContextMenu.DefaultProps>) => {
+    const renderControl = async (props: Partial<Menu.ContextValue>) => {
       const control = createControl();
       const controlled = await createAsyncSynnaxWrapper({
         client,
         additionalRegistry: control.registry,
       });
-      await loadTable(controlled, key);
+      await renderResolved(() => Table.useEnsure({ key }), controlled);
       render(
         <TestProvider>
           <Valve />
-          <Menu.Menu>{menu(props)}</Menu.Menu>
+          {menu(createContext(props), <Menu.ControlItems />)}
         </TestProvider>,
         { wrapper: controlled },
       );
@@ -112,203 +237,25 @@ describe("table ContextMenu.Default", () => {
       return control;
     };
 
-    it("takes only the channels of the cell under the pointer", async () => {
-      const control = await renderControl({ targetID: "a" });
-      expect(items()).toEqual(["Take control", "Take absolute control"]);
+    it("should take only the channels of the cell under the pointer", async () => {
+      const control = await renderControl({ editable: false, cells: ["a"] });
+      expect(itemNames()).toEqual(["Take control", "Take absolute control"]);
       await click(screen.getByText("Take control"));
       expect(control.takes).toEqual([{ channels: [1], absolute: false }]);
       await control.hold({ channel: 1, key: SELF });
-      expect(items()).toEqual(["Take absolute control", "Return control"]);
+      expect(itemNames()).toEqual(["Take absolute control", "Return control"]);
     });
 
-    it("offers control of the whole table away from a control cell", async () => {
-      const control = await renderControl({ targetID: "b" });
-      expect(items()).toEqual(["Take control"]);
+    it("should act on the whole table away from a control cell", async () => {
+      const control = await renderControl({ editable: false, cells: ["b"] });
+      expect(itemNames()).toEqual(["Take control"]);
       await control.need();
-      expect(items()).toEqual([]);
+      expect(itemNames()).toEqual([]);
     });
 
-    it.each(["a", "b"])(
-      "offers no control over cell %s to a user who cannot command",
-      async (targetID) => {
-        await renderControl({ targetID, canCommand: false });
-        expect(items()).toEqual([]);
-      },
-    );
-
-    it("offers no control of one cell in edit mode", async () => {
-      await renderControl({ targetID: "a", editable: true });
-      expect(items()).not.toContain("Take absolute control");
-    });
-  });
-
-  it("offers undo and redo to an editor", async () => {
-    renderMenu({ editable: true });
-    expect(await screen.findByText("Undo")).toBeDefined();
-    expect(screen.getByText("Redo")).toBeDefined();
-  });
-
-  it.each([
-    ["Add row above", { index: 0, like: 0 }],
-    ["Add row below", { index: 1, like: 0 }],
-  ])("should add a row like the one of the cell: %s", async (name, options) => {
-    const onAddRow = vi.fn();
-    renderMenu({ editable: true, targetID: "a", onAddRow });
-    fireEvent.click(await screen.findByText(name));
-    expect(onAddRow).toHaveBeenCalledWith(options);
-  });
-
-  it.each([
-    ["Add column left", { index: 0, like: 0 }],
-    ["Add column right", { index: 1, like: 0 }],
-  ])("should add a column like the one of the cell: %s", async (name, options) => {
-    const onAddCol = vi.fn();
-    renderMenu({ editable: true, targetID: "a", onAddCol });
-    fireEvent.click(await screen.findByText(name));
-    expect(onAddCol).toHaveBeenCalledWith(options);
-  });
-
-  it("should select every cell from the menu of an editable table", async () => {
-    const onSelectAll = vi.fn();
-    const { rerender } = renderMenu({ editable: true, onSelectAll });
-    fireEvent.click(await screen.findByText("Select all"));
-    expect(onSelectAll).toHaveBeenCalledOnce();
-    rerender(menu({ onEditableChange: vi.fn(), onSelectAll }));
-    expect(await screen.findByText("Enable editing")).toBeDefined();
-    expect(screen.queryByText("Select all")).toBeNull();
-  });
-
-  it("appends the consumer's extra items", async () => {
-    renderMenu({ extra: <Menu.Item itemKey="extra">Extra</Menu.Item> });
-    expect(await screen.findByText("Extra")).toBeDefined();
-  });
-
-  it("withholds undo and redo from a read-only table", async () => {
-    renderMenu({ editable: false, onCenteredChange: vi.fn() });
-    // Positive control first: the menu really rendered, so the absence below is the
-    // read-only gate rather than an empty menu.
-    expect(await screen.findByText("Center table")).toBeDefined();
-    expect(screen.queryByText("Undo")).toBeNull();
-    expect(screen.queryByText("Redo")).toBeNull();
-  });
-
-  it("advertises the keys of the command the table runs", async () => {
-    const bindings = { [Table.ERASE_COMMAND]: ["Delete"] };
-    render(
-      <Shortcut.Provider bindings={bindings} os="Windows">
-        <ContextMenu.Default
-          resourceKey={key}
-          targetID={null}
-          selected={["a"]}
-          editable
-          onAddRow={vi.fn()}
-          onAddCol={vi.fn()}
-          onRemoveRow={vi.fn()}
-          onRemoveCol={vi.fn()}
-          onEraseCells={vi.fn()}
-          onSelectAll={vi.fn()}
-        />
-      </Shortcut.Provider>,
-      { wrapper },
-    );
-    const item = (await screen.findByText("Erase cell")).closest("button");
-    const hint = item?.querySelector('[aria-label="shortcut"]');
-    expect(hint?.textContent).toContain("Delete");
-  });
-
-  it("omits the centering item when onCenteredChange is not provided", () => {
-    renderMenu();
-    expect(screen.queryByText("Center table")).toBeNull();
-    expect(screen.queryByText("Align table to top left")).toBeNull();
-  });
-
-  it("centers an uncentered table", async () => {
-    const onCenteredChange = vi.fn();
-    renderMenu({ centered: false, onCenteredChange });
-    fireEvent.click(await screen.findByText("Center table"));
-    expect(onCenteredChange).toHaveBeenCalledWith(true);
-  });
-
-  it("returns a centered table to the top left", async () => {
-    const onCenteredChange = vi.fn();
-    renderMenu({ centered: true, onCenteredChange });
-    fireEvent.click(await screen.findByText("Align table to top left"));
-    expect(onCenteredChange).toHaveBeenCalledWith(false);
-  });
-
-  // Centering applies in both modes, unlike the indicators item, which hides
-  // while editing because indicators are forced visible.
-  it("offers centering while editing", async () => {
-    renderMenu({
-      editable: true,
-      onCenteredChange: vi.fn(),
-      onShowIndicatorsChange: vi.fn(),
-    });
-    expect(await screen.findByText("Center table")).toBeDefined();
-    expect(screen.queryByText("Hide indicators")).toBeNull();
-  });
-
-  describe("add", () => {
-    it.each([
-      ["Add row above", { index: 1, like: 1 }],
-      ["Add row below", { index: 2, like: 1 }],
-    ])(
-      "should give the row of %s the format of the cell's row",
-      async (name, options) => {
-        const onAddRow = vi.fn();
-        renderMenu({ targetID: "c", editable: true, onAddRow });
-        fireEvent.click(await screen.findByText(name));
-        expect(onAddRow).toHaveBeenCalledWith(options);
-      },
-    );
-
-    it.each([
-      ["Add column left", { index: 0, like: 0 }],
-      ["Add column right", { index: 1, like: 0 }],
-    ])(
-      "should give the column of %s the format of the cell's",
-      async (name, options) => {
-        const onAddCol = vi.fn();
-        renderMenu({ targetID: "c", editable: true, onAddCol });
-        fireEvent.click(await screen.findByText(name));
-        expect(onAddCol).toHaveBeenCalledWith(options);
-      },
-    );
-  });
-
-  describe("delete", () => {
-    it("deletes the row of a right-clicked indicator by its key", async () => {
-      const onRemoveRow = vi.fn();
-      renderMenu({
-        targetID: "resizer-y-row-1",
-        editable: true,
-        onRemoveRow,
-      });
-      fireEvent.click(await screen.findByText("Delete row 2"));
-      expect(onRemoveRow).toHaveBeenCalledWith(["row-1"]);
-    });
-
-    it("deletes the column of a right-clicked indicator by its key", async () => {
-      const onRemoveCol = vi.fn();
-      renderMenu({
-        targetID: "resizer-x-col-1",
-        editable: true,
-        onRemoveCol,
-      });
-      fireEvent.click(await screen.findByText("Delete column B"));
-      expect(onRemoveCol).toHaveBeenCalledWith(["col-1"]);
-    });
-
-    it("deletes every fully selected row by its key", async () => {
-      const onRemoveRow = vi.fn();
-      renderMenu({
-        targetID: "a",
-        editable: true,
-        selected: ["a", "b", "c", "d"],
-        onRemoveRow,
-      });
-      fireEvent.click(await screen.findByText("Delete 2 rows"));
-      expect(onRemoveRow).toHaveBeenCalledWith(["row-0", "row-1"]);
+    it("should offer no control of one cell in edit mode", async () => {
+      await renderControl({ cells: ["a"] });
+      expect(itemNames()).not.toContain("Take absolute control");
     });
   });
 });
