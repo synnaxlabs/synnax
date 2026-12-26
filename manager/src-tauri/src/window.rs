@@ -16,7 +16,7 @@ use crate::watch::Watcher;
 pub const LABEL: &str = "window";
 const WIDTH: f64 = 420.0;
 // Windows leaves 672 above its taskbar on a Full HD screen at 150 %.
-const HEIGHT: f64 = 640.0;
+const HEIGHT: f64 = 668.0;
 
 /// Opens the window, or brings it to the front when it is open.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {

@@ -326,6 +326,7 @@ gleak
 globex
 glog
 gocognit
+gocoverdir
 gofips
 gofmt
 gofumpt
