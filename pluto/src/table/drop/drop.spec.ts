@@ -11,7 +11,7 @@ import { table } from "@synnaxlabs/client";
 import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { type Channel } from "@/channel";
+import type { Channel } from "@/channel";
 import { Table } from "@/table";
 import { Drop } from "@/table/drop";
 

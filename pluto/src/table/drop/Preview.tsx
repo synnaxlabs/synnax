@@ -42,7 +42,8 @@ export const Preview = ({
   const found = new Map(data.map((ch) => [ch.key, ch]));
   const entries = entriesOf(keys.flatMap((k) => found.get(k) ?? []));
   const { next, cells } = planOf(current, entries, { target, selected, widthOf });
-  const columns = next.columns.map(({ size }) => size);
+  // A column that the drop widens keeps its width here, so each cell stays in place.
+  const columns = next.columns.map(({ size }, x) => current.columns[x]?.size ?? size);
   const rows = next.rows.map(({ size }) => size);
   return (
     <div className={CSS.B("table-preview")} style={{ left: inset, top: inset }}>

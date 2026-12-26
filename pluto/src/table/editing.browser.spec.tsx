@@ -13,13 +13,14 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { box, id } from "@synnaxlabs/x";
+import { box, DataType, id } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
+import { Channel } from "@/channel";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -42,16 +43,14 @@ const MENU = (
   </>
 );
 
-/** Starts a drag of a cell type, as an item of a list does. */
-const Source = (): ReactElement => {
+/** Starts a drag of the items, as an item of a list does. */
+const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "Spec" });
   return (
     <div
       className="source"
       draggable
-      onDragStart={(event) =>
-        startDrag({ event, items: [Table.Cell.createHaulItem("readout")], preview: "" })
-      }
+      onDragStart={(event) => startDrag({ event, items, preview: "" })}
       onDragEnd={onDragEnd}
     />
   );
@@ -66,10 +65,14 @@ const cellOf = (key: string): Element => get(`#${key}`);
 
 interface SetupOptions extends Partial<Table.TableProps> {
   start?: string[];
+  /** What a drag of the source holds. */
+  items?: Haul.Item[];
 }
 
+const READOUT = [Table.Cell.createHaulItem("readout")];
+
 // Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
-const setup = async ({ start = [], ...props }: SetupOptions = {}) => {
+const setup = async ({ start = [], items = READOUT, ...props }: SetupOptions = {}) => {
   const project = await client.projects.create({ name: id.create() });
   const { key } = await client.tables.create({
     project: project.key,
@@ -114,7 +117,7 @@ const setup = async ({ start = [], ...props }: SetupOptions = {}) => {
       <Shortcut.Provider bindings={BINDINGS} os="Windows">
         <Haul.Provider>
           <Suspense>
-            <Source />
+            <Source items={items} />
             <div style={{ width: 600, height: 400 }}>
               <Table.Suspended tableKey={key}>
                 <Editor />
@@ -126,13 +129,24 @@ const setup = async ({ start = [], ...props }: SetupOptions = {}) => {
     </Synnax>,
   );
   await expect.poll(() => document.querySelector("#a1")).not.toBeNull();
+  const retrieve = async (): Promise<table.Table> =>
+    await client.tables.retrieve({ key });
   const stored = async (cell: string): Promise<table.Cell> => {
-    const t = await client.tables.retrieve({ key });
+    const t = await retrieve();
     const found = t.rows.flatMap(({ cells }) => cells).find((c) => c.key === cell);
     assertDefined(found, `${cell} is not in the table`);
     return found;
   };
-  return { key, onSelectionChange, onChangeVariant, stored };
+  return { key, onSelectionChange, onChangeVariant, stored, retrieve };
+};
+
+const startDrag = () =>
+  fireEvent.dragStart(get(".source"), { dataTransfer: new DataTransfer() });
+const dragOver = (target: Element) => {
+  const at = box.center(box.construct(target));
+  fireEvent.dragEnter(target);
+  fireDragEvent(target, "dragOver", at);
+  return at;
 };
 
 const openMenu = async (cell: string) =>
@@ -238,23 +252,16 @@ describe("Table editing", () => {
   });
 
   describe("a drag of a cell type", () => {
-    const start = () =>
-      fireEvent.dragStart(get(".source"), { dataTransfer: new DataTransfer() });
     const overlay = (): Element | null => document.querySelector(".pluto-table-drop");
     const targets = (): Element[] => [
       ...document.querySelectorAll(".pluto-table-drop__target"),
     ];
-    const over = (cell: string) => {
-      const at = box.center(box.construct(cellOf(cell)));
-      fireEvent.dragEnter(cellOf(cell));
-      fireDragEvent(cellOf(cell), "dragOver", at);
-      return at;
-    };
+    const over = (cell: string) => dragOver(cellOf(cell));
 
     it("should light the cells while it can land, and the one under it more", async () => {
       await setup();
       expect(overlay()).toBeNull();
-      start();
+      startDrag();
       await expect.poll(overlay).not.toBeNull();
       expect(targets()).toHaveLength(0);
       expect(computed(get(".pluto-table-drop"), "background-color")).toBe(
@@ -271,7 +278,7 @@ describe("Table editing", () => {
 
     it("should light a selected block as one box", async () => {
       await setup({ start: ["a1", "b1", "a2", "b2"] });
-      start();
+      startDrag();
       over("b2");
       await expect.poll(targets).toHaveLength(1);
       const { left, top } = cellOf("a1").getBoundingClientRect();
@@ -286,14 +293,14 @@ describe("Table editing", () => {
 
     it("should light each cell of a selection with gaps", async () => {
       await setup({ start: ["a1", "b3"] });
-      start();
+      startDrag();
       over("a1");
       await expect.poll(targets).toHaveLength(2);
     });
 
     it("should change the cell that it lands on and select it", async () => {
       const { onChangeVariant, onSelectionChange } = await setup({ start: ["a1"] });
-      start();
+      startDrag();
       fireDragEvent(cellOf("a3"), "drop", over("a3"));
       expect(onChangeVariant).toHaveBeenCalledExactlyOnceWith(["a3"], "readout");
       expect(onSelectionChange).toHaveBeenLastCalledWith(["a3"]);
@@ -304,7 +311,7 @@ describe("Table editing", () => {
     it("should change the whole selection when it lands on a part of it", async () => {
       const selected = ["a1", "a2"];
       const { onChangeVariant } = await setup({ start: selected });
-      start();
+      startDrag();
       fireDragEvent(cellOf("a2"), "drop", over("a2"));
       expect(onChangeVariant).toHaveBeenCalledExactlyOnceWith(selected, "readout");
     });
@@ -314,10 +321,141 @@ describe("Table editing", () => {
       ["without a handler", { onChangeVariant: undefined }],
     ])("should not land %s", async (_, props) => {
       const { onChangeVariant } = await setup(props);
-      start();
+      startDrag();
       fireDragEvent(cellOf("a2"), "drop", over("a2"));
       expect(overlay()).toBeNull();
       expect(onChangeVariant).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a drag of channels", () => {
+    const createChannels = async (...suffixes: string[]) => {
+      const base = `drop_${id.create()}`;
+      const channels = await client.channels.create(
+        suffixes.map((suffix) => ({
+          name: `${base}${suffix}`,
+          dataType: DataType.UINT8,
+          virtual: true,
+        })),
+      );
+      return {
+        channels,
+        items: channels.map(({ key }) => Channel.createHaulItem(key)),
+      };
+    };
+    const allow = () => vi.fn<Table.Drop.ConfirmLosses>().mockResolvedValue(true);
+    const previews = (): HTMLElement[] => [
+      ...document.querySelectorAll<HTMLElement>(".pluto-table-preview__cell"),
+    ];
+    const blank = (): Element => get(".pluto-table-surface__scroll");
+
+    it("should draw each cell that a drop fills, new rows included", async () => {
+      const { channels, items } = await createChannels("_a", "_b");
+      await setup({ items, confirmLosses: allow() });
+      startDrag();
+      dragOver(cellOf("b3"));
+      await expect.poll(previews).toHaveLength(3);
+      const [first, second, name] = previews();
+      expect(box.construct(first)).toEqual(box.construct(cellOf("b3")));
+      expect(first.textContent).toBe(channels[0].name);
+      // The new row has nothing in it, so its first column takes the name.
+      expect(second.textContent).toBe("Readout");
+      expect(name.textContent).toBe(channels[1].name);
+      const { bottom } = cellOf("b3").getBoundingClientRect();
+      expect(name.getBoundingClientRect().top).toBeCloseTo(bottom);
+      expect(second.getBoundingClientRect().left).toBeCloseTo(
+        name.getBoundingClientRect().right,
+      );
+    });
+
+    it("should fill the cells that it drew and select them", async () => {
+      const { channels, items } = await createChannels("_a", "_b");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      startDrag();
+      fireDragEvent(cellOf("b2"), "drop", dragOver(cellOf("b2")));
+      await expect
+        .poll(async () => (await retrieve()).rows.map(({ cells }) => cells[1].config))
+        .toMatchObject([
+          { units: "u1", channel: 0 },
+          { units: "u2", channel: channels[0].key },
+          { units: "u3", channel: channels[1].key },
+        ]);
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["b2", "b3"]);
+      expect(previews()).toHaveLength(0);
+    });
+
+    it("should add a row below the table, with the name of the channel", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      startDrag();
+      const at = dragOver(blank());
+      await expect.poll(previews).toHaveLength(2);
+      fireDragEvent(blank(), "drop", at);
+      await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
+      const { cells } = (await retrieve()).rows[3];
+      expect(cells.map(({ config }) => config)).toMatchObject([
+        { variant: "text", value: channels[0].name },
+        { variant: "readout", channel: channels[0].key, units: "u3" },
+      ]);
+      const [name, readout] = cells.map(({ key }) => key);
+      expect(onSelectionChange).toHaveBeenLastCalledWith([readout, name]);
+    });
+
+    it("should show a name in one line in the column that it widens", async () => {
+      const { items, channels } = await createChannels("_a_long_name");
+      const { retrieve } = await setup({ items, confirmLosses: allow() });
+      startDrag();
+      fireDragEvent(blank(), "drop", dragOver(blank()));
+      await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
+      const [{ key }] = (await retrieve()).rows[3].cells;
+      await expect.poll(() => document.querySelector(`#${key}`)).not.toBeNull();
+      const text = cellOf(key).querySelector(".lyra-text");
+      assertDefined(text);
+      expect(text.textContent).toBe(channels[0].name);
+      const lines = document.createRange();
+      lines.selectNodeContents(text);
+      expect(lines.getClientRects()).toHaveLength(1);
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    });
+
+    it("should tell what a drop removes, and keep the table without a yes", async () => {
+      const { items } = await createChannels("_a");
+      const confirmLosses = vi
+        .fn<Table.Drop.ConfirmLosses>()
+        .mockImplementation(async (read) => {
+          expect(read()).toMatchObject([{ x: 0, y: 1, lost: ["text"] }]);
+          return await Promise.resolve(false);
+        });
+      const { key, onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses,
+      });
+      const before = await client.tables.retrieve({ key });
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect.poll(() => confirmLosses).toHaveResolvedWith(false);
+      expect(await retrieve()).toEqual(before);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["in view mode", { editable: false }],
+      ["with nothing to ask first", { confirmLosses: undefined }],
+    ])("should not land %s", async (_, props) => {
+      const { items } = await createChannels("_a");
+      const confirmLosses = allow();
+      await setup({ items, confirmLosses, ...props });
+      startDrag();
+      fireDragEvent(cellOf("b2"), "drop", dragOver(cellOf("b2")));
+      expect(previews()).toHaveLength(0);
+      expect(document.querySelector(".pluto-table-drop")).toBeNull();
+      expect(confirmLosses).not.toHaveBeenCalled();
     });
   });
 });

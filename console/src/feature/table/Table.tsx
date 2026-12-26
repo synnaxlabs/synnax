@@ -21,6 +21,7 @@ import { Controller } from "@/feature/table/Controller";
 import { CellMenu } from "@/feature/table/menu/CellMenu";
 import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
+import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
 import { useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
@@ -34,6 +35,7 @@ const Internal: Panel.Content = () => {
   const dispatch = Session.useDispatch();
   const visible = Session.Panel.useSelectIsTabVisible();
   const changeVariant = useChangeVariant();
+  const confirmReplace = useConfirmReplace();
   const handleError = Status.useErrorHandler();
 
   const handleSelectionChange = (cells: string[]) =>
@@ -60,6 +62,7 @@ const Internal: Panel.Content = () => {
         selected={selected}
         onSelectionChange={handleSelectionChange}
         onChangeVariant={handleChangeVariant}
+        confirmLosses={confirmReplace}
         editable={editing}
         visible={visible}
         showIndicators={editing || indicatorsVisible}

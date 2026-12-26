@@ -198,6 +198,17 @@ describe("Cell.clearContent", () => {
   });
 });
 
+describe("Cell.isEmpty", () => {
+  it.each(VARIANTS)(
+    "should tell a %s cell with content from one without",
+    (variant) => {
+      expect(Cell.isEmpty(CONFIGS[variant])).toBe(false);
+      expect(Cell.isEmpty(Cell.clearContent(CONFIGS[variant]))).toBe(true);
+      expect(Cell.isEmpty(Cell.defaultConfig(variant))).toBe(true);
+    },
+  );
+});
+
 describe("Cell.colorFallbacks", () => {
   const THEME = theme.themeZ.parse(theme.SYNNAX_LIGHT);
 
