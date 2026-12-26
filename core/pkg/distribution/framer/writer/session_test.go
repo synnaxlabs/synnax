@@ -92,11 +92,11 @@ func (s *storeSpec) open(ctx context.Context, cfg writer.Config) *writer.Writer 
 	return w
 }
 
-// samples returns the channels of ts that store samples and the second of each sample,
-// such as "A 10 11 | 20". A bar parts two domains: a write starts one after an end of
-// the domain, or after another writer stored to the channel. samples asserts that each
-// sample is at its own time, since its value is its second, and that the stored range
-// ends right after the last one.
+// samples returns the channels of ts that store samples and the time of each write to
+// them, as pairs takes it, such as "A 10 11 | 20". A bar parts two domains: a write
+// starts one after an end of the domain, or after another writer stored to the channel.
+// samples asserts that each sample is at its own time, since its value is its second,
+// and that the stored range goes from the first one to right after the last one.
 func samples(ctx context.Context, ts *cesium.DB) []string {
 	GinkgoHelper()
 	out := []string{}
@@ -110,17 +110,23 @@ func samples(ctx context.Context, ts *cesium.DB) []string {
 			if j > 0 && domain != series[j-1].Alignment.DomainIndex() {
 				text += " |"
 			}
-			for _, v := range sr.Unmarshal[int64]() {
-				text += " " + strconv.FormatInt(v, 10)
-				times = append(times, at(telem.TimeStamp(v)))
+			for _, pair := range lo.Chunk(sr.Unmarshal[int64](), 2) {
+				if len(pair) == 2 && pair[0]%10 == 0 && pair[1] == pair[0]+1 {
+					text += " " + strconv.FormatInt(pair[0]/10, 10)
+				} else {
+					text += fmt.Sprint(" part of a write ", pair)
+				}
+				for _, v := range pair {
+					times = append(times, telem.TimeStamp(v)*telem.SecondTS)
+				}
 			}
 		}
 		if len(times) == 0 {
 			continue
 		}
 		Expect(storedTimes(ctx, ts, uint32(key))).To(Equal(times), text)
-		Expect(series[len(series)-1].TimeRange.End).
-			To(Equal(times[len(times)-1]+1), text)
+		Expect(series[0].TimeRange.Start.Range(series[len(series)-1].TimeRange.End)).
+			To(Equal(times[0].Range(times[len(times)-1]+1)), text)
 		out = append(out, text)
 	}
 	return out
@@ -182,7 +188,7 @@ func (s *storeSpec) play(
 }
 
 // groupsConfig returns the configuration of controlConfig on the channels of groups,
-// each of which takes its own time.
+// each of which takes its own time, for a writer that starts at 10.
 func groupsConfig(
 	name string,
 	auth control.Authority,
@@ -190,7 +196,7 @@ func groupsConfig(
 ) writer.Config {
 	cfg := controlConfig(name, auth, slices.Concat(groups...)...)
 	cfg.TimeGroups = groups
-	return cfg
+	return from(cfg, 10)
 }
 
 // persistOnly returns cfg for a writer that streams nothing.
@@ -199,9 +205,9 @@ func persistOnly(cfg writer.Config) writer.Config {
 	return cfg
 }
 
-// from returns cfg for a writer that starts at second.
-func from(cfg writer.Config, second telem.TimeStamp) writer.Config {
-	cfg.Start = at(second)
+// from returns cfg for a writer that starts at the time t of a write.
+func from(cfg writer.Config, t telem.TimeStamp) writer.Config {
+	cfg.Start = at(t)
 	return cfg
 }
 
@@ -241,16 +247,16 @@ func setStep(name string, auth control.Authority) storeStep {
 	}}
 }
 
-// writeStep writes a sample at second to each of keys, and expects all of them to land.
-func writeStep(name string, second telem.TimeStamp, keys ...channel.Key) storeStep {
-	return refusedStep(name, second, nil, keys...)
+// writeStep writes the pair of t to each of keys, and expects all of them to land.
+func writeStep(name string, t telem.TimeStamp, keys ...channel.Key) storeStep {
+	return refusedStep(name, t, nil, keys...)
 }
 
-// refusedStep writes a sample at second to each of keys, and expects the writer to lack
+// refusedStep writes the pair of t to each of keys, and expects the writer to lack
 // control of refused alone. The one frame that the write sends holds the others.
 func refusedStep(
 	name string,
-	second telem.TimeStamp,
+	t telem.TimeStamp,
 	refused channel.Keys,
 	keys ...channel.Key,
 ) storeStep {
@@ -260,9 +266,9 @@ func refusedStep(
 			GinkgoHelper()
 			w := s.opened[name]
 			stored := lo.Without(keys, keyV)
-			fr := clockedFrame(w, stored, second)
+			fr := pairs(w, stored, t)
 			if slices.Contains(keys, keyV) {
-				fr = fr.Append(keyV, telem.NewSeriesV(int64(second)))
+				fr = fr.Append(keyV, telem.NewSeriesV(int64(t)))
 			}
 			Expect(w.Write(fr)).To(Equal(len(refused) == 0))
 			if s.silent.Contains(name) {
@@ -300,10 +306,27 @@ func endStep(name string, authorized bool, keys ...channel.Key) storeStep {
 	}}
 }
 
-// at returns the time of a second, and after the end of a commit that has its last
-// sample there.
-func at(second telem.TimeStamp) telem.TimeStamp    { return second * telem.SecondTS }
-func after(second telem.TimeStamp) telem.TimeStamp { return at(second) + 1 }
+// at returns the time of the first sample of the write at t, and after the end of a
+// commit whose last samples are of that write.
+func at(t telem.TimeStamp) telem.TimeStamp    { return 10 * t * telem.SecondTS }
+func after(t telem.TimeStamp) telem.TimeStamp { return at(t) + telem.SecondTS + 1 }
+
+// pairs returns a frame for w that holds, for each of times, two samples on each of
+// keys, one second apart. The first and the last sample of a write differ, so a spec
+// sees a mix of the two.
+func pairs(
+	w *writer.Writer,
+	keys channel.Keys,
+	times ...telem.TimeStamp,
+) frame.Frame {
+	GinkgoHelper()
+	return clockedFrame(w, keys, lo.FlatMap(
+		times,
+		func(t telem.TimeStamp, _ int) []telem.TimeStamp {
+			return []telem.TimeStamp{10 * t, 10*t + 1}
+		},
+	)...)
+}
 
 var _ = Describe("Session", func() {
 	var s *storeSpec
@@ -420,7 +443,7 @@ var _ = Describe("Session", func() {
 		Entry(
 			"another writer controls the virtual channel of a write",
 			openStep(controlConfig("x", 9, keyV)),
-			openStep(controlConfig("w", 5, keyA, keyV)),
+			openStep(from(controlConfig("w", 5, keyA, keyV), 10)),
 			refusedStep("w", 10, channel.Keys{keyV}, keyA, keyV),
 			commitStep("w", after(10), false).holds("A 10"),
 			commitStep("w", after(10), true),
@@ -514,9 +537,9 @@ var _ = Describe("Session", func() {
 			cfg := groupsConfig("w", 5, groupA)
 			cfg.EnableAutoCommit, cfg.AutoIndexPersistInterval = nil, interval
 			w := s.open(ctx, cfg)
-			write := func(second telem.TimeStamp) {
+			write := func(t telem.TimeStamp) {
 				GinkgoHelper()
-				Expect(w.Write(clockedFrame(w, groupA, second))).To(BeTrue())
+				Expect(w.Write(pairs(w, groupA, t))).To(BeTrue())
 			}
 			synced := func() []string { return s.durable(ctx) }
 			write(10)
@@ -555,7 +578,7 @@ var _ = Describe("Session", func() {
 			)
 			s.clock.Advance(200 * time.Millisecond)
 			w := s.opened["holder"]
-			Expect(w.Write(clockedFrame(w, groupA, 14))).To(BeFalse())
+			Expect(w.Write(pairs(w, groupA, 14))).To(BeFalse())
 			Eventually(ctx, func() []string { return s.durable(ctx) }).
 				Should(Equal([]string{"A 10"}))
 		},
@@ -563,18 +586,25 @@ var _ = Describe("Session", func() {
 
 	It("Should relay a frame of two groups with the time and the alignment of each",
 		func(ctx SpecContext) {
-			w := s.open(ctx, groupsConfig("w", 5, groupA, groupB))
-			Expect(w.Write(clockedFrame(w, groupA, 10, 11).
-				Extend(clockedFrame(w, groupB, 10, 11, 12)))).To(BeTrue())
+			s.play(ctx, s.visible,
+				openStep(groupsConfig("w", 5, groupA, groupB)),
+				writeStep("w", 10, keyB))
+			// The write to B before parts the alignments of the two groups.
+			w := s.opened["w"]
+			Expect(w.Write(pairs(w, groupA, 11).Extend(pairs(w, groupB, 11, 12)))).
+				To(BeTrue())
 			fr := receive(ctx, s.db.writes.Outlet()).Frame
 			for key, last := range map[channel.Key]telem.TimeStamp{keyA: 11, keyB: 12} {
 				Expect(fr.Get(key).Series).To(HaveLen(1))
 				series, clock := fr.Get(key).Series[0], fr.Get(w.Clocks()[key]).Series[0]
+				Expect(series.Len()).To(BeEquivalentTo(2 * (last - 10)))
 				Expect(series.Alignment).To(Equal(clock.Alignment))
-				Expect(series.TimeRange).To(Equal(at(10).Range(after(last))))
+				Expect(series.TimeRange).To(Equal(at(11).Range(after(last))))
 			}
+			Expect(fr.Get(keyA).Series[0].Alignment).
+				ToNot(Equal(fr.Get(keyB).Series[0].Alignment))
 			s.play(ctx, s.visible,
-				commitStep("w", after(12), true).holds("A 10 11", "B 10 11 12"))
+				commitStep("w", after(12), true).holds("A 11", "B 10 11 12"))
 		})
 
 	DescribeTable(
@@ -603,13 +633,12 @@ var _ = Describe("Session", func() {
 		}, "has no time in the write"),
 		Entry("the times of the second group are out of order", false,
 			func(w *writer.Writer) frame.Frame {
-				return clockedFrame(w, groupA, 10, 11).
-					Extend(clockedFrame(w, groupB, 12, 11))
+				return pairs(w, groupA, 10).Extend(clockedFrame(w, groupB, 102, 101))
 			}, "time out of order"),
 		Entry("the second group of an auto commit has more samples than times", true,
 			func(w *writer.Writer) frame.Frame {
-				return clockedFrame(w, groupA, 10, 11).Extend(timedFrame(
-					w, []telem.TimeStamp{10}, groupB, telem.NewSeriesV[int64](3, 4),
+				return pairs(w, groupA, 10).Extend(timedFrame(
+					w, []telem.TimeStamp{100}, groupB, telem.NewSeriesV[int64](3, 4),
 				))
 			}, "must have the same length for all series"),
 	)
@@ -700,7 +729,7 @@ var _ = Describe("Session", func() {
 			// The holder shares only the second channel, so its close does not lock the
 			// group of the writer.
 			holder := open("holder", 1, groupAA[1:])
-			Expect(holder.Write(clockedFrame(holder, groupAA[1:], 13))).To(BeTrue())
+			Expect(holder.Write(pairs(holder, groupAA[1:], 13))).To(BeTrue())
 			w := open("writer", 2, groupAA)
 			gate := s.gates.Hold(dataSync(keyA2))
 			closed := make(chan error, 1)
@@ -710,7 +739,7 @@ var _ = Describe("Session", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(wrote)
-				wrote <- MustSucceed(w.Write(clockedFrame(w, groupAA, 14, 15)))
+				wrote <- MustSucceed(w.Write(pairs(w, groupAA, 14, 15)))
 			}()
 			Eventually(ctx, waitsToLock(".(*session).takeHeld(")).Should(BeTrue())
 			gate.Release()

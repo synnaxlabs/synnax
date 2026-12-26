@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -159,7 +160,7 @@ var _ = Describe("End domain", func() {
 			openStep(autoCommits(groupsConfig("source", 5, groupA), telem.Hour)),
 			writeStep("source", 10, keyA).holds("A 10"),
 			openStep(autoCommits(
-				timeOf(controlConfig("w", 5, keyB), keyA), telem.Hour,
+				timeOf(from(controlConfig("w", 5, keyB), 10), keyA), telem.Hour,
 			)),
 			writeStep("w", 10, keyB).holds("A 10", "B 10"),
 			endStep("w", true, keyB),
@@ -284,10 +285,10 @@ var _ = Describe("End domain", func() {
 			openStep(autoCommits(groupsConfig("source", 5, groupA), telem.Hour)),
 			writeStep("source", 10, keyA).holds("A 10"),
 			openStep(autoCommits(
-				timeOf(controlConfig("w", 5, keyB), keyA), telem.Hour,
+				timeOf(from(controlConfig("w", 5, keyB), 10), keyA), telem.Hour,
 			)),
 			writeStep("w", 10, keyB).holds("A 10", "B 10"),
-			openStep(streamsOnly(controlConfig("x", 6, keyB))),
+			openStep(streamsOnly(groupsConfig("x", 6, groupB))),
 			endStep("w", false, keyB),
 			closeStep("x"),
 			writeStep("source", 11, keyA).holds("A 10 11", "B 10"),
@@ -296,7 +297,7 @@ var _ = Describe("End domain", func() {
 	)
 
 	// The call ends each domain before it syncs, so the take lands after the ends. "w"
-	// writes at 10 to each of groups, and the gate holds the sync of the first channel.
+	// writes at 10 to each of groups, and the gate holds the sync of the first group.
 	DescribeTable("Should end each domain of a call, and keep the samples of the next "+
 		"holder, when another writer takes a channel while the call syncs the ends",
 		func(
@@ -308,7 +309,7 @@ var _ = Describe("End domain", func() {
 		) {
 			cfg := groupsConfig("w", 5, groups...)
 			w := s.open(ctx, cfg)
-			Expect(w.Write(clockedFrame(w, cfg.Keys, 10))).To(BeTrue())
+			Expect(w.Write(pairs(w, cfg.Keys, 10))).To(BeTrue())
 			taker := groupsConfig("taker", 6, channel.Keys{taken})
 			var next *writer.Writer
 			if raises {
@@ -335,9 +336,12 @@ var _ = Describe("End domain", func() {
 					)
 				}
 				close(took)
-				wrote <- MustSucceed(next.Write(clockedFrame(next, taker.Keys, 11)))
+				wrote <- MustSucceed(next.Write(pairs(next, taker.Keys, 11)))
 			}()
-			Eventually(ctx, took).Should(BeClosed())
+			// The take MAY wait for a sync of its own group.
+			if !slices.Contains(groups[0], taken) {
+				Eventually(ctx, took).Should(BeClosed())
+			}
 			Consistently(ended).ShouldNot(Receive(), "the gate did not hold the end")
 			// The write MAY wait for the sync that the end holds, as it waits for a
 			// slow disk.
