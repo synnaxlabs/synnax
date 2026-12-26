@@ -88,8 +88,6 @@ const EMPTY_CONTENT = (
   <Empty.Action message="No channels in task. Drag a tag from the browser, or add a channel." />
 );
 
-const EMPTY_PREVIEW = <Empty.Action message="No channels in task" />;
-
 const NOUNS = { device: "controller", found: "tag", source: "item" };
 
 const NAMING_NOTE = "The name of each new channel comes from its tag.";
@@ -196,7 +194,7 @@ export const createForm = <C extends Channel>({
           resolve={resolve}
           columns={COLUMNS}
           checkable
-          emptyContent={isPreview ? EMPTY_PREVIEW : EMPTY_CONTENT}
+          emptyContent={isPreview ? undefined : EMPTY_CONTENT}
           {...(isPreview ? {} : dropProps)}
         />
       </Task.PlannedNames>
