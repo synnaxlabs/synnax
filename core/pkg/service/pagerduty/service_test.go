@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -201,6 +202,15 @@ var _ = Describe("Service", func() {
 				types[i] = s.Type()
 			}
 			Expect(types).To(ConsistOf("pagerduty_alert"))
+		})
+	})
+
+	Describe("Format", func() {
+		It("Should link the routing key to its secret", func() {
+			Expect(svc.Alert.Format().Links).To(ContainElement(
+				imex.Link{Path: "routing_key", Type: resource.TypeSecret},
+			))
+			Expect(versions.TaskConfigLadder.Links).To(BeEmpty())
 		})
 	})
 

@@ -36,6 +36,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -269,6 +271,12 @@ var _ = Describe("Tree files", func() {
 			write(ctx, func(tx gorp.Tx) error {
 				return l.Rack.NewWriter(tx).Create(ctx, &r)
 			})
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Key: "tank_status", Name: "Tank", Variant: status.VariantSuccess,
+					Message: "Full", Time: telem.Now(),
+				})
+			})
 			t := task.Task{
 				Rack: new(r.Key),
 				Name: "Alerts",
@@ -302,6 +310,42 @@ var _ = Describe("Tree files", func() {
 				HaveKeyWithValue("component", "feed line"),
 			)))
 			Expect(got.ConfigHash).ToNot(Equal(t.ConfigHash))
+		})
+
+		It("Should find the secret that a task file names", func(ctx SpecContext) {
+			sec := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "PagerDuty key"},
+			}}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Secret.NewWriter(tx).
+					Create(ctx, &sec, []byte("placeholder"))
+			})
+			t := task.Task{
+				Name: "Alerts",
+				Type: pagerduty.AlertTaskType,
+				Config: msgpack.EncodedJSON{
+					"routing_key": sec.Base().Key.String(), "alerts": []any{},
+				},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Task.NewWriter(tx).Create(ctx, &t)
+			})
+			f := fileIn(
+				nil,
+				treeText(ctx, task.ResourceID(t.Key), func(b map[string]any) {
+					b["routing_key"], b["auto_start"] = "PagerDuty key", true
+				}),
+			)
+			f.Options.Parent = resource.ID{}
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{task.ResourceID(t.Key)}))
+			var got task.Task
+			Expect(l.Task.NewRetrieve().Where(task.MatchKeys(t.Key)).Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Config).To(SatisfyAll(
+				HaveKeyWithValue("routing_key", sec.Base().Key.String()),
+				HaveKeyWithValue("auto_start", true),
+			))
 		})
 	})
 
