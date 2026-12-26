@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	groupdomain "github.com/synnaxlabs/oracle/domain/group"
+	"github.com/synnaxlabs/oracle/domain/group"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/imports"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/matcher"
@@ -50,7 +50,7 @@ type siblingPlace struct {
 func placeOf(
 	typ resolution.Type,
 	tableName string,
-	groups *groupdomain.Data,
+	groups *group.Data,
 	ctx *resolver.Context,
 	table *resolution.Table,
 	imps *imports.Manager,
