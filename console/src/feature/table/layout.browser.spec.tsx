@@ -23,9 +23,16 @@ import {
   renderTable,
   STUB_REGISTRY,
 } from "@/feature/table/testutil";
+import {
+  createControlRegistry,
+  inPointer,
+  POINTER_REGISTRY,
+} from "@/platform/vis/testutil";
 import { resizePage } from "@/testutil";
 
-const { Content } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+const Content = inPointer(Table.TABS[table.TYPE_RESOURCE_ID.type].Content);
+
+const REGISTRY = { ...POINTER_REGISTRY, ...createControlRegistry(), ...STUB_REGISTRY };
 
 const createTextGrid = (
   rows: number,
@@ -86,7 +93,7 @@ describe("Table tab view toolbar", () => {
     await renderTable(Pane, {
       table: createTextGrid(60, 101),
       preloadedState: (key) => createPreloadedState(key, state),
-      additionalRegistry: STUB_REGISTRY,
+      additionalRegistry: REGISTRY,
     });
     await screen.findByRole("button", {
       name: state.editable ? "Disable editing" : "Enable editing",
@@ -113,7 +120,7 @@ describe("Table tab add controls", () => {
       table: createTextGrid(rows, columns),
       // Puts a table with few rows beside the toolbar, which the center is far from.
       preloadedState: (key) => createPreloadedState(key, { position: "top_left" }),
-      additionalRegistry: STUB_REGISTRY,
+      additionalRegistry: REGISTRY,
     });
     // Both resolve a permission query, so the view controls hold every button.
     await screen.findByRole("button", { name: "Add 1 column" });
