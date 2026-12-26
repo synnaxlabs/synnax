@@ -10,19 +10,33 @@
 import type { Code } from "@/code";
 
 // monaco-vscode-api ignores `tokenTypes` in language config, so the parent
-// `string.quoted.*.arc` scope suppresses the popup inside `{...}`. Matches an
-// f/rf/fr-prefixed string with an unclosed `{` at the caret. Only the string's own
-// delimiter closes it, so a `"` may sit in a backtick string and the reverse. A run of
-// braces opens a placeholder only when its length is odd, since each `{{` is a
-// literal-brace escape.
-const PLACEHOLDER_RE =
-  /(?<!\w)(?:rf|fr|f)(?:"(?:\\[^{]|\\(?=\{)|[^"\\])*|`(?:\\[^{]|\\(?=\{)|[^`\\])*)(?<!\{)(?:\{\{)*\{(?!\{)[^}]*$/;
+// `string.quoted.*.arc` scope suppresses the popup inside `{...}`. The scan reads
+// tokens from the start of the buffer, as the Arc lexer does, so it knows whether a
+// quote opens a string or closes one. Comments, channel paths, and identifiers are
+// tokens too, so a quote or an `f` inside them does not start a string.
+const TOKEN_RE =
+  /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\[\s\S]|[^'\\\r\n])*'?|(rf|fr|f|r)?(?:"((?:\\[\s\S]|[^"\\\r\n])*)("?)|`((?:\\[\s\S]|[^`\\])*)(`?))|\w+|[\s\S]/y;
+// A run of braces opens a placeholder only when its length is odd, since each `{{` is
+// a literal-brace escape.
+const OPEN_PLACEHOLDER_RE = /(?<!\{)(?:\{\{)*\{(?!\{)[^}]*$/;
 const WORD_CHAR_RE = /^\w$/;
+
+const inOpenPlaceholder = (buffer: string): boolean => {
+  const tokens = new RegExp(TOKEN_RE);
+  let match: RegExpExecArray | null = null;
+  while (tokens.lastIndex < buffer.length) match = tokens.exec(buffer);
+  if (match == null) return false;
+  const [, prefix, quotedBody, quoteClose, backtickBody, backtickClose] = match;
+  if (prefix == null || !prefix.includes("f")) return false;
+  const body = quotedBody ?? backtickBody;
+  const closed = (quoteClose ?? backtickClose) !== "";
+  return !closed && OPEN_PLACEHOLDER_RE.test(body);
+};
 
 export const shouldTriggerSuggestion = (
   bufferBeforeCaret: string,
   typedChar: string,
-): boolean => WORD_CHAR_RE.test(typedChar) && PLACEHOLDER_RE.test(bufferBeforeCaret);
+): boolean => WORD_CHAR_RE.test(typedChar) && inOpenPlaceholder(bufferBeforeCaret);
 
 export const triggerSuggestInPlaceholders: Code.EditorExtension = (editor) =>
   editor.onDidChangeModelContent((e) => {
