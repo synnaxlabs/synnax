@@ -738,6 +738,15 @@ Test-Check "A fresh silent install does not read the old default config file" {
     $null = Wait-Core $newVersion
 }
 
+Test-Check "A silent install with /NOAUTOSTART leaves the start to a person" {
+    Uninstall-Core
+    $code = Install-Core $New "/S /NOAUTOSTART"
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Manual") "the start mode of the service is '$mode', not 'Manual'"
+}
+
 Test-Check "A silent install with /NOSERVICE leaves no service" {
     $code = Install-Core $New "/S /NOSERVICE"
     Assert ($code -eq 0) "the installer exited with $code, not 0"
