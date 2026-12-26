@@ -55,7 +55,7 @@ import (
 // newDevice is what the specs choose for a device that they create.
 type newDevice struct {
 	name string
-	// project is nil for a Core-wide device.
+	// project is nil for a global device.
 	project *project.Key
 	// renameIfTaken gives the device a free name when another one holds its name.
 	renameIfTaken bool
@@ -734,7 +734,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(devices).To(HaveExactElements(HaveField("Key", d.Key)))
 
-		By("leaving them there when the chassis becomes Core-wide")
+		By("leaving them there when the chassis becomes global")
 		Expect(layer.NI.Chassis.NewWriter(tx).Apply(
 			ctx,
 			c.Key,
