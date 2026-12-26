@@ -24,12 +24,12 @@ import {
   waitForCacheCurrent,
 } from "@/testutil";
 
-/** Returns a client whose cache learns of no change once hold is called. */
+/** Returns a client whose cache learns of no change from hold until release. */
 const createHeldClient = async (params?: Parameters<typeof createTestClient>[0]) => {
   const client = createTestClient(params);
-  const { engage: hold } = holdChanges(client);
+  const { engage: hold, release } = holdChanges(client);
   await waitForCacheCurrent(client);
-  return { client, hold };
+  return { client, hold, release };
 };
 
 const holdApply = (client: Synnax) =>
@@ -40,6 +40,74 @@ const groupOf = async (client: Synnax, key: channel.Key) =>
 
 const parentOf = async (client: Synnax, key: group.Key) =>
   (await client.groups.retrieve({ key })).parent;
+
+const placeOf = async (client: Synnax, key: channel.Key) => {
+  const { name, group } = await client.channels.retrieve(key);
+  return { name, group };
+};
+
+const folderOf = async (client: Synnax, key: group.Key) => {
+  const { name, parent } = await client.groups.retrieve({ key });
+  return { name, parent };
+};
+
+interface Edit {
+  /** The change that the client applies. */
+  change: impact.Change;
+  /** The change of the other client that puts the old value back. */
+  undo: impact.Change;
+  /** Reads the record that both change. */
+  read: (client: Synnax) => Promise<unknown>;
+}
+
+const EDITS: Array<[string, (client: Synnax) => Promise<Edit>]> = [
+  [
+    "a channel rename",
+    async (client) => {
+      const { key, name } = await newVirtualChannel(client);
+      return {
+        change: impact.renameChannel(key, id.create()),
+        undo: impact.renameChannel(key, name),
+        read: async (c) => await placeOf(c, key),
+      };
+    },
+  ],
+  [
+    "a channel move",
+    async (client) => {
+      const folder = await createChannelGroup(client);
+      const { key } = await newVirtualChannel(client);
+      return {
+        change: impact.moveChannels([key], folder.key),
+        undo: impact.moveChannels([key]),
+        read: async (c) => await placeOf(c, key),
+      };
+    },
+  ],
+  [
+    "a folder rename",
+    async (client) => {
+      const { key, name } = await createChannelGroup(client);
+      return {
+        change: impact.renameGroup(key, id.create()),
+        undo: impact.renameGroup(key, name),
+        read: async (c) => await folderOf(c, key),
+      };
+    },
+  ],
+  [
+    "a folder move",
+    async (client) => {
+      const parent = await createChannelGroup(client);
+      const { key } = await createChannelGroup(client);
+      return {
+        change: impact.moveGroups([key], parent.key),
+        undo: impact.moveGroups([key]),
+        read: async (c) => await folderOf(c, key),
+      };
+    },
+  ],
+];
 
 describe("impact cache", () => {
   it("should show an ungrouped channel in the parent beside its folders", async () => {
@@ -195,18 +263,59 @@ describe("impact cache", () => {
     expect({ name: shown, group: into }).toEqual({ name, group: folder.key });
   });
 
-  it("should keep a later change of another client", async () => {
-    const { client } = await createHeldClient();
+  it.each(EDITS)(
+    "should keep a later undo of %s by another client",
+    async (_, edit) => {
+      const { client } = await createHeldClient();
+      const { change, undo, read } = await edit(client);
+      const before = await read(client);
+      const response = holdApply(client);
+      const applied = client.impact.apply(change);
+      await expect.poll(async () => await read(client)).not.toEqual(before);
+      await response.responded;
+      await createTestClient().impact.apply(undo);
+      await expect.poll(async () => await read(client)).toEqual(before);
+      response.release();
+      await applied;
+      expect(await read(client)).toEqual(before);
+      expect(await read(createTestClient())).toEqual(before);
+    },
+  );
+
+  it("should show a rename that the Core commits after another client once its frame lands", async () => {
+    const request = createRequestHold((target) => target.endsWith("/impact/apply"));
+    const { client, hold, release } = await createHeldClient({
+      middleware: [request.middleware],
+    });
     const ch = await newVirtualChannel(client);
-    const response = holdApply(client);
-    const applied = client.impact.apply(impact.renameChannel(ch.key, id.create()));
-    await response.responded;
-    const later = id.create();
-    await createTestClient().channels.rename(ch.key, later);
-    const nameOf = async () => (await client.channels.retrieve(ch.key)).name;
-    await expect.poll(nameOf).toEqual(later);
-    response.release();
+    const [earlier, name] = [id.create(), id.create()];
+    request.engage();
+    const applied = client.impact.apply(impact.renameChannel(ch.key, name));
+    await createTestClient().impact.apply(impact.renameChannel(ch.key, earlier));
+    await expect
+      .poll(async () => (await placeOf(client, ch.key)).name)
+      .toEqual(earlier);
+    hold();
+    request.release();
     await applied;
-    expect(await nameOf()).toEqual(later);
+    expect((await placeOf(createTestClient(), ch.key)).name).toEqual(name);
+    release();
+    await expect.poll(async () => (await placeOf(client, ch.key)).name).toEqual(name);
+  });
+
+  it("should move a channel out of nested folders when the outer one is not cached", async () => {
+    const other = createTestClient();
+    const parent = await createChannelGroup(other);
+    const outer = await createChannelGroup(other, parent);
+    const inner = await createChannelGroup(other, outer);
+    const ch = await newVirtualChannel(other, inner);
+    const { client, hold } = await createHeldClient();
+    expect(await groupOf(client, ch.key)).toEqual(inner.key);
+    await folderOf(client, inner.key);
+    hold();
+    expect(client.groups.store.has(outer.key)).toBe(false);
+    await client.impact.apply(impact.ungroupGroups([inner.key, outer.key]));
+    expect(await groupOf(createTestClient(), ch.key)).toEqual(parent.key);
+    expect(await groupOf(client, ch.key)).toEqual(parent.key);
   });
 });
