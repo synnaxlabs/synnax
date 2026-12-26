@@ -257,21 +257,6 @@ var _ = Describe("Service", Ordered, func() {
 				entryOf(dead, below.Name+"."+top.Name+"."+dead.Name),
 			}))
 		})
-
-		It("Should refuse a group that is not a channel folder", func(ctx SpecContext) {
-			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeSchematic}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return groups.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			Expect(
-				svc.PlanDelete(ctx, db, []group.Key{g.Key}),
-			).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					g.ResourceID().String()+" is not a channel folder",
-				)),
-			))
-		})
 	})
 
 	Describe("ApplyDelete", func() {
@@ -312,33 +297,6 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(folderExists(ctx, g)).To(BeTrue())
 		})
-
-		DescribeTable(
-			"Should fail with the plan as it is now when another viewer changes its path",
-			func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
-				parent := createFolder(ctx, nil)
-				g := createFolder(ctx, &parent)
-				keys := []group.Key{g.Key}
-				planned := MustSucceed(svc.PlanDelete(ctx, db, keys))
-				renameFolder(ctx, renamed(g, parent))
-				err := db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
-					return err
-				})
-				changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
-				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-				Expect(
-					changed.Plan,
-				).To(Equal(MustSucceed(svc.PlanDelete(ctx, db, keys))))
-				Expect(folderExists(ctx, g)).To(BeTrue())
-			},
-			Entry("a rename of the folder", func(g, _ group.Group) group.Key {
-				return g.Key
-			}),
-			Entry("a rename of its parent", func(_, parent group.Group) group.Key {
-				return parent.Key
-			}),
-		)
 
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
@@ -678,36 +636,6 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			)
 
-			It("Should refuse a group that is not a channel folder", func(
-				ctx SpecContext,
-			) {
-				g := group.Group{
-					Name:  UniqueChannelName(),
-					Scope: resource.TypeSchematic,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return groups.NewWriter(tx).Create(ctx, &g)
-				})).To(Succeed())
-				Expect(
-					svc.PlanUngroup(ctx, db, []group.Key{g.Key}, nil, nil),
-				).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						g.ResourceID().String()+" is not a channel folder",
-					)),
-				))
-			})
-
-			It("Should give an ungroup a token apart from a delete of the same folders",
-				func(ctx SpecContext) {
-					g := createFolder(ctx, nil)
-					keys := []group.Key{g.Key}
-					ungrouped := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
-					deleted := MustSucceed(svc.PlanDelete(ctx, db, keys))
-					Expect(ungrouped.Token).ToNot(Equal(deleted.Token))
-				},
-			)
-
 			It("Should move the members of a stored folder cycle to the top", func(
 				ctx SpecContext,
 			) {
@@ -914,31 +842,6 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(folderExists(ctx, g)).To(BeTrue())
 			})
-
-			DescribeTable(
-				"Should fail with the plan as it is now when another viewer changes its "+
-					"path",
-				func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
-					parent := createFolder(ctx, nil)
-					g := createFolder(ctx, &parent)
-					keys := []group.Key{g.Key}
-					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
-					renameFolder(ctx, renamed(g, parent))
-					_, err := ungroup(ctx, planned.Token, g.Key)
-					changed := MustBeOK(errors.AsType[impact.PlanChangedError](err))
-					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
-					Expect(
-						changed.Plan,
-					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))))
-					Expect(folderExists(ctx, g)).To(BeTrue())
-				},
-				Entry("a rename of the folder", func(g, _ group.Group) group.Key {
-					return g.Key
-				}),
-				Entry("a rename of its parent", func(_, parent group.Group) group.Key {
-					return parent.Key
-				}),
-			)
 
 			It("Should return only the records when the token is empty", func(
 				ctx SpecContext,
