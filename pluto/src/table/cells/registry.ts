@@ -18,7 +18,7 @@ import {
   ButtonForm,
   SelectForm,
   SetpointForm,
-  SwitchForm,
+  SettableForm,
 } from "@/table/cells/ControlForms";
 import {
   Button,
@@ -41,7 +41,6 @@ export type ConfigOf<V extends Variant> = Extract<Config, { variant: V }>;
 type Field = { [V in Variant]: keyof ConfigOf<V> }[Variant];
 
 export interface Spec<V extends Variant = Variant> {
-  key: V;
   name: string;
   Icon: Icon.FC;
   Form: FC<FormProps>;
@@ -51,73 +50,54 @@ export interface Spec<V extends Variant = Variant> {
   schema: z.ZodType<ConfigOf<V>>;
 }
 
-const readout: Spec<"readout"> = {
-  key: "readout",
-  name: "Readout",
-  Icon: Icon.Channel,
-  Form: ReadoutForm,
-  Content: Readout,
-  schema: table.CELL_CONFIG_SCHEMAS.readout,
-};
-
-const text: Spec<"text"> = {
-  key: "text",
-  name: "Text",
-  Icon: Icon.Text,
-  Form: TextForm,
-  Content: Text,
-  schema: table.CELL_CONFIG_SCHEMAS.text,
-};
-
-const button: Spec<"button"> = {
-  key: "button",
-  name: CONTROL_NAMES.button,
-  Icon: Icon.Click,
-  Form: ButtonForm,
-  minWidth: MIN_WIDTHS.button,
-  Content: Button,
-  schema: table.CELL_CONFIG_SCHEMAS.button,
-};
-
-const switch_: Spec<"switch"> = {
-  key: "switch",
-  name: CONTROL_NAMES.switch,
-  Icon: Icon.Boolean,
-  Form: SwitchForm,
-  minWidth: MIN_WIDTHS.switch,
-  Content: Switch,
-  schema: table.CELL_CONFIG_SCHEMAS.switch,
-};
-
-const setpoint: Spec<"setpoint"> = {
-  key: "setpoint",
-  name: CONTROL_NAMES.setpoint,
-  Icon: Icon.Sliders,
-  Form: SetpointForm,
-  minWidth: MIN_WIDTHS.setpoint,
-  Content: Setpoint,
-  schema: table.CELL_CONFIG_SCHEMAS.setpoint,
-};
-
-const select: Spec<"select"> = {
-  key: "select",
-  name: CONTROL_NAMES.select,
-  Icon: Icon.Enumeration,
-  Form: SelectForm,
-  minWidth: MIN_WIDTHS.select,
-  Content: Select,
-  schema: table.CELL_CONFIG_SCHEMAS.select,
-};
-
-export const REGISTRY = {
-  text,
-  readout,
-  button,
-  switch: switch_,
-  setpoint,
-  select,
-} as const satisfies {
-  [V in Variant]: Spec<V>;
+/** The spec of each type of cell, in the order that a list shows them. */
+export const REGISTRY: { [V in Variant]: Spec<V> } = {
+  text: {
+    name: "Text",
+    Icon: Icon.Text,
+    Form: TextForm,
+    Content: Text,
+    schema: table.CELL_CONFIG_SCHEMAS.text,
+  },
+  readout: {
+    name: "Readout",
+    Icon: Icon.Channel,
+    Form: ReadoutForm,
+    Content: Readout,
+    schema: table.CELL_CONFIG_SCHEMAS.readout,
+  },
+  button: {
+    name: CONTROL_NAMES.button,
+    Icon: Icon.Click,
+    Form: ButtonForm,
+    Content: Button,
+    minWidth: MIN_WIDTHS.button,
+    schema: table.CELL_CONFIG_SCHEMAS.button,
+  },
+  switch: {
+    name: CONTROL_NAMES.switch,
+    Icon: Icon.Boolean,
+    Form: SettableForm,
+    Content: Switch,
+    minWidth: MIN_WIDTHS.switch,
+    schema: table.CELL_CONFIG_SCHEMAS.switch,
+  },
+  setpoint: {
+    name: CONTROL_NAMES.setpoint,
+    Icon: Icon.Sliders,
+    Form: SetpointForm,
+    Content: Setpoint,
+    minWidth: MIN_WIDTHS.setpoint,
+    schema: table.CELL_CONFIG_SCHEMAS.setpoint,
+  },
+  select: {
+    name: CONTROL_NAMES.select,
+    Icon: Icon.Enumeration,
+    Form: SelectForm,
+    Content: Select,
+    minWidth: MIN_WIDTHS.select,
+    schema: table.CELL_CONFIG_SCHEMAS.select,
+  },
 };
 
 export const resolveSpec = (variant: string): Spec => {

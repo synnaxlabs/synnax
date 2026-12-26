@@ -13,6 +13,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Table } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import type { DragEvent, ReactElement } from "react";
 
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
@@ -26,10 +27,9 @@ interface Item {
   name: string;
 }
 
-const ITEMS: Item[] = Object.values(Table.Cell.REGISTRY).map(({ key, name }) => ({
-  key,
-  name,
-}));
+const ITEMS: Item[] = record
+  .entries(Table.Cell.REGISTRY)
+  .map(([key, { name }]) => ({ key, name }));
 
 const HAUL_DRAG_PROPS: Haul.UseDragProps = { type: "Table-Cells", key: "cells" };
 
