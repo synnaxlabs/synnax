@@ -79,15 +79,6 @@ const SizeField = ({
         >
           <EqualIcon />
         </Button.Button>
-        {onFit != null && (
-          <Button.Button
-            tooltip="Fit to content"
-            aria-label={`Fit ${noun} to content`}
-            onClick={onFit}
-          >
-            <Icon.AutoFitWidth />
-          </Button.Button>
-        )}
         <Input.Numeric
           aria-label={label}
           value={shown}
@@ -105,6 +96,15 @@ const SizeField = ({
           bounds={shown == null ? undefined : BOUNDS}
           dragScale={DRAG_SCALE}
         />
+        {onFit != null && (
+          <Button.Button
+            tooltip="Fit to content"
+            aria-label={`Fit ${noun} to content`}
+            onClick={onFit}
+          >
+            <Icon.AutoFitWidth />
+          </Button.Button>
+        )}
       </Flex.Box>
     </Input.Item>
   );

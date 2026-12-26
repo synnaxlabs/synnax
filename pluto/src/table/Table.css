@@ -271,6 +271,13 @@
     }
 }
 
+/* Measures text for the fit of a column. */
+.pluto-table__probe {
+    position: absolute;
+    visibility: hidden;
+    white-space: nowrap;
+}
+
 /*
  * Cells only ease while a move previews, so the drop lands without sliding back from
  * the old layout.

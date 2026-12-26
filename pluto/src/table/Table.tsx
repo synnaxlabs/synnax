@@ -247,10 +247,10 @@ export const Table = ({
   });
 
   const menuProps = Menu.useContextMenu();
-  const renderMenu = ({ keys }: Menu.ContextMenuMenuProps) => (
+  const renderMenu = ({ target }: Menu.ContextMenuMenuProps) => (
     <ContextMenu.Default
       resourceKey={key}
-      targetID={keys[0] ?? null}
+      targetID={target?.id ?? null}
       selected={selected}
       editable={editable}
       onEditableChange={onEditableChange}
