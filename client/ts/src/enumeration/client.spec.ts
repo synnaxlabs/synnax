@@ -254,12 +254,13 @@ describe("enumeration.Client", () => {
         entries: [{ key: "open", value: 1, name: "Open" }],
       });
       const [{ key }] = create.payload.enumerations;
-      const icdCreate = client.icds.createRequest({ name: "Valves", messages: [] });
+      const icdName = `Valves ${id.create()}`;
+      const icdCreate = client.icds.createRequest({ name: icdName, messages: [] });
       const [{ key: icdKey }] = icdCreate.payload.icds;
       await client.batch.send([create, icdCreate]);
       for (const c of [client, createTestClient()]) {
         expect((await c.enumerations.retrieve(key)).name).toEqual(name);
-        expect((await c.icds.retrieve(icdKey)).name).toEqual("Valves");
+        expect((await c.icds.retrieve(icdKey)).name).toEqual(icdName);
       }
     });
 

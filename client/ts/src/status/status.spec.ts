@@ -758,7 +758,7 @@ describe("Status", () => {
     it("should send the edits of a status in the order they were made", async () => {
       const labels = await client.labels.create(
         [1, 2, 3, 4, 5].map((i) => ({
-          name: `Label ${i}`,
+          name: `Label ${i} ${id.create()}`,
           color: { type: "fixed" as const, value: "#E774D0" },
         })),
       );
