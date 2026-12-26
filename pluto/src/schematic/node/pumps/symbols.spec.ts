@@ -151,10 +151,14 @@ describe("Pumps", () => {
   describe("pump speed", () => {
     const spec = specOf("pump");
     const cycle = Custom.cycleOf(spec)!;
+    const speedOf = (
+      s: schematic.symbol.Spec,
+      readings: Record<string, Custom.Reading>,
+    ) => cycle.speed(s, new Map(Object.entries(readings)));
     it("should turn a quarter turn per second on state alone", () => {
-      expect(cycle.speed(spec, {})).toBe(0);
-      expect(cycle.speed(spec, { active: { value: 1 } })).toBe(0.25);
-      expect(cycle.speed(spec, { active: { value: 0 }, rate: { value: 100 } })).toBe(0);
+      expect(speedOf(spec, {})).toBe(0);
+      expect(speedOf(spec, { active: { value: 1 } })).toBe(0.25);
+      expect(speedOf(spec, { active: { value: 0 }, rate: { value: 100 } })).toBe(0);
     });
     it("should hold an active pump still at zero nominal with or without a rate", () => {
       const states = spec.states.map((s) =>
@@ -162,15 +166,15 @@ describe("Pumps", () => {
       );
       const stopped = { ...spec, states };
       const active = { value: 1 };
-      expect(cycle.speed(stopped, { active })).toBe(0);
-      expect(cycle.speed(stopped, { active, rate: { value: 100 } })).toBe(0);
+      expect(speedOf(stopped, { active })).toBe(0);
+      expect(speedOf(stopped, { active, rate: { value: 100 } })).toBe(0);
     });
     it("should use a signed fraction of nominal speed with a low cut", () => {
       const states = spec.states.map((s) =>
         s.type === "number" ? { ...s, bounds: { lower: -50, upper: 200 } } : s,
       );
       const speed = (value: number) =>
-        cycle.speed({ ...spec, states }, { active: { value: 1 }, rate: { value } });
+        speedOf({ ...spec, states }, { active: { value: 1 }, rate: { value } });
       expect(speed(50)).toBe(0.125);
       expect(speed(-50)).toBe(-0.125);
       expect(speed(9)).toBe(0);
@@ -181,9 +185,9 @@ describe("Pumps", () => {
       const states = spec.states.map((s) =>
         s.type === "enumeration" ? { ...s, default: 1 } : s,
       );
-      expect(cycle.speed(spec, { rate: { value: -50 } })).toBe(0);
-      expect(cycle.speed({ ...spec, states }, {})).toBe(0);
-      expect(cycle.speed({ ...spec, states }, { rate: { value: 100 } })).toBe(0);
+      expect(speedOf(spec, { rate: { value: -50 } })).toBe(0);
+      expect(speedOf({ ...spec, states }, {})).toBe(0);
+      expect(speedOf({ ...spec, states }, { rate: { value: 100 } })).toBe(0);
     });
     it("should respect a custom State match with and without a rate", () => {
       const states = spec.states.map((s) =>
@@ -195,17 +199,17 @@ describe("Pumps", () => {
           : s,
       );
       const active = { value: -1 };
-      expect(cycle.speed({ ...spec, states }, { active })).toBe(0.25);
-      expect(cycle.speed({ ...spec, states }, { active, rate: { value: -100 } })).toBe(
+      expect(speedOf({ ...spec, states }, { active })).toBe(0.25);
+      expect(speedOf({ ...spec, states }, { active, rate: { value: -100 } })).toBe(
         -0.25,
       );
-      expect(cycle.speed({ ...spec, states }, { active, rate: { value: 0 } })).toBe(0);
+      expect(speedOf({ ...spec, states }, { active, rate: { value: 0 } })).toBe(0);
     });
     it("should hold the rotor when either source is stale or unknown", () => {
       for (const key of ["active", "rate"])
         for (const bad of [{ value: NaN }, { value: 1, stale: true }])
           expect(
-            cycle.speed(spec, {
+            speedOf(spec, {
               active: { value: 1 },
               rate: { value: 100 },
               [key]: bad,

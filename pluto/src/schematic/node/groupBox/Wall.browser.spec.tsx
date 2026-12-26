@@ -319,10 +319,9 @@ describe("Theme paint", () => {
       },
     ],
   });
-  const NO_VALUES: Node.Custom.StateValues = new Map();
 
   const Painted = (): ReactElement => {
-    const paints = Node.Custom.usePaints(spec, NO_VALUES);
+    const paints = Node.Custom.usePaints(spec, Node.Custom.NO_READINGS);
     return (
       <Node.Primitive.Div>
         <Node.Custom.Drawing spec={spec} paints={paints} />

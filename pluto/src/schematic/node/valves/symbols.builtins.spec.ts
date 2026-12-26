@@ -61,7 +61,11 @@ describe("Built-in valves whose enumeration entries have colors", () => {
     if (spec == null) throw new Error(`expected a spec for ${name}`);
     return renderHook(
       () =>
-        Custom.usePaints(spec, new Map(), { builtin: true, nodeColor: RED, defaulted }),
+        Custom.usePaints(spec, Custom.NO_READINGS, {
+          builtin: true,
+          nodeColor: RED,
+          defaulted,
+        }),
       { wrapper },
     ).result;
   };

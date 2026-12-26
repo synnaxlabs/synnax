@@ -86,20 +86,28 @@ const stubFrames = () => {
   return { frame, pending: () => callbacks.size };
 };
 
-const Harness = ({ spec, ...rest }: Partial<Custom.DrawingProps>): ReactElement => (
+interface HarnessProps extends Partial<Omit<Custom.DrawingProps, "readings">> {
+  readings?: Record<string, Custom.Reading>;
+}
+
+const Harness = ({ spec, readings, ...rest }: HarnessProps): ReactElement => (
   <Custom.MotionProvider>
     <Primitive.Div>
-      <Custom.Drawing spec={spec ?? createSpec([SPIN])} {...rest} />
+      <Custom.Drawing
+        spec={spec ?? createSpec([SPIN])}
+        readings={new Map(Object.entries(readings ?? {}))}
+        {...rest}
+      />
     </Primitive.Div>
   </Custom.MotionProvider>
 );
 
-const setup = async (props: Partial<Custom.DrawingProps> = {}) => {
+const setup = async (props: HarnessProps = {}) => {
   const { frame, pending } = stubFrames();
   const result = await render(<Harness {...props} />);
   const attr = (selector: string, name: string): string | null =>
     result.container.querySelector(selector)?.getAttribute(name) ?? null;
-  const rerender = (next: Partial<Custom.DrawingProps>) =>
+  const rerender = (next: HarnessProps) =>
     result.rerender(<Harness {...props} {...next} />);
   return { ...result, frame, pending, attr, rerender };
 };
@@ -856,7 +864,7 @@ describe("Custom.Drawing motion", () => {
     });
 
     // setupBox spins a group with a nested svg from 2 to 6 and a rect from 6 to 8.
-    const setupBox = (props: Partial<Custom.DrawingProps> = {}) => {
+    const setupBox = (props: HarnessProps = {}) => {
       const markup =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="box">' +
         '<svg x="2" y="2" width="4" height="4" viewBox="0 0 1 1">' +
