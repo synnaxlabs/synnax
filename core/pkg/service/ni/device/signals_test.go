@@ -89,6 +89,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Model:        "PXIe-1071",
 		}
 		d := newDevice()
+		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := projects.NewWriter(tx).Create(ctx, &p); err != nil {
 				return err
@@ -104,7 +105,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
-		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
 				ctx,
@@ -142,6 +143,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Model:        "PXIe-1071",
 		}
 		d := newDevice()
+		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := projects.NewWriter(tx).Create(ctx, &p); err != nil {
 				return err
@@ -157,7 +159,7 @@ var _ = Describe("Signals", Ordered, func() {
 				return chassisS.NewWriter(tx).Delete(ctx, c.Key)
 			})).To(Succeed())
 		})
-		acts := env.OpenStreamer(ctx, "sy_ni_device_action_set")
+		Expect(svctestutil.ReceiveSetKey(acts)).To(Equal(d.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chassisS.NewWriter(tx).Apply(ctx, c.Key, chassis.NewSetAction(
 				chassis.SetPayload{Path: []string{"project"}, Value: p.Key},

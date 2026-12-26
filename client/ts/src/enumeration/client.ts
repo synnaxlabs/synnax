@@ -197,7 +197,10 @@ export class Client extends query.Retriever<
    * `client.batch.send`. Its cache write holds the enumerations.
    * @throws {ValidationError} if an enumeration has a bad shape.
    */
-  createRequest(enumerations: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+  createRequest(
+    enumerations: New | New[],
+    { renameIfTaken }: query.NameOptions = {},
+  ): batch.Request<z.infer<typeof createReqZ>> {
     const parsed = array
       .toArray(enumerations)
       .map((e) => zod.parse(enumerationZ, e, { label: "enumeration" }));
@@ -205,7 +208,7 @@ export class Client extends query.Retriever<
     const req = this.dispatcher.createRequest(
       "/enumeration/create",
       keys,
-      (dispatchKey) => ({ enumerations: parsed, dispatchKey }),
+      (dispatchKey) => ({ enumerations: parsed, dispatchKey, renameIfTaken }),
     );
     return {
       ...req,
