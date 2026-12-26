@@ -7,5 +7,5 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/table/move/move";
-export { displaced, useBoth } from "@/table/move/useBoth";
+export { arrange, Overlay, type Plan, steps } from "@/table/move/move";
+export { displaced, use } from "@/table/move/use";

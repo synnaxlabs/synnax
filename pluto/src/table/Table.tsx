@@ -142,7 +142,7 @@ export const Table = ({
     onSelect: selection.select,
   });
   const resize = useResize({ rows, columns, selected });
-  const moves = Move.useBoth({
+  const moves = Move.use({
     rows,
     columns,
     selected: whole,

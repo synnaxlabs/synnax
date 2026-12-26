@@ -11,11 +11,11 @@ import { table } from "@synnaxlabs/client";
 import type { RefObject } from "react";
 
 import type { Indices, RowLayout } from "@/table/layout";
-import { steps, use, type UseReturn } from "@/table/move/move";
+import { steps, useDirection, type UseDirectionReturn } from "@/table/move/move";
 import { useSingleDispatch } from "@/table/queries";
 import { keysAt, type Sized } from "@/table/sizing";
 
-export interface UseBothProps {
+export interface UseProps {
   rows: RowLayout[];
   columns: Sized[];
   /** The rows and columns that are selected whole. */
@@ -27,13 +27,13 @@ export interface UseBothProps {
 }
 
 /** Drives the moves of the rows and the columns of the table in scope. */
-export const useBoth = ({
+export const use = ({
   rows,
   columns,
   selected,
   ref,
   onSelect,
-}: UseBothProps): Record<"rows" | "columns", UseReturn> => {
+}: UseProps): Record<"rows" | "columns", UseDirectionReturn> => {
   const dispatch = useSingleDispatch();
   // Cell keys travel with their row or column, so the keys read before the dispatch
   // name the cells at their new position.
@@ -42,7 +42,7 @@ export const useBoth = ({
     onSelect(cells);
   };
   return {
-    rows: use({
+    rows: useDirection({
       direction: "y",
       items: rows,
       selected: keysAt(rows, selected.rows),
@@ -53,7 +53,7 @@ export const useBoth = ({
           steps(move).map(({ from, to }) => table.moveRow({ key: rows[from].key, to })),
         ),
     }),
-    columns: use({
+    columns: useDirection({
       direction: "x",
       items: columns,
       selected: keysAt(columns, selected.columns),

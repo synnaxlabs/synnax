@@ -37,7 +37,7 @@ export interface Preview extends Plan {
   shifts: number[];
 }
 
-export interface UseProps {
+export interface UseDirectionProps {
   /** x moves columns, y moves rows. */
   direction: direction.Direction;
   /** The rows or columns in display order. */
@@ -53,7 +53,7 @@ export interface UseProps {
   onMove: (move: Plan) => void;
 }
 
-export interface UseReturn {
+export interface UseDirectionReturn {
   /** The move in progress against the latest items, or null between moves. */
   move: Preview | null;
   /** Handles a press on the indicator of the row or column with the given key. */
@@ -100,13 +100,13 @@ const landing = (sizes: number[], indices: number[], pos: number): number => {
  * rows or columns by key, so another session changing the table during the drag never
  * moves the wrong ones.
  */
-export const use = ({
+export const useDirection = ({
   direction: dir,
   items,
   selected,
   ref,
   onMove,
-}: UseProps): UseReturn => {
+}: UseDirectionProps): UseDirectionReturn => {
   const [held, setHeld] = useState<Held | null>(null);
   const itemsRef = useSyncedRef(items);
   const selectedRef = useSyncedRef(selected);
