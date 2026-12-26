@@ -207,8 +207,7 @@ export const useClipboard = ({
         table.setCell({ cell: { key, config } }),
         ...setCellFillColor(rows[y].key, target, fillColor),
       );
-      const isNew = y >= t.rows.length || x >= t.columns.length;
-      borders.set(key, { ...(isNew ? outerLinesOf(grown, at[i]) : {}), ...lines });
+      borders.set(key, { ...outerLinesOf(grown, at[i]), ...lines });
       const { minWidth = 0 } = Cell.REGISTRY[config.variant];
       if (config.variant !== target.config.variant) needs.push({ x, width: minWidth });
     });
