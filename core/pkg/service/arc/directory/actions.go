@@ -11,6 +11,7 @@ package directory
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -20,39 +21,43 @@ func (CreatePayload) Handle(Directory) (Directory, error) {
 	return Directory{}, actions.CoreOnlyError("a directory create")
 }
 
-// Handle applies the set to the directory's name or parent.
+// Handle applies the set to the directory's name, parent, or project.
 func (p SetPayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Set(p))
 }
 
-// Handle applies the remove to the directory's name or parent.
+// Handle applies the remove to the directory's name, parent, or project.
 func (p RemovePayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Remove(p))
 }
 
-// Handle applies the insert to the directory's name or parent.
+// Handle applies the insert to the directory's name, parent, or project.
 func (p InsertPayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Insert(p))
 }
 
-// Handle applies the move to the directory's name or parent.
+// Handle applies the move to the directory's name, parent, or project.
 func (p MovePayload) Handle(d Directory) (Directory, error) {
 	return edit(d, patch.Move(p))
 }
 
 // document is the part of a directory that path actions edit.
 type document struct {
-	Name   string `json:"name"`
-	Parent *Key   `json:"parent,omitzero"`
+	Name    string       `json:"name"`
+	Parent  *Key         `json:"parent,omitzero"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the directory's document. An action outside
 // the document, such as a path to the directory's key, is rejected.
 func edit(d Directory, a patch.Action) (Directory, error) {
-	doc, err := patch.Edit(document{Name: d.Name, Parent: d.Parent}, a)
+	doc, err := patch.Edit(
+		document{Name: d.Name, Parent: d.Parent, Project: d.Project},
+		a,
+	)
 	if err != nil {
 		return Directory{}, err
 	}
-	d.Name, d.Parent = doc.Name, doc.Parent
+	d.Name, d.Parent, d.Project = doc.Name, doc.Parent, doc.Project
 	return d, nil
 }

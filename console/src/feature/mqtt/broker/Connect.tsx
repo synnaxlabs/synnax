@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan, type tls } from "@synnaxlabs/client";
+import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -56,42 +56,11 @@ const AddressField = (): ReactElement => {
   );
 };
 
-const TRANSPORT_ITEMS = (
-  <>
-    <Select.Item itemKey="plaintext">Plaintext</Select.Item>
-    <Select.Item itemKey="tls">TLS</Select.Item>
-  </>
-);
-
 const TransportFields = (): ReactElement => {
-  const { set } = Form.useContext();
-  const transport = Form.useFieldValue(path.transport);
   const name = Form.useFieldValue(path.name);
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: tls.TransportType) =>
-    set(
-      path.transport,
-      type === "tls" ? { type, serverTrust: { type: "system_roots" } } : { type },
-    );
   return (
-    <>
-      <Input.Item label="Transport" padHelpText={false}>
-        <Select.Simple<tls.TransportType>
-          value={transport.type}
-          onChange={handleType}
-          resourceName="transport"
-        >
-          {TRANSPORT_ITEMS}
-        </Select.Simple>
-      </Input.Item>
-      {transport.type === "tls" && (
-        <TLS.Field
-          path={deep.variant(path.transport, "type", "tls")}
-          rack={rack}
-          name={name || DEFAULT_NAME}
-        />
-      )}
-    </>
+    <TLS.TransportField path={path.transport} rack={rack} name={name || DEFAULT_NAME} />
   );
 };
 
@@ -219,7 +188,7 @@ const KEEP_ALIVE_MAX = TimeSpan.seconds(65535);
 const checkKeepAlive = (span: TimeSpan): string | null => {
   if (span.lessThan(TimeSpan.SECOND)) return "Keep alive must be 1s or more";
   if (span.greaterThan(KEEP_ALIVE_MAX))
-    return `Keep alive must be ${Input.formatTimeSpan(KEEP_ALIVE_MAX)} or less`;
+    return `Keep alive must be ${KEEP_ALIVE_MAX.toString()} or less`;
   if (!span.truncate(TimeSpan.SECOND).equals(span))
     return "Keep alive must be a whole number of seconds";
   return null;

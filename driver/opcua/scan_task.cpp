@@ -29,6 +29,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
@@ -395,7 +396,13 @@ Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) 
         }
         const auto to = types::NodeId::to_string(*id, namespaces);
         if (to.starts_with("ns=")) {
-            park(from, "the server lists no namespace with its index");
+            const auto ns = id->namespaceIndex;
+            const bool listed = ns < namespaces.size() && !namespaces[ns].empty();
+            park(
+                from,
+                listed ? "the URI of its namespace is not valid UTF-8"
+                       : "the server lists no namespace with its index"
+            );
             continue;
         }
         const auto action = srv::resolve({
@@ -632,10 +639,19 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     return {std::move(nodes), x::errors::NIL};
 }
 
+/// @returns the warning for a list that leaves out count things, such as nodes, whose
+/// text, such as identifiers, is not valid UTF-8.
+std::string
+left_out(const size_t count, const std::string &things, const std::string &text) {
+    return things + " left out because their " + text +
+           " are not valid UTF-8: " + std::to_string(count) + ".";
+}
+
 /// @brief lists the members of the structure value of a variable, at path. A node that
 /// holds no structure, and a member that holds an array, have no members.
 /// @returns x::errors::VALIDATION if the structure type of the node does not build, or
-/// if path is not empty and does not name a structure member of the node's value.
+/// if path is not empty and does not name a structure member of the node's value. Also
+/// VALIDATION, with the other members, if the name of a member is not valid UTF-8.
 std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     const connection::Pool::Connection &conn,
     const UA_NodeId &id,
@@ -675,7 +691,13 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     // No field names an element of an array, so an array lists no members.
     std::vector<types::Node> members;
     if (member.is_array) return {std::move(members), x::errors::NIL};
+    size_t unnamed = 0;
     for (const auto &m: structure::Types::members(*member.type)) {
+        // The reply cannot hold the name exactly, so no field could name the member.
+        if (!x::strings::valid_utf8(m.name)) {
+            ++unnamed;
+            continue;
+        }
         auto member_path = path;
         member_path.push_back(m.name);
         members.emplace_back(
@@ -687,6 +709,14 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
             structure::to_string(member_path)
         );
     }
+    if (unnamed > 0)
+        return {
+            std::move(members),
+            x::errors::Error(
+                x::errors::VALIDATION,
+                left_out(unnamed, "Members", "names")
+            )
+        };
     return {std::move(members), x::errors::NIL};
 }
 
@@ -702,7 +732,8 @@ struct Search {
     std::vector<Found> variables;
     /// @brief whether the search stopped at a limit before it found every variable.
     bool truncated = false;
-    /// @brief why each object that failed to browse was skipped.
+    /// @brief why variables under an object are missing, for each object that failed to
+    /// browse or that holds nodes whose identifiers are not valid UTF-8.
     std::vector<x::errors::Error> skipped;
 };
 
@@ -755,6 +786,12 @@ std::pair<Search, x::errors::Error> find_variables(
                 continue;
             }
             search.truncated = search.truncated || results[i].truncated;
+            if (results[i].unnamed > 0)
+                search.skipped.emplace_back(
+                    x::errors::VALIDATION,
+                    objects[head + i].node.to_string() + ": " +
+                        left_out(results[i].unnamed, "Nodes", "identifiers")
+                );
             for (auto &ref: results[i].references) {
                 if (ref.node_class != UA_NODECLASS_VARIABLE &&
                     ref.node_class != UA_NODECLASS_OBJECT)
@@ -1032,6 +1069,7 @@ void Scanner::browse_nodes(
     x::errors::Error err;
     std::vector<types::Node> nodes;
     bool truncated = false;
+    size_t unnamed = 0;
     if (args.field.empty()) {
         auto [results, browse_err] = connection.browse({start}, deadline);
         err = browse_err ? browse_err : results[0].err;
@@ -1039,6 +1077,7 @@ void Scanner::browse_nodes(
             const auto &refs = results[0].references;
             std::tie(nodes, err) = to_nodes(connection, refs, deadline);
             truncated = results[0].truncated || nodes.size() < refs.size();
+            unnamed = results[0].unnamed;
         }
     }
     x::errors::Error members_err;
@@ -1052,7 +1091,7 @@ void Scanner::browse_nodes(
         for (auto &m: members)
             nodes.push_back(std::move(m));
         // A member has no children besides its own members.
-        if (args.field.empty())
+        if (args.field.empty() || !members.empty())
             members_err = list_err;
         else
             err = list_err;
@@ -1069,10 +1108,16 @@ void Scanner::browse_nodes(
         channels.push_back(node.to_json());
     status.message = "Browsed nodes";
     status.variant = synnax::status::VARIANT_SUCCESS;
+    if (unnamed > 0) {
+        status.message = "Failed to list all nodes";
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.description = left_out(unnamed, "Nodes", "identifiers");
+    }
     if (members_err) {
         status.message = "Failed to list structure members";
         status.variant = synnax::status::VARIANT_WARNING;
-        status.description = members_err.data();
+        if (!status.description.empty()) status.description += ' ';
+        status.description += members_err.data();
     }
     status.details.data = {{"channels", channels}, {"truncated", truncated}};
     ctx->set_status(status);

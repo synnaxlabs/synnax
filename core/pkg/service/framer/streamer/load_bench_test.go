@@ -41,7 +41,7 @@ func (e *benchStreamerEnv) store(
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
 	}
-	keys := channel.Keys{w.Clocks[data[0].Key()], data[0].Key()}
+	keys := channel.Keys{w.Clocks()[data[0].Key()], data[0].Key()}
 	const chunk = 10_000
 	for start := 0; start < count; start += chunk {
 		stamps := make([]telem.TimeStamp, min(chunk, count-start))
@@ -143,7 +143,7 @@ func (e *benchStreamerEnv) firstOutput(
 		Keys: []channel.Key{out.Key()},
 	}, 0)
 	fr := frame.NewMulti(
-		channel.Keys{p.w.Clocks[live[0].Key()], live[0].Key()},
+		channel.Keys{p.w.Clocks()[live[0].Key()], live[0].Key()},
 		[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV[float32](1)},
 	)
 	b.StartTimer()

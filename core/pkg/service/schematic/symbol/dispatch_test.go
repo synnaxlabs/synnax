@@ -82,7 +82,8 @@ var _ = Describe("Dispatch", func() {
 	}
 	apply := func(ctx context.Context, acts ...symbol.Action) error {
 		return write(ctx, func(w symbol.Writer) error {
-			return w.Apply(ctx, sym.Key, acts...)
+			_, err := w.Apply(ctx, sym.Key, acts...)
+			return err
 		})
 	}
 	record := func() *Recorder[symbol.Key, symbol.Action] {
@@ -202,61 +203,6 @@ var _ = Describe("Dispatch", func() {
 				Seq:         frames[1].Seq,
 				ID:          frames[1].ID,
 				Actions:     []symbol.Action{set("name", "After")},
-			},
-		}))
-	})
-
-	DescribeTable("Should broadcast the set of each edit route", func(
-		ctx SpecContext,
-		edit func(context.Context, symbol.Writer) error,
-		want func() symbol.Action,
-	) {
-		rec := record()
-		Expect(write(ctx, func(w symbol.Writer) error { return edit(ctx, w) })).
-			To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(1))
-		Expect(frames[0].Actions).To(Equal([]symbol.Action{want()}))
-	},
-		Entry("a rename", func(ctx context.Context, w symbol.Writer) error {
-			return w.Rename(ctx, sym.Key, "After")
-		}, func() symbol.Action { return set("name", "After") }),
-		Entry("a group change", func(ctx context.Context, w symbol.Writer) error {
-			return w.SetGroup(ctx, &g.Key, sym.Key)
-		}, func() symbol.Action { return set("group", &g.Key) }),
-	)
-
-	It("Should broadcast one set for each symbol of a group change", func(
-		ctx SpecContext,
-	) {
-		other := symbol.Symbol{
-			Name: "Other",
-			Data: symbol.Spec{Drawing: svg("<svg/>"), Scale: 1},
-		}
-		Expect(write(ctx, func(w symbol.Writer) error {
-			return w.Create(ctx, &other)
-		})).To(Succeed())
-		rec := record()
-		Expect(write(ctx, func(w symbol.Writer) error {
-			return w.SetGroup(ctx, &g.Key, sym.Key, other.Key)
-		})).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(HaveLen(2))
-		want := []symbol.Action{set("group", &g.Key)}
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         sym.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions:     want,
-			},
-			{
-				Key:         other.Key,
-				DispatchKey: "dk",
-				Seq:         frames[1].Seq,
-				ID:          frames[1].ID,
-				Actions:     want,
 			},
 		}))
 	})

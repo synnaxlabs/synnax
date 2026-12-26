@@ -23,7 +23,7 @@ import {
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DispatchPayload } from "@/actions/actions";
+import { type DispatchPayload, isPathAction } from "@/actions/actions";
 import type { batch } from "@/batch";
 import {
   AuthError,
@@ -340,12 +340,17 @@ export interface ControllerParams<
   send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
-   * the Core stores, against the cached doc that the actions before it produce. Undo
-   * and redo send actions that are already in that form.
+   * the Core stores, against the cached doc. For a path action, the doc holds what the
+   * actions before it do. Undo and redo send actions that are already in that form.
    */
   encode?: (state: State, action: Action) => Action;
   isUndoable?: (action: Action) => boolean;
   kindOf?: (actions: Action[]) => string;
+  /**
+   * Drops the actions of an undo or a redo that later ones replace. The entry of a drag
+   * holds the actions of every frame, too many for one request.
+   */
+  compact?: (actions: Action[]) => Action[];
   /**
    * Returns the document carried by a create action, undefined otherwise.
    * Lets remote frames for never-cached documents ingest instead of drop.
@@ -553,6 +558,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       encode: opts.encode,
       isUndoable: opts.isUndoable ?? (() => true),
       kindOf: opts.kindOf ?? (() => "default"),
+      compact: opts.compact ?? ((actions) => actions),
       createOf: opts.createOf ?? (() => undefined),
       listed: opts.listed ?? (() => false),
       coalesceWindow: opts.coalesceWindow ?? DEFAULT_COALESCE_WINDOW,
@@ -1136,7 +1142,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const other = side === "undo" ? "redo" : "undo";
     return {
       entryKey: entry.key,
-      actions: side === "undo" ? entry.inverse : entry.forward,
+      actions: this.params.compact(side === "undo" ? entry.inverse : entry.forward),
       commit: () =>
         this.updateUndo(key, (s) => ({
           ...s,
@@ -1238,14 +1244,20 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return this.encodeOn(this.cached(key), actions);
   }
 
-  /** Encodes each action against the doc that the actions before it produce. */
+  /** Encodes each action against the doc. Only a path action needs the doc to hold the
+   * actions before it, so they reduce together there, not one at a time. */
   private encodeOn(state: State, actions: Action[]): Action[] {
     const { encode, reduce } = this.params;
     if (encode == null) return actions;
     let doc = state;
-    return actions.map((action, i) => {
+    let waiting: Action[] = [];
+    return actions.map((action) => {
+      if (waiting.length > 0 && isPathAction(action)) {
+        doc = reduce(doc, waiting).next;
+        waiting = [];
+      }
       const encoded = encode(doc, action);
-      if (i < actions.length - 1) doc = reduce(doc, [encoded]).next;
+      waiting.push(encoded);
       return encoded;
     });
   }

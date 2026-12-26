@@ -738,7 +738,7 @@ var _ = Describe("Writer", func() {
 					ControlSubject: control.Subject{Name: "primary"},
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[data.Key()], data.Key()},
+					channel.Keys{w.Clocks()[data.Key()], data.Key()},
 					[]telem.Series{
 						telem.NewSeriesV(stamps...),
 						telem.MakeSeries(telem.Float32T, len(stamps)),

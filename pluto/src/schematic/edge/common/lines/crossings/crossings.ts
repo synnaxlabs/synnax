@@ -128,6 +128,19 @@ const order = (p: Part, q: Part): [Part, Part] => {
   return p.key < q.key ? [p, q] : [q, p];
 };
 
+/** firstPast returns the index of the first span placed past at, among spans sorted by
+ * place. */
+const firstPast = (spans: { v: Span }[], at: number): number => {
+  let lo = 0;
+  let hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid].v.at > at) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+};
+
 const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
   const list = map.get(key);
   if (list == null) map.set(key, [value]);
@@ -150,10 +163,20 @@ export const cross = (runs: Run[]): Crossings => {
     push(out.bridges, over.key, { at, under: under.width, direction: unit(under) });
     push(out.gaps, under.key, { at, over: over.width, direction: unit(over) });
   };
-  for (const h of horizontal)
-    for (const v of vertical)
-      if (h.key !== v.key && inside(v.at, h) && inside(h.at, v))
-        add(h, v, { x: v.at, y: h.at });
+  // Sorted by place, so each part across reads only the parts down that it spans. The
+  // parts down that it crosses still go in the order of the lines.
+  const down = vertical.map((v, i) => ({ v, i })).sort((a, b) => a.v.at - b.v.at);
+  for (const h of horizontal) {
+    const crossed: typeof down = [];
+    for (let j = firstPast(down, h.lo + TOUCH); j < down.length; j++) {
+      const { v } = down[j];
+      if (v.at >= h.hi - TOUCH) break;
+      if (h.key !== v.key && inside(h.at, v)) crossed.push(down[j]);
+    }
+    crossed
+      .sort((a, b) => a.i - b.i)
+      .forEach(({ v }) => add(h, v, { x: v.at, y: h.at }));
+  }
   // Few parts slant, so only they take the general test.
   for (let i = 0; i < slants.length; i++) {
     const s = slants[i];

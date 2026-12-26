@@ -588,6 +588,36 @@ TEST_F(ActivationPathTest, StartsEveryMemberOnALaterStart) {
     EXPECT_EQ(flows.next_called, 1);
 }
 
+/// @brief it should not restart a stage that runs in full after a reset ended a start
+/// of one member.
+TEST_F(ActivationPathTest, KeepsAFullStageAfterAResetOfAPartialOne) {
+    const auto &pressure = mock("pressure_node");
+    const auto &temp = mock("temp_node");
+    const auto s = stage(
+        {"at", "start"},
+        {activate(fire_on("at", {1}), {"pressure"}),
+         activate(fire_on("start", {2, 3, 4}))}
+    );
+    tick(*s);
+    (*s).reset();
+    for (int trigger = 1; trigger <= 3; trigger++) {
+        SCOPED_TRACE("trigger " + std::to_string(trigger) + " after the reset");
+        tick(*s);
+        EXPECT_EQ(pressure.next_called, 2);
+        EXPECT_EQ(temp.next_called, 1);
+    }
+}
+
+/// @brief it should start the step that the path names again after a reset.
+TEST_F(ActivationPathTest, StartsTheStepAgainAfterAReset) {
+    const auto &second = mock("second_node");
+    const auto s = sequence({"at"}, {activate(fire_on("at", {1, 2}), {"second"})});
+    tick(*s);
+    (*s).reset();
+    tick(*s);
+    EXPECT_EQ(second.next_called, 2);
+}
+
 /// @brief it should start only the member at the end of a path of two keys.
 TEST_F(ActivationPathTest, StartsOnlyTheMemberAtTheEndOfAPathOfTwoKeys) {
     const auto &idle = mock("idle_node");

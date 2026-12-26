@@ -22,7 +22,6 @@ import {
 import * as z from "zod";
 
 import {
-  type BooleanSourceSpec,
   type Edge,
   type LookBack,
   type NumberSourceSpec,
@@ -98,13 +97,6 @@ export class TestSource<V> implements Source<V>, Telem {
 
 export const source = <V>(initialValue: V): TestSource<V> =>
   new TestSource(initialValue);
-
-export const booleanSourceSpec = (source: TestSource<boolean>): BooleanSourceSpec => ({
-  type: TestSource.TYPE,
-  props: { testId: source.id },
-  variant: "source",
-  valueType: "boolean",
-});
 
 export const numberSourceSpec = (source: TestSource<number>): NumberSourceSpec => ({
   type: TestSource.TYPE,

@@ -604,6 +604,10 @@ class WriteTask final : public driver::task::Task {
             this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
         }
 
+        void arrived(const pipeline::ArrivalTimes &times) override {
+            this->internal->arrived(times);
+        }
+
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
             auto &log = this->p.command_log;

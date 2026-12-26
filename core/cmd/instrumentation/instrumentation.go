@@ -13,6 +13,7 @@
 package instrumentation
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 
@@ -28,20 +29,21 @@ import (
 
 // Configure configures the instrumentation for the application from the flags in
 // Viper. It returns an error if it cannot create the folder of the log file. Call
-// closeLog at the end of the command: Windows deletes no file that is open.
-func Configure() (
+// closeLog at the end of the command: Windows deletes no file that is open. Each of
+// copies also gets the entries of the log, as the log file has them.
+func Configure(copies ...io.Writer) (
 	ins alamos.Instrumentation,
 	closeLog func() error,
 	err error,
 ) {
-	logger, closeLog, err := configureLogger()
+	logger, closeLog, err := configureLogger(copies)
 	if err != nil {
 		return alamos.Instrumentation{}, nil, err
 	}
 	return alamos.New("sy", alamos.WithLogger(logger)), closeLog, nil
 }
 
-func configureLogger() (*alamos.Logger, func() error, error) {
+func configureLogger(copies []io.Writer) (*alamos.Logger, func() error, error) {
 	var (
 		verbose = viper.GetBool(FlagVerbose)
 		debug   = viper.GetBool(FlagDebug)
@@ -82,9 +84,12 @@ func configureLogger() (*alamos.Logger, func() error, error) {
 			Compress:   viper.GetBool(FlagLogFileCompress),
 		}
 		closeLog = file.Close
-		fileEncoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+		copies = append(copies, file)
+	}
+	for _, w := range copies {
+		encoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
 		cores = append(cores, alamos.CustomZapCore(
-			zapcore.NewCore(fileEncoder, zapcore.AddSync(file), level),
+			zapcore.NewCore(encoder, zapcore.AddSync(w), level),
 			errs,
 		))
 	}

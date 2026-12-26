@@ -19,25 +19,23 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// Find returns how an undo can go back to the Core binary at old, which the last update
-// replaced, with the data in the folder data. It returns nil when it cannot: with no
-// such binary, no backup, or a binary of another version than the backup. removesTool
-// tells whether an undo to a version removes the management tool. A Core can use the
-// data at the same time.
+// Find returns how an undo can go back to the binary that the last update of inst
+// replaced. It returns nil when it cannot: with no such binary, no backup, or a binary
+// that is not the Core of the backup. removesTool tells whether an undo to a version
+// removes the management tool. A Core can use the data at the same time.
 func Find(
 	ctx context.Context,
-	old, data string,
+	inst installation.Installation,
 	removesTool func(version string) bool,
 ) (*installation.GoBack, error) {
-	if _, err := os.Stat(old); err != nil {
+	if _, err := os.Stat(inst.Old()); err != nil {
 		return nil, errors.Skip(err, os.ErrNotExist)
 	}
-	backups, err := storage.NewBackups(storage.BackupsConfig{Dirname: data})
+	backups, err := storage.NewBackups(storage.BackupsConfig{Dirname: inst.Data})
 	if err != nil {
 		return nil, err
 	}
@@ -64,13 +62,14 @@ func Find(
 			return nil, err
 		}
 	}
-	if v, err := version.OfBinary(ctx, old); err != nil || v != backup.Version {
+	old, err := inst.OldFor(ctx, backup.Version)
+	if err != nil || old == "" {
 		return nil, err
 	}
 	return &installation.GoBack{
-		Version:        backup.Version,
+		Version:        old,
 		Created:        telem.NewTimeStamp(backup.Time),
 		LosesTelemetry: loses,
-		RemovesTool:    removesTool(backup.Version),
+		RemovesTool:    removesTool(old),
 	}, nil
 }

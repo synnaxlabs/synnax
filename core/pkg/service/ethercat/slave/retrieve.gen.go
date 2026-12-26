@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -44,6 +45,7 @@ type indexes struct {
 	serial               *gorp.LookupIndex[Key, *Slave, uint64]
 	rack                 *gorp.KeyReference[Key, *Slave, rack.Key]
 	master               *gorp.KeyReference[Key, *Slave, master.Key]
+	project              *gorp.KeyReference[Key, *Slave, project.Key]
 	readBindingsChannel  *gorp.KeyReference[Key, *Slave, channel.Key]
 	writeBindingsCommand *gorp.KeyReference[Key, *Slave, channel.Key]
 	writeBindingsState   *gorp.KeyReference[Key, *Slave, channel.Key]
@@ -99,6 +101,31 @@ func newIndexes() indexes {
 			) error {
 				if t, ok := to[e.Master]; ok {
 					e.Master = t
+				}
+				return nil
+			},
+		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Slave, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Slave) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
 				}
 				return nil
 			},
@@ -269,6 +296,7 @@ func (i indexes) references() []gorp.Reference[Key, *Slave] {
 	return []gorp.Reference[Key, *Slave]{
 		i.rack,
 		i.master,
+		i.project,
 		i.readBindingsChannel,
 		i.writeBindingsCommand,
 		i.writeBindingsState,
@@ -433,6 +461,23 @@ func MatchProductCodes(vals ...uint32) Filter {
 func MatchMasters(vals ...master.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, *Slave] {
 		return r.indexes.master.Filter(vals...)
+	}
+}
+
+// MatchProjects returns a filter for slaves
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for slaves whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Slave] {
+		return r.indexes.project.FilterHolding(has)
 	}
 }
 

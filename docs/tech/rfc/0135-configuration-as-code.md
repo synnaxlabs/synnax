@@ -181,10 +181,23 @@ Phase 2 adds projects to the plan, and the plan lists every record that a projec
 with it.
 
 A record with no project is Core-wide, so every existing task, Arc program, channel,
-device, and shared item starts Core-wide. A device that the Driver finds starts
-Core-wide, and a person moves it into a project. A move between tiers needs write access
-to both the project and the Core-wide part. A project filters lists in the Console, but
-never hides a running task.
+device, and shared item starts Core-wide. A device that the Driver finds joins the
+project of its chassis or master. With no such project, it starts Core-wide, and a
+person moves it into one. A project filters lists in the Console, but never hides a
+running task.
+
+A move between tiers needs `update` on the record and on each project that it leaves or
+joins. Nothing can grant access to the Core-wide part, since it is no record.
+
+A chassis or master that moves into a project takes its modules or slaves with it. A
+module or slave that changes project through its chassis or master needs `update` on
+that chassis or master, and not on the projects. The Driver writes such a move after a
+scan, and it has no access to projects. So a role that can edit devices but no project
+can also move a module to another project through its chassis. Of the built-in roles,
+only the Driver can. A module or slave keeps its project when its new chassis or master
+is Core-wide. When it is wired to channels of the project that it would leave, the Core
+refuses the move (§4.2), and the scan task shows the error until a person changes the
+wiring.
 
 ### 4.2 Paths, names, and links
 
@@ -353,11 +366,12 @@ Driver writes two fields of an OPC UA server:
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
   or after a copy, the plan lists each such file, and a person matches it once to a
-  Core-wide device that the Driver found. The apply writes the file's fields to that
-  record and moves it into the unit. That move needs access to both tiers (§4.1). A
-  person without it leaves the device out, or asks someone who has it to move the device
-  first. The plan then matches the file to that project device. The Console may suggest
-  a match by device type and port count.
+  device that the Driver found. That device is Core-wide, or already in the project
+  through its chassis or master. The apply writes the file's fields to that record and
+  moves a Core-wide one into the unit. That move needs `update` on the device and on the
+  project (§4.1). A person without it leaves the device out, or asks someone who has it
+  to move the device first. The plan then matches the file to that project device. The
+  Console may suggest a match by device type and port count.
 - **A set-up device with no record**: The apply creates it from the file. Its rack is
   required too (`schemas/synnax/modbus_server.oracle:425`), so a person picks the rack
   in the plan. A Core with one rack needs no pick.
@@ -444,7 +458,7 @@ part.
 - **Units**: Each unit records the commit it last applied. A project apply that needs a
   Core-wide change names it and stops, and a person with Core-wide access applies the
   Core-wide part first. The one exception is a match that moves a found device into the
-  project (§4.3), for a person with access to both tiers.
+  project (§4.3), for a person with `update` on the device and on the project.
 - **One transaction**: A unit applies in one Gorp transaction, so one bad record stops
   the whole unit. The channel writer takes a `gorp.Tx` today
   (`core/pkg/service/channel/service.go:369`).
