@@ -332,7 +332,7 @@ var _ = Describe("ImEx", func() {
 					mike[name] = inner{Beta: 2, Alpha: 1}
 				}
 				return resource{
-					base:  base{Version: 99, Name: "n", Zulu: 1},
+					Version: 99, Name: "n", Zulu: 1,
 					Key:   "k",
 					Type:  "log",
 					Mike:  mike,
