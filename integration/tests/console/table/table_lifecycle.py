@@ -720,18 +720,20 @@ class TableLifecycle(ConsoleCase):
         )
 
     def test_paste_properties(self, table: Table) -> None:
-        """Test that pasted properties style a cell and keep its text."""
+        """Test that pasted properties style a whole block and keep its text."""
         self.log("Testing copy and paste of cell properties")
-        table.set_cell_text(0, 0, "source")
         table.set_cell_text(0, 1, "target")
         table.select_cell(0, 0)
+        table.shift_select_cell(1, 0)
         table.open_style()
         table.colors.set("Fill", "ffa500")
-        table.expect_fill(0, 0, (255, 165, 0))
+        for row in (0, 1):
+            table.expect_fill(row, 0, (255, 165, 0))
         table.copy_properties(0, 0)
         table.select_cell(0, 1)
         table.paste_properties()
-        table.expect_fill(0, 1, (255, 165, 0))
+        for row in (0, 1):
+            table.expect_fill(row, 1, (255, 165, 0))
         table.expect_cell_text(0, 1, "target")
 
     def test_multi_cell_color_grouping(self, table: Table) -> None:
