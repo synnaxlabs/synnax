@@ -28,6 +28,7 @@ import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import {
   createTabWrapper,
+  expectNarrowToolbar,
   findToolbarIconButton,
   openFilterProperty,
   openSortMenu,
@@ -245,6 +246,17 @@ describe("status explorer sort of all statuses", () => {
     await waitFor(() => expect(screen.queryByText("Severity")).toBeNull());
     fireEvent.change(search, { target: { value: "" } });
     expect(await screen.findByText("Severity")).toBeTruthy();
+  });
+
+  it("should center the icons of the filter and the sort in a narrow pane", async () => {
+    const { wrapper } = await createTabWrapper({ client, tab: TAB });
+    await renderLazy(
+      <div style={{ width: 270 }}>
+        <Explorer />
+      </div>,
+      { wrapper },
+    );
+    await expectNarrowToolbar();
   });
 
   it("should list by the picked sort and not keep it", async () => {

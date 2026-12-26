@@ -41,6 +41,7 @@ import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
 import {
   createTabWrapper,
+  expectNarrowToolbar,
   openFilterProperty,
   openSortMenu,
 } from "@/platform/view/testutil";
@@ -1095,6 +1096,11 @@ describe("range/explorer/Explorer", () => {
   });
 
   describe("sort", () => {
+    it("should center the icons of the filter and the sort in a narrow pane", async () => {
+      await renderExplorer(client, { width: "270px" });
+      await expectNarrowToolbar();
+    });
+
     it("should offer the three sorts of ranges", async () => {
       await renderExplorer();
       expect(await openSortMenu("Newest first")).toEqual([
