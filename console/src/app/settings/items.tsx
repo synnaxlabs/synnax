@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { certificate, installation, license, secret, user } from "@synnaxlabs/client";
+import { FreighterError } from "@synnaxlabs/freighter";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Installation } from "@synnaxlabs/pluto";
 
@@ -33,10 +34,14 @@ export const KEYBOARD: Item = {
 
 export const ABOUT: Item = { key: "about", name: "About", icon: <Icon.About /> };
 
-// Only an administrator sees the service of the Core, and only when there is one.
+// Only an administrator sees the service of the Core, and only when there is one. The
+// page says why the Core cannot read its state. A lost connection, and an old Core that
+// does not have the route, give an error of Freighter, which tells of no service.
 const useServiceVisible = (): boolean => {
   const granted = Access.useUpdateGranted(installation.RESOURCE_ID);
-  return Installation.useResult(granted ? {} : null).data != null;
+  const { variant, data, status } = Installation.useResult(granted ? {} : null);
+  if (variant === "error") return !FreighterError.matches(status.details.error);
+  return data != null;
 };
 
 export const SERVICE: Item = {

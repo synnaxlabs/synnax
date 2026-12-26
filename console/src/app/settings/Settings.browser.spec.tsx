@@ -15,7 +15,7 @@ import {
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { Access } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
+import { errors, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -54,6 +54,12 @@ const roles = new RoleClients(client);
 // manage users.
 // Every grant check reads the role's policies, which awaitGranted caches, so the checks
 // in each test answer on the first render.
+const CONNECTED: connection.Status = {
+  ...connection.DEFAULT_STATUS,
+  variant: "success",
+  message: "Connected",
+};
+
 const createLimitedClient = async () => {
   const limited = await createTestClientWithPolicy(client, {
     name: uniqueName("policy"),
@@ -83,20 +89,30 @@ describe("Settings", () => {
 
   it("should show the Core page to an administrator of a Core that is a service", async () => {
     answerAsService();
-    await renderSettings(undefined, {
-      ...connection.DEFAULT_STATUS,
-      variant: "success",
-      message: "Connected",
-    });
+    await renderSettings(undefined, CONNECTED);
     fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
     expect(await screen.findByRole("heading", { name: "Core" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Restart" })).toBeTruthy();
   });
 
-  it("should hide the Core page of a Core that is no service", async () => {
-    const { retrieve } = answerAsService({
-      retrieve: () => json({ installation: null }),
+  it("should show the Core page when the Core fails to read its state", async () => {
+    const failure = errors.encode(new Error("the state has no version"));
+    answerAsService({
+      retrieve: () => new Response(JSON.stringify(failure), { status: 400 }),
     });
+    await renderSettings(undefined, CONNECTED);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Core" }));
+    expect(
+      await screen.findByText("Failed to read the state of the Core"),
+    ).toBeTruthy();
+    expect(screen.getByText(/the state has no version/)).toBeTruthy();
+  });
+
+  it.each<[string, () => Response]>([
+    ["is no service", () => json({ installation: null })],
+    ["is too old to have the route", () => new Response("", { status: 405 })],
+  ])("should hide the Core page of a Core that %s", async (_, answer) => {
+    const { retrieve } = answerAsService({ retrieve: answer });
     await renderSettings();
     // The answers to both arrive before the check.
     expect(await screen.findByRole("menuitem", { name: "Users" })).toBeTruthy();
