@@ -1305,8 +1305,8 @@ var _ = Describe("Carried records", func() {
 				rack.IntegrationNI, rack.IntegrationEtherCAT,
 			},
 		}
-		stand3 = project.Project{Name: "stand_3"}
-		stand4 = project.Project{Name: "stand_4"}
+		stand3 = project.Project{Name: uuid.New().String()}
+		stand4 = project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err

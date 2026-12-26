@@ -221,7 +221,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(groupSymbols(ctx, to.Key)).To(ConsistOf(symbol.ResourceID(sym.Key)))
 	})
 	It("Should return the project of the new group", func(ctx SpecContext) {
-		proj := project.Project{Name: "stand_3"}
+		proj := project.Project{Name: uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := projSvc.NewWriter(tx).Create(ctx, &proj); err != nil {
 				return err
