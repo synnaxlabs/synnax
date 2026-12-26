@@ -7,20 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { table } from "@synnaxlabs/client";
+import { type enumeration, query, table } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { notation, text } from "@synnaxlabs/x";
+import { type bounds, text } from "@synnaxlabs/x";
 
 import { CSS } from "@/css";
+import { Synnax } from "@/synnax";
 import { Cell } from "@/table/cells";
 import { type KeyParams, useGetCurrent } from "@/table/queries";
 import { Scope } from "@/table/scope";
+import { Options } from "@/vis/options";
+import { value } from "@/vis/value/aether";
 
-// The number that a readout leaves room for, as its next value can be wider than the
+// The numbers that a readout leaves room for, as its next value can be wider than the
 // one it shows. A column cannot grow, so it is wider than what a schematic starts from.
-const WIDE_NUMBER = 8888.8;
+const WIDE_RANGE: bounds.Bounds = { lower: 0, upper: 9999 };
 // The room beside the content of each type, in multiples of the base size.
 const TEXT_ROOM = 3;
 const NAME_ROOM = 2;
@@ -59,40 +62,52 @@ const measureWith = (t: theme.ThemeSpec, probe: HTMLElement): Measure => {
   };
 };
 
-// nameWidth returns the width of the state that a readout names, which only the page
-// knows.
-const nameWidth = (cellKey: string): number | undefined =>
-  document.getElementById(cellKey)?.querySelector(`.${CSS.BE("table", "state-name")}`)
-    ?.scrollWidth;
+interface Context {
+  theme: theme.ThemeSpec;
+  measure: Measure;
+  /** Reads the entries of an enumeration, or none before they load. */
+  entriesOf: (key: enumeration.Key) => enumeration.Entry[];
+}
 
 const readoutWidth = (
-  { key, config }: { key: string; config: Cell.ConfigOf<"readout"> },
-  base: number,
-  measure: Measure,
+  config: Cell.ConfigOf<"readout">,
+  { theme: { sizes, typography }, measure, entriesOf }: Context,
 ): number => {
-  const { level, notation: form, units, sparkline } = config;
+  const { level, notation, units, sparkline } = config;
   const { precision = DEFAULT_PRECISION } = config;
-  const name = nameWidth(key);
-  if (name != null) return name + NAME_ROOM * base;
+  const { size, weight } = typography[level];
   const digits = { level, tabular: true };
+  // A readout that names its states leaves room for the longest name.
+  const names = config.enumeration == null ? [] : entriesOf(config.enumeration);
+  if (names.length > 0) {
+    const widths = names.map((e) =>
+      measure(Options.optionName(e), { ...digits, weight }),
+    );
+    return Math.max(...widths) + NAME_ROOM * sizes.base;
+  }
   // A readout keeps this room on both sides for the sign. It drops decimals to do so.
-  const edge = Math.max(2 * base, Math.ceil(measure("-", digits) + base / 2));
-  const number =
-    measure(notation.stringifyNumber(WIDE_NUMBER, precision, form), digits) + 2 * edge;
+  const edge = value.groupEdge({
+    base: sizes.base,
+    fontHeight: size * sizes.base,
+    signWidth: measure("-", digits),
+  });
+  const widest = value.widestOf(precision, notation, WIDE_RANGE);
+  const number = measure(widest, digits) + 2 * edge;
   if (sparkline.visible) return number + (sparkline.overlaid ? 0 : SPARKLINE_ROOM);
   if (units === "") return number;
   const options = { level: text.downLevel(level), weight: UNITS_WEIGHT };
-  return number + UNITS_GAP * base + measure(units, options);
+  return number + UNITS_GAP * sizes.base + measure(units, options);
 };
 
 // contentWidth returns the width in px that shows all of a cell, or undefined for an
 // empty one.
 const contentWidth = (
-  { key, config }: table.Cell,
-  base: number,
-  measure: Measure,
+  config: table.CellConfig,
+  context: Context,
 ): number | undefined => {
-  if (config.variant === "readout") return readoutWidth({ key, config }, base, measure);
+  if (config.variant === "readout") return readoutWidth(config, context);
+  const { measure } = context;
+  const { base } = context.theme.sizes;
   if (config.variant === "text") {
     const { value, level, weight } = config;
     if (value === "") return undefined;
@@ -106,18 +121,23 @@ const contentWidth = (
 
 const useFitBase = ({ key }: KeyParams): ((columns: string[]) => table.Action[]) => {
   const getCurrent = useGetCurrent({ key });
+  const client = Synnax.use();
   const t = Theming.use();
+  const entriesOf = (key: enumeration.Key): enumeration.Entry[] => {
+    const cached = client?.enumerations.watch({ key }).getCached();
+    return query.isLive(cached) ? cached.entries : [];
+  };
   return (keys) => {
     const current = getCurrent();
     if (current == null) return [];
     const probe = document.createElement("span");
     probe.className = CSS.BE("table", "probe");
     document.body.append(probe);
-    const measure = measureWith(t, probe);
+    const context = { theme: t, measure: measureWith(t, probe), entriesOf };
     const actions = current.columns.flatMap((column, x) => {
       if (!keys.includes(column.key)) return [];
       const widths = current.rows
-        .map(({ cells }) => contentWidth(cells[x], t.sizes.base, measure))
+        .map(({ cells }) => contentWidth(cells[x].config, context))
         .filter((width) => width != null);
       if (widths.length === 0) return [];
       const size = Math.max(table.MIN_CELL_DIM, Math.ceil(Math.max(...widths)));
