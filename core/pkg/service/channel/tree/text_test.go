@@ -11,6 +11,7 @@ package tree_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -685,7 +686,7 @@ var _ = Describe("Text pass", Ordered, func() {
 
 		DescribeTable(
 			"Should edit the text below a renamed folder to the name it stores",
-			func(ctx SpecContext, prefix, stored, quote string, dispatched bool) {
+			func(ctx SpecContext, dispatched bool, prefix, path string) {
 				f := createFolder(ctx, UniqueChannelName(), nil)
 				ch := createIn(ctx, &f)
 				a := createArc(ctx, fn(f.Name+"."+ch.Name))
@@ -703,14 +704,13 @@ var _ = Describe("Text pass", Ordered, func() {
 					planned := edit(ctx, svc.RenameGroup(f.Key, prefix+name))
 					Expect(planned.Entries).To(ConsistOf(updateText(a)))
 				}
-				Expect(arcText(ctx, a)).
-					To(Equal(fn(quote + stored + name + "." + ch.Name + quote)))
+				Expect(arcText(ctx, a)).To(Equal(fn(fmt.Sprintf(path, name, ch.Name))))
 			},
-			Entry("a name that needs quotes", "rig ", "rig ", "'", false),
-			Entry("a plain name, by a dispatch", "", "", "", true),
+			Entry("a name that needs quotes", false, "rig ", "'rig %s.%s'"),
+			Entry("a plain name, by a dispatch", true, "", "%s.%s"),
 			// The Kelvin sign is not ASCII, but its NFC form is "K".
-			Entry("a name in NFC", "\u212A", "K", "", false),
-			Entry("a name in NFC, by a dispatch", "\u212A", "K", "", true),
+			Entry("a name in NFC", false, "\u212A", "K%s.%s"),
+			Entry("a name in NFC, by a dispatch", true, "\u212A", "K%s.%s"),
 		)
 
 		It("Should edit a quoted path below a renamed folder, and never bind a top "+

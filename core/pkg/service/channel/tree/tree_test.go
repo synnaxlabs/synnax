@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -73,31 +72,28 @@ var _ = Describe("Service", Ordered, func() {
 		}))
 	})
 
+	// create creates a channel named name in folder g, and a display that shows it.
 	create := func(ctx SpecContext, name string, g group.Group) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Group:    &g.Key,
-		}
-		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		ch := e.createChannel(ctx, name, &g)
 		Expect(displays.NewCreate().
 			Entry(&display{Key: UniqueChannelName(), Channel: ch.Key()}).
 			Exec(ctx, e.db)).To(Succeed())
 		return ch
 	}
-	// deleteShown creates a channel that a display shows in folder g and deletes it, so
-	// a tombstone keeps its path.
-	deleteShown := func(ctx SpecContext, g group.Group) channel.Channel {
+	// deleteNamed creates a channel named name that a display shows in folder g and
+	// deletes it, so a tombstone keeps its path.
+	deleteNamed := func(ctx SpecContext, name string, g group.Group) channel.Channel {
 		GinkgoHelper()
-		ch := create(ctx, UniqueChannelName(), g)
+		ch := create(ctx, name, g)
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.channels.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())
 		return ch
+	}
+	deleteShown := func(ctx SpecContext, g group.Group) channel.Channel {
+		GinkgoHelper()
+		return deleteNamed(ctx, UniqueChannelName(), g)
 	}
 	entryOf := func(ch channel.Channel, path string) impact.Entry {
 		return impact.Entry{
@@ -260,9 +256,9 @@ var _ = Describe("Service", Ordered, func() {
 				applied, err = e.svc.ApplyDelete(ctx, tx, []group.Key{g.Key}, "")
 				return err
 			})).To(Succeed())
-			Expect(
-				applied,
-			).To(Equal(impact.Plan{Records: []resource.ID{g.ResourceID()}}))
+			Expect(applied).To(Equal(impact.Plan{
+				Records: []resource.ID{g.ResourceID()},
+			}))
 			Expect(folderExists(ctx, g)).To(BeFalse())
 		})
 
@@ -335,32 +331,6 @@ var _ = Describe("Service", Ordered, func() {
 	})
 
 	Describe("Ungroup", func() {
-		createNamedFolder := func(
-			ctx SpecContext,
-			name string,
-			parent group.Group,
-		) group.Group {
-			GinkgoHelper()
-			g := group.Group{
-				Name:   name,
-				Scope:  resource.TypeChannel,
-				Parent: new(parent.ResourceID()),
-			}
-			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.groups.NewWriter(tx).Create(ctx, &g)
-			})).To(Succeed())
-			return g
-		}
-		// deleteNamed creates a channel named name that a display shows in folder g and
-		// deletes it, so a tombstone keeps its path.
-		deleteNamed := func(ctx SpecContext, name string, g group.Group) channel.Channel {
-			GinkgoHelper()
-			ch := create(ctx, name, g)
-			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.channels.NewWriter(tx).Delete(ctx, ch.Key(), false)
-			})).To(Succeed())
-			return ch
-		}
 		dropOf := func(ch channel.Channel, path string) impact.Entry {
 			return impact.Entry{
 				Record: channel.ResourceID(ch.Key()),
@@ -398,6 +368,10 @@ var _ = Describe("Service", Ordered, func() {
 				Exec(ctx, e.db)).To(Succeed())
 			return g
 		}
+		parentOf := func(ctx SpecContext, g group.Group) *resource.ID {
+			GinkgoHelper()
+			return retrieveGroup(ctx, g.Key).Parent
+		}
 		tombstoneKeys := func(ctx SpecContext, g group.Group) []channel.Key {
 			GinkgoHelper()
 			ts := MustSucceed(e.channels.Tombstones(ctx, e.db, g.Key))
@@ -427,7 +401,7 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				f := e.createFolder(ctx, &p)
 				name := UniqueChannelName()
-				createNamedFolder(ctx, name, f)
+				e.createNamedFolder(ctx, name, &f)
 				create(ctx, name, p)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
 					"name: a channel named " + name +
@@ -454,7 +428,7 @@ var _ = Describe("Service", Ordered, func() {
 					f, g := e.createFolder(ctx, &p), e.createFolder(ctx, &p)
 					name := UniqueChannelName()
 					create(ctx, name, f)
-					createNamedFolder(ctx, name, g)
+					e.createNamedFolder(ctx, name, &g)
 					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
 						"name: a group named " + name +
 							" already exists in the same group",
@@ -477,7 +451,7 @@ var _ = Describe("Service", Ordered, func() {
 					f := e.createFolder(ctx, &p)
 					name := UniqueChannelName()
 					create(ctx, name, p)
-					inner := createNamedFolder(ctx, name, f)
+					inner := e.createNamedFolder(ctx, name, &f)
 					MustSucceed(planUngroup(ctx, nil, f, inner))
 				},
 			)
@@ -490,10 +464,7 @@ var _ = Describe("Service", Ordered, func() {
 				held := create(ctx, UniqueChannelName(), p)
 				ch := create(ctx, UniqueChannelName(), f)
 				plan := MustSucceed(planUngroup(ctx, nil, f))
-				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-					return e.channels.NewWriter(tx).
-						Rename(ctx, held.Key(), ch.Name, false)
-				})).To(Succeed())
+				e.renameChannel(ctx, held.Key(), ch.Name)
 				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
 					"0.name: a channel named " + ch.Name +
 						" already exists in the same group",
@@ -635,9 +606,7 @@ var _ = Describe("Service", Ordered, func() {
 				)
 				Expect(ungroup(ctx, planned.Token, g.Key)).To(Equal(planned))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&p.Key))
-				Expect(
-					retrieveGroup(ctx, h.Key).Parent,
-				).To(Equal(new(p.ResourceID())))
+				Expect(parentOf(ctx, h)).To(Equal(new(p.ResourceID())))
 				Expect(tombstoneKeys(ctx, p)).To(ContainElement(dead.Key()))
 				Expect(folderExists(ctx, g)).To(BeFalse())
 			})
@@ -674,7 +643,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(rec.Snapshot()).ToNot(ContainElement(HaveField("Key", g.Key)))
 			})
 
-			It("Should take the e.channels out of any folder at the top", func(
+			It("Should take the channels out of any folder at the top", func(
 				ctx SpecContext,
 			) {
 				g := e.createFolder(ctx, nil)
@@ -712,24 +681,24 @@ var _ = Describe("Service", Ordered, func() {
 			) {
 				p := e.createFolder(ctx, nil)
 				f := e.createFolder(ctx, &p)
-				namesake := createNamedFolder(ctx, f.Name, f)
+				namesake := e.createNamedFolder(ctx, f.Name, &f)
 				MustSucceed(ungroup(ctx, "", f.Key))
-				Expect(
-					retrieveGroup(ctx, namesake.Key).Parent,
-				).To(Equal(new(p.ResourceID())))
+				Expect(parentOf(ctx, namesake)).To(Equal(new(p.ResourceID())))
 			})
 
 			It("Should rename a folder aside past a member named like the first name",
 				func(ctx SpecContext) {
 					p := e.createFolder(ctx, nil)
 					f := e.createFolder(ctx, &p)
-					namesake := createNamedFolder(ctx, f.Name, f)
-					aside := createNamedFolder(ctx, f.Key.String()+" (ungrouping)", f)
+					namesake := e.createNamedFolder(ctx, f.Name, &f)
+					aside := e.createNamedFolder(
+						ctx,
+						f.Key.String()+" (ungrouping)",
+						&f,
+					)
 					MustSucceed(ungroup(ctx, "", f.Key))
 					for _, moved := range []group.Group{namesake, aside} {
-						Expect(
-							retrieveGroup(ctx, moved.Key).Parent,
-						).To(Equal(new(p.ResourceID())))
+						Expect(parentOf(ctx, moved)).To(Equal(new(p.ResourceID())))
 					}
 				},
 			)
@@ -745,15 +714,13 @@ var _ = Describe("Service", Ordered, func() {
 						parent = f
 					}
 					other := e.createFolder(ctx, &parent)
-					member := createNamedFolder(
+					member := e.createNamedFolder(
 						ctx,
 						f.Key.String()+" (ungrouping)",
-						other,
+						&other,
 					)
 					MustSucceed(ungroup(ctx, "", f.Key, other.Key))
-					Expect(
-						retrieveGroup(ctx, member.Key).Parent,
-					).To(Equal(new(p.ResourceID())))
+					Expect(parentOf(ctx, member)).To(Equal(new(p.ResourceID())))
 					Expect(folderExists(ctx, f)).To(BeFalse())
 				},
 				Entry("in a sibling folder", false),
@@ -766,8 +733,8 @@ var _ = Describe("Service", Ordered, func() {
 				p := e.createFolder(ctx, nil)
 				f := e.createFolder(ctx, &p)
 				name := UniqueChannelName()
-				child := createNamedFolder(ctx, name, f)
-				createNamedFolder(ctx, name, p)
+				child := e.createNamedFolder(ctx, name, &f)
+				e.createNamedFolder(ctx, name, &p)
 				ch := create(ctx, UniqueChannelName(), f)
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -776,9 +743,7 @@ var _ = Describe("Service", Ordered, func() {
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))
-				Expect(
-					retrieveGroup(ctx, child.Key).Parent,
-				).To(Equal(new(f.ResourceID())))
+				Expect(parentOf(ctx, child)).To(Equal(new(f.ResourceID())))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
 			})
 

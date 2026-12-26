@@ -35,14 +35,14 @@ type site struct {
 	name        string
 }
 
+func (s site) channelID() resource.ID { return s.ch.ResourceID() }
+
+func (s site) folderID() resource.ID { return s.g.ResourceID() }
+
 // edit is one kind of change of the tree on a site.
 type edit struct {
-	plan func(
-		context.Context, gorp.Snapshot, site, impact.PlanOptions,
-	) (impact.Plan, error)
-	apply func(
-		context.Context, gorp.Tx, site, impact.ApplyOptions,
-	) (impact.Plan, error)
+	plan  func(context.Context, site, impact.PlanOptions) (impact.Plan, error)
+	apply func(context.Context, gorp.Tx, site, impact.ApplyOptions) (impact.Plan, error)
 }
 
 var _ = Describe("Every edit", Ordered, func() {
@@ -65,11 +65,10 @@ var _ = Describe("Every edit", Ordered, func() {
 		return edit{
 			plan: func(
 				ctx context.Context,
-				snap gorp.Snapshot,
 				s site,
 				opts impact.PlanOptions,
 			) (impact.Plan, error) {
-				return e.svc.Plan(ctx, snap, of(s), nil, opts)
+				return e.plan(ctx, of(s), opts)
 			},
 			apply: func(
 				ctx context.Context,
@@ -96,13 +95,11 @@ var _ = Describe("Every edit", Ordered, func() {
 	ungroup := edit{
 		plan: func(
 			ctx context.Context,
-			snap gorp.Snapshot,
 			s site,
 			opts impact.PlanOptions,
 		) (impact.Plan, error) {
-			return e.svc.PlanUngroup(
-				ctx, snap, []group.Key{s.g.Key}, nil, opts.Allowed,
-			)
+			keys := []group.Key{s.g.Key}
+			return e.svc.PlanUngroup(ctx, e.db, keys, nil, opts.Allowed)
 		},
 		apply: func(
 			ctx context.Context,
@@ -110,19 +107,17 @@ var _ = Describe("Every edit", Ordered, func() {
 			s site,
 			opts impact.ApplyOptions,
 		) (impact.Plan, error) {
-			return e.svc.ApplyUngroup(
-				ctx, tx, []group.Key{s.g.Key}, nil, nil, opts.Token,
-			)
+			keys := []group.Key{s.g.Key}
+			return e.svc.ApplyUngroup(ctx, tx, keys, nil, nil, opts.Token)
 		},
 	}
 	del := edit{
 		plan: func(
 			ctx context.Context,
-			snap gorp.Snapshot,
 			s site,
 			_ impact.PlanOptions,
 		) (impact.Plan, error) {
-			return e.svc.PlanDelete(ctx, snap, []group.Key{s.g.Key})
+			return e.svc.PlanDelete(ctx, e.db, []group.Key{s.g.Key})
 		},
 		apply: func(
 			ctx context.Context,
@@ -134,8 +129,8 @@ var _ = Describe("Every edit", Ordered, func() {
 		},
 	}
 
-	// refuse applies ed, expects an error that matches err, and expects that the
-	// transaction of the apply holds no write.
+	// refuse applies ed and expects no plan, an error that matches err, and no write in
+	// the transaction of the apply.
 	refuse := func(
 		ctx SpecContext,
 		ed edit,
@@ -146,7 +141,8 @@ var _ = Describe("Every edit", Ordered, func() {
 		GinkgoHelper()
 		before := e.stored(ctx, e.db)
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, applyErr := ed.apply(ctx, tx, s, opts)
+			applied, applyErr := ed.apply(ctx, tx, s, opts)
+			Expect(applied).To(BeZero())
 			Expect(e.stored(ctx, tx)).To(Equal(before))
 			return applyErr
 		})).To(err)
@@ -154,7 +150,7 @@ var _ = Describe("Every edit", Ordered, func() {
 	// refuseToken expects ed to refuse the token with the plan of ed as it is now.
 	refuseToken := func(ctx SpecContext, ed edit, s site, token string) {
 		GinkgoHelper()
-		now := MustSucceed(ed.plan(ctx, e.db, s, impact.PlanOptions{}))
+		now := MustSucceed(ed.plan(ctx, s, impact.PlanOptions{}))
 		Expect(now.Token).ToNot(Equal(token))
 		refuse(ctx, ed, s, impact.ApplyOptions{Token: token}, WithTransform(
 			func(err error) impact.Plan {
@@ -179,7 +175,7 @@ var _ = Describe("Every edit", Ordered, func() {
 	DescribeTable("Should fail with the plan as it is now when another viewer renames",
 		func(ctx SpecContext, ed edit, change func(SpecContext, site)) {
 			s := newSite(ctx)
-			planned := MustSucceed(ed.plan(ctx, e.db, s, impact.PlanOptions{}))
+			planned := MustSucceed(ed.plan(ctx, s, impact.PlanOptions{}))
 			change(ctx, s)
 			refuseToken(ctx, ed, s, planned.Token)
 		},
@@ -205,7 +201,7 @@ var _ = Describe("Every edit", Ordered, func() {
 			elsewhere := s
 			elsewhere.name, elsewhere.to = UniqueChannelName(), e.createFolder(ctx, nil)
 			refuseToken(ctx, ed, s, MustSucceed(
-				other.plan(ctx, e.db, elsewhere, impact.PlanOptions{}),
+				other.plan(ctx, elsewhere, impact.PlanOptions{}),
 			).Token)
 		},
 		Entry("a channel rename to another name", rename, rename),
@@ -228,7 +224,7 @@ var _ = Describe("Every edit", Ordered, func() {
 					g.ResourceID().String()+" is not a channel folder",
 				)),
 			)
-			Expect(ed.plan(ctx, e.db, s, impact.PlanOptions{})).Error().To(refused)
+			Expect(ed.plan(ctx, s, impact.PlanOptions{})).Error().To(refused)
 			refuse(ctx, ed, s, impact.ApplyOptions{}, refused)
 		},
 		Entry("a channel move", move, func(s *site, g group.Group) { s.to = g }),
@@ -249,7 +245,7 @@ var _ = Describe("Every edit", Ordered, func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("restrict is not a choice")),
 			)
-			Expect(ed.plan(ctx, e.db, s, impact.PlanOptions{Picks: picks})).
+			Expect(ed.plan(ctx, s, impact.PlanOptions{Picks: picks})).
 				Error().To(refused)
 			refuse(ctx, ed, s, impact.ApplyOptions{Picks: picks}, refused)
 		},
@@ -259,16 +255,31 @@ var _ = Describe("Every edit", Ordered, func() {
 		Entry("a folder move", moveGroup, site.folderID),
 	)
 
-	// A name that an edit needs is free, held, or taken after the plan. hold gives it
-	// to
-	// another channel or folder where the edit lands, and returns that record and the
-	// error of the edit.
+	// hold gives the name that the edit needs to another channel or folder where the
+	// edit lands. It returns that record and the error of the edit.
 	DescribeTableSubtree("Should refuse a name that another record holds",
 		func(ed edit, hold func(SpecContext, site) (resource.ID, string)) {
+			apply := func(
+				ctx SpecContext,
+				s site,
+				token string,
+			) (applied impact.Plan, err error) {
+				err = e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					applied, err = ed.apply(
+						ctx,
+						tx,
+						s,
+						impact.ApplyOptions{Token: token},
+					)
+					return err
+				})
+				return applied, err
+			}
+
 			It("Should refuse the plan", func(ctx SpecContext) {
 				s := newSite(ctx)
 				_, msg := hold(ctx, s)
-				Expect(ed.plan(ctx, e.db, s, impact.PlanOptions{})).
+				Expect(ed.plan(ctx, s, impact.PlanOptions{})).
 					Error().To(MatchError(msg))
 			})
 
@@ -276,64 +287,49 @@ var _ = Describe("Every edit", Ordered, func() {
 				ctx SpecContext,
 			) {
 				s := newSite(ctx)
-				planned := MustSucceed(ed.plan(ctx, e.db, s, impact.PlanOptions{}))
+				planned := MustSucceed(ed.plan(ctx, s, impact.PlanOptions{}))
 				_, msg := hold(ctx, s)
 				before := e.stored(ctx, e.db)
-				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-					opts := impact.ApplyOptions{Token: planned.Token}
-					_, err := ed.apply(ctx, tx, s, opts)
-					return err
-				})).To(MatchError(msg))
+				Expect(apply(ctx, s, planned.Token)).Error().To(MatchError(msg))
 				Expect(e.stored(ctx, e.db)).To(Equal(before))
 			})
 
-			It("Should plan the name when its holder is hidden", func(ctx SpecContext) {
-				s := newSite(ctx)
-				holder, msg := hold(ctx, s)
-				planned := MustSucceed(ed.plan(ctx, e.db, s, impact.PlanOptions{
-					Allowed: func(id resource.ID) (bool, error) {
-						return id != holder, nil
-					},
-				}))
-				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-					opts := impact.ApplyOptions{Token: planned.Token}
-					_, err := ed.apply(ctx, tx, s, opts)
-					return err
-				})).To(MatchError(msg))
-			})
+			It("Should plan the name when its holder is hidden, and refuse the apply",
+				func(ctx SpecContext) {
+					s := newSite(ctx)
+					holder, msg := hold(ctx, s)
+					planned := MustSucceed(ed.plan(ctx, s, impact.PlanOptions{
+						Allowed: func(id resource.ID) (bool, error) {
+							return id != holder, nil
+						},
+					}))
+					Expect(apply(ctx, s, planned.Token)).Error().To(MatchError(msg))
+				},
+			)
 		},
-		Entry("a channel rename", rename, func(ctx SpecContext, s site) (
-			resource.ID,
-			string,
-		) {
-			return channel.ResourceID(e.createChannel(ctx, s.name, &s.from).Key()),
-				"0.name: a channel named " + s.name + " already exists in the same group"
-		}),
-		Entry("a channel move", move, func(ctx SpecContext, s site) (
-			resource.ID,
-			string,
-		) {
-			return channel.ResourceID(e.createChannel(ctx, s.ch.Name, &s.to).Key()),
-				"0.name: a channel named " + s.ch.Name +
+		Entry("a channel rename", rename,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createChannel(ctx, s.name, &s.from)
+				return holder.ResourceID(), "0.name: a channel named " + s.name +
 					" already exists in the same group"
-		}),
-		Entry("a folder rename", renameGroup, func(ctx SpecContext, s site) (
-			resource.ID,
-			string,
-		) {
-			return e.createNamedFolder(ctx, s.name, &s.from).ResourceID(),
-				"name: a group named " + s.name + " already exists in the same group"
-		}),
-		Entry("a folder move", moveGroup, func(ctx SpecContext, s site) (
-			resource.ID,
-			string,
-		) {
-			return e.createNamedFolder(ctx, s.g.Name, &s.to).ResourceID(),
-				"name: a group named " + s.g.Name + " already exists in the same group"
-		}),
+			}),
+		Entry("a channel move", move,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createChannel(ctx, s.ch.Name, &s.to)
+				return holder.ResourceID(), "0.name: a channel named " + s.ch.Name +
+					" already exists in the same group"
+			}),
+		Entry("a folder rename", renameGroup,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createNamedFolder(ctx, s.name, &s.from)
+				return holder.ResourceID(), "name: a group named " + s.name +
+					" already exists in the same group"
+			}),
+		Entry("a folder move", moveGroup,
+			func(ctx SpecContext, s site) (resource.ID, string) {
+				holder := e.createNamedFolder(ctx, s.g.Name, &s.to)
+				return holder.ResourceID(), "name: a group named " + s.g.Name +
+					" already exists in the same group"
+			}),
 	)
 })
-
-func (s site) channelID() resource.ID { return channel.ResourceID(s.ch.Key()) }
-
-func (s site) folderID() resource.ID { return s.g.ResourceID() }

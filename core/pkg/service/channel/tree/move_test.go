@@ -418,7 +418,7 @@ var _ = Describe("Move", func() {
 	})
 
 	Describe("Apply of Move", func() {
-		It("Should move the e.channels and heal as the plan lists", func(
+		It("Should move the channels and heal as the plan lists", func(
 			ctx SpecContext,
 		) {
 			g := e.createFolder(ctx, nil)
@@ -614,9 +614,8 @@ var _ = Describe("Move", func() {
 					e.plan(ctx, e.svc.Rename(live.Key(), name), impact.PlanOptions{}),
 				).Token
 			}
-			Expect(
-				tokenOf(UniqueChannelName()),
-			).ToNot(Equal(tokenOf(UniqueChannelName())))
+			first, second := UniqueChannelName(), UniqueChannelName()
+			Expect(tokenOf(first)).ToNot(Equal(tokenOf(second)))
 		})
 
 		It("Should refuse a pick that an entry does not offer", func(ctx SpecContext) {
@@ -956,10 +955,7 @@ var _ = Describe("Move", func() {
 			g := e.createFolder(ctx, nil)
 			dead, p, _ := deletedAt(ctx, &g)
 			live := e.createChannel(ctx, UniqueChannelName(), &g)
-			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.channels.NewWriter(tx).
-					Rename(ctx, live.Key(), dead.Name, false)
-			})).To(Succeed())
+			e.renameChannel(ctx, live.Key(), dead.Name)
 			dispatch(ctx, live.Key(), setGroup(g))
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{dead.Key()}))
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())

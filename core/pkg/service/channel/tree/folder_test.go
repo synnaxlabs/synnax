@@ -16,14 +16,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -90,17 +88,11 @@ var _ = Describe("Folder edits", Ordered, func() {
 			) {
 				parent := e.createFolder(ctx, nil)
 				g := e.createFolder(ctx, &parent)
-				Expect(
-					e.plan(
-						ctx,
-						e.svc.RenameGroup(g.Key, nameIn(ctx, parent)),
-						impact.PlanOptions{},
-					),
-				).Error().
-					To(SatisfyAll(
-						MatchError(validate.ErrValidation),
-						MatchError(MatchRegexp(text)),
-					))
+				rename := e.svc.RenameGroup(g.Key, nameIn(ctx, parent))
+				Expect(e.plan(ctx, rename, impact.PlanOptions{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp(text)),
+				))
 			},
 			Entry(
 				"a name that a folder holds",
@@ -112,16 +104,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Entry(
 				"a name that a channel holds",
 				func(ctx SpecContext, parent group.Group) string {
-					ch := channel.Channel{
-						Name:     UniqueChannelName(),
-						DataType: telem.Float32T,
-						Virtual:  true,
-						Group:    &parent.Key,
-					}
-					Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-						return e.channels.NewWriter(tx).Create(ctx, &ch)
-					})).To(Succeed())
-					return ch.Name
+					return e.createChannel(ctx, UniqueChannelName(), &parent).Name
 				},
 				"^name: a channel named .* already exists in the same group$",
 			),

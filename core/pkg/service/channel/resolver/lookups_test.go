@@ -159,8 +159,7 @@ var _ = Describe("CompileConsistent", func() {
 	})
 
 	Describe("A channel that changes before the check", func() {
-		// recompiled compiles to the symbol that resolve returns. It calls change
-		// inside
+		// recompiled compiles to the symbol that resolve returns. It calls change in
 		// the first compile, after the resolve, and expects a second one.
 		recompiled := func(
 			ctx context.Context,
@@ -203,7 +202,8 @@ var _ = Describe("CompileConsistent", func() {
 		It("Should compile again when a channel by key is renamed", func(
 			ctx SpecContext,
 		) {
-			ch, name := createChannel(ctx, UniqueChannelName()), UniqueChannelName()
+			ch := createChannel(ctx, UniqueChannelName())
+			name := UniqueChannelName()
 			Expect(recompiled(ctx, func(r arc.SymbolResolver) (*symbol.Symbol, error) {
 				return r.ResolveKey(ctx, uint32(ch.Key()))
 			}, func() { rename(ctx, ch.Key(), name) })).To(HaveField("Name", name))
