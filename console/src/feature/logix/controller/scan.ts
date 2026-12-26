@@ -14,6 +14,7 @@ import {
   type Synnax,
   TimeSpan,
 } from "@synnaxlabs/client";
+import type { record } from "@synnaxlabs/x";
 
 const SCAN_TYPE = "logix_scan";
 
@@ -32,9 +33,44 @@ export const SCANNER = {
     ).length > 0,
 };
 
-const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
+/** Where the Driver of a rack reaches a controller. */
+export interface ScanTarget extends Pick<
+  logix.controller.Controller,
+  "rack" | "address" | "path"
+> {}
 
-const TEST_CONNECTION_TIMEOUT = TimeSpan.seconds(10);
+interface ScanCommand {
+  type: string;
+  timeout: TimeSpan;
+  args?: record.Unknown;
+}
+
+/**
+ * Has the Driver of the rack carry out a command on the controller.
+ * @returns the data of the reply.
+ * @throws the reason that the Driver gives when the command fails.
+ */
+export const executeScanCommand = async (
+  client: Synnax,
+  { rack, address, path }: ScanTarget,
+  { type, timeout, args }: ScanCommand,
+): Promise<unknown> => {
+  const scanTask = await client.tasks.retrieve({ type: SCAN_TYPE, rack, one: true });
+  const res = await scanTask.executeCommandSync({
+    type,
+    timeout,
+    args: { address, path, ...args },
+  });
+  if (res.variant === "error") throw status.toError(res);
+  return res.details?.data;
+};
+
+// The Driver of a rack handles one command at a time, so a test can wait 9 seconds
+// for a browse.
+const TEST_CONNECTION_COMMAND = {
+  type: "test_connection",
+  timeout: TimeSpan.seconds(12),
+};
 
 /**
  * Asks the Driver of the rack to reach the controller.
@@ -42,17 +78,7 @@ const TEST_CONNECTION_TIMEOUT = TimeSpan.seconds(10);
  */
 export const testConnection = async (
   client: Synnax,
-  {
-    rack,
-    address,
-    path,
-  }: Pick<logix.controller.Controller, "rack" | "address" | "path">,
+  target: ScanTarget,
 ): Promise<void> => {
-  const scanTask = await client.tasks.retrieve({ type: SCAN_TYPE, rack, one: true });
-  const res = await scanTask.executeCommandSync({
-    type: TEST_CONNECTION_COMMAND_TYPE,
-    timeout: TEST_CONNECTION_TIMEOUT,
-    args: { address, path },
-  });
-  if (res.variant === "error") throw status.toError(res);
+  await executeScanCommand(client, target, TEST_CONNECTION_COMMAND);
 };
