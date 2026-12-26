@@ -1528,6 +1528,9 @@ func newIndexes() indexes {
 {{- if $ref.Direction}}
 			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
 {{- end}}
+{{- if $ref.Owner}}
+			Owner:    true,
+{{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
 {{- end}}
@@ -2051,6 +2054,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.Entry}}] {
 			Kind:     gorp.{{.Kind}},
 {{- if .Direction}}
 			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
+{{- end}}
+{{- if .Owner}}
+			Owner:    true,
 {{- end}}
 {{- if .Unique}}
 			Unique:   true,

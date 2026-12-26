@@ -484,6 +484,7 @@ var _ = Describe("Owner", func() {
 					target("config", "read_3"):   stand3,
 					target("config", "read"):     {},
 					target("project", "stand_3"): {},
+					target("nothing", "a"):       {},
 				} {
 					Expect(gorp.OwnerOf(ctx, tx, record)).To(Equal(owner), record.Key)
 				}
@@ -498,14 +499,6 @@ var _ = Describe("Owner", func() {
 				}
 				Expect(gorp.OwnerOf(ctx, tx, target("channel", "ambient"))).
 					To(Equal(stand4))
-				return nil
-			})).To(Succeed())
-		})
-
-		It("Should fail for a table that is not open", func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(gorp.OwnerOf(ctx, tx, target("nothing", "a"))).Error().
-					To(MatchError(ContainSubstring("nothing")))
 				return nil
 			})).To(Succeed())
 		})

@@ -53,6 +53,8 @@ type refInfo struct {
 	Kind string
 	// Direction is how the holder uses its targets, which the reference's Tag holds.
 	Direction refdomain.Direction
+	// Owner is true when the target owns the entry.
+	Owner bool
 	// Unique is true when at most one entry may hold each target.
 	Unique bool
 	// Acyclic is true when a chain of references within the table may not return to
@@ -211,6 +213,7 @@ var refExpressions = set.New(
 	"on_delete",
 	"kind",
 	"types",
+	"owner",
 	"unique",
 	"acyclic",
 	"direction",
@@ -220,7 +223,7 @@ var refExpressions = set.New(
 var singleRefExpressions = set.New("on_delete", "kind", "direction")
 
 // flagRefExpressions are the @ref expressions that hold no value.
-var flagRefExpressions = set.New("unique", "acyclic")
+var flagRefExpressions = set.New("owner", "unique", "acyclic")
 
 // extractRef returns the reference that field of typ holds. inElem is true when a
 // detach can drop the array element or map entry that holds field, or reset the union
@@ -282,7 +285,26 @@ func extractRef(
 	if info.Acyclic && !slices.Contains(info.Tables, ownTable) {
 		return fail("can be acyclic only when it references its own type")
 	}
+	if problem := ownerProblem(info, ownTable); problem != "" {
+		return fail(problem)
+	}
 	return info, nil
+}
+
+// ownerProblem returns what keeps the target of info from owning its entries, a record
+// of ownTable, or "" when nothing does or info names no owner.
+func ownerProblem(info refInfo, ownTable string) string {
+	switch {
+	case !info.Owner:
+		return ""
+	case info.Kind != "Place":
+		return "needs kind place to name the owner"
+	case info.IsSlice || info.IsID || strings.Contains(info.FieldName, "."):
+		return "needs to hold one key, directly on the record, to name the owner"
+	case slices.Contains(info.Tables, ownTable):
+		return "cannot name an owner of its own type"
+	}
+	return ""
 }
 
 // refError returns the error of the @ref field of typ with problem.
@@ -304,6 +326,7 @@ func newRefInfo(
 		StructField: naming.LowerFirst(naming.GetFieldName(field)),
 		OnDelete:    onDelete,
 		Kind:        kind,
+		Owner:       plugindomain.HasExprFromField(field, "ref", "owner"),
 		Unique:      plugindomain.HasExprFromField(field, "ref", "unique"),
 		Acyclic:     plugindomain.HasExprFromField(field, "ref", "acyclic"),
 		IsOptional:  field.Optional && !isSlice,

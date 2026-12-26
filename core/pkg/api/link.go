@@ -1,0 +1,209 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package api
+
+import (
+	"context"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// linkMiddleware rewrites the error of a write that a link refuses, so it names the
+// records involved instead of their tables and keys: a delete that a restrict reference
+// refuses, and a link between two projects. It never names a holder that the caller
+// cannot retrieve.
+func linkMiddleware(
+	db *gorp.DB,
+	res *resource.Service,
+	rbacSvc *rbac.Service,
+	holders *taskconfig.Holders,
+) freighter.Middleware {
+	d := linkDescriber{db: db, resource: res, rbac: rbacSvc, holders: holders}
+	return freighter.MiddlewareFunc(func(
+		ctx freighter.Context,
+		next freighter.Next,
+	) (freighter.Context, error) {
+		oCtx, err := next(ctx)
+		if err == nil {
+			return oCtx, nil
+		}
+		if described := d.describe(ctx, err); described != nil {
+			return oCtx, described
+		}
+		return oCtx, err
+	})
+}
+
+// linkDescriber names the records in the errors of refused links.
+type linkDescriber struct {
+	db       *gorp.DB
+	resource *resource.Service
+	rbac     *rbac.Service
+	holders  *taskconfig.Holders
+}
+
+// describe rewrites the gorp.RestrictError or gorp.OwnerError in err, alone or under a
+// validate.PathError, to name the records involved. It returns nil when err holds
+// neither.
+func (d linkDescriber) describe(ctx context.Context, err error) error {
+	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
+		described := d.describe(ctx, pathErr.Err)
+		if described == nil {
+			return nil
+		}
+		pathErr.Err = described
+		return pathErr
+	}
+	if restrict, ok := errors.AsType[gorp.RestrictError](err); ok {
+		return d.describeRestrict(ctx, restrict)
+	}
+	if owner, ok := errors.AsType[gorp.OwnerError](err); ok {
+		return d.describeOwner(ctx, owner)
+	}
+	return nil
+}
+
+func (d linkDescriber) describeRestrict(
+	ctx context.Context,
+	restrict gorp.RestrictError,
+) error {
+	target := recordID(restrict.Target)
+	holder, ofTask := d.holderID(restrict.Holder)
+	names, err := d.names(ctx, target, holder)
+	if err != nil {
+		return err
+	}
+	uses := "uses it"
+	if !ofTask {
+		uses += " as its " + restrict.Reference
+	}
+	msg := "cannot delete " + names.of(target) + " because "
+	if names.hidden.Contains(holder) {
+		msg += "the " + string(holder.Type) + " that " + uses + " is not visible to " +
+			"you; ask someone who can see it to remove the use"
+	} else {
+		msg += names.of(holder) + " " + uses
+	}
+	return errors.Wrap(validate.ErrValidation, msg)
+}
+
+// describeOwner names the holder, the target, and the projects of each link in owner.
+func (d linkDescriber) describeOwner(
+	ctx context.Context,
+	owner gorp.OwnerError,
+) error {
+	ids := make([]resource.ID, 0, 4*len(owner.Links))
+	for _, l := range owner.Links {
+		holder, _ := d.holderID(l.Holder)
+		ids = append(ids, holder, recordID(l.Target), recordID(l.TargetOwner))
+		if l.HolderOwner != (gorp.Target{}) {
+			ids = append(ids, recordID(l.HolderOwner))
+		}
+	}
+	names, err := d.names(ctx, lo.Uniq(ids)...)
+	if err != nil {
+		return err
+	}
+	links := make([]string, len(owner.Links))
+	for i, l := range owner.Links {
+		holder, _ := d.holderID(l.Holder)
+		name := names.of(holder)
+		if names.hidden.Contains(holder) {
+			name = "a " + string(holder.Type) + " that is not visible to you"
+		}
+		place := "is Core-wide"
+		if l.HolderOwner != (gorp.Target{}) {
+			place = "is in " + names.of(recordID(l.HolderOwner))
+		}
+		links[i] = name + " " + place + ", so it cannot use " +
+			names.of(recordID(l.Target)) + " of " + names.of(recordID(l.TargetOwner))
+	}
+	return errors.Wrap(validate.ErrValidation, strings.Join(links, "; "))
+}
+
+// recordID returns the ID of the record that target names.
+func recordID(target gorp.Target) resource.ID {
+	return resource.ID{Type: resource.Type(target.Table), Key: target.Key}
+}
+
+// holderID returns the ID of the record that holder names, or of its task and true when
+// holder is a record that stands for a task.
+func (d linkDescriber) holderID(holder gorp.Target) (resource.ID, bool) {
+	if id, ok := d.holders.TaskOf(holder); ok {
+		return id, true
+	}
+	return recordID(holder), false
+}
+
+// recordNames holds the names of the records that a subject can retrieve.
+type recordNames struct {
+	names map[resource.ID]string
+	// hidden holds the records that the subject cannot retrieve.
+	hidden set.Set[resource.ID]
+}
+
+// of returns the type of the record with id and its name. A record that the subject
+// cannot retrieve shows its key, and so does one that a concurrent delete removes
+// between the refusal and the lookup.
+func (n recordNames) of(id resource.ID) string {
+	name, ok := n.names[id]
+	if !ok {
+		name = id.Key
+	}
+	return string(id.Type) + " " + name
+}
+
+// names returns the names of the records with ids that the subject of ctx can read
+// (resource.Service.Retrieve).
+func (d linkDescriber) names(
+	ctx context.Context,
+	ids ...resource.ID,
+) (recordNames, error) {
+	out := recordNames{
+		names:  make(map[resource.ID]string, len(ids)),
+		hidden: make(set.Set[resource.ID]),
+	}
+	err := d.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		allowed, err := d.rbac.NewEnforcer(snap).Allowed(
+			ctx,
+			auth.GetSubject(ctx),
+			access.ActionRetrieve,
+		)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			named, err := d.resource.Retrieve(ctx, snap, allowed, id)
+			if _, denied := errors.AsType[resource.DeniedError](err); denied {
+				out.hidden.Add(id)
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			for _, r := range named {
+				out.names[r.ID] = r.Name
+			}
+		}
+		return nil
+	})
+	return out, err
+}

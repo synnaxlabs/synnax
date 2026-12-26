@@ -312,6 +312,14 @@ func (r *registry) table(name string) (registeredTable, error) {
 	return t, nil
 }
 
+// holds reports whether an open table is named name.
+func (r *registry) holds(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.tables[name]
+	return ok
+}
+
 // referencesTo returns the references that may point at the table named table.
 func (r *registry) referencesTo(table string) []registeredReference {
 	r.mu.RLock()

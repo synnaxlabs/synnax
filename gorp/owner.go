@@ -79,9 +79,13 @@ func (OwnerError) Unwrap() error { return validate.ErrValidation }
 // OwnerOf returns the owner of the entry that target names, as seen by tx: the last
 // entry of the chain that starts at target and follows the Owner reference of each
 // table. It returns the zero Target when an entry of the chain has no owner, and when
-// no entry has the key of target. It fails when target names a table that is not open.
+// no open table holds target.
 func OwnerOf(ctx context.Context, tx Tx, target Target) (Target, error) {
-	return txDB(tx).registry.ownerOf(ctx, tx, target)
+	r := txDB(tx).registry
+	if !r.holds(target.Table) {
+		return Target{}, nil
+	}
+	return r.ownerOf(ctx, tx, target)
 }
 
 func (r *registry) ownerOf(
