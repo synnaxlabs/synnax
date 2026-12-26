@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"fmt"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,7 +19,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -40,13 +38,7 @@ var _ = Describe("Calculated channels", func() {
 		creator calctestutil.Creator
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "records-" + uuid.New().String()},
-		))
+		u = CreateUser(ctx, db, layer)
 		grantOn(
 			ctx,
 			u.ResourceID(),
@@ -145,19 +137,8 @@ var _ = Describe("Calculated channels", func() {
 			HaveField("Calculated", BeTrue()),
 			HaveField("Calculation", HaveValue(Equal(key))),
 		))
-		outsider := MustSucceed(rbactestutil.CreateUser(
-			ctx,
-			db,
-			rbacSvc,
-			userSvc,
-			user.User{Name: "outsider-" + uuid.New().String()},
-		))
-		grantOn(
-			ctx,
-			outsider.ResourceID(),
-			[]access.Action{access.ActionRetrieve},
-			channel.ResourceID(ch.Key()),
-		)
+		outsider := CreateUser(ctx, db, layer)
+		GrantRetrieve(ctx, db, layer, outsider, channel.ResourceID(ch.Key()))
 		Expect(retrieveAs(ctx, outsider, ch.Key())).To(SatisfyAll(
 			HaveField("Calculated", BeTrue()),
 			HaveField("Calculation", BeNil()),
@@ -260,13 +241,7 @@ var _ = Describe("Calculated channels", func() {
 		func(ctx SpecContext, keyOf func(ctx SpecContext) channel.Key) {
 			key := keyOf(ctx)
 			before := recordsOf(ctx, key)
-			limited := MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				user.User{Name: "limited-" + uuid.New().String()},
-			))
+			limited := CreateUser(ctx, db, layer)
 			Expect(dispatch(AuthedCtx(ctx, limited), apichannel.DispatchRequest{
 				Key: key,
 				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
@@ -299,13 +274,7 @@ var _ = Describe("Calculated channels", func() {
 			o, y    channel.Channel
 		)
 		BeforeEach(func(ctx SpecContext) {
-			limited = MustSucceed(rbactestutil.CreateUser(
-				ctx,
-				db,
-				rbacSvc,
-				userSvc,
-				user.User{Name: "limited-" + uuid.New().String()},
-			))
+			limited = CreateUser(ctx, db, layer)
 		})
 		// deadReset creates the calculated channel o, which resets on a boolean channel
 		// in folder g. It deletes the boolean channel and returns it.

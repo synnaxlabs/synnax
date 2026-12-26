@@ -10,7 +10,8 @@
 import { math, type xy } from "@synnaxlabs/x";
 
 import type { Extent } from "@/table/fill/plan";
-import type { Block } from "@/table/queries";
+import type { Block } from "@/table/layout";
+import { offsetOf } from "@/table/sizing";
 
 // How far the pointer goes into a row or column before the fill takes it, in px. The
 // press lands a little past the corner of the block, which must not count.
@@ -40,7 +41,7 @@ export const extentAt = (
 ): Extent => {
   const past = (["x", "y"] as const).map((direction) => {
     const all = sizes[direction];
-    const from = math.sum(all.slice(0, start[direction]));
+    const from = offsetOf(all, start[direction]);
     const own = all.slice(start[direction], end[direction] + 1);
     const to = from + math.sum(own);
     const at = pointer[direction];

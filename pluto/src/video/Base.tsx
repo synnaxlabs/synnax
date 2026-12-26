@@ -19,6 +19,7 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useRef,
 } from "react";
 
 import { Aether } from "@/aether";
@@ -129,7 +130,18 @@ export const Base = ({
   useEffect(() => {
     setState((s) => ({ ...s, ...memoProps }));
   }, [memoProps, setState]);
-  const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
+  const trackRef = useRef<HTMLDivElement>(null);
+  const toCanvas = Canvas.useToCanvas();
+  // The strip can move and keep its size, which its own observer does not report. The
+  // picture above it resizes then, so its report reads the place of the strip too.
+  const resizeRef = Canvas.useRegion((region) => {
+    const track = trackRef.current;
+    const strip =
+      track == null
+        ? box.ZERO
+        : box.construct(toCanvas(box.topLeft(track)), box.dims(track));
+    setState((s) => ({ ...s, region, strip }));
+  });
 
   const { empty, unsupported, stale, pictureTime, playback, stripHeight } = state;
   const { playing, hasRecording, gap } = playback;
@@ -203,9 +215,10 @@ export const Base = ({
         </div>
         {hasRecording && (
           <Strip
+            trackRef={trackRef}
             height={stripHeight}
             methods={methods}
-            onRegionChange={(b) => setState((s) => ({ ...s, strip: b }))}
+            onRegionChange={(strip) => setState((s) => ({ ...s, strip }))}
           />
         )}
         <PlaybackContext value={context}>{children}</PlaybackContext>

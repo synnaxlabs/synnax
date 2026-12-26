@@ -164,7 +164,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			ControlSubject:   testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
