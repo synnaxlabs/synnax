@@ -134,7 +134,8 @@
         border-left: var(--pluto-border-width) solid var(--pluto-table-edge);
     }
 
-    & :is(thead, tbody) tr > :is(th, td):nth-last-child(2) {
+    & thead th:nth-last-child(2),
+    & tbody td:nth-last-child(2) {
         border-right-color: var(--pluto-table-edge);
     }
 
