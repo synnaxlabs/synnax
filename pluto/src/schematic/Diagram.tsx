@@ -266,14 +266,14 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   const { edgeKey, sourceNode, targetNode, selected } = props;
   const [config, handleChange] = useConfig(edgeKey);
   const nameProps = useNameProps("edges", edgeKey);
-  const holders = Group.holdersOf(
-    { key: edgeKey, source: { node: sourceNode }, target: { node: targetNode } },
-    Parents.useEntries(),
+  const line = { source: { node: sourceNode }, target: { node: targetNode } };
+  const holders = Parents.useSelect((parentOf) =>
+    Group.holdersOf(line, parentOf).join(),
   );
   // A line that a selected group holds keeps its selected stroke, but no grips.
-  const covered = useAnySelected(holders, selected);
+  const covered = useAnySelected(holders.split(","), selected);
   const highlighted = useHighlighted(edgeKey);
-  const multi = useMultiContext();
+  const multi = useMultiContext() && selected;
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   const Spec = Edge.resolveSpec(config.variant);

@@ -215,7 +215,7 @@ export interface Line {
 
 /** holdersOf returns the groups that hold both ends of a line, innermost first. */
 export const holdersOf = (
-  { source, target }: Line,
+  { source, target }: Pick<Line, "source" | "target">,
   parentOf: ReadonlyMap<string, string>,
 ): string[] => {
   const above = new Set(ancestorsOf(source.node, parentOf));

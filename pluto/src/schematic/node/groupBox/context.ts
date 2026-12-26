@@ -36,4 +36,5 @@ export const depthOf = (key: string, parentOf: ReadonlyMap<string, string>): num
   ancestorsOf(key, parentOf).length;
 
 /** useDepth returns how many group boxes hold the node, one inside the next. */
-export const useDepth = (key: string): number => depthOf(key, Parents.useEntries());
+export const useDepth = (key: string): number =>
+  Parents.useSelect((parentOf) => depthOf(key, parentOf));

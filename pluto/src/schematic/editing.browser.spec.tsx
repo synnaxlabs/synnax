@@ -19,6 +19,7 @@ import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { height } from "@synnaxlabs/lyra/styletest";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   box,
@@ -793,6 +794,34 @@ const renderSchematic = async (
   };
 };
 
+/**
+ * countDraws counts how often each symbol and each line draws again.
+ * @returns a function that gives the keys that drew again since its last call.
+ */
+const countDraws = (): (() => string[]) => {
+  const { Counted, counts, reset } = createRenderCounter();
+  const symbol = Schematic.Node.resolveSpec("symbol");
+  const line = Schematic.Edge.resolveSpec("pipe");
+  const { Node } = symbol;
+  const { Edge } = line;
+  vi.spyOn(symbol, "Node").mockImplementation((props) => (
+    <Counted id={props.nodeKey}>
+      <Node {...props} />
+    </Counted>
+  ));
+  vi.spyOn(line, "Edge").mockImplementation((props) => (
+    <Counted id={props.edgeKey}>
+      <Edge {...props} />
+    </Counted>
+  ));
+  onTestFinished(() => void vi.restoreAllMocks());
+  return () => {
+    const drawn = [...counts.keys()].sort();
+    reset();
+    return drawn;
+  };
+};
+
 const ends = (edges: schematic.Edge[]): string[] =>
   edges
     .map((e) => `${e.source.node}:${e.source.param}>${e.target.node}:${e.target.param}`)
@@ -839,6 +868,63 @@ describe("Schematic editing", () => {
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
     await page.viewport(1200, 1000);
+  });
+
+  describe("what draws again", () => {
+    const renderCounted = async (options?: RenderOptions) => {
+      const drawn = countDraws();
+      const view = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 300, y: 100 }),
+          valve("c", { x: 100, y: 300 }),
+          valve("d", { x: 300, y: 300 }),
+        ],
+        [pipe("ab", ["a", "2"], ["b", "1"]), pipe("cd", ["c", "2"], ["d", "1"])],
+        [],
+        options,
+      );
+      drawn();
+      return { ...view, drawn };
+    };
+
+    it("should draw only the line of a symbol while a drag moves it", async () => {
+      const { drawn } = await renderCounted();
+      const from = body("a");
+      const started = xy.translate(from, { x: 0, y: -20 });
+      const to = xy.translate(from, { x: 0, y: -60 });
+      await step("pointerdown", from, 1);
+      await glide(from, started, 1);
+      drawn();
+      await glide(started, to, 1);
+      expect(drawn()).toEqual(["ab"]);
+      expect(body("a").y).toBeLessThan(started.y);
+      await step("pointerup", to, 0);
+    });
+
+    it("should draw nothing while the pointer crosses the symbols", async () => {
+      const { drawn, hovered } = await renderCounted({ editable: false });
+      for (const key of ["a", "b"]) {
+        await userEvent.hover(query(`.react-flow__node[data-id="${key}"]`));
+        await waitFor(() => expect(hovered()).toBe(key));
+      }
+      expect(drawn()).toEqual([]);
+    });
+
+    it("should draw only the symbol that a click selects", async () => {
+      const { drawn } = await renderCounted();
+      await tap(body("a"));
+      expect(drawn()).toEqual(["a"]);
+    });
+
+    it("should draw only what a new group holds", async () => {
+      const { drawn } = await renderCounted();
+      await boxSelect("a", "b", ["a", "ab", "b"]);
+      drawn();
+      await press("g", { ctrlKey: true });
+      await waitFor(() => expect(selectedKeys()).toHaveLength(4));
+      expect(drawn()).toEqual(["a", "ab", "b"]);
+    });
   });
 
   describe("pen", () => {
