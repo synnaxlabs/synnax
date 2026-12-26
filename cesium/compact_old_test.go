@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -427,6 +429,54 @@ var _ = Describe("Copies of old data files", func() {
 			MatchError(ContainSubstring("stays unchecked")),
 		)))
 	})
+
+	DescribeTable(
+		"Should copy the old data files at the pace of the background work",
+		func(ctx SpecContext, deleted int, least, most time.Duration) {
+			write(oldSamples)
+			fake := timetestutil.NewClock(time.Unix(0, 0))
+			db, closeDB := open(ctx, nil, cesium.WithClock(fake))
+			Eventually(func() (map[cesium.ChannelKey]int, error) {
+				return checkFiles(disk, keys...)
+			}).Should(HaveEach(1))
+			Expect(db.DeleteTimeRange(
+				ctx, keys, nil, stamp(0).Range(stamp(deleted)),
+			)).To(Succeed())
+			awaitSwitchArmed(fake)
+			base := fake.Pending()
+			closeDB()
+			// At this rate, the read of a file takes half a second, and a new file
+			// counts as 4.
+			_, closeDB = open(
+				ctx,
+				roomy,
+				cesium.WithClock(fake),
+				cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
+			)
+			const step = 10 * time.Millisecond
+			var took time.Duration
+			Eventually(func() []string {
+				if fake.Pending() > base {
+					fake.Advance(step)
+					took += step
+				}
+				return olds()
+			}).WithTimeout(time.Minute).WithPolling(time.Millisecond).Should(BeEmpty())
+			Expect(took).To(And(
+				BeNumerically(">=", least), BeNumerically("<", most),
+			))
+			closeDB()
+			Expect(errs.sent()).To(BeEmpty())
+		},
+		Entry(
+			"one for each 4 MiB when they free nothing",
+			0,
+			4*time.Second,
+			6*time.Second,
+		),
+		Entry("with no wait for the files when they free space", oldSamples/2,
+			time.Duration(0), 2*time.Second),
+	)
 
 	Describe("Room on the disk", func() {
 		var (

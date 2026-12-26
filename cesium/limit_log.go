@@ -19,9 +19,14 @@ import (
 	xtime "github.com/synnaxlabs/x/time"
 )
 
-// limiter is the one budget of the background reads of an engine. Each owner of such
-// reads counts the bytes it reads, so together they read at most rate bytes a second on
-// clock. It is safe for concurrent use.
+// newFileCost is what a new file counts as in the limiter of the new files. The syncs
+// that make a file durable hold up those of the live writers, whatever its size.
+const newFileCost = 4 << 20
+
+// limiter is a budget that the owners of the background work of an engine share: one
+// for the bytes they read, and one for the files they make. Each owner counts its work,
+// so together they take at most rate bytes a second on clock. It is safe for concurrent
+// use.
 type limiter struct {
 	clock xtime.Clock
 	rate  float64
@@ -34,8 +39,8 @@ func newLimiter(clock xtime.Clock, rate telem.Size) *limiter {
 	return &limiter{clock: clock, rate: float64(rate)}
 }
 
-// reserve counts n bytes that the caller read, and returns when the reads counted so
-// far fit the rate. The caller waits until then before it reads again.
+// reserve counts n bytes of work that the caller did, and returns when the work counted
+// so far fits the rate. The caller waits until then before it does more.
 func (l *limiter) reserve(n int64) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -49,7 +54,7 @@ func (l *limiter) reserve(n int64) time.Time {
 // errStopped is the error of a wait of a pacer whose owner closed.
 var errStopped = errors.New("background reads stopped")
 
-// pacer paces the reads of one background owner by the limiter that the owners share.
+// pacer paces the work of one background owner by a limiter that the owners share.
 // Its waits stop once stop closes.
 type pacer struct {
 	clock xtime.Clock
@@ -65,9 +70,9 @@ func newPacer(clock xtime.Clock, limit *limiter, stop <-chan struct{}) *pacer {
 	return p
 }
 
-// pace counts n bytes that a job read in the limiter, and waits until the reads fit its
-// rate. It returns the error of ctx, or errStopped once stop closes, even when the
-// reads fit at once.
+// pace counts n bytes of work in the limiter, and waits until the work fits its rate.
+// It returns the error of ctx, or errStopped once stop closes, even when the work fits
+// at once.
 func (p *pacer) pace(ctx context.Context, n int64) error {
 	return p.wait(ctx, p.limit.reserve(n))
 }
