@@ -180,8 +180,10 @@ func (c *core) clockHeld(clock uint32) bool {
 
 func (c *core) canContinue(clock uint32, start telem.TimeStamp) bool {
 	ch := c.channels[clock]
-	return ch != nil && (len(ch.segs) > 0 || ch.oldest != 0) && ch.last() < start &&
-		!c.intents.Contains(clock) && !c.clockHeld(clock)
+	return ch != nil && (len(ch.segs) > 0 || ch.next.Oldest != 0) &&
+		ch.last() < start &&
+		!c.intents.Contains(clock) &&
+		!c.clockHeld(clock)
 }
 
 // staleOffers reports whether the parts or kills of key changed after the caller read
@@ -196,10 +198,10 @@ func (c *core) staleOffers(key uint32, offers []Offer) bool {
 		func(o Offer, key uint32) int { return cmp.Compare(o.Key, key) },
 	)
 	if !found {
-		return ch != nil && ch.oldest != 0
+		return ch != nil && ch.next.Oldest != 0
 	}
-	return ch == nil || !same(offers[i].Parts, ch.parts) ||
-		!same(offers[i].Kills, ch.kills)
+	return ch == nil || !same(offers[i].Parts, ch.next.Parts) ||
+		!same(offers[i].Kills, ch.next.Kills)
 }
 
 // offer returns the offer of offers for c, when its parts and kills are still those of
@@ -207,10 +209,11 @@ func (c *core) staleOffers(key uint32, offers []Offer) bool {
 func (c *keyEntry) offer(offers []Offer) (Offer, bool) {
 	i, found := slices.BinarySearchFunc(
 		offers,
-		c.key,
+		c.next.Key,
 		func(o Offer, key uint32) int { return cmp.Compare(o.Key, key) },
 	)
-	if !found || !same(offers[i].Parts, c.parts) || !same(offers[i].Kills, c.kills) {
+	if !found || !same(offers[i].Parts, c.next.Parts) ||
+		!same(offers[i].Kills, c.next.Kills) {
 		return Offer{}, false
 	}
 	return offers[i], true

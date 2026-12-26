@@ -693,7 +693,7 @@ func (s *State) sealDeleted(records []log.Record) {
 	)
 	for _, rec := range records {
 		r, ok := rec.(*log.Tombstone)
-		if !ok || (ch != nil && ch.key == r.Key) {
+		if !ok || (ch != nil && ch.next.Key == r.Key) {
 			continue
 		}
 		if ch = s.core.channels[r.Key]; ch == nil {
@@ -823,20 +823,20 @@ func (r *partedRequest) run(s *State) {
 			rg = r.ranges[i]
 		}
 		// A range names the parts of the new head even when its bounds stay.
-		if ch.oldest != 0 || rg.Oldest != 0 {
-			ch.oldest, ch.newest, ch.parts = rg.Oldest, rg.Newest, r.parts
+		if ch.next.Oldest != 0 || rg.Oldest != 0 {
+			ch.next.Oldest, ch.next.Newest, ch.next.Parts = rg.Oldest, rg.Newest, r.parts
 			if rg.Oldest == 0 {
-				ch.partedLast = telem.TimeStampMin
+				ch.next.PartedLast = telem.TimeStampMin
 			}
 			changed.Add(key)
 		}
-		if slices.ContainsFunc(ch.kills, folded) {
-			ch.kills = slices.DeleteFunc(slices.Clone(ch.kills), folded)
+		if slices.ContainsFunc(ch.next.Kills, folded) {
+			ch.next.Kills = slices.DeleteFunc(slices.Clone(ch.next.Kills), folded)
 			changed.Add(key)
 		}
-		if len(ch.kills) == 0 {
+		if len(ch.next.Kills) == 0 {
 			// The head counts each live record, and no cut came after its snapshot.
-			ch.partedSize = rg.Size
+			ch.next.PartedSize = rg.Size
 		}
 	}
 	held := uint64(0)

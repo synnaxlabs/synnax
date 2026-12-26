@@ -629,8 +629,9 @@ func (c *keyEntry) storesAfter(seg Segment, at telem.TimeStamp) bool {
 	if !ok {
 		return false
 	}
-	i := after(c.order, at-1)
-	return c.partedLast > p.Last || (i > 0 && c.visible(c.order[i-1]).Last > p.Last)
+	i := after(c.next.order, at-1)
+	return c.next.PartedLast > p.Last ||
+		(i > 0 && c.visible(c.next.order[i-1]).Last > p.Last)
 }
 
 // Held returns the open segment that w holds for key, and false when it holds none. It
@@ -1105,9 +1106,9 @@ func (c *keyEntry) checkClaims(w *Writer, first, last telem.TimeStamp) error {
 			return deletingError{released: o.released}
 		}
 		return errors.Wrapf(
-			o.held(c.key, claimed(first, last), true),
+			o.held(c.next.Key, claimed(first, last), true),
 			"commit of key %d from %d to %d reaches the claim of %s from %d",
-			c.key,
+			c.next.Key,
 			first,
 			last,
 			o.owner(),
@@ -1184,7 +1185,7 @@ func (s *State) checkShared(w *Writer, c *log.Commit, old span) error {
 					"check yet",
 				c.Samples,
 				uint64(a),
-				ch.key,
+				ch.next.Key,
 				uint64(max(a, p.Alignment)),
 				p.First,
 				p.Last,
@@ -1469,12 +1470,7 @@ func (s *State) takeBackSegment(
 		ch.toDurable(seg)
 		seals = append(seals, s.sealVisible(w, seg))
 	}
-	ch.checkViews()
-	if gone {
-		ch.publishCut()
-	} else {
-		ch.publish()
-	}
+	ch.publishBack(gone)
 	return seals
 }
 
@@ -1511,12 +1507,7 @@ func (s *State) takeBackSealed(
 			w.sealing = append(w.sealing, seg)
 		}
 	}
-	ch.checkViews()
-	if gone {
-		ch.publishCut()
-	} else {
-		ch.publish()
-	}
+	ch.publishBack(gone)
 	return seals
 }
 
