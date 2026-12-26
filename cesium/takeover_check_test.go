@@ -1168,6 +1168,7 @@ var _ = Describe("Takeover check", func() {
 			taken, err := slices.Clone(images), crashErr
 			mu.Unlock()
 			Expect(err).ToNot(HaveOccurred())
+			Expect(taken).ToNot(BeEmpty())
 			for i, image := range taken {
 				re := MustSucceed(
 					newTakeoverEngine(ctx, image, crash.Durable, options(clk)...),

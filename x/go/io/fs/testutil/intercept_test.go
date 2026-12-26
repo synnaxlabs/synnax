@@ -26,7 +26,28 @@ import (
 // every matches each call.
 func every(*Call) bool { return true }
 
-// callEverything makes each call of a file system and of a file once.
+// closeFS counts the files that it opened and the caller closed.
+type closeFS struct {
+	xfs.FS
+	closed int
+}
+
+type closeFile struct {
+	xfs.File
+	fs *closeFS
+}
+
+func (f *closeFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	return &closeFile{File: file, fs: f}, err
+}
+
+func (f *closeFile) Close() error {
+	f.fs.closed++
+	return f.File.Close()
+}
+
+// callEverything makes each call of a file system and of a file.
 func callEverything(fs xfs.FS) {
 	GinkgoHelper()
 	sub := MustSucceed(MustSucceed(fs.Sub("a")).Sub("b"))
@@ -56,46 +77,37 @@ var _ = Describe("Intercept", func() {
 				callEverything(Intercept(open()))
 			})
 
-			It("Should give a rule each call with its path from the root", func() {
-				fs := Intercept(open())
-				var calls []Call
-				fs.Add(every, func(c *Call, next func() error) error {
-					err := next()
-					seen := *c
-					seen.Data = nil
-					calls = append(calls, seen)
-					return err
-				})
-				callEverything(fs)
-				at := func(op Op) Call { return Call{Op: op, Path: "a/b/f"} }
-				open := at(OpOpen)
-				open.Flag = os.O_CREATE | os.O_RDWR
-				writeAt, readAt, truncate := at(OpWriteAt), at(OpReadAt), at(OpTruncate)
-				writeAt.Offset, readAt.Offset, truncate.Offset = 2, 1, 4
-				rename := at(OpRename)
-				rename.To = "a/b/g"
-				Expect(calls).To(HaveExactElements(
-					Call{Op: OpSub, Path: "a"},
-					Call{Op: OpSub, Path: "a/b"},
-					open,
-					at(OpWrite),
-					writeAt,
-					readAt,
-					truncate,
-					at(OpStat),
-					at(OpSync),
-					at(OpClose),
-					at(OpOpen),
-					at(OpRead),
-					at(OpClose),
-					at(OpExists),
-					at(OpStat),
-					rename,
-					Call{Op: OpList, Path: "a/b"},
-					Call{Op: OpSyncDir, Path: "a/b"},
-					Call{Op: OpRemove, Path: "a/b/g"},
-				))
-			})
+			It(
+				"Should give a rule each open and change with its path from the root",
+				func() {
+					fs := Intercept(open())
+					var calls []Call
+					fs.Add(every, func(c *Call, next func() error) error {
+						err := next()
+						calls = append(calls, *c)
+						return err
+					})
+					callEverything(fs)
+					at := func(op Op) Call { return Call{Op: op, Path: "a/b/f"} }
+					open := at(OpOpen)
+					open.Flag = os.O_CREATE | os.O_RDWR
+					writeAt := at(OpWriteAt)
+					writeAt.Offset = 2
+					Expect(calls).To(HaveExactElements(
+						Call{Op: OpSub, Path: "a"},
+						Call{Op: OpSub, Path: "a/b"},
+						open,
+						at(OpWrite),
+						writeAt,
+						at(OpTruncate),
+						at(OpSync),
+						at(OpOpen),
+						at(OpRename),
+						Call{Op: OpSyncDir, Path: "a/b"},
+						Call{Op: OpRemove, Path: "a/b/g"},
+					))
+				},
+			)
 		})
 	}
 
@@ -106,6 +118,12 @@ var _ = Describe("Intercept", func() {
 		create := func(name string) xfs.File {
 			GinkgoHelper()
 			return DeferClose(MustSucceed(fs.Open(name, os.O_CREATE|os.O_RDWR)))
+		}
+
+		// fail makes each call that match accepts return err and not reach the disk.
+		fail := func(match Match, err error) *Rule {
+			GinkgoHelper()
+			return fs.Add(match, func(*Call, func() error) error { return err })
 		}
 
 		It("Should name the root with a dot", func() {
@@ -119,39 +137,21 @@ var _ = Describe("Intercept", func() {
 		})
 
 		It("Should fail a call before it reaches the disk until Stop", func() {
-			rule := fs.Fail(On(OpOpen), errFault)
+			rule := fail(On(OpOpen), errFault)
 			Expect(fs.Open("f", os.O_CREATE)).Error().To(MatchError(errFault))
 			Expect(fs.Exists("f")).To(BeFalse())
 			rule.Stop()
 			create("f")
-			Expect(rule.Hits()).To(Equal(1))
-		})
-
-		It("Should let a rule stop a write partway", func() {
-			f := create("f")
-			fs.Add(On(OpWriteAt), func(c *Call, next func() error) error {
-				c.Data = c.Data[:2]
-				return errors.Join(next(), errFault)
-			})
-			n, err := f.WriteAt([]byte("1234"), 0)
-			Expect(err).To(MatchError(errFault))
-			Expect(n).To(Equal(2))
-			Expect(MustSucceed(fs.Stat("f")).Size()).To(BeEquivalentTo(2))
 		})
 
 		It("Should close the file of an open that a rule fails after it", func() {
-			var ops []Op
-			below := Intercept(xfs.NewMem())
-			below.Add(every, func(c *Call, next func() error) error {
-				ops = append(ops, c.Op)
-				return next()
-			})
+			below := &closeFS{FS: xfs.NewMem()}
 			fs = Intercept(below)
 			fs.Add(On(OpOpen), func(_ *Call, next func() error) error {
 				return errors.Join(next(), errFault)
 			})
 			Expect(fs.Open("f", os.O_CREATE)).Error().To(MatchError(errFault))
-			Expect(ops).To(Equal([]Op{OpOpen, OpClose}))
+			Expect(below.closed).To(Equal(1))
 		})
 
 		It("Should pass a call to the newest rule first", func() {
@@ -193,17 +193,15 @@ var _ = Describe("Intercept", func() {
 				wg.Go(func() { done <- held.Sync() })
 			}
 			Eventually(hold.Held).Should(BeClosed())
-			Eventually(hold.Hits).Should(Equal(2))
 			Consistently(done).WithTimeout(20 * time.Millisecond).ShouldNot(Receive())
 			hold.Release()
 			wg.Wait()
 			Eventually(done).Should(Receive(BeNil()))
 			Eventually(done).Should(Receive(BeNil()))
 			Expect(held.Sync()).To(Succeed())
-			Expect(hold.Hits()).To(Equal(2))
 		})
 
-		It("Should fail a spec whose rule no call meets, and name the rule", func() {
+		It("Should fail a spec whose rule no call reaches, and name the rule", func() {
 			// The check of a rule comes at the end of the spec, before this cleanup.
 			var failures []string
 			DeferCleanup(func() {
@@ -213,10 +211,12 @@ var _ = Describe("Intercept", func() {
 					ContainSubstring("intercept_test.go"),
 				)))
 			})
-			fs.Fail(On(OpRename), errFault)
-			met := fs.Fail(On(OpRemove), errFault)
+			reached := errors.New("reached")
+			// A newer rule that fails a call keeps it from the older one.
+			hidden := fail(On(OpRemove), reached)
+			fail(On(OpRemove), errFault)
 			Expect(fs.Remove("f")).To(MatchError(errFault))
-			Expect(met.Hits()).To(Equal(1))
+			hidden.Stop()
 			RegisterFailHandler(func(message string, _ ...int) {
 				failures = append(failures, message)
 			})
@@ -227,26 +227,16 @@ var _ = Describe("Intercept", func() {
 				held := make(chan error, 1)
 				DeferCleanup(func() {
 					Eventually(held).Should(Receive(BeNil()))
-					Expect(fs.Exists("f")).To(BeFalse())
+					f := MustSucceed(fs.Open("f", os.O_CREATE))
+					Expect(f.Close()).To(Succeed())
 				})
-				fs.Fail(On(OpExists), errFault)
-				Expect(fs.Exists("f")).Error().To(MatchError(errFault))
+				fail(On(OpOpen), errFault)
+				Expect(fs.Open("f", os.O_CREATE)).Error().To(MatchError(errFault))
 				hold := fs.Hold(On(OpSyncDir))
 				go func() { held <- fs.SyncDir(".") }()
 				Eventually(hold.Held).Should(BeClosed())
 			},
 		)
-
-		It("Should count only the calls that reach the rule", func() {
-			reached := errors.New("reached")
-			older := fs.Fail(On(OpList), reached)
-			newer := fs.Fail(On(OpList), errFault)
-			Expect(fs.List(".")).Error().To(MatchError(errFault))
-			Expect(older.Hits()).To(BeZero())
-			newer.Stop()
-			Expect(fs.List(".")).Error().To(MatchError(reached))
-			Expect(older.Hits()).To(Equal(1))
-		})
 	})
 
 	DescribeTable("Changes",
@@ -262,8 +252,5 @@ var _ = Describe("Intercept", func() {
 		Entry("a directory sync", Call{Op: OpSyncDir}, true),
 		Entry("a rename", Call{Op: OpRename}, true),
 		Entry("a removal", Call{Op: OpRemove}, true),
-		Entry("a read", Call{Op: OpReadAt}, false),
-		Entry("a list", Call{Op: OpList}, false),
-		Entry("a close", Call{Op: OpClose}, false),
 	)
 })

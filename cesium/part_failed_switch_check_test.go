@@ -55,10 +55,8 @@ func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 		header  bool
 		created string
 	)
-	return func(c *fstestutil.Call, next func() error) error {
-		if c.Op != fstestutil.OpSyncDir && !strings.HasSuffix(c.Path, s.suffix) {
-			return next()
-		}
+	// fault returns the error of c, or nil when c passes.
+	fault := func(c *fstestutil.Call) error {
 		mu.Lock()
 		defer mu.Unlock()
 		var call string
@@ -90,16 +88,27 @@ func (s partFailStep) do(disk xfs.FS) fstestutil.Do {
 			// The entry of the created file fails to sync until the sync after its
 			// removal.
 			if created == "" || c.Path != "." {
-				return next()
+				return nil
 			}
 			exists, err := disk.Exists(created)
 			if !exists {
 				created = ""
 			}
 			return errors.Join(errPartFail, err)
+		case fstestutil.OpRead, fstestutil.OpReadAt, fstestutil.OpWrite,
+			fstestutil.OpSub, fstestutil.OpRename, fstestutil.OpTruncate:
+		default:
 		}
 		if call == s.call {
 			return errPartFail
+		}
+		return nil
+	}
+	return func(c *fstestutil.Call, next func() error) error {
+		if c.Op == fstestutil.OpSyncDir || strings.HasSuffix(c.Path, s.suffix) {
+			if err := fault(c); err != nil {
+				return err
+			}
 		}
 		return next()
 	}
@@ -273,7 +282,8 @@ type partFailRun struct {
 	blind bool
 }
 
-// arm fails the calls of the step of r from now on.
+// arm fails the calls of the step of r from now on. Any call on the root counts as a
+// hit of the rule, so the caller waits for the failure.
 func (r *partFailRun) arm() {
 	GinkgoHelper()
 	r.armed = r.fs.Add(inRoot, r.step.do(r.disk))

@@ -32,12 +32,6 @@ const (
 	OpWriteAt Op = "write_at"
 	// OpSub is a call of FS.Sub, which makes the directory when it does not exist.
 	OpSub Op = "sub"
-	// OpList is a call of FS.List.
-	OpList Op = "list"
-	// OpExists is a call of FS.Exists.
-	OpExists Op = "exists"
-	// OpStat is a call of FS.Stat or File.Stat.
-	OpStat Op = "stat"
 	// OpRemove is a call of FS.Remove.
 	OpRemove Op = "remove"
 	// OpRename is a call of FS.Rename.
@@ -48,8 +42,6 @@ const (
 	OpSync Op = "sync"
 	// OpTruncate is a call of File.Truncate.
 	OpTruncate Op = "truncate"
-	// OpClose is a call of File.Close.
-	OpClose Op = "close"
 )
 
 // Event is a single recorded filesystem event. Length is the requested byte
