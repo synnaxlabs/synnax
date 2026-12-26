@@ -365,9 +365,7 @@ var _ = Describe("Dispatch", func() {
 	) {
 		u := createUser(ctx)
 		p := createProject(ctx, "Dispatch denied")
-		Expect(
-			dispatch(AuthedCtx(ctx, u), rename(p)),
-		).Error().
+		Expect(dispatch(AuthedCtx(ctx, u), rename(p))).Error().
 			To(Denied(u, access.ActionUpdate, p.ResourceID()))
 		Expect(retrieveProject(ctx, p.Key).Name).To(Equal("Dispatch denied"))
 	})
