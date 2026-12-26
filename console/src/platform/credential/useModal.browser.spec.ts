@@ -530,6 +530,30 @@ describe("useModal", () => {
     expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
   });
 
+  it("should create a key when Enter is pressed again after a failed create", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const create = vi
+      .spyOn(client.auth.apiKeys, "create")
+      .mockRejectedValueOnce(new Error("no connection"));
+    fireEvent.click(await screen.findByText("Create key"));
+    const name = uniqueName("key");
+    await type("Key name", name);
+    await screen.findByText("Custom");
+    const field = screen.getByLabelText(/^Key name/);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => {
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+    await screen.findByText(`Copy the key for ${name}`);
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(1);
+  });
+
   it("should manage a rack's keys and offer no password", async () => {
     const client = createTestClient();
     const r = await client.racks.create({ name: uniqueName("rack") });

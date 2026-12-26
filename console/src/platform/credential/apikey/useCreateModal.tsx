@@ -28,7 +28,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
 import type { StringTimeStamp } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { Code } from "@/platform/code";
 import { Expiry } from "@/platform/credential/apikey/expiry";
@@ -84,7 +84,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const custom = pickedCustom ?? String(Expiry.preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
-  const { update, variant } = Credential.APIKey.useCreate({
+  const { updateAsync, variant } = Credential.APIKey.useCreate({
     afterSuccess: ({ data }) => {
       refreshKeys(query);
       onCreated(data);
@@ -106,9 +106,19 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
     : tooLate
       ? `Expiry must be at most ${max?.toString()} from now`
       : undefined;
+  // One key press can run both the field's handler and the submit command, before a
+  // render shows the create as loading.
+  const creating = useRef(false);
   const handleCreate = (): void => {
-    if (busy || !loaded || empty || customError != null) return;
-    update({ subject, name: name.trim(), expiry: Expiry.resolve(expiry, customAt) });
+    if (creating.current || !loaded || empty || customError != null) return;
+    creating.current = true;
+    void updateAsync({
+      subject,
+      name: name.trim(),
+      expiry: Expiry.resolve(expiry, customAt),
+    }).finally(() => {
+      creating.current = false;
+    });
   };
   return (
     <>
@@ -119,8 +129,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
           value={name}
           onChange={setName}
           onKeyDown={(e) => {
-            // The Create button takes Mod+Enter as its command.
-            if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) handleCreate();
+            if (e.key === "Enter") handleCreate();
           }}
           placeholder="Key name"
           aria-label="Key name"
