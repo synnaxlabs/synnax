@@ -469,6 +469,7 @@ Server struct {
         @pb omit
         @ref kind      place
         @ref on_delete cascade
+        @ref owner
     }
 
     action Create {
