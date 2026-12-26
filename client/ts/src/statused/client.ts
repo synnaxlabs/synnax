@@ -13,6 +13,7 @@ import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import type { status } from "@/status";
@@ -84,24 +85,30 @@ const strip = <S extends Stored>({
   ...record
 }: S & { status?: unknown }): S => record as S;
 
-/** Filters holds the generated filter functions of a resource that sits in groups. */
+/** The typed lines of a Where of a resource that has a group and a project. */
+const MEMBER_LINES = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
+
+/**
+ * Filters holds the generated filter functions of a resource that has a group and a
+ * project.
+ */
 export interface Filters<R, W, C, O> {
   cursor: (record: R, order?: O) => C;
   compareCursors: (a: C, b: C, order?: O) => number;
-  matches: (lines: typeof group.MEMBER_LINES, record: R, where?: W) => boolean;
-  serverComputed: (lines: typeof group.MEMBER_LINES, where?: W) => boolean;
+  matches: (lines: typeof MEMBER_LINES, record: R, where?: W) => boolean;
+  serverComputed: (lines: typeof MEMBER_LINES, where?: W) => boolean;
 }
 
 /**
- * @returns the request functions of {@link Spec} for a resource that sits in groups,
- * which check the group lines of a where against {@link group.MEMBER_LINES}.
+ * @returns the request functions of {@link Spec} for a resource that has a group and a
+ * project. They check the group and project lines of a where.
  */
 export const grouped = <R, W, C, O>(filters: Filters<R, W, C, O>) => ({
   list: { cursor: filters.cursor, compare: filters.compareCursors },
   matches: (record: R, req: { where?: W }) =>
-    filters.matches(group.MEMBER_LINES, record, req.where),
+    filters.matches(MEMBER_LINES, record, req.where),
   serverComputed: (req: { where?: W }) =>
-    filters.serverComputed(group.MEMBER_LINES, req.where),
+    filters.serverComputed(MEMBER_LINES, req.where),
 });
 
 /**

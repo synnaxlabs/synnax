@@ -17,6 +17,7 @@ import { resource } from "@/resource";
 import {
   createTestClient,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -343,6 +344,13 @@ describe("EtherCAT slave", async () => {
       await expect
         .poll(() => list.getCached()?.records.map((r) => r.key))
         .not.toContain(key);
+    });
+  });
+
+  describe("project", () => {
+    it("should move a slave into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.ethercat.slaves, key });
     });
   });
 });

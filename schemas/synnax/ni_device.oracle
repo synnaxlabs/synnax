@@ -10,6 +10,7 @@
 import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/ni_chassis"
+import "schemas/synnax/project"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -131,6 +132,16 @@ Device struct {
         @ref kind      place
         @ref on_delete detach
     }
+    project        project.Key?                       {
+        @cpp omit
+        @doc value     """
+            is the project that holds the device. Absent when the device is Core-wide.
+        """
+        @patch
+        @pb omit
+        @ref kind      place
+        @ref on_delete cascade
+    }
 
     action Create {
         device Device
@@ -171,21 +182,26 @@ Where filter Device {
     model
     rack
     chassis
-    nested        bool        {
+    nested        bool          {
         @cpp omit
         @doc value """
             matches the devices in a chassis, or standalone devices when false.
         """
         @go match  MatchHasChassis
     }
-    groups        group.Key[] {
+    groups        group.Key[]   {
         @cpp omit
         @doc value "matches the devices in any of the given groups."
     }
-    grouped       bool        {
+    grouped       bool          {
         @cpp omit
         @doc value "matches the devices in a group, or in no group when false."
         @go match  MatchHasGroup
+    }
+    projects      project.Key[] {
+        @cpp omit
+        @doc value "matches the devices in any of the given projects."
+        @pb omit
     }
 
     @doc value         "is a filter that selects NI devices."

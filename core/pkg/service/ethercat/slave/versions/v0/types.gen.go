@@ -21,6 +21,7 @@ import (
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	master "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
@@ -882,6 +883,8 @@ type Slave struct {
 	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
 	// Status is the current operational status of the slave.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Project is the project that holds the slave. Absent when the slave is Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
