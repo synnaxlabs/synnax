@@ -764,18 +764,14 @@ describe("Latest", () => {
       alignment: bigint,
       seconds: number,
       key = core.virtual!.key,
-    ): void =>
-      core.stream(
-        new framer.Frame(
-          key,
-          new Series({
-            data: new Float32Array([1]),
-            dataType: DataType.FLOAT32,
-            alignment,
-            timeRange: stampAt(seconds).spanRange(TimeSpan.NANOSECOND),
-          }),
-        ),
-      );
+    ): void => core.stream(new framer.Frame(key, createWrite(alignment, seconds)));
+    const createWrite = (alignment: bigint, seconds: number): Series =>
+      new Series({
+        data: new Float32Array([1]),
+        dataType: DataType.FLOAT32,
+        alignment,
+        timeRange: stampAt(seconds).spanRange(TimeSpan.NANOSECOND),
+      });
     const stampAt = (seconds: number): TimeStamp =>
       START.add(TimeSpan.seconds(seconds));
 
@@ -806,13 +802,21 @@ describe("Latest", () => {
       await using h = createLatest(core);
       const key = core.virtual!.key;
       const latest = h.open(10, undefined, key);
+      // Streams one frame with a write of one sample at each of offsets.
+      const stream = (offsets: number[]): void =>
+        core.stream(
+          new framer.Frame(
+            offsets.map(() => key),
+            offsets.map((i) => createWrite(BigInt(i), i)),
+          ),
+        );
       await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
       await expect.poll(() => core.streams(key), POLL).toBe(true);
-      [0, 1].forEach((i) => writeAt(core, BigInt(i), i));
+      stream([0, 1]);
       await expect.poll(() => latest.value().series.length, POLL).toBe(2);
       const held = latest.value();
       await expect.poll(() => held.time?.length, POLL).toBe(2);
-      [2, 3, 4].forEach((i) => writeAt(core, BigInt(i), i));
+      stream([2, 3, 4]);
       await expect.poll(() => latest.value().series.length, POLL).toBe(5);
       expect(held.series.length).toBe(5);
       expect(held.time?.length).toBe(5);

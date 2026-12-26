@@ -930,6 +930,19 @@ describe("Store", () => {
       for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
     });
 
+    it("should give back a calculation's block whose stamps it does not hold", () => {
+      const store = createStore({ now: () => BLOCK.end });
+      const block = store.raw(calc.key, 100);
+      block.fill(
+        [createAt(calc.key, 100, 0, secondsOf(100, [1, 63]), [1, 63])],
+        BLOCK.end,
+      );
+      store.set(cacheBlock.rawKey(calc.key, 100), block);
+      store.settle(calc.key);
+      expect(store.raw(calc.key, 100).coveredEnd).toEqual(BLOCK.start);
+      expect(held(store, calc.key)).toBe(0);
+    });
+
     it("should give only a calculated channel the long commit margin", () => {
       const store = createStore();
       const data = new channel.Channel({
