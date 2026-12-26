@@ -55,7 +55,7 @@ const Unnamed = ({
     location: location.CENTER,
     telem: Value.stringSource({ channel }),
     minWidth: 0,
-    placeholder: Primitive.PLACEHOLDER,
+    placeholder: Readout.PLACEHOLDER,
   });
   return (
     <div
@@ -129,7 +129,9 @@ export const Name = ({
           {Options.optionName(entry)}
         </Text.Text>
       )}
-      {ready && entry == null && !unnamed && <Primitive.Placeholder level={level} />}
+      {ready && entry == null && !unnamed && (
+        <Readout.Placeholder level={level} fill={fill} />
+      )}
       {unnamed && (
         <Unnamed
           nodeKey={nodeKey}

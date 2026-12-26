@@ -11,6 +11,7 @@ package calculator
 
 import (
 	"sort"
+	"sync"
 
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -129,40 +130,55 @@ func (n *numbers) given(s telem.Series) (telem.Alignments, []Visit) {
 	return out, visits
 }
 
+// Numbering holds the alignments of the outputs of the calculators of a history read,
+// which share it. The zero value is ready to use. It is safe for concurrent use.
+type Numbering struct {
+	// keys gives each calculator the key of the time of its output.
+	keys TimeKeys
+	mu   struct {
+		sync.Mutex
+		// numbers holds the alignments of the outputs of each calculation on a clock of
+		// its own.
+		numbers map[uint32]*numbers
+		// sources holds what the alignments of each domain on such a clock count.
+		sources map[join.Source][]join.Source
+	}
+}
+
 // give is the Give of the join of a calculation with the clock own.
-func (k *TimeKeys) give(
+func (n *Numbering) give(
 	own uint32,
 	outputs telem.Alignments,
 	domains []join.Domain,
 ) telem.Alignment {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.mu.sources == nil {
-		k.mu.sources = make(map[join.Source][]join.Source)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.mu.sources == nil {
+		n.mu.sources = make(map[join.Source][]join.Source)
 	}
 	for _, d := range domains {
-		k.mu.sources[join.Source{Clock: own, Domain: d.Index}] = d.Sources
+		n.mu.sources[join.Source{Clock: own, Domain: d.Index}] = d.Sources
 	}
-	n, ok := k.mu.numbers[own]
+	nums, ok := n.mu.numbers[own]
 	if !ok {
-		if k.mu.numbers == nil {
-			k.mu.numbers = make(map[uint32]*numbers)
+		if n.mu.numbers == nil {
+			n.mu.numbers = make(map[uint32]*numbers)
 		}
-		n = &numbers{}
-		k.mu.numbers[own] = n
+		nums = &numbers{}
+		n.mu.numbers[own] = nums
 	}
-	return n.give(outputs)
+	return nums.give(outputs)
 }
 
 // given is the Given of the joins of a history read.
-func (k *TimeKeys) given(s telem.Series) telem.Alignments {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	n, ok := k.mu.numbers[s.Clock]
+func (n *Numbering) given(s telem.Series) telem.Alignments {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	nums, ok := n.mu.numbers[s.Clock]
 	if !ok {
 		return nil
 	}
-	alignments, _ := n.given(s)
+	alignments, _ := nums.given(s)
 	return alignments
 }
 
@@ -170,15 +186,15 @@ func (k *TimeKeys) given(s telem.Series) telem.Alignments {
 // from on the first one of its visit in the read. The series are those that the last
 // Next of the calculation of clock wrote. It returns false when clock has no such
 // output there.
-func (k *TimeKeys) Start(
+func (n *Numbering) Start(
 	clock uint32,
 	fr framer.Frame,
 	from int,
 	start telem.TimeStamp,
 ) bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	n, ok := k.mu.numbers[clock]
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	nums, ok := n.mu.numbers[clock]
 	if !ok {
 		return false
 	}
@@ -194,7 +210,7 @@ func (k *TimeKeys) Start(
 			})
 		)
 		if first < count {
-			n.start(t.Alignment.AddSamples(uint32(first)))
+			nums.start(t.Alignment.AddSamples(uint32(first)))
 			return true
 		}
 	}
@@ -202,12 +218,12 @@ func (k *TimeKeys) Start(
 }
 
 // Alignments returns the alignments of the samples of each raw series of fr, which
-// calculators of a history read that share k wrote, and their visits. A series whose
+// calculators of a history read that share n wrote, and their visits. A series whose
 // own alignments hold has nil.
-func (k *TimeKeys) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if len(k.mu.numbers) == 0 {
+func (n *Numbering) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.mu.numbers) == 0 {
 		return nil, nil
 	}
 	var (
@@ -218,8 +234,8 @@ func (k *TimeKeys) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) {
 		if fr.ShouldExcludeRaw(i) || len(s.Data) == 0 {
 			continue
 		}
-		if n, ok := k.mu.numbers[s.Clock]; ok {
-			alignments[i], visits[i] = n.given(s)
+		if nums, ok := n.mu.numbers[s.Clock]; ok {
+			alignments[i], visits[i] = nums.given(s)
 		}
 	}
 	return alignments, visits
@@ -228,29 +244,29 @@ func (k *TimeKeys) Alignments(fr framer.Frame) ([]telem.Alignments, [][]Visit) {
 // Sum returns the sum of the values that of gives for the clocks of the stored samples
 // that the alignments of outputs in domain on clock count. It takes a clock as often as
 // an output counts its samples. The outputs are those of calculators of a history read
-// that share k, also of ones from before a Forget.
-func (k *TimeKeys) Sum(clock, domain uint32, of func(clock uint32) uint64) uint64 {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return k.sum(join.Source{Clock: clock, Domain: domain}, of)
+// that share n, also of ones from before a Forget.
+func (n *Numbering) Sum(clock, domain uint32, of func(clock uint32) uint64) uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.sum(join.Source{Clock: clock, Domain: domain}, of)
 }
 
-func (k *TimeKeys) sum(s join.Source, of func(clock uint32) uint64) uint64 {
-	sources, ok := k.mu.sources[s]
+func (n *Numbering) sum(s join.Source, of func(clock uint32) uint64) uint64 {
+	sources, ok := n.mu.sources[s]
 	if !ok {
 		return of(s.Clock)
 	}
 	var total uint64
 	for _, source := range sources {
-		total += k.sum(source, of)
+		total += n.sum(source, of)
 	}
 	return total
 }
 
 // Forget drops the alignments of every output so far. No calculator may read one of
 // them after it.
-func (k *TimeKeys) Forget() {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	clear(k.mu.numbers)
+func (n *Numbering) Forget() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	clear(n.mu.numbers)
 }

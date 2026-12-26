@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"golang.org/x/term"
@@ -148,7 +149,11 @@ func newStopCmd() *cobra.Command {
 				return runStop(c, args)
 			}
 			c.SilenceUsage = true
-			if err = hold(); err != nil {
+			administrator, err := launch.Administrator()
+			if err != nil {
+				return err
+			}
+			if err = hold(administrator); err != nil {
 				return err
 			}
 			c.Printf(

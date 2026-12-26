@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -44,6 +45,7 @@ type indexes struct {
 	serial                    *gorp.LookupIndex[Key, *Device, uint32]
 	rack                      *gorp.KeyReference[Key, *Device, rack.Key]
 	group                     *gorp.KeyReference[Key, *Device, group.Key]
+	project                   *gorp.KeyReference[Key, *Device, project.Key]
 	portsAnalogInput          *gorp.KeyReference[Key, *Device, channel.Key]
 	portsAnalogOutputCommand  *gorp.KeyReference[Key, *Device, channel.Key]
 	portsAnalogOutputState    *gorp.KeyReference[Key, *Device, channel.Key]
@@ -107,6 +109,31 @@ func newIndexes() indexes {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Device, project.Key]{
+			Name:     "project",
+			Table:    "project",
+			OnDelete: gorp.Cascade,
+			Kind:     gorp.Place,
+			Targets: func(e *Device) []project.Key {
+				if e.Project == nil {
+					return nil
+				}
+				return []project.Key{*e.Project}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
 					}
 				}
 				return nil
@@ -823,6 +850,7 @@ func (i indexes) references() []gorp.Reference[Key, *Device] {
 	return []gorp.Reference[Key, *Device]{
 		i.rack,
 		i.group,
+		i.project,
 		i.portsAnalogInput,
 		i.portsAnalogOutputCommand,
 		i.portsAnalogOutputState,
@@ -1002,6 +1030,23 @@ func setGroup(
 			e.Group = v
 			return e
 		})
+}
+
+// MatchProjects returns a filter for devices
+// whose Project matches any of the provided
+// values.
+func MatchProjects(vals ...project.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.project.Filter(vals...)
+	}
+}
+
+// MatchHasProject returns a filter for devices whose
+// Project holds a target when has is true, and holds none when has is false.
+func MatchHasProject(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, *Device] {
+		return r.indexes.project.FilterHolding(has)
+	}
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

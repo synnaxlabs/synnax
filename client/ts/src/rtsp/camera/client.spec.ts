@@ -19,6 +19,7 @@ import {
   expectClientCertificateSet,
   expectGroupMove,
   expectLive,
+  expectProjectMove,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -448,6 +449,13 @@ describe("RTSP camera", async () => {
         key,
         id: rtsp.camera.resourceID(key),
       });
+    });
+  });
+
+  describe("project", () => {
+    it("should move a camera into a project and back out", async () => {
+      const { key } = await create();
+      await expectProjectMove({ client, records: client.rtsp.cameras, key });
     });
   });
 });

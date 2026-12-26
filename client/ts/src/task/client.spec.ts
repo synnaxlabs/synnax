@@ -50,6 +50,7 @@ const createStreamedClient = async (recordCap?: number) => {
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
     retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
   const tasks = new task.Client({ unary, framer: frames, cache, statuses });
