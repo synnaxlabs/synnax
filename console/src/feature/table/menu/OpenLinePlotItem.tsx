@@ -7,18 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
 import { Table } from "@synnaxlabs/pluto";
 import { primitive, unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { readsOf } from "@/feature/table/channels";
 import { LinePlot } from "@/platform/lineplot";
-
-const channelsOf = (config: Table.Cell.Config): channel.Key[] => {
-  if (config.variant === "readout")
-    return [config.channel, ...config.sparkline.channels];
-  return "stateChannel" in config ? [config.stateChannel] : [];
-};
 
 /** Open line plot, for the channels that the cells read, named after the table. */
 export const OpenLinePlotItem = (): ReactElement => {
@@ -26,7 +20,7 @@ export const OpenLinePlotItem = (): ReactElement => {
   const name = Table.useName();
   const configs = Table.useCells({ cellKeys: cells });
   const channels = unique
-    .unique([...configs.values()].flatMap(channelsOf))
+    .unique([...configs.values()].flatMap(readsOf))
     .filter((key) => primitive.isNonZero(key));
   return <LinePlot.OpenItem channels={channels} name={name} />;
 };

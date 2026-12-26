@@ -16,6 +16,7 @@ export {
   type HeldLine,
   occupiedOf,
   OccupiedProvider,
+  useAllTubes,
   useEnds,
   useHeld,
   useTubes,

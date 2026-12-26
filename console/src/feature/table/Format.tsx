@@ -40,7 +40,7 @@ export const FillField = ({ cellKeys }: SelectionProps): ReactElement => {
     <MultiEdit.ColorField
       label="Fill"
       values={values}
-      onChange={(fill) => dispatch(Table.setFill(rows, cellKeys, fill))}
+      onChange={(fill) => dispatch(Table.setFillColor(rows, cellKeys, fill))}
     />
   );
 };
@@ -223,7 +223,7 @@ export const setColors = (
   const keysAt = (path: string): string[] =>
     refs.filter((r) => r.path === path).map(({ key }) => key);
   return [
-    ...Table.setFill(rows, keysAt(FILL), value),
+    ...Table.setFillColor(rows, keysAt(FILL), value),
     ...Table.Borders.restyle(rows, cellKeys, { color: value }, new Set(keysAt(LINE))),
   ];
 };

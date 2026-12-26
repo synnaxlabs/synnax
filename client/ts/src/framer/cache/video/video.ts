@@ -7,14 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type breaker,
-  isVideoKeyframe,
-  MultiSeries,
-  type Series,
-  Size,
-  sync,
-} from "@synnaxlabs/x";
+import { type breaker, MultiSeries, type Series, Size, sync } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { UnexpectedError, UnsupportedError } from "@/errors";
@@ -22,6 +15,7 @@ import type { ChannelRetriever } from "@/framer/adapter";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { findKeyframe } from "@/framer/cache/video/keyframe";
 import { checkType } from "@/framer/cache/video/type";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
@@ -37,17 +31,6 @@ export interface Props {
   /** Retry behavior for a stream that fails. */
   breaker?: breaker.Config;
 }
-
-// Returns the index of the last keyframe of the series, or -1 when it has none.
-const lastKeyframe = (series: Series): number => {
-  let last = -1;
-  let i = 0;
-  for (const sample of series as Series<Uint8Array<ArrayBuffer>>) {
-    if (isVideoKeyframe(sample)) last = i;
-    i++;
-  }
-  return last;
-};
 
 // Returns the stamps of the series: those of its clock, or for a channel with no clock,
 // that of the write.
@@ -156,7 +139,7 @@ export class Video {
       // The type of the channel can change while the stream is open.
       checkType(this.key, series.dataType);
       let time = timeOf(frame, series);
-      const keyframe = lastKeyframe(series);
+      const keyframe = findKeyframe(series, "last");
       if (keyframe === -1 && this.waiting) continue;
       // A reader that is behind goes on from the newest keyframe.
       if (keyframe !== -1 && (this.waiting || this.unread.length > 0)) {

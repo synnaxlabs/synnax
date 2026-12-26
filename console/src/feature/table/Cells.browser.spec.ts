@@ -70,7 +70,6 @@ describe("Table cell types", () => {
       preloadedState: (key) =>
         createPreloadedState(key, {
           selectedCells,
-          lastSelected: selectedCells.at(-1) ?? null,
         }),
       additionalRegistry: {
         ...POINTER_REGISTRY,

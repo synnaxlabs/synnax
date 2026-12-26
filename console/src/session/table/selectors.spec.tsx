@@ -22,7 +22,6 @@ const KEY = "table-1";
 const customState: Table.State = {
   editable: false,
   selectedCells: ["a", "b"],
-  lastSelected: "b",
   indicatorsVisible: true,
   position: "top_left",
   toolbarTab: "properties",
