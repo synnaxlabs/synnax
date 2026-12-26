@@ -98,8 +98,8 @@ avg_pressure = client.calculations.create(
 )
 ```
 
-With `name`, you can pass a group key as `group` and text as `description`. Both
-properties belong to the output channel.
+With `name`, you can pass a group key as `group`, a project key as `project`, and text
+as `description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -124,8 +124,8 @@ const avgPressure = await client.calculations.create({
 });
 ```
 
-With `name`, you can pass a group key as `group` and text as `description`. Both
-properties belong to the output channel.
+With `name`, you can pass a group key as `group`, a project key as `project`, and text
+as `description`. These properties belong to the output channel.
 
   </Fragment>
 
@@ -136,7 +136,7 @@ properties belong to the output channel.
 In Python and TypeScript, a calculation can also write a virtual channel that exists,
 such as one that plots and schematics already show. Pass the key of the channel as
 `output`, in place of `name`. The channel must be virtual, and it cannot have another
-writer. Synnax keeps the channel's group and description.
+writer. Synnax keeps the channel's group, project, and description.
 
 <Client.Tabs
   unavailable={{
@@ -304,6 +304,10 @@ Refer to an input by its name, such as `tank_pressure`, or by its path, such as
 `stand_a.tank_pressure`. A name with no `.` finds only the channel of that name at the
 top level. For a channel in a group, use its path. A path starts at a top-level group
 and finds only the channel at that path.
+
+When the output is in a [project](/reference/channels#channels-in-a-project), its
+expression finds the channels of that project and the Core-wide channels. A Core-wide
+calculation cannot use the channels of a project.
 
 ### Rename, move, or delete an input
 

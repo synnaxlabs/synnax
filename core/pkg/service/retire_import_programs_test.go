@@ -232,7 +232,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	) (id resource.ID) {
 		GinkgoHelper()
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 			write, err := imp.Decode(env, "pump.json")
 			if err = errors.Combine(err, imp.Err()); err != nil {
 				return err
@@ -581,7 +581,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				var id resource.ID
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					tx = fullTx{Tx: tx, err: license.ErrLicense}
-					imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+					imp := session.NewImport(
+						ctx,
+						l.ImEx,
+						l.Channel,
+						tx,
+						uuid.Nil(),
+						nil,
+					)
 					write, err := imp.Decode(env, "pump.json")
 					if err = errors.Combine(err, imp.Err()); err != nil {
 						return err
@@ -611,7 +618,14 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			// left, and returns how many reads of left are over.
 			importAfter := func(left int) (int, error) {
 				err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+					imp := session.NewImport(
+						ctx,
+						l.ImEx,
+						l.Channel,
+						tx,
+						uuid.Nil(),
+						nil,
+					)
 					write, err := imp.Decode(env, "pump.json")
 					if err = errors.Combine(err, imp.Err()); err != nil {
 						return err
@@ -977,7 +991,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		) {
 			err = n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				tx = fullTx{Tx: tx, err: full}
-				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+				imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), nil)
 				write, err := imp.Decode(fileOf(before, textOf(marks)), "pump.json")
 				if err = errors.Combine(err, imp.Err()); err != nil {
 					return err

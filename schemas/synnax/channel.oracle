@@ -108,8 +108,14 @@ Channel struct {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
+        @group tiered
         @ref kind         place
         @ref on_delete    detach
+    }
+    project     project.Key?   {
+        @doc value     "is the project that holds the channel. Absent when Core-wide."
+        @ref kind      place
+        @ref on_delete cascade
     }
 
     action Create {
@@ -260,6 +266,11 @@ APIChannel struct {
         @pb number 15
         @py omit
     }
+    project     project.Key?        {
+        @cpp omit
+        @doc value "is the project that holds the channel. Absent when Core-wide."
+        @pb number 16
+    }
 
     @cpp name      "Channel"
     @create
@@ -386,6 +397,10 @@ Where filter Channel {
             channels with no such link when false. Records the caller cannot retrieve
             count.
         """
+    }
+    projects    project.Key[]        {
+        @cpp omit
+        @doc value "matches the channels in any of the given projects."
     }
 
     @doc value         "is a filter that selects channels."

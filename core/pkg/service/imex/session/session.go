@@ -15,10 +15,13 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -67,16 +70,38 @@ type Import struct {
 	options json.Options
 }
 
+// ProjectOf returns the project of the record that the import of env with opts makes.
+// It is zero for a record that its importer makes Core-wide whatever opts.Parent names,
+// such as an Arc. It fails as registry.ResolveType fails.
+func ProjectOf(
+	registry *imex.Service,
+	env imex.Envelope,
+	opts imex.ImportOptions,
+) (project.Key, error) {
+	typ, err := registry.ResolveType(env)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	if !group.InProject(resource.Type(typ)) ||
+		opts.Parent.Type != resource.TypeProject {
+		return uuid.Nil(), nil
+	}
+	return project.KeyFromResourceID(opts.Parent)
+}
+
 // NewImport returns an Import that decodes through registry and resolves channel paths
-// against snap through the groups and channels that readable allows.
+// against snap through the groups and channels that readable allows. A path names a
+// channel of project or a Core-wide one, or only a Core-wide one when project is zero.
+// Pass the project of the records that the import makes.
 func NewImport(
 	ctx context.Context,
 	registry *imex.Service,
 	channels *channel.Service,
 	snap gorp.Snapshot,
+	project project.Key,
 	readable func(resource.ID) bool,
 ) *Import {
-	links := channels.NewLinkReader(ctx, snap, readable)
+	links := channels.NewLinkReader(ctx, snap, project, readable)
 	return &Import{ctx: ctx, imex: registry, links: links, options: links.Options()}
 }
 

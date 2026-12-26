@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/node/v0"
+import "schemas/synnax/versions/project/v4"
 import "schemas/x/versions/filter/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -51,6 +52,9 @@ Channel struct {
     }
     group       group.Key?     {
         @doc value "is the group the channel sits in, if any."
+    }
+    project     project.Key?   {
+        @doc value "is the project that holds the channel. Absent when Core-wide."
     }
 
     @doc value     """
@@ -108,6 +112,9 @@ Where filter Channel {
             channels with no such link when false. Records the caller cannot retrieve
             count.
         """
+    }
+    projects    project.Key[]        {
+        @doc value "matches the channels in any of the given projects."
     }
 
     @doc value  "is a filter that selects channels."

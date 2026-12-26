@@ -93,6 +93,7 @@ export type Where = {
   grouped?: boolean;
   calculated?: boolean;
   used?: filter.Bool;
+  projects?: project.Key[];
 };
 export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
@@ -135,6 +136,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * channels with no such link when false. Records the caller cannot retrieve count.
      */
     used: filter.boolZ.optional(),
+    /** projects matches the channels in any of the given projects. */
+    projects: zod.nullToUndefined(project.keyZ.array()),
   },
   () => whereZ,
 );
@@ -205,6 +208,8 @@ const payloadZSchema = z.object({
    * when the caller can retrieve the calculation.
    */
   calculation: z.uuid().optional(),
+  /** project is the project that holds the channel. Absent when Core-wide. */
+  project: project.keyZ.optional(),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

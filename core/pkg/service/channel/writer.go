@@ -23,8 +23,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -74,14 +76,16 @@ type CreateOption func(*createOptions)
 // RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
 // in the same folder already exists, populates the provided channel from the existing
 // record instead of returning an error. A channel with no group matches a channel at
-// the top level. A provided channel whose key holds a stored channel of the same name
-// takes that channel, in any folder.
+// the top of its project, or at the Core-wide top when it names none. A provided
+// channel whose key holds a stored channel of the same name takes that channel, in any
+// folder.
 func RetrieveIfNameExists() CreateOption {
 	return func(o *createOptions) { o.retrieveIfNameExists = true }
 }
 
 // SetGroup applies a set of the group to each channel with keys, moving it into g, or
-// out of its group when g is nil.
+// for nil out of its group to the top of its project, or of the Core-wide part when it
+// has none.
 func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 	act := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
 	for _, k := range keys {
@@ -94,8 +98,11 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w, with any actions it computes, which it returns. A rename writes
-// only the channel record. Apply returns an error wrapping validate.ErrValidation for
-// an invalid action or result, and query.ErrNotFound when no channel has the key.
+// only the channel record. A move into a group also moves the channel into the project
+// of the group, or out of its project when the group is Core-wide, whatever project
+// acts name. A move into another project moves it out of its group. Apply returns an
+// error wrapping validate.ErrValidation for an invalid action or result, and
+// query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
 	if err := gorp.BindValue(w.svc.table.NewRetrieve().
@@ -114,7 +121,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if err := w.checkGroup(ctx, prev, next); err != nil {
+	next, computed, err := w.svc.Place(ctx, w.tx, prev, next)
+	if err != nil {
 		return nil, err
 	}
 	if err := next.Validate(); err != nil {
@@ -133,11 +141,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, validate.PathedError(err, "0", "name")
 		}
 	}
-	// One write of the name and the group checks the name in the new group.
+	// One write of the name and the place checks the name at the new place.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
-	var computed []Action
 	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
@@ -214,17 +221,71 @@ func (w Writer) dataTypeChanged(
 	return nil
 }
 
-// checkGroup checks that next, an edit of prev, sits in a group that holds channels,
-// and that a built-in channel stays in its group.
-func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
-	if !sameGroup(prev.Group, next.Group) && w.svc.IsBuiltin(prev.Key()) {
-		return errors.Wrapf(
+// Place returns next, an edit of the channel prev, with the group and the project that
+// Writer.Apply stores for it, and the actions that this adds to the edit, as seen by
+// snap. A group and a project that disagree settle as project.Place says. It returns an
+// error wrapping validate.ErrValidation for a move of a built-in channel, and for a
+// group that does not exist or cannot hold a channel.
+func (s *Service) Place(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	prev, next Channel,
+) (Channel, []Action, error) {
+	moved := !sameGroup(prev.Group, next.Group) ||
+		lo.FromPtr(prev.Project) != lo.FromPtr(next.Project)
+	if moved && s.IsBuiltin(prev.Key()) {
+		return Channel{}, nil, errors.Wrapf(
 			validate.ErrValidation,
 			"can't move built-in channel %q",
 			prev.Name,
 		)
 	}
-	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
+	placed, added, err := project.Place(
+		ctx,
+		snap,
+		resource.TypeChannel,
+		project.Placement{Group: prev.Group, Project: prev.Project},
+		project.Placement{Group: next.Group, Project: next.Project},
+		newSetAction,
+		newRemoveAction,
+	)
+	if err != nil {
+		return Channel{}, nil, err
+	}
+	next.Group, next.Project = placed.Group, placed.Project
+	return next, added, nil
+}
+
+// setProject moves channels, as the store holds them, into p, or makes them Core-wide
+// when p is nil, and attaches the action of each. The caller passes no built-in
+// channel.
+func (w Writer) setProject(
+	ctx context.Context,
+	p *project.Key,
+	channels []Channel,
+) error {
+	moving := lo.Filter(channels, func(c Channel, _ int) bool {
+		return lo.FromPtr(c.Project) != lo.FromPtr(p)
+	})
+	if len(moving) == 0 {
+		return nil
+	}
+	act := newRemoveAction(patch.Remove{Key: "project"})
+	if p != nil {
+		act = newSetAction(patch.Set{Path: []string{"project"}, Value: *p})
+	}
+	for i := range moving {
+		moving[i].Project = p
+	}
+	if err := w.svc.table.NewCreate().
+		Entries(new(lo.ToSlicePtr(moving))).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	for _, c := range moving {
+		w.dispatcher.Attach(w.tx, c.Key(), act)
+	}
+	return nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -242,9 +303,10 @@ func (w Writer) Create(ctx context.Context, c *Channel, opts ...CreateOption) er
 	return nil
 }
 
-// CreateMany creates multiple channels, and the Core assigns the key of each. The error
-// of a failed channel is a validate.PathError whose path starts with the position of
-// the channel in channels.
+// CreateMany creates multiple channels, and the Core assigns the key of each. A channel
+// in a group takes the project of the group, and fails when it names another project.
+// The error of a failed channel is a validate.PathError whose path starts with the
+// position of the channel in channels.
 func (w Writer) CreateMany(
 	ctx context.Context, channels *[]Channel, opts ...CreateOption,
 ) error {
@@ -477,9 +539,11 @@ func validateDescription(ch Channel) error {
 	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
 }
 
-// validateCreate validates each channel and its group. checkCreatedNames checks the
-// names once the create knows which channels exist.
+// validateCreate validates each channel and its group, and gives a channel in a group
+// the project of the group. checkCreatedNames checks the names once the create knows
+// which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
+	projects := make(map[group.Key]*project.Key)
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
@@ -487,16 +551,40 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
-		if err := group.CheckMember(
-			ctx,
-			w.tx,
-			ch.Group,
-			resource.TypeChannel,
-			nil,
-		); err != nil {
+		if err := w.takeProject(ctx, &channels[i], projects); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 	}
+	return nil
+}
+
+// takeProject gives ch, a new channel, the project of its group. projects keeps the
+// project of each group that a create has read. It returns a validation error on the
+// group field when the group cannot hold a channel or ch names another project.
+func (w Writer) takeProject(
+	ctx context.Context,
+	ch *Channel,
+	projects map[group.Key]*project.Key,
+) error {
+	if ch.Group == nil {
+		return nil
+	}
+	p, ok := projects[*ch.Group]
+	if !ok {
+		var err error
+		if p, err = project.GroupProject(
+			ctx, w.tx, ch.Group, resource.TypeChannel,
+		); err != nil {
+			return err
+		}
+		projects[*ch.Group] = p
+	}
+	if ch.Project != nil && *ch.Project != lo.FromPtr(p) {
+		return project.ValidateGroup(
+			ctx, w.tx, *ch.Project, ch.Group, resource.TypeChannel,
+		)
+	}
+	ch.Project = p
 	return nil
 }
 
@@ -585,7 +673,7 @@ func (s *Service) resetStored(
 	}
 	at := positions(places)
 	for _, e := range existing {
-		if i, ok := lo.Find(at[siblingOf(e.Group, e.Name)], func(i int) bool {
+		if i, ok := lo.Find(at[placeOf(e)], func(i int) bool {
 			return !reset.Contains(i)
 		}); ok {
 			channels[i] = e
@@ -725,7 +813,7 @@ func (w Writer) refuseTakenNames(
 ) error {
 	for _, i := range newIndices {
 		clash, found, err := w.svc.indexes.sibling.Taken(
-			ctx, w.tx, siblingOf(channels[i].Group, channels[i].Name),
+			ctx, w.tx, placeOf(channels[i]),
 		)
 		if err != nil {
 			return err
@@ -780,12 +868,15 @@ func validateRepeatedNames(places []group.Sibling) error {
 	return nil
 }
 
-// siblingOf returns the place of a channel named name in the folder g, or at the top
-// level when g is nil.
-func siblingOf(g *group.Key, name string) group.Sibling {
-	s := group.Sibling{Name: name}
-	if g != nil {
-		s.Parent = *g
+// placeOf returns the place of c: its name in its folder, or with no folder at the top
+// of its project, or of the Core-wide part when it has no project.
+func placeOf(c Channel) group.Sibling {
+	s := group.Sibling{Name: c.Name}
+	switch {
+	case c.Group != nil:
+		s.Parent = *c.Group
+	case c.Project != nil:
+		s.Project = *c.Project
 	}
 	return s
 }
@@ -794,7 +885,7 @@ func siblingOf(g *group.Key, name string) group.Sibling {
 func siblings(channels []Channel) []group.Sibling {
 	out := make([]group.Sibling, len(channels))
 	for i, ch := range channels {
-		out[i] = siblingOf(ch.Group, ch.Name)
+		out[i] = placeOf(ch)
 	}
 	return out
 }
@@ -906,13 +997,12 @@ func (w Writer) rename(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	folders := make(map[Key]*group.Key, len(renamed))
-	for _, c := range renamed {
-		folders[c.Key()] = c.Group
-	}
+	byKey := lo.KeyBy(renamed, Channel.Key)
 	places := make([]group.Sibling, len(keys))
 	for i, key := range keys {
-		places[i] = siblingOf(folders[key], names[i])
+		c := byKey[key]
+		c.Name = names[i]
+		places[i] = placeOf(c)
 	}
 	if err := validateRepeatedNames(places); err != nil {
 		return err
@@ -1003,7 +1093,7 @@ func (s *Service) CheckRename(
 func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) error {
 	held := make(map[group.Sibling]Key, len(renamed))
 	for _, c := range renamed {
-		held[siblingOf(c.Group, c.Name)] = c.Key()
+		held[placeOf(c)] = c.Key()
 	}
 	for i, s := range places {
 		if k, ok := held[s]; ok && k != keys[i] {

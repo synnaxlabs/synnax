@@ -61,6 +61,8 @@ message Channel {
   // calculation is the key of the calculation that writes the channel. It is set only
   // when the caller can retrieve the calculation.
   optional string calculation = 15;
+  // project is the project that holds the channel. Absent when Core-wide.
+  optional string project = 16;
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a

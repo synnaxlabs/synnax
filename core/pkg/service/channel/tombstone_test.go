@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"bytes"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -223,6 +222,37 @@ var _ = Describe("Tombstone", Ordered, func() {
 		})
 	})
 
+	Describe("WithoutTombstones", func() {
+		It("Should split the effects of a delete from those on tombstones", func() {
+			dead := channel.Key(65543)
+			effect := func(table, key string) gorp.DeleteEffect {
+				return gorp.DeleteEffect{
+					Dependent: gorp.Dependent{
+						Holder: gorp.Target{Table: table, Key: key},
+					},
+				}
+			}
+			folder := effect("group", "pressure")
+			live := effect("channel", dead.String())
+			rest, keys := MustSucceed2(channel.WithoutTombstones([]gorp.DeleteEffect{
+				folder, effect("channel_tombstone", dead.String()), live,
+			}))
+			Expect(rest).To(Equal([]gorp.DeleteEffect{folder, live}))
+			Expect(keys).To(ConsistOf(dead))
+		})
+
+		It("Should fail on a tombstone with a key that is not a channel key", func() {
+			rest, keys, err := channel.WithoutTombstones([]gorp.DeleteEffect{{
+				Dependent: gorp.Dependent{
+					Holder: gorp.Target{Table: "channel_tombstone", Key: "pressure"},
+				},
+			}})
+			Expect(err).To(MatchError(ContainSubstring("pressure")))
+			Expect(rest).To(BeNil())
+			Expect(keys).To(BeNil())
+		})
+	})
+
 	Describe("Tombstones", func() {
 		It("Should return the tombstones of the named folders only", func(
 			ctx SpecContext,
@@ -322,8 +352,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 				return p.Key
 			}
 			// deleteIn deletes a held channel named name in a new folder at the top of
-			// a project, or in one below it when nested. The Writer takes no channel
-			// folder at the top of a project, so it stores that one with no check.
+			// a project, or in one below it when nested.
 			deleteIn := func(
 				ctx SpecContext,
 				p project.Key,
@@ -332,14 +361,13 @@ var _ = Describe("Tombstone", Ordered, func() {
 			) (group.Key, channel.Key) {
 				GinkgoHelper()
 				g := group.Group{
-					Key:    uuid.New(),
 					Name:   UniqueChannelName(),
 					Scope:  resource.TypeChannel,
 					Parent: new(project.ResourceID(p)),
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := gorp.WrapWriter[group.Key, *group.Group](tx)
-					if err := w.Set(ctx, &g); err != nil || !nested {
+					w := groupSvc.NewWriter(tx)
+					if err := w.Create(ctx, &g); err != nil || !nested {
 						return err
 					}
 					g = group.Group{
@@ -347,7 +375,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 						Scope:  resource.TypeChannel,
 						Parent: new(g.ResourceID()),
 					}
-					return groupSvc.NewWriter(tx).Create(ctx, &g)
+					return w.Create(ctx, &g)
 				})).To(Succeed())
 				dead := deleteHeld(ctx, channel.Channel{Name: name, Group: &g.Key})
 				return g.Key, dead.Key()
@@ -387,6 +415,35 @@ var _ = Describe("Tombstone", Ordered, func() {
 				Expect(keysOf(MustSucceed(svc.DroppedTombstones(
 					ctx, db, map[group.Key]*group.Key{third: nil},
 				)))).To(ConsistOf(thirdDead))
+			})
+
+			It("Should keep the project of a channel deleted from its top", func(
+				ctx SpecContext,
+			) {
+				stand3 := createProject(ctx)
+				name := UniqueChannelName()
+				dead := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
+				coreWide := deleteHeld(ctx, channel.Channel{Name: name})
+				Expect(MustBeOK(tombstoneOf(ctx, dead.Key()))).
+					To(Equal(channel.Tombstone{
+						Key: dead.Key(), Name: name, Project: &stand3,
+					}))
+				Expect(MustBeOK(tombstoneOf(ctx, coreWide.Key())).Project).To(BeNil())
+				again := deleteHeld(ctx, channel.Channel{Name: name, Project: &stand3})
+				MustBeOK(tombstoneOf(ctx, again.Key()))
+				_, ok := tombstoneOf(ctx, dead.Key())
+				Expect(ok).To(BeFalse())
+				MustBeOK(tombstoneOf(ctx, coreWide.Key()))
+			})
+
+			It("Should name only the folder of a channel deleted from one", func(
+				ctx SpecContext,
+			) {
+				stand3 := createProject(ctx)
+				from, dead := deleteIn(ctx, stand3, UniqueChannelName(), false)
+				stone := MustBeOK(tombstoneOf(ctx, dead))
+				Expect(stone.Group).To(HaveValue(Equal(from)))
+				Expect(stone.Project).To(BeNil())
 			})
 
 			It("Should delete the tombstones at the top of a project with it", func(

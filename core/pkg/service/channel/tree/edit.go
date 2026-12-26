@@ -33,8 +33,8 @@ type Edit struct {
 	renames map[channel.Key]string
 	// records returns the records that the edit changes, as snap sees them.
 	records func(ctx context.Context, snap gorp.Snapshot) ([]resource.ID, error)
-	// paths returns the change of the paths that text can name.
-	paths func(ctx context.Context, snap gorp.Snapshot) (change, error)
+	// paths returns the change of the places that text can name.
+	paths func(ctx context.Context, snap gorp.Snapshot) (*changes, error)
 	// check fails as write does, before any write.
 	check func(
 		ctx context.Context,
@@ -47,8 +47,8 @@ type Edit struct {
 
 // Rename returns the rename of the channel key to name. It then applies edits to the
 // channel, as channel.Writer.Apply does. The plan does not cover them, so they must not
-// change the name or the folder. A name that another channel holds, or the rename of a
-// built-in channel, fails, as channel.Writer.Rename does.
+// change the name, the folder, or the project. A name that another channel holds, or
+// the rename of a built-in channel, fails, as channel.Writer.Rename does.
 func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) Edit {
 	return Edit{
 		kind:    renameChange,
@@ -57,7 +57,7 @@ func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) 
 		records: func(context.Context, gorp.Snapshot) ([]resource.ID, error) {
 			return []resource.ID{channel.ResourceID(key)}, nil
 		},
-		paths: func(ctx context.Context, snap gorp.Snapshot) (change, error) {
+		paths: func(ctx context.Context, snap gorp.Snapshot) (*changes, error) {
 			return s.renamePaths(ctx, snap, key, name)
 		},
 		check: func(
@@ -77,10 +77,11 @@ func (s *Service) Rename(key channel.Key, name string, edits ...channel.Action) 
 	}
 }
 
-// Move returns the move of the channels keys to the channel folder to, or out of any
-// folder for nil. A folder that is not a channel folder fails with a validation error.
-// A channel whose new path holds a channel that the plan does not delete fails the
-// move, as channel.Writer.SetGroup does.
+// Move returns the move of the channels keys to the channel folder to, or for nil to
+// the top of the project that holds each, or of the Core-wide part. A folder that is
+// not a channel folder fails with a validation error. A channel whose new path holds a
+// channel that the plan does not delete fails the move, as channel.Writer.SetGroup
+// does.
 func (s *Service) Move(keys []channel.Key, to *group.Key) Edit {
 	moves := make(map[channel.Key]*group.Key, len(keys))
 	for _, k := range keys {
@@ -97,7 +98,7 @@ func (s *Service) Move(keys []channel.Key, to *group.Key) Edit {
 			_, folder, err := s.channelFolders(ctx, snap, []group.Key{*to})
 			return append(records, folder...), err
 		},
-		paths: func(ctx context.Context, snap gorp.Snapshot) (change, error) {
+		paths: func(ctx context.Context, snap gorp.Snapshot) (*changes, error) {
 			return s.movePaths(ctx, snap, keys, to)
 		},
 		check: func(
@@ -124,17 +125,17 @@ func (s *Service) RenameGroup(key group.Key, name string) Edit {
 			_, records, err := s.channelFolders(ctx, snap, []group.Key{key})
 			return records, err
 		},
-		paths: func(ctx context.Context, snap gorp.Snapshot) (change, error) {
+		paths: func(ctx context.Context, snap gorp.Snapshot) (*changes, error) {
 			folders, _, err := s.channelFolders(ctx, snap, []group.Key{key})
 			if err != nil {
-				return change{}, err
+				return nil, err
 			}
-			dir, err := parentPath(ctx, snap, folders[0].Parent)
+			parent, err := parentPlace(ctx, snap, folders[0].Parent)
 			if err != nil {
-				return change{}, err
+				return nil, err
 			}
-			to := join(dir, norm.NFC.String(name))
-			return s.folderPaths(ctx, snap, map[group.Key]string{key: to}, nil)
+			to := parent.in(norm.NFC.String(name))
+			return s.folderPaths(ctx, snap, map[group.Key]place{key: to}, nil)
 		},
 		check: func(
 			ctx context.Context,
@@ -150,17 +151,26 @@ func (s *Service) RenameGroup(key group.Key, name string) Edit {
 }
 
 // MoveGroups returns the move of the channel folders groups into the channel folder
-// parent, or to the top for nil. A group or a parent that is not a channel folder fails
-// with a validation error. A name that a sibling holds, or a move into a folder below
-// itself, fails, as group.Writer.SetParent does. Its token holds the parent apart from
-// the groups, so a move of a folder into a folder and a move of both to the top differ.
+// parent, or for nil to the top of the project that holds each, or of the Core-wide
+// part. A group or a parent that is not a channel folder fails with a validation error.
+// A name that a sibling holds, or a move into a folder below itself, fails, as
+// group.Writer.SetParent does. Its token holds the parent apart from the groups, so a
+// move of a folder into a folder and a move of both to the top differ.
 func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
-	var (
-		value string
-		to    *resource.ID
-	)
+	var value string
 	if parent != nil {
-		value, to = parent.String(), new(group.ResourceID(*parent))
+		value = parent.String()
+	}
+	// target returns the parent that the move gives the folder key.
+	target := func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key group.Key,
+	) (*resource.ID, error) {
+		if parent != nil {
+			return new(group.ResourceID(*parent)), nil
+		}
+		return group.TopParent(ctx, snap, key)
 	}
 	return Edit{
 		kind:   moveGroupsChange,
@@ -173,20 +183,24 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			_, folder, err := s.channelFolders(ctx, snap, []group.Key{*parent})
 			return append(records, folder...), err
 		},
-		paths: func(ctx context.Context, snap gorp.Snapshot) (change, error) {
+		paths: func(ctx context.Context, snap gorp.Snapshot) (*changes, error) {
 			folders, _, err := s.channelFolders(ctx, snap, groups)
 			if err != nil {
-				return change{}, err
+				return nil, err
 			}
-			dir, err := folderPath(ctx, snap, parent)
-			if err != nil {
-				return change{}, err
-			}
-			paths := make(map[group.Key]string, len(folders))
+			places := make(map[group.Key]place, len(folders))
 			for _, f := range folders {
-				paths[f.Key] = join(dir, f.Name)
+				to, err := target(ctx, snap, f.Key)
+				if err != nil {
+					return nil, err
+				}
+				dir, err := parentPlace(ctx, snap, to)
+				if err != nil {
+					return nil, err
+				}
+				places[f.Key] = dir.in(f.Name)
 			}
-			return s.folderPaths(ctx, snap, paths, nil)
+			return s.folderPaths(ctx, snap, places, nil)
 		},
 		check: func(
 			ctx context.Context,
@@ -196,7 +210,17 @@ func (s *Service) MoveGroups(groups []group.Key, parent *group.Key) Edit {
 			return s.cfg.Group.CheckMove(ctx, snap, groups, parent, allowed)
 		},
 		write: func(ctx context.Context, tx gorp.Tx, _ channel.Writer) error {
-			return s.cfg.Group.NewWriter(tx).SetParent(ctx, to, groups...)
+			w := s.cfg.Group.NewWriter(tx)
+			for _, g := range groups {
+				to, err := target(ctx, tx, g)
+				if err != nil {
+					return err
+				}
+				if err = w.SetParent(ctx, to, g); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 }
@@ -274,7 +298,7 @@ func (s *Service) Apply(
 // Prepare prepares the text part of the plan of e, outside the write lock, for Plan and
 // Apply.
 func (s *Service) Prepare(ctx context.Context, e Edit) (*TextPass, error) {
-	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (*changes, error) {
 		return e.paths(ctx, snap)
 	})
 }

@@ -174,18 +174,29 @@ func (n recordNames) of(id resource.ID) string {
 	return string(id.Type) + " " + name
 }
 
-// names returns the names of the records with ids that the subject of ctx can read
-// (resource.Service.Retrieve).
 func (d linkDescriber) names(
 	ctx context.Context,
 	ids ...resource.ID,
 ) (recordNames, error) {
-	out := recordNames{
-		names:  make(map[resource.ID]string, len(ids)),
-		hidden: make(set.Set[resource.ID]),
-	}
-	err := d.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		allowed, err := d.rbac.NewEnforcer(snap).Allowed(
+	names, hidden, err := visibleNames(ctx, d.db, d.resource, d.rbac, ids...)
+	return recordNames{names: names, hidden: hidden}, err
+}
+
+// visibleNames returns the names of the records of ids that the subject of ctx can
+// read, and the IDs of those that it cannot (resource.Service.Retrieve).
+func visibleNames(
+	ctx context.Context,
+	db *gorp.DB,
+	res *resource.Service,
+	rbacSvc *rbac.Service,
+	ids ...resource.ID,
+) (map[resource.ID]string, set.Set[resource.ID], error) {
+	var (
+		found  []resource.Resource
+		denied = make(set.Set[resource.ID])
+	)
+	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		allowed, err := rbacSvc.NewEnforcer(snap).Allowed(
 			ctx,
 			auth.GetSubject(ctx),
 			access.ActionRetrieve,
@@ -194,19 +205,23 @@ func (d linkDescriber) names(
 			return err
 		}
 		for _, id := range ids {
-			named, err := d.resource.Retrieve(ctx, snap, allowed, id)
-			if _, denied := errors.AsType[resource.DeniedError](err); denied {
-				out.hidden.Add(id)
+			named, err := res.Retrieve(ctx, snap, allowed, id)
+			if _, ok := errors.AsType[resource.DeniedError](err); ok {
+				denied.Add(id)
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			for _, r := range named {
-				out.names[r.ID] = r.Name
-			}
+			found = append(found, named...)
 		}
 		return nil
-	})
-	return out, err
+	}); err != nil {
+		return nil, nil, err
+	}
+	names := make(map[resource.ID]string, len(found))
+	for _, r := range found {
+		names[r.ID] = r.Name
+	}
+	return names, denied, nil
 }

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -186,6 +187,7 @@ type LinkReader struct {
 	ctx      context.Context
 	snap     gorp.Snapshot
 	svc      *Service
+	project  uuid.UUID
 	readable func(resource.ID) bool
 	keys     map[string]Key
 	folders  map[string][]group.Key
@@ -197,21 +199,24 @@ type LinkReader struct {
 	zero set.Set[Key]
 }
 
-// NewLinkReader returns a LinkReader that resolves paths against snap through the
-// folders and channels that readable allows, or through every one when readable is
-// nil. Pass one value to every file of one import, so that Err lists every path that
-// matches nothing. The reader keeps each folder that a path passes, so snap must be one
-// read view, such as a gorp.Tx or the Snapshot that gorp.DB.WithSnapshot passes: every
-// path resolves as of snap.
+// NewLinkReader returns a LinkReader that resolves paths against snap as a record of
+// project reads them, or as a Core-wide record does when project is zero, through the
+// folders and channels that readable allows, or through every one when readable is nil.
+// Pass one value to every file of one import, so that Err lists every path that matches
+// nothing. The reader keeps each folder that a path passes, so snap must be one read
+// view, such as a gorp.Tx or the Snapshot that gorp.DB.WithSnapshot passes: every path
+// resolves as of snap.
 func (s *Service) NewLinkReader(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	project uuid.UUID,
 	readable func(resource.ID) bool,
 ) *LinkReader {
 	return &LinkReader{
 		ctx:      ctx,
 		snap:     snap,
 		svc:      s,
+		project:  project,
 		readable: allowAll(readable),
 		keys:     make(map[string]Key),
 		folders:  make(map[string][]group.Key),
@@ -321,6 +326,7 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		AllowFolders(r.readable).
+		InUnit(r.project).
 		Where(matchPaths(r.folders, path)).
 		Entries(&found).
 		Exec(r.ctx, r.snap); err != nil {

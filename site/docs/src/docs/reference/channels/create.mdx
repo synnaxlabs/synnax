@@ -100,8 +100,8 @@ many calls with one channel each.
 
 With `retrieve_if_name_exists=True`, `create` returns the existing channel when a
 channel with the same name exists in the same group. A channel with no group matches a
-channel at the top level. It does not compare the data type. Use this option to run the
-same script many times.
+channel at the top level of the same project, or of the Core-wide part. It does not
+compare the data type. Use this option to run the same script many times.
 
   </Fragment>
 
@@ -124,8 +124,49 @@ than many calls with one channel each.
 
 With `retrieveIfNameExists: true`, `create` returns the existing channel when a channel
 with the same name exists in the same group. A channel with no group matches a channel
-at the top level. It does not compare the data type. Use this option to run the same
-script many times.
+at the top level of the same project, or of the Core-wide part. It does not compare the
+data type. Use this option to run the same script many times.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### In a project
+
+A new channel is Core-wide unless you put it in a project. Pass the key of the project,
+or the key of a group in that project. Two projects can hold channels with the same
+name, but a project cannot use a name that is at the top level of the Core-wide part.
+See [channels in a project](/reference/channels#channels-in-a-project).
+
+<Client.Tabs
+  unavailable={{
+    console: "Use a script to create a channel in a project.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+project = client.projects.create(name="Stand 3")
+pt_01 = client.channels.create(
+    name="pt_01",
+    data_type=sy.DataType.FLOAT32,
+    project=project.key,
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const project = await client.projects.create({ name: "Stand 3" });
+const pt01 = await client.channels.create({
+  name: "pt_01",
+  dataType: DataType.FLOAT32,
+  project: project.key,
+});
+```
 
   </Fragment>
 

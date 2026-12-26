@@ -21,8 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -112,7 +114,108 @@ var _ = Describe("Session", func() {
 		)
 	})
 
+	Describe("ProjectOf", func() {
+		stand := uuid.MustParse("5f0c3f5e-6a8b-4d5c-9a55-0c5c0d7f1e11")
+
+		DescribeTable("Should return the project that the importer puts the record in",
+			func(typ resource.Type, parent resource.ID, want uuid.UUID) {
+				Expect(session.ProjectOf(
+					l.ImEx,
+					imex.Envelope{Type: string(typ)},
+					imex.ImportOptions{Parent: parent},
+				)).To(Equal(want))
+			},
+			Entry(
+				"a log under a project",
+				resource.TypeLog,
+				project.ResourceID(stand),
+				stand,
+			),
+			Entry(
+				"an Arc, which is Core-wide under any parent",
+				resource.TypeArc,
+				project.ResourceID(stand),
+				uuid.Nil(),
+			),
+			Entry("a log with no parent", resource.TypeLog, resource.ID{}, uuid.Nil()),
+		)
+
+		It("Should fail for a file that no importer claims", func() {
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{"pressure": 1}`), &env)).To(Succeed())
+			Expect(session.ProjectOf(l.ImEx, env, imex.ImportOptions{})).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
 	Describe("Import", func() {
+		It("Should link the channel of the project that it imports into", func(
+			ctx SpecContext,
+		) {
+			// createStand creates a project that holds the channel pressure.pt_01.
+			createStand := func(name string) (project.Key, channel.Key) {
+				GinkgoHelper()
+				p := project.Project{Name: name}
+				pt := channel.Channel{
+					Name: "pt_01", DataType: telem.Float32T, Virtual: true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := l.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+						return err
+					}
+					pressure := group.Group{
+						Name:   "pressure",
+						Scope:  resource.TypeChannel,
+						Parent: new(p.ResourceID()),
+					}
+					if err := l.Group.NewWriter(tx).Create(ctx, &pressure); err != nil {
+						return err
+					}
+					pt.Group = &pressure.Key
+					return l.Channel.NewWriter(tx).Create(ctx, &pt)
+				})).To(Succeed())
+				return p.Key, pt.Key()
+			}
+			stand3, in3 := createStand("stand_3")
+			stand4, in4 := createStand("stand_4")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				lg = defaults.Fill(log.Log{
+					Name:     "Manifold",
+					Project:  &stand3,
+					Channels: []log.ChannelEntry{{Channel: in3}},
+				})
+				return l.Log.NewWriter(tx).Create(ctx, &lg)
+			})).To(Succeed())
+			file := string(exportLog(ctx, readAll))
+			Expect(file).To(ContainSubstring(`"channel":"pressure.pt_01"`))
+			for p, want := range map[project.Key]channel.Key{stand3: in3, stand4: in4} {
+				var plan impact.Plan
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					plan, err = session.ApplyImport(
+						ctx,
+						l.ImEx,
+						l.Channel,
+						tx,
+						session.File{Text: file, Options: imex.ImportOptions{
+							Filename:      "Manifold.json",
+							Parent:        project.ResourceID(p),
+							RenameIfTaken: true,
+							Retrievable:   readAll,
+						}},
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				var imported log.Log
+				Expect(l.Log.NewRetrieve().
+					Where(log.MatchKeys(uuid.MustParse(plan.Records[0].Key))).
+					Entry(&imported).
+					Exec(ctx, db)).To(Succeed())
+				Expect(imported.Channels).
+					To(ConsistOf(HaveField("Channel", Equal(want))))
+			}
+		})
+
 		decode := func(
 			ctx SpecContext,
 			readable func(resource.ID) bool,
@@ -120,7 +223,7 @@ var _ = Describe("Session", func() {
 			GinkgoHelper()
 			var env imex.Envelope
 			Expect(json.Unmarshal(exportLog(ctx, readAll), &env)).To(Succeed())
-			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, readable)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, db, uuid.Nil(), readable)
 			return imp, MustSucceed(imp.Decode(env, "Pressures.json"))
 		}
 

@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"encoding/json/v2"
 	"slices"
 	"strings"
 	"uuid"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channels in projects", func() {
@@ -41,8 +43,8 @@ var _ = Describe("Channels in projects", func() {
 			To(Succeed())
 		return p
 	}
-	// folder stores a channel folder with no check, since the Writer takes none at the
-	// top of a project.
+	// folder stores a channel folder with no check, since the suite holds no group
+	// service.
 	folder := func(ctx SpecContext, name string, parent *resource.ID) group.Group {
 		GinkgoHelper()
 		g := group.Group{
@@ -59,6 +61,28 @@ var _ = Describe("Channels in projects", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
+		return ch
+	}
+	// tryCreate creates ch, a virtual channel, with opts.
+	tryCreate := func(
+		ctx SpecContext,
+		ch *channel.Channel,
+		opts ...channel.CreateOption,
+	) error {
+		ch.DataType, ch.Virtual = telem.Float32T, true
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, ch, opts...)
+		})
+	}
+	// createTop creates a channel at the top of p.
+	createTop := func(
+		ctx SpecContext,
+		name string,
+		p project.Project,
+	) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{Name: name, Project: &p.Key}
+		Expect(tryCreate(ctx, &ch)).To(Succeed())
 		return ch
 	}
 	path := func(names ...string) string { return strings.Join(names, ".") }
@@ -264,10 +288,191 @@ var _ = Describe("Channels in projects", func() {
 		)
 	})
 
+	Describe("LinkReader", func() {
+		read := func(r *channel.LinkReader, path string) channel.Key {
+			GinkgoHelper()
+			var v linkHolder
+			Expect(json.Unmarshal([]byte(`{"channel": "`+path+`"}`), &v, r.Options())).
+				To(Succeed())
+			return v.Channel
+		}
+
+		It("Should read a path as a record of the project does", func(ctx SpecContext) {
+			for p, in := range map[project.Key]channel.Channel{
+				stand3.Key: in3, stand4.Key: in4,
+			} {
+				r := svc.NewLinkReader(ctx, db, p, nil)
+				Expect(read(r, path(pressure, pt))).To(Equal(in.Key()))
+				Expect(read(r, path(facility, pt))).To(Equal(atFacility.Key()))
+				Expect(r.Err()).To(Succeed())
+			}
+		})
+
+		It("Should miss a path in a project for a Core-wide record", func(
+			ctx SpecContext,
+		) {
+			r := svc.NewLinkReader(ctx, db, uuid.Nil(), nil)
+			Expect(read(r, path(facility, pt))).To(Equal(atFacility.Key()))
+			Expect(read(r, path(pressure, pt))).To(BeZero())
+			Expect(r.Err()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no channel is at %q", path(pressure, pt))),
+			))
+		})
+	})
+
+	Describe("PlaceTexts", func() {
+		placeTexts := func(
+			ctx SpecContext,
+			allowed func(resource.ID) bool,
+			channels ...channel.Channel,
+		) []string {
+			GinkgoHelper()
+			paths := MustSucceed(channel.Paths(ctx, db, channels))
+			return MustSucceed(channel.PlaceTexts(ctx, db, allowed, paths))
+		}
+
+		It("Should name the project after a path in one", func(ctx SpecContext) {
+			Expect(placeTexts(ctx, nil, in3, atFacility, in4)).To(Equal([]string{
+				path(pressure, pt) + " in project " + stand3.Name,
+				path(facility, pt),
+				path(pressure, pt) + " in project " + stand4.Name,
+			}))
+		})
+
+		It("Should not name a project that the subject cannot see", func(
+			ctx SpecContext,
+		) {
+			Expect(placeTexts(ctx, refuse(stand4.ResourceID()), in4)).
+				To(Equal([]string{path(pressure, pt) + " in another project"}))
+		})
+	})
+
 	It("Should return the project of each path", func(ctx SpecContext) {
-		paths := MustSucceed(channel.Paths(ctx, db, []channel.Channel{in3, atFacility}))
+		top := createTop(ctx, UniqueChannelName(), stand4)
+		paths := MustSucceed(
+			channel.Paths(ctx, db, []channel.Channel{in3, atFacility, top}),
+		)
 		Expect(paths[0].Project).To(Equal(stand3.Key))
 		Expect(paths[1].Project).To(Equal(uuid.Nil()))
+		Expect(paths[2]).To(Equal(channel.Path{Project: stand4.Key, Name: top.Name}))
+	})
+
+	Describe("Writes at the top of a project", func() {
+		var name string
+		BeforeEach(func() { name = UniqueChannelName() })
+
+		It("Should keep one channel of a name in each project", func(ctx SpecContext) {
+			ch3, ch4 := createTop(ctx, name, stand3), createTop(ctx, name, stand4)
+			Expect(svc.KeysByPaths(ctx, db, nil, &stand3.Key, []string{name})).
+				To(Equal(channel.Keys{ch3.Key()}))
+			Expect(svc.KeysByPaths(ctx, db, nil, &stand4.Key, []string{name})).
+				To(Equal(channel.Keys{ch4.Key()}))
+		})
+
+		DescribeTable(
+			"Should refuse a second channel of a name that the place cannot hold",
+			func(ctx SpecContext, first, second func() *project.Key) {
+				Expect(tryCreate(ctx, &channel.Channel{
+					Name: name, Project: first(),
+				})).To(Succeed())
+				Expect(tryCreate(ctx, &channel.Channel{
+					Name: name, Project: second(),
+				})).To(MatchError(validate.ErrValidation))
+			},
+			Entry(
+				"in one project",
+				func() *project.Key { return &stand3.Key },
+				func() *project.Key { return &stand3.Key },
+			),
+			Entry(
+				"in the Core-wide part after a project",
+				func() *project.Key { return &stand3.Key },
+				func() *project.Key { return nil },
+			),
+			Entry(
+				"in a project after the Core-wide part",
+				func() *project.Key { return nil },
+				func() *project.Key { return &stand3.Key },
+			),
+		)
+
+		It("Should take two channels of a name for two projects in one create", func(
+			ctx SpecContext,
+		) {
+			channels := []channel.Channel{
+				{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Project:  &stand3.Key,
+				},
+				{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Project:  &stand4.Key,
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).CreateMany(ctx, &channels)
+			})).To(Succeed())
+			Expect(channels[0].Key()).ToNot(Equal(channels[1].Key()))
+		})
+
+		It("Should find the channel of the project by name", func(ctx SpecContext) {
+			ch3 := createTop(ctx, name, stand3)
+			found := channel.Channel{Name: name, Project: &stand3.Key}
+			Expect(tryCreate(ctx, &found, channel.RetrieveIfNameExists())).
+				To(Succeed())
+			Expect(found.Key()).To(Equal(ch3.Key()))
+			made := channel.Channel{Name: name, Project: &stand4.Key}
+			Expect(tryCreate(ctx, &made, channel.RetrieveIfNameExists())).
+				To(Succeed())
+			Expect(made.Key()).ToNot(Equal(ch3.Key()))
+			Expect(made.Project).To(HaveValue(Equal(stand4.Key)))
+		})
+
+		It("Should refuse a rename onto a name of the same project only", func(
+			ctx SpecContext,
+		) {
+			createTop(ctx, name, stand3)
+			other3 := createTop(ctx, UniqueChannelName(), stand3)
+			other4 := createTop(ctx, UniqueChannelName(), stand4)
+			rename := func(ch channel.Channel) error {
+				return db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+				})
+			}
+			Expect(rename(other3)).To(MatchError(validate.ErrValidation))
+			Expect(rename(other4)).To(Succeed())
+		})
+	})
+
+	It("Should refuse a create that names another project than its group", func(
+		ctx SpecContext,
+	) {
+		name := UniqueChannelName()
+		ch := channel.Channel{Name: name, Group: in3.Group, Project: &stand4.Key}
+		Expect(tryCreate(ctx, &ch)).To(MatchError(SatisfyAll(
+			ContainSubstring("0.group"),
+			ContainSubstring(
+				"group %s is not in project %s", *in3.Group, stand4.Key,
+			),
+		)))
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	It("Should take a create that names the project of its group", func(
+		ctx SpecContext,
+	) {
+		ch := channel.Channel{
+			Name: UniqueChannelName(), Group: in3.Group, Project: &stand3.Key,
+		}
+		Expect(tryCreate(ctx, &ch)).To(Succeed())
+		Expect(ch.Project).To(HaveValue(Equal(stand3.Key)))
 	})
 
 	It("Should give no vacant place in a folder that only a project holds", func(

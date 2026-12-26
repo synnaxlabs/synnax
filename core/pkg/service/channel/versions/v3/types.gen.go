@@ -15,6 +15,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
+	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -69,6 +70,8 @@ type Channel struct {
 	Description string `json:"description" msgpack:"description"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Project is the project that holds the channel. Absent when Core-wide.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -118,4 +121,6 @@ type Where struct {
 	// Used matches channels that a record reads or writes through a stored link, or
 	// channels with no such link when false. Records the caller cannot retrieve count.
 	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
+	// Projects matches the channels in any of the given projects.
+	Projects []project.Key `json:"projects,omitzero" msgpack:"projects,omitempty"`
 }

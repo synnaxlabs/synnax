@@ -146,6 +146,8 @@ export class Channel {
   readonly path?: string;
   /** Free text that says what the channel holds. */
   readonly description: string;
+  /** The project that holds the channel, if any. A Core-wide channel has none. */
+  readonly project?: project.Key;
 
   constructor({
     dataType,
@@ -163,6 +165,7 @@ export class Channel {
     uses,
     path,
     description = "",
+    project: projectKey,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -181,6 +184,7 @@ export class Channel {
     this.uses = uses;
     this.path = path;
     this.description = description;
+    this.project = projectKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -212,6 +216,7 @@ export class Channel {
         group: this.group,
         uses: this.uses,
         description: this.description,
+        project: this.project,
       },
       { label: "channel payload" },
     );
@@ -545,8 +550,10 @@ export class Client extends query.Retriever<
    * @param channel - The properties of the channel. `name` is a human-readable name.
    * `dataType` is the data type of its samples. The Core keeps the time of each sample:
    * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
+   * `project` is the key of the project to put the channel in, at its top. A channel in
+   * a group is in the project of the group. With neither, the channel is Core-wide.
    * @param options - Set `retrieveIfNameExists` to true to return the channel of the
-   * same name in the same group, when one exists, in place of an error.
+   * same name at the same place, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
@@ -567,7 +574,7 @@ export class Client extends query.Retriever<
    * returned is guaranteed to match the order of the channels passed in.
    * @param channels - The properties of each channel, as for a single channel.
    * @param options - Set `retrieveIfNameExists` to true to return each channel of the
-   * same name in the same group, when one exists, in place of an error.
+   * same name at the same place, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 

@@ -14,7 +14,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import channel, group as group_
+from synnax import channel, group as group_, project as project_
 from synnax.calculation import actions_gen
 from synnax.calculation.types_gen import (
     Calculation,
@@ -36,11 +36,12 @@ class _Input(BaseModel):
     name: str = ""
     group: group_.Key | None = None
     description: str = ""
+    project: project_.Key | None = None
 
 
 class CreateInput(BaseModel):
     """A calculation to create. Set output for an existing virtual channel or name
-    for a new one. Only a new output takes a group and description.
+    for a new one. Only a new output takes a group, a description, and a project.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -51,6 +52,7 @@ class CreateInput(BaseModel):
     description: str = ""
     operations: list[Operation] = Field(default_factory=list)
     primary: channel.Key | None = None
+    project: project_.Key | None = None
 
     def _input(self) -> _Input:
         return _Input(
@@ -64,6 +66,7 @@ class CreateInput(BaseModel):
             name=self.name,
             group=self.group,
             description=self.description,
+            project=self.project,
         )
 
 
@@ -114,6 +117,7 @@ class Client:
         description: str = "",
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Calculation: ...
 
     @overload
@@ -138,6 +142,7 @@ class Client:
         expression: str | None = None,
         operations: list[Operation] | None = None,
         primary: channel.Key | None = None,
+        project: project_.Key | None = None,
     ) -> Calculation | list[Calculation]:
         """Creates one or more calculations in one transaction. If any input fails,
         the Core creates none of the calculations or their new outputs.
@@ -157,11 +162,14 @@ class Client:
         :param operations: The operations applied to the computed samples, in order.
         :param primary: The channel that the expression reads whose samples time the
             output.
+        :param project: The project to create the new output at the top of. The
+            expression reads paths in it. With neither a project nor a group, the output
+            is Core-wide. Pass it only with ``name``.
         :returns: The created calculation, or a list in input order for a sequence.
         :raises ValidationError: If an input gives both or neither of ``output`` and
-            ``name``, if ``group`` or ``description`` is given with ``output``, if a
-            calculation is not valid, or if its output stores its samples or has
-            another writer.
+            ``name``, if ``group``, ``description``, or ``project`` is given with
+            ``output``, if a calculation is not valid, or if its output stores its
+            samples or has another writer.
         :raises NotFoundError: If an output does not exist.
         :raises AccessDenied: If the caller cannot read the data of a channel that a
             calculation reads, directly or through another calculation.
@@ -175,6 +183,7 @@ class Client:
                 name=name or "",
                 group=group,
                 description=description,
+                project=project,
             )
         if isinstance(calculations, Sequence):
             items = calculations
