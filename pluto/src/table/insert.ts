@@ -195,8 +195,8 @@ export const growTo = (t: table.Table, rows: number, columns: number): Growth =>
       : [];
   const taller = table.reduceAll(t, addedRows).next;
   const addedCols =
-    columns > t.columns.length
-      ? addCols(taller, { count: columns - t.columns.length, clear: clearCopy })
+    columns > taller.columns.length
+      ? addCols(taller, { count: columns - taller.columns.length, clear: clearCopy })
       : [];
   return {
     actions: [...addedRows, ...addedCols],
