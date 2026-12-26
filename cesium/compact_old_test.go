@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -47,6 +48,22 @@ func oldFilesOf(fs xfs.FS) []string {
 	}
 	slices.Sort(olds)
 	return olds
+}
+
+// noRenameFS refuses each rename of a file of an old compaction, as Windows does while
+// a reader holds the file.
+type noRenameFS struct{ xfs.FS }
+
+func (f noRenameFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return noRenameFS{FS: sub}, err
+}
+
+func (f noRenameFS) Rename(oldPath, newPath string) error {
+	if strings.HasSuffix(oldPath, ".domain_temp") {
+		return errInjected
+	}
+	return f.FS.Rename(oldPath, newPath)
 }
 
 var _ = Describe("Copies of old data files", func() {
@@ -295,6 +312,65 @@ var _ = Describe("Copies of old data files", func() {
 				Expect(errs.sent()).To(BeEmpty())
 			})
 
+		It("Should copy no segment of a file before each one has its checks", func(
+			ctx SpecContext,
+		) {
+			gate := newOpGateFS(disk)
+			gate.armAfter(2, "create", ".chk")
+			db, _ := openConverted(ctx, gate, options(roomy)...)
+			release := sync.OnceFunc(func() { close(gate.release) })
+			DeferCleanup(release)
+			Eventually(gate.waiting).Should(Receive())
+			Consistently(func() []string { return segFiles(disk, oldIndex) }).
+				Should(BeEmpty())
+			held := bytesOf(ctx, db, keys)
+			release()
+			Eventually(olds).Should(BeEmpty())
+			Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+			Expect(errs.sent()).To(BeEmpty())
+		})
+
+		It(
+			"Should copy no segment of a file when a part that can name it does not read",
+			func(ctx SpecContext) {
+				part := cesium.WithPartSize(1)
+				check(ctx, 3, part)
+				_, closeDB := open(ctx, nil, part)
+				Eventually(disk.Exists).WithArguments(partFile).Should(BeTrue())
+				closeDB()
+				// The delete puts the record of the first segment back in the head.
+				db, closeDB := open(ctx, nil)
+				Expect(db.DeleteTimeRange(
+					ctx,
+					keys,
+					nil,
+					stamps[0].Range(stamps[1]),
+				)).To(Succeed())
+				closeDB()
+				// The replay of the delete reads the part, and then the pass that looks
+				// for the names of each file cannot.
+				unread := &unreadFS{FS: disk}
+				_, closeDB = startPass(
+					ctx,
+					unread,
+					func() { unread.fail(".part") },
+					options(roomy)...,
+				)
+				Eventually(errs.sent).Should(
+					ContainElement(MatchError(cesium.ErrPartReadFailed)),
+				)
+				Consistently(func() []string { return segFiles(disk, oldIndex) }).
+					Should(BeEmpty())
+				closeDB()
+				Expect(errs.sent()).ToNot(ContainElement(
+					MatchError(
+						ContainSubstring("stay as they are until the next open"),
+					),
+				))
+				Expect(olds()).To(Equal([]string{"1/1.domain"}))
+			},
+		)
+
 		It("Should replace the live segments of a file with a deleted one", func(
 			ctx SpecContext,
 		) {
@@ -411,6 +487,39 @@ var _ = Describe("Copies of old data files", func() {
 			)).To(Succeed())
 			Eventually(olds).Should(BeEmpty())
 		})
+
+		It("Should try a file again once a deleted one leaves the disk", func(
+			ctx SpecContext,
+		) {
+			gate := &removeGateFS{
+				FS:      disk,
+				refuse:  &atomic.Pointer[string]{},
+				hold:    &atomic.Pointer[string]{},
+				held:    make(chan struct{}, 1),
+				release: make(chan struct{}),
+			}
+			dir := "2"
+			gate.hold.Store(&dir)
+			db, _ := openConverted(ctx, gate, options(free)...)
+			release := sync.OnceFunc(func() { close(gate.release) })
+			DeferCleanup(release)
+			Eventually(asked.Load).Should(BeNumerically(">=", 2))
+			before := asked.Load()
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{oldData},
+				nil,
+				stamp(0).Range(stamp(oldSamples)),
+			)).To(Succeed())
+			Eventually(gate.held).Should(Receive())
+			// The pass that the delete asks for ends before the file goes.
+			Eventually(asked.Load).Should(BeNumerically(">", before))
+			Consistently(olds).Should(Equal([]string{"1/1.domain", "2/1.domain"}))
+			room.Store(math.MaxInt64)
+			release()
+			Eventually(olds).Should(BeEmpty())
+			Expect(errs.sent()).To(BeEmpty())
+		})
 	})
 
 	DescribeTable("Should preview the space that a delete frees", func(
@@ -461,6 +570,20 @@ var _ = Describe("Copies of old data files", func() {
 		Entry("of a whole file that is copied", oldSamples, roomy),
 		Entry("of half a file that is not copied", oldSamples/2, nil),
 	)
+
+	It("Should copy a file that keeps the name of a cut-short compaction", func(
+		ctx SpecContext,
+	) {
+		write(oldSamples)
+		held := check(ctx, 1)
+		Expect(disk.Rename("2/1.domain", "2/1.domain_temp")).To(Succeed())
+		db, _ := openConverted(ctx, noRenameFS{FS: disk}, options(roomy)...)
+		Eventually(disk.Exists).WithArguments("2/1.domain_temp").Should(BeFalse())
+		Eventually(olds).Should(BeEmpty())
+		Expect(segFiles(disk, oldData)).To(HaveLen(1))
+		Expect(bytesOf(ctx, db, keys)).To(Equal(held))
+		Expect(errs.sent()).To(BeEmpty())
+	})
 
 	It(
 		"Should drop the copy of a segment that a delete cuts during the copy, and copy "+
