@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { computed, height, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
@@ -78,6 +78,20 @@ describe("Video.Base strip", () => {
       area.getBoundingClientRect().bottom,
     );
     expect(computed(under, "border-top-color")).toBe(resolve("var(--pluto-gray-l4)"));
+  });
+
+  it("should draw the strip where it moves when the view changes height", async () => {
+    const area = await mountRecorded();
+    const drawnBottom = (): number =>
+      box.bottom(
+        recorder.loopCalls
+          .flatMap(({ args }) => args)
+          .findLast(({ canvases }) => canvases.includes("upper2d"))!.region,
+      );
+    await waitFor(() => expect(drawnBottom()).toBeGreaterThan(HEIGHT / 2));
+    const before = drawnBottom();
+    area.parentElement!.style.height = `${HEIGHT / 2}px`;
+    await waitFor(() => expect(drawnBottom()).toBe(before - HEIGHT / 2));
   });
 
   it("should show keyframes during a drag, and the exact picture on release", async () => {
