@@ -464,12 +464,12 @@ func (s *Service) retrieve(
 }
 
 // visible returns a retrieve that reads each path through the folders that the subject
-// of snap can see, in the unit of in (channel.Retrieve.InUnit), or in every unit when
-// in is nil.
-func (s *Service) visible(snap bind.Snapshot, in *project.Key) channel.Retrieve {
+// of snap can see, in unit (channel.Retrieve.InUnit), or in every unit when unit is
+// nil.
+func (s *Service) visible(snap bind.Snapshot, unit *project.Key) channel.Retrieve {
 	r := s.internal.NewRetrieve().AllowFolders(snap.Allowed)
-	if in != nil {
-		r = r.InUnit(*in)
+	if unit != nil {
+		r = r.InUnit(*unit)
 	}
 	return r
 }
@@ -480,7 +480,7 @@ func (s *Service) visible(snap bind.Snapshot, in *project.Key) channel.Retrieve 
 func (s *Service) enforceLookups(
 	ctx context.Context,
 	snap bind.Snapshot,
-	in *project.Key,
+	unit *project.Key,
 	lookups []channel.Where,
 ) error {
 	f, err := channel.MatchWhere(channel.Where{Or: lookups})
@@ -488,7 +488,7 @@ func (s *Service) enforceLookups(
 		return validate.PathedError(err, "where")
 	}
 	var found []channel.Channel
-	if err = s.visible(snap, in).
+	if err = s.visible(snap, unit).
 		SkipMissingKeys().
 		Where(f).
 		Entries(&found).
@@ -506,7 +506,7 @@ func (s *Service) enforceLookups(
 func (s *Service) refuseNamed(
 	ctx context.Context,
 	snap bind.Snapshot,
-	in *project.Key,
+	unit *project.Key,
 	lookups []lookup,
 	notFound error,
 ) error {
@@ -517,7 +517,7 @@ func (s *Service) refuseNamed(
 			match = channel.MatchPaths(l.path)
 		}
 		var found []channel.Channel
-		if err := s.visible(snap, in).
+		if err := s.visible(snap, unit).
 			SkipMissingKeys().
 			Where(match).
 			Entries(&found).
@@ -525,7 +525,7 @@ func (s *Service) refuseNamed(
 			return err
 		}
 		if len(found) == 0 {
-			_, err := s.keysOf(ctx, snap, in, l)
+			_, err := s.keysOf(ctx, snap, unit, l)
 			return err
 		}
 		// A path can find a channel in each of several projects. One that the subject
@@ -579,7 +579,7 @@ type lookup struct {
 func (s *Service) keysOf(
 	ctx context.Context,
 	snap bind.Snapshot,
-	in *project.Key,
+	unit *project.Key,
 	lookups ...lookup,
 ) (channel.Keys, error) {
 	keys := make(channel.Keys, 0, len(lookups))
@@ -589,7 +589,7 @@ func (s *Service) keysOf(
 				ctx,
 				snap,
 				snap.Allowed,
-				in,
+				unit,
 				[]string{l.path},
 			)
 			if err != nil {
@@ -625,16 +625,16 @@ func (s *Service) keysOf(
 func (s *Service) lookUp(
 	ctx context.Context,
 	snap bind.Snapshot,
-	in *project.Key,
+	unit *project.Key,
 	where *channel.Where,
 ) ([]channel.Channel, error) {
 	lookups, err := strictLookups(lo.FromPtr(where))
 	if err != nil {
 		return nil, err
 	}
-	keys, err := s.keysOf(ctx, snap, in, lookups...)
+	keys, err := s.keysOf(ctx, snap, unit, lookups...)
 	if errors.Is(err, query.ErrNotFound) {
-		return nil, s.refuseNamed(ctx, snap, in, lookups, err)
+		return nil, s.refuseNamed(ctx, snap, unit, lookups, err)
 	}
 	if err != nil {
 		return nil, err
@@ -946,7 +946,7 @@ func (s *Service) Delete(
 	return res, nil
 }
 
-// LookUpToAct returns the key of the channel at each of paths, read in the project in
+// LookUpToAct returns the key of the channel at each of paths, read in the project unit
 // (channel.Service.KeysByPaths), as the subject of ctx sees tx to take action on the
 // resources of type object that have the keys of the channels. A channel counts when
 // the subject can retrieve it or take action on its resource of type object. A folder
@@ -959,7 +959,7 @@ func LookUpToAct(
 	channels *channel.Service,
 	action access.Action,
 	object resource.Type,
-	in *project.Key,
+	unit *project.Key,
 	paths []string,
 ) (channel.Keys, error) {
 	if len(paths) == 0 {
@@ -981,12 +981,12 @@ func LookUpToAct(
 		}
 		return act(id)
 	}
-	if in != nil {
-		if err = channel.CheckProject(ctx, tx, allowed, *in); err != nil {
+	if unit != nil {
+		if err = channel.CheckProject(ctx, tx, allowed, *unit); err != nil {
 			return nil, err
 		}
 	}
-	return channels.KeysByPaths(ctx, tx, allowed, in, paths)
+	return channels.KeysByPaths(ctx, tx, allowed, unit, paths)
 }
 
 // EnforceData returns an error wrapping access.ErrDenied when subject cannot retrieve
