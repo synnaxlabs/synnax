@@ -16,18 +16,20 @@ import type { Command } from "@/platform/command";
 export interface PropertiesItemsProps<Category extends string> {
   /** The commands whose keys the items show. */
   commands: Record<"copy" | "paste", Command.Command>;
-  /** Whether the selection has properties to copy. */
+  /** Whether a copy can take properties from the selection. */
   copyable: boolean;
   /** The categories that a paste would change, in the order of the Properties tabs. */
   categories: Category[];
-  /** The name of each category. */
   names: Record<Category, string>;
   onCopy: () => void;
   /** Pastes one category, or all of them when none is given. */
   onPaste: (category?: Category) => void;
 }
 
-/** Copy properties, and a Paste properties menu with an item for each category. */
+/**
+ * Copy properties, and a Paste properties menu with an item for each category. Each one
+ * shows only when the selection can take the action.
+ */
 export const PropertiesItems = <Category extends string>({
   commands,
   copyable,

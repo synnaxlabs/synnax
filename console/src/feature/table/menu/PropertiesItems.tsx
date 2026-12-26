@@ -19,14 +19,13 @@ import { Vis } from "@/platform/vis";
  * Copy properties for a block of cells, and Paste properties for the categories that
  * change a cell in the selection. Shows in edit mode only.
  */
-export const PropertiesItems = (): ReactElement | null => {
+export const PropertiesItems = (): ReactElement => {
   const { editable, cells } = Table.Menu.useContext();
   const selected = editable ? cells : [];
   const rows = Table.useRows();
   const categories = usePasteCategories(selected);
   const { copy, paste } = useClipboard();
   const copyable = Table.blockOf(rows, selected) != null;
-  if (!copyable && categories.length === 0) return null;
   return (
     <Vis.PropertiesItems
       commands={PROPERTIES_COMMANDS}

@@ -25,7 +25,7 @@ import { Session } from "@/session";
  * Copy properties for one element, and Paste properties for the categories that change
  * an element in the selection. Shows in edit mode only.
  */
-export const PropertiesItems = (): ReactElement | null => {
+export const PropertiesItems = (): ReactElement => {
   const { editable, target, keys } = Schematic.Menu.useContext();
   const selected = editable && target !== "canvas" ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
@@ -34,7 +34,6 @@ export const PropertiesItems = (): ReactElement | null => {
   const targets = targetsOf(configs);
   const copyable = sourceOf(targets) != null;
   const pastable = copied == null ? [] : pastableOf(copied, targets);
-  if (!copyable && pastable.length === 0) return null;
   return (
     <Vis.PropertiesItems
       commands={PROPERTIES_COMMANDS}

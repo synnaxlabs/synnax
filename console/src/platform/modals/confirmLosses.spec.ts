@@ -19,7 +19,7 @@ describe("confirmLosses", () => {
   });
 
   it("should go ahead when the person confirms", async () => {
-    const ask = vi.fn(async () => true);
+    const ask = vi.fn().mockResolvedValueOnce(true);
     expect(await Modals.confirmLosses(() => [{ key: "a" }], ask)).toBe(true);
     expect(ask).toHaveBeenCalledExactlyOnceWith([{ key: "a" }]);
   });
@@ -30,15 +30,19 @@ describe("confirmLosses", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
-  it("should ask again about losses that changed during the question", async () => {
-    let losses = ["a"];
-    const ask = vi.fn(async (_: string[]) => {
-      losses = ["a", "b"];
-      return true;
-    });
-    expect(await Modals.confirmLosses(() => losses, ask)).toBe(true);
-    expect(ask.mock.calls).toEqual([[["a"]], [["a", "b"]]]);
-  });
+  it.each([true, false])(
+    "should ask again about losses that changed, and follow the new answer %s",
+    async (answer) => {
+      const changed = ["a", "b"];
+      let losses = ["a"];
+      const ask = vi.fn(async (asked: string[]) => {
+        losses = changed;
+        return asked.length === 1 || answer;
+      });
+      expect(await Modals.confirmLosses(() => losses, ask)).toBe(answer);
+      expect(ask.mock.calls).toEqual([[["a"]], [changed]]);
+    },
+  );
 
   it("should go ahead when the losses go away during the question", async () => {
     let losses = ["a"];
@@ -52,7 +56,7 @@ describe("confirmLosses", () => {
 
   it("should compare the losses with isSame when it is given", async () => {
     let reads = 0;
-    const ask = vi.fn(async () => true);
+    const ask = vi.fn().mockResolvedValueOnce(true);
     const read = () => [{ key: "a", reads: reads++ }];
     const isSame = (a: { key: string }[], b: { key: string }[]) =>
       a[0].key === b[0].key;
