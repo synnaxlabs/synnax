@@ -639,9 +639,8 @@ var _ = Describe("Session", func() {
 				}
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
-			// The commit answers right after the first write, so no later write sent
-			// the
-			// error again.
+			// The commit answers right after the first write, so no later write sent the
+			// error.
 			for _, command := range []writer.Command{
 				writer.CommandWrite, writer.CommandCommit,
 			} {
