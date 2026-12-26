@@ -3395,6 +3395,9 @@ class Forwarder {
             return x::errors::NIL;
         }
         // A lost Core ends the live writer too, and both open again after the backoff.
+        // The Core can hold the frames of a commit that the link lost, so its disk had
+        // room.
+        this->full_tries = 0;
         return err;
     }
 

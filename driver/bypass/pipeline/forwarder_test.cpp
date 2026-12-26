@@ -280,7 +280,9 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                     ++this->factory.uncommitted
                 );
             this->factory.written++;
-            if (!this->bounded && this->factory.lose_after_next_write.exchange(false)) {
+            auto &lose = this->bounded ? this->factory.lose_after_next_persist
+                                       : this->factory.lose_after_next_write;
+            if (lose.exchange(false)) {
                 this->factory.unreachable = true;
                 this->factory.loss = freighter::UNREACHABLE;
             }
@@ -442,6 +444,8 @@ public:
     /// @brief makes the next write of a live writer store its frame, then loses the
     /// Core before a commit confirms it.
     std::atomic<bool> lose_after_next_write = false;
+    /// @brief lose_after_next_write for a synnax::framer::PersistOnly writer.
+    std::atomic<bool> lose_after_next_persist = false;
 
     /// @returns a ReadTimes that reads stamp(v) of each value v that the Core holds.
     ReadTimes read_times() {
@@ -3663,6 +3667,40 @@ TEST_F(ForwarderSpoolTest, WaitsTheBaseIntervalAgainOnceTheDiskHadRoom) {
     server->allow(100000);
     for (size_t i = 0; i < 2; i++) {
         server->lose();
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+        ASSERT_AWAITED_SAME(this->budget->used(), 0);
+        server->disk_full_left = 1;
+        server->disk_full = true;
+        server->restore();
+        ASSERT_TRUE(forwarder.retry());
+        ASSERT_AWAITED_SAME(server->persisted_values().size(), i + 1);
+        ASSERT_EQ(server->disk_full_writes.load(), i + 1);
+    }
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should wait the base interval again on a full disk when the link broke
+/// after the Core stored an outage and before the commit confirmed it.
+TEST_F(ForwarderSpoolTest, WaitsTheBaseIntervalAgainAfterALostCommitOnAFullDisk) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = this->budget,
+         .breaker =
+             {.base_interval = x::telem::MILLISECOND,
+              .scale = 1e9f,
+              .max_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    server->allow(100000);
+    server->lose_after_next_persist = true;
+    for (size_t i = 0; i < 2; i++) {
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
         ASSERT_AWAITED_SAME(this->budget->used(), 0);
         server->disk_full_left = 1;
