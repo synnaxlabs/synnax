@@ -25,7 +25,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax } from "@synnaxlabs/pluto";
-import { array, strings } from "@synnaxlabs/x";
+import { array } from "@synnaxlabs/x";
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -138,8 +138,8 @@ export interface BrowseResult<N extends BrowserNode> {
   nodes: N[];
   /** What is under some of the nodes, by key. They open without another browse. */
   children?: ReadonlyMap<string, N[]>;
-  /** Whether nodes stops at a limit. A status then says so. */
-  truncated?: boolean;
+  /** How many nodes the list holds, when a limit cut it. A status then says so. */
+  truncatedAt?: number;
   /** Why nodes are missing. The parent shows it. */
   warning?: string;
 }
@@ -211,24 +211,24 @@ export const Browser = <N extends BrowserNode>({
     if (parent == null) setFailure(null);
     handleError(async () => {
       let result: BrowseResult<N> | null = null;
-      let failure: status.Status | null = null;
+      let error: status.Status | null = null;
       try {
         result = await browse(client, parent);
       } catch (e) {
-        failure = status.fromException(e, failureMessage);
+        error = status.fromException(e, failureMessage);
       }
       // A failed child marks its node and leaves the rest of the tree alone.
       if (parent != null)
-        store.setItem({ ...parent, error: failure?.description ?? result?.warning });
+        store.setItem({ ...parent, error: error?.description ?? result?.warning });
       if (result == null) {
-        if (parent == null) setFailure(failure);
+        if (parent == null) setFailure(error);
         return;
       }
-      if (result.truncated === true)
+      if (result.truncatedAt != null)
         addStatus({
           variant: "warning",
           name: parent?.name ?? name,
-          message: `Showing the first ${strings.count(result.nodes.length, noun)}`,
+          message: `Showing the first ${result.truncatedAt.toLocaleString()} ${noun}s`,
           description: truncatedDescription,
         });
       store.setItem(result.nodes);
