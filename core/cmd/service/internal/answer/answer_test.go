@@ -26,7 +26,7 @@ var _ = Describe("Answer", func() {
 	DescribeTable("Should carry the result in one line",
 		func(result error, line string) {
 			var out bytes.Buffer
-			Expect(answer.Write(&out, result)).To(Succeed())
+			Expect(answer.Write(&out, nil, result)).To(Succeed())
 			Expect(out.String()).To(Equal(line + "\n"))
 			if result == nil {
 				Expect(answer.Read(&out)).To(Succeed())
@@ -40,6 +40,18 @@ var _ = Describe("Answer", func() {
 		Entry("an error that is too long",
 			errors.New(strings.Repeat("é", 4000)), strings.Repeat("é", 2047)),
 	)
+
+	It("Should put the data after a line with its size", func() {
+		var out bytes.Buffer
+		Expect(answer.Write(&out, []byte("one\ntwo\n"), nil)).To(Succeed())
+		Expect(out.String()).To(Equal("ok 8\none\ntwo\n"))
+	})
+
+	It("Should send no data of a command that failed", func() {
+		var out bytes.Buffer
+		Expect(answer.Write(&out, []byte("half"), errors.New("no log"))).To(Succeed())
+		Expect(out.String()).To(Equal("no log\n"))
+	})
 
 	DescribeTable("Should return an error for an answer that does not end",
 		func(line string) {

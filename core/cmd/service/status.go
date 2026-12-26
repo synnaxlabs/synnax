@@ -19,10 +19,10 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
-	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -71,11 +71,11 @@ type StatusInfo struct {
 func (i *StatusInfo) readFiles(dir string) (err error) {
 	v := viper.New()
 	v.SetConfigFile(i.ConfigPath)
-	if i.ConfigError = v.ReadInConfig(); i.ConfigError == nil {
+	if i.ConfigError = cmdstart.ReadConfigFile(v); i.ConfigError == nil {
 		i.DataDir = v.GetString(cmdstart.FlagData)
 		i.LogFile = v.GetString(cmdinst.FlagLogFilePath)
 		i.CertsDir = v.GetString(cert.FlagCertsDir)
-		i.Listen = v.GetString(listener.FlagListen)
+		i.Listen = listenAddress(v)
 		i.Insecure = v.GetBool(cmdstart.FlagInsecure)
 	}
 	if i.Hold, err = launch.Held(dir, core()); err != nil {
@@ -154,7 +154,7 @@ func formatUpdate(c *cobra.Command, update *installation.Update) {
 	c.Printf(
 		"Update:  Core %s waits until nothing records. `synnax update cancel` ends "+
 			"the wait.\n",
-		launch.Printable(*update.To),
+		installation.Printable(*update.To),
 	)
 }
 
@@ -170,7 +170,7 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		c.Printf("Step:    %s\n", launch.StepText(core.Step))
 	}
 	if core.Cause != nil {
-		c.Printf("Cause:   %s\n", launch.Printable(core.Cause.Base().Message))
+		c.Printf("Cause:   %s\n", installation.Printable(core.Cause.Base().Message))
 	}
 	if !running {
 		return
@@ -186,20 +186,50 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 		)
 		c.Printf("Address: %s (%s)\n", hostPort, encrypted)
 	}
-	if core.Phase != installation.PhaseRunning {
-		return
+	formatAuthority(c, core.Ca)
+	if core.Phase == installation.PhaseRunning {
+		formatActivities(c, core)
+	}
+}
+
+// formatActivities prints what the Core records, and whether it saves that.
+func formatActivities(c *cobra.Command, core installation.State) {
+	title := "Recording:"
+	if core.DiskFull {
+		title = "Not saved:"
+		c.Printf(
+			"Disk:    Full. Data is not being saved. Free space on the disk that holds "+
+				"%s.\n",
+			core.Data,
+		)
 	}
 	if len(core.Activities) == 0 {
 		c.Println("Recording: Nothing")
 		return
 	}
-	c.Println("Recording:")
+	c.Println(title)
 	for _, activity := range core.Activities {
 		kind := "Client"
 		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, launch.Printable(activity.Base().Name))
+		c.Printf("  %s  %s\n", kind, installation.Printable(activity.Base().Name))
+	}
+}
+
+// formatAuthority prints the code of the certificate authority, and what is wrong with
+// its dates.
+func formatAuthority(c *cobra.Command, ca *installation.Authority) {
+	if ca == nil {
+		return
+	}
+	code, err := certificate.Code(ca.Fingerprint)
+	if err != nil {
+		code = "Not available: " + err.Error()
+	}
+	c.Printf("Certificate code: %s\n", code)
+	if warning := ca.Warning(time.Now()); warning != "" {
+		c.Println("Warning: " + warning)
 	}
 }
 

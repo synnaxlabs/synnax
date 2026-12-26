@@ -110,7 +110,11 @@ Client::create(Certificate &certificate, const std::string &private_key_pem) con
 x::errors::Error Client::rename(const Key &key, const std::string &name) const {
     grpc::certificate::DispatchRequest req;
     req.set_key(key.to_string());
-    req.add_actions(to_json(set(SetPayload{.path = {"name"}, .value = name})).dump());
+    auto [encoded, err] = x::json::encode(
+        to_json(set(SetPayload{.path = {"name"}, .value = name}))
+    );
+    if (err) return err;
+    req.add_actions(std::move(encoded));
     return this->dispatch_client->send("/certificate/dispatch", req).second;
 }
 

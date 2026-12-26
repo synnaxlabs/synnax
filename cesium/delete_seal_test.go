@@ -313,7 +313,7 @@ var _ = Describe("Deletes on a full disk", func() {
 	})
 
 	DescribeTable("Should free the file of a segment that a delete emptied while a "+
-		"writer held it, once the full log refuses the Seal of the writer",
+		"writer held it, with a full log",
 		func(ctx SpecContext, written bool) {
 			mem := xfs.NewMem()
 			db := mustOpenDBOnFS(
@@ -355,8 +355,10 @@ var _ = Describe("Deletes on a full disk", func() {
 			)).To(Succeed())
 			if written {
 				Expect(writeSynced(ctx, next, idx, 2)).To(full)
+				Expect(next.Close(ctx)).To(full)
+			} else {
+				Expect(next.Close(ctx)).To(Succeed())
 			}
-			Expect(next.Close(ctx)).To(full)
 			Eventually(func() []string {
 				var segments []string
 				for _, info := range MustSucceed(mem.List(channelKeyToPath(idx))) {

@@ -25,12 +25,25 @@ import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
+/** @returns whether this window centers the table, and a setter for it. */
+const useCentered = (): [boolean, (next: boolean) => void] => {
+  const key = Base.useKey();
+  const position = Session.Table.useSelectPosition();
+  const dispatch = Session.useDispatch();
+  const setCentered = (next: boolean): void => {
+    dispatch(
+      Session.Table.setPosition({ key, position: next ? "center" : "top_left" }),
+    );
+  };
+  return [position === "center", setCentered];
+};
+
 const Internal: Panel.Content = () => {
   const key = Base.useKey();
   const editable = Session.Table.useSelectEditable();
-  const hideIndicators = Session.Table.useSelectHideIndicators();
+  const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
   const selected = Session.Table.useSelectSelectedCellKeys();
-  const centered = Session.Table.useSelectCentered();
+  const [centered, setCentered] = useCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const isAcquired = Session.Table.useSelectControlIsAcquired();
   const canEdit = hasUpdatePermission && editable;
@@ -47,18 +60,11 @@ const Internal: Panel.Content = () => {
     dispatch(Session.Table.setEditable({ key, editable: next }));
 
   const handleShowIndicatorsChange = (next: boolean) =>
-    dispatch(Session.Table.setHideIndicators({ key, hideIndicators: !next }));
-
-  const handleCenteredChange = (next: boolean) =>
-    dispatch(Session.Table.setCentered({ key, centered: next }));
+    dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
 
   const handleDoubleClick = () => {
     if (canEdit) dispatch(Session.Nav.showBottom({}));
   };
-
-  // When editing, indicators always show; the hideIndicators setting only
-  // takes effect outside edit mode.
-  const showIndicators = canEdit || !hideIndicators;
 
   return (
     <div className={CSS.B("table")}>
@@ -70,10 +76,10 @@ const Internal: Panel.Content = () => {
         onEditableChange={
           hasUpdatePermission && !isAcquired ? handleEditableChange : undefined
         }
-        showIndicators={showIndicators}
+        showIndicators={canEdit || indicatorsVisible}
         onShowIndicatorsChange={handleShowIndicatorsChange}
         centered={centered}
-        onCenteredChange={handleCenteredChange}
+        onCenteredChange={setCentered}
         canCommand={canCommand}
         onDoubleClick={handleDoubleClick}
         extraMenuItems={<ContextMenu.ReloadConsoleItem />}
@@ -86,39 +92,35 @@ const Internal: Panel.Content = () => {
 const TableControls = (): ReactElement => {
   const key = Base.useKey();
   const editable = Session.Table.useSelectEditable();
-  const hideIndicators = Session.Table.useSelectHideIndicators();
-  const centered = Session.Table.useSelectCentered();
+  const indicatorsVisible = Session.Table.useSelectIndicatorsVisible();
+  const [centered, setCentered] = useCentered();
   const hasUpdatePermission = Access.useUpdateGranted(table.resourceID(key));
   const dispatch = Session.useDispatch();
   const handleEdit = () => dispatch(Session.Table.setEditable({ key }));
-  const handleToggleHideIndicators = () =>
-    dispatch(Session.Table.setHideIndicators({ key }));
-  const handleToggleCentered = () => dispatch(Session.Table.setCentered({ key }));
+  const handleIndicatorsVisibleChange = (next: boolean) =>
+    dispatch(Session.Table.setIndicatorsVisible({ key, indicatorsVisible: next }));
   const canEdit = hasUpdatePermission && editable;
-  // Hide-indicators only matters outside edit mode; the toggle is irrelevant
-  // while editing because indicators are forced visible.
-  const showHideToggle = !canEdit;
   const isAcquired = Session.Table.useSelectControlIsAcquired();
   return (
     <Vis.Controls x>
       <Button.Toggle
         value={centered}
-        onChange={handleToggleCentered}
+        onChange={setCentered}
         size="small"
         tooltipLocation={location.BOTTOM_LEFT}
         tooltip={centered ? "Align table to top left" : "Center table"}
       >
         {centered ? <Icon.Align.BoxCenter /> : <Icon.Align.BoxTopLeft />}
       </Button.Toggle>
-      {showHideToggle && (
+      {!canEdit && (
         <Button.Toggle
-          value={hideIndicators}
-          onChange={handleToggleHideIndicators}
+          value={indicatorsVisible}
+          onChange={handleIndicatorsVisibleChange}
           size="small"
           tooltipLocation={location.BOTTOM_LEFT}
-          tooltip={`${hideIndicators ? "Show" : "Hide"} indicators`}
+          tooltip={`${indicatorsVisible ? "Hide" : "Show"} indicators`}
         >
-          {hideIndicators ? <Icon.Visible /> : <Icon.Hidden />}
+          {indicatorsVisible ? <Icon.Hidden /> : <Icon.Visible />}
         </Button.Toggle>
       )}
       <Flex.Box x pack className={CSS.cls(isAcquired && Vis.CONTROLS_PINNED_CLASS)}>

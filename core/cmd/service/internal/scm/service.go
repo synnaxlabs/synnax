@@ -116,18 +116,21 @@ func (s Service) RestartAfterError() error {
 }
 
 // Uninstall removes the service, the management tool, and from the state folder
-// stateDir a hold and the last update of inst. Windows keeps a service that runs until
-// it stops. It writes each warning to out. After a failure, another Uninstall finishes
-// the work, because it also removes a tool whose service is gone. It returns
-// ErrNotInstalled when there is neither.
+// stateDir a hold and the last update of inst. cleanUp removes what else the service
+// has on this computer, and comes only when the service is gone, so a service that
+// stays keeps it. Windows keeps a service that runs until it stops. Uninstall writes
+// each warning to out. After a failure, another Uninstall finishes the work, because it
+// also removes a tool whose service is gone. It returns ErrNotInstalled when there is
+// neither.
 func (s Service) Uninstall(
 	ctx context.Context,
 	out io.Writer,
 	inst installation.Installation,
 	stateDir string,
+	cleanUp func(context.Context) error,
 	tool manager.Tool,
 ) error {
-	err := s.uninstall(ctx, out, inst, stateDir, tool)
+	err := s.uninstall(ctx, out, inst, stateDir, cleanUp, tool)
 	if errors.Is(err, ErrNotInstalled) {
 		return err
 	}
@@ -142,6 +145,7 @@ func (s Service) uninstall(
 	out io.Writer,
 	inst installation.Installation,
 	stateDir string,
+	cleanUp func(context.Context) error,
 	tool manager.Tool,
 ) error {
 	// No user can start the Core again without the service.
@@ -167,6 +171,9 @@ func (s Service) uninstall(
 		}
 	}
 	if err := inst.RemoveUpdate(stateDir); err != nil {
+		return err
+	}
+	if err := cleanUp(ctx); err != nil {
 		return err
 	}
 	// The tool goes last, because it tells the next try that something is left.

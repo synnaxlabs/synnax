@@ -321,9 +321,14 @@ var _ = Describe("Service", func() {
 
 		Describe("DeleteTimeRange", func() {
 			It(
-				"Should name the writer that holds part of the time range",
+				"Should name the persist only writer that holds part of the time range",
 				func(ctx SpecContext) {
-					w := open(ctx, low, 10)
+					w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+						ControlSubject: low,
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						Mode:           writer.ModePersistOnly,
+					}))
 					Expect(svc.DeleteTimeRange(
 						ctx,
 						keys,
@@ -332,7 +337,7 @@ var _ = Describe("Service", func() {
 						MatchError(control.ErrUnauthorized),
 						MatchError(ContainSubstring(fmt.Sprintf(
 							"cannot access time range %v because writer %v holds it",
-							(10*telem.SecondTS).Range(30*telem.SecondTS),
+							(10*telem.SecondTS).SpanRange(telem.Nanosecond),
 							low,
 						))),
 					))

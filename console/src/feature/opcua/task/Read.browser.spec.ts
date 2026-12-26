@@ -1115,7 +1115,7 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should say why the server did not browse some objects", async () => {
+  it("should say why variables are missing from some objects", async () => {
     const folder = createFolder();
     const held = createReadChannel();
     const { scan } = await renderWithNode(folder, [held]);
@@ -1132,7 +1132,7 @@ describe("Read", () => {
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(
       screen.getByText(
-        "The server did not browse 2 objects, so their variables are missing. First failure: ns=1;s=A: Access denied.",
+        "Some variables are missing from 2 objects. First reason: ns=1;s=A: Access denied.",
       ),
     ).toBeTruthy();
   });
