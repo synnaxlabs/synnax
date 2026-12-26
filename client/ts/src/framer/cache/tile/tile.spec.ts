@@ -49,11 +49,7 @@ const createReader = (
     ...props
   }: Partial<cacheReader.ReducedProps> & cacheStore.Props = {},
   samples: number = SAMPLES,
-): {
-  reader: cacheTile.Reader;
-  calls: Call[];
-  store: cacheStore.Store;
-} => {
+): { reader: cacheTile.Reader; calls: Call[]; store: cacheStore.Store } => {
   const calls: Call[] = [];
   const store = new cacheStore.Store({ budget, staleThreshold, now });
   const reduced = cacheReader.createReduced({
@@ -74,11 +70,7 @@ const createReader = (
     ...props,
   });
   const reader = new cacheTile.Reader({ store, now, reduced });
-  return {
-    reader,
-    calls,
-    store,
-  };
+  return { reader, calls, store };
 };
 
 // Budget specs read large tiles, so the fixed overhead of each tile does not change how

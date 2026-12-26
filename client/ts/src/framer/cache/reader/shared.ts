@@ -30,7 +30,8 @@ export interface SharedProps<Q> {
 /**
  * Reads frames from the Core, where requests with one id share a read. When the Core
  * refuses a read of several requests, each one that fails alone gets its own error, and
- * the others share a read again, so channels drawn as a pair share one group size.
+ * the others share a read again, so channels drawn as a pair share one group size. When
+ * every request passes alone, all of them reject with the error of the shared read.
  */
 export class Shared<Q extends { keys: channel.Key[] }> {
   private readonly readRemote: SharedProps<Q>["read"];
@@ -64,15 +65,15 @@ export class Shared<Q extends { keys: channel.Key[] }> {
       const frame = await this.load(entries);
       entries.forEach(({ resolve }) => resolve(frame));
     } catch (err) {
+      const rejectAll = (): void => entries.forEach(({ reject }) => reject(err));
       const requests = [...Map.groupBy(entries, ({ req }) => req.keys.join()).values()];
-      const alone =
-        requests.length > 1 && !isConnectionError(err)
-          ? await Promise.allSettled(requests.map(async (r) => await this.load(r)))
-          : [];
-      const passed = requests.filter((_, i) => alone[i]?.status === "fulfilled");
+      if (requests.length === 1 || isConnectionError(err)) return rejectAll();
+      const alone = await Promise.allSettled(
+        requests.map(async (r) => await this.load(r)),
+      );
+      const passed = requests.filter((_, i) => alone[i].status === "fulfilled");
       // Each further read leaves out at least one request, so the reads always end.
-      if (passed.length === alone.length)
-        return entries.forEach(({ reject }) => reject(err));
+      if (passed.length === requests.length) return rejectAll();
       alone.forEach((result, i) =>
         requests[i].forEach(({ resolve, reject }) => {
           if (result.status === "rejected") reject(result.reason);

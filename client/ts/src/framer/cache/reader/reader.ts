@@ -40,7 +40,8 @@ export interface Remote {
 export const DEFAULT_FETCH_TIMEOUT = TimeSpan.seconds(30);
 
 /**
- * @returns the answer of the call.
+ * @returns the answer of the call. A late answer never resumes the caller, so it
+ * changes no block.
  * @throws {Unreachable} if the call, which name describes, outlasts the timeout.
  */
 export const withDeadline = async <T>(

@@ -25,7 +25,10 @@ export interface ReducedRequest {
   aggregation: Aggregation;
 }
 
-/** Reads reduced ranges of channels, with the time of each clock their series name. */
+/**
+ * Reads reduced ranges of channels. Each frame holds the time of the clocks that its
+ * series name.
+ */
 export type Reduced = Shared<ReducedRequest>;
 
 export interface ReducedProps extends Pick<
