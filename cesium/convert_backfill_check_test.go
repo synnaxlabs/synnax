@@ -112,8 +112,8 @@ func expectOldReads(ctx SpecContext, ptrs ...oldPtr) {
 	expectRootReads(ctx, root, root)
 }
 
-// oldStamps returns the stamps that the pointers of k hold in the bytes of its files, in
-// the order of the pointers, as the old layout reads them.
+// oldStamps returns the stamps that the pointers of k hold in the bytes of its files,
+// in the order of the pointers, as the old layout reads them.
 func oldStamps(k oldlayout.Key) []telem.TimeStamp {
 	var out []telem.TimeStamp
 	for _, p := range k.Pointers {

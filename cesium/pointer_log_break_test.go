@@ -441,9 +441,9 @@ var _ = Describe("Pointer log breaker", func() {
 		return wide, series
 	}
 
-	// expectKept expects idx to hold the stamps of second 1 and of each second from first
-	// to last, and the first data channel of wide to hold a sample for each. The failed
-	// Sync of the writer before first takes back all but its first commit.
+	// expectKept expects idx to hold the stamps of second 1 and of each second from
+	// first to last, and the first data channel of wide to hold a sample for each. The
+	// failed Sync of the writer before first takes back all but its first commit.
 	expectKept := func(
 		ctx context.Context,
 		wide []cesium.ChannelKey,

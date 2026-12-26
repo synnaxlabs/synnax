@@ -964,8 +964,8 @@ var _ = Describe("Delete on the pointer log", func() {
 		return n
 	}
 	segments := func() int { return segmentsOf(data) }
-	// reopenCapped reopens db with a segment cap of n samples, so that each session of n
-	// samples writes its own segment instead of taking over the last one.
+	// reopenCapped reopens db with a segment cap of n samples, so that each session of
+	// n samples writes its own segment instead of taking over the last one.
 	reopenCapped := func(ctx context.Context, n int64) {
 		GinkgoHelper()
 		stop()

@@ -38,7 +38,8 @@ var _ = Describe("Orphan pass before a delete", func() {
 			))
 		}
 		keys := []cesium.ChannelKey{1, 2}
-		// write writes 5 samples from start seconds, which fill one segment of each key.
+		// write writes 5 samples from start seconds, which fill one segment of each
+		// key.
 		write := func(ctx context.Context, db *cesium.DB, start telem.TimeStamp) {
 			GinkgoHelper()
 			stamps := make([]telem.TimeStamp, 5)
