@@ -1113,12 +1113,16 @@ var _ = Describe("Service", func() {
 				Entry("by its path in an or of lookups", func() channel.Where {
 					return channel.Where{Or: []channel.Where{
 						{Key: &filter.Set[channel.Key]{Eq: new(allowed.Key())}},
-						{Path: &filter.Set[string]{Eq: new(blocked.Name)}},
+						{Path: &filter.Set[string]{In: []string{blocked.Name}}},
 					}}
 				}),
 				Entry("by its key in an or of lookups", func() channel.Where {
 					return channel.Where{Or: []channel.Where{
-						{Key: &filter.Set[channel.Key]{Eq: new(blocked.Key())}},
+						{
+							Key: &filter.Set[channel.Key]{
+								In: []channel.Key{blocked.Key()},
+							},
+						},
 						{Path: &filter.Set[string]{Eq: new(allowed.Name)}},
 					}}
 				}),
