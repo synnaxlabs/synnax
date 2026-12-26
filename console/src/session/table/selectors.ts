@@ -59,9 +59,14 @@ const selectToolbarTab = (params: KeyedSelectorParams): ToolbarTab =>
 
 export const useSelectToolbarTab = createSelector(selectToolbarTab);
 
-const selectChanging = (params: KeyedSelectorParams): boolean =>
-  selectState(params).changing;
+// A table has no cell to add, so with cells selected a click on a type can only change
+// them.
+const selectChanging = (params: KeyedSelectorParams): boolean => {
+  const { toolbarTab, selectedCells } = selectState(params);
+  return toolbarTab === "cells" && selectedCells.length > 0;
+};
 
+/** @returns whether a click on a cell type changes the selected cells to it. */
 export const useSelectChanging = createSelector(selectChanging);
 
 const selectPropertiesTab = (

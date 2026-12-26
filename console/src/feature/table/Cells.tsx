@@ -51,7 +51,7 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
     handleError(async () => {
       const changed = await changeVariant(selected, variant);
       if (changed && changing)
-        dispatch(Session.Table.setChanging({ key, changing: false }));
+        dispatch(Session.Table.selectToolbarTab({ key, tab: "properties" }));
     }, "Failed to change cell type");
   const handleDragStart = (event: DragEvent<HTMLElement>): void =>
     startDrag({

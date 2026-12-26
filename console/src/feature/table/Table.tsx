@@ -42,7 +42,7 @@ const Internal: Panel.Content = () => {
     );
 
   const handleChangeVariant = (cells: string[], variant: Base.Cell.Variant) => {
-    dispatch(Session.Table.setSelectedCells({ key, cells, placed: true }));
+    dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
     handleError(async () => {
       await changeVariant(cells, variant);
     }, "Failed to change cell type");

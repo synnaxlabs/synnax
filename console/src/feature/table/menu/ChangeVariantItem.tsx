@@ -24,7 +24,7 @@ export const ChangeVariantItem = (): ReactElement | null => {
   const dispatch = Session.useDispatch();
   if (!editable || cells.length === 0) return null;
   const handleClick = (): void => {
-    dispatch(Session.Table.setChanging({ key, changing: true }));
+    dispatch(Session.Table.selectToolbarTab({ key, tab: "cells" }));
     dispatch(Session.Nav.showBottom({}));
   };
   return (
