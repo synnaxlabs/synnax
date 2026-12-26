@@ -13,20 +13,24 @@ import { describe, expect, it } from "vitest";
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
 import { NotFoundError, ValidationError } from "@/index";
-import { createTestClient, newStoredChannel, secondsLinspace } from "@/testutil";
+import { createTestClient, newStoredChannel } from "@/testutil";
 
 const client = createTestClient();
 
+/** The shortest range that holds the samples of createSeconds from start to end. */
 const seconds = (start: number, end: number): CrudeTimeRange => ({
-  start: TimeStamp.seconds(start),
-  end: TimeStamp.seconds(end),
+  start: TimeStamp.seconds(start).add(1),
+  end: TimeStamp.seconds(end).add(2),
 });
 
-/** Creates a channel with a sample at each second, whose value is the second. */
+/**
+ * Creates a channel with a sample one nanosecond after each second, whose value is the
+ * second.
+ */
 const createSeconds = async (...at: number[]): Promise<channel.Channel> => {
   const ch = await newStoredChannel(client);
   await client.write(TimeStamp.seconds(at[0]), {
-    time: at.map((s) => TimeStamp.seconds(s)),
+    time: at.map((s) => TimeStamp.seconds(s).add(1)),
     [ch.key]: at,
   });
   return ch;
@@ -40,18 +44,18 @@ describe("Reader", () => {
       const csv = await client.readCSV(seconds(0, 10), [b.name, a.name]);
       expect(await new Response(csv).text()).toBe(
         `time,${b.name},${a.name}\n` +
-          "1000000000,,1\n" +
-          "2000000000,2,\n" +
-          "3000000000,,3\n" +
-          "4000000000,4,4\n",
+          "1000000001,,1\n" +
+          "2000000001,2,\n" +
+          "3000000001,,3\n" +
+          "4000000001,4,4\n",
       );
     });
 
     it.each<
       [string, CrudeTimeRange | CrudeTimeRange[], framer.ReadFileOptions, number[]]
     >([
-      ["the samples inside the time range", seconds(2, 4), {}, [2, 3]],
-      ["several time ranges", [seconds(6, 8), seconds(1, 3)], {}, [1, 2, 6, 7]],
+      ["the samples inside the time range", seconds(2, 4), {}, [2, 3, 4]],
+      ["several time ranges", [seconds(6, 7), seconds(1, 2)], {}, [1, 2, 6, 7]],
       ["the newest rows", seconds(0, 10), { latest: 2 }, [7, 8]],
       ["the oldest rows", seconds(0, 10), { earliest: 1 }, [1]],
       [
@@ -65,18 +69,16 @@ describe("Reader", () => {
       const { key, name } = await createSeconds(1, 2, 3, 4, 5, 6, 7, 8);
       const csv = await client.readCSV(tr, [key], opts);
       expect(await new Response(csv).text()).toBe(
-        [`time,${name}`, ...expected.map((s) => `${s}000000000,${s}`), ""].join("\n"),
+        [`time,${name}`, ...expected.map((s) => `${s}000000001,${s}`), ""].join("\n"),
       );
     });
 
     it("should give each line of a body that comes in many chunks", async () => {
       const COUNT = 20_000;
       const STEP = 1_000;
-      const dense = await newStoredChannel(client);
-      await client.write(TimeStamp.seconds(1), {
-        time: secondsLinspace(1, COUNT),
-        [dense.key]: Array.from({ length: COUNT }, (_, i) => i + 1),
-      });
+      const dense = await createSeconds(
+        ...Array.from({ length: COUNT }, (_, i) => i + 1),
+      );
       const sparse = await createSeconds(
         ...Array.from({ length: COUNT / STEP }, (_, i) => (i + 1) * STEP),
       );
@@ -87,7 +89,7 @@ describe("Reader", () => {
       expect(firstChunk?.length).toBeLessThan(text.length);
       const lines = Array.from({ length: COUNT }, (_, i) => {
         const s = i + 1;
-        return `${s}000000000,${s},${s % STEP === 0 ? s : ""}`;
+        return `${s}000000001,${s},${s % STEP === 0 ? s : ""}`;
       });
       expect(text).toBe([`time,${dense.name},${sparse.name}`, ...lines, ""].join("\n"));
     });
