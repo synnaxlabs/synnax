@@ -345,6 +345,7 @@ gomod
 goprimitives
 goproxy
 gopsutil
+gorace
 goroutineleak
 gorptestutil
 gortsplib
