@@ -187,8 +187,7 @@ const TargetedItem = (props: Base.ItemProps<string>) => {
     store.subscribe,
     () => targetOf(props.itemKey)?.key,
   );
-  const Target =
-    (targetKey == null ? null : targetOf(props.itemKey)?.Item) ?? DefaultItem;
+  const Target = targetOf(props.itemKey)?.Item ?? DefaultItem;
   return (
     <Target.OnDrop>
       {(drop) => <ResourceItem {...props} targetKey={targetKey} drop={drop} />}
@@ -455,7 +454,7 @@ const Internal = ({
     store,
     root,
     resolveItem,
-    rootItem,
+    rootItem: RootItem,
     selectedRef,
     contract,
     getResource,
