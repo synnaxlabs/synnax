@@ -527,34 +527,37 @@ TEST_F(DrainerTest, ReadTimesReadsEachChannelInsideItsOwnBounds) {
     ASSERT_TRUE(read[empty.key].empty());
 }
 
-/// @brief read_times should read every sample of a channel that takes several steps of
-/// the iterator, next to a channel that ends in the first one.
-TEST_F(DrainerTest, ReadTimesReadsPastTheEndOfAShorterChannel) {
-    constexpr int count = 120'000;
+/// @brief read_times should read every sample of each channel once when the channels
+/// run out one after another, so the read of the rest goes on in larger chunks.
+TEST_F(DrainerTest, ReadTimesReadsChannelsOfDifferentLengths) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    std::vector<x::telem::Timestamp> times;
-    times.reserve(count);
-    for (int i = 0; i < count; i++)
-        times.push_back(start + i * x::telem::MILLISECOND);
-    this->store(times);
-    const auto brief = create_stored_channel(*this->client);
-    auto writer = ASSERT_NIL_P(
-        this->client->telem.open_writer(timed_writer_config({brief.key}, start))
-    );
-    x::telem::Frame fr;
-    fr.emplace(brief.key, x::telem::Series(1.0f));
-    fr.emplace_time(0, x::telem::Series(start));
-    ASSERT_NIL(writer.write(fr));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
-    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
-    auto read = ASSERT_NIL_P(read_times(
-        this->client->telem,
-        {{this->data.key, bounds}, {brief.key, bounds}},
-        {{this->data.key, this->data.data_type}, {brief.key, brief.data_type}}
-    ));
-    ASSERT_TRUE(read[this->data.key] == times);
-    ASSERT_EQ(read[brief.key], std::vector{start});
+    StoredTimes stored;
+    ChannelBounds all;
+    std::unordered_map<std::uint32_t, x::telem::DataType> types;
+    for (const int count: {1, 1, 10, 30'000, 60'000, 150'000}) {
+        const auto ch = create_stored_channel(*this->client, x::telem::UINT8_T);
+        auto &times = stored[ch.key];
+        times.reserve(count);
+        for (int i = 0; i < count; i++)
+            times.push_back(start + i * x::telem::MILLISECOND);
+        auto writer = ASSERT_NIL_P(
+            this->client->telem.open_writer(timed_writer_config({ch.key}, start))
+        );
+        x::telem::Frame fr;
+        fr.emplace(ch.key, x::telem::Series(std::vector<std::uint8_t>(count, 1)));
+        fr.emplace_time(0, x::telem::Series(times));
+        ASSERT_NIL(writer.write(fr));
+        ASSERT_NIL_P(writer.commit());
+        ASSERT_NIL(writer.close());
+        // As in a replay, the range ends right after the last sample.
+        all.emplace(
+            ch.key,
+            x::telem::TimeRange{start, times.back() + x::telem::TimeSpan(1)}
+        );
+        types.emplace(ch.key, ch.data_type);
+    }
+    // A failed ASSERT_EQ would print every time.
+    ASSERT_TRUE(ASSERT_NIL_P(read_times(this->client->telem, all, types)) == stored);
 }
 
 /// @brief read_times should return the error of a read that the Core refuses.

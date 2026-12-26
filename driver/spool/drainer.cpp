@@ -91,39 +91,61 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
     return removed;
 }
 
-/// @brief adds to times the times that the Core stores on each channel of config, each
-/// within its range in bounds, in no order.
-x::errors::Error read_into(
+/// @brief adds to times the times that the Core stores on each channel of left, within
+/// its range. Ends once half of the channels or fewer have more samples, so the caller
+/// can read those in larger chunks, or once none has.
+/// @param chunk the samples of each channel that one step reads.
+/// @param left set to the channels that can have more samples, with the ranges to read.
+x::errors::Error read_part(
     const synnax::framer::Client &client,
-    synnax::framer::IteratorConfig config,
-    const ChannelBounds &bounds,
+    const std::int64_t chunk,
     const std::shared_ptr<freighter::Canceler> &canceler,
+    ChannelBounds &left,
     StoredTimes &times
 ) {
-    config.bounds = bounds.at(config.channels.front());
-    for (const auto channel: config.channels) {
-        const auto &range = bounds.at(channel);
+    synnax::framer::IteratorConfig config{
+        .bounds = left.begin()->second,
+        .chunk_size = chunk,
+    };
+    for (const auto &[channel, range]: left) {
+        config.channels.push_back(channel);
         config.bounds.start = std::min(config.bounds.start, range.start);
         config.bounds.end = std::max(config.bounds.end, range.end);
     }
     auto [iter, err] = client.open_iterator(config, canceler);
     if (err) return err;
     auto [ok, s_err] = iter.seek_ge(config.bounds.start);
-    while (!s_err && ok) {
+    if (!ok) left.clear();
+    while (!s_err && !left.empty()) {
         auto [read, n_err] = iter.next();
         s_err = n_err;
-        if (!read || s_err) break;
+        if (s_err) break;
+        std::set<std::uint32_t> found;
         for (const auto &[channel, series]: iter.value) {
-            const auto range = bounds.find(channel);
-            if (range == bounds.end()) continue;
+            const auto range = left.find(channel);
+            if (range == left.end()) continue;
+            found.insert(channel);
             const auto stamps = common::stamps_of(iter.value, channel, series);
             if (!stamps) continue;
             auto &stored = times[channel];
+            const auto &[start, end] = range->second;
             for (const auto t: stamps->values<std::int64_t>())
-                if (const x::telem::Timestamp at(t);
-                    at >= range->second.start && at < range->second.end)
+                if (const x::telem::Timestamp at(t); at >= start && at < end)
                     stored.push_back(at);
         }
+        if (read && found.size() * 2 > config.channels.size()) continue;
+        std::erase_if(left, [&found](const auto &l) {
+            return !found.contains(l.first);
+        });
+        // The Core never splits a run of equal times between two steps.
+        for (auto &[channel, range]: left)
+            if (const auto at = times.find(channel);
+                at != times.end() && !at->second.empty())
+                range.start = std::ranges::max(at->second) + x::telem::TimeSpan(1);
+        std::erase_if(left, [](const auto &l) {
+            return l.second.start >= l.second.end;
+        });
+        break;
     }
     const auto c_err = iter.close();
     return s_err ? s_err : c_err;
@@ -138,29 +160,25 @@ std::pair<StoredTimes, x::errors::Error> read_times(
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
     StoredTimes times;
-    synnax::framer::IteratorConfig fixed;
-    for (const auto &[channel, _]: bounds) {
+    ChannelBounds fixed;
+    for (const auto &[channel, range]: bounds) {
         if (!types.at(channel).is_variable()) {
-            fixed.channels.push_back(channel);
+            fixed.emplace(channel, range);
             continue;
         }
         // A gRPC message holds at most 4 MiB, and one text can be long, so a message
         // holds one text.
-        const auto err = read_into(
-            client,
-            {.channels = {channel}, .chunk_size = 1},
-            bounds,
-            canceler,
-            times
-        );
-        if (err) return {{}, err};
+        ChannelBounds text{{channel, range}};
+        if (const auto err = read_part(client, 1, canceler, text, times))
+            return {{}, err};
     }
-    if (!fixed.channels.empty()) {
-        // One iterator reads every other channel, as each one costs round trips. The
-        // channels share the chunk, so the message stays as small as for one channel.
-        const auto count = static_cast<std::int64_t>(fixed.channels.size());
-        fixed.chunk_size = std::max<std::int64_t>(1, fixed.chunk_size / count);
-        if (const auto err = read_into(client, fixed, bounds, canceler, times))
+    // One iterator reads every other channel, as each iterator costs round trips. The
+    // channels share a chunk, so the message stays as small as for one channel.
+    constexpr std::int64_t shared = synnax::framer::IteratorConfig{}.chunk_size;
+    while (!fixed.empty()) {
+        const auto count = static_cast<std::int64_t>(fixed.size());
+        const auto chunk = std::max<std::int64_t>(1, shared / count);
+        if (const auto err = read_part(client, chunk, canceler, fixed, times))
             return {{}, err};
     }
     for (auto &[_, stamps]: times)
