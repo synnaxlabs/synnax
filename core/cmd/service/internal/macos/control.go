@@ -367,7 +367,10 @@ func (h Host) startForCore(conn net.Conn, args []string) ([]byte, error) {
 		return nil, errors.New("only the Core can ask for this")
 	}
 	process, err := h.startProcess(nil, args)
-	return []byte(strconv.Itoa(process)), err
+	if err != nil {
+		return nil, err
+	}
+	return []byte(strconv.Itoa(process)), nil
 }
 
 // startProcess starts `synnax` with args in a process of its own, because an update and

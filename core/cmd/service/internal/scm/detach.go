@@ -30,5 +30,8 @@ func Detach(program string, args ...string) (uint32, error) {
 		return 0, errors.Wrapf(err, "failed to start %s", program)
 	}
 	id := uint32(cmd.Process.Pid)
-	return id, cmd.Process.Release()
+	if err := cmd.Process.Release(); err != nil {
+		return 0, errors.Wrapf(err, "failed to release %s", program)
+	}
+	return id, nil
 }
